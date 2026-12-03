@@ -32,11 +32,15 @@
     grid-template-columns: 12.25rem minmax(0, 1fr);
     align-items: stretch;
     inline-size: 100%;
-    min-block-size: 40rem;
+    min-block-size: var(--gm-shell-min-h, 0px);
     background: var(--surface-canvas);
     color: var(--text-primary);
     font-size: 0.78rem;
     line-height: 1.35;
+  }
+
+  [data-hero-mock='songs'] .gm-shell {
+    min-block-size: 0;
   }
 
   /* Full-Height Left Navigation Sidebar (exact mirror of AppShell.module.css) */
@@ -1985,7 +1989,7 @@
     .gm-shell {
       container: mock-card / inline-size;
       grid-template-columns: minmax(0, 1fr);
-      min-block-size: auto;
+      min-block-size: auto !important;
     }
 
     .gm-sidebar {

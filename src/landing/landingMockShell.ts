@@ -117,7 +117,14 @@ export function attachProportionalStage(
     if (hostW <= 0) return;
 
     const isMobileViewport = window.innerWidth <= 768;
+    const heroViewport = host.dataset.heroMock === 'songs'
+      ? host.closest<HTMLElement>('.shot-viewport')
+      : null;
+
     if (isMobileViewport) {
+      if (heroViewport) {
+        heroViewport.style.removeProperty('--gm-shell-min-h');
+      }
       if (lastWidth !== '100%') {
         stage.style.width = '100%';
         lastWidth = '100%';
@@ -148,6 +155,9 @@ export function attachProportionalStage(
         host.style.height = '';
         lastHostHeight = '';
       }
+      if (heroViewport && stage.offsetHeight > 0) {
+        heroViewport.style.setProperty('--gm-shell-min-h', `${stage.offsetHeight}px`);
+      }
       host.dataset.scaled = 'false';
       return;
     }
@@ -164,6 +174,9 @@ export function attachProportionalStage(
     }
     const naturalH = stage.offsetHeight;
     if (naturalH > 0) {
+      if (heroViewport) {
+        heroViewport.style.setProperty('--gm-shell-min-h', `${naturalH}px`);
+      }
       const nextHeight = `${Math.ceil(naturalH * scale)}px`;
       if (lastHostHeight !== nextHeight) {
         host.style.height = nextHeight;

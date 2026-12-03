@@ -1,7 +1,7 @@
 @layer components {
   .shell {
     display: grid;
-    grid-template-columns: 14.5rem minmax(0, 1fr);
+    grid-template-columns: 15.5rem minmax(0, 1fr);
     gap: var(--space-5);
     align-items: start;
   }
@@ -148,6 +148,7 @@
   }
 
   .railItemLabel {
+    min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

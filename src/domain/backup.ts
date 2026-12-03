@@ -2,6 +2,7 @@ import type { TabLibraryState } from './tabBuilder';
 import { normalizeExercisePreferences, normalizeSubdivision } from './exercisePrefs';
 import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
+import { normalizeLocale } from '../i18n/catalog';
 import type { PracticeData } from './types';
 
 export interface BackupEnvelope {
@@ -82,6 +83,8 @@ export function parseBackup(raw: string, fallback: PracticeData): BackupParseRes
         ? payload.savedRigs
         : fallback.savedRigs,
     activeRigId: typeof payload.activeRigId === 'string' ? payload.activeRigId : fallback.activeRigId,
+    language:
+      typeof payload.language === 'string' ? normalizeLocale(payload.language) : fallback.language,
     metronomeSound:
       payload.metronomeSound === 'synth' || payload.metronomeSound === 'cowbell'
         ? payload.metronomeSound

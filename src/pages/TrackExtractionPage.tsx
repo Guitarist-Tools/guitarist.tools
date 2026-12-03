@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
+import { useI18n } from '../i18n/useI18n';
 import { revealDesktopDataDir } from '../state/desktopStorage';
 import {
   deleteTrackJob,
@@ -58,6 +59,7 @@ export default function TrackExtractionPage() {
 }
 
 function DesktopTrackExtractionStudio() {
+  const { t } = useI18n();
   const initialCache = readSongsLibraryCache();
   const [engineStatus, setEngineStatus] = useState<TracksEngineStatus | null>(
     () => initialCache.engineStatus,
@@ -320,12 +322,9 @@ function DesktopTrackExtractionStudio() {
       {activeView === 'library' && (
         <header className={styles.header}>
           <div>
-            <span className={styles.kicker}>Studio · Multi-Track Song Practice</span>
-            <h1 className={styles.title}>Songs</h1>
-            <p className={styles.subtitle}>
-              Separate vocals, drums, bass, lead &amp; rhythm guitar, piano, and other stems locally on your machine,
-              practice with synced tabs, loops, variable speed, and record play-along videos.
-            </p>
+            <span className={styles.kicker}>{t('songs.kicker')}</span>
+            <h1 className={styles.title}>{t('songs.title')}</h1>
+            <p className={styles.subtitle}>{t('songs.subtitle')}</p>
           </div>
 
           <div className={styles.headerActions}>
@@ -339,7 +338,7 @@ function DesktopTrackExtractionStudio() {
               icon="folder_open"
               onClick={() => void revealDesktopDataDir('tracks')}
             >
-              Open Stems Folder
+              {t('tabs.folders')}
             </Button>
             <Button
               variant="primary"
@@ -348,7 +347,7 @@ function DesktopTrackExtractionStudio() {
               disabled={!isEngineReady}
               onClick={handleOpenUpload}
             >
-              Add a New Song
+              {t('songs.addSong')}
             </Button>
           </div>
         </header>
@@ -358,11 +357,11 @@ function DesktopTrackExtractionStudio() {
         <header className={styles.header}>
           <div className={styles.uploadHeaderLeft}>
             <Button variant="secondary" size="sm" icon="arrow_back" onClick={handleBackToLibrary}>
-              Back to Songs
+              {t('songs.backToLibrary')}
             </Button>
             <div>
-              <span className={styles.kicker}>Studio · Songs</span>
-              <h1 className={styles.title}>Add a New Song</h1>
+              <span className={styles.kicker}>{t('songs.kicker')}</span>
+              <h1 className={styles.title}>{t('songs.addSong')}</h1>
             </div>
           </div>
 

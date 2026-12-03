@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useI18n } from '../../i18n/useI18n';
 import { Badge, Card } from '../ui/Primitives';
 import styles from '../../pages/TrackExtractionPage.module.css';
 
@@ -9,18 +10,16 @@ const RELEASES_URL = 'https://github.com/Guitarist-Tools/guitarist.tools/release
  * Clearly communicates why local AI stem separation & multi-track storage require the Desktop app.
  */
 export function TrackExtractionWebGate() {
+  const { t } = useI18n();
   return (
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <span className={styles.kicker}>Studio · Desktop-Only Multi-Track Songs</span>
-          <h1 className={styles.title}>Songs</h1>
-          <p className={styles.subtitle}>
-            Isolate vocals, drums, bass, full guitar, lead &amp; rhythm guitar, piano, and other instruments directly on
-            your machine with BS-RoFormer &amp; HT-Demucs 6-Stem.
-          </p>
+          <span className={styles.kicker}>{t('songs.kickerWeb')}</span>
+          <h1 className={styles.title}>{t('songs.title')}</h1>
+          <p className={styles.subtitle}>{t('songs.subtitle')}</p>
         </div>
-        <Badge tone="info">Desktop Only</Badge>
+        <Badge tone="info">{t('songs.desktopOnly')}</Badge>
       </header>
 
       <Card className={styles.webGateCard}>
@@ -29,11 +28,8 @@ export function TrackExtractionWebGate() {
             <span className="material-symbols-outlined">desktop_windows</span>
           </span>
           <div>
-            <h2 className={styles.webGateTitle}>Songs requires the Guitarist Tools Desktop App</h2>
-            <p className={styles.webGateDesc}>
-              Stem separation is disabled in the browser version because running neural separation models and storing
-              lossless multi-track WAV stems requires native desktop hardware and local filesystem storage.
-            </p>
+            <h2 className={styles.webGateTitle}>{t('songs.webGateTitle')}</h2>
+            <p className={styles.webGateDesc}>{t('songs.webGateDesc')}</p>
           </div>
         </div>
 
@@ -73,13 +69,13 @@ export function TrackExtractionWebGate() {
             <span className="material-symbols-outlined" aria-hidden="true">
               download
             </span>
-            <span>Download Desktop App (macOS / Windows / Linux)</span>
+            <span>{t('songs.downloadDesktop')} (macOS / Windows / Linux)</span>
           </a>
           <Link to="/tabs" className={styles.browseLabel} style={{ marginBlockStart: 0 }}>
             <span className="material-symbols-outlined" aria-hidden="true">
               queue_music
             </span>
-            <span>Open Tabs (Available on Web)</span>
+            <span>{t('songs.openTabsWeb')}</span>
           </Link>
         </div>
       </Card>

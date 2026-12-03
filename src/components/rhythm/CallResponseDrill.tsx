@@ -27,6 +27,7 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Badge, Card, SegmentedControl } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
@@ -59,6 +60,7 @@ const INITIAL_BPM = 96;
  * grading each hit's millisecond accuracy and tracking session timing tendencies.
  */
 export function CallResponseDrill() {
+  const { t } = useI18n();
   const { data } = usePractice();
   const { inputShortLabel } = getRuntimeCapabilities();
 
@@ -442,10 +444,10 @@ export function CallResponseDrill() {
     avgOffset === null
       ? '—'
       : Math.abs(avgOffset) <= 8
-        ? 'Locked In'
+        ? t('callResp.lockedIn')
         : avgOffset < 0
-          ? `Rushing (${avgOffset.toFixed(0)}ms)`
-          : `Dragging (+${avgOffset.toFixed(0)}ms)`;
+          ? `${avgOffset.toFixed(0)}ms`
+          : `+${avgOffset.toFixed(0)}ms`;
 
   const barIndices = bars === 2 ? [0, 1] : [0];
 
@@ -455,23 +457,23 @@ export function CallResponseDrill() {
         <div className={styles.topRow}>
           <div className={styles.leftControls}>
             <SegmentedControl<CallResponseDifficulty>
-              ariaLabel="Call and response difficulty"
+              ariaLabel={t('exercises.tab.callResponse')}
               value={difficulty}
               onChange={handleDifficultyChange}
               options={[
-                { value: 'beginner', label: 'Beginner' },
-                { value: 'intermediate', label: 'Intermediate' },
-                { value: 'advanced', label: 'Advanced' },
+                { value: 'beginner', label: t('callResp.beginner') },
+                { value: 'intermediate', label: t('callResp.intermediate') },
+                { value: 'advanced', label: t('callResp.advanced') },
               ]}
             />
 
             <SegmentedControl<'1' | '2'>
-              ariaLabel="Pattern length"
+              ariaLabel={t('exercises.tab.callResponse')}
               value={bars === 2 ? '2' : '1'}
               onChange={(v) => handleBarsChange(v === '2' ? 2 : 1)}
               options={[
-                { value: '1', label: '1 Bar' },
-                { value: '2', label: '2 Bars' },
+                { value: '1', label: t('callResp.oneBar') },
+                { value: '2', label: t('callResp.twoBars') },
               ]}
             />
           </div>
@@ -485,33 +487,33 @@ export function CallResponseDrill() {
               <span className="material-symbols-outlined" aria-hidden="true">
                 {phase !== 'idle' ? 'stop' : 'play_arrow'}
               </span>
-              <span>{phase !== 'idle' ? 'Stop' : 'Start Call & Response'}</span>
+              <span>{phase !== 'idle' ? t('common.stop') : t('callResp.start')}</span>
             </button>
 
             <button
               type="button"
               className={styles.toolBtn}
               onClick={handlePreviewCallOnly}
-              title="Hear the rhythmic guitar motif without starting a graded round"
+              title={t('callResp.hearCall')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 volume_up
               </span>
-              <span>Hear Call</span>
+              <span>{t('callResp.hearCall')}</span>
             </button>
 
             <button type="button" className={styles.toolBtn} onClick={handleNextPattern}>
               <span className="material-symbols-outlined" aria-hidden="true">
                 skip_next
               </span>
-              <span>Next Motif</span>
+              <span>{t('callResp.nextMotif')}</span>
             </button>
           </div>
         </div>
 
         <div className={styles.subRow}>
           <div className={styles.bpmCluster}>
-            <span className={styles.fieldLabel}>Tempo</span>
+            <span className={styles.fieldLabel}>{t('common.tempo')}</span>
             <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm - 5)}>
               −5
             </button>
@@ -544,16 +546,16 @@ export function CallResponseDrill() {
               aria-pressed={clickEnabled}
               onClick={() => setClickEnabled((v) => !v)}
             >
-              Click Pulse
+              {t('callResp.clickPulse')}
             </button>
             <button
               type="button"
               className={`${styles.chipBtn} ${earMode ? styles.chipBtnActive : ''}`}
               aria-pressed={earMode}
-              title="Hide the visual rhythm grid during Call and Response so you train purely by ear"
+              title={t('callResp.earMode')}
               onClick={() => setEarMode((v) => !v)}
             >
-              Ear Mode
+              {t('callResp.earMode')}
             </button>
             <button
               type="button"
@@ -561,7 +563,7 @@ export function CallResponseDrill() {
               aria-pressed={autoLoop}
               onClick={() => setAutoLoop((v) => !v)}
             >
-              Auto-Next
+              {t('bend.autoNext')}
             </button>
           </div>
         </div>
@@ -579,12 +581,16 @@ export function CallResponseDrill() {
             <span className="material-symbols-outlined" aria-hidden="true">
               {isConnected ? 'mic' : 'mic_off'}
             </span>
-            <span>{isConnected ? `Listening (${inputShortLabel})` : `Connect ${inputShortLabel}`}</span>
+            <span>
+              {isConnected
+                ? t('bend.listening', { input: inputShortLabel })
+                : t('callResp.connectInput', { input: inputShortLabel })}
+            </span>
           </button>
 
           {isConnected && (
-            <div className={styles.signalWrap} title="Live guitar input signal level">
-              <span className={styles.signalLabel}>Signal</span>
+            <div className={styles.signalWrap} title={t('common.signal')}>
+              <span className={styles.signalLabel}>{t('common.signal')}</span>
               <div className={styles.signalTrack} aria-hidden="true">
                 <div
                   className={styles.signalFill}
@@ -626,9 +632,7 @@ export function CallResponseDrill() {
             </select>
           )}
 
-          <span className={styles.tapHint}>
-            Tip: Play muted chugs on guitar, or tap <kbd>Space</kbd> during Response.
-          </span>
+          <span className={styles.tapHint}>{t('callResp.tip')}</span>
         </div>
       </Card>
 
@@ -636,23 +640,23 @@ export function CallResponseDrill() {
         <div className={styles.stageHeader}>
           <div>
             <span className={styles.stageKicker}>
-              {difficulty} · {bars === 1 ? '1-Bar' : '2-Bar'} Motif · {pattern.slots.length} Hits
+              {difficulty} · {bars === 1 ? t('callResp.oneBar') : t('callResp.twoBars')} · {pattern.slots.length}
             </span>
             <h2 className={styles.stageTitle}>{pattern.name}</h2>
           </div>
 
-          <div className={styles.phaseStepper} aria-label="Round phase">
+          <div className={styles.phaseStepper} aria-label={t('exercises.tab.callResponse')}>
             <span className={`${styles.phasePill} ${phase === 'count-in' ? styles.phasePillActive : ''}`}>
-              {phase === 'count-in' ? `Count-In ${countInBeat}/4` : '1. Count-In'}
+              {phase === 'count-in' ? `${countInBeat}/4` : t('callResp.phase.countIn')}
             </span>
             <span className={`${styles.phasePill} ${phase === 'call' ? styles.phasePillCall : ''}`}>
-              2. Listen (Call)
+              {t('callResp.phase.call')}
             </span>
             <span className={`${styles.phasePill} ${phase === 'response' ? styles.phasePillResponse : ''}`}>
-              3. Play Back
+              {t('callResp.phase.response')}
             </span>
             <span className={`${styles.phasePill} ${phase === 'review' ? styles.phasePillReview : ''}`}>
-              4. Grade
+              {t('callResp.phase.grade')}
             </span>
           </div>
         </div>
@@ -660,7 +664,9 @@ export function CallResponseDrill() {
         <div className={styles.gridStack}>
           {barIndices.map((barIdx) => (
             <div key={barIdx} className={styles.barRow}>
-              <span className={`${styles.barLabel} mono-tabular`}>Bar {barIdx + 1}</span>
+              <span className={`${styles.barLabel} mono-tabular`}>
+                {t('callResp.barLabel', { n: barIdx + 1 })}
+              </span>
               <div className={styles.slotGrid}>
                 {Array.from({ length: 16 }, (_, localSlot) => {
                   const globalSlot = barIdx * 16 + localSlot;
@@ -743,7 +749,7 @@ export function CallResponseDrill() {
               className={styles.tapPadBtn}
               onPointerDown={() => registerHitOnset(performance.now())}
             >
-              Tap Hit (Space)
+              {t('callResp.tapHit')}
             </button>
           )}
         </div>
@@ -756,25 +762,26 @@ export function CallResponseDrill() {
       <Card className={styles.statsCard}>
         <div className={styles.statsRow}>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Passed</span>
+            <span className={styles.statLabel}>{t('callResp.passed')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>
               {stats.passed} <span className={styles.statSub}>/ {stats.rounds}</span>
             </strong>
           </div>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Streak</span>
+            <span className={styles.statLabel}>{t('bend.streak')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>
-              {stats.streak} <span className={styles.statSub}>(best {stats.bestStreak})</span>
+              {stats.streak}{' '}
+              <span className={styles.statSub}>({t('bend.best', { count: stats.bestStreak })})</span>
             </strong>
           </div>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Avg Accuracy</span>
+            <span className={styles.statLabel}>{t('callResp.avgAccuracy')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>
               {avgAccuracy !== null ? `${avgAccuracy}%` : '—'}
             </strong>
           </div>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Timing Tendency</span>
+            <span className={styles.statLabel}>{t('callResp.timingTendency')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>{tendencyLabel}</strong>
           </div>
           <button
@@ -783,7 +790,7 @@ export function CallResponseDrill() {
             onClick={() => setStats(EMPTY_STATS)}
             disabled={stats.rounds === 0}
           >
-            Reset Stats
+            {t('bend.resetStats')}
           </button>
         </div>
       </Card>

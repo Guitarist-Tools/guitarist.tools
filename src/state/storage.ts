@@ -16,6 +16,7 @@ import {
   normalizeTrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
 import { DEFAULT_GUITAR_TUNING_CONFIG, normalizeGuitarTuning } from '../domain/tuning';
+import { normalizeLocale } from '../i18n/catalog';
 
 const STORAGE_KEY = 'guitarist_tools_v2_data';
 
@@ -93,6 +94,7 @@ export function normalizePracticeData(parsed: Partial<PracticeData> | null | und
       ? parsed.dismissedFactoryRigIds
       : undefined,
     activeRigId: typeof parsed.activeRigId === 'string' ? parsed.activeRigId : defaults.activeRigId,
+    language: typeof parsed.language === 'string' ? normalizeLocale(parsed.language) : undefined,
     metronomeSubdivision: normalizeSubdivision(parsed.metronomeSubdivision, defaults.metronomeSubdivision),
     lastSubdivisionByExercise: (() => {
       const out: Record<string, 1 | 2 | 3 | 4> = {};

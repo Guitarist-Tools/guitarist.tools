@@ -8,11 +8,13 @@ import {
   resolveBlockWidget,
 } from '../domain/routineWidgets';
 import { resolveActiveTodayWorkout } from '../domain/todayWorkout';
+import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { Badge, Button, Card } from '../components/ui/Primitives';
 import styles from './TodayPage.module.css';
 
 export default function TodayPage() {
+  const { t } = useI18n();
   const { data, setActiveTodayWorkout } = usePractice();
   const navigate = useNavigate();
 
@@ -36,8 +38,8 @@ export default function TodayPage() {
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <span className={styles.kicker}>Daily Focus &amp; Active Routine</span>
-          <h1 className={styles.title}>Daily Practice</h1>
+          <span className={styles.kicker}>{t('today.kicker')}</span>
+          <h1 className={styles.title}>{t('today.title')}</h1>
         </div>
 
         {todayWorkout && (
@@ -47,20 +49,20 @@ export default function TodayPage() {
             icon="tune"
             onClick={() => navigate('/workouts?new=1')}
           >
-            New Routine
+            {t('today.newRoutine')}
           </Button>
         )}
       </header>
 
-      <section className={styles.statsStrip} aria-label="Practice metrics">
+      <section className={styles.statsStrip} aria-label={t('today.title')}>
         <div className={styles.statCell}>
-          <span className={styles.statLabel}>Practice Streak</span>
+          <span className={styles.statLabel}>{t('today.streak')}</span>
           <span className={`${styles.statValue} mono-tabular`}>
-            {streak} {streak === 1 ? 'day' : 'days'}
+            {streak} {streak === 1 ? t('common.day') : t('common.days')}
           </span>
         </div>
         <div className={styles.statCell}>
-          <span className={styles.statLabel}>Last 7 Days</span>
+          <span className={styles.statLabel}>{t('today.last7Days')}</span>
           <span className={`${styles.statValue} mono-tabular`}>{formatLoggedDuration(weeklyMin * 60)}</span>
         </div>
       </section>
@@ -70,15 +72,17 @@ export default function TodayPage() {
           <div className={styles.heroTop}>
             <div>
               <div className={styles.badges}>
-                <Badge tone="accent">Today Focus</Badge>
-                <Badge tone="neutral">{exactMinutes} min</Badge>
+                <Badge tone="accent">{t('today.todayFocus')}</Badge>
+                <Badge tone="neutral">{exactMinutes} {t('common.min')}</Badge>
                 <Badge tone="neutral">
                   {todayWorkout.blocks.length}{' '}
-                  {todayWorkout.blocks.length === 1 ? 'exercise' : 'exercises'}
+                  {todayWorkout.blocks.length === 1 ? t('common.exercise') : t('common.exercises')}
                 </Badge>
                 <Badge tone="info">
-                  Played {todayStats?.playCount ?? 0}{' '}
-                  {(todayStats?.playCount ?? 0) === 1 ? 'time' : 'times'}
+                  {t('today.played', {
+                    count: todayStats?.playCount ?? 0,
+                    unit: (todayStats?.playCount ?? 0) === 1 ? t('common.timeSingular') : t('common.timePlural'),
+                  })}
                 </Badge>
               </div>
               <h2 className={styles.heroTitle}>{todayWorkout.name}</h2>
@@ -92,7 +96,7 @@ export default function TodayPage() {
                 disabled={todayWorkout.blocks.length === 0}
                 onClick={() => navigate(`/session/${todayWorkout.id}`)}
               >
-                Start Session
+                {t('today.startSession')}
               </Button>
               <Button
                 variant="secondary"
@@ -100,7 +104,7 @@ export default function TodayPage() {
                 icon="tune"
                 onClick={() => navigate(`/workouts?id=${encodeURIComponent(todayWorkout.id)}`)}
               >
-                Edit in Builder
+                {t('today.editInBuilder')}
               </Button>
             </div>
           </div>
@@ -123,7 +127,7 @@ export default function TodayPage() {
                     size="sm"
                     onClick={() => navigate(`/session/${todayWorkout.id}?step=${index}`)}
                   >
-                    Jump
+                    {t('today.jump')}
                   </Button>
                 </li>
               );
@@ -135,13 +139,10 @@ export default function TodayPage() {
           <div className={styles.heroTop}>
             <div>
               <div className={styles.badges}>
-                <Badge tone="accent">Get Started</Badge>
+                <Badge tone="accent">{t('today.getStarted')}</Badge>
               </div>
-              <h2 className={styles.heroTitle}>No practice routine selected for Today</h2>
-              <p className={styles.subtitle}>
-                Build a custom routine in the Builder using Talk to Build or by dragging CAGED, Galloping, Legato,
-                Bending, and Song widgets into your session.
-              </p>
+              <h2 className={styles.heroTitle}>{t('today.emptyTitle')}</h2>
+              <p className={styles.subtitle}>{t('today.emptySub')}</p>
             </div>
 
             <div className={styles.heroActions}>
@@ -151,7 +152,7 @@ export default function TodayPage() {
                 icon="add"
                 onClick={() => navigate('/workouts?new=1')}
               >
-                Create New Routine
+                {t('today.createRoutine')}
               </Button>
             </div>
           </div>
@@ -162,17 +163,15 @@ export default function TodayPage() {
         <Card className={styles.sectionCard}>
           <div className={styles.cardHeader}>
             <div>
-              <h2 className={styles.cardTitle}>Routine History</h2>
-              <p className={styles.cardSub}>
-                Select any saved routine for Today, fine-tune its widgets in Builder, or inspect play history.
-              </p>
+              <h2 className={styles.cardTitle}>{t('today.routineHistory')}</h2>
+              <p className={styles.cardSub}>{t('today.routineHistorySub')}</p>
             </div>
             <div className={styles.heroActions}>
               <Link to="/workouts" className={styles.inlineLink}>
-                Open Builder →
+                {t('today.openBuilder')} →
               </Link>
               <Link to="/statistics" className={styles.inlineLink}>
-                Statistics →
+                {t('nav.statistics')} →
               </Link>
             </div>
           </div>
@@ -187,12 +186,17 @@ export default function TodayPage() {
                   <div>
                     <div className={styles.pinnedName}>
                       {routine.name}{' '}
-                      {isActiveToday && <Badge tone="success">Active Today</Badge>}
+                      {isActiveToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
                       {routine.source === 'voice' && <Badge tone="info">Gemini</Badge>}
                     </div>
                     <div className={`${styles.pinnedMeta} mono-tabular`}>
-                      {routine.blocks.length} {routine.blocks.length === 1 ? 'exercise' : 'exercises'} · {mins}{' '}
-                      min · Played {stats.playCount} {stats.playCount === 1 ? 'time' : 'times'}
+                      {routine.blocks.length}{' '}
+                      {routine.blocks.length === 1 ? t('common.exercise') : t('common.exercises')} · {mins}{' '}
+                      {t('common.min')} ·{' '}
+                      {t('today.played', {
+                        count: stats.playCount,
+                        unit: stats.playCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
+                      })}
                     </div>
                   </div>
                   <div className={styles.heroActions}>
@@ -203,7 +207,7 @@ export default function TodayPage() {
                         icon="today"
                         onClick={() => setActiveTodayWorkout(routine.id)}
                       >
-                        Use Today
+                        {t('today.useToday')}
                       </Button>
                     )}
                     <Button
@@ -212,7 +216,7 @@ export default function TodayPage() {
                       icon="tune"
                       onClick={() => navigate(`/workouts?id=${encodeURIComponent(routine.id)}`)}
                     >
-                      Edit
+                      {t('common.edit')}
                     </Button>
                     <Button
                       variant="primary"
@@ -221,7 +225,7 @@ export default function TodayPage() {
                       disabled={routine.blocks.length === 0}
                       onClick={() => navigate(`/session/${routine.id}`)}
                     >
-                      Run
+                      {t('today.run')}
                     </Button>
                   </div>
                 </div>

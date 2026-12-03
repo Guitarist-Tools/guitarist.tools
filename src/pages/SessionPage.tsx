@@ -10,6 +10,7 @@ import {
 } from '../domain/routineWidgets';
 import { resolveActiveTodayWorkout } from '../domain/todayWorkout';
 import { playTimerCompleteChime } from '../audio/chime';
+import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWakeLock } from '../state/useWakeLock';
 import { Badge, Button, Card, ProgressBar } from '../components/ui/Primitives';
@@ -37,6 +38,7 @@ interface BlockRunnerProps {
 }
 
 function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) {
+  const { t } = useI18n();
   const {
     data,
     logBpm,
@@ -117,7 +119,9 @@ function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) 
               {formatClock(secondsLeft)}
             </span>
             <span className={styles.clockLabel}>
-              {secondsLeft <= 0 ? 'Time up — finish your phrase!' : `Target ${block.durationMin} min`}
+              {secondsLeft <= 0
+                ? t('session.timeUp')
+                : t('session.targetMin', { min: block.durationMin })}
             </span>
           </div>
 
@@ -128,7 +132,7 @@ function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) 
               icon={timerRunning ? 'pause' : 'timer'}
               onClick={() => setTimerRunning((r) => !r)}
             >
-              {timerRunning ? 'Pause' : 'Start Timer'}
+              {timerRunning ? t('common.pause') : t('session.startTimer')}
             </Button>
             <Button variant="secondary" size="md" onClick={() => setSecondsLeft((s) => s + 60)}>
               +1m
@@ -141,7 +145,7 @@ function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) 
                 setSecondsLeft(block.durationMin * 60);
                 setTimerRunning(false);
               }}
-              aria-label="Reset exercise timer"
+              aria-label={t('common.reset')}
             />
             <Button
               variant="primary"
@@ -152,7 +156,7 @@ function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) 
                 onComplete();
               }}
             >
-              {isLastStep ? 'Finish Session' : 'Done & Next'}
+              {isLastStep ? t('session.finish') : t('session.doneAndNext')}
             </Button>
           </div>
         </div>
@@ -310,6 +314,7 @@ function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) 
 }
 
 export default function SessionPage() {
+  const { t } = useI18n();
   const { workoutId, songId, part } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -351,12 +356,12 @@ export default function SessionPage() {
   if (!workout || !activeBlock) {
     return (
       <Card>
-        <h1>Workout not found</h1>
+        <h1>{t('session.notFound')}</h1>
         <p style={{ marginBlock: 'var(--space-3)', color: 'var(--text-secondary)' }}>
-          This workout no longer exists. Head back to Today or the Routine Builder.
+          {t('today.emptyTitle')}
         </p>
         <Button variant="primary" onClick={() => navigate('/')}>
-          Back to Today
+          {t('session.backToToday')}
         </Button>
       </Card>
     );
@@ -388,18 +393,18 @@ export default function SessionPage() {
   if (finishedSummary) {
     return (
       <Card className={styles.summaryCard}>
-        <Badge tone="success">Session Complete</Badge>
+        <Badge tone="success">{t('session.complete')}</Badge>
         <h1 className={styles.summaryTitle}>{workout.name}</h1>
         <p className={styles.summarySub}>
-          Logged {finishedSummary.completedCount} of {workout.blocks.length} exercises (~{finishedSummary.elapsedMin}{' '}
-          min). Keep showing up daily!
+          {finishedSummary.completedCount} / {workout.blocks.length} {t('common.exercises')} (~
+          {finishedSummary.elapsedMin} {t('common.min')})
         </p>
         <div className={styles.summaryActions}>
           <Button variant="primary" size="md" icon="home" onClick={() => navigate('/')}>
-            Back to Today
+            {t('session.backToToday')}
           </Button>
           <Button variant="secondary" size="md" icon="bar_chart" onClick={() => navigate('/statistics')}>
-            View Statistics
+            {t('session.viewStats')}
           </Button>
         </div>
       </Card>
@@ -411,7 +416,7 @@ export default function SessionPage() {
       <header className={styles.topBar}>
         <div className={styles.topLeft}>
           <Button variant="ghost" size="sm" icon="arrow_back" onClick={() => navigate(-1)}>
-            Exit
+            {t('session.exit')}
           </Button>
           <div>
             <div className={styles.workoutKicker}>{workout.name}</div>
@@ -427,9 +432,9 @@ export default function SessionPage() {
               size="sm"
               icon={wakeLock.isActive ? 'visibility' : 'bedtime'}
               onClick={wakeLock.toggle}
-              title="Prevent your screen from turning off while playing"
+              title={t('session.wakeLock')}
             >
-              {wakeLock.isActive ? 'Screen Awake' : 'Wake Lock'}
+              {wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
             </Button>
           )}
         </div>

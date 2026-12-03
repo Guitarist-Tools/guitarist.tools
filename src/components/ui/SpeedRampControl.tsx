@@ -7,6 +7,7 @@ import {
   type SpeedRampConfig,
   type SpeedRampState,
 } from '../../domain/speedRamp';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './SpeedRampControl.module.css';
 
 const STEP_PRESETS_PERCENT = [2, 5, 10] as const;
@@ -40,12 +41,14 @@ export function SpeedRampControl({
   onChangeConfig,
   onResetRamp,
 }: SpeedRampControlProps) {
+  const { t } = useI18n();
   const popoverId = useId();
   const startId = useId();
   const targetId = useId();
   const stepPresets = bounds.unit === 'percent' ? STEP_PRESETS_PERCENT : STEP_PRESETS_BPM;
   const unitSuffix = bounds.unit === 'percent' ? '%' : ' BPM';
-  const singularNoun = passNoun === 'loops' ? 'loop' : 'bar';
+  const singularNoun = passNoun === 'loops' ? t('ramp.loop') : t('ramp.bar');
+  const pluralNoun = passNoun === 'loops' ? t('ramp.loops') : t('ramp.bars');
 
   const commit = (patch: Partial<SpeedRampConfig>) => {
     const merged = sanitizeSpeedRampConfig({ ...config, ...patch }, bounds);
@@ -54,7 +57,7 @@ export function SpeedRampControl({
 
   const buttonSummary = config.enabled
     ? formatSpeedRampSummary(config, state, bounds.unit)
-    : 'Ramp';
+    : t('ramp.label');
 
   const stepProgressTag = config.enabled
     ? state.reachedTarget
@@ -99,7 +102,7 @@ export function SpeedRampControl({
             <span className="material-symbols-outlined" aria-hidden="true">
               trending_up
             </span>
-            <span className={styles.panelTitle}>Auto-Speed Ramp</span>
+            <span className={styles.panelTitle}>{t('ramp.title')}</span>
           </div>
           <button
             type="button"
@@ -107,13 +110,15 @@ export function SpeedRampControl({
             aria-pressed={config.enabled}
             onClick={() => commit({ enabled: !config.enabled })}
           >
-            {config.enabled ? 'On' : 'Off'}
+            {config.enabled ? t('common.on') : t('common.off')}
           </button>
         </div>
 
         <div className={styles.rangeGrid}>
           <label htmlFor={startId} className={styles.fieldBox}>
-            <span className={styles.fieldLabel}>Start ({bounds.unit === 'percent' ? '%' : 'BPM'})</span>
+            <span className={styles.fieldLabel}>
+              {t('common.start')} ({bounds.unit === 'percent' ? '%' : 'BPM'})
+            </span>
             <input
               id={startId}
               type="number"
@@ -130,7 +135,9 @@ export function SpeedRampControl({
           </label>
 
           <label htmlFor={targetId} className={styles.fieldBox}>
-            <span className={styles.fieldLabel}>Target ({bounds.unit === 'percent' ? '%' : 'BPM'})</span>
+            <span className={styles.fieldLabel}>
+              {t('common.target')} ({bounds.unit === 'percent' ? '%' : 'BPM'})
+            </span>
             <input
               id={targetId}
               type="number"
@@ -149,13 +156,13 @@ export function SpeedRampControl({
 
         <div className={styles.section}>
           <div className={styles.sectionHead}>
-            <span className={styles.sectionLabel}>Step increment</span>
+            <span className={styles.sectionLabel}>{t('ramp.stepIncrement')}</span>
             <span className={`${styles.sectionVal} mono-tabular`}>
               +{config.stepValue}
               {unitSuffix}
             </span>
           </div>
-          <div className={styles.presetRow} role="group" aria-label="Step increment presets">
+          <div className={styles.presetRow} role="group" aria-label={t('ramp.stepIncrement')}>
             {stepPresets.map((stepVal) => (
               <button
                 key={stepVal}
@@ -172,7 +179,7 @@ export function SpeedRampControl({
               type="number"
               min={1}
               max={50}
-              aria-label="Custom step increment"
+              aria-label={t('ramp.stepIncrement')}
               className={`${styles.inlineNum} mono-tabular`}
               value={config.stepValue}
               onChange={(e) => {
@@ -185,12 +192,12 @@ export function SpeedRampControl({
 
         <div className={styles.section}>
           <div className={styles.sectionHead}>
-            <span className={styles.sectionLabel}>Ramp every</span>
+            <span className={styles.sectionLabel}>{t('ramp.rampEvery')}</span>
             <span className={`${styles.sectionVal} mono-tabular`}>
-              {config.passesPerStep} {config.passesPerStep === 1 ? singularNoun : passNoun}
+              {config.passesPerStep} {config.passesPerStep === 1 ? singularNoun : pluralNoun}
             </span>
           </div>
-          <div className={styles.presetRow} role="group" aria-label={`Ramp every N ${passNoun}`}>
+          <div className={styles.presetRow} role="group" aria-label={t('ramp.rampEvery')}>
             {PASSES_PRESETS.map((count) => (
               <button
                 key={count}
@@ -208,12 +215,12 @@ export function SpeedRampControl({
         {supportsAccuracyGate && (
           <div className={styles.section}>
             <div className={styles.sectionHead}>
-              <span className={styles.sectionLabel}>Min accuracy to ramp</span>
+              <span className={styles.sectionLabel}>{t('ramp.minAccuracy')}</span>
               <span className={`${styles.sectionVal} mono-tabular`}>
-                {config.minAccuracyPct === 0 ? 'Always' : `≥ ${config.minAccuracyPct}%`}
+                {config.minAccuracyPct === 0 ? t('ramp.always') : `≥ ${config.minAccuracyPct}%`}
               </span>
             </div>
-            <div className={styles.presetRow} role="group" aria-label="Minimum accuracy gate">
+            <div className={styles.presetRow} role="group" aria-label={t('ramp.minAccuracy')}>
               {ACCURACY_GATE_PRESETS.map((pct) => (
                 <button
                   key={pct}
@@ -222,7 +229,7 @@ export function SpeedRampControl({
                   aria-pressed={config.minAccuracyPct === pct}
                   onClick={() => commit({ minAccuracyPct: pct })}
                 >
-                  {pct === 0 ? 'Any' : `${pct}%`}
+                  {pct === 0 ? t('ramp.any') : `${pct}%`}
                 </button>
               ))}
             </div>
@@ -234,20 +241,33 @@ export function SpeedRampControl({
         <div className={styles.footerRow}>
           <span className={`${styles.statusCopy} mono-tabular`}>
             {!config.enabled
-              ? `Ready: ${formatSpeedRampValue(config.startValue, bounds.unit)} → ${formatSpeedRampValue(config.targetValue, bounds.unit)}`
+              ? t('ramp.ready', {
+                  start: formatSpeedRampValue(config.startValue, bounds.unit),
+                  target: formatSpeedRampValue(config.targetValue, bounds.unit),
+                })
               : state.reachedTarget
-                ? `Target reached (${formatSpeedRampValue(state.currentValue, bounds.unit)})`
+                ? t('ramp.targetReached', {
+                    value: formatSpeedRampValue(state.currentValue, bounds.unit),
+                  })
                 : state.lastGateSkipped
-                  ? `Hold ${formatSpeedRampValue(state.currentValue, bounds.unit)} (below ${config.minAccuracyPct}%)`
-                  : `Now ${formatSpeedRampValue(state.currentValue, bounds.unit)} · ${state.passesAtCurrentStep}/${config.passesPerStep} ${passNoun}`}
+                  ? t('ramp.holdAccuracy', {
+                      value: formatSpeedRampValue(state.currentValue, bounds.unit),
+                      min: config.minAccuracyPct,
+                    })
+                  : t('ramp.nowProgress', {
+                      value: formatSpeedRampValue(state.currentValue, bounds.unit),
+                      current: state.passesAtCurrentStep,
+                      total: config.passesPerStep,
+                      noun: pluralNoun,
+                    })}
           </span>
           <button
             type="button"
             className={styles.resetBtn}
             onClick={onResetRamp}
-            title={`Reset speed back to ${formatSpeedRampValue(config.startValue, bounds.unit)}`}
+            title={t('common.reset')}
           >
-            Reset
+            {t('common.reset')}
           </button>
         </div>
       </div>

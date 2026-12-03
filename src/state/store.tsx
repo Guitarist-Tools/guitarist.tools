@@ -27,6 +27,7 @@ import {
   type TrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
 import { normalizeGuitarTuning, type GuitarTuningConfig } from '../domain/tuning';
+import { normalizeLocale, type LocaleCode } from '../i18n/catalog';
 import { MASTERY_STAGES } from '../data/stages';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
@@ -496,6 +497,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     setData((prev) => ({ ...prev, geminiApiKey: key.trim() || undefined }));
   }, []);
 
+  const setLanguage = useCallback((locale: LocaleCode) => {
+    const safe = normalizeLocale(locale);
+    setData((prev) => (prev.language === safe ? prev : { ...prev, language: safe }));
+  }, []);
+
   const replaceAllData = useCallback((next: PracticeData) => {
     setData(next);
   }, []);
@@ -510,7 +516,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetAllData = useCallback(() => {
-    setData(createInitialPracticeData());
+    setData((prev) => ({
+      ...createInitialPracticeData(),
+      language: prev.language,
+    }));
   }, []);
 
   const value = useMemo<PracticeContextValue>(
@@ -545,6 +554,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       saveRigPreset,
       deleteRigPreset,
       setGeminiApiKey,
+      setLanguage,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,
@@ -580,6 +590,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       saveRigPreset,
       deleteRigPreset,
       setGeminiApiKey,
+      setLanguage,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,

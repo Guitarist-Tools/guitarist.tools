@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Badge, Button, Card } from '../ui/Primitives';
 import { showAppToast } from '../ui/AppToast';
@@ -9,6 +10,7 @@ import styles from '../../pages/SettingsPage.module.css';
  * and visual PDF tab importing. Stored strictly locally (localStorage / Desktop practice.json).
  */
 export function GeminiApiSettingsCard() {
+  const { t } = useI18n();
   const { data, setGeminiApiKey } = usePractice();
   const [draft, setDraft] = useState(data.geminiApiKey ?? '');
   const [isVisible, setIsVisible] = useState(false);
@@ -28,14 +30,14 @@ export function GeminiApiSettingsCard() {
     setDraft(cleaned);
     showAppToast({
       tone: 'success',
-      message: cleaned ? 'Gemini API key saved locally.' : 'Gemini API key removed.',
+      message: cleaned ? t('settings.gemini.savedToast') : t('settings.gemini.removedToast'),
     });
   };
 
   const handleClear = () => {
     setDraft('');
     setGeminiApiKey('');
-    showAppToast({ tone: 'success', message: 'Gemini API key cleared.' });
+    showAppToast({ tone: 'success', message: t('settings.gemini.clearedToast') });
   };
 
   return (
@@ -43,22 +45,21 @@ export function GeminiApiSettingsCard() {
       <div className={styles.rowBetween}>
         <div>
           <h2 id={headingId} className={styles.sectionTitle}>
-            Gemini API Key
+            {t('settings.gemini.title')}
           </h2>
           <p id={helpId} className={styles.sectionSub}>
-            Optional key for visual/scanned PDF guitar tab importing in the Tabs Library. Stored locally on your device
-            only.
+            {t('settings.gemini.sub')}
           </p>
         </div>
         <Badge tone={isConfigured ? 'success' : 'neutral'}>
-          {isConfigured ? 'Configured' : 'Not set'}
+          {isConfigured ? t('common.configured') : t('common.notSet')}
         </Badge>
       </div>
 
       <form className={styles.apiKeyForm} aria-labelledby={headingId} onSubmit={handleSubmit}>
         <div className={styles.apiKeyField}>
           <label htmlFor={inputId} className={styles.apiKeyLabel}>
-            API Key
+            {t('settings.gemini.apiKey')}
           </label>
           <div className={styles.apiKeyRow}>
             <input
@@ -73,7 +74,7 @@ export function GeminiApiSettingsCard() {
               autoCapitalize="none"
               spellCheck={false}
               enterKeyHint="done"
-              placeholder="Paste your Google AI Studio key (AIza…)"
+              placeholder={t('settings.gemini.placeholder')}
               className={`${styles.apiKeyInput} mono-tabular`}
             />
             <Button
@@ -82,17 +83,17 @@ export function GeminiApiSettingsCard() {
               size="sm"
               icon={isVisible ? 'visibility_off' : 'visibility'}
               aria-pressed={isVisible}
-              aria-label={isVisible ? 'Hide Gemini API key' : 'Show Gemini API key'}
+              aria-label={isVisible ? t('common.hide') : t('common.show')}
               onClick={() => setIsVisible((prev) => !prev)}
             >
-              {isVisible ? 'Hide' : 'Show'}
+              {isVisible ? t('common.hide') : t('common.show')}
             </Button>
             <Button type="submit" variant="primary" size="sm" icon="save" disabled={!hasChanges}>
-              Save Key
+              {t('settings.gemini.saveKey')}
             </Button>
             {isConfigured && (
               <Button type="button" variant="ghost" size="sm" icon="delete" onClick={handleClear}>
-                Clear
+                {t('common.clear')}
               </Button>
             )}
           </div>

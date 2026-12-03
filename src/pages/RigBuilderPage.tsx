@@ -5,6 +5,7 @@ import {
   type SavedRigPreset,
 } from '../domain/pedalboard';
 import { TabPlaybackEngine } from '../audio/guitarSynth';
+import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { RigBoardView } from '../components/rig/RigBoardView';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
@@ -12,6 +13,7 @@ import { showAppToast } from '../components/ui/AppToast';
 import styles from '../components/rig/RigBuilder.module.css';
 
 export default function RigBuilderPage() {
+  const { t } = useI18n();
   const { data, setPedalboard, selectRigPreset, saveRigPreset, deleteRigPreset } = usePractice();
   const engineRef = useRef<TabPlaybackEngine | null>(null);
   const [namStatus, setNamStatus] = useState<{
@@ -119,12 +121,9 @@ export default function RigBuilderPage() {
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <span className={styles.kicker}>Studio · Signal Chain, Stompboxes &amp; NAM Amp Rig</span>
-          <h1 className={styles.title}>Rig Builder</h1>
-          <p className={styles.subtitle}>
-            Configure your iconic stompboxes, Neural Amp Modeler (NAM) captures, and Cabinet IRs. Saved rigs appear
-            automatically everywhere you play tabs.
-          </p>
+          <span className={styles.kicker}>{t('rig.kicker')}</span>
+          <h1 className={styles.title}>{t('rig.title')}</h1>
+          <p className={styles.subtitle}>{t('rig.subtitle')}</p>
         </div>
 
         <div className={styles.headerActions}>
@@ -138,10 +137,10 @@ export default function RigBuilderPage() {
             }
           >
             {namStatus.state === 'ready'
-              ? 'NAM WASM Active'
+              ? t('rig.namActive')
               : namStatus.state === 'loading'
-                ? namStatus.message ?? 'Loading NAM…'
-                : 'NAM Ready'}
+                ? namStatus.message ?? t('common.loading')
+                : t('rig.namReady')}
           </Badge>
           <Button
             variant="secondary"
@@ -149,7 +148,7 @@ export default function RigBuilderPage() {
             icon="music_note"
             onClick={() => engineRef.current?.auditionCleanChord()}
           >
-            Audition Chord
+            {t('rig.auditionChord')}
           </Button>
           <Button
             variant="primary"
@@ -157,7 +156,7 @@ export default function RigBuilderPage() {
             icon="electric_bolt"
             onClick={() => engineRef.current?.auditionMetalRiff()}
           >
-            Audition Riff
+            {t('rig.auditionRiff')}
           </Button>
         </div>
       </header>
@@ -166,7 +165,7 @@ export default function RigBuilderPage() {
         <div className={styles.presetBar}>
           <div className={styles.presetFields}>
             <label className={styles.fieldCol}>
-              <span>Saved Rig Preset ({data.savedRigs.length})</span>
+              <span>{t('rig.presets')} ({data.savedRigs.length})</span>
               <select
                 value={activeSavedRig?.id ?? ''}
                 onChange={(e) => handleSelectRig(e.target.value)}
@@ -180,7 +179,7 @@ export default function RigBuilderPage() {
             </label>
 
             <label className={styles.fieldCol} style={{ flex: 1, minInlineSize: '12rem' }}>
-              <span>Rig Name</span>
+              <span>{t('rig.rigName')}</span>
               <input
                 type="text"
                 value={rigNameDraft}
@@ -198,10 +197,10 @@ export default function RigBuilderPage() {
 
           <div className={styles.presetActions}>
             <Button variant="primary" size="sm" icon="save" onClick={handleSaveCurrent}>
-              Save Rig
+              {t('rig.saveRig')}
             </Button>
             <Button variant="secondary" size="sm" icon="content_copy" onClick={handleSaveAsNew}>
-              Save as New
+              {t('rig.saveAsNew')}
             </Button>
             <Button
               variant="danger"
@@ -210,7 +209,7 @@ export default function RigBuilderPage() {
               disabled={!activeSavedRig || data.savedRigs.length <= 1}
               onClick={() => setConfirmDeleteOpen(true)}
             >
-              Delete
+              {t('common.delete')}
             </Button>
           </div>
         </div>
@@ -224,15 +223,15 @@ export default function RigBuilderPage() {
 
       <ModalDialog
         open={confirmDeleteOpen}
-        title="Delete saved rig?"
+        title={t('rig.deleteModalTitle')}
         onClose={() => setConfirmDeleteOpen(false)}
         footer={
           <>
             <Button variant="danger" onClick={handleConfirmDelete}>
-              Delete Rig
+              {t('rig.deleteRig')}
             </Button>
             <Button variant="secondary" autoFocus onClick={() => setConfirmDeleteOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </>
         }

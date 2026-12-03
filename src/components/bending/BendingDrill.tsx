@@ -23,6 +23,7 @@ import {
 import { playBendReference, TargetPitchDrone } from '../../audio/bendReferenceAudio';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Badge, Card, SegmentedControl } from '../ui/Primitives';
 import { BendCurveCard } from './BendCurveCard';
@@ -103,6 +104,7 @@ export function BendingDrill({
   initialStartMidi,
   initialEndMidi,
 }: BendingDrillProps = {}) {
+  const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
   const saved = data.exercisePrefs.bending;
   const guitarTuning = data.guitarTuning;
@@ -556,13 +558,13 @@ export function BendingDrill({
       <Card className={styles.toolbarCard}>
         <div className={styles.topControlRow}>
           <SegmentedControl<BendMode>
-            ariaLabel="Select bending mode"
+            ariaLabel={t('exercises.tab.bending')}
             value={mode}
             onChange={handleModeChange}
             options={[
-              { value: 'regular', label: 'Regular Bend' },
-              { value: 'unison', label: 'Unison Bend' },
-              { value: 'curve', label: 'Bend Curve' },
+              { value: 'regular', label: t('bend.mode.regular') },
+              { value: 'unison', label: t('bend.mode.unison') },
+              { value: 'curve', label: t('bend.mode.curve') },
             ]}
           />
 
@@ -578,25 +580,25 @@ export function BendingDrill({
               </span>
               <span>
                 {pitch.isConnecting
-                  ? `Connecting ${inputShortLabel}…`
+                  ? t('bend.connecting', { input: inputShortLabel })
                   : hasConnectionError
-                    ? 'Retry Guitar Input'
+                    ? t('bend.retryInput')
                     : isConnected
-                      ? `Listening (${inputShortLabel})`
-                      : 'Start Listening'}
+                      ? t('bend.listening', { input: inputShortLabel })
+                      : t('bend.startListening')}
               </span>
             </button>
 
             <button
               type="button"
               className={styles.toolBtn}
-              title="Hear a short guitar demonstration bending from the starting fret up to the target note"
+              title={t('bend.hearTarget')}
               onClick={() => void playBendReference(prompt)}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 volume_up
               </span>
-              <span>Hear Target</span>
+              <span>{t('bend.hearTarget')}</span>
             </button>
 
             <div className={styles.droneCluster}>
@@ -604,13 +606,17 @@ export function BendingDrill({
                 type="button"
                 className={`${styles.toolBtn} ${droneEnabled ? styles.toolBtnActive : ''}`}
                 aria-pressed={droneEnabled}
-                title={`Play a continuous reference tone at ${prompt.targetNoteName} so you can bend by ear until the wobble disappears`}
+                title={t('bend.targetDrone')}
                 onClick={() => setDroneEnabled((v) => !v)}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
                   graphic_eq
                 </span>
-                <span>{droneEnabled ? `Drone: ${prompt.targetNoteName}` : 'Target Drone'}</span>
+                <span>
+                  {droneEnabled
+                    ? t('bend.droneActive', { note: prompt.targetNoteName })
+                    : t('bend.targetDrone')}
+                </span>
               </button>
               <button
                 type="button"
@@ -642,7 +648,7 @@ export function BendingDrill({
               <span className="material-symbols-outlined" aria-hidden="true">
                 skip_next
               </span>
-              <span>Next</span>
+              <span>{t('common.next')}</span>
             </button>
           </div>
         </div>
@@ -672,24 +678,23 @@ export function BendingDrill({
               aria-pressed={intervalId === 'mix'}
               onClick={() => handleIntervalChange('mix')}
             >
-              <span>Random Mix</span>
+              <span>{t('bend.randomMix')}</span>
             </button>
           </div>
 
           <div className={styles.secondaryFilters}>
-            <div className={styles.chipCluster} role="group" aria-label="Target string">
+            <div className={styles.chipCluster} role="group" aria-label={t('bend.allStrings')}>
               {STRING_FILTERS.map((sf) => {
                 const unavailable = mode === 'unison' && !sf.unisonAllowed;
                 const label =
                   sf.value === 'all'
-                    ? sf.label
+                    ? t('bend.allStrings')
                     : `${stringLabels[sf.value] ?? sf.label} (${sf.value + 1})`;
                 return (
                   <button
                     key={String(sf.value)}
                     type="button"
                     disabled={unavailable}
-                    title={unavailable ? 'Not available in Unison Bend mode' : undefined}
                     className={`${styles.chipBtn} ${stringFilter === sf.value ? styles.chipBtnActive : ''}`}
                     aria-pressed={stringFilter === sf.value}
                     onClick={() => handleStringChange(sf.value)}
@@ -702,7 +707,7 @@ export function BendingDrill({
 
             <div className={styles.precisionWrap}>
               <label htmlFor={precisionSelectId} className={styles.inlineLabel}>
-                Tolerance
+                {t('bend.tolerance')}
               </label>
               <select
                 id={precisionSelectId}
@@ -714,8 +719,8 @@ export function BendingDrill({
                   updateExercisePrefs('bending', { precision: next });
                 }}
               >
-                <option value="standard">Standard (±15¢)</option>
-                <option value="studio">Studio (±8¢)</option>
+                <option value="standard">{t('bend.toleranceStandard')}</option>
+                <option value="studio">{t('bend.toleranceStudio')}</option>
               </select>
             </div>
 
@@ -729,15 +734,15 @@ export function BendingDrill({
                 updateExercisePrefs('bending', { autoAdvance: next });
               }}
             >
-              Auto-Next
+              {t('bend.autoNext')}
             </button>
           </div>
         </div>
 
         <div className={styles.filterRow}>
           <div className={styles.rangeConfigRow}>
-            <span className={styles.inlineLabel}>Next Bend</span>
-            <div className={styles.chipCluster} role="radiogroup" aria-label="Next bend assignment order">
+            <span className={styles.inlineLabel}>{t('bend.nextBend')}</span>
+            <div className={styles.chipCluster} role="radiogroup" aria-label={t('bend.nextBend')}>
               <button
                 type="button"
                 role="radio"
@@ -745,7 +750,7 @@ export function BendingDrill({
                 className={`${styles.chipBtn} ${orderMode === 'random' ? styles.chipBtnActive : ''}`}
                 onClick={() => handleOrderChange('random')}
               >
-                Random
+                {t('bend.random')}
               </button>
               <button
                 type="button"
@@ -754,13 +759,13 @@ export function BendingDrill({
                 className={`${styles.chipBtn} ${orderMode === 'sequential' ? styles.chipBtnActive : ''}`}
                 onClick={() => handleOrderChange('sequential')}
               >
-                Sequential
+                {t('bend.sequential')}
               </button>
             </div>
 
             <div className={styles.precisionWrap}>
               <label htmlFor={startNoteSelectId} className={styles.inlineLabel}>
-                Start Note
+                {t('bend.startNote')}
               </label>
               <select
                 id={startNoteSelectId}
@@ -770,7 +775,7 @@ export function BendingDrill({
                   handleRangeChange(e.target.value ? Number(e.target.value) : null, endMidi)
                 }
               >
-                <option value="">Any (Lowest)</option>
+                <option value="">{t('bend.anyLowest')}</option>
                 {noteOptions.map((opt) => (
                   <option key={opt.midi} value={opt.midi}>
                     {opt.label}
@@ -781,7 +786,7 @@ export function BendingDrill({
 
             <div className={styles.precisionWrap}>
               <label htmlFor={endNoteSelectId} className={styles.inlineLabel}>
-                End Note
+                {t('bend.endNote')}
               </label>
               <select
                 id={endNoteSelectId}
@@ -791,7 +796,7 @@ export function BendingDrill({
                   handleRangeChange(startMidi, e.target.value ? Number(e.target.value) : null)
                 }
               >
-                <option value="">Any (Highest)</option>
+                <option value="">{t('bend.anyHighest')}</option>
                 {noteOptions.map((opt) => (
                   <option key={opt.midi} value={opt.midi}>
                     {opt.label}
@@ -813,8 +818,8 @@ export function BendingDrill({
             <>
               {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
               {isConnected && (
-                <div className={styles.signalMeterWrap} title="Live guitar input signal level">
-                  <span className={styles.signalLabel}>Signal</span>
+                <div className={styles.signalMeterWrap} title={t('common.signal')}>
+                  <span className={styles.signalLabel}>{t('common.signal')}</span>
                   <div className={styles.signalTrack} aria-hidden="true">
                     <div
                       className={styles.signalFill}
@@ -825,12 +830,12 @@ export function BendingDrill({
               )}
               <Badge tone={pitch.noteName ? 'info' : hasConnectionError ? 'danger' : 'neutral'}>
                 {pitch.noteName
-                  ? `Live: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
+                  ? `${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
                   : pitch.isConnecting
-                    ? 'Connecting guitar input…'
+                    ? t('bend.connecting', { input: inputShortLabel })
                     : hasConnectionError
-                      ? 'Input disconnected'
-                      : 'Waiting for guitar…'}
+                      ? t('bend.inputDisconnected')
+                      : t('bend.waitingGuitar')}
               </Badge>
               {pitch.devices.length > 1 && (
                 <select
@@ -870,7 +875,7 @@ export function BendingDrill({
               )}
             </>
           ) : (
-            <Badge tone="neutral">Audio idle — click Start Listening to track bends</Badge>
+            <Badge tone="neutral">{t('bend.audioIdle')}</Badge>
           )}
         </div>
       </Card>
@@ -903,7 +908,7 @@ export function BendingDrill({
               </h2>
             </div>
             <button type="button" className={styles.retryLinkBtn} onClick={handleRetrySame}>
-              Retry
+              {t('common.retry')}
             </button>
           </div>
 
@@ -965,23 +970,24 @@ export function BendingDrill({
       <Card className={styles.statsCard}>
         <div className={styles.statsRow}>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Nailed</span>
+            <span className={styles.statLabel}>{t('bend.nailed')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>{stats.completed}</strong>
           </div>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Streak</span>
+            <span className={styles.statLabel}>{t('bend.streak')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>
-              {stats.streak} <span className={styles.statSub}>(best {stats.bestStreak})</span>
+              {stats.streak}{' '}
+              <span className={styles.statSub}>({t('bend.best', { count: stats.bestStreak })})</span>
             </strong>
           </div>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Avg Error</span>
+            <span className={styles.statLabel}>{t('bend.avgError')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>
               {avgAbsError !== null ? `±${avgAbsError.toFixed(1)}¢` : '—'}
             </strong>
           </div>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Intonation Tendency</span>
+            <span className={styles.statLabel}>{t('bend.tendency')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>{tendencyLabel}</strong>
           </div>
           <button
@@ -990,7 +996,7 @@ export function BendingDrill({
             onClick={() => setStats(EMPTY_STATS)}
             disabled={stats.completed === 0}
           >
-            Reset Stats
+            {t('bend.resetStats')}
           </button>
         </div>
       </Card>

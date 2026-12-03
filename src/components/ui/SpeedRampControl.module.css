@@ -68,7 +68,7 @@
   /* Native tethered Popover menu */
   .popoverPanel {
     box-sizing: border-box;
-    inline-size: 18rem;
+    inline-size: min(19.5rem, calc(100vi - 1.5rem));
     padding: var(--space-3);
     overflow: hidden;
     border-radius: var(--radius-md);

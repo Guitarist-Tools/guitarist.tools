@@ -18,11 +18,45 @@ import {
   INTERACTIVE_EXERCISES,
   parseExerciseTabParam,
   parseRhythmPatternParam,
+  type ExerciseCategoryId,
   type ExerciseTabId,
 } from '../domain/exercisesCatalog';
 import type { Subdivision } from '../domain/types';
+import type { TranslationKey } from '../i18n/locales/en';
+import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import styles from './ExercisesPage.module.css';
+
+const CATEGORY_KEYS: Readonly<Record<ExerciseCategoryId, TranslationKey>> = {
+  chords: 'exercises.cat.chords',
+  rhythm: 'exercises.cat.rhythm',
+  lead: 'exercises.cat.lead',
+  fretboard: 'exercises.cat.fretboard',
+};
+
+const EXERCISE_LABEL_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
+  'gallop-sync': 'exercises.tab.gallopSync',
+  'call-response': 'exercises.tab.callResponse',
+  'open-chords': 'exercises.tab.openChords',
+  'barre-chords': 'exercises.tab.barreChords',
+  strumming: 'exercises.tab.strumming',
+  bending: 'exercises.tab.bending',
+  legato: 'exercises.tab.legato',
+  'caged-shapes': 'exercises.tab.cagedShapes',
+  'scale-heatmap': 'exercises.tab.scaleHeatmap',
+};
+
+const EXERCISE_DESC_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
+  'gallop-sync': 'exercises.desc.gallopSync',
+  'call-response': 'exercises.desc.callResponse',
+  'open-chords': 'exercises.desc.openChords',
+  'barre-chords': 'exercises.desc.barreChords',
+  strumming: 'exercises.desc.strumming',
+  bending: 'exercises.desc.bending',
+  legato: 'exercises.desc.legato',
+  'caged-shapes': 'exercises.desc.cagedShapes',
+  'scale-heatmap': 'exercises.desc.scaleHeatmap',
+};
 
 interface CagedExercisePanelProps {
   readonly drillMode: CagedDrillMode;
@@ -99,6 +133,7 @@ function CagedExercisePanel({ drillMode }: CagedExercisePanelProps) {
  * navigation rail on desktop and a grouped `<optgroup>` switcher on narrow viewports.
  */
 export default function ExercisesPage() {
+  const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const { isDesktopApp } = getRuntimeCapabilities();
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -149,17 +184,17 @@ export default function ExercisesPage() {
       {/* Compact mobile / narrow-screen grouped selector */}
       <div className={styles.mobileBar}>
         <label className={styles.mobilePicker}>
-          <span className="sr-only">Choose practice exercise</span>
+          <span className="sr-only">{t('exercises.title')}</span>
           <select
             value={activeTab}
             onChange={(e) => handleTabChange(e.target.value as ExerciseTabId)}
-            aria-label="Practice exercise"
+            aria-label={t('exercises.title')}
           >
             {grouped.map(({ category, exercises }) => (
-              <optgroup key={category.id} label={category.label}>
+              <optgroup key={category.id} label={t(CATEGORY_KEYS[category.id])}>
                 {exercises.map((ex) => (
                   <option key={ex.id} value={ex.id}>
-                    {ex.label}
+                    {t(EXERCISE_LABEL_KEYS[ex.id])}
                   </option>
                 ))}
               </optgroup>
@@ -170,15 +205,15 @@ export default function ExercisesPage() {
 
       {/* Scalable categorized desktop sidebar rail */}
       {!railCollapsed && (
-        <aside className={styles.rail} aria-label="Practice exercises">
+        <aside className={styles.rail} aria-label={t('exercises.title')}>
           <div className={styles.railHeader}>
-            <span className={styles.railTitle}>Exercises</span>
+            <span className={styles.railTitle}>{t('exercises.title')}</span>
             <button
               type="button"
               className={styles.railCollapseBtn}
               onClick={() => setRailCollapsed(true)}
-              aria-label="Collapse exercises sidebar"
-              title="Collapse sidebar for focus mode"
+              aria-label={t('common.hide')}
+              title={t('common.hide')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 left_panel_close
@@ -189,7 +224,7 @@ export default function ExercisesPage() {
           <nav className={styles.railGroups}>
             {grouped.map(({ category, exercises }) => (
               <div key={category.id} className={styles.railGroup}>
-                <div className={styles.railGroupLabel}>{category.label}</div>
+                <div className={styles.railGroupLabel}>{t(CATEGORY_KEYS[category.id])}</div>
                 <ul className={styles.railList}>
                   {exercises.map((ex) => {
                     const isActive = ex.id === activeTab;
@@ -204,7 +239,7 @@ export default function ExercisesPage() {
                           <span className="material-symbols-outlined" aria-hidden="true">
                             {ex.icon}
                           </span>
-                          <span className={styles.railItemLabel}>{ex.label}</span>
+                          <span className={styles.railItemLabel}>{t(EXERCISE_LABEL_KEYS[ex.id])}</span>
                         </button>
                       </li>
                     );
@@ -225,21 +260,22 @@ export default function ExercisesPage() {
                 type="button"
                 className={styles.railExpandBtn}
                 onClick={() => setRailCollapsed(false)}
-                aria-label="Show exercises sidebar"
-                title="Show exercises sidebar"
+                aria-label={t('exercises.title')}
+                title={t('exercises.title')}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
                   left_panel_open
                 </span>
-                <span>Exercises</span>
+                <span>{t('exercises.title')}</span>
               </button>
             )}
             <span className={styles.kicker}>
-              {activeCategory.label} · {isDesktopApp ? 'Low-Latency Audio' : 'Real-Time Mic'}
+              {t(CATEGORY_KEYS[activeCategory.id])} ·{' '}
+              {isDesktopApp ? t('exercises.badge.lowLatency') : t('exercises.badge.realTimeMic')}
             </span>
           </div>
-          <h1 className={styles.title}>{activeSpec.label}</h1>
-          <p className={styles.subtitle}>{activeSpec.description}</p>
+          <h1 className={styles.title}>{t(EXERCISE_LABEL_KEYS[activeSpec.id])}</h1>
+          <p className={styles.subtitle}>{t(EXERCISE_DESC_KEYS[activeSpec.id])}</p>
         </header>
 
         <div className={styles.panel}>{renderExercisePanel[activeTab]()}</div>

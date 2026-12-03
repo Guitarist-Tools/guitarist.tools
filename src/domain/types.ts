@@ -4,6 +4,7 @@ import type { ExercisePreferences } from './exercisePrefs';
 import type { ExerciseWidgetConfig } from './routineWidgets';
 import type { TrackStudioPreferences } from './trackStudioPrefs';
 import type { GuitarTuningConfig } from './tuning';
+import type { LocaleCode } from '../i18n/catalog';
 
 export type CagedShape = 'C' | 'A' | 'G' | 'E' | 'D';
 
@@ -207,6 +208,8 @@ export interface PracticeData {
   dismissedFactoryRigIds?: string[];
   activeRigId?: string;
   geminiApiKey?: string;
+  /** User-selected interface language persisted across sessions; defaults to `'en'`. */
+  language?: LocaleCode;
   metronomeSound: MetronomeSound;
   metronomeSubdivision: Subdivision;
   lastSubdivisionByExercise: Record<string, Subdivision>;

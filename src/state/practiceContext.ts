@@ -18,6 +18,7 @@ import type {
   TrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
 import type { GuitarTuningConfig } from '../domain/tuning';
+import type { LocaleCode } from '../i18n/catalog';
 
 export interface TrackMixPresetPatch {
   readonly masterVolume?: number;
@@ -62,6 +63,7 @@ export interface PracticeContextValue {
   saveRigPreset: (rig: SavedRigPreset) => void;
   deleteRigPreset: (rigId: string) => void;
   setGeminiApiKey: (key: string) => void;
+  setLanguage: (locale: LocaleCode) => void;
   replaceAllData: (next: PracticeData) => void;
   resetStatisticsOnly: () => void;
   resetAllData: () => void;

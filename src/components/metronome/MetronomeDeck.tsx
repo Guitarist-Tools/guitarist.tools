@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MetronomeSound, Subdivision } from '../../domain/types';
 import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { useI18n } from '../../i18n/useI18n';
 import { Button } from '../ui/Primitives';
 import styles from './MetronomeDeck.module.css';
 
-const SUBDIVISIONS: readonly { value: Subdivision; label: string; short: string }[] = [
-  { value: 1, label: 'Quarter (1/4)', short: '1/4' },
-  { value: 2, label: 'Eighth (1/8)', short: '1/8' },
-  { value: 3, label: 'Triplet (1/8T)', short: '1/8T' },
-  { value: 4, label: 'Sixteenth (1/16)', short: '1/16' },
+const SUBDIVISIONS: readonly { value: Subdivision; labelKey: TranslationKey; short: string }[] = [
+  { value: 1, labelKey: 'metronome.quarter', short: '1/4' },
+  { value: 2, labelKey: 'metronome.eighth', short: '1/8' },
+  { value: 3, labelKey: 'metronome.triplet', short: '1/8T' },
+  { value: 4, labelKey: 'metronome.sixteenth', short: '1/16' },
 ];
 
-const SOUNDS: readonly { value: MetronomeSound; label: string }[] = [
-  { value: 'woodblock', label: 'Wood' },
-  { value: 'synth', label: 'Click' },
-  { value: 'cowbell', label: 'Bell' },
+const SOUNDS: readonly { value: MetronomeSound; labelKey: TranslationKey }[] = [
+  { value: 'woodblock', labelKey: 'metronome.wood' },
+  { value: 'synth', labelKey: 'metronome.click' },
+  { value: 'cowbell', labelKey: 'metronome.bell' },
 ];
 
 export interface MetronomeDeckProps {
@@ -141,6 +143,7 @@ export function MetronomeDeck({
     window.setTimeout(() => setJustLogged(false), 1600);
   };
 
+  const { t } = useI18n();
   const notesPerSec = ((bpm * subdivision) / 60).toFixed(1);
 
   return (
@@ -158,9 +161,13 @@ export function MetronomeDeck({
         </div>
 
         <div className={styles.metaReadout}>
-          <span className="mono-tabular">{notesPerSec} notes/sec</span>
+          <span className="mono-tabular">{t('metronome.notesPerSec', { rate: notesPerSec })}</span>
           {personalBestBpm != null && <span className={styles.pbChip}>PB {personalBestBpm}</span>}
-          {graduationBpm != null && <span className={styles.goalChip}>Goal {graduationBpm}</span>}
+          {graduationBpm != null && (
+            <span className={styles.goalChip}>
+              {t('common.target')} {graduationBpm}
+            </span>
+          )}
         </div>
       </div>
 
@@ -207,11 +214,11 @@ export function MetronomeDeck({
           className={styles.playBtn}
           onClick={togglePlay}
         >
-          {isPlaying ? 'Stop Click' : 'Start Click'}
+          {isPlaying ? t('metronome.stopClick') : t('metronome.startClick')}
         </Button>
 
         <Button variant="secondary" size="md" icon="touch_app" onClick={handleTap}>
-          Tap
+          {t('metronome.tap')}
         </Button>
 
         {onLogBpm && (
@@ -221,13 +228,13 @@ export function MetronomeDeck({
             icon={justLogged ? 'check' : 'bookmark_add'}
             onClick={handleLogClick}
           >
-            {justLogged ? 'Logged!' : `Log ${bpm}`}
+            {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}
           </Button>
         )}
       </div>
 
       <div className={styles.configRow}>
-        <div className={styles.chipGroup} role="radiogroup" aria-label="Metronome subdivision">
+        <div className={styles.chipGroup} role="radiogroup" aria-label={t('tools.metronome')}>
           {SUBDIVISIONS.map((sub) => (
             <button
               key={sub.value}
@@ -236,7 +243,7 @@ export function MetronomeDeck({
               aria-checked={subdivision === sub.value}
               className={`${styles.chip} ${subdivision === sub.value ? styles.chipActive : ''}`}
               onClick={() => onSubdivisionChange(sub.value)}
-              title={sub.label}
+              title={t(sub.labelKey)}
             >
               {sub.short}
             </button>
@@ -245,7 +252,7 @@ export function MetronomeDeck({
 
         <div className={styles.rightConfig}>
           <label className={styles.meterSelect}>
-            <span className="sr-only">Beats per bar</span>
+            <span className="sr-only">{t('tools.metronome')}</span>
             <select
               value={beats}
               onChange={(e) => {
@@ -263,7 +270,7 @@ export function MetronomeDeck({
             </select>
           </label>
 
-          <div className={styles.chipGroup} role="radiogroup" aria-label="Click sound">
+          <div className={styles.chipGroup} role="radiogroup" aria-label={t('tools.metronome')}>
             {SOUNDS.map((snd) => (
               <button
                 key={snd.value}
@@ -273,7 +280,7 @@ export function MetronomeDeck({
                 className={`${styles.chip} ${soundType === snd.value ? styles.chipActive : ''}`}
                 onClick={() => onSoundChange(snd.value)}
               >
-                {snd.label}
+                {t(snd.labelKey)}
               </button>
             ))}
           </div>

@@ -1,6 +1,8 @@
 import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { AppToastHost } from '../ui/AppToastHost';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
@@ -9,55 +11,56 @@ import styles from './AppShell.module.css';
 
 interface NavItem {
   to: string;
-  label: string;
+  labelKey: TranslationKey;
   icon: string;
   end?: boolean;
   desktopOnly?: boolean;
 }
 
 interface NavGroup {
-  label: string;
+  labelKey: TranslationKey;
   items: readonly NavItem[];
 }
 
 const NAV_GROUPS: readonly NavGroup[] = [
   {
-    label: 'Practice',
+    labelKey: 'nav.group.practice',
     items: [
-      { to: '/', label: 'Today', icon: 'play_circle', end: true },
-      { to: '/exercises', label: 'Exercises', icon: 'graphic_eq' },
-      { to: '/workouts', label: 'Builder', icon: 'tune' },
-      { to: '/tabs', label: 'Tabs', icon: 'queue_music' },
-      { to: '/statistics', label: 'Statistics', icon: 'bar_chart' },
+      { to: '/', labelKey: 'nav.today', icon: 'play_circle', end: true },
+      { to: '/exercises', labelKey: 'nav.exercises', icon: 'graphic_eq' },
+      { to: '/workouts', labelKey: 'nav.builder', icon: 'tune' },
+      { to: '/tabs', labelKey: 'nav.tabs', icon: 'queue_music' },
+      { to: '/statistics', labelKey: 'nav.statistics', icon: 'bar_chart' },
     ],
   },
   {
-    label: 'Studio',
+    labelKey: 'nav.group.studio',
     items: [
-      { to: '/rig-builder', label: 'Rig Builder', icon: 'settings_input_component' },
-      { to: '/track-extraction', label: 'Songs', icon: 'album', desktopOnly: true },
-      { to: '/tools', label: 'Tools', icon: 'straighten' },
-      { to: '/settings', label: 'Settings', icon: 'settings' },
+      { to: '/rig-builder', labelKey: 'nav.rigBuilder', icon: 'settings_input_component' },
+      { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album', desktopOnly: true },
+      { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
+      { to: '/settings', labelKey: 'nav.settings', icon: 'settings' },
     ],
   },
 ];
 
 const MOBILE_TABS: readonly NavItem[] = [...NAV_GROUPS[0]!.items];
 
-const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; title: string }> = [
-  { match: (p) => p === '/' || p === '/today', title: 'Daily Practice · guitarist.tools' },
-  { match: (p) => p.startsWith('/exercises'), title: 'Exercises · guitarist.tools' },
-  { match: (p) => p.startsWith('/workouts'), title: 'Routine Builder · guitarist.tools' },
-  { match: (p) => p.startsWith('/session'), title: 'Practice Session · guitarist.tools' },
-  { match: (p) => p.startsWith('/tabs'), title: 'Tabs · guitarist.tools' },
-  { match: (p) => p.startsWith('/statistics'), title: 'Statistics · guitarist.tools' },
-  { match: (p) => p.startsWith('/rig-builder'), title: 'Rig Builder · guitarist.tools' },
-  { match: (p) => p.startsWith('/track-extraction'), title: 'Songs Studio · guitarist.tools' },
-  { match: (p) => p.startsWith('/tools'), title: 'Studio Tools · guitarist.tools' },
-  { match: (p) => p.startsWith('/settings'), title: 'Settings · guitarist.tools' },
+const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: TranslationKey }> = [
+  { match: (p) => p === '/' || p === '/today', titleKey: 'route.today' },
+  { match: (p) => p.startsWith('/exercises'), titleKey: 'route.exercises' },
+  { match: (p) => p.startsWith('/workouts'), titleKey: 'route.workouts' },
+  { match: (p) => p.startsWith('/session'), titleKey: 'route.session' },
+  { match: (p) => p.startsWith('/tabs'), titleKey: 'route.tabs' },
+  { match: (p) => p.startsWith('/statistics'), titleKey: 'route.statistics' },
+  { match: (p) => p.startsWith('/rig-builder'), titleKey: 'route.rigBuilder' },
+  { match: (p) => p.startsWith('/track-extraction'), titleKey: 'route.songs' },
+  { match: (p) => p.startsWith('/tools'), titleKey: 'route.tools' },
+  { match: (p) => p.startsWith('/settings'), titleKey: 'route.settings' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const { isDesktopApp } = getRuntimeCapabilities();
   const location = useLocation();
   const navigate = useNavigate();
@@ -68,11 +71,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     location.pathname.startsWith('/session/') ||
     location.pathname.startsWith('/tabs');
 
-  // Keep document.title synchronized with the active SPA route (WCAG 2.4.2)
+  // Keep document.title synchronized with the active SPA route & language (WCAG 2.4.2)
   useEffect(() => {
     const entry = ROUTE_TITLES.find((r) => r.match(location.pathname));
-    document.title = entry ? entry.title : 'guitarist.tools — Studio Precision Practice';
-  }, [location.pathname]);
+    document.title = entry ? t(entry.titleKey) : 'guitarist.tools — Studio Precision Practice';
+  }, [location.pathname, t]);
 
   // Global Cmd/Ctrl+K shortcut for Quick Command Palette
   useEffect(() => {
@@ -111,7 +114,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className={styles.shell}>
       <a href="#main-content" className="skip-link">
-        Skip to content
+        {t('nav.skipToContent')}
       </a>
 
       <aside className={styles.sidebar}>
@@ -140,14 +143,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="material-symbols-outlined" aria-hidden="true">
             search
           </span>
-          <span className={styles.quickJumpLabel}>Quick jump…</span>
+          <span className={styles.quickJumpLabel}>{t('nav.quickJump')}</span>
           <kbd className={styles.quickJumpKbd}>⌘K</kbd>
         </button>
 
         <nav className={styles.sideNav} aria-label="Primary">
           {NAV_GROUPS.map((group) => (
-            <div key={group.label} className={styles.navGroup}>
-              <div className={styles.navGroupLabel}>{group.label}</div>
+            <div key={group.labelKey} className={styles.navGroup}>
+              <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
               <div className={styles.navGroupList}>
                 {group.items.map((item) => (
                   <NavLink
@@ -162,9 +165,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <span className="material-symbols-outlined" aria-hidden="true">
                       {item.icon}
                     </span>
-                    <span className={styles.sideLinkLabel}>{item.label}</span>
+                    <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
                     {item.desktopOnly && !isDesktopApp && (
-                      <span className={styles.desktopTag}>Desktop</span>
+                      <span className={styles.desktopTag}>{t('common.desktop')}</span>
                     )}
                   </NavLink>
                 ))}
@@ -243,7 +246,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="material-symbols-outlined" aria-hidden="true">
               {item.icon}
             </span>
-            <span className={styles.mobileLabel}>{item.label}</span>
+            <span className={styles.mobileLabel}>{t(item.labelKey)}</span>
           </NavLink>
         ))}
       </nav>

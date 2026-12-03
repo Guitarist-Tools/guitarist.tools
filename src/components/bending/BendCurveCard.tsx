@@ -9,7 +9,16 @@ import {
   type BendCurveShapeId,
   type BendCurveSnapshot,
 } from '../../domain/bendCurve';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './BendCurveCard.module.css';
+
+const CURVE_SHAPE_LABEL_KEYS: Readonly<Record<BendCurveShapeId, TranslationKey>> = {
+  'bend-hold': 'bend.curve.hold',
+  'bend-release': 'bend.curve.bendRel',
+  'pre-bend-release': 'bend.curve.preBend',
+  vibrato: 'bend.curve.vibrato',
+};
 
 interface BendCurveCardProps {
   readonly prompt: BendPrompt;
@@ -56,6 +65,7 @@ export function BendCurveCard({
   onDurationChange,
   onArmOrReset,
 }: BendCurveCardProps) {
+  const { t } = useI18n();
   const shapeSpec = getBendCurveShapeSpec(shapeId);
   const minCents = -45;
   const maxCents = prompt.targetCents + 85;
@@ -146,7 +156,7 @@ export function BendCurveCard({
               title={spec.description}
               onClick={() => onShapeChange(spec.id)}
             >
-              {spec.shortLabel}
+              {t(CURVE_SHAPE_LABEL_KEYS[spec.id])}
             </button>
           ))}
         </div>
@@ -239,7 +249,7 @@ export function BendCurveCard({
         <div className={styles.canvasFooter}>
           <span className={styles.curveHint}>{shapeSpec.description}</span>
           <button type="button" className={styles.armBtn} onClick={onArmOrReset}>
-            {snapshot.status === 'complete' ? 'Try Again' : 'Reset Sweep'}
+            {snapshot.status === 'complete' ? t('bend.curve.tryAgain') : t('bend.curve.resetSweep')}
           </button>
         </div>
       </div>

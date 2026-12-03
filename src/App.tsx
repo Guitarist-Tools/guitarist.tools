@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { PracticeProvider } from './state/store';
+import { I18nProvider } from './i18n/I18nProvider';
 import { NavigationGuardProvider } from './state/navigationGuard';
 import { AppShell } from './components/layout/AppShell';
 import { RouteErrorBoundary } from './components/layout/RouteErrorBoundary';
@@ -27,31 +28,33 @@ export function App() {
 
   return (
     <PracticeProvider>
-      <NavigationGuardProvider>
-        <AppShell>
-          <RouteErrorBoundary resetKey={location.pathname}>
-            <Suspense fallback={<div aria-busy="true" style={{ padding: 'var(--space-6)' }}>Loading…</div>}>
-              <Routes>
-                <Route path="/" element={<TodayPage />} />
-                <Route path="/today" element={<Navigate to="/" replace />} />
-                <Route path="/exercises" element={<ExercisesPage />} />
-                <Route path="/workouts" element={<WorkoutsPage />} />
-                <Route path="/tabs" element={<TabBuilderPage />} />
-                <Route path="/statistics" element={<StatisticsPage />} />
-                <Route path="/session/daily" element={<SessionPage />} />
-                <Route path="/session/song/:songId/:part" element={<SessionPage />} />
-                <Route path="/session/:workoutId" element={<SessionPage />} />
-                <Route path="/tab-builder" element={<TabBuilderRedirect />} />
-                <Route path="/rig-builder" element={<RigBuilderPage />} />
-                <Route path="/track-extraction" element={<TrackExtractionPage />} />
-                <Route path="/tools" element={<ToolsPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="*" element={<Navigate to="/" replace />} />
-              </Routes>
-            </Suspense>
-          </RouteErrorBoundary>
-        </AppShell>
-      </NavigationGuardProvider>
+      <I18nProvider>
+        <NavigationGuardProvider>
+          <AppShell>
+            <RouteErrorBoundary resetKey={location.pathname}>
+              <Suspense fallback={<div aria-busy="true" style={{ padding: 'var(--space-6)' }}>Loading…</div>}>
+                <Routes>
+                  <Route path="/" element={<TodayPage />} />
+                  <Route path="/today" element={<Navigate to="/" replace />} />
+                  <Route path="/exercises" element={<ExercisesPage />} />
+                  <Route path="/workouts" element={<WorkoutsPage />} />
+                  <Route path="/tabs" element={<TabBuilderPage />} />
+                  <Route path="/statistics" element={<StatisticsPage />} />
+                  <Route path="/session/daily" element={<SessionPage />} />
+                  <Route path="/session/song/:songId/:part" element={<SessionPage />} />
+                  <Route path="/session/:workoutId" element={<SessionPage />} />
+                  <Route path="/tab-builder" element={<TabBuilderRedirect />} />
+                  <Route path="/rig-builder" element={<RigBuilderPage />} />
+                  <Route path="/track-extraction" element={<TrackExtractionPage />} />
+                  <Route path="/tools" element={<ToolsPage />} />
+                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="*" element={<Navigate to="/" replace />} />
+                </Routes>
+              </Suspense>
+            </RouteErrorBoundary>
+          </AppShell>
+        </NavigationGuardProvider>
+      </I18nProvider>
     </PracticeProvider>
   );
 }

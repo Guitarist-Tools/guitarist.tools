@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { resolveActiveTodayWorkout } from '../../domain/todayWorkout';
+import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { useTheme } from '../../state/useTheme';
@@ -25,6 +26,7 @@ interface CommandPaletteProps {
  * Global Cmd/Ctrl+K quick command palette for keyboard-first navigation and studio actions.
  */
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const { data } = usePractice();
   const { preference, setPreference } = useTheme();
@@ -46,28 +48,31 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     };
 
     const activeToday = resolveActiveTodayWorkout(data);
+    const navGroup = t('palette.group.navigate');
+    const actionGroup = t('palette.group.action');
+    const appearanceGroup = t('palette.group.appearance');
     const list: PaletteCommand[] = [
-      { id: 'nav-today', label: 'Go to Today', group: 'Navigate', icon: 'play_circle', keywords: 'home daily practice', run: () => go('/') },
-      { id: 'nav-exercises', label: 'Go to Exercises', group: 'Navigate', icon: 'graphic_eq', keywords: 'gallop bend legato caged heatmap', run: () => go('/exercises') },
-      { id: 'nav-builder', label: 'Go to Routine Builder', group: 'Navigate', icon: 'tune', keywords: 'workouts routines drag drop', run: () => go('/workouts') },
-      { id: 'nav-tabs', label: 'Go to Tabs Library', group: 'Navigate', icon: 'queue_music', keywords: 'guitar pro editor pdf musicxml', run: () => go('/tabs') },
-      { id: 'nav-stats', label: 'Go to Statistics', group: 'Navigate', icon: 'bar_chart', keywords: 'streak history bpm analytics', run: () => go('/statistics') },
-      { id: 'nav-rig', label: 'Go to Rig Builder', group: 'Navigate', icon: 'settings_input_component', keywords: 'amp nam pedalboard stompbox cab ir', run: () => go('/rig-builder') },
-      { id: 'nav-songs', label: 'Go to Songs Studio', group: 'Navigate', icon: 'album', keywords: 'stems tracks extraction recording', run: () => go('/track-extraction') },
-      { id: 'nav-tools', label: 'Go to Studio Tools', group: 'Navigate', icon: 'straighten', keywords: 'caged fretboard metronome tuner', run: () => go('/tools') },
-      { id: 'nav-settings', label: 'Go to Settings', group: 'Navigate', icon: 'settings', keywords: 'tuning backup json theme gemini api', run: () => go('/settings') },
+      { id: 'nav-today', label: t('palette.goToday'), group: navGroup, icon: 'play_circle', keywords: 'home daily practice today', run: () => go('/') },
+      { id: 'nav-exercises', label: t('palette.goExercises'), group: navGroup, icon: 'graphic_eq', keywords: 'gallop bend legato caged heatmap exercises', run: () => go('/exercises') },
+      { id: 'nav-builder', label: t('palette.goBuilder'), group: navGroup, icon: 'tune', keywords: 'workouts routines drag drop builder', run: () => go('/workouts') },
+      { id: 'nav-tabs', label: t('palette.goTabs'), group: navGroup, icon: 'queue_music', keywords: 'guitar pro editor pdf musicxml tabs', run: () => go('/tabs') },
+      { id: 'nav-stats', label: t('palette.goStats'), group: navGroup, icon: 'bar_chart', keywords: 'streak history bpm analytics statistics', run: () => go('/statistics') },
+      { id: 'nav-rig', label: t('palette.goRig'), group: navGroup, icon: 'settings_input_component', keywords: 'amp nam pedalboard stompbox cab ir rig', run: () => go('/rig-builder') },
+      { id: 'nav-songs', label: t('palette.goSongs'), group: navGroup, icon: 'album', keywords: 'stems tracks extraction recording songs', run: () => go('/track-extraction') },
+      { id: 'nav-tools', label: t('palette.goTools'), group: navGroup, icon: 'straighten', keywords: 'caged fretboard metronome tuner tools', run: () => go('/tools') },
+      { id: 'nav-settings', label: t('palette.goSettings'), group: navGroup, icon: 'settings', keywords: 'tuning backup json theme gemini api language settings', run: () => go('/settings') },
       {
         id: 'act-new-routine',
-        label: 'Create New Practice Routine',
-        group: 'Action',
+        label: t('palette.newRoutine'),
+        group: actionGroup,
         icon: 'add',
         keywords: 'workout builder new',
         run: () => go('/workouts?new=1'),
       },
       {
         id: 'act-theme-toggle',
-        label: preference === 'light' ? 'Switch to Dark Appearance' : 'Switch to Light Appearance',
-        group: 'Appearance',
+        label: preference === 'light' ? t('palette.switchDark') : t('palette.switchLight'),
+        group: appearanceGroup,
         icon: preference === 'light' ? 'dark_mode' : 'light_mode',
         keywords: 'theme color scheme dark light',
         run: () => {
@@ -80,8 +85,8 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     if (activeToday && activeToday.blocks.length > 0) {
       list.unshift({
         id: 'act-start-today',
-        label: `Start Today's Session: ${activeToday.name}`,
-        group: 'Action',
+        label: t('palette.startToday', { name: activeToday.name }),
+        group: actionGroup,
         icon: 'play_arrow',
         keywords: 'begin practice run routine',
         run: () => go(`/session/${activeToday.id}`),
@@ -89,7 +94,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     }
 
     return list;
-  }, [data, guardAction, navigate, onClose, preference, setPreference]);
+  }, [data, guardAction, navigate, onClose, preference, setPreference, t]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -131,12 +136,12 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   return (
     <ModalDialog
       open={open}
-      title="Quick Command Palette"
+      title={t('palette.title')}
       onClose={handleClose}
       footer={
         <div className={styles.hintRow}>
           <span>
-            <kbd>↑</kbd> <kbd>↓</kbd> Navigate · <kbd>Enter</kbd> Select · <kbd>Esc</kbd> Close
+            <kbd>↑</kbd> <kbd>↓</kbd> {t('palette.hintNavigate')} · <kbd>Enter</kbd> {t('palette.hintSelect')} · <kbd>Esc</kbd> {t('palette.hintClose')}
           </span>
           <span>
             <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd>
@@ -152,8 +157,8 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
           ref={inputRef}
           type="search"
           className={styles.searchInput}
-          placeholder="Jump to page or run studio action…"
-          aria-label="Filter commands"
+          placeholder={t('palette.placeholder')}
+          aria-label={t('palette.placeholder')}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -164,7 +169,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       </div>
 
       {filtered.length === 0 ? (
-        <div className={styles.empty}>No matching pages or actions for &ldquo;{query}&rdquo;.</div>
+        <div className={styles.empty}>{t('palette.noResults')}</div>
       ) : (
         <ul className={styles.list} role="listbox" aria-label="Quick commands">
           {filtered.map((cmd, idx) => (

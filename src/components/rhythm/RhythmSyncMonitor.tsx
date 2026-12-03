@@ -15,6 +15,8 @@ import {
 import { MetronomeEngine, type MetronomeStepInfo } from '../../audio/metronome';
 import { getWebChannelOptions, type WebInputChannelMode } from '../../audio/channelSelection';
 import { rhythmInput } from '../../audio/rhythmInput';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { getExerciseStats } from '../../domain/progress';
 import {
@@ -32,10 +34,10 @@ import { RhythmSyncCanvas, type RhythmCanvasStateRef } from './RhythmSyncCanvas'
 import { TimingTelemetryCard } from './TimingTelemetryCard';
 import styles from './RhythmSyncMonitor.module.css';
 
-const SOUNDS: readonly { value: MetronomeSound; label: string }[] = [
-  { value: 'woodblock', label: 'Wood' },
-  { value: 'synth', label: 'Click' },
-  { value: 'cowbell', label: 'Bell' },
+const SOUNDS: readonly { value: MetronomeSound; labelKey: TranslationKey }[] = [
+  { value: 'woodblock', labelKey: 'metronome.wood' },
+  { value: 'synth', labelKey: 'metronome.click' },
+  { value: 'cowbell', labelKey: 'metronome.bell' },
 ];
 
 const CLICK_SUBDIVISIONS: readonly { value: ClickSubdivision; label: string }[] = [
@@ -55,6 +57,7 @@ interface RhythmSyncMonitorProps {
 
 /** Interactive guitar-to-metronome rhythm synchronization trainer (Gallop, Downpicking, 16ths). */
 export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMonitorProps) {
+  const { t } = useI18n();
   const {
     data,
     logBpm,
@@ -461,7 +464,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
         <Card className={styles.controlCard}>
           <div className={styles.cardTop}>
             <div className={styles.cardHeadCopy}>
-              <h3 className={styles.cardHeading}>Guitar Audio Input</h3>
+              <h3 className={styles.cardHeading}>{t('rhythm.guitarInput')}</h3>
               <p
                 className={styles.cardHint}
                 title={
@@ -481,7 +484,11 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
               icon={isConnected ? 'mic_off' : 'mic'}
               onClick={() => (isConnected ? rhythmInput.disconnect() : void rhythmInput.connect())}
             >
-              {inputSnap.status === 'connecting' ? 'Connecting…' : isConnected ? 'Disconnect' : 'Enable Mic'}
+              {inputSnap.status === 'connecting'
+                ? t('common.loading')
+                : isConnected
+                  ? t('rhythm.disconnect')
+                  : t('rhythm.enableMic')}
             </Button>
           </div>
 
@@ -592,7 +599,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
                 if (!isPlaying) togglePlay();
               }}
             >
-              {calibrating ? `Play 8 quarter notes (${calibrationCount}/8)…` : 'Auto-Calibrate Latency'}
+              {calibrating ? `${calibrationCount}/8…` : t('rhythm.autoCalibrate')}
             </Button>
             <span className={styles.calHint}>Zeros out USB-C / OS audio delay</span>
           </div>
@@ -601,10 +608,10 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
         <Card className={styles.controlCard}>
           <div className={styles.cardTop}>
             <div>
-              <h3 className={styles.cardHeading}>Metronome Lock</h3>
+              <h3 className={styles.cardHeading}>{t('rhythm.metronomeLock')}</h3>
               <p className={styles.cardHint}>Press Spacebar to start/stop the click.</p>
             </div>
-            <div className={styles.soundChips} role="radiogroup" aria-label="Click sound">
+            <div className={styles.soundChips} role="radiogroup" aria-label={t('tools.metronome')}>
               {SOUNDS.map((s) => (
                 <button
                   key={s.value}
@@ -614,7 +621,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
                   className={`${styles.soundChip} ${data.metronomeSound === s.value ? styles.soundChipActive : ''}`}
                   onClick={() => setMetronomeSound(s.value)}
                 >
-                  {s.label}
+                  {t(s.labelKey)}
                 </button>
               ))}
             </div>
@@ -655,7 +662,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
           />
 
           <div className={styles.calibrateRow}>
-            <span className={styles.calHint}>Skill Ladder</span>
+            <span className={styles.calHint}>{t('rhythm.skillLadder')}</span>
             <SpeedRampControl
               config={speedRampConfig}
               state={speedRampState}
@@ -668,8 +675,8 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
           </div>
 
           <div className={styles.calibrateRow}>
-            <span className={styles.calHint}>Click Subdivision</span>
-            <div className={styles.soundChips} role="radiogroup" aria-label="Metronome click subdivision">
+            <span className={styles.calHint}>{t('rhythm.clickSubdivision')}</span>
+            <div className={styles.soundChips} role="radiogroup" aria-label={t('rhythm.clickSubdivision')}>
               {CLICK_SUBDIVISIONS.map((sub) => (
                 <button
                   key={sub.value}
@@ -693,7 +700,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
               className={styles.startBtn}
               onClick={togglePlay}
             >
-              {isPlaying ? 'Stop Sync' : 'Start Sync'}
+              {isPlaying ? t('metronome.stopClick') : t('metronome.startClick')}
             </Button>
             <Button
               variant={justLogged ? 'primary' : 'secondary'}
@@ -701,7 +708,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
               icon={justLogged ? 'check' : 'bookmark_add'}
               onClick={handleLogBpm}
             >
-              {justLogged ? 'Logged!' : `Log ${bpm}`}
+              {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}
             </Button>
           </div>
         </Card>

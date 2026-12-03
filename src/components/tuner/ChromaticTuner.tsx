@@ -4,6 +4,7 @@ import { getWebChannelOptions, type WebInputChannelMode } from '../../audio/chan
 import { NOTES } from '../../domain/music';
 import { formatTuningShortName, getTuningStringsLowToHigh } from '../../domain/tuning';
 import { tunerEngine } from '../../audio/tunerEngine';
+import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Button, Card } from '../ui/Primitives';
 import styles from './ChromaticTuner.module.css';
@@ -14,6 +15,7 @@ const IDLE_SMOOTHED = { midi: null as number | null, cents: 0, hz: 0, live: fals
 
 /** Precision Chromatic Tuner synced to the user's global 6-, 7-, or 8-string guitar tuning. */
 export function ChromaticTuner() {
+  const { t } = useI18n();
   const { data } = usePractice();
   const tuning = data.guitarTuning;
   const targetStrings = getTuningStringsLowToHigh(tuning);
@@ -65,14 +67,14 @@ export function ChromaticTuner() {
   const tone = !hasNote ? 'idle' : inTune ? 'good' : Math.abs(smoothed.cents) <= 15 ? 'close' : 'off';
 
   const statusText = !isConnected
-    ? 'Enable microphone or audio interface to tune'
+    ? t('bend.audioIdle')
     : !hasNote
-      ? `Pluck an open string (${tuningName})`
+      ? t('bend.waitingGuitar')
       : inTune
-        ? 'In Tune'
+        ? t('tuner.inTune')
         : smoothed.cents > 0
-          ? 'Sharp — tune down'
-          : 'Flat — tune up';
+          ? t('tuner.sharp')
+          : t('tuner.flat');
 
   const closestIndex = hasNote
     ? targetStrings.reduce(
@@ -91,7 +93,7 @@ export function ChromaticTuner() {
     <Card className={styles.tunerCard}>
       <div className={styles.topRow}>
         <div>
-          <h2 className={styles.title}>Chromatic Tuner</h2>
+          <h2 className={styles.title}>{t('tuner.title')}</h2>
           <p className={styles.subtitle}>
             {tuningName} ({openLabelsSummary}) · A4 = 440 Hz
           </p>
@@ -131,7 +133,11 @@ export function ChromaticTuner() {
             icon={isConnected ? 'mic_off' : 'mic'}
             onClick={() => (isConnected ? tunerEngine.disconnect() : void tunerEngine.connect())}
           >
-            {snap.status === 'connecting' ? 'Connecting…' : isConnected ? 'Disconnect' : 'Enable Mic'}
+            {snap.status === 'connecting'
+              ? t('common.loading')
+              : isConnected
+                ? t('rhythm.disconnect')
+                : t('rhythm.enableMic')}
           </Button>
         </div>
       </div>

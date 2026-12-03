@@ -1,5 +1,6 @@
 import { useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { SONGS_FOLDER_ID, type CustomTabDocument, type TabFolder } from '../../domain/tabBuilder';
+import { useI18n } from '../../i18n/useI18n';
 import { canAcceptDrop, type DriveDragPayload } from './driveDrag';
 import styles from '../../pages/TabBuilderPage.module.css';
 
@@ -201,6 +202,7 @@ export function FolderTreeSidebar({
   onDropOnFolder,
   onOpenContextMenuFolder,
 }: FolderTreeSidebarProps) {
+  const { t } = useI18n();
   const [expandedIds, setExpandedIds] = useState<Set<string>>(
     () => new Set(folders.map((f) => f.id)),
   );
@@ -248,19 +250,19 @@ export function FolderTreeSidebar({
   const targetParentId = activeView.kind === 'folder' ? activeView.folderId : null;
 
   return (
-    <aside className={styles.driveSidebar} aria-label="Tab folders">
+    <aside className={styles.driveSidebar} aria-label={t('tabs.folders')}>
       <div className={styles.driveSidebarHead}>
-        <span className={styles.driveSidebarTitle}>Folders</span>
+        <span className={styles.driveSidebarTitle}>{t('tabs.folders')}</span>
         <button
           type="button"
           className={styles.newFolderSmallBtn}
           onClick={() => onCreateFolder(targetParentId)}
-          title="Create new folder inside current folder"
+          title={t('tabs.newFolder')}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             create_new_folder
           </span>
-          <span>New</span>
+          <span>+</span>
         </button>
       </div>
 
@@ -282,7 +284,7 @@ export function FolderTreeSidebar({
           <span className="material-symbols-outlined" aria-hidden="true">
             folder_special
           </span>
-          <span className={styles.treeLabel}>My Tabs</span>
+          <span className={styles.treeLabel}>{t('tabs.myTabs')}</span>
           <span className={`${styles.treeCount} mono-tabular`}>{tabs.length}</span>
         </button>
 
@@ -294,7 +296,7 @@ export function FolderTreeSidebar({
           <span className="material-symbols-outlined" aria-hidden="true">
             star
           </span>
-          <span className={styles.treeLabel}>Starred</span>
+          <span className={styles.treeLabel}>{t('tabs.starred')}</span>
           {starredCount > 0 && (
             <span className={`${styles.treeCount} mono-tabular`}>{starredCount}</span>
           )}

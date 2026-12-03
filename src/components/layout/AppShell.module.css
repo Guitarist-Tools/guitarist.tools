@@ -92,9 +92,13 @@
   .quickJumpLabel {
     flex: 1;
     min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .quickJumpKbd {
+    flex-shrink: 0;
     font-family: var(--font-mono);
     font-size: 0.62rem;
     padding: 0.06rem 0.28rem;
@@ -281,9 +285,11 @@
       align-items: center;
       justify-content: center;
       gap: 0.12rem;
+      min-inline-size: 0;
       min-block-size: var(--target-size);
       color: var(--text-secondary);
       border-radius: var(--radius-sm);
+      padding-inline: 2px;
     }
 
     .mobileLinkActive {
@@ -291,6 +297,10 @@
     }
 
     .mobileLabel {
+      max-inline-size: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       font-size: 0.6875rem;
       font-weight: var(--weight-medium);
     }

@@ -3,6 +3,7 @@ import type { CagedShape, ScaleType } from '../domain/types';
 import { NOTES, SCALE_DEFINITIONS, SHAPES, formatScaleTitle } from '../domain/music';
 import { formatTuningSummary } from '../domain/tuning';
 import { createCagedNoteGetter, getShapeFocusFret } from '../domain/caged';
+import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { Card, SegmentedControl } from '../components/ui/Primitives';
 import { Fretboard, FretboardLegend } from '../components/fretboard/Fretboard';
@@ -11,6 +12,7 @@ import { ChromaticTuner } from '../components/tuner/ChromaticTuner';
 import styles from './ToolsPage.module.css';
 
 export default function ToolsPage() {
+  const { t } = useI18n();
   const { data, setMetronomeSound, setMetronomeSubdivision, updateExercisePrefs } = usePractice();
   const tools = data.exercisePrefs.tools;
 
@@ -47,18 +49,18 @@ export default function ToolsPage() {
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <span className={styles.kicker}>Essential Practice Instruments</span>
-          <h1 className={styles.title}>Studio Tools</h1>
+          <span className={styles.kicker}>{t('tools.kicker')}</span>
+          <h1 className={styles.title}>{t('tools.title')}</h1>
         </div>
 
         <SegmentedControl
-          ariaLabel="Select practice tool"
+          ariaLabel={t('tools.title')}
           value={activeTool}
           onChange={(nextTool) => updateExercisePrefs('tools', { activeTool: nextTool })}
           options={[
-            { value: 'caged', label: 'CAGED Fretboard' },
-            { value: 'metronome', label: 'Metronome' },
-            { value: 'tuner', label: 'Tuner' },
+            { value: 'caged', label: t('tools.cagedFretboard') },
+            { value: 'metronome', label: t('tools.metronome') },
+            { value: 'tuner', label: t('tools.tuner') },
           ]}
         />
       </header>
@@ -69,12 +71,16 @@ export default function ToolsPage() {
             <div>
               <h2 className={styles.explorerTitle}>
                 {formatScaleTitle(keyIndex, scaleType)} ·{' '}
-                <span className={styles.accent}>{shape === 'ALL' ? 'Full Neck' : `${shape} Shape`}</span>
+                <span className={styles.accent}>
+                  {shape === 'ALL' ? t('tools.fullNeck') : t('tools.shapeLabel', { shape })}
+                </span>
               </h2>
-              <p className={styles.explorerSub}>{formatTuningSummary(data.guitarTuning)} · 22 Frets</p>
+              <p className={styles.explorerSub}>
+                {formatTuningSummary(data.guitarTuning)} · {t('tools.frets22')}
+              </p>
             </div>
 
-            <div className={styles.shapeBar} role="radiogroup" aria-label="CAGED shape filter">
+            <div className={styles.shapeBar} role="radiogroup" aria-label={t('tools.cagedFretboard')}>
               {(['ALL', ...SHAPES] as const).map((s) => (
                 <button
                   key={s}
@@ -84,7 +90,7 @@ export default function ToolsPage() {
                   className={`${styles.shapeBtn} ${shape === s ? styles.shapeActive : ''}`}
                   onClick={() => updateExercisePrefs('tools', { cagedShape: s as CagedShape | 'ALL' })}
                 >
-                  {s === 'ALL' ? 'All' : s}
+                  {s === 'ALL' ? t('common.all') : s}
                 </button>
               ))}
             </div>
@@ -92,7 +98,7 @@ export default function ToolsPage() {
 
           <div className={styles.controlBar}>
             <label className={styles.selectField}>
-              <span>Key</span>
+              <span>{t('tools.key')}</span>
               <select
                 value={keyIndex}
                 onChange={(e) => updateExercisePrefs('tools', { cagedKeyIndex: Number(e.target.value) })}
@@ -106,7 +112,7 @@ export default function ToolsPage() {
             </label>
 
             <label className={styles.selectField}>
-              <span>Scale</span>
+              <span>{t('tools.scale')}</span>
               <select
                 value={scaleType}
                 onChange={(e) => updateExercisePrefs('tools', { cagedScaleType: e.target.value as ScaleType })}
@@ -129,7 +135,7 @@ export default function ToolsPage() {
                 })
               }
             >
-              {labelMode === 'notes' ? 'Notes' : 'Intervals'}
+              {labelMode === 'notes' ? t('tools.notes') : t('tools.intervals')}
             </button>
             <button
               type="button"
@@ -137,7 +143,7 @@ export default function ToolsPage() {
               className={`${styles.chip} ${showPentatonic ? styles.chipOn : ''}`}
               onClick={() => updateExercisePrefs('tools', { cagedShowPentatonic: !showPentatonic })}
             >
-              Pentatonic
+              {t('tools.pentatonic')}
             </button>
             <button
               type="button"
@@ -145,7 +151,7 @@ export default function ToolsPage() {
               className={`${styles.chip} ${showChord ? styles.chipOn : ''}`}
               onClick={() => updateExercisePrefs('tools', { cagedShowChord: !showChord })}
             >
-              Triads (1-3-5)
+              {t('tools.triads')}
             </button>
             <button
               type="button"
@@ -153,7 +159,7 @@ export default function ToolsPage() {
               className={`${styles.chip} ${showBluesNote ? styles.chipOn : ''}`}
               onClick={() => updateExercisePrefs('tools', { cagedShowBluesNote: !showBluesNote })}
             >
-              b5 Blue Note
+              {t('tools.blueNote')}
             </button>
           </div>
 

@@ -1,7 +1,14 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ThemePreference } from '../domain/types';
 import { parseBackup, serializeBackup } from '../domain/backup';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
+import {
+  getLanguageOption,
+  SUPPORTED_LANGUAGES,
+  type LocaleCode,
+} from '../i18n/catalog';
+import { loadLocaleDictionary, translateFromDict } from '../i18n/loader';
+import { useI18n } from '../i18n/useI18n';
 import { createInitialPracticeData } from '../state/storage';
 import { loadTabLibrary, saveTabLibrary } from '../state/tabLibraryDb';
 import { usePractice } from '../state/store';
@@ -18,10 +25,25 @@ import styles from './SettingsPage.module.css';
 export default function SettingsPage() {
   const { data, replaceAllData, resetStatisticsOnly, resetAllData } = usePractice();
   const { preference, systemPrefersDark, setPreference } = useTheme();
+  const { locale, isLoadingLocale, setLocale, t } = useI18n();
   const { isDesktopApp } = getRuntimeCapabilities();
+  const languageSelectId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmResetStatsOpen, setConfirmResetStatsOpen] = useState(false);
   const [confirmResetAllOpen, setConfirmResetAllOpen] = useState(false);
+
+  const handleLanguageChange = (nextCode: LocaleCode) => {
+    setLocale(nextCode);
+    const chosen = getLanguageOption(nextCode);
+    void loadLocaleDictionary(nextCode).then((nextDict) => {
+      showAppToast({
+        tone: 'success',
+        message: translateFromDict(nextDict, 'settings.language.toast', {
+          name: chosen.nativeName,
+        }),
+      });
+    });
+  };
 
   const handleExport = async () => {
     const tabLibrary = await loadTabLibrary();
@@ -36,7 +58,7 @@ export default function SettingsPage() {
     URL.revokeObjectURL(url);
     showAppToast({
       tone: 'success',
-      message: `Backup downloaded as JSON (includes practice data + ${tabLibrary.tabs.length} custom Tab Builder tabs).`,
+      message: t('settings.backup.exportToast', { count: tabLibrary.tabs.length }),
     });
   };
 
@@ -55,37 +77,75 @@ export default function SettingsPage() {
     showAppToast({
       tone: 'success',
       message: result.tabLibrary
-        ? `Backup restored successfully (including ${result.tabLibrary.tabs.length} Tab Builder tabs & folders)!`
-        : 'Backup restored successfully!',
+        ? t('settings.backup.importToastWithTabs', { count: result.tabLibrary.tabs.length })
+        : t('settings.backup.importToast'),
     });
   };
 
   return (
     <div className={styles.page}>
       <header>
-        <span className={styles.kicker}>Preferences &amp; Portability</span>
-        <h1 className={styles.title}>Settings</h1>
+        <span className={styles.kicker}>{t('settings.kicker')}</span>
+        <h1 className={styles.title}>{t('settings.title')}</h1>
       </header>
 
       <Card className={styles.section}>
         <div className={styles.rowBetween}>
           <div>
-            <h2 className={styles.sectionTitle}>Appearance</h2>
-            <p className={styles.sectionSub}>
-              Follows your OS color scheme by default, or pin Light / Dark Studio Precision explicitly.
-            </p>
+            <h2 className={styles.sectionTitle}>{t('settings.appearance.title')}</h2>
+            <p className={styles.sectionSub}>{t('settings.appearance.sub')}</p>
           </div>
 
           <SegmentedControl<ThemePreference>
-            ariaLabel="Color scheme preference"
+            ariaLabel={t('settings.appearance.title')}
             value={preference}
             onChange={setPreference}
             options={[
-              { value: 'system', label: `System (${systemPrefersDark ? 'Dark' : 'Light'})` },
-              { value: 'dark', label: 'Dark' },
-              { value: 'light', label: 'Light' },
+              {
+                value: 'system',
+                label: t('settings.appearance.system', {
+                  mode: systemPrefersDark
+                    ? t('settings.appearance.dark')
+                    : t('settings.appearance.light'),
+                }),
+              },
+              { value: 'dark', label: t('settings.appearance.dark') },
+              { value: 'light', label: t('settings.appearance.light') },
             ]}
           />
+        </div>
+      </Card>
+
+      <Card className={styles.section}>
+        <div className={styles.rowBetween}>
+          <div>
+            <h2 className={styles.sectionTitle}>{t('settings.language.title')}</h2>
+            <p className={styles.sectionSub}>{t('settings.language.sub')}</p>
+          </div>
+
+          <div className={styles.languageControl}>
+            <label htmlFor={languageSelectId} className="sr-only">
+              {t('settings.language.label')}
+            </label>
+            <span className={`material-symbols-outlined ${styles.languageIcon}`} aria-hidden="true">
+              translate
+            </span>
+            <select
+              id={languageSelectId}
+              className={styles.languageSelect}
+              value={locale}
+              aria-busy={isLoadingLocale}
+              onChange={(e) => handleLanguageChange(e.target.value as LocaleCode)}
+            >
+              {SUPPORTED_LANGUAGES.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.code === 'en'
+                    ? lang.nativeName
+                    : `${lang.nativeName} (${lang.englishName})`}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </Card>
 
@@ -101,19 +161,16 @@ export default function SettingsPage() {
       <Card className={styles.section}>
         <div className={styles.rowBetween}>
           <div>
-            <h2 className={styles.sectionTitle}>Portable JSON Snapshot</h2>
-            <p className={styles.sectionSub}>
-              Export your routines, statistics, pedalboard rigs, and Tab Builder folders &amp; tabs into a single JSON
-              snapshot to move seamlessly between Desktop and Web.
-            </p>
+            <h2 className={styles.sectionTitle}>{t('settings.backup.title')}</h2>
+            <p className={styles.sectionSub}>{t('settings.backup.sub')}</p>
           </div>
 
           <div className={styles.btnGroup}>
             <Button variant="primary" icon="download" onClick={() => void handleExport()}>
-              Export JSON
+              {t('settings.backup.exportBtn')}
             </Button>
             <Button variant="secondary" icon="upload" onClick={() => fileInputRef.current?.click()}>
-              Import JSON
+              {t('settings.backup.importBtn')}
             </Button>
             <input
               ref={fileInputRef}
@@ -121,7 +178,7 @@ export default function SettingsPage() {
               accept="application/json"
               className="sr-only"
               tabIndex={-1}
-              aria-label="Import backup JSON file"
+              aria-label={t('settings.backup.importBtn')}
               onChange={(e) => {
                 void handleImportFile(e.target.files?.[0]);
                 e.target.value = '';
@@ -134,11 +191,8 @@ export default function SettingsPage() {
       <Card className={styles.section}>
         <div className={styles.rowBetween}>
           <div>
-            <h2 className={styles.sectionTitle}>Reset Practice Data</h2>
-            <p className={styles.sectionSub}>
-              Clear only your practice statistics (streaks, session counts, and BPM logs) while keeping your routines,
-              tabs, and rigs — or reset everything back to defaults.
-            </p>
+            <h2 className={styles.sectionTitle}>{t('settings.reset.title')}</h2>
+            <p className={styles.sectionSub}>{t('settings.reset.sub')}</p>
           </div>
           <div className={styles.btnGroup}>
             <Button
@@ -146,14 +200,14 @@ export default function SettingsPage() {
               icon="bar_chart"
               onClick={() => setConfirmResetStatsOpen(true)}
             >
-              Reset Statistics Only
+              {t('settings.reset.statsOnlyBtn')}
             </Button>
             <Button
               variant="danger"
               icon="restart_alt"
               onClick={() => setConfirmResetAllOpen(true)}
             >
-              Reset Everything
+              {t('settings.reset.allBtn')}
             </Button>
           </div>
         </div>
@@ -161,12 +215,12 @@ export default function SettingsPage() {
 
       <ModalDialog
         open={confirmResetStatsOpen}
-        title="Reset personal statistics?"
+        title={t('settings.reset.statsModalTitle')}
         onClose={() => setConfirmResetStatsOpen(false)}
         footer={
           <>
             <Button variant="secondary" autoFocus onClick={() => setConfirmResetStatsOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="danger"
@@ -175,47 +229,41 @@ export default function SettingsPage() {
                 setConfirmResetStatsOpen(false);
                 showAppToast({
                   tone: 'success',
-                  message: 'Practice statistics cleared. Your routines, tabs, and rigs were kept.',
+                  message: t('settings.reset.statsToast'),
                 });
               }}
             >
-              Reset Statistics
+              {t('settings.reset.statsConfirm')}
             </Button>
           </>
         }
       >
-        <p className={styles.sectionSub}>
-          This clears your practice streak, logged sessions, routine play counts, and BPM logs. Your custom routines,
-          tabs, rigs, tuning, and Gemini API key will remain intact.
-        </p>
+        <p className={styles.sectionSub}>{t('settings.reset.statsModalBody')}</p>
       </ModalDialog>
 
       <ModalDialog
         open={confirmResetAllOpen}
-        title="Reset all practice data?"
+        title={t('settings.reset.allModalTitle')}
         onClose={() => setConfirmResetAllOpen(false)}
         footer={
           <>
             <Button variant="secondary" autoFocus onClick={() => setConfirmResetAllOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button
               variant="danger"
               onClick={() => {
                 resetAllData();
                 setConfirmResetAllOpen(false);
-                showAppToast({ tone: 'success', message: 'All practice data reset to defaults.' });
+                showAppToast({ tone: 'success', message: t('settings.reset.allToast') });
               }}
             >
-              Reset Everything
+              {t('settings.reset.allBtn')}
             </Button>
           </>
         }
       >
-        <p className={styles.sectionSub}>
-          This removes all locally stored BPM logs, completed sessions, custom routines, and personal song tabs. Export
-          a JSON backup first if you want to keep a copy.
-        </p>
+        <p className={styles.sectionSub}>{t('settings.reset.allModalBody')}</p>
       </ModalDialog>
     </div>
   );

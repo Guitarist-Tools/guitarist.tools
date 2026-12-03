@@ -38,6 +38,7 @@ import {
 import { formatTuningShortName, normalizeGuitarTuning, type GuitarTuningConfig } from '../domain/tuning';
 import { exportTabDocumentToPdf } from '../domain/pdf/exportTabPdf';
 import { customTabToPdfDocument } from '../domain/pdf/types';
+import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useNavigationGuard } from '../state/navigationGuard';
 import { useTabLibrary } from '../state/tabLibraryDb';
@@ -71,6 +72,7 @@ function formatFolderPath(folders: readonly TabFolder[], folderId: string | null
 }
 
 export default function TabBuilderPage() {
+  const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data } = usePractice();
   const { library, commit, upsertTab, deleteTab, upsertFolder } = useTabLibrary();
@@ -504,22 +506,20 @@ export default function TabBuilderPage() {
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <span className={styles.kicker}>Local Tab Library · Compose, Upload &amp; Edit</span>
-          <h1 className={styles.title}>Tabs</h1>
-          <p className={styles.subtitle}>
-            Upload PDF, Guitar Pro (.gp), MusicXML, or ASCII tabs, compose multi-measure tablature with Guitar Pro-style shortcuts and NAM playback, and organize tabs in nested folders.
-          </p>
+          <span className={styles.kicker}>{t('tabs.kicker')}</span>
+          <h1 className={styles.title}>{t('tabs.title')}</h1>
+          <p className={styles.subtitle}>{t('tabs.subtitle')}</p>
         </div>
 
         <div className={styles.headerActions}>
           <Button variant="secondary" size="sm" icon="upload_file" onClick={() => setUploadModalOpen(true)}>
-            Upload Tab
+            {t('tabs.uploadTab')}
           </Button>
           <Button variant="secondary" size="sm" icon="create_new_folder" onClick={() => openCreateFolderModal(currentFolderId)}>
-            New Folder
+            {t('tabs.newFolder')}
           </Button>
           <Button variant="primary" size="sm" icon="add" onClick={handleCreateTab}>
-            New Tab
+            {t('tabs.newTab')}
           </Button>
         </div>
       </header>
@@ -560,12 +560,12 @@ export default function TabBuilderPage() {
                 onDragLeave={() => setDropZoneKey((prev) => (prev === 'crumb-root' ? null : prev))}
                 onDrop={(e) => handleDropOnFolder(null, e)}
               >
-                My Tabs
+                {t('tabs.myTabs')}
               </button>
               {activeView.kind === 'starred' ? (
                 <>
                   <span className={styles.crumbSep} aria-hidden="true">/</span>
-                  <span className={`${styles.crumbBtn} ${styles.crumbCurrent}`}>Starred</span>
+                  <span className={`${styles.crumbBtn} ${styles.crumbCurrent}`}>{t('tabs.starred')}</span>
                 </>
               ) : (
                 breadcrumbs.map((crumb, idx) => {
@@ -603,15 +603,15 @@ export default function TabBuilderPage() {
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search tabs & folders…"
-                aria-label="Search tabs and folders"
+                placeholder={t('tabs.searchPlaceholder')}
+                aria-label={t('tabs.searchPlaceholder')}
               />
             </div>
           </div>
 
           {visibleFolders.length > 0 && (
-            <section className={styles.sectionBlock} aria-label="Subfolders">
-              <h2 className={styles.blockLabel}>Folders</h2>
+            <section className={styles.sectionBlock} aria-label={t('tabs.folders')}>
+              <h2 className={styles.blockLabel}>{t('tabs.folders')}</h2>
               <div className={styles.folderGrid}>
                 {visibleFolders.map((folder) => {
                   const nestedTabCount = library.tabs.filter((t) => t.folderId === folder.id).length;
@@ -664,9 +664,9 @@ export default function TabBuilderPage() {
             </section>
           )}
 
-          <section className={styles.sectionBlock} aria-label="Tabs">
+          <section className={styles.sectionBlock} aria-label={t('tabs.title')}>
             <h2 className={styles.blockLabel}>
-              {normalizedQuery ? 'Matching Tabs' : activeView.kind === 'starred' ? 'Starred Tabs' : 'Tabs'}
+              {activeView.kind === 'starred' ? t('tabs.starred') : t('tabs.title')}
             </h2>
             {visibleTabs.length === 0 ? (
               <Card className={styles.emptyFolderCard}>
@@ -675,16 +675,16 @@ export default function TabBuilderPage() {
                 </span>
                 <p>
                   {normalizedQuery
-                    ? 'No tabs match that search.'
-                    : 'This folder is empty. Create a new tab or drag one into this folder.'}
+                    ? t('tabs.noSearchMatch')
+                    : t('tabs.emptyFolder')}
                 </p>
                 {!normalizedQuery && (
                   <div className={styles.emptyActions}>
                     <Button variant="primary" size="sm" icon="add" onClick={handleCreateTab}>
-                      New Tab Here
+                      {t('tabs.newTabHere')}
                     </Button>
                     <Button variant="secondary" size="sm" icon="upload_file" onClick={() => setUploadModalOpen(true)}>
-                      Upload Tab
+                      {t('tabs.uploadTab')}
                     </Button>
                     <Button
                       variant="secondary"
@@ -692,7 +692,7 @@ export default function TabBuilderPage() {
                       icon="create_new_folder"
                       onClick={() => openCreateFolderModal(currentFolderId)}
                     >
-                      New Subfolder
+                      {t('tabs.newSubfolder')}
                     </Button>
                   </div>
                 )}
@@ -747,7 +747,7 @@ export default function TabBuilderPage() {
                         <div className={styles.tabCardFooter}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                             <Button variant="primary" size="sm" icon="edit_note" onClick={() => openTabInEditor(doc.id)}>
-                              Open &amp; Edit
+                              {t('tabs.openAndEdit')}
                             </Button>
                             <Button
                               variant="secondary"
@@ -759,7 +759,7 @@ export default function TabBuilderPage() {
                               PDF
                             </Button>
                           </div>
-                          <span className={styles.dragHintTag}>Drag to move</span>
+                          <span className={styles.dragHintTag}>{t('tabs.dragToMove')}</span>
                         </div>
                       </Card>
                     </div>

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import type { TabMetronomeConfig } from '../../audio/guitarSynth';
 import {
   PRIMARY_DURATION_OPTIONS,
@@ -208,6 +209,7 @@ export function TabBuilderToolbar({
   toolsMenuSlot,
   validationSlot,
 }: TabBuilderToolbarProps) {
+  const { t } = useI18n();
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const speedSliderId = useId();
@@ -308,7 +310,7 @@ export function TabBuilderToolbar({
                 <span className="material-symbols-outlined" aria-hidden="true">
                   {isPlaying ? 'pause' : 'play_arrow'}
                 </span>
-                <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                <span>{isPlaying ? t('common.pause') : t('common.play')}</span>
               </button>
 
               <button
@@ -318,12 +320,12 @@ export function TabBuilderToolbar({
                 onClick={() => {
                   if (canStop) onStop();
                 }}
-                title="Stop playback and return to start"
+                title={t('common.stop')}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
                   stop
                 </span>
-                <span>Stop</span>
+                <span>{t('common.stop')}</span>
               </button>
 
               <button
@@ -331,12 +333,12 @@ export function TabBuilderToolbar({
                 className={styles.tbBtn}
                 aria-pressed={loopEnabled}
                 onClick={onToggleLoop}
-                title="Loop playback"
+                title={t('common.loop')}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
                   repeat
                 </span>
-                <span>Loop</span>
+                <span>{t('common.loop')}</span>
               </button>
 
               <MetronomePopoverControl
@@ -372,7 +374,7 @@ export function TabBuilderToolbar({
                   </span>
                 </button>
                 <label htmlFor={speedSliderId} className={styles.speedLabel}>
-                  Speed
+                  {t('common.speed')}
                 </label>
                 <input
                   id={speedSliderId}
@@ -412,8 +414,8 @@ export function TabBuilderToolbar({
                 onResetRamp={onResetSpeedRamp}
               />
 
-              <label className={styles.inlineSelect} title="Measure time signature">
-                <span>Time</span>
+              <label className={styles.inlineSelect} title={t('tabs.time')}>
+                <span>{t('tabs.time')}</span>
                 <select
                   value={currentTimeSigValue}
                   onChange={(e) => {
@@ -480,7 +482,7 @@ export function TabBuilderToolbar({
 
               <RigPresetPicker
                 onOpenEditor={onOpenPedalboard}
-                editorButtonLabel="Rig"
+                editorButtonLabel={t('tabs.rig')}
                 buttonClassName={styles.tbBtn}
               />
 
@@ -489,17 +491,17 @@ export function TabBuilderToolbar({
                 className={`${styles.tbBtn} ${matchEnabled ? styles.tbBtnMatchActive : ''}`}
                 aria-pressed={matchEnabled}
                 onClick={onToggleMatch}
-                title="Play along with your guitar and see live hit/miss note matching on the tab"
+                title={t('tabs.matchGuitar')}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
                   {matchEnabled ? 'mic' : 'mic_off'}
                 </span>
                 <span>
                   {matchConnecting
-                    ? `Connecting ${matchInputLabel}…`
+                    ? t('bend.connecting', { input: matchInputLabel })
                     : matchEnabled
-                      ? `Matching ${matchInputLabel}`
-                      : 'Match Guitar'}
+                      ? t('bend.listening', { input: matchInputLabel })
+                      : t('tabs.matchGuitar')}
                 </span>
               </button>
             </div>
@@ -508,9 +510,9 @@ export function TabBuilderToolbar({
           {/* Band 2 — Structured Guitar Pro Notation Palette */}
           <div className={`${styles.toolbarBand} ${styles.toolbarBandNotation}`}>
             {/* Rhythm & Duration Cluster */}
-            <div role="group" aria-label="Note duration" className={styles.paletteCluster}>
+            <div role="group" aria-label={t('tabs.rhythm')} className={styles.paletteCluster}>
               <span className={styles.clusterTag} aria-hidden="true">
-                Rhythm
+                {t('tabs.rhythm')}
               </span>
               <div className={styles.clusterButtons}>
                 {PRIMARY_DURATION_OPTIONS.map((opt) => (
@@ -557,15 +559,15 @@ export function TabBuilderToolbar({
                   onClick={onToggleTie}
                   title={selection ? 'Toggle tie across selection (L)' : 'Tie note sustain (L)'}
                 >
-                  ⌒ Tie
+                  ⌒ {t('tabs.tie')}
                 </button>
               </div>
             </div>
 
             {/* Technique Cluster */}
-            <div role="group" aria-label="Guitar techniques" className={styles.paletteCluster}>
+            <div role="group" aria-label={t('tabs.technique')} className={styles.paletteCluster}>
               <span className={styles.clusterTag} aria-hidden="true">
-                Technique
+                {t('tabs.technique')}
               </span>
               <div className={styles.clusterButtons}>
                 {TECHNIQUES.map((tech) => {
@@ -623,9 +625,9 @@ export function TabBuilderToolbar({
             </div>
 
             {/* Dynamics & Harmonics Cluster */}
-            <div role="group" aria-label="Dynamics and harmonics" className={styles.paletteCluster}>
+            <div role="group" aria-label={t('tabs.dynamics')} className={styles.paletteCluster}>
               <span className={styles.clusterTag} aria-hidden="true">
-                Dynamics
+                {t('tabs.dynamics')}
               </span>
               <div className={styles.clusterButtons}>
                 <button
@@ -680,9 +682,9 @@ export function TabBuilderToolbar({
             </div>
 
             {/* Entry Mode & History Cluster */}
-            <div role="group" aria-label="Entry tools and history" className={`${styles.paletteCluster} ${styles.toolbarClusterEnd}`}>
+            <div role="group" aria-label={t('tabs.edit')} className={`${styles.paletteCluster} ${styles.toolbarClusterEnd}`}>
               <span className={styles.clusterTag} aria-hidden="true">
-                Edit
+                {t('tabs.edit')}
               </span>
               <div className={styles.clusterButtons}>
                 <button
@@ -690,21 +692,23 @@ export function TabBuilderToolbar({
                   className={styles.tbBtn}
                   aria-pressed={autoAdvance}
                   onClick={onToggleAutoAdvance}
-                  title="Auto-advance cursor by note duration after entering a fret"
+                  title={t('tabs.autoAdvance')}
                 >
-                  <span>Auto →</span>
+                  <span>{t('tabs.autoAdvance')}</span>
                 </button>
                 <button
                   type="button"
                   className={`${styles.tbBtn} ${guitarInputEnabled ? styles.tbBtnListening : ''}`}
                   aria-pressed={guitarInputEnabled}
                   onClick={onToggleGuitarInput}
-                  title="Step-enter tabs by playing notes on your guitar (live pitch detection)"
+                  title={t('tabs.guitarIn')}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">
                     {guitarInputEnabled ? 'mic' : 'mic_none'}
                   </span>
-                  <span>{guitarInputEnabled ? (guitarInputNoteLabel ?? 'Listening…') : 'Guitar In'}</span>
+                  <span>
+                    {guitarInputEnabled ? (guitarInputNoteLabel ?? t('common.loading')) : t('tabs.guitarIn')}
+                  </span>
                 </button>
                 <span className={styles.clusterDiv} aria-hidden="true" />
                 <button

@@ -13,6 +13,7 @@ import {
   type SongWidgetConfig,
 } from '../domain/routineWidgets';
 import { usePractice } from '../state/store';
+import { useI18n } from '../i18n/useI18n';
 import { useTabLibrary } from '../state/tabLibraryDb';
 import { STANDARD_SONG_SECTION_OPTIONS } from '../tracks/songSectionMath';
 import {
@@ -43,6 +44,7 @@ function createBlankRoutine(): Workout {
 }
 
 export default function WorkoutsPage() {
+  const { t } = useI18n();
   const {
     data,
     upsertCustomWorkout,
@@ -227,18 +229,16 @@ export default function WorkoutsPage() {
 
       <header className={styles.header}>
         <div>
-          <span className={styles.kicker}>Routine Builder · Configurable Drag &amp; Drop Widgets</span>
-          <h1 className={styles.title}>Builder</h1>
-          <p className={styles.subtitle}>
-            Drag exercises and songs from the library on the right, pick song parts, and configure every drill.
-          </p>
+          <span className={styles.kicker}>{t('builder.kicker')}</span>
+          <h1 className={styles.title}>{t('builder.title')}</h1>
+          <p className={styles.subtitle}>{t('builder.emptyCanvas')}</p>
         </div>
         <Button variant="primary" icon="add" onClick={handleCreateNewRoutine}>
-          New Routine
+          {t('builder.newRoutine')}
         </Button>
       </header>
 
-      <div className={styles.savedStrip} role="tablist" aria-label="Saved routines">
+      <div className={styles.savedStrip} role="tablist" aria-label={t('today.savedRoutines')}>
         {data.customWorkouts.map((w) => {
           const isCurrent = selectedWorkout?.id === w.id;
           const isToday = data.activeTodayWorkoutId === w.id;
@@ -254,12 +254,13 @@ export default function WorkoutsPage() {
               onClick={() => setSelectedId(w.id)}
             >
               <span className={styles.savedNameRow}>
-                {isToday && <span className={styles.todayDot} title="Active Today" aria-hidden="true" />}
+                {isToday && <span className={styles.todayDot} title={t('today.activeToday')} aria-hidden="true" />}
                 <span className={styles.savedName}>{w.name}</span>
               </span>
               <span className={`${styles.savedMeta} mono-tabular`}>
-                {mins} min · {stats.playCount} {stats.playCount === 1 ? 'play' : 'plays'}
-                {isToday ? ' · Today' : ''}
+                {mins} {t('common.min')} · {stats.playCount}{' '}
+                {stats.playCount === 1 ? t('common.playSingular') : t('common.playPlural')}
+                {isToday ? ` · ${t('nav.today')}` : ''}
               </span>
             </button>
           );
@@ -275,7 +276,7 @@ export default function WorkoutsPage() {
                   <div className={styles.titleInputWrap}>
                     <input
                       type="text"
-                      aria-label="Routine name"
+                      aria-label={t('builder.routineName')}
                       className={styles.titleInput}
                       value={selectedWorkout.name}
                       onChange={(e) => persistDraft({ ...selectedWorkout, name: e.target.value })}
@@ -298,7 +299,7 @@ export default function WorkoutsPage() {
                         icon="today"
                         onClick={() => setActiveTodayWorkout(selectedWorkout.id)}
                       >
-                        Use Today
+                        {t('today.useToday')}
                       </Button>
                     )}
                     <Button
@@ -308,30 +309,36 @@ export default function WorkoutsPage() {
                       disabled={blockCount === 0}
                       onClick={() => navigate(`/session/${selectedWorkout.id}`)}
                     >
-                      Run{activeExactMin > 0 ? ` (${activeExactMin}m)` : ''}
+                      {t('today.run')}
+                      {activeExactMin > 0 ? ` (${activeExactMin}m)` : ''}
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
                       icon="delete"
                       onClick={() => setConfirmDeleteOpen(true)}
-                      aria-label="Delete routine"
+                      aria-label={t('builder.deleteRoutine')}
                     />
                   </div>
                 </div>
 
                 <div className={`${styles.metaLine} mono-tabular`}>
                   <span>
-                    {blockCount} {blockCount === 1 ? 'exercise' : 'exercises'}
+                    {blockCount} {blockCount === 1 ? t('common.exercise') : t('common.exercises')}
                   </span>
                   <span className={styles.metaSep} aria-hidden="true">·</span>
-                  <span>{activeExactMin} min</span>
+                  <span>{activeExactMin} {t('common.min')}</span>
                   <span className={styles.metaSep} aria-hidden="true">·</span>
                   <span>
-                    Played {activeStats?.playCount ?? 0}{' '}
-                    {(activeStats?.playCount ?? 0) === 1 ? 'time' : 'times'}
+                    {t('today.played', {
+                      count: activeStats?.playCount ?? 0,
+                      unit:
+                        (activeStats?.playCount ?? 0) === 1
+                          ? t('common.timeSingular')
+                          : t('common.timePlural'),
+                    })}
                   </span>
-                  {isSelectedToday && <Badge tone="success">Active Today</Badge>}
+                  {isSelectedToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
                 </div>
               </div>
 
@@ -653,7 +660,7 @@ export default function WorkoutsPage() {
                               </span>
                             </button>
                             <Button variant="secondary" size="sm" onClick={() => setEditingBlock(blk)}>
-                              Configure
+                              {t('builder.configure')}
                             </Button>
                             <button
                               type="button"
@@ -674,14 +681,14 @@ export default function WorkoutsPage() {
               </div>
 
               <div className={styles.canvasFooter}>
-                <span className={styles.autoSaveHint}>Changes auto-save locally</span>
+                <span className={styles.autoSaveHint}>{t('builder.autoSaveHint')}</span>
               </div>
             </>
           ) : (
             <div className={styles.emptyDrop}>
-              <p>Create your first routine to start building with drag-and-drop widgets.</p>
+              <p>{t('builder.emptyCanvas')}</p>
               <Button variant="primary" icon="add" onClick={handleCreateNewRoutine}>
-                New Routine
+                {t('builder.newRoutine')}
               </Button>
             </div>
           )}
@@ -725,15 +732,15 @@ export default function WorkoutsPage() {
 
       <ModalDialog
         open={confirmDeleteOpen}
-        title="Delete custom routine?"
+        title={t('builder.deleteModalTitle')}
         onClose={() => setConfirmDeleteOpen(false)}
         footer={
           <>
             <Button variant="secondary" autoFocus onClick={() => setConfirmDeleteOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="danger" onClick={handleConfirmDeleteWorkout}>
-              Delete Routine
+              {t('builder.deleteRoutine')}
             </Button>
           </>
         }

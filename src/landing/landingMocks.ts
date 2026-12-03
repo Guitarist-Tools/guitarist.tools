@@ -18,13 +18,13 @@ let latestNamStatus: NamEngineStatus = { state: 'idle' };
 function syncAllRigStatusBadges(): void {
   document.querySelectorAll<HTMLElement>('[data-rig-status]').forEach((badge) => {
     badge.classList.remove('gm-badge-success', 'gm-badge-indigo');
+    badge.title = latestNamStatus.message ?? '';
     if (latestNamStatus.state === 'ready') {
       badge.classList.add('gm-badge-success');
       badge.textContent = resolveMockText('mock.rig.namActive', 'NAM Active');
     } else if (latestNamStatus.state === 'loading') {
       badge.classList.add('gm-badge-indigo');
-      badge.textContent =
-        latestNamStatus.message ?? resolveMockText('mock.rig.loadingEngine', 'Loading NAM…');
+      badge.textContent = 'Loading…';
     } else {
       badge.textContent = resolveMockText('mock.rig.namReady', 'NAM Ready');
     }

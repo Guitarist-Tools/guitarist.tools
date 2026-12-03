@@ -114,6 +114,8 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
         <div className={styles.toolbarGroup}>
           <span className={styles.sectionLabel}>Neural Amp Modeler (NAM)</span>
           <Badge
+            className={styles.namStatusBadge}
+            title={engineStatus.message}
             tone={
               engineStatus.state === 'ready'
                 ? 'success'
@@ -123,9 +125,9 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
             }
           >
             {engineStatus.state === 'ready'
-              ? 'NAM WASM Active'
+              ? 'NAM Active'
               : engineStatus.state === 'loading'
-                ? engineStatus.message ?? 'Loading NAM…'
+                ? 'Loading…'
                 : engineStatus.state === 'error'
                   ? 'NAM Error'
                   : 'NAM Ready'}

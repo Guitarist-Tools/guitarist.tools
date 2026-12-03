@@ -1032,17 +1032,9 @@
     cursor: default !important;
   }
 
-  .gmr-static-hw:hover {
-    transform: none !important;
-    border-color: inherit;
-    background: inherit;
-    color: inherit;
-  }
-
-  .gmr-add-slot.gmr-static-hw:hover {
-    border-color: #3f3f46;
-    background: rgb(255 255 255 / 0.02);
-    color: #a1a1aa;
+  .gmr-static-hw {
+    cursor: default !important;
+    pointer-events: none;
   }
 
   .gmt-static-slider {
@@ -1325,6 +1317,16 @@
     align-items: center;
     gap: 0.45rem;
     flex-wrap: wrap;
+  }
+
+  .gmr-header-actions [data-rig-status] {
+    min-inline-size: 6.2rem;
+    max-inline-size: 8.5rem;
+    justify-content: center;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .gmr-preset-bar {

@@ -128,19 +128,25 @@ export default function RigBuilderPage() {
 
         <div className={styles.headerActions}>
           <Badge
+            className={styles.namStatusBadge}
+            title={namStatus.message}
             tone={
               namStatus.state === 'ready'
                 ? 'success'
                 : namStatus.state === 'error'
                   ? 'danger'
-                  : 'neutral'
+                  : namStatus.state === 'loading'
+                    ? 'accent'
+                    : 'neutral'
             }
           >
             {namStatus.state === 'ready'
               ? t('rig.namActive')
               : namStatus.state === 'loading'
-                ? namStatus.message ?? t('common.loading')
-                : t('rig.namReady')}
+                ? t('common.loading')
+                : namStatus.state === 'error'
+                  ? 'NAM Error'
+                  : t('rig.namReady')}
           </Badge>
           <Button
             variant="secondary"

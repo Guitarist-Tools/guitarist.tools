@@ -421,6 +421,16 @@
     gap: var(--space-2);
   }
 
+  .namStatusBadge {
+    min-inline-size: 6.5rem;
+    max-inline-size: 9rem;
+    justify-content: center;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .namHint {
     font-size: var(--text-xs);
     color: var(--text-secondary);

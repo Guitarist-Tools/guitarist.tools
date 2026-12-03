@@ -47,11 +47,22 @@ export function Card({
 export function Badge({
   children,
   tone = 'neutral',
+  className,
+  title,
 }: {
   children: ReactNode;
   tone?: 'neutral' | 'accent' | 'success' | 'danger' | 'info';
+  className?: string;
+  title?: string;
 }) {
-  return <span className={`${styles.badge} ${styles[`tone_${tone}`]}`}>{children}</span>;
+  return (
+    <span
+      className={`${styles.badge} ${styles[`tone_${tone}`]}${className ? ` ${className}` : ''}`}
+      title={title}
+    >
+      {children}
+    </span>
+  );
 }
 
 export function ProgressBar({

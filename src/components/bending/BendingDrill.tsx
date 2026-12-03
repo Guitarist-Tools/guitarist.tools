@@ -623,11 +623,9 @@ export function BendingDrill({
                 className={styles.helpTipBtn}
                 aria-label="What is Target Drone?"
                 aria-expanded={droneHelpOpen}
-                {...({
-                  interestfor: droneHelpId,
-                  popovertarget: droneHelpId,
-                  popovertargetaction: 'show',
-                } as Record<string, string>)}
+                popoverTarget={droneHelpId}
+                popoverTargetAction="show"
+                {...({ interestfor: droneHelpId } as Record<string, string>)}
               >
                 ?
               </button>
@@ -886,10 +884,10 @@ export function BendingDrill({
             <div>
               <span className={styles.promptKicker}>
                 {prompt.mode === 'unison'
-                  ? 'Unison Double-Stop Bend'
+                  ? t('bend.unisonDoubleStop')
                   : prompt.mode === 'curve'
-                    ? `Bend Curve · ${getBendCurveShapeSpec(curveShape).label}`
-                    : 'Single-String Bend'}{' '}
+                    ? t('bend.mode.curve')
+                    : t('bend.singleString')}{' '}
                 · {prompt.interval.label} (+{prompt.targetCents}¢)
               </span>
               <h2 className={styles.promptTitle}>

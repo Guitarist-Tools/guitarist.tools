@@ -80,12 +80,6 @@
     line-height: 1.45;
   }
 
-  .cardHeadCopy .cardHint {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .errorBox {
     padding: var(--space-3);
     border-radius: var(--radius-sm);

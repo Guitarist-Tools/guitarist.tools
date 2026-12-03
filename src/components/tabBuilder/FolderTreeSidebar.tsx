@@ -324,9 +324,7 @@ export function FolderTreeSidebar({
         onOpenContextMenuFolder={onOpenContextMenuFolder}
       />
 
-      <p className={styles.driveSidebarHint}>
-        Drag folders or tabs to nest &amp; organize. Right-click to rename or delete.
-      </p>
+      <p className={styles.driveSidebarHint}>{t('tabs.sidebarHint')}</p>
     </aside>
   );
 }

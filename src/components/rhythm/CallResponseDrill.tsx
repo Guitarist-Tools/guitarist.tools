@@ -640,7 +640,12 @@ export function CallResponseDrill() {
         <div className={styles.stageHeader}>
           <div>
             <span className={styles.stageKicker}>
-              {difficulty} · {bars === 1 ? t('callResp.oneBar') : t('callResp.twoBars')} · {pattern.slots.length}
+              {difficulty === 'beginner'
+                ? t('callResp.beginner')
+                : difficulty === 'intermediate'
+                  ? t('callResp.intermediate')
+                  : t('callResp.advanced')}{' '}
+              · {bars === 1 ? t('callResp.oneBar') : t('callResp.twoBars')} · {pattern.slots.length}
             </span>
             <h2 className={styles.stageTitle}>{pattern.name}</h2>
           </div>

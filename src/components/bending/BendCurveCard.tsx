@@ -114,7 +114,7 @@ export function BendCurveCard({
         : '';
 
   const statusText = !isListening
-    ? 'Click Start Listening to track curves'
+    ? t('bend.curve.clickStart')
     : snapshot.status === 'complete'
       ? snapshot.passed
         ? `Curve Nailed — ${snapshot.accuracyPct}% in corridor`

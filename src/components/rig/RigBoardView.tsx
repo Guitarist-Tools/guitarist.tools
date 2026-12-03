@@ -13,6 +13,7 @@ import {
   type PedalTypeId,
 } from '../../domain/pedalboard';
 import { findBundledNamProfile } from '../../domain/namBuiltins';
+import { useI18n } from '../../i18n/useI18n';
 import { Button, ModalDialog } from '../ui/Primitives';
 import { AddBlockModal } from './AddBlockModal';
 import { AmpHeadBlock, SpeakerCabBlock } from './AmpAndCabBlocks';
@@ -46,6 +47,7 @@ interface RigBoardViewProps {
  * Cabinet, and 14 iconic guitar pedals. Right-clicking any block opens the contextual menu (including Delete).
  */
 export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewProps) {
+  const { t } = useI18n();
   const [selectedBlock, setSelectedBlock] = useState<SelectedRigBlock>({ kind: 'nam-amp' });
   const [addModalSlot, setAddModalSlot] = useState<PedalSlotPosition | null>(null);
   const [contextMenu, setContextMenu] = useState<RigBlockContextMenuState | null>(null);
@@ -216,18 +218,18 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
     <>
       <div className={styles.chainStrip}>
         <span className="mono-tabular">
-          <strong>Signal Chain:</strong> {formatChainSummary(board)}
+          <strong>{t('rig.signalChain')}</strong> {formatChainSummary(board)}
         </span>
         <span className="mono-tabular" style={{ color: 'var(--text-muted)' }}>
-          Click to edit · Drag pedals to reorder or switch rails · Right-click to delete
+          {t('rig.boardHint')}
         </span>
       </div>
 
-      <section className={styles.boardCase} aria-label="Interactive guitar rig pedalboard">
+      <section className={styles.boardCase} aria-label={t('rig.title')}>
         {/* Top Rail: Real Amp Head + Real Speaker Cabinet + FX Loop Post-FX */}
         <div className={styles.railSection}>
           <div className={styles.railHeader}>
-            <span className={styles.railLabel}>Top Rail · Amp Head, Speaker Cabinet &amp; FX Loop (Post)</span>
+            <span className={styles.railLabel}>{t('rig.topRail')}</span>
             <span className={styles.railFlowHint}>AMP HEAD → SPEAKER CAB → POST FX → STEREO OUT</span>
           </div>
 
@@ -315,7 +317,7 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
               <span className="material-symbols-outlined" aria-hidden="true">
                 add_circle
               </span>
-              <span>Add FX</span>
+              <span>{t('rig.addFx')}</span>
             </button>
           </div>
         </div>
@@ -323,7 +325,7 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
         {/* Bottom Rail: Front of Amp (Dynamics, Overdrive, Distortion, Fuzz, EQ) */}
         <div className={styles.railSection}>
           <div className={styles.railHeader}>
-            <span className={styles.railLabel}>Bottom Rail · Front of Amp (Pre-Amp Input)</span>
+            <span className={styles.railLabel}>{t('rig.bottomRail')}</span>
             <span className={styles.railFlowHint}>GUITAR IN → DYNAMICS / DRIVE → AMP INPUT</span>
           </div>
 
@@ -369,7 +371,7 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
               <span className="material-symbols-outlined" aria-hidden="true">
                 add_circle
               </span>
-              <span>Add Pedal</span>
+              <span>{t('rig.addPedal')}</span>
             </button>
           </div>
         </div>

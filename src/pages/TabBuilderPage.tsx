@@ -651,9 +651,10 @@ export default function TabBuilderPage() {
                           <span className={styles.folderName}>{folder.name}</span>
                           <span className={`${styles.folderSub} mono-tabular`}>
                             {nestedSubCount > 0
-                              ? `${nestedSubCount} ${nestedSubCount === 1 ? 'folder' : 'folders'} · `
+                              ? `${nestedSubCount} ${nestedSubCount === 1 ? t('tabs.folderSingular') : t('tabs.folderPlural')} · `
                               : ''}
-                            {nestedTabCount} {nestedTabCount === 1 ? 'tab' : 'tabs'}
+                            {nestedTabCount}{' '}
+                            {nestedTabCount === 1 ? t('tabs.tabSingular') : t('tabs.tabPlural')}
                           </span>
                         </div>
                       </button>

@@ -6,6 +6,7 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { FretNote, FretNoteGetter } from '../../domain/caged';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './Fretboard.module.css';
 
 const SINGLE_DOTS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
@@ -324,27 +325,30 @@ export function FretboardLegend({
   showChord: boolean;
   showBluesNote: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div className={styles.legend}>
       <span className={styles.legendItem}>
-        <span className={`${styles.swatch} ${styles.var_root}`} /> Root
+        <span className={`${styles.swatch} ${styles.var_root}`} /> {t('fretboard.root')}
       </span>
       <span className={styles.legendItem}>
-        <span className={`${styles.swatch} ${styles.var_scale}`} /> Scale Note
+        <span className={`${styles.swatch} ${styles.var_scale}`} /> {t('fretboard.scaleNote')}
       </span>
       {showBluesNote && (
         <span className={styles.legendItem}>
-          <span className={`${styles.swatch} ${styles.var_blue}`} /> Blue Note (b5)
+          <span className={`${styles.swatch} ${styles.var_blue}`} /> {t('fretboard.blueNote')}
         </span>
       )}
       {showPentatonic && (
         <span className={styles.legendItem}>
-          <span className={`${styles.swatch} ${styles.var_scale} ${styles.pentatonic}`} /> Pentatonic
+          <span className={`${styles.swatch} ${styles.var_scale} ${styles.pentatonic}`} />{' '}
+          {t('tools.pentatonic')}
         </span>
       )}
       {showChord && (
         <span className={styles.legendItem}>
-          <span className={`${styles.swatch} ${styles.var_scale} ${styles.chordTone}`} /> Triad (1-3-5)
+          <span className={`${styles.swatch} ${styles.var_scale} ${styles.chordTone}`} />{' '}
+          {t('fretboard.triad')}
         </span>
       )}
     </div>

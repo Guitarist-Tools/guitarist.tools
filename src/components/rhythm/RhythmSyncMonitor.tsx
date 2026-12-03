@@ -443,8 +443,8 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
         <div className={styles.patternHeader}>
           <div>
             <div className={styles.badges}>
-              <Badge tone="accent">Live Audio Rhythm Sync</Badge>
-              <Badge tone="neutral">Goal {pattern.graduationBpm} BPM</Badge>
+              <Badge tone="accent">{t('rhythm.liveBadge')}</Badge>
+              <Badge tone="neutral">{t('rhythm.goalBpm', { bpm: pattern.graduationBpm })}</Badge>
               {exerciseStats.bestBpm && <Badge tone="success">PB {exerciseStats.bestBpm} BPM</Badge>}
             </div>
             <h2 className={styles.patternTitle}>{pattern.title}</h2>
@@ -475,7 +475,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
               >
                 {isConnected
                   ? `${inputSnap.engineMode === 'worklet' ? 'AudioWorklet 2.7ms' : 'Analyser'} · ${(inputSnap.sampleRate / 1000).toFixed(1)}kHz · ${inputSnap.detectedChannelCount}ch${inputSnap.hardwareLatencyMs > 0 ? ` · OS ~${inputSnap.hardwareLatencyMs}ms` : ''}`
-                  : 'Connect USB-C interface or mic to view live waveform.'}
+                  : t('rhythm.connectHint')}
               </p>
             </div>
             <Button
@@ -499,14 +499,14 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
           )}
 
           <label className={styles.inlineField}>
-            <span>Input Device</span>
+            <span>{t('rhythm.inputDevice')}</span>
             <select
               value={inputSnap.selectedDeviceId}
               disabled={inputSnap.devices.length <= 1}
               onChange={(e) => rhythmInput.selectDevice(e.target.value)}
             >
               {inputSnap.devices.length === 0 ? (
-                <option value="">Default Input (enable mic to select)</option>
+                <option value="">{t('rhythm.defaultInput')}</option>
               ) : (
                 inputSnap.devices.map((d, i) => (
                   <option key={d.deviceId || i} value={d.deviceId}>
@@ -535,8 +535,8 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
 
           <div className={styles.meterWrap}>
             <div className={styles.meterLabelRow}>
-              <span>Input Level vs. Pick Gate</span>
-              <span className="mono-tabular">{isConnected ? 'Live' : 'Idle'}</span>
+              <span>{t('rhythm.inputLevelVsGate')}</span>
+              <span className="mono-tabular">{isConnected ? t('rhythm.live') : t('rhythm.idle')}</span>
             </div>
             <div className={styles.levelTrack} aria-hidden="true">
               <div ref={levelBarRef} className={styles.levelFill} />
@@ -547,7 +547,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
           <div className={styles.slidersRow}>
             <label className={styles.sliderField}>
               <div className={styles.sliderTop}>
-                <span>Pick Sensitivity Gate</span>
+                <span>{t('rhythm.pickSensitivity')}</span>
                 <span className="mono-tabular">{Math.round(inputSnap.threshold * 1000)}</span>
               </div>
               <input
@@ -562,7 +562,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
 
             <label className={styles.sliderField}>
               <div className={styles.sliderTop}>
-                <span>Latency Offset</span>
+                <span>{t('rhythm.latencyOffset')}</span>
                 <span className="mono-tabular">
                   {inputSnap.latencyMs > 0 ? '+' : ''}
                   {inputSnap.latencyMs} ms
@@ -601,7 +601,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
             >
               {calibrating ? `${calibrationCount}/8…` : t('rhythm.autoCalibrate')}
             </Button>
-            <span className={styles.calHint}>Zeros out USB-C / OS audio delay</span>
+            <span className={styles.calHint}>{t('rhythm.latencyHint')}</span>
           </div>
         </Card>
 
@@ -609,7 +609,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
           <div className={styles.cardTop}>
             <div>
               <h3 className={styles.cardHeading}>{t('rhythm.metronomeLock')}</h3>
-              <p className={styles.cardHint}>Press Spacebar to start/stop the click.</p>
+              <p className={styles.cardHint}>{t('rhythm.spacebarHint')}</p>
             </div>
             <div className={styles.soundChips} role="radiogroup" aria-label={t('tools.metronome')}>
               {SOUNDS.map((s) => (
@@ -717,18 +717,18 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
       <Card className={styles.scopeCard}>
         <div className={styles.scopeHeader}>
           <div>
-            <h3 className={styles.cardHeading}>Waveform vs. Metronome Grid (1 Bar)</h3>
+            <h3 className={styles.cardHeading}>{t('rhythm.waveformTitle')}</h3>
             <p className={styles.cardHint}>{pattern.coachingTip}</p>
           </div>
           <div className={styles.legendRow}>
             <span className={styles.legendItem}>
-              <span className={`${styles.dot} ${styles.dotTight}`} /> Tight (±25ms)
+              <span className={`${styles.dot} ${styles.dotTight}`} /> {t('rhythm.tight')}
             </span>
             <span className={styles.legendItem}>
-              <span className={`${styles.dot} ${styles.dotClose}`} /> Close (±55ms)
+              <span className={`${styles.dot} ${styles.dotClose}`} /> {t('rhythm.close')}
             </span>
             <span className={styles.legendItem}>
-              <span className={`${styles.dot} ${styles.dotOff}`} /> Off-Grid
+              <span className={`${styles.dot} ${styles.dotOff}`} /> {t('rhythm.offGrid')}
             </span>
           </div>
         </div>

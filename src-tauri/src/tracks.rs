@@ -1011,6 +1011,20 @@ mod tests {
                 && !pyproject.contains("python-multipart>=0.12."),
             "pyproject.toml must pin valid python-multipart>=0.0.x"
         );
+        for (label, content) in [("requirements.txt", &reqs), ("pyproject.toml", &pyproject)] {
+            assert!(
+                content.contains("audio-separator[cpu]==0.24.1; sys_platform == \"darwin\" and platform_machine == \"x86_64\""),
+                "{label} must pin audio-separator[cpu]==0.24.1 on macOS Intel x86_64 (torch<=2.2.2)"
+            );
+            assert!(
+                content.contains("torch==2.2.2; sys_platform == \"darwin\" and platform_machine == \"x86_64\""),
+                "{label} must pin torch==2.2.2 on macOS Intel x86_64"
+            );
+            assert!(
+                content.contains("demucs==4.0.1; sys_platform == \"darwin\" and platform_machine == \"x86_64\""),
+                "{label} must pin demucs==4.0.1 on macOS Intel x86_64 (avoids sphn>=0.1.12 without x86_64 wheels)"
+            );
+        }
     }
 
     #[test]

@@ -102,6 +102,7 @@ export const landingJa: LandingDictionary = {
   'mock.songs.syncedTabs': '同期TAB',
   'mock.songs.recordVideo': '録画',
   'mock.songs.smartMetronome': 'スマートメトロノーム',
+  'mock.songs.bar': '小節',
   'mock.songs.dynamicTempo': '動的テンポ',
   'mock.songs.loopSection': 'サビ・ループ',
   'mock.songs.stemLead': 'リードギター',

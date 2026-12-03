@@ -104,6 +104,7 @@ export const landingEs: LandingDictionary = {
   'mock.songs.syncedTabs': 'Tabs sinc.',
   'mock.songs.recordVideo': 'Grabar video',
   'mock.songs.smartMetronome': 'Metrónomo inteligente',
+  'mock.songs.bar': 'Compás',
   'mock.songs.dynamicTempo': 'Tempo dinámico',
   'mock.songs.loopSection': 'Bucle estribillo',
   'mock.songs.stemLead': 'Guitarra solista',

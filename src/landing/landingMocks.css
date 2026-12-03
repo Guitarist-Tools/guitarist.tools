@@ -1,14 +1,29 @@
 @layer components {
   /* Host wrappers inside .shot-viewport */
+  .shot-viewport:has(.app-mock-host) {
+    aspect-ratio: auto;
+    min-block-size: 24.5rem;
+    overflow: visible;
+  }
+
+  .hero-showcase .shot-viewport:has(.app-mock-host) {
+    min-block-size: 26.5rem;
+  }
+
   .app-mock-host {
     inline-size: 100%;
-    block-size: 100%;
+    min-block-size: 24.5rem;
     container-type: inline-size;
     container-name: mock;
     display: flex;
     background: var(--surface-canvas);
     color: var(--text-primary);
     user-select: none;
+    overflow: hidden;
+  }
+
+  .hero-showcase .app-mock-host {
+    min-block-size: 26.5rem;
   }
 
   .app-mock-host[hidden] {
@@ -410,7 +425,7 @@
 
   .gm-stems-ruler {
     display: grid;
-    grid-template-columns: 7.4rem minmax(0, 1fr);
+    grid-template-columns: 9.2rem minmax(0, 1fr);
     gap: 0.45rem;
     align-items: center;
     font-family: var(--font-mono);
@@ -450,7 +465,7 @@
 
   .gm-stem-row {
     display: grid;
-    grid-template-columns: 7.4rem minmax(0, 1fr);
+    grid-template-columns: 9.2rem minmax(0, 1fr);
     gap: 0.45rem;
     align-items: center;
     transition: opacity 150ms ease;
@@ -562,7 +577,7 @@
   .gm-playhead-overlay {
     position: absolute;
     inset-block: 0;
-    inset-inline-start: calc(7.4rem + 0.45rem);
+    inset-inline-start: calc(9.2rem + 0.45rem);
     inset-inline-end: 0;
     pointer-events: none;
     overflow: hidden;
@@ -655,12 +670,12 @@
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 0.45rem;
-    padding: 0.65rem 0.7rem;
+    gap: 0.55rem;
+    padding: 0.85rem 0.75rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
-    min-block-size: 0;
+    min-block-size: 11.75rem;
   }
 
   .gm-tab-annotations {
@@ -1154,12 +1169,12 @@
   @container mock (max-width: 480px) {
     .gm-stem-row,
     .gm-stems-ruler {
-      grid-template-columns: 5.8rem minmax(0, 1fr);
+      grid-template-columns: 7.4rem minmax(0, 1fr);
       gap: 0.35rem;
     }
 
     .gm-playhead-overlay {
-      inset-inline-start: calc(5.8rem + 0.35rem);
+      inset-inline-start: calc(7.4rem + 0.35rem);
     }
 
     .gm-rig-grid {
@@ -1185,19 +1200,31 @@
     }
 
     .gm-tab-sheet {
-      padding: 0.45rem 0.4rem;
+      padding: 0.6rem 0.45rem;
+    }
+
+    .gm-tab-annotations,
+    .gm-tab-staff,
+    .gm-tab-rhythm-row {
+      grid-template-columns: 1rem repeat(10, minmax(0, 1fr));
+    }
+
+    .gm-barline-mid {
+      inset-inline-start: calc(1rem + (100% - 1rem) * 0.5);
     }
 
     .gm-note {
-      font-size: 0.58rem;
-      padding: 0.08rem 0.14rem;
+      font-size: 0.52rem;
+      padding: 0.06rem 0.1rem;
     }
   }
 
   /* Allow mocks to size cleanly on narrow mobile screens without clipping */
   @media (max-width: 680px) {
-    .shot-viewport:has(.app-mock-host) {
-      aspect-ratio: auto;
+    .shot-viewport:has(.app-mock-host),
+    .hero-showcase .shot-viewport:has(.app-mock-host),
+    .app-mock-host,
+    .hero-showcase .app-mock-host {
       min-block-size: 19.5rem;
     }
   }

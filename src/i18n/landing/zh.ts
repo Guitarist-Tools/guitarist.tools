@@ -102,6 +102,7 @@ export const landingZh: LandingDictionary = {
   'mock.songs.syncedTabs': '同步曲谱',
   'mock.songs.recordVideo': '录制视频',
   'mock.songs.smartMetronome': '智能节拍器',
+  'mock.songs.bar': '小节',
   'mock.songs.dynamicTempo': '动态速度',
   'mock.songs.loopSection': '副歌循环',
   'mock.songs.stemLead': '主音吉他',

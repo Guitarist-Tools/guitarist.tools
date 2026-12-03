@@ -102,6 +102,7 @@ export const landingKo: LandingDictionary = {
   'mock.songs.syncedTabs': '동기화 타브',
   'mock.songs.recordVideo': '영상 녹화',
   'mock.songs.smartMetronome': '스마트 메트로놈',
+  'mock.songs.bar': '마디',
   'mock.songs.dynamicTempo': '동적 템포',
   'mock.songs.loopSection': '후렴 루프',
   'mock.songs.stemLead': '리드 기타',

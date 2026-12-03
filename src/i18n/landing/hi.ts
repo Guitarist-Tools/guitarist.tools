@@ -104,6 +104,7 @@ export const landingHi: LandingDictionary = {
   'mock.songs.syncedTabs': 'सिंक टैब्स',
   'mock.songs.recordVideo': 'वीडियो रिकॉर्ड',
   'mock.songs.smartMetronome': 'स्मार्ट मेट्रोनोम',
+  'mock.songs.bar': 'बार',
   'mock.songs.dynamicTempo': 'डायनामिक टेम्पो',
   'mock.songs.loopSection': 'कोरस लूप',
   'mock.songs.stemLead': 'लीड गिटार',

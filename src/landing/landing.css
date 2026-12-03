@@ -930,7 +930,8 @@
     }
 
     .lang-select {
-      max-inline-size: 4.8rem;
+      max-inline-size: 5.5rem;
+      padding-inline-end: 0.25rem;
     }
 
     .header-cta {

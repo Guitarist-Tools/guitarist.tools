@@ -254,7 +254,10 @@ function mountSongsMock(host: HTMLElement): () => void {
               <span data-i18n="mock.songs.smartMetronome">Smart Metronome</span>
             </span>
             <span class="gm-metro-bpm" data-songs-bpm>103 BPM</span>
-            <span class="gm-metro-meta" data-songs-bar>Bar 12 · 4/4</span>
+            <span class="gm-metro-meta">
+              <span data-i18n="mock.songs.bar">Bar</span>
+              <span data-songs-bar-num>12</span> · 4/4
+            </span>
             <span class="gm-chip gm-chip-accent" data-i18n="mock.songs.dynamicTempo">Dynamic Tempo</span>
           </div>
           <div class="gm-beat-leds" aria-hidden="true">
@@ -299,7 +302,7 @@ function mountSongsMock(host: HTMLElement): () => void {
   const speedBtn = host.querySelector<HTMLButtonElement>('[data-songs-speed]')!;
   const speedVal = host.querySelector<HTMLElement>('[data-songs-speed-val]')!;
   const bpmEl = host.querySelector<HTMLElement>('[data-songs-bpm]')!;
-  const barEl = host.querySelector<HTMLElement>('[data-songs-bar]')!;
+  const barNumEl = host.querySelector<HTMLElement>('[data-songs-bar-num]')!;
   const timeEl = host.querySelector<HTMLElement>('[data-songs-time]')!;
   const playheadEl = host.querySelector<HTMLElement>('[data-songs-playhead]')!;
   const loopBadge = host.querySelector<HTMLElement>('[data-loop-badge]')!;
@@ -434,7 +437,7 @@ function mountSongsMock(host: HTMLElement): () => void {
       activeBeat = (activeBeat + 1) % 4;
       if (activeBeat === 0) {
         currentBar = currentBar >= 16 ? 12 : currentBar + 1;
-        barEl.textContent = `Bar ${currentBar} · 4/4`;
+        barNumEl.textContent = String(currentBar);
       }
       beatLeds.forEach((led, idx) => {
         led.classList.toggle('is-lit', idx === activeBeat);

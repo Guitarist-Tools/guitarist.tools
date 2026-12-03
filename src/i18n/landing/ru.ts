@@ -104,6 +104,7 @@ export const landingRu: LandingDictionary = {
   'mock.songs.syncedTabs': 'Синхр. табы',
   'mock.songs.recordVideo': 'Запись видео',
   'mock.songs.smartMetronome': 'Умный метроном',
+  'mock.songs.bar': 'Такт',
   'mock.songs.dynamicTempo': 'Живой темп',
   'mock.songs.loopSection': 'Луп припева',
   'mock.songs.stemLead': 'Соло-гитара',

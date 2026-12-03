@@ -109,6 +109,7 @@ export const landingEn = {
   'mock.songs.syncedTabs': 'Synced Tabs',
   'mock.songs.recordVideo': 'Record Video',
   'mock.songs.smartMetronome': 'Smart Metronome',
+  'mock.songs.bar': 'Bar',
   'mock.songs.dynamicTempo': 'Dynamic Tempo',
   'mock.songs.loopSection': 'Chorus Loop',
   'mock.songs.stemLead': 'Lead Guitar',

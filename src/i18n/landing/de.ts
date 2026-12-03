@@ -104,6 +104,7 @@ export const landingDe: LandingDictionary = {
   'mock.songs.syncedTabs': 'Sync-Tabs',
   'mock.songs.recordVideo': 'Video aufnehmen',
   'mock.songs.smartMetronome': 'Smart-Metronom',
+  'mock.songs.bar': 'Takt',
   'mock.songs.dynamicTempo': 'Dynamisches Tempo',
   'mock.songs.loopSection': 'Refrain-Loop',
   'mock.songs.stemLead': 'Lead-Gitarre',

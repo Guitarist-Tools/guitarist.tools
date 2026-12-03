@@ -209,3 +209,36 @@ export function resolveChannelIndices(
       return [0, clamp(1)];
   }
 }
+
+/**
+ * Returns true when a Web Audio `AudioContext` is paused or temporarily interrupted by
+ * OS audio-session transitions (including WebKit's non-standard `'interrupted'` state
+ * triggered when `getUserMedia` or `MediaRecorder` activates hardware capture on macOS).
+ */
+export function isAudioContextInterrupted(state: string): boolean {
+  return state === 'suspended' || state === 'interrupted';
+}
+
+/**
+ * Determines whether an already-opened MediaStream track satisfies the desired device ID,
+ * falling back to device label comparison when WebKit omits or anonymizes `getSettings().deviceId`.
+ */
+export function doesOpenedTrackMatchTarget(options: {
+  readonly hasStream: boolean;
+  readonly openedId: string | null;
+  readonly requestedId: string | null;
+  readonly openedLabel: string;
+  readonly targetId: string;
+  readonly devices: readonly SimpleMediaDevice[];
+}): boolean {
+  if (!options.hasStream) return false;
+  if (options.targetId === '') return true;
+  if (options.openedId === options.targetId || options.requestedId === options.targetId) {
+    return true;
+  }
+  const normalizedOpenedLabel = options.openedLabel.trim().toLowerCase();
+  if (!normalizedOpenedLabel) return false;
+  const targetDevice = options.devices.find((d) => d.deviceId === options.targetId);
+  if (!targetDevice) return false;
+  return targetDevice.label.trim().toLowerCase() === normalizedOpenedLabel;
+}

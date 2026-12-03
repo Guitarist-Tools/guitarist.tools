@@ -28,6 +28,7 @@ import type {
   TrackMixState,
 } from './types';
 import { loadAndDecodeStems } from './audioWaveforms';
+import { isAudioContextInterrupted } from './recordingUtils';
 
 const ATOMIC_START_LEAD_SEC = 0.03;
 
@@ -315,6 +316,7 @@ export function useMultiTrackAudio(
   );
 
   const audioContextRef = useRef<AudioContext | null>(null);
+  const ctxRecoveryCleanupRef = useRef<(() => void) | null>(null);
   const mixOutputBusRef = useRef<GainNode | null>(null);
   const stemInputBusRef = useRef<GainNode | null>(null);
   const pitchRestorerRef = useRef<AudioWorkletNode | null>(null);
@@ -477,6 +479,43 @@ export function useMultiTrackAudio(
     if (!ctx) {
       ctx = new AudioContext();
       audioContextRef.current = ctx;
+
+      // Auto-recover playback if macOS WKWebView / CoreAudio momentarily interrupts the AudioContext
+      // when activating camera/microphone capture or starting MediaRecorder during active playback.
+      const trackedCtx = ctx;
+      const retryTimers: number[] = [];
+      const clearRetryTimers = () => {
+        while (retryTimers.length > 0) {
+          const timerId = retryTimers.pop();
+          if (timerId !== undefined) window.clearTimeout(timerId);
+        }
+      };
+      const recoverIfPlaying = () => {
+        if (audioContextRef.current !== trackedCtx || !isPlayingRef.current) return;
+        if (!isAudioContextInterrupted(trackedCtx.state)) {
+          clearRetryTimers();
+          return;
+        }
+        void trackedCtx.resume().catch(() => {});
+        clearRetryTimers();
+        for (const delayMs of [80, 240, 520]) {
+          const id = window.setTimeout(() => {
+            if (
+              audioContextRef.current === trackedCtx &&
+              isPlayingRef.current &&
+              isAudioContextInterrupted(trackedCtx.state)
+            ) {
+              void trackedCtx.resume().catch(() => {});
+            }
+          }, delayMs);
+          retryTimers.push(id);
+        }
+      };
+      trackedCtx.addEventListener?.('statechange', recoverIfPlaying);
+      ctxRecoveryCleanupRef.current = () => {
+        clearRetryTimers();
+        trackedCtx.removeEventListener?.('statechange', recoverIfPlaying);
+      };
     }
     let mixOutputBus = mixOutputBusRef.current;
     if (!mixOutputBus || mixOutputBus.context !== ctx) {
@@ -584,6 +623,8 @@ export function useMultiTrackAudio(
       pitchInitCtxRef.current = null;
       const ctxToClose = audioContextRef.current;
       audioContextRef.current = null;
+      ctxRecoveryCleanupRef.current?.();
+      ctxRecoveryCleanupRef.current = null;
       const closeContext = () => {
         try {
           stemBusToDisconnect?.disconnect();
@@ -919,8 +960,8 @@ export function useMultiTrackAudio(
         rafIdRef.current = requestAnimationFrame(tick);
       };
 
-      // Await AudioContext wake-up before computing hardware clock timestamps so early clicks never burst
-      if (ctx.state === 'suspended') {
+      // Await AudioContext wake-up (suspended or WebKit interrupted) before computing hardware clock timestamps
+      if (isAudioContextInterrupted(ctx.state)) {
         void ctx.resume().then(launch).catch(() => {});
       } else {
         launch();

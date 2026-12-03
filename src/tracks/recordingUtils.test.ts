@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildRecordingFilename,
+  doesOpenedTrackMatchTarget,
   formatRecordingDuration,
+  isAudioContextInterrupted,
   pickPreferredAudioInput,
   pickPreferredCamera,
   pickSupportedVideoMimeType,
@@ -80,5 +82,39 @@ describe('recordingUtils', () => {
     expect(resolveChannelIndices('ch3-4', 4)).toEqual([2, 3]);
     expect(resolveChannelIndices('ch3-4', 2)).toEqual([0, 1]);
     expect(resolveChannelIndices('ch1-2', 1)).toEqual([0, 0]);
+  });
+
+  it('detects both suspended and WebKit interrupted AudioContext states', () => {
+    expect(isAudioContextInterrupted('suspended')).toBe(true);
+    expect(isAudioContextInterrupted('interrupted')).toBe(true);
+    expect(isAudioContextInterrupted('running')).toBe(false);
+    expect(isAudioContextInterrupted('closed')).toBe(false);
+  });
+
+  it('matches already-open tracks by deviceId or WebKit fallback label to avoid hardware double-open', () => {
+    const devices = [
+      { deviceId: 'cam-1', label: 'UGREEN 15389' },
+      { deviceId: 'cam-2', label: 'FaceTime HD Camera' },
+    ];
+    expect(
+      doesOpenedTrackMatchTarget({
+        hasStream: true,
+        openedId: '__default__',
+        requestedId: '__default__',
+        openedLabel: 'UGREEN 15389',
+        targetId: 'cam-1',
+        devices,
+      }),
+    ).toBe(true);
+    expect(
+      doesOpenedTrackMatchTarget({
+        hasStream: true,
+        openedId: '__default__',
+        requestedId: '__default__',
+        openedLabel: 'UGREEN 15389',
+        targetId: 'cam-2',
+        devices,
+      }),
+    ).toBe(false);
   });
 });

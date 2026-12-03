@@ -23,6 +23,8 @@ import {
 } from './recordingSyncCalibration';
 import {
   buildRecordingFilename,
+  doesOpenedTrackMatchTarget,
+  isAudioContextInterrupted,
   pickPreferredAudioInput,
   pickPreferredCamera,
   pickSupportedVideoMimeType,
@@ -313,8 +315,12 @@ export function usePlayAlongRecorder(
   const hasAutoPickedDevicesRef = useRef(false);
   const openedCameraIdRef = useRef<string | null>(null);
   const openedAudioIdRef = useRef<string | null>(null);
+  const openedCameraLabelRef = useRef('');
+  const openedAudioLabelRef = useRef('');
   const requestedCameraIdRef = useRef<string | null>(null);
   const requestedAudioIdRef = useRef<string | null>(null);
+  const camerasRef = useRef<readonly SimpleMediaDevice[]>([]);
+  const audioInputsRef = useRef<readonly SimpleMediaDevice[]>([]);
 
   const mediaUnavailableError =
     isEnabled && typeof navigator !== 'undefined' && !navigator.mediaDevices?.getUserMedia
@@ -344,6 +350,7 @@ export function usePlayAlongRecorder(
     setRecordingError(null);
     setPreviewStream(null);
     openedCameraIdRef.current = null;
+    openedCameraLabelRef.current = '';
     requestedCameraIdRef.current = null;
     setSelectedCameraIdState(deviceId);
   }, []);
@@ -352,6 +359,7 @@ export function usePlayAlongRecorder(
     setCameraError(null);
     setRecordingError(null);
     openedAudioIdRef.current = null;
+    openedAudioLabelRef.current = '';
     requestedAudioIdRef.current = null;
     setSelectedAudioIdState(deviceId);
   }, []);
@@ -461,6 +469,8 @@ export function usePlayAlongRecorder(
     const all = await navigator.mediaDevices.enumerateDevices();
     const nextCameras = toSimpleDevices(all, 'videoinput');
     const nextAudio = toSimpleDevices(all, 'audioinput');
+    camerasRef.current = nextCameras;
+    audioInputsRef.current = nextAudio;
     setCameras(nextCameras);
     setAudioInputs(nextAudio);
 
@@ -520,6 +530,8 @@ export function usePlayAlongRecorder(
       audioStreamRef.current = null;
       openedCameraIdRef.current = null;
       openedAudioIdRef.current = null;
+      openedCameraLabelRef.current = '';
+      openedAudioLabelRef.current = '';
       requestedCameraIdRef.current = null;
       requestedAudioIdRef.current = null;
       hasAutoPickedDevicesRef.current = false;
@@ -534,11 +546,30 @@ export function usePlayAlongRecorder(
     let raf1 = 0;
     let raf2 = 0;
 
+    const resumePlaybackIfInterrupted = () => {
+      try {
+        const { ctx } = ensureAudioOutputBus();
+        if (isTrackPlayingRef.current && isAudioContextInterrupted(ctx.state)) {
+          void ctx.resume().catch(() => {});
+        }
+      } catch {
+        // Ignore if AudioContext is unavailable.
+      }
+    };
+
+    const yieldFrame = () =>
+      new Promise<void>((resolve) => {
+        window.requestAnimationFrame(() => resolve());
+      });
+
     const openStreams = async () => {
       // Pre-enumerate devices before getUserMedia so we open the preferred camera/audio interface
       // directly on the first pass instead of opening defaults and immediately reopening.
       let targetCameraId = selectedCameraId;
       let targetAudioId = selectedAudioId;
+      let knownCameras = camerasRef.current;
+      let knownAudio = audioInputsRef.current;
+
       if (!hasAutoPickedDevicesRef.current && navigator.mediaDevices.enumerateDevices) {
         try {
           const preDevices = await navigator.mediaDevices.enumerateDevices();
@@ -546,10 +577,14 @@ export function usePlayAlongRecorder(
           const preCams = toSimpleDevices(preDevices, 'videoinput');
           const preAudio = toSimpleDevices(preDevices, 'audioinput');
           if (preCams.length > 0 && preCams.some((d) => d.label && !/^Camera \d+$/.test(d.label))) {
+            knownCameras = preCams;
+            camerasRef.current = preCams;
             setCameras(preCams);
             if (!targetCameraId) targetCameraId = pickPreferredCamera(preCams) ?? '';
           }
           if (preAudio.length > 0 && preAudio.some((d) => d.label && !/^Audio Input \d+$/.test(d.label))) {
+            knownAudio = preAudio;
+            audioInputsRef.current = preAudio;
             setAudioInputs(preAudio);
             if (!targetAudioId) targetAudioId = pickPreferredAudioInput(preAudio) ?? '';
           }
@@ -558,17 +593,22 @@ export function usePlayAlongRecorder(
         }
       }
 
-      const videoAlreadyMatches =
-        videoStreamRef.current !== null &&
-        (targetCameraId === '' ||
-          openedCameraIdRef.current === targetCameraId ||
-          requestedCameraIdRef.current === targetCameraId);
-      const audioAlreadyMatches =
-        audioStreamRef.current !== null &&
-        graphRef.current !== null &&
-        (targetAudioId === '' ||
-          openedAudioIdRef.current === targetAudioId ||
-          requestedAudioIdRef.current === targetAudioId);
+      const videoAlreadyMatches = doesOpenedTrackMatchTarget({
+        hasStream: videoStreamRef.current !== null,
+        openedId: openedCameraIdRef.current,
+        requestedId: requestedCameraIdRef.current,
+        openedLabel: openedCameraLabelRef.current,
+        targetId: targetCameraId,
+        devices: knownCameras,
+      });
+      const audioAlreadyMatches = doesOpenedTrackMatchTarget({
+        hasStream: audioStreamRef.current !== null && graphRef.current !== null,
+        openedId: openedAudioIdRef.current,
+        requestedId: requestedAudioIdRef.current,
+        openedLabel: openedAudioLabelRef.current,
+        targetId: targetAudioId,
+        devices: knownAudio,
+      });
       const needVideo = !videoAlreadyMatches;
       const needAudio = !audioAlreadyMatches;
 
@@ -579,33 +619,47 @@ export function usePlayAlongRecorder(
       if (needVideo) requestedCameraIdRef.current = targetCameraId || '__default__';
       if (needAudio) requestedAudioIdRef.current = targetAudioId || '__default__';
 
-      const [nextVideo, nextAudio] = await Promise.all([
-        needVideo
-          ? navigator.mediaDevices.getUserMedia({
-              video: buildVideoConstraints(targetCameraId),
-              audio: false,
-            })
-          : Promise.resolve(null),
-        needAudio
-          ? navigator.mediaDevices.getUserMedia({
-              video: false,
-              audio: buildAudioConstraints(targetAudioId),
-            })
-          : Promise.resolve(null),
-      ]);
+      // Acquire video first, yield a frame, then acquire guitar audio so AVFoundation camera
+      // initialization and CoreAudio input activation never contend simultaneously with live
+      // song stem playback on macOS WKWebView.
+      const nextVideo = needVideo
+        ? await navigator.mediaDevices.getUserMedia({
+            video: buildVideoConstraints(targetCameraId),
+            audio: false,
+          })
+        : null;
 
       if (cancelled) {
         stopStreamTracks(nextVideo);
-        stopStreamTracks(nextAudio);
         return;
       }
 
       if (nextVideo) {
         stopStreamTracks(videoStreamRef.current);
         videoStreamRef.current = nextVideo;
-        const actualCamId = nextVideo.getVideoTracks()[0]?.getSettings?.().deviceId;
+        const videoTrack = nextVideo.getVideoTracks()[0];
+        const actualCamId = videoTrack?.getSettings?.().deviceId;
         openedCameraIdRef.current = actualCamId || targetCameraId || '__default__';
+        openedCameraLabelRef.current = videoTrack?.label ?? '';
         setPreviewStream(nextVideo);
+        resumePlaybackIfInterrupted();
+      }
+
+      if (needVideo && needAudio) {
+        await yieldFrame();
+        if (cancelled) return;
+      }
+
+      const nextAudio = needAudio
+        ? await navigator.mediaDevices.getUserMedia({
+            video: false,
+            audio: buildAudioConstraints(targetAudioId),
+          })
+        : null;
+
+      if (cancelled) {
+        stopStreamTracks(nextAudio);
+        return;
       }
 
       if (nextAudio) {
@@ -614,7 +668,7 @@ export function usePlayAlongRecorder(
         audioStreamRef.current = nextAudio;
 
         const { ctx, mixOutputBus } = ensureAudioOutputBus();
-        if (ctx.state === 'suspended') {
+        if (isAudioContextInterrupted(ctx.state)) {
           void ctx.resume().catch(() => {});
         }
 
@@ -622,6 +676,7 @@ export function usePlayAlongRecorder(
         const actualAudioId = audioTrack?.getSettings?.().deviceId;
         openedAudioIdRef.current = actualAudioId || targetAudioId || '__default__';
         const audioLabel = audioTrack?.label ?? '';
+        openedAudioLabelRef.current = audioLabel;
         activeAudioLabelRef.current = audioLabel;
         const trackSettings = audioTrack?.getSettings?.() as
           | (MediaTrackSettings & { latency?: number })
@@ -649,6 +704,7 @@ export function usePlayAlongRecorder(
         });
         graphRef.current = graph;
         setDetectedChannels(graph.detectedChannels);
+        resumePlaybackIfInterrupted();
       }
 
       setCameraError(null);
@@ -657,6 +713,7 @@ export function usePlayAlongRecorder(
         openedCameraIdRef.current ?? undefined,
         openedAudioIdRef.current ?? undefined,
       );
+      resumePlaybackIfInterrupted();
     };
 
     // Defer hardware stream initialization by two animation frames so the split-pane UI paints
@@ -779,7 +836,7 @@ export function usePlayAlongRecorder(
     }
 
     const { ctx } = ensureAudioOutputBus();
-    if (ctx.state === 'suspended') {
+    if (isAudioContextInterrupted(ctx.state)) {
       await ctx.resume().catch(() => {});
     }
 
@@ -954,7 +1011,7 @@ export function usePlayAlongRecorder(
     setCalibration(IDLE_CALIBRATION);
 
     const { ctx } = ensureAudioOutputBus();
-    if (ctx.state === 'suspended') {
+    if (isAudioContextInterrupted(ctx.state)) {
       await ctx.resume().catch(() => {});
     }
 
@@ -1062,7 +1119,7 @@ export function usePlayAlongRecorder(
     setLastSaved(null);
 
     const { ctx } = ensureAudioOutputBus();
-    if (ctx.state === 'suspended') {
+    if (isAudioContextInterrupted(ctx.state)) {
       await ctx.resume().catch(() => {});
     }
 
@@ -1129,7 +1186,10 @@ export function usePlayAlongRecorder(
     emitElapsed(0);
     setRecordingPhase('recording');
 
-    if (syncWithPlayback && !isTrackPlayingRef.current) {
+    // Keep live song playback uninterrupted if starting MediaRecorder briefly interrupted AudioContext on WKWebView.
+    if (isTrackPlayingRef.current && isAudioContextInterrupted(ctx.state)) {
+      void ctx.resume().catch(() => {});
+    } else if (syncWithPlayback && !isTrackPlayingRef.current) {
       onStartTrackPlayback();
     }
   }, [ensureAudioOutputBus, songTitle, syncWithPlayback, onStartTrackPlayback, emitElapsed]);

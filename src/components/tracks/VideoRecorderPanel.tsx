@@ -192,6 +192,11 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
   useEffect(() => {
     const videoEl = videoRef.current;
     if (!videoEl) return;
+    // Keep preview element strictly muted before attaching srcObject so macOS WKWebView never
+    // treats the camera preview as an audible media session interrupting AudioContext playback.
+    videoEl.muted = true;
+    videoEl.defaultMuted = true;
+    videoEl.volume = 0;
     videoEl.srcObject = recorder.previewStream;
     if (recorder.previewStream) {
       void videoEl.play().catch(() => {});

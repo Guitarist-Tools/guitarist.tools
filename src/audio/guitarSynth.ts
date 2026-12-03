@@ -296,7 +296,7 @@ export class TabPlaybackEngine {
         await this.ctx.resume();
       }
       await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
-      if (session !== this.startSessionId || !this.ctx) return;
+      if (!(await this.waitForRunningAudioClock(session)) || !this.ctx) return;
 
       const startPos: TabPos =
         fromPos ??
@@ -314,7 +314,7 @@ export class TabPlaybackEngine {
       this.loopIteration = 0;
       this.isPlaying = true;
       this.chain?.setOutputGate(true, 0.008);
-      const t0 = this.ctx.currentTime + 0.05;
+      const t0 = this.ctx.currentTime + 0.06;
       const countInTotal =
         !opts?.skipCountIn && this.metronome.enabled ? this.metronome.countInBeats : 0;
 
@@ -414,14 +414,16 @@ export class TabPlaybackEngine {
 
   /** Strums a realistic open E-minor guitar chord to audition clean & ambient NAM rigs live. */
   public auditionCleanChord(): void {
+    this.stop();
+    const session = ++this.startSessionId;
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
     void (async () => {
       if (this.ctx?.state === 'suspended') await this.ctx.resume();
       await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
-      if (!this.ctx || !this.chain) return;
-      this.chain.setOutputGate(true, 0.006);
-      const t0 = this.ctx.currentTime + 0.02;
+      if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
+      this.chain.setOutputGate(true, 0.008);
+      const t0 = this.ctx.currentTime + 0.06;
       const emStrings = [40, 47, 52, 55, 59, 64]; // E2, B2, E3, G3, B3, E4
       emStrings.forEach((midi, idx) => {
         this.pluckMidi(midi, t0 + idx * 0.028, 1.65);
@@ -431,14 +433,16 @@ export class TabPlaybackEngine {
 
   /** Plays a short metal power-chord gallop riff to audition NAM high-gain amp & cab tightness. */
   public auditionMetalRiff(): void {
+    this.stop();
+    const session = ++this.startSessionId;
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
     void (async () => {
       if (this.ctx?.state === 'suspended') await this.ctx.resume();
       await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
-      if (!this.ctx || !this.chain) return;
-      this.chain.setOutputGate(true, 0.006);
-      const t0 = this.ctx.currentTime + 0.02;
+      if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
+      this.chain.setOutputGate(true, 0.008);
+      const t0 = this.ctx.currentTime + 0.06;
       const step = 0.125;
       const events: Array<{ at: number; notes: Array<{ midi: number; str: number }>; dur: number; pm?: boolean }> = [
         { at: 0, notes: [{ midi: 40, str: 5 }, { midi: 47, str: 4 }], dur: 0.22 },
@@ -454,6 +458,28 @@ export class TabPlaybackEngine {
         }
       }
     })();
+  }
+
+  /**
+   * Ensures the shared AudioContext is running and—on a cold startup—has actually started
+   * advancing its hardware audio clock before scheduling note 1, preventing the first notes
+   * of an audition or tab playback from being clipped during CoreAudio/worklet wake-up.
+   */
+  private async waitForRunningAudioClock(session: number): Promise<boolean> {
+    if (session !== this.startSessionId || !this.ctx || !this.chain) return false;
+    if (this.ctx.state !== 'running') {
+      await this.ctx.resume();
+    }
+    if (session !== this.startSessionId || !this.ctx || !this.chain) return false;
+    const startClock = this.ctx.currentTime;
+    if (startClock < 0.05) {
+      const deadline = performance.now() + 180;
+      while (this.ctx.currentTime <= startClock + 0.02 && performance.now() < deadline) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 16));
+        if (session !== this.startSessionId || !this.ctx || !this.chain) return false;
+      }
+    }
+    return true;
   }
 
   private ensureAudioGraph(): void {

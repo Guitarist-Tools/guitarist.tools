@@ -896,6 +896,8 @@ export class PedalboardAudioChain {
 
   private loadedIrId: string | null = null;
   private loadedIrBuffer: AudioBuffer | null = null;
+  private loadingIrId: string | null = null;
+  private loadingIrPromise: Promise<void> | null = null;
   private latestBoard: PedalboardConfig | null = null;
   private readyPromise: Promise<void> = Promise.resolve();
 
@@ -945,8 +947,14 @@ export class PedalboardAudioChain {
     rampGainSmoothly(this.outputGate.gain, this.ctx.currentTime, open ? 1 : 0, rampSec);
   }
 
-  public waitUntilReady(): Promise<void> {
-    return this.readyPromise;
+  public async waitUntilReady(): Promise<void> {
+    // Follow chained rebuilds (e.g. Cabinet IR decode completing and re-triggering `rebuild()`)
+    // until `readyPromise` settles without being replaced, so cold first-play never drops notes.
+    while (!this.isDisposed) {
+      const current = this.readyPromise;
+      await current;
+      if (this.readyPromise === current) return;
+    }
   }
 
   public rebuild(board: PedalboardConfig): void {
@@ -1031,20 +1039,33 @@ export class PedalboardAudioChain {
     }
   }
 
-  private async loadCabinetIrAndRebuild(irId: string): Promise<void> {
-    const raw = await loadCabinetIrBytes(irId);
-    if (!raw || this.isDisposed) return;
-    try {
-      const decoded = await this.ctx.decodeAudioData(raw);
-      if (this.isDisposed) return;
-      this.loadedIrId = irId;
-      this.loadedIrBuffer = decoded;
-      if (this.latestBoard && this.latestBoard.nam.activeIrId === irId) {
-        this.rebuild(this.latestBoard);
-      }
-    } catch {
-      // Ignore corrupt IR WAV decode errors
+  private loadCabinetIrAndRebuild(irId: string): Promise<void> {
+    if (this.loadingIrId === irId && this.loadingIrPromise) {
+      return this.loadingIrPromise;
     }
+    const task = (async () => {
+      const raw = await loadCabinetIrBytes(irId);
+      if (!raw || this.isDisposed) return;
+      try {
+        const decoded = await this.ctx.decodeAudioData(raw);
+        if (this.isDisposed) return;
+        this.loadedIrId = irId;
+        this.loadedIrBuffer = decoded;
+        if (this.latestBoard && this.latestBoard.nam.activeIrId === irId) {
+          this.rebuild(this.latestBoard);
+        }
+      } catch {
+        // Ignore corrupt IR WAV decode errors
+      }
+    })().finally(() => {
+      if (this.loadingIrPromise === task) {
+        this.loadingIrPromise = null;
+        this.loadingIrId = null;
+      }
+    });
+    this.loadingIrId = irId;
+    this.loadingIrPromise = task;
+    return task;
   }
 
   private teardownChain(): void {

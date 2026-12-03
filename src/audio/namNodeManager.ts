@@ -40,6 +40,8 @@ export class NamNodeController {
   private workletNode: AudioWorkletNode | null = null;
   private initPromise: Promise<void> | null = null;
   private loadedProfileId: string | null = null;
+  private loadingProfileId: string | null = null;
+  private activeLoadPromise: Promise<void> | null = null;
   private requestCounter = 0;
   private pendingResolvers = new Map<number, () => void>();
   private isDisposed = false;
@@ -83,37 +85,61 @@ export class NamNodeController {
       stereoMode: Boolean(namCfg.doubleTrack),
     });
 
-    if (namCfg.activeProfileId && namCfg.activeProfileId !== this.loadedProfileId) {
-      this.onStatusChange?.({ state: 'loading', message: 'Loading NAM capture…' });
-      const loaded = await loadNamModelJson(namCfg.activeProfileId);
-      if (this.isDisposed || !this.workletNode) return;
-
-      if (!loaded) {
-        this.loadedProfileId = null;
-        this.workletNode.port.postMessage({ type: 'unloadModel' });
-        this.onStatusChange?.({ state: 'error', message: 'Selected .nam capture was not found.' });
+    if (namCfg.activeProfileId) {
+      if (namCfg.activeProfileId === this.loadingProfileId && this.activeLoadPromise) {
+        await this.activeLoadPromise;
         return;
       }
 
-      this.loadedProfileId = namCfg.activeProfileId;
-      const requestId = ++this.requestCounter;
-      await new Promise<void>((resolve) => {
-        const timeout = window.setTimeout(() => {
-          this.pendingResolvers.delete(requestId);
-          resolve();
-        }, 4000);
-        this.pendingResolvers.set(requestId, () => {
-          window.clearTimeout(timeout);
-          resolve();
+      if (namCfg.activeProfileId !== this.loadedProfileId) {
+        const targetProfileId = namCfg.activeProfileId;
+        const loadTask = (async () => {
+          this.onStatusChange?.({ state: 'loading', message: 'Loading NAM capture…' });
+          const loaded = await loadNamModelJson(targetProfileId);
+          if (this.isDisposed || !this.workletNode) return;
+
+          if (!loaded) {
+            this.loadedProfileId = null;
+            this.workletNode.port.postMessage({ type: 'unloadModel' });
+            this.onStatusChange?.({ state: 'error', message: 'Selected .nam capture was not found.' });
+            return;
+          }
+
+          const requestId = ++this.requestCounter;
+          await new Promise<void>((resolve) => {
+            const timeout = window.setTimeout(() => {
+              this.pendingResolvers.delete(requestId);
+              resolve();
+            }, 8000);
+            this.pendingResolvers.set(requestId, () => {
+              window.clearTimeout(timeout);
+              resolve();
+            });
+            this.workletNode?.port.postMessage({
+              type: 'loadModel',
+              modelJson: loaded.json,
+              requestId,
+            });
+          });
+
+          if (!this.isDisposed) {
+            this.loadedProfileId = targetProfileId;
+          }
+        })().finally(() => {
+          if (this.activeLoadPromise === loadTask) {
+            this.activeLoadPromise = null;
+            this.loadingProfileId = null;
+          }
         });
-        this.workletNode?.port.postMessage({
-          type: 'loadModel',
-          modelJson: loaded.json,
-          requestId,
-        });
-      });
-    } else if (!namCfg.activeProfileId && this.loadedProfileId !== null) {
+
+        this.loadingProfileId = targetProfileId;
+        this.activeLoadPromise = loadTask;
+        await loadTask;
+      }
+    } else if (this.loadedProfileId !== null || this.loadingProfileId !== null) {
       this.loadedProfileId = null;
+      this.loadingProfileId = null;
+      this.activeLoadPromise = null;
       this.workletNode.port.postMessage({ type: 'unloadModel' });
       this.onStatusChange?.({ state: 'idle' });
     }

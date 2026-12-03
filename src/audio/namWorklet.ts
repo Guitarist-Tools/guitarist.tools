@@ -108,6 +108,17 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
       if (successL && this.instanceR >= 0) {
         this.nam.loadModel(this.instanceR, modelJson);
       }
+      if (successL) {
+        // Prewarm newly loaded WASM instances with silent blocks so JIT & WaveNet state settle
+        // before `modelLoaded` signals readiness to the main thread.
+        this.inScratch.fill(0);
+        for (let w = 0; w < 4; w++) {
+          this.nam.process(this.instanceL, this.inScratch, this.outScratch);
+          if (this.instanceR >= 0 && this.nam.hasModel(this.instanceR)) {
+            this.nam.process(this.instanceR, this.inScratch, this.outScratch);
+          }
+        }
+      }
       const hasLoudness = successL && Boolean(this.nam.hasModelLoudness(this.instanceL));
       const loudnessDb = hasLoudness ? this.nam.getModelLoudness(this.instanceL) : -18;
       // Match standard NAM plugin -18 dB reference loudness when normalize is active
@@ -247,6 +258,9 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
     if (!inL) {
       outL.fill(0);
       outR?.fill(0);
+      if (this.fadeInProgress < this.fadeInLength) {
+        this.fadeInProgress = Math.min(this.fadeInLength, this.fadeInProgress + outL.length);
+      }
       return true;
     }
 

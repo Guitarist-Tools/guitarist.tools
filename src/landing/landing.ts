@@ -1,6 +1,3 @@
-import '../styles/index.css';
-import './landing.css';
-import './landingMocks.css';
 import {
   DEFAULT_LOCALE,
   normalizeLocale,

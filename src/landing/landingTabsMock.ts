@@ -237,15 +237,15 @@ export function mountTabsEditorMock(
           <div class="gm-panel gmt-header-card">
             <div class="gmt-header-row">
               <div class="gmt-header-left">
-                <span class="gm-ui-btn gm-ui-btn-static">
+                <span class="gm-ui-btn gm-ui-btn-static gm-desktop-only">
                   <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
                   <span data-i18n="mock.tabs.myTabs">My Tabs</span>
                 </span>
                 <span class="gmt-title-input" data-i18n="mock.tabs.docTitle">E Minor Pentatonic Bend &amp; Legato Phrase</span>
-                <span class="gmt-artist-input">Practice Studio</span>
-                <span class="gmt-star material-symbols-outlined" aria-hidden="true">star_border</span>
+                <span class="gmt-artist-input gm-desktop-only">Practice Studio</span>
+                <span class="gmt-star material-symbols-outlined gm-desktop-only" aria-hidden="true">star_border</span>
               </div>
-              <div class="gmt-header-right">
+              <div class="gmt-header-right gm-desktop-only">
                 <span class="gm-ui-btn gm-ui-btn-static">
                   <span class="material-symbols-outlined" aria-hidden="true">ios_share</span>
                   <span data-i18n="mock.tabs.export">Export</span>
@@ -254,7 +254,7 @@ export function mountTabsEditorMock(
               </div>
             </div>
 
-            <div class="gmt-header-row">
+            <div class="gmt-header-row gm-desktop-only">
               <div class="gmt-header-left">
                 <span class="gmt-select-box gmt-select-static">6-Str <span class="gmt-caret">▾</span></span>
                 <span class="gmt-select-box gmt-select-static">Standard E (E A D G B E) <span class="gmt-caret">▾</span></span>
@@ -270,7 +270,7 @@ export function mountTabsEditorMock(
           </div>
 
           <!-- Tracks Bar -->
-          <div class="gm-panel gmt-tracks-bar">
+          <div class="gm-panel gmt-tracks-bar gm-desktop-only">
             <span class="gmt-band-kicker" data-i18n="mock.tabs.tracks">TRACKS</span>
             <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-accent gm-ui-btn-static">Guitar 1</span>
             <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-dashed gm-ui-btn-static">
@@ -289,44 +289,44 @@ export function mountTabsEditorMock(
                 <span class="material-symbols-outlined" aria-hidden="true">stop</span>
                 <span data-i18n="mock.common.stop">Stop</span>
               </button>
-              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
+              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
                 <span class="material-symbols-outlined" aria-hidden="true">repeat</span>
                 <span data-i18n="mock.common.loop">Loop</span>
               </span>
-              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
+              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
                 <span class="material-symbols-outlined" aria-hidden="true">timer</span>
                 <span data-i18n="mock.tabs.metronome">Metronome</span>
               </span>
-              <span class="gmt-select-box gmt-select-static gm-mono">4 beats <span class="gm-badge gm-badge-indigo">+4</span> ▾</span>
+              <span class="gmt-select-box gmt-select-static gm-mono gm-desktop-only">4 beats <span class="gm-badge gm-badge-indigo">+4</span> ▾</span>
               <span class="gmt-meta-pair">
                 <span class="gmt-band-kicker">BPM</span>
                 <span class="gmt-num-pill gm-mono">${DEMO_TAB_BPM}</span>
               </span>
-              <span class="gmt-select-box gmt-select-static gm-mono">100% ▾</span>
-              <span class="gmt-meta-pair">
+              <span class="gmt-select-box gmt-select-static gm-mono gm-desktop-only">100% ▾</span>
+              <span class="gmt-meta-pair gm-desktop-only">
                 <span class="gmt-band-kicker">Time</span>
                 <span class="gmt-select-box gmt-select-static gm-mono">4/4 ▾</span>
               </span>
-              <span class="gmt-select-box gmt-select-static">E Minor Blues (Bar 1) ▾</span>
+              <span class="gmt-select-box gmt-select-static gm-desktop-only">E Minor Blues (Bar 1) ▾</span>
             </div>
 
-            <div class="gmt-tool-row gmt-tool-row-sep">
-              <div class="gmt-vol-box" aria-hidden="true">
+            <div class="gmt-tool-row gmt-tool-row-sep gmt-rig-row">
+              <div class="gmt-vol-box gm-desktop-only" aria-hidden="true">
                 <span class="material-symbols-outlined">volume_up</span>
                 <span class="gmt-static-slider"><span class="gmt-static-slider-fill"></span><span class="gmt-static-slider-thumb"></span></span>
               </div>
               <span class="gmt-select-box gmt-select-static gmt-select-rig" data-i18n="mock.rig.preset">Modern Metal (5150 III + Mesa)</span>
-              <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
+              <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
                 <span class="material-symbols-outlined" aria-hidden="true">equalizer</span>
                 <span data-i18n="mock.tabs.rig">Rig</span>
               </span>
-              <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
+              <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
                 <span class="material-symbols-outlined" aria-hidden="true">mic</span>
                 <span data-i18n="mock.tabs.matchGuitar">Match Guitar</span>
               </span>
             </div>
 
-            <div class="gmt-tool-row gmt-tool-row-sep">
+            <div class="gmt-tool-row gmt-tool-row-sep gm-desktop-only">
               <div class="gmt-band-group">
                 <span class="gmt-band-kicker" data-i18n="mock.tabs.rhythm">RHYTHM</span>
                 <span class="gmt-key-pill">1/16</span>
@@ -360,7 +360,7 @@ export function mountTabsEditorMock(
               </div>
             </div>
 
-            <div class="gmt-tool-row">
+            <div class="gmt-tool-row gm-desktop-only">
               <div class="gmt-band-group">
                 <span class="gmt-band-kicker" data-i18n="mock.tabs.edit">EDIT</span>
                 <span class="gmt-key-pill">Auto →</span>
@@ -377,7 +377,7 @@ export function mountTabsEditorMock(
           </div>
 
           <!-- Tablature Canvas -->
-          <div class="gm-panel gmt-sheet-card">
+          <div class="gm-panel gmt-sheet-card" tabindex="0" role="region" aria-label="Guitar tablature">
             <div class="gmt-system">
               <div class="gmt-clef-col" aria-hidden="true">
                 <div class="gmt-clef-spacer"></div>
@@ -393,7 +393,7 @@ export function mountTabsEditorMock(
           </div>
 
           <!-- Bottom Shortcuts Legend -->
-          <div class="gmt-shortcuts-bar" aria-hidden="true">
+          <div class="gmt-shortcuts-bar gm-desktop-only" aria-hidden="true">
             <span class="gmt-kbd">Right-Click Bar</span><span>Insert / Repeats / Voltas / Tempo</span>
             <span class="gmt-kbd">⌘C</span><span class="gmt-kbd">⌘X</span><span class="gmt-kbd">⌘V</span><span>Copy/Cut/Paste</span>
             <span class="gmt-kbd">⌥↑↓</span><span>Transpose</span>

@@ -1957,11 +1957,33 @@
     color: var(--text-muted);
   }
 
+  .gm-mobile-only {
+    display: none;
+  }
+
   /* =========================================================================
-     Mobile Phone Responsive Flow (<= 680px — unscaled native layout)
+     Touch Target Sizing & Small-Screen Minimal Concept UIs (<= 768px)
+     Desktop (> 768px) renders the full app UI; smaller screens render clean,
+     uncluttered concept UIs with only the core interactive controls.
      ========================================================================= */
-  @media (max-width: 680px) {
+  @media (pointer: coarse) {
+    .gm-ui-btn:not(.gm-ui-btn-static) {
+      min-block-size: 2.75rem;
+      min-inline-size: 2.75rem;
+    }
+  }
+
+  @media (max-width: 768px) {
+    .gm-desktop-only {
+      display: none !important;
+    }
+
+    .gm-mobile-only {
+      display: inline-flex;
+    }
+
     .gm-shell {
+      container: mock-card / inline-size;
       grid-template-columns: minmax(0, 1fr);
       min-block-size: auto;
     }
@@ -1972,71 +1994,280 @@
 
     .gm-workspace,
     .gmr-live-workspace {
-      padding: 0.65rem 0.65rem 0.75rem;
-      gap: 0.55rem;
+      padding: 0.85rem;
+      gap: 0.7rem;
     }
 
-    .gms-top-actions,
-    .gms-metro-right,
-    .gmt-shortcuts-bar,
-    .gmr-rail-flow,
-    .gmr-preset-actions {
-      display: none;
+    .gm-ui-btn:not(.gm-ui-btn-static) {
+      min-block-size: 2.75rem;
+      padding-inline: 0.9rem;
+      font-size: 0.84rem;
+    }
+
+    /* --- Songs Concept UI: Header + Play/Stop + Master Wave + 5 Stem Sliders --- */
+    .gms-top-bar {
+      gap: 0.5rem;
     }
 
     .gms-top-left {
-      flex-wrap: wrap;
-      gap: 0.45rem;
+      align-items: center;
+      gap: 0.65rem;
+      inline-size: 100%;
     }
 
-    .gm-badge {
-      max-inline-size: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    .gms-artwork {
+      inline-size: 2.5rem;
+      block-size: 2.5rem;
+      flex-shrink: 0;
+    }
+
+    .gms-song-title {
+      font-size: 0.92rem;
+      text-wrap: balance;
+    }
+
+    .gms-song-artist {
+      font-size: 0.74rem;
+    }
+
+    .gms-transport-card {
+      padding: 0.55rem;
+      gap: 0.5rem;
+    }
+
+    .gms-transport-card > .gm-ui-btn {
+      flex: 1 1 0;
+      justify-content: center;
+    }
+
+    .gms-master-card {
+      padding: 0.7rem;
+      gap: 0.6rem;
+    }
+
+    .gms-sliders-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5rem;
     }
 
     .gms-slider-pill {
       min-inline-size: 0;
-      flex: 1 1 8rem;
+      padding: 0.4rem 0.6rem;
+    }
+
+    .gms-master-wave-wrap {
+      block-size: 3.6rem;
+    }
+
+    .gms-stems-list {
+      gap: 0.45rem;
     }
 
     .gms-stem-row {
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0.35rem 0.5rem;
-      padding: 0.45rem 0.55rem;
+      grid-template-columns: 6.8rem minmax(0, 1fr);
+      align-items: center;
+      gap: 0.55rem;
+      padding: 0.55rem 0.65rem;
     }
 
-    .gms-stem-wave-wrap {
-      grid-column: 1 / -1;
-      block-size: 2rem;
+    .gms-stem-controls {
+      inline-size: 100%;
+      justify-content: stretch;
     }
 
-    .gms-vol-wrap,
-    .gms-dl-icon {
-      display: none;
+    .gms-vol-wrap {
+      display: flex;
+      flex: 1 1 auto;
+      inline-size: 100%;
+      min-inline-size: 0;
+      gap: 0.45rem;
+    }
+
+    .gms-vol-wrap .gms-slider {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+    }
+
+    /* --- Tabs Concept UI: Title + Play/Stop + Rig Pill + Scrollable Tablature --- */
+    .gmt-header-card {
+      padding: 0.65rem 0.75rem;
+      gap: 0;
+    }
+
+    .gmt-header-left {
+      inline-size: 100%;
+    }
+
+    .gmt-title-input {
+      background: transparent;
+      border: none;
+      padding: 0;
+      font-size: 0.9rem;
+      font-weight: var(--weight-semibold);
+      white-space: normal;
+      text-wrap: balance;
+    }
+
+    .gmt-toolbar-card {
+      padding: 0.65rem;
+      gap: 0.55rem;
+    }
+
+    .gmt-tool-row {
+      gap: 0.5rem;
+    }
+
+    .gmt-tool-row > .gm-ui-btn {
+      flex: 1 1 0;
+      justify-content: center;
+    }
+
+    .gmt-rig-row {
+      padding-block-start: 0.5rem;
+    }
+
+    .gmt-select-rig {
+      inline-size: 100%;
+      justify-content: center;
+      text-align: center;
     }
 
     .gmt-sheet-card {
       overflow-x: auto;
-      padding: 0.75rem 0.65rem;
+      -webkit-overflow-scrolling: touch;
+      padding: 0.85rem 0.7rem;
     }
 
-    .gmr-preset-fields {
-      min-inline-size: 0;
+    /* --- Rig Builder Concept UI: Title + Audition Riff + Minimal 3-Piece Signal Flow --- */
+    .gmr-header {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.65rem;
     }
 
-    .gmr-field-col {
-      min-inline-size: 0;
-      flex: 1 1 100%;
+    .gmr-title {
+      font-size: 1.05rem;
+      text-wrap: balance;
+    }
+
+    .gmr-header-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.55rem;
+      inline-size: 100%;
+    }
+
+    .gmr-header-actions > .gm-ui-btn {
+      flex: 1 1 auto;
+      justify-content: center;
+    }
+
+    .gmr-chain-strip {
+      padding: 0.55rem 0.7rem;
+      font-size: 0.76rem;
     }
 
     .gmr-board-case {
-      padding: 0.65rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.9rem 0.6rem;
     }
 
+    .gmr-rail-section,
     .gmr-rail-track {
-      padding: 0.65rem;
-      gap: 0.65rem;
+      display: contents;
+    }
+
+    .gmr-mob-pedal {
+      order: 1;
+      inline-size: 5.1rem;
+      block-size: 7.4rem;
+      padding: 0.3rem;
+    }
+
+    .gmr-mob-pedal .gmr-stomp-knob {
+      inline-size: 0.9rem;
+      block-size: 0.9rem;
+    }
+
+    .gmr-mob-pedal .gmr-knob-tri {
+      gap: 0.16rem 0.45rem;
+    }
+
+    .gmr-mob-pedal .gmr-pedal-title {
+      font-size: 0.52rem;
+    }
+
+    .gmr-mob-pedal .gmr-ts-switch {
+      inline-size: 1.15rem;
+      block-size: 1.15rem;
+      margin-block-end: 0.1rem;
+    }
+
+    .gmr-mob-arrow1 {
+      order: 2;
+      font-size: 0.95rem;
+    }
+
+    .gmr-mob-amp {
+      order: 3;
+      inline-size: 9.2rem;
+      block-size: 6.4rem;
+      padding: 0.35rem;
+    }
+
+    .gmr-mob-amp .gmr-amp-brand {
+      font-size: 0.9rem;
+    }
+
+    .gmr-mob-amp .gmr-amp-model {
+      font-size: 0.42rem;
+    }
+
+    .gmr-mob-amp .gmr-amp-knob {
+      inline-size: 0.62rem;
+      block-size: 0.62rem;
+    }
+
+    .gmr-mob-arrow2 {
+      order: 4;
+      font-size: 0.95rem;
+    }
+
+    .gmr-mob-cab {
+      order: 5;
+      inline-size: 6.4rem;
+      block-size: 6.4rem;
+      padding: 0.3rem;
+    }
+
+    .gmr-mob-cab .gmr-cone {
+      inline-size: 1.95rem;
+      block-size: 1.95rem;
+    }
+
+    .gmr-mob-cab .gmr-cab-footer {
+      font-size: 0.4rem;
+    }
+
+    @container mock-card (inline-size <= 26rem) {
+      .gms-sliders-row {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .gms-stem-row {
+        grid-template-columns: 6.6rem minmax(0, 1fr);
+        gap: 0.45rem;
+      }
+
+      .gms-stem-name {
+        font-size: 0.72rem;
+      }
     }
   }
 }

@@ -156,15 +156,15 @@ export function mountSongsStudioMock(
           <div class="gms-stem-titles">
             <div class="gms-stem-name-line">
               <span class="gms-stem-name" data-i18n="${stem.key}">${stem.fallback}</span>
-              ${stem.stage2 ? '<span class="gms-stage-badge">Stage 2</span>' : ''}
+              ${stem.stage2 ? '<span class="gms-stage-badge gm-desktop-only">Stage 2</span>' : ''}
             </div>
-            <span class="gms-stem-meta gm-mono">${DEMO_SONG_META.stemSizeLabel}</span>
+            <span class="gms-stem-meta gm-mono gm-desktop-only">${DEMO_SONG_META.stemSizeLabel}</span>
           </div>
         </div>
 
         <div class="gms-stem-controls">
-          <span class="gms-mix-btn gms-mix-btn-static" aria-hidden="true">M</span>
-          <span class="gms-mix-btn gms-mix-btn-static" aria-hidden="true">S</span>
+          <span class="gms-mix-btn gms-mix-btn-static gm-desktop-only" aria-hidden="true">M</span>
+          <span class="gms-mix-btn gms-mix-btn-static gm-desktop-only" aria-hidden="true">S</span>
           <div class="gms-vol-wrap">
             <input
               type="range"
@@ -180,12 +180,12 @@ export function mountSongsStudioMock(
           </div>
         </div>
 
-        <div class="gms-stem-wave-wrap gms-wave-static">
+        <div class="gms-stem-wave-wrap gms-wave-static gm-desktop-only">
           <canvas class="gms-stem-canvas" data-stem-canvas="${stem.id}"></canvas>
           <span class="gms-stem-playhead" data-stem-playhead="${stem.id}" aria-hidden="true"></span>
         </div>
 
-        <span class="gms-dl-icon material-symbols-outlined" aria-hidden="true">download</span>
+        <span class="gms-dl-icon material-symbols-outlined gm-desktop-only" aria-hidden="true">download</span>
       </li>
     `,
   ).join('');
@@ -198,7 +198,7 @@ export function mountSongsStudioMock(
           <!-- Top Track Header -->
           <div class="gms-top-bar">
             <div class="gms-top-left">
-              <span class="gm-ui-btn gm-ui-btn-static">
+              <span class="gm-ui-btn gm-ui-btn-static gm-desktop-only">
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
                 <span data-i18n="mock.songs.backToSongs">Back to Songs</span>
               </span>
@@ -209,16 +209,16 @@ export function mountSongsStudioMock(
                 <div class="gms-song-title">${DEMO_SONG_META.title}</div>
                 <div class="gms-song-artist">${DEMO_SONG_META.artist}</div>
                 <div class="gms-meta-badges">
-                  <span class="gm-badge gm-badge-indigo">BS-RoFormer + HT-Demucs 6s</span>
+                  <span class="gm-badge gm-badge-indigo gm-desktop-only">BS-RoFormer + HT-Demucs 6s</span>
                   <span class="gm-badge gm-mono">5 stems</span>
-                  <span class="gm-badge gm-mono">MP3</span>
-                  <span class="gm-badge gm-mono">${formatClock(DEMO_SONG_META.durationSec)}</span>
+                  <span class="gm-badge gm-mono gm-desktop-only">MP3</span>
+                  <span class="gm-badge gm-mono gm-desktop-only">${formatClock(DEMO_SONG_META.durationSec)}</span>
                   <span class="gm-badge gm-mono">${DEMO_SONG_META.baseBpm} BPM</span>
                 </div>
               </div>
             </div>
 
-            <div class="gms-top-actions">
+            <div class="gms-top-actions gm-desktop-only">
               <span class="gm-ui-btn gm-ui-btn-static">
                 <span class="material-symbols-outlined" aria-hidden="true">edit</span>
                 <span data-i18n="mock.songs.editMetadata">Edit Metadata</span>
@@ -244,19 +244,19 @@ export function mountSongsStudioMock(
               <span class="material-symbols-outlined" aria-hidden="true">stop</span>
               <span data-i18n="mock.common.stop">Stop</span>
             </button>
-            <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
+            <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
               <span class="material-symbols-outlined" aria-hidden="true">repeat</span>
               <span data-i18n="mock.common.loop">Loop</span>
             </span>
-            <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
+            <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
               <span class="material-symbols-outlined" aria-hidden="true">timer</span>
               <span data-i18n="mock.songs.countIn">Count-In</span>
             </span>
-            <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
+            <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
               <span class="material-symbols-outlined" aria-hidden="true">library_music</span>
               <span data-i18n="mock.songs.syncedTabs">Synced Tabs</span>
             </span>
-            <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
+            <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
               <span class="material-symbols-outlined" aria-hidden="true">videocam</span>
               <span data-i18n="mock.songs.recordVideo">Record Video</span>
             </span>
@@ -279,7 +279,7 @@ export function mountSongsStudioMock(
                 <span class="gms-slider-val gm-mono" data-songs-vol-val>100%</span>
               </div>
 
-              <div class="gms-seg-group" aria-hidden="true">
+              <div class="gms-seg-group gm-desktop-only" aria-hidden="true">
                 <span class="gms-seg-btn gms-seg-static is-active" data-i18n="mock.songs.leadRhythm">Lead &amp; Rhythm</span>
                 <span class="gms-seg-btn gms-seg-static" data-i18n="mock.songs.fullGuitar">Full Guitar</span>
               </div>
@@ -288,12 +288,12 @@ export function mountSongsStudioMock(
             <div class="gms-timeline-meta">
               <div class="gms-time-group">
                 <span class="gms-timecode gm-mono" data-songs-time>0:00 <span class="gms-time-div">/</span> ${formatClock(DEMO_SONG_META.durationSec)}</span>
-                <span class="gm-badge gm-mono">
+                <span class="gm-badge gm-mono gm-desktop-only">
                   <span data-i18n="mock.songs.fullSong">Full song</span> (1×)
                 </span>
               </div>
 
-              <div class="gms-zoom-group" aria-hidden="true">
+              <div class="gms-zoom-group gm-desktop-only" aria-hidden="true">
                 <div class="gms-zoom-capsule">
                   <span class="gms-zoom-btn gms-zoom-static is-active">Fit</span>
                   <span class="gms-zoom-btn gms-zoom-static">2×</span>
@@ -307,7 +307,7 @@ export function mountSongsStudioMock(
             </div>
 
             <!-- Overview Minimap Canvas -->
-            <div class="gms-minimap-wrap">
+            <div class="gms-minimap-wrap gm-desktop-only">
               <canvas class="gms-minimap-canvas" data-songs-minimap></canvas>
             </div>
 
@@ -318,7 +318,7 @@ export function mountSongsStudioMock(
           </div>
 
           <!-- Smart Metronome Card -->
-          <div class="gm-panel gms-metro-card">
+          <div class="gm-panel gms-metro-card gm-desktop-only">
             <div class="gms-metro-row">
               <div class="gms-metro-left">
                 <span class="gm-ui-btn gm-ui-btn-static">

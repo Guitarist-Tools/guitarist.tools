@@ -18,15 +18,15 @@ export function mountRigFacadeMock(
           <!-- Header -->
           <header class="gmr-header">
             <div>
-              <span class="gmr-kicker" data-i18n="mock.rig.kicker">Studio · Signal Chain, Stompboxes &amp; NAM Amp Rig</span>
+              <span class="gmr-kicker gm-desktop-only" data-i18n="mock.rig.kicker">Studio · Signal Chain, Stompboxes &amp; NAM Amp Rig</span>
               <h3 class="gmr-title" data-i18n="mock.rig.title">Rig Builder</h3>
-              <p class="gmr-subtitle" data-i18n="mock.rig.subtitle">
+              <p class="gmr-subtitle gm-desktop-only" data-i18n="mock.rig.subtitle">
                 Configure your iconic stompboxes, Neural Amp Modeler (NAM) captures, and Cabinet IRs.
               </p>
             </div>
             <div class="gmr-header-actions">
               <span class="gm-badge" data-rig-status data-i18n="mock.rig.namReady" data-i18n-dynamic="true">NAM Ready</span>
-              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
+              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled gm-desktop-only" aria-disabled="true">
                 <span class="material-symbols-outlined" aria-hidden="true">music_note</span>
                 <span data-i18n="mock.rig.auditionChord">Audition Chord</span>
               </span>
@@ -38,7 +38,7 @@ export function mountRigFacadeMock(
           </header>
 
           <!-- Static Preset Bar -->
-          <div class="gm-panel gmr-preset-bar">
+          <div class="gm-panel gmr-preset-bar gm-desktop-only">
             <div class="gmr-preset-fields">
               <div class="gmr-field-col">
                 <span class="gmr-field-lbl" data-i18n="mock.rig.savedPresets">Saved Rig Preset (8)</span>
@@ -78,14 +78,14 @@ export function mountRigFacadeMock(
 
           <!-- Dark Anodized Dual-Rail Pedalboard Case (non-configurable distortion rig) -->
           <div class="gmr-board-case" aria-hidden="true">
-            <div class="gmr-rail-section">
-              <div class="gmr-rail-head">
+            <div class="gmr-rail-section gmr-rail-top">
+              <div class="gmr-rail-head gm-desktop-only">
                 <span class="gmr-rail-label" data-i18n="mock.rig.topRail">TOP RAIL · AMP HEAD, SPEAKER CABINET &amp; FX LOOP (POST)</span>
                 <span class="gmr-rail-flow">AMP HEAD → SPEAKER CAB → POST FX → STEREO OUT</span>
               </div>
               <div class="gmr-rail-track">
                 <!-- EVH 5150 III 100W Amp Head -->
-                <div class="gmr-amp-head gmr-selected gmr-static-hw">
+                <div class="gmr-amp-head gmr-selected gmr-static-hw gmr-mob-amp">
                   <span class="gmr-amp-handle"></span>
                   <div class="gmr-amp-grille">
                     <span class="gmr-amp-brand">EVH</span>
@@ -107,10 +107,10 @@ export function mountRigFacadeMock(
                   </div>
                 </div>
 
-                <span class="gmr-arrow">→</span>
+                <span class="gmr-arrow gmr-mob-arrow2">→</span>
 
                 <!-- MESA 4x12 Rectifier Speaker Cabinet -->
-                <div class="gmr-cab gmr-static-hw">
+                <div class="gmr-cab gmr-static-hw gmr-mob-cab">
                   <div class="gmr-cab-cloth">
                     <div class="gmr-cones-4">
                       <span class="gmr-cone"></span>
@@ -126,10 +126,10 @@ export function mountRigFacadeMock(
                   </div>
                 </div>
 
-                <span class="gmr-arrow">→</span>
+                <span class="gmr-arrow gm-desktop-only">→</span>
 
                 <!-- Fender '63 Reverb FRV-1 (bypassed for tight dry metal chug) -->
-                <div class="gmr-pedal gmr-pedal-frv gmr-bypassed gmr-static-hw">
+                <div class="gmr-pedal gmr-pedal-frv gmr-bypassed gmr-static-hw gm-desktop-only">
                   <div class="gmr-boss-bay">
                     <span class="gmr-boss-check">CHECK</span>
                     <div class="gmr-knob-row3">
@@ -146,21 +146,21 @@ export function mountRigFacadeMock(
                   <div class="gmr-boss-pad">BYPASS</div>
                 </div>
 
-                <div class="gmr-add-slot gmr-static-hw">
+                <div class="gmr-add-slot gmr-static-hw gm-desktop-only">
                   <span class="material-symbols-outlined">add_circle_outline</span>
                   <span data-i18n="mock.rig.addFx">Add FX</span>
                 </div>
               </div>
             </div>
 
-            <div class="gmr-rail-section">
-              <div class="gmr-rail-head">
+            <div class="gmr-rail-section gmr-rail-bottom">
+              <div class="gmr-rail-head gm-desktop-only">
                 <span class="gmr-rail-label" data-i18n="mock.rig.bottomRail">BOTTOM RAIL · FRONT OF AMP (PRE-AMP INPUT)</span>
                 <span class="gmr-rail-flow">GUITAR IN → DYNAMICS / DRIVE → AMP INPUT</span>
               </div>
               <div class="gmr-rail-track">
                 <!-- Ibanez Tube Screamer TS808 -->
-                <div class="gmr-pedal gmr-pedal-ts808 gmr-static-hw">
+                <div class="gmr-pedal gmr-pedal-ts808 gmr-static-hw gmr-mob-pedal">
                   <div class="gmr-ts-face">
                     <span class="gmr-led-on"></span>
                     <div class="gmr-knob-tri">
@@ -177,7 +177,9 @@ export function mountRigFacadeMock(
                   <span class="gmr-ts-switch"></span>
                 </div>
 
-                <div class="gmr-add-slot gmr-static-hw">
+                <span class="gmr-arrow gm-mobile-only gmr-mob-arrow1">→</span>
+
+                <div class="gmr-add-slot gmr-static-hw gm-desktop-only">
                   <span class="material-symbols-outlined">add_circle_outline</span>
                   <span data-i18n="mock.rig.addPedal">Add Pedal</span>
                 </div>
@@ -186,7 +188,7 @@ export function mountRigFacadeMock(
           </div>
 
           <!-- Static Bottom Inspector Strip -->
-          <div class="gm-panel gmr-inspector-preview" aria-hidden="true">
+          <div class="gm-panel gmr-inspector-preview gm-desktop-only" aria-hidden="true">
             <div class="gmr-insp-left">
               <span class="gmr-insp-swatch"></span>
               <div>

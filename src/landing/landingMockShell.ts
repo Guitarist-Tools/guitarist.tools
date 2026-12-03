@@ -116,7 +116,7 @@ export function attachProportionalStage(
     const hostW = host.clientWidth;
     if (hostW <= 0) return;
 
-    const isMobileViewport = window.innerWidth <= 680;
+    const isMobileViewport = window.innerWidth <= 768;
     if (isMobileViewport) {
       if (lastWidth !== '100%') {
         stage.style.width = '100%';

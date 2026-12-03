@@ -10,6 +10,7 @@ import { loadLandingDictionary } from '../i18n/landing/loader';
 import {
   activateLiveRigMock,
   initAppMocks,
+  stopLandingSongPlayback,
   stopLandingTabPlayback,
   syncMockDynamicTranslations,
 } from './landingMocks';
@@ -216,6 +217,9 @@ function initShowcaseTabs(): void {
 
       if (id !== 'tabs') {
         stopLandingTabPlayback();
+      }
+      if (id !== 'songs') {
+        stopLandingSongPlayback();
       }
 
       for (const panel of panels) {

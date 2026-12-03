@@ -6,7 +6,6 @@ import {
   type MasterWaveformCache,
   type MinimapCache,
 } from '../components/tracks/timelineCanvasRenderer';
-import type { EffectiveBeat } from '../tracks/beatMapMath';
 import type { TimelineViewportWindow } from '../tracks/timelineViewportMath';
 import type { LandingTranslationKey } from '../i18n/landing/en';
 import {
@@ -15,13 +14,19 @@ import {
   resolveMockText,
   subscribeMockLocale,
 } from './landingMockShell';
+import {
+  DEMO_SONG_BEATS,
+  DEMO_SONG_DOWNBEAT_RATIOS,
+  DEMO_SONG_MASTER_PEAKS,
+  DEMO_SONG_META,
+  DEMO_SONG_STEM_PEAKS,
+  type DemoStemId,
+} from './landingSongData';
 
-const SONG_DURATION_SEC = 24;
-const BASE_BPM = 102;
 const FULL_VIEW_WINDOW: TimelineViewportWindow = { startRatio: 0, endRatio: 1, spanRatio: 1 };
 
 interface StemDef {
-  readonly id: 'vocals' | 'drums' | 'bass' | 'lead_guitar' | 'rhythm_guitar';
+  readonly id: DemoStemId;
   readonly key: LandingTranslationKey;
   readonly fallback: string;
   readonly color: string;
@@ -51,78 +56,27 @@ const STEM_DEFS: readonly StemDef[] = [
   },
 ];
 
-function generateRealisticStemPeaks(kind: StemDef['id'] | 'master', length = 480): Float32Array {
-  const peaks = new Float32Array(length);
-  for (let i = 0; i < length; i++) {
-    const t = i / length;
-    const n1 = Math.abs(Math.sin(i * 0.73 + 0.5));
-    const n2 = Math.abs(Math.cos(i * 1.91 + 1.3));
-    const n3 = Math.abs(Math.sin(i * 3.47 + 2.1));
-
-    if (kind === 'vocals') {
-      const inPhrase =
-        (t > 0.01 && t < 0.145) ||
-        (t > 0.31 && t < 0.545) ||
-        (t > 0.72 && t < 0.94);
-      if (!inPhrase) {
-        peaks[i] = 0.012;
-      } else {
-        const syllable = 0.48 + 0.5 * Math.abs(Math.sin(t * Math.PI * 28));
-        peaks[i] = Math.min(0.96, 0.25 + syllable * (0.45 + 0.28 * n1));
-      }
-    } else if (kind === 'drums') {
-      const beatPhase = (i % 12) / 12;
-      const hit = beatPhase < 0.14 ? 0.94 : beatPhase > 0.48 && beatPhase < 0.62 ? 0.82 : 0.28;
-      peaks[i] = Math.min(0.98, hit * (0.72 + 0.28 * n2) + 0.12 * n3);
-    } else if (kind === 'bass') {
-      const groove = 0.65 + 0.26 * Math.abs(Math.sin(i * 0.32)) + 0.12 * n1;
-      peaks[i] = Math.min(0.94, groove);
-    } else if (kind === 'lead_guitar') {
-      const phrase =
-        (t > 0.01 && t < 0.29) ||
-        (t > 0.315 && t < 0.605) ||
-        (t > 0.64 && t < 0.905) ||
-        t > 0.94;
-      peaks[i] = phrase
-        ? Math.min(0.96, 0.28 + 0.58 * Math.abs(Math.sin(i * 0.45 + 0.8)) * (0.7 + 0.3 * n2))
-        : 0.04;
-    } else if (kind === 'rhythm_guitar') {
-      const strum = 0.54 + 0.34 * Math.abs(Math.sin(i * 0.61 + 1.1)) + 0.12 * n3;
-      peaks[i] = Math.min(0.95, strum);
-    } else {
-      const barPulse = 0.72 + 0.18 * Math.abs(Math.sin(t * Math.PI * 10));
-      peaks[i] = Math.min(0.98, barPulse * (0.58 + 0.32 * n1 + 0.14 * n2));
-    }
-  }
-  return peaks;
+export interface SongsMockViewState {
+  readonly isPlaying: boolean;
+  readonly isLoading: boolean;
+  readonly currentSec: number;
+  readonly durationSec: number;
+  readonly speedPct: number;
+  readonly masterVolPct: number;
+  readonly stemVols: Readonly<Record<DemoStemId, number>>;
 }
 
-function buildEffectiveBeats(): { beats: EffectiveBeat[]; downbeatRatios: number[] } {
-  const beatDur = 60 / BASE_BPM;
-  const beats: EffectiveBeat[] = [];
-  const downbeatRatios: number[] = [];
-  let t = 0;
-  let barIndex = 0;
-  let beatInBar = 0;
+export interface SongsMockHandlers {
+  readonly onTogglePlay: () => void;
+  readonly onStop: () => void;
+  readonly onSpeedChange: (speedPct: number) => void;
+  readonly onMasterVolChange: (volPct: number) => void;
+  readonly onStemVolChange: (stemId: DemoStemId, volPct: number) => void;
+}
 
-  while (t < SONG_DURATION_SEC) {
-    const isDownbeat = beatInBar === 0;
-    beats.push({
-      time: t,
-      barIndex,
-      beatInBar,
-      beatsPerBar: 4,
-      isDownbeat,
-      localBpm: BASE_BPM + (barIndex % 3 === 1 ? 1 : barIndex % 3 === 2 ? -1 : 0),
-    });
-    if (isDownbeat && t > 0.05) {
-      downbeatRatios.push(t / SONG_DURATION_SEC);
-    }
-    t += beatDur;
-    beatInBar = (beatInBar + 1) % 4;
-    if (beatInBar === 0) barIndex += 1;
-  }
-  return { beats, downbeatRatios };
+export interface SongsMockController {
+  readonly syncState: (state: SongsMockViewState) => void;
+  readonly renderPlayhead: (currentSec: number, durationSec: number) => void;
 }
 
 function paintStemCanvas(
@@ -182,17 +136,18 @@ function paintStemCanvas(
   ctx.globalAlpha = 1;
 }
 
-const MASTER_PEAKS = generateRealisticStemPeaks('master', 560);
-const STEM_PEAKS: Record<StemDef['id'], Float32Array> = {
-  vocals: generateRealisticStemPeaks('vocals', 480),
-  drums: generateRealisticStemPeaks('drums', 480),
-  bass: generateRealisticStemPeaks('bass', 480),
-  lead_guitar: generateRealisticStemPeaks('lead_guitar', 480),
-  rhythm_guitar: generateRealisticStemPeaks('rhythm_guitar', 480),
-};
-const { beats: EFFECTIVE_BEATS, downbeatRatios: DOWNBEAT_RATIOS } = buildEffectiveBeats();
+function formatClock(sec: number): string {
+  const whole = Math.max(0, Math.floor(sec));
+  const m = Math.floor(whole / 60);
+  const s = whole % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
-export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void {
+export function mountSongsStudioMock(
+  host: HTMLElement,
+  handlers: SongsMockHandlers,
+  initialState: SongsMockViewState,
+): SongsMockController {
   const stemsHtml = STEM_DEFS.map(
     (stem) => `
       <li class="gms-stem-row">
@@ -203,7 +158,7 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
               <span class="gms-stem-name" data-i18n="${stem.key}">${stem.fallback}</span>
               ${stem.stage2 ? '<span class="gms-stage-badge">Stage 2</span>' : ''}
             </div>
-            <span class="gms-stem-meta gm-mono">WAV · 36.6 MB</span>
+            <span class="gms-stem-meta gm-mono">${DEMO_SONG_META.stemSizeLabel}</span>
           </div>
         </div>
 
@@ -251,14 +206,14 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
                 <span class="material-symbols-outlined">album</span>
               </div>
               <div class="gms-song-info">
-                <div class="gms-song-title">Supersonic.mp3</div>
-                <div class="gms-song-artist">Oasis · Definitely Maybe</div>
+                <div class="gms-song-title">${DEMO_SONG_META.title}</div>
+                <div class="gms-song-artist">${DEMO_SONG_META.artist}</div>
                 <div class="gms-meta-badges">
                   <span class="gm-badge gm-badge-indigo">BS-RoFormer + HT-Demucs 6s</span>
-                  <span class="gm-badge" data-i18n="mock.songs.tracks">6 tracks</span>
-                  <span class="gm-badge gm-mono">WAV</span>
-                  <span class="gm-badge gm-mono">0:24</span>
-                  <span class="gm-badge gm-mono">102 BPM</span>
+                  <span class="gm-badge gm-mono">5 stems</span>
+                  <span class="gm-badge gm-mono">MP3</span>
+                  <span class="gm-badge gm-mono">${formatClock(DEMO_SONG_META.durationSec)}</span>
+                  <span class="gm-badge gm-mono">${DEMO_SONG_META.baseBpm} BPM</span>
                 </div>
               </div>
             </div>
@@ -281,9 +236,9 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
 
           <!-- Transport Strip Card (Only Play/Pause and Stop are active) -->
           <div class="gm-panel gms-transport-card">
-            <button type="button" class="gm-ui-btn gm-ui-btn-primary" data-songs-play aria-pressed="true">
-              <span class="material-symbols-outlined" data-songs-play-icon aria-hidden="true">pause</span>
-              <span data-i18n="mock.common.pause" data-i18n-dynamic="true" data-songs-play-label>Pause</span>
+            <button type="button" class="gm-ui-btn gm-ui-btn-primary" data-songs-play aria-pressed="false">
+              <span class="material-symbols-outlined" data-songs-play-icon aria-hidden="true">play_arrow</span>
+              <span data-i18n="mock.common.play" data-i18n-dynamic="true" data-songs-play-label>Play</span>
             </button>
             <button type="button" class="gm-ui-btn" data-songs-stop>
               <span class="material-symbols-outlined" aria-hidden="true">stop</span>
@@ -332,7 +287,7 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
 
             <div class="gms-timeline-meta">
               <div class="gms-time-group">
-                <span class="gms-timecode gm-mono" data-songs-time>0:00 <span class="gms-time-div">/</span> 0:24</span>
+                <span class="gms-timecode gm-mono" data-songs-time>0:00 <span class="gms-time-div">/</span> ${formatClock(DEMO_SONG_META.durationSec)}</span>
                 <span class="gm-badge gm-mono">
                   <span data-i18n="mock.songs.fullSong">Full song</span> (1×)
                 </span>
@@ -370,12 +325,12 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
                   <span class="material-symbols-outlined" aria-hidden="true">music_note</span>
                   <span data-i18n="mock.songs.smartMetronome">Smart Metronome</span>
                 </span>
-                <span class="gms-metro-bpm gm-mono" data-songs-bpm>102 BPM</span>
+                <span class="gms-metro-bpm gm-mono" data-songs-bpm>${DEMO_SONG_META.baseBpm} BPM</span>
                 <span class="gms-metro-bar gm-mono">
                   <span data-i18n="mock.songs.bar">Bar</span>
                   <span data-songs-bar-num>1</span> · 4/4
                 </span>
-                <span class="gm-badge gm-badge-indigo gm-mono" data-i18n="mock.songs.dynamicTempo">Dynamic 101–103</span>
+                <span class="gm-badge gm-badge-indigo gm-mono">Steady ${DEMO_SONG_META.baseBpm}</span>
                 <span class="gms-beat-dots" aria-hidden="true">
                   <span class="gms-beat-dot is-downbeat" data-beat="0"></span>
                   <span class="gms-beat-dot" data-beat="1"></span>
@@ -436,17 +391,15 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
   const masterCanvas = host.querySelector<HTMLCanvasElement>('[data-songs-master]')!;
   const beatDots = Array.from(host.querySelectorAll<HTMLElement>('[data-beat]'));
 
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let isPlaying = !reducedMotion;
-  let speedPct = 100;
-  let currentSec = 3.2;
+  let latestState: SongsMockViewState = initialState;
   let lastBeatIdx = -1;
-
   let minimapCache: MinimapCache | null = null;
   let masterCache: MasterWaveformCache | null = null;
 
-  const drawPlayheadFrame = () => {
-    const progress = Math.max(0, Math.min(1, currentSec / SONG_DURATION_SEC));
+  const renderPlayhead = (currentSec: number, durationSec: number) => {
+    const safeDur = Math.max(0.1, durationSec);
+    const progress = Math.max(0, Math.min(1, currentSec / safeDur));
+
     if (minimapCache) {
       compositeMinimapFrame(minimapCanvas, minimapCache, progress);
     }
@@ -463,15 +416,22 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
       }
     }
 
-    const sec = Math.floor(currentSec);
-    timeEl.innerHTML = `0:${String(sec).padStart(2, '0')} <span class="gms-time-div">/</span> 0:${SONG_DURATION_SEC}`;
+    timeEl.innerHTML = `${formatClock(currentSec)} <span class="gms-time-div">/</span> ${formatClock(safeDur)}`;
 
-    const beatDur = 60 / BASE_BPM;
-    const totalBeats = Math.floor(currentSec / beatDur);
-    if (totalBeats !== lastBeatIdx) {
-      lastBeatIdx = totalBeats;
-      const barNum = Math.floor(totalBeats / 4) + 1;
-      const beatInBar = totalBeats % 4;
+    // Find current beat from real BeatThis grid
+    let beatIdx = 0;
+    for (let i = 0; i < DEMO_SONG_BEATS.length; i++) {
+      if ((DEMO_SONG_BEATS[i]?.time ?? 0) <= currentSec + 0.02) {
+        beatIdx = i;
+      } else {
+        break;
+      }
+    }
+    if (beatIdx !== lastBeatIdx) {
+      lastBeatIdx = beatIdx;
+      const beat = DEMO_SONG_BEATS[beatIdx];
+      const barNum = (beat?.barIndex ?? 0) + 1;
+      const beatInBar = beat?.beatInBar ?? 0;
       barNumEl.textContent = String(barNum);
       beatDots.forEach((dot, idx) => {
         dot.classList.toggle('is-downbeat', idx === 0 && beatInBar === 0);
@@ -480,13 +440,68 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
     }
   };
 
+  const syncPlayButton = () => {
+    if (latestState.isLoading) {
+      playBtn.setAttribute('aria-pressed', 'false');
+      playBtn.setAttribute('aria-busy', 'true');
+      playIcon.textContent = 'hourglass_top';
+      playLabel.textContent = 'Loading…';
+      return;
+    }
+    playBtn.removeAttribute('aria-busy');
+    const key: LandingTranslationKey = latestState.isPlaying ? 'mock.common.pause' : 'mock.common.play';
+    const fallback = latestState.isPlaying ? 'Pause' : 'Play';
+    playBtn.setAttribute('aria-pressed', String(latestState.isPlaying));
+    playIcon.textContent = latestState.isPlaying ? 'pause' : 'play_arrow';
+    playLabel.dataset.i18n = key;
+    playLabel.textContent = resolveMockText(key, fallback);
+  };
+
+  const syncState = (state: SongsMockViewState) => {
+    latestState = state;
+    syncPlayButton();
+
+    if (Number(speedSlider.value) !== state.speedPct) {
+      speedSlider.value = String(state.speedPct);
+    }
+    speedSlider.style.setProperty('--slider-pct', `${(((state.speedPct - 50) / 75) * 100).toFixed(1)}%`);
+    speedVal.textContent = `${state.speedPct}%`;
+    bpmEl.textContent = `${Math.round((DEMO_SONG_META.baseBpm * state.speedPct) / 100)} BPM`;
+
+    if (Number(volSlider.value) !== state.masterVolPct) {
+      volSlider.value = String(state.masterVolPct);
+    }
+    volSlider.style.setProperty('--slider-pct', `${state.masterVolPct}%`);
+    volVal.textContent = `${state.masterVolPct}%`;
+
+    for (const stem of STEM_DEFS) {
+      const vol = state.stemVols[stem.id];
+      const slider = host.querySelector<HTMLInputElement>(`[data-stem-vol="${stem.id}"]`);
+      if (slider) {
+        if (Number(slider.value) !== vol) slider.value = String(vol);
+        slider.style.setProperty('--slider-pct', `${((vol / 150) * 100).toFixed(1)}%`);
+      }
+      const pctEl = host.querySelector<HTMLElement>(`[data-stem-pct="${stem.id}"]`);
+      if (pctEl) pctEl.textContent = `${vol}%`;
+    }
+
+    renderPlayhead(state.currentSec, state.durationSec);
+  };
+
   const rebuildCanvases = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     const mmW = minimapCanvas.clientWidth;
     const mmH = minimapCanvas.clientHeight;
     if (mmW > 0 && mmH > 0) {
-      minimapCache = buildMinimapStaticLayer(mmW, mmH, dpr, MASTER_PEAKS, [], FULL_VIEW_WINDOW);
+      minimapCache = buildMinimapStaticLayer(
+        mmW,
+        mmH,
+        dpr,
+        DEMO_SONG_MASTER_PEAKS,
+        [],
+        FULL_VIEW_WINDOW,
+      );
     }
 
     const mW = masterCanvas.clientWidth;
@@ -496,57 +511,33 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
         mW,
         mH,
         dpr,
-        MASTER_PEAKS,
-        SONG_DURATION_SEC,
+        DEMO_SONG_MASTER_PEAKS,
+        DEMO_SONG_META.durationSec,
         FULL_VIEW_WINDOW,
-        EFFECTIVE_BEATS,
-        DOWNBEAT_RATIOS,
+        DEMO_SONG_BEATS,
+        DEMO_SONG_DOWNBEAT_RATIOS,
       );
     }
 
     for (const stem of STEM_DEFS) {
       const c = host.querySelector<HTMLCanvasElement>(`[data-stem-canvas="${stem.id}"]`);
       if (!c) continue;
-      paintStemCanvas(c, STEM_PEAKS[stem.id], DOWNBEAT_RATIOS, stem.color);
+      paintStemCanvas(c, DEMO_SONG_STEM_PEAKS[stem.id], DEMO_SONG_DOWNBEAT_RATIOS, stem.color);
     }
-    drawPlayheadFrame();
-  };
-
-  const syncPlayButton = () => {
-    const key: LandingTranslationKey = isPlaying ? 'mock.common.pause' : 'mock.common.play';
-    const fallback = isPlaying ? 'Pause' : 'Play';
-    playBtn.setAttribute('aria-pressed', String(isPlaying));
-    playIcon.textContent = isPlaying ? 'pause' : 'play_arrow';
-    playLabel.dataset.i18n = key;
-    playLabel.textContent = resolveMockText(key, fallback);
+    renderPlayhead(latestState.currentSec, latestState.durationSec);
   };
 
   subscribeMockLocale(() => syncPlayButton());
 
-  playBtn.addEventListener('click', () => {
-    isPlaying = !isPlaying;
-    syncPlayButton();
-  });
-
-  stopBtn.addEventListener('click', () => {
-    isPlaying = false;
-    currentSec = 0;
-    syncPlayButton();
-    drawPlayheadFrame();
-  });
+  playBtn.addEventListener('click', () => handlers.onTogglePlay());
+  stopBtn.addEventListener('click', () => handlers.onStop());
 
   speedSlider.addEventListener('input', () => {
-    speedPct = Number(speedSlider.value);
-    const pct = ((speedPct - 50) / 75) * 100;
-    speedSlider.style.setProperty('--slider-pct', `${pct.toFixed(1)}%`);
-    speedVal.textContent = `${speedPct}%`;
-    bpmEl.textContent = `${Math.round((BASE_BPM * speedPct) / 100)} BPM`;
+    handlers.onSpeedChange(Number(speedSlider.value));
   });
 
   volSlider.addEventListener('input', () => {
-    const v = Number(volSlider.value);
-    volSlider.style.setProperty('--slider-pct', `${v}%`);
-    volVal.textContent = `${v}%`;
+    handlers.onMasterVolChange(Number(volSlider.value));
   });
 
   metroVolSlider.addEventListener('input', () => {
@@ -557,25 +548,22 @@ export function mountSongsStudioMock(host: HTMLElement): (dtMs?: number) => void
 
   host.querySelectorAll<HTMLInputElement>('[data-stem-vol]').forEach((slider) => {
     slider.addEventListener('input', () => {
-      const id = slider.dataset.stemVol!;
-      const v = Number(slider.value);
-      slider.style.setProperty('--slider-pct', `${((v / 150) * 100).toFixed(1)}%`);
-      const pctEl = host.querySelector<HTMLElement>(`[data-stem-pct="${id}"]`);
-      if (pctEl) pctEl.textContent = `${v}%`;
+      const id = slider.dataset.stemVol as DemoStemId | undefined;
+      if (!id) return;
+      handlers.onStemVolChange(id, Number(slider.value));
     });
   });
 
-  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => requestAnimationFrame(rebuildCanvases)) : null;
+  const ro =
+    typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => requestAnimationFrame(rebuildCanvases))
+      : null;
   ro?.observe(masterCanvas);
   requestAnimationFrame(rebuildCanvases);
-  syncPlayButton();
+  syncState(initialState);
 
-  return (dtMs?: number) => {
-    if (!isPlaying || !dtMs) return;
-    currentSec += (dtMs / 1000) * (speedPct / 100);
-    if (currentSec >= SONG_DURATION_SEC) {
-      currentSec = 0;
-    }
-    drawPlayheadFrame();
+  return {
+    syncState,
+    renderPlayhead,
   };
 }

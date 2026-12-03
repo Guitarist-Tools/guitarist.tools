@@ -8,7 +8,12 @@ import {
 } from './landingMockShell';
 import type { NamEngineStatus } from './landingRigAudio';
 import { mountRigFacadeMock } from './landingRigFacade';
-import { mountSongsStudioMock } from './landingSongsMock';
+import { DEMO_SONG_META, type DemoStemId } from './landingSongData';
+import {
+  mountSongsStudioMock,
+  type SongsMockController,
+  type SongsMockViewState,
+} from './landingSongsMock';
 import {
   DEMO_TAB_BARS,
   DEMO_TAB_BPM,
@@ -19,7 +24,116 @@ import {
 let rigAudioModulePromise: Promise<typeof import('./landingRigAudio')> | null = null;
 let rigStatusSubscribed = false;
 let latestNamStatus: NamEngineStatus = { state: 'idle' };
+
+let songAudioModulePromise: Promise<typeof import('./landingSongAudio')> | null = null;
+let songAudioModule: typeof import('./landingSongAudio') | null = null;
+let songAudioSubscribed = false;
+
 const tabControllers: TabsMockController[] = [];
+const songControllers: SongsMockController[] = [];
+
+let songViewState: SongsMockViewState = {
+  isPlaying: false,
+  isLoading: false,
+  currentSec: 0,
+  durationSec: DEMO_SONG_META.durationSec,
+  speedPct: 100,
+  masterVolPct: 100,
+  stemVols: {
+    vocals: 100,
+    drums: 100,
+    bass: 100,
+    lead_guitar: 100,
+    rhythm_guitar: 100,
+  },
+};
+
+function broadcastSongState(next: SongsMockViewState): void {
+  songViewState = next;
+  songControllers.forEach((ctrl) => ctrl.syncState(next));
+}
+
+function loadSongAudioOnDemand(): Promise<typeof import('./landingSongAudio')> {
+  if (!songAudioModulePromise) {
+    broadcastSongState({ ...songViewState, isLoading: true });
+    songAudioModulePromise = import('./landingSongAudio').then((mod) => {
+      songAudioModule = mod;
+      // Apply any pre-play slider adjustments before subscribing
+      mod.setDemoSongSpeedPct(songViewState.speedPct);
+      mod.setDemoSongMasterVolPct(songViewState.masterVolPct);
+      (Object.keys(songViewState.stemVols) as DemoStemId[]).forEach((stemId) => {
+        mod.setDemoSongStemVolPct(stemId, songViewState.stemVols[stemId]);
+      });
+
+      if (!songAudioSubscribed) {
+        songAudioSubscribed = true;
+        mod.subscribeDemoSongAudio((state) => {
+          broadcastSongState(state);
+        });
+      }
+      return mod;
+    });
+  }
+  return songAudioModulePromise;
+}
+
+function handleSongTogglePlay(): void {
+  if (songViewState.isPlaying) {
+    songAudioModule?.pauseDemoSong();
+    return;
+  }
+  stopLandingTabPlayback();
+  void loadSongAudioOnDemand().then((mod) => mod.toggleDemoSongPlay());
+}
+
+export function stopLandingSongPlayback(): void {
+  if (songAudioModule) {
+    songAudioModule.stopDemoSong();
+    return;
+  }
+  if (songAudioModulePromise) {
+    void songAudioModulePromise.then((mod) => mod.stopDemoSong());
+    return;
+  }
+  if (songViewState.isPlaying || songViewState.isLoading || songViewState.currentSec !== 0) {
+    broadcastSongState({
+      ...songViewState,
+      isPlaying: false,
+      isLoading: false,
+      currentSec: 0,
+    });
+  }
+}
+
+function handleSongSpeedChange(speedPct: number): void {
+  const clamped = Math.max(50, Math.min(125, Math.round(speedPct)));
+  if (songAudioModule) {
+    songAudioModule.setDemoSongSpeedPct(clamped);
+  } else {
+    broadcastSongState({ ...songViewState, speedPct: clamped });
+  }
+}
+
+function handleSongMasterVolChange(volPct: number): void {
+  const clamped = Math.max(0, Math.min(100, Math.round(volPct)));
+  if (songAudioModule) {
+    songAudioModule.setDemoSongMasterVolPct(clamped);
+  } else {
+    broadcastSongState({ ...songViewState, masterVolPct: clamped });
+  }
+}
+
+function handleSongStemVolChange(stemId: DemoStemId, volPct: number): void {
+  const clamped = Math.max(0, Math.min(150, Math.round(volPct)));
+  if (songAudioModule) {
+    songAudioModule.setDemoSongStemVolPct(stemId, clamped);
+  } else {
+    broadcastSongState({
+      ...songViewState,
+      stemVols: { ...songViewState.stemVols, [stemId]: clamped },
+    });
+  }
+}
 
 function syncAllRigStatusBadges(): void {
   document.querySelectorAll<HTMLElement>('[data-rig-status]').forEach((badge) => {
@@ -67,11 +181,13 @@ export function activateLiveRigMock(_host?: HTMLElement): void {
 }
 
 function triggerDistortionRiff(): void {
+  stopLandingSongPlayback();
   tabControllers.forEach((ctrl) => ctrl.resetCursor());
   void loadRigAudioOnDemand().then((mod) => mod.playDistortionRiff());
 }
 
 function triggerDemoTabPlay(): void {
+  stopLandingSongPlayback();
   void loadRigAudioOnDemand().then((mod) => {
     mod.playDemoTab(
       DEMO_TAB_BARS,
@@ -101,8 +217,8 @@ export function initAppMocks(): void {
   const hosts = Array.from(document.querySelectorAll<HTMLElement>('[data-app-mock]'));
   if (hosts.length === 0) return;
 
-  const visibleHosts = new Set<HTMLElement>();
-  const tickers = new Map<HTMLElement, (dtMs?: number) => void>();
+  const visibleSongHosts = new Map<HTMLElement, SongsMockController>();
+  const allSongHostMap = new Map<HTMLElement, SongsMockController>();
   const scrollPreloadHosts: HTMLElement[] = [];
 
   subscribeMockLocale(() => syncAllRigStatusBadges());
@@ -110,7 +226,19 @@ export function initAppMocks(): void {
   for (const host of hosts) {
     const kind = host.dataset.appMock as MockKind | undefined;
     if (kind === 'songs') {
-      tickers.set(host, mountSongsStudioMock(host));
+      const ctrl = mountSongsStudioMock(
+        host,
+        {
+          onTogglePlay: handleSongTogglePlay,
+          onStop: stopLandingSongPlayback,
+          onSpeedChange: handleSongSpeedChange,
+          onMasterVolChange: handleSongMasterVolChange,
+          onStemVolChange: handleSongStemVolChange,
+        },
+        songViewState,
+      );
+      songControllers.push(ctrl);
+      allSongHostMap.set(host, ctrl);
     } else if (kind === 'tabs') {
       tabControllers.push(
         mountTabsEditorMock(host, {
@@ -153,26 +281,26 @@ export function initAppMocks(): void {
       (entries) => {
         for (const entry of entries) {
           const el = entry.target as HTMLElement;
-          if (entry.isIntersecting) visibleHosts.add(el);
-          else visibleHosts.delete(el);
+          const ctrl = allSongHostMap.get(el);
+          if (!ctrl) continue;
+          if (entry.isIntersecting) visibleSongHosts.set(el, ctrl);
+          else visibleSongHosts.delete(el);
         }
       },
       { rootMargin: '120px' },
     );
-    hosts.forEach((h) => observer.observe(h));
+    allSongHostMap.forEach((_ctrl, el) => observer.observe(el));
   } else {
-    hosts.forEach((h) => visibleHosts.add(h));
+    allSongHostMap.forEach((ctrl, el) => visibleSongHosts.set(el, ctrl));
   }
 
-  let lastTs = performance.now();
-  const loop = (ts: number) => {
-    const dtMs = Math.min(64, Math.max(0, ts - lastTs));
-    lastTs = ts;
-
-    if (!document.hidden) {
-      visibleHosts.forEach((host) => {
+  const loop = () => {
+    if (!document.hidden && songViewState.isPlaying && songAudioModule) {
+      const sec = songAudioModule.getDemoSongCurrentSec();
+      const dur = songViewState.durationSec;
+      visibleSongHosts.forEach((ctrl, host) => {
         if (host.hidden || host.offsetParent === null) return;
-        tickers.get(host)?.(dtMs);
+        ctrl.renderPlayhead(sec, dur);
       });
     }
     requestAnimationFrame(loop);

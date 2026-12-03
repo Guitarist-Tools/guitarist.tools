@@ -1,4 +1,5 @@
 import { TabPlaybackEngine } from '../audio/guitarSynth';
+import { loadCabinetIrBytes, loadNamModelJson } from '../audio/namLibraryDb';
 import { clonePedalboardConfig, RIG_PRESETS } from '../domain/pedalboard';
 import type { TabBar } from '../domain/tabModel';
 
@@ -10,6 +11,7 @@ export type NamEngineStatus = {
 type StatusListener = (status: NamEngineStatus) => void;
 
 let sharedEngine: TabPlaybackEngine | null = null;
+let prefetchStarted = false;
 let currentStatus: NamEngineStatus = { state: 'idle' };
 const statusListeners = new Set<StatusListener>();
 
@@ -48,9 +50,18 @@ export function subscribeRigAudioStatus(listener: StatusListener): () => void {
   };
 }
 
-/** Lazily warms up the Modern Metal (EVH 5150 III + Mesa 4×12 + TS808) NAM engine. */
+/** Lazily warms up the Modern Metal (EVH 5150 III + Mesa 4×12 + TS808) NAM engine & fetches its assets. */
 export function preloadDistortionRig(): void {
   ensureEngine();
+  if (prefetchStarted) return;
+  prefetchStarted = true;
+  const board = getDistortionBoard();
+  if (board.nam.activeProfileId) {
+    void loadNamModelJson(board.nam.activeProfileId).catch(() => undefined);
+  }
+  if (board.nam.activeIrId) {
+    void loadCabinetIrBytes(board.nam.activeIrId).catch(() => undefined);
+  }
 }
 
 /** Plays the high-gain distorted metal riff through the real EVH 5150 III NAM + Mesa 4×12 IR chain. */

@@ -1,6 +1,7 @@
 mod audio;
 mod audio_decode;
 mod models_manager;
+mod python_env;
 mod recording;
 mod runtime_pack;
 mod sidecars;
@@ -483,8 +484,23 @@ async fn delete_local_model(
     .map_err(|e| format!("Failed to delete local model: {e}"))?
 }
 
+#[cfg(all(target_os = "linux", webkit_needs_dmabuf_workaround))]
+fn configure_webkit_rendering() {
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        // WebKitGTK before 2.54 can spin the web process indefinitely with its
+        // DMA-BUF renderer on some Mesa/GBM stacks (seen with the Ubuntu 22.04
+        // AppImage on NixOS). The GLX fallback still uses the GPU.
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
+#[cfg(not(all(target_os = "linux", webkit_needs_dmabuf_workaround)))]
+fn configure_webkit_rendering() {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    configure_webkit_rendering();
+
     let tracks_manager = Arc::new(TracksEngineManager::new());
     let tracks_manager_for_boot = Arc::clone(&tracks_manager);
     let tracks_manager_for_exit = Arc::clone(&tracks_manager);

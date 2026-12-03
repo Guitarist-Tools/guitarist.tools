@@ -25,6 +25,7 @@ import platform
 import subprocess
 import sys
 import threading
+from pathlib import Path
 from types import ModuleType
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,8 @@ _TORCH_MODULE: ModuleType | None = None
 _TORCH_IMPORT_ERROR: str | None = None
 _ACCELERATOR_LABEL_CACHE: str | None = None
 
-_CUDA_PROBE_TIMEOUT_SECONDS = 8.0
+_ENGINE_ROOT = Path(__file__).resolve().parents[2]
+_ACCELERATOR_PROBE_TIMEOUT_SECONDS = 8.0
 
 
 def get_loaded_torch() -> ModuleType | None:
@@ -87,36 +89,99 @@ def load_torch() -> ModuleType:
         return torch
 
 
-def _has_nvidia_device_node() -> bool:
-    """Cheap Linux check for an NVIDIA kernel device node before spawning any CUDA probe."""
+def _backend_available(backend: object | None) -> bool:
+    """Return whether a torch accelerator backend can actually be used right now."""
+    try:
+        return bool(getattr(backend, "is_available")())
+    except Exception:
+        return False
+
+
+def accelerator_label_from_torch(torch_module: ModuleType) -> str:
+    """Map torch build metadata to a label only when that accelerator is usable at runtime.
+
+    A ROCm build exposes the CUDA API backed by HIP, so `torch.version.hip` alone is not
+    enough: `torch.cuda.is_available()` must also answer. The same applies to XPU builds
+    and `torch.xpu.is_available()`.
+    """
+    version = getattr(torch_module, "version", None)
+    cuda = getattr(torch_module, "cuda", None)
+    xpu = getattr(torch_module, "xpu", None)
+
+    if getattr(version, "hip", None) and _backend_available(cuda):
+        return "ROCm GPU"
+    if getattr(version, "xpu", None) and _backend_available(xpu):
+        return "XPU GPU"
+    if _backend_available(cuda):
+        return "CUDA GPU"
+    return "CPU"
+
+
+def _has_accelerator_device_node() -> bool:
+    """Cheap Linux check for a GPU device node before spawning a torch probe."""
     if platform.system() != "Linux":
         return True
-    return os.path.exists("/dev/nvidiactl") or os.path.exists("/dev/nvidia0")
+    return any(
+        os.path.exists(path)
+        for path in (
+            "/dev/nvidiactl",
+            "/dev/nvidia0",
+            "/dev/kfd",
+            "/dev/dri/renderD128",
+        )
+    )
 
 
-def _probe_cuda_in_subprocess() -> bool:
-    """Check `torch.cuda.is_available()` in a short-lived child process so the API server
-    can never be poisoned by a failed `import torch` during a `/api/health` check."""
+def _probe_accelerator_in_subprocess() -> str:
+    """Detect the accelerator label in a short-lived child process.
+
+    The API server must never be poisoned by a failed `import torch` during a
+    `/api/health` check, so the probe imports torch only in the child.
+    """
     if importlib.util.find_spec("torch") is None:
-        return False
-    if not _has_nvidia_device_node():
-        return False
+        return "CPU"
+    if not _has_accelerator_device_node():
+        return "CPU"
+
+    engine_root = str(_ENGINE_ROOT)
+    env = os.environ.copy()
+    existing_pythonpath = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = (
+        engine_root
+        if not existing_pythonpath
+        else f"{engine_root}{os.pathsep}{existing_pythonpath}"
+    )
+
     try:
         completed = subprocess.run(
             [
                 sys.executable,
                 "-c",
-                "import torch; print('1' if torch.cuda.is_available() else '0')",
+                "import torch; "
+                "from app.engines.torch_runtime import accelerator_label_from_torch; "
+                "print(accelerator_label_from_torch(torch))",
             ],
             capture_output=True,
             text=True,
-            timeout=_CUDA_PROBE_TIMEOUT_SECONDS,
+            timeout=_ACCELERATOR_PROBE_TIMEOUT_SECONDS,
             check=False,
+            cwd=engine_root,
+            env=env,
         )
-        return completed.returncode == 0 and completed.stdout.strip() == "1"
+        label = completed.stdout.strip()
+        if completed.returncode == 0 and label in {
+            "ROCm GPU",
+            "XPU GPU",
+            "CUDA GPU",
+            "CPU",
+        }:
+            return label
     except Exception:
-        logger.debug("Subprocess CUDA probe failed; defaulting accelerator label to CPU", exc_info=True)
-        return False
+        logger.debug(
+            "Subprocess accelerator probe failed; defaulting accelerator label to CPU",
+            exc_info=True,
+        )
+    return "CPU"
 
 
 def detect_accelerator_label() -> str:
@@ -133,13 +198,13 @@ def detect_accelerator_label() -> str:
     loaded = get_loaded_torch()
     if loaded is not None:
         try:
-            label = "CUDA GPU" if loaded.cuda.is_available() else "CPU"
+            label = accelerator_label_from_torch(loaded)
         except Exception:
             label = "CPU"
         _ACCELERATOR_LABEL_CACHE = label
         return label
 
-    label = "CUDA GPU" if _probe_cuda_in_subprocess() else "CPU"
+    label = _probe_accelerator_in_subprocess()
     _ACCELERATOR_LABEL_CACHE = label
     return label
 

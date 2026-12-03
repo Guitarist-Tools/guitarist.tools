@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::python_env;
 use crate::runtime_pack;
 use crate::sidecars;
 use crate::storage::DesktopStorage;
@@ -305,6 +306,20 @@ fn venv_python_path(venv_dir: &Path) -> PathBuf {
     }
 }
 
+/// Linux ships a CPU-only runtime pack, so it is the default unless the user
+/// explicitly requests GPU-aware uv provisioning. Other platforms always have
+/// a matching pack and use it regardless of the backend.
+fn use_prebuilt_runtime_pack() -> bool {
+    use_prebuilt_runtime_pack_for(
+        cfg!(target_os = "linux"),
+        uv_bootstrap::gpu_backend_requested(),
+    )
+}
+
+fn use_prebuilt_runtime_pack_for(linux: bool, gpu_requested: bool) -> bool {
+    !linux || !gpu_requested
+}
+
 fn candidate_pythons(storage: &DesktopStorage, engine_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
 
@@ -314,8 +329,12 @@ fn candidate_pythons(storage: &DesktopStorage, engine_dir: Option<&Path>) -> Vec
         }
     }
 
-    // 1. Pre-built SHA-256 verified CI Runtime Pack (highest priority)
-    candidates.push(runtime_pack::runtime_pack_python_path(storage));
+    // 1. Pre-built SHA-256 verified CI Runtime Pack (highest priority). The
+    // Linux pack is CPU-only, so it is the default unless the user explicitly
+    // requests a non-CPU PyTorch backend with UV_TORCH_BACKEND.
+    if use_prebuilt_runtime_pack() {
+        candidates.push(runtime_pack::runtime_pack_python_path(storage));
+    }
 
     // 2. App-managed uv virtualenv
     candidates.push(venv_python_path(&storage.tracks_venv_dir()));
@@ -357,8 +376,7 @@ fn is_windows_store_stub(path: &Path) -> bool {
 
 #[cfg(target_os = "windows")]
 fn resolve_windows_py_launcher(ver_flag: &str) -> Option<PathBuf> {
-    let mut cmd = Command::new("py");
-    uv_bootstrap::sanitize_child_env(&mut cmd);
+    let mut cmd = python_env::python_command(Path::new("py"));
     cmd.args([ver_flag, "-c", "import sys; print(sys.executable)"])
         .env("PATH", augmented_path_env())
         .stdout(Stdio::piped())
@@ -454,8 +472,7 @@ fn probe_python_expr(python: &Path, expr: &str) -> bool {
     if is_windows_store_stub(python) {
         return false;
     }
-    let mut cmd = Command::new(python);
-    uv_bootstrap::sanitize_child_env(&mut cmd);
+    let mut cmd = python_env::python_command(python);
     cmd.args(["-c", expr])
         .env("PATH", augmented_path_env())
         .stdout(Stdio::null())
@@ -488,8 +505,7 @@ fn probe_python_capabilities(python: &Path) -> PythonCapabilities {
         "s = all(has(m) for m in ('fastapi','uvicorn','multipart','soundfile','scipy','faster_whisper')); ",
         "print(f'{int(t)}{int(b)}{int(s)}')"
     );
-    let mut cmd = Command::new(python);
-    uv_bootstrap::sanitize_child_env(&mut cmd);
+    let mut cmd = python_env::python_command(python);
     cmd.args(["-c", expr])
         .env("PATH", augmented_path_env())
         .stdout(Stdio::piped())
@@ -534,7 +550,7 @@ fn find_base_python() -> Option<PathBuf> {
 fn has_ffmpeg_in_path(path_env: &str) -> bool {
     let check = |bin: &str| {
         let mut cmd = Command::new(bin);
-        uv_bootstrap::sanitize_child_env(&mut cmd);
+        python_env::sanitize(&mut cmd);
         cmd.arg("-version")
             .env("PATH", path_env)
             .stdout(Stdio::null())
@@ -644,8 +660,7 @@ fn spawn_uvicorn(
         .map(Stdio::from)
         .unwrap_or_else(|_| Stdio::null());
 
-    let mut cmd = Command::new(python_path);
-    uv_bootstrap::sanitize_child_env(&mut cmd);
+    let mut cmd = python_env::python_command(python_path);
     cmd.args([
         "-m",
         "uvicorn",
@@ -664,6 +679,11 @@ fn spawn_uvicorn(
     .env("TRACKS_MODELS_DIR", models_dir)
     .stdout(Stdio::null())
     .stderr(stderr_stdio);
+    if let Some(ca_bundle) = python_env::ca_bundle_for_python(python_path) {
+        cmd.env("SSL_CERT_FILE", &ca_bundle)
+            .env("REQUESTS_CA_BUNDLE", &ca_bundle)
+            .env("CURL_CA_BUNDLE", &ca_bundle);
+    }
     apply_no_window(&mut cmd);
     cmd.spawn()
         .map_err(|e| format!("Failed to launch local Python engine: {e}"))
@@ -718,17 +738,18 @@ fn is_healthy_python_env(python: &Path) -> bool {
     )
 }
 
-/// Returns true on Linux systems without an NVIDIA GPU device node (e.g. AMD Radeon / Intel / CPU-only)
-/// so fallback `uv`/`pip` provisioning installs the portable CPU PyTorch wheel instead of ~3.5 GB CUDA wheels.
+/// Returns true on Linux when the user did not explicitly request a GPU backend,
+/// so fallback `uv`/`pip` provisioning installs the portable CPU PyTorch wheel
+/// instead of ~3.5 GB CUDA wheels.
 fn should_force_linux_cpu_torch() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        !Path::new("/dev/nvidiactl").exists() && !Path::new("/dev/nvidia0").exists()
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+    should_force_linux_cpu_torch_for(
+        cfg!(target_os = "linux"),
+        uv_bootstrap::gpu_backend_requested(),
+    )
+}
+
+fn should_force_linux_cpu_torch_for(linux: bool, gpu_requested: bool) -> bool {
+    linux && !gpu_requested
 }
 
 fn build_uv_tracks_install_args<'a>(
@@ -829,28 +850,39 @@ fn run_venv_setup(
     storage: &DesktopStorage,
     engine_dir: &Path,
 ) -> Result<(), String> {
-    // 1. Prefer the CI-built, SHA-256-verified standalone Studio Runtime Pack (zero pip resolution on user device)
-    match runtime_pack::install_verified_runtime_pack(app, storage) {
-        Ok(pack_python) if is_python_with_tracks_deps(&pack_python) => {
-            let _ = app.emit(
-                "tracks:setup-log",
-                "Verified Studio AI Runtime Pack installed — starting service...",
-            );
-            return Ok(());
-        }
-        Ok(_) => {
-            let _ = app.emit(
-                "tracks:setup-log",
-                "Runtime pack incomplete; falling back to local uv provisioning...",
-            );
-        }
-        Err(pack_err) => {
-            let _ = app.emit(
-                "tracks:setup-log",
-                format!(
-                    "Pre-built runtime pack unavailable ({pack_err}); provisioning via self-contained uv..."
-                ),
-            );
+    // 1. Prefer the CI-built, SHA-256-verified standalone Studio Runtime Pack on
+    // platforms where it exists. The Linux pack is CPU-only, so it is used by
+    // default; an explicit non-CPU UV_TORCH_BACKEND switches to GPU-aware uv
+    // provisioning instead.
+    let use_runtime_pack = use_prebuilt_runtime_pack();
+    if !use_runtime_pack {
+        let _ = app.emit(
+            "tracks:setup-log",
+            "UV_TORCH_BACKEND requests a GPU backend; provisioning GPU-aware PyTorch wheels with uv...",
+        );
+    } else {
+        match runtime_pack::install_verified_runtime_pack(app, storage) {
+            Ok(pack_python) if is_python_with_tracks_deps(&pack_python) => {
+                let _ = app.emit(
+                    "tracks:setup-log",
+                    "Verified Studio AI Runtime Pack installed — starting service...",
+                );
+                return Ok(());
+            }
+            Ok(_) => {
+                let _ = app.emit(
+                    "tracks:setup-log",
+                    "Runtime pack incomplete; falling back to local uv provisioning...",
+                );
+            }
+            Err(pack_err) => {
+                let _ = app.emit(
+                    "tracks:setup-log",
+                    format!(
+                        "Pre-built runtime pack unavailable ({pack_err}); provisioning via self-contained uv..."
+                    ),
+                );
+            }
         }
     }
 
@@ -861,7 +893,7 @@ fn run_venv_setup(
 
     let _ = app.emit(
         "tracks:setup-log",
-        "Installing FastAPI, HT-Demucs, BS-RoFormer, Beat This!, and DSP dependencies...",
+        "Installing FastAPI, HT-Demucs, BS-RoFormer, Beat This!, and DSP dependencies (first run can take several minutes)...",
     );
 
     // Prefer installing from requirements.txt so read-only app bundles never receive *.egg-info writes
@@ -944,8 +976,7 @@ fn run_checked_step(
     cwd: &Path,
     error_prefix: &str,
 ) -> Result<(), String> {
-    let mut cmd = Command::new(bin);
-    uv_bootstrap::sanitize_child_env(&mut cmd);
+    let mut cmd = python_env::python_command(bin);
     cmd.args(args)
         .current_dir(cwd)
         .env("PATH", augmented_path_env());
@@ -1030,6 +1061,22 @@ mod tests {
                 "{label} must pin numba<0.63 and llvmlite<0.46 on macOS Intel x86_64 (last prebuilt x86_64 wheels)"
             );
         }
+    }
+
+    #[test]
+    fn linux_prefers_the_cpu_runtime_pack_unless_a_gpu_backend_is_requested() {
+        assert!(use_prebuilt_runtime_pack_for(true, false));
+        assert!(!use_prebuilt_runtime_pack_for(true, true));
+        assert!(use_prebuilt_runtime_pack_for(false, false));
+        assert!(use_prebuilt_runtime_pack_for(false, true));
+    }
+
+    #[test]
+    fn linux_fallback_forces_cpu_torch_unless_a_gpu_backend_is_requested() {
+        assert!(should_force_linux_cpu_torch_for(true, false));
+        assert!(!should_force_linux_cpu_torch_for(true, true));
+        assert!(!should_force_linux_cpu_torch_for(false, false));
+        assert!(!should_force_linux_cpu_torch_for(false, true));
     }
 
     #[test]

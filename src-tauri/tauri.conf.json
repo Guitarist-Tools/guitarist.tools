@@ -7,6 +7,7 @@
     "beforeDevCommand": "npm run dev -- --port 5179 --strictPort",
     "devUrl": "http://localhost:5179/app.html",
     "beforeBuildCommand": "npm run build",
+    "beforeBundleCommand": "node scripts/prepare-linux-bundle.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -46,6 +47,16 @@
       "minimumSystemVersion": "12.0",
       "entitlements": "Entitlements.plist",
       "hardenedRuntime": true
+    },
+    "linux": {
+      "appimage": {
+        "bundleMediaFramework": true,
+        "files": {
+          "usr/lib/libzstd.so.1": "appimage-libs/libzstd.so.1",
+          "usr/lib/libgstcodecparsers-1.0.so.0": "appimage-libs/libgstcodecparsers-1.0.so.0",
+          "usr/lib/guitarist-runtime-libs/libzstd.so.1": "appimage-libs/libzstd.so.1"
+        }
+      }
     }
   }
 }

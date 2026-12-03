@@ -110,6 +110,9 @@ jobs:
         if: matrix.os == 'linux'
         run: |
           sudo apt-get update
+          # Runtime plugins only: bundleMediaFramework copies these into the
+          # AppImage. The -dev packages pull libunwind-dev, which conflicts with
+          # the runner's LLVM libunwind-14-dev.
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev \
             libappindicator3-dev \
@@ -117,7 +120,12 @@ jobs:
             patchelf \
             libasound2-dev \
             libssl-dev \
-            pkg-config
+            pkg-config \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-ugly \
+            gstreamer1.0-libav
 
       - name: Install frontend dependencies
         run: npm ci
@@ -161,6 +169,7 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GUITARIST_LINUX_APPIMAGE_BUILD: ${{ matrix.platform == 'ubuntu-22.04' && '1' || '' }}
         with:
           tagName: ${{ needs.verify.outputs.tag }}
           releaseName: "Guitarist Tools ${{ needs.verify.outputs.tag }}"
@@ -174,6 +183,11 @@ jobs:
             - **macOS (Intel)**: `*_x64.dmg`
             - **Windows (64-bit)**: `*_x64-setup.exe` or `*_x64_en-US.msi`
             - **Linux (64-bit)**: `*.AppImage`, `*.deb`, or `*.rpm`
+
+            > **Linux `.deb` upgrade note:** If `guitarist-tools` is already installed, Ubuntu's App Center shows a disabled **Installed** button for a newer local `.deb`. Upgrade from a terminal with:
+            > ```bash
+            > sudo apt install ./Guitarist.Tools_<version>_amd64.deb
+            > ```
 
             > **macOS Gatekeeper note:** If macOS blocks launching an unnotarized build downloaded from the browser, drag **Guitarist Tools.app** into **Applications** and run once in Terminal:
             > ```bash
@@ -199,7 +213,16 @@ jobs:
       - name: Install Astral uv
         uses: astral-sh/setup-uv@v5
 
-      - name: Build & smoke-test standalone Python/AI runtime pack
+      - name: Build & smoke-test standalone CPU runtime pack (Linux)
+        if: matrix.os == 'linux'
+        env:
+          # The Linux pack is CPU-only so it stays under GitHub's 2 GiB asset limit.
+          # GPU users opt in with a non-CPU UV_TORCH_BACKEND before setup.
+          UV_TORCH_BACKEND: cpu
+        run: node scripts/build-runtime-pack.mjs --out-dir dist-runtime --os ${{ matrix.os }} --arch ${{ matrix.arch }}
+
+      - name: Build & smoke-test standalone Python/AI runtime pack (macOS, Windows)
+        if: matrix.os != 'linux'
         run: node scripts/build-runtime-pack.mjs --out-dir dist-runtime --os ${{ matrix.os }} --arch ${{ matrix.arch }}
 
       - name: Upload verified runtime pack & SHA-256 manifest to GitHub Release

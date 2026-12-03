@@ -52,8 +52,25 @@ async function parseErrorMessage(response: Response): Promise<string> {
   }
 }
 
+const LOCAL_REQUEST_TIMEOUT_MS = 20_000;
+
+async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), LOCAL_REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('Local Track Extraction engine did not respond in time.', { cause: error });
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function fetchTracksHealth(apiBaseUrl: string): Promise<TracksHealthInfo> {
-  const response = await fetch(`${apiBaseUrl}/health`);
+  const response = await fetchWithTimeout(`${apiBaseUrl}/health`);
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }
@@ -61,7 +78,7 @@ export async function fetchTracksHealth(apiBaseUrl: string): Promise<TracksHealt
 }
 
 export async function listTrackJobs(apiBaseUrl: string): Promise<TrackJobRecord[]> {
-  const response = await fetch(`${apiBaseUrl}/jobs`);
+  const response = await fetchWithTimeout(`${apiBaseUrl}/jobs`);
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }

@@ -194,6 +194,7 @@ function DesktopTrackExtractionStudio() {
       if (refreshed) setEngineStatus(refreshed);
     } finally {
       setBooting(false);
+      setSetupLog(null);
     }
   };
 
@@ -248,6 +249,7 @@ function DesktopTrackExtractionStudio() {
       if (refreshed) setEngineStatus(refreshed);
     } finally {
       setBooting(false);
+      setSetupLog(null);
     }
   };
 

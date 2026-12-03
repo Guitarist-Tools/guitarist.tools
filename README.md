@@ -18,6 +18,7 @@ Download the latest installer for your OS from **[GitHub Releases](https://githu
 - **Windows (x64):** Download and run the `.exe` (NSIS) or `.msi` installer.
   *(First launch on Windows: click **More info → Run anyway** if SmartScreen prompts for an unsigned installer.)*
 - **Linux (x64):** Download the `.AppImage`, `.deb`, or `.rpm` package.
+  *(Updating an installed `.deb`? Ubuntu's App Center shows a disabled **Installed** button when `guitarist-tools` is already present, so double-clicking a newer `.deb` will not upgrade it. Run `sudo apt install ./Guitarist.Tools_<version>_amd64.deb` from a terminal instead.)*
 
 The Desktop app adds ultra-low-latency native USB audio interface support (**CoreAudio / WASAPI / ALSA**), local **Songs Studio** stem separation, and optional offline voice routine building.
 
@@ -44,6 +45,8 @@ Splits any audio/video song locally into Vocals, Drums, Bass, Lead/Rhythm Guitar
    - **Windows:** `winget install Python.Python.3.12 Gyan.FFmpeg`
    - **Linux (Ubuntu/Debian):** `sudo apt install python3.12 python3.12-venv ffmpeg`
 2. Open **Songs** in the app and click **Install Extraction Engine** (one-time automatic setup).
+
+**GPU acceleration:** on Linux the engine uses the pre-built, SHA-256-verified CPU Studio Runtime Pack by default, so first-run setup is fast and does not download multi-gigabyte CUDA wheels. To provision GPU-aware PyTorch wheels with `uv` instead, launch the app with `UV_TORCH_BACKEND` set to a non-CPU value before setup: `auto` lets uv detect the installed CUDA, ROCm, or XPU driver, and AMD users can force ROCm with `UV_TORCH_BACKEND=rocm7.2` (or `cu130` for CUDA). An explicit value always wins; `cpu` keeps the pre-built pack.
 
 ### Smart Speech to Text Features (Voice Routine Builder — Desktop)
 Lets you speak naturally in **Builder** (e.g. *"10 minutes of galloping at 140 BPM and play the solo of The Trooper at 85%"*) to assemble and edit routines 100% offline.

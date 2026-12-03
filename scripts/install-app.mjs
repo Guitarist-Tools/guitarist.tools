@@ -136,6 +136,12 @@ function runTauriBuild(bundles, dryRun, skipSidecars = false) {
     runCmd('node', ['scripts/fetch-sidecars.mjs'], { dryRun });
   }
   console.log(`\n1. Building native Tauri release bundle (${bundles}) for ${process.platform}...`);
+  if (
+    process.platform === 'linux' &&
+    bundles.split(',').some((bundle) => bundle.trim() === 'appimage')
+  ) {
+    process.env.GUITARIST_LINUX_APPIMAGE_BUILD = '1';
+  }
   const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   runCmd(npxBin, ['tauri', 'build', '--bundles', bundles], { dryRun });
 }

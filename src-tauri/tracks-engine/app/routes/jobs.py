@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from functools import lru_cache
 from pathlib import Path
 from typing import AsyncIterator
 
@@ -286,5 +287,6 @@ def _format_sse(record: JobRecord) -> str:
     return f"event: progress\ndata: {record.model_dump_json()}\n\n"
 
 
+@lru_cache(maxsize=1)
 def _detect_accelerator_label() -> str:
     return detect_accelerator_label()

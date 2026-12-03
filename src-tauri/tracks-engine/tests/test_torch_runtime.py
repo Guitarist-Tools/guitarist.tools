@@ -67,9 +67,9 @@ class TorchRuntimeGuardTests(unittest.TestCase):
                 mock.patch.object(builtins, "__import__", side_effect=forbid_torch_import),
             ):
                 label = torch_runtime.detect_accelerator_label()
+                self.assertIsNone(torch_runtime.get_loaded_torch())
 
         self.assertEqual(label, "CPU")
-        self.assertIsNone(torch_runtime.get_loaded_torch())
 
     def test_get_loaded_torch_returns_existing_initialized_module_without_reimporting(self) -> None:
         fake_torch = types.ModuleType("torch")

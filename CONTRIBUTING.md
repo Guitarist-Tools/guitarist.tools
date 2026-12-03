@@ -78,7 +78,7 @@ guitarist.tools/
 ### Prerequisites
 - **Node.js 20+** and **npm** (required for all web & desktop work)
 - **Rust stable toolchain** via [rustup](https://rustup.rs) (required for Tauri desktop builds)
-  - **Linux desktop builds** also require Tauri's system libraries (`libwebkit2gtk-4.1-dev`, `libasound2-dev`, `libssl-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`).
+  - **Linux desktop builds** also require Tauri's system libraries (`libwebkit2gtk-4.1-dev`, `libasound2-dev`, `libssl-dev`, `libgtk-3-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`) and the GStreamer runtime plugins (`gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, `gstreamer1.0-plugins-bad`, `gstreamer1.0-plugins-ugly`, `gstreamer1.0-libav`) used when bundling the AppImage.
 - **Python 3.12** & **FFmpeg** *(optional — only needed if developing `src-tauri/tracks-engine`)*
 
 ### Running Locally
@@ -96,6 +96,29 @@ npm run tauri:dev
 # Build native Desktop installer for your current OS
 npm run tauri:build
 ```
+
+### Building the Linux AppImage on NixOS
+
+`shell.nix` provides an FHS-backed environment so Tauri's normal AppImage
+bundler sees the `/usr` layout its GTK plugin expects, even though Nix keeps
+GTK, WebKit, and GStreamer in split store paths. The build command is the same
+one CI uses:
+
+```bash
+nix-shell
+npm run tauri:build -- --bundles appimage
+```
+
+Enter the shell first; `nix-shell --run` cannot be used because the shell hook
+execs the FHS environment.
+
+The result is written to
+`src-tauri/target/release/bundle/appimage/Guitarist Tools_<version>_amd64.AppImage`.
+Tauri bundles the GTK data, WebKit helpers, and a self-contained GStreamer
+installation (core, base, good, plus H.264/AAC decoders), and
+`scripts/prepare-linux-bundle.mjs` stages the host libraries that linuxdeploy
+would otherwise treat as system dependencies. This includes the
+`libzstd` fallback used by app-managed Python runtimes.
 
 ### Setting Up the Python Sidecar for Dev *(Optional)*
 

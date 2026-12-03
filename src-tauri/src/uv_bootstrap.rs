@@ -13,6 +13,7 @@ use std::process::{Command, Stdio};
 use tauri::{AppHandle, Emitter};
 use zip::ZipArchive;
 
+use crate::python_env;
 use crate::runtime_pack;
 use crate::storage::DesktopStorage;
 
@@ -49,13 +50,16 @@ pub fn resolve_uv_asset(os: &str, arch: &str) -> Option<UvAssetSpec> {
             binary_name: "uv.exe",
             is_zip: true,
         }),
+        // Linux uses the static musl builds: the gnu builds need libgcc_s,
+        // which is not reliably visible to the downloaded binary inside the
+        // AppImage/AppRun environment (notably on NixOS).
         ("linux", "x86_64") => Some(UvAssetSpec {
-            archive_name: "uv-x86_64-unknown-linux-gnu.tar.gz",
+            archive_name: "uv-x86_64-unknown-linux-musl.tar.gz",
             binary_name: "uv",
             is_zip: false,
         }),
         ("linux", "aarch64") => Some(UvAssetSpec {
-            archive_name: "uv-aarch64-unknown-linux-gnu.tar.gz",
+            archive_name: "uv-aarch64-unknown-linux-musl.tar.gz",
             binary_name: "uv",
             is_zip: false,
         }),
@@ -146,78 +150,12 @@ pub fn ensure_uv_binary(
         let _ = fs::set_permissions(&target, fs::Permissions::from_mode(0o755));
     }
 
-    if !probe_uv(&target, path_env) {
-        return Err("Downloaded uv binary failed self-check.".to_string());
+    if let Err(err) = probe_uv_detail(&target, path_env) {
+        // Do not leave a broken binary behind for the next launch to trip on.
+        let _ = fs::remove_file(&target);
+        return Err(format!("Downloaded uv binary failed self-check: {err}"));
     }
     Ok(target)
-}
-
-/// Strips AppImage-mounted directories from a `:`-delimited library search path (`LD_LIBRARY_PATH`).
-/// Returns `None` when no non-AppImage entries remain so the variable can be removed completely.
-pub fn strip_appdir_from_path_list(raw: &str, appdir: &str) -> Option<String> {
-    let trimmed_appdir = appdir.trim().trim_end_matches('/');
-    if trimmed_appdir.is_empty() {
-        return (!raw.trim().is_empty()).then(|| raw.to_string());
-    }
-    let kept: Vec<&str> = raw
-        .split(':')
-        .map(str::trim)
-        .filter(|seg| {
-            if seg.is_empty() {
-                return false;
-            }
-            let norm = seg.trim_end_matches('/');
-            norm != trimmed_appdir && !norm.starts_with(&format!("{trimmed_appdir}/"))
-        })
-        .collect();
-    if kept.is_empty() {
-        None
-    } else {
-        Some(kept.join(":"))
-    }
-}
-
-/// Sanitizes child process environments before spawning `uv`, `python`, or `ffmpeg`.
-///
-/// Linux `.AppImage` launchers (`AppRun`) inject `PYTHONHOME`, `PYTHONPATH`, and `LD_LIBRARY_PATH`
-/// pointing into `/tmp/.mount_*`. Inheriting those breaks Astral's standalone Python 3.12 and
-/// `uv` PEP 517 build-isolation subprocesses with `ModuleNotFoundError: No module named 'encodings'`.
-pub fn sanitize_child_env(cmd: &mut Command) {
-    for var in [
-        "PYTHONHOME",
-        "PYTHONPATH",
-        "PYTHONSTARTUP",
-        "PYTHONUSERBASE",
-        "PYTHONEXECUTABLE",
-        "VIRTUAL_ENV",
-        "CONDA_PREFIX",
-        "UV_PYTHON",
-        "UV_SYSTEM_PYTHON",
-        "PYENV_VERSION",
-    ] {
-        cmd.env_remove(var);
-    }
-    cmd.env("PYTHONNOUSERSITE", "1");
-
-    if let Ok(appdir) = std::env::var("APPDIR") {
-        if !appdir.trim().is_empty() {
-            if let Ok(ld_path) = std::env::var("LD_LIBRARY_PATH") {
-                match strip_appdir_from_path_list(&ld_path, &appdir) {
-                    Some(cleaned) => {
-                        cmd.env("LD_LIBRARY_PATH", cleaned);
-                    }
-                    None => {
-                        cmd.env_remove("LD_LIBRARY_PATH");
-                    }
-                }
-            }
-            if let Ok(ld_preload) = std::env::var("LD_PRELOAD") {
-                if ld_preload.contains(appdir.trim()) {
-                    cmd.env_remove("LD_PRELOAD");
-                }
-            }
-        }
-    }
 }
 
 /// Extracts a concise, diagnostic error snippet from `uv`/`pip` stderr rather than returning
@@ -284,8 +222,7 @@ pub fn create_managed_venv(
         ),
     );
 
-    let mut cmd = Command::new(uv_bin);
-    sanitize_child_env(&mut cmd);
+    let mut cmd = python_env::python_command(uv_bin);
     cmd.args([
         "venv",
         "--clear",
@@ -310,6 +247,38 @@ pub fn create_managed_venv(
     Ok(())
 }
 
+/// Returns the user-selected PyTorch backend, if any. An explicit choice always
+/// wins over automatic detection.
+fn explicit_torch_backend() -> Option<String> {
+    pick_torch_backend(std::env::var("UV_TORCH_BACKEND").ok())
+}
+
+fn pick_torch_backend(uv: Option<String>) -> Option<String> {
+    uv.map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn default_torch_backend(linux: bool) -> &'static str {
+    if linux {
+        "cpu"
+    } else {
+        "auto"
+    }
+}
+
+/// True when the user explicitly asked uv to provision a non-CPU PyTorch
+/// backend (`auto`, `rocm7.2`, `cu130`, ...). Linux uses this to skip the
+/// pre-built CPU-only runtime pack.
+pub fn gpu_backend_requested() -> bool {
+    backend_requests_gpu(std::env::var("UV_TORCH_BACKEND").ok().as_deref())
+}
+
+fn backend_requests_gpu(value: Option<&str>) -> bool {
+    value.map(str::trim).is_some_and(|value| {
+        !value.is_empty() && !value.eq_ignore_ascii_case("cpu")
+    })
+}
+
 /// Installs packages or a requirements file into `venv_python` using `uv pip install`.
 pub fn uv_pip_install(
     uv_bin: &Path,
@@ -320,13 +289,24 @@ pub fn uv_pip_install(
     path_env: &str,
     error_prefix: &str,
 ) -> Result<(), String> {
-    let mut cmd = Command::new(uv_bin);
-    sanitize_child_env(&mut cmd);
+    let mut cmd = python_env::python_command(uv_bin);
     cmd.args(["pip", "install", "--python", &venv_python.to_string_lossy()])
         .args(extra_args)
         .current_dir(cwd)
         .env("PATH", path_env)
         .env("UV_PYTHON_INSTALL_DIR", managed_python_dir(storage));
+
+    // Linux defaults to CPU wheels; an explicit non-CPU value opts into
+    // GPU-aware provisioning. Windows keeps `auto`, and macOS keeps its
+    // default PyPI wheel unless the user explicitly selects a backend.
+    let explicit_backend = explicit_torch_backend();
+    if explicit_backend.is_some() || cfg!(any(target_os = "linux", target_os = "windows")) {
+        let default_backend = default_torch_backend(cfg!(target_os = "linux"));
+        cmd.env(
+            "UV_TORCH_BACKEND",
+            explicit_backend.as_deref().unwrap_or(default_backend),
+        );
+    }
     apply_no_window(&mut cmd);
 
     let output = cmd
@@ -341,14 +321,37 @@ pub fn uv_pip_install(
 }
 
 fn probe_uv(bin: &Path, path_env: &str) -> bool {
-    let mut cmd = Command::new(bin);
-    sanitize_child_env(&mut cmd);
+    probe_uv_detail(bin, path_env).is_ok()
+}
+
+fn probe_uv_detail(bin: &Path, path_env: &str) -> Result<(), String> {
+    let mut cmd = python_env::python_command(bin);
     cmd.arg("--version")
         .env("PATH", path_env)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     apply_no_window(&mut cmd);
-    cmd.status().map(|s| s.success()).unwrap_or(false)
+
+    let output = cmd
+        .output()
+        .map_err(|e| format!("failed to run `{}`: {e}", bin.display()))?;
+    if output.status.success() {
+        return Ok(());
+    }
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let detail = stderr
+        .lines()
+        .rev()
+        .chain(stdout.lines().rev())
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("no error output");
+    Err(format!(
+        "`{} --version` exited with {}: {detail}",
+        bin.display(),
+        output.status
+    ))
 }
 
 fn download_file(url: &str, dest: &Path) -> Result<(), String> {
@@ -439,6 +442,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn trims_and_ignores_blank_torch_backend() {
+        assert_eq!(
+            pick_torch_backend(Some(" cpu ".into())),
+            Some("cpu".to_string())
+        );
+        assert_eq!(pick_torch_backend(Some("  ".into())), None);
+        assert_eq!(pick_torch_backend(None), None);
+    }
+
+    #[test]
+    fn detects_gpu_backend_requests() {
+        assert!(!backend_requests_gpu(Some(" CPU ")));
+        assert!(backend_requests_gpu(Some("auto")));
+        assert!(backend_requests_gpu(Some("rocm7.2")));
+        assert!(backend_requests_gpu(Some("cu130")));
+        assert!(!backend_requests_gpu(Some("  ")));
+        assert!(!backend_requests_gpu(None));
+    }
+
+    #[test]
+    fn defaults_to_cpu_wheels_on_linux_and_auto_elsewhere() {
+        assert_eq!(default_torch_backend(true), "cpu");
+        assert_eq!(default_torch_backend(false), "auto");
+    }
+
+    #[test]
     fn resolves_uv_assets_for_all_desktop_platforms() {
         let mac = resolve_uv_asset("macos", "aarch64").expect("mac arm64");
         assert_eq!(mac.archive_name, "uv-aarch64-apple-darwin.tar.gz");
@@ -450,7 +479,10 @@ mod tests {
         assert_eq!(win.binary_name, "uv.exe");
 
         let lin = resolve_uv_asset("linux", "x86_64").expect("linux x64");
-        assert_eq!(lin.archive_name, "uv-x86_64-unknown-linux-gnu.tar.gz");
+        assert_eq!(lin.archive_name, "uv-x86_64-unknown-linux-musl.tar.gz");
+
+        let lin_arm = resolve_uv_asset("linux", "aarch64").expect("linux arm64");
+        assert_eq!(lin_arm.archive_name, "uv-aarch64-unknown-linux-musl.tar.gz");
         assert!(resolve_uv_asset("freebsd", "riscv64").is_none());
     }
 
@@ -491,26 +523,6 @@ mod tests {
         assert!(err.contains("Rejected unsafe zip entry"));
 
         let _ = fs::remove_dir_all(&base);
-    }
-
-    #[test]
-    fn strips_appimage_mount_paths_from_ld_library_path() {
-        let appdir = "/tmp/.mount_GuitarABC123";
-        assert_eq!(
-            strip_appdir_from_path_list(
-                "/tmp/.mount_GuitarABC123/usr/lib:/tmp/.mount_GuitarABC123/usr/lib/x86_64-linux-gnu",
-                appdir
-            ),
-            None
-        );
-        assert_eq!(
-            strip_appdir_from_path_list(
-                "/tmp/.mount_GuitarABC123/usr/lib:/usr/local/cuda/lib64:/opt/custom/lib",
-                appdir
-            )
-            .as_deref(),
-            Some("/usr/local/cuda/lib64:/opt/custom/lib")
-        );
     }
 
     #[test]

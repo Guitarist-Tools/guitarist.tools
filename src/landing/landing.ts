@@ -10,6 +10,7 @@ import { loadLandingDictionary } from '../i18n/landing/loader';
 import {
   activateLiveRigMock,
   initAppMocks,
+  stopLandingTabPlayback,
   syncMockDynamicTranslations,
 } from './landingMocks';
 
@@ -213,11 +214,15 @@ function initShowcaseTabs(): void {
         candidate.classList.toggle('showcase-tab-active', isActive);
       }
 
+      if (id !== 'tabs') {
+        stopLandingTabPlayback();
+      }
+
       for (const panel of panels) {
         const isTarget = panel.dataset.heroMock === id;
         panel.hidden = !isTarget;
-        // Strictly lazy-load real playable NAM Rig Builder ONLY when user opens the Rigs tab
-        if (isTarget && id === 'rigs') {
+        // Strictly lazy-load the NAM audio engine ONLY when user opens the Tabs or Rigs showcase tab
+        if (isTarget && (id === 'rigs' || id === 'tabs')) {
           activateLiveRigMock(panel);
         }
       }

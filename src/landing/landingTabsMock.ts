@@ -20,12 +20,14 @@ function makeNote(
   };
 }
 
+export const DEMO_TAB_BPM = 96;
+
 /**
- * Static 2-bar "E Minor Pentatonic Bend & Legato Phrase" rendered using the real
+ * 2-bar "E Minor Pentatonic Bend & Legato Phrase" rendered using the app's own
  * `computeBarColumnGeometry`, `computeBarArticulationGeometry`, and `computeBarRhythmGeometry`
- * engines so the layout is 100% aligned with `tabs-dark.webp`.
+ * engines, and playable directly through `TabPlaybackEngine` + the Modern Metal NAM rig.
  */
-const DEMO_TAB_BARS: readonly TabBar[] = [
+export const DEMO_TAB_BARS: readonly TabBar[] = [
   {
     index: 0,
     stepsPerBar: 8,
@@ -57,6 +59,7 @@ const DEMO_TAB_BARS: readonly TabBar[] = [
       { id: 'b1-0', barIndex: 1, stepInBar: 0, notes: [makeNote(2, 14)] },
       { id: 'b1-1', barIndex: 1, stepInBar: 1, notes: [makeNote(2, 12, { technique: 'p' })] },
       { id: 'b1-2', barIndex: 1, stepInBar: 2, notes: [makeNote(3, 14, { durationSteps: 2 })] },
+      { id: 'b1-3', barIndex: 1, stepInBar: 3, notes: [] },
       { id: 'b1-4', barIndex: 1, stepInBar: 4, notes: [makeNote(2, 12)] },
       { id: 'b1-5', barIndex: 1, stepInBar: 5, notes: [makeNote(2, 14, { technique: 'h' })] },
       {
@@ -65,6 +68,7 @@ const DEMO_TAB_BARS: readonly TabBar[] = [
         stepInBar: 6,
         notes: [makeNote(3, 14, { durationSteps: 2, technique: 'v' })],
       },
+      { id: 'b1-7', barIndex: 1, stepInBar: 7, notes: [] },
     ],
   },
 ];
@@ -169,11 +173,12 @@ function renderMeasureHtml(bar: TabBar, barIdx: number, nextBar?: TabBar): strin
         })
         .join('');
 
-      const isFirstCell = barIdx === 0 && colIdx === 0;
+      const isFirstCell = barIdx === 0 && col.stepInBar === 0;
       return `
         <span
           class="gmt-col-static${isFirstCell ? ' is-selected-cell' : ''}"
           style="left:${leftPx.toFixed(1)}px"
+          data-tab-cell="${barIdx}:${col.stepInBar}"
           aria-hidden="true"
         >
           ${fretNodes}
@@ -203,10 +208,22 @@ function renderMeasureHtml(bar: TabBar, barIdx: number, nextBar?: TabBar): strin
   `;
 }
 
+export interface TabsMockController {
+  readonly setCursor: (barIndex: number, stepInBar: number) => void;
+  readonly resetCursor: () => void;
+}
+
 /**
- * Pure static, localized preview of the Tabs Library & Editor UI (zero interactivity, zero timers).
+ * Renders the Tabs Library & Editor UI with ONLY Play and Stop active (playing all visible notes
+ * through the lazily-loaded Modern Metal NAM rig) and Loop + all editing controls disabled/static.
  */
-export function mountTabsEditorMock(host: HTMLElement): void {
+export function mountTabsEditorMock(
+  host: HTMLElement,
+  handlers: {
+    readonly onPlay: () => void;
+    readonly onStop: () => void;
+  },
+): TabsMockController {
   const measuresHtml = DEMO_TAB_BARS.map((bar, idx) =>
     renderMeasureHtml(bar, idx, DEMO_TAB_BARS[idx + 1]),
   ).join('');
@@ -261,29 +278,29 @@ export function mountTabsEditorMock(host: HTMLElement): void {
             </span>
           </div>
 
-          <!-- 4-Band Studio Toolbar Card (pure static showcase) -->
+          <!-- 4-Band Studio Toolbar Card (Only Play and Stop are active; Loop is disabled) -->
           <div class="gm-panel gmt-toolbar-card">
             <div class="gmt-tool-row">
-              <span class="gm-ui-btn gm-ui-btn-primary gm-ui-btn-static">
+              <button type="button" class="gm-ui-btn gm-ui-btn-primary" data-tabs-play>
                 <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
                 <span data-i18n="mock.common.play">Play</span>
-              </span>
-              <span class="gm-ui-btn gm-ui-btn-static">
+              </button>
+              <button type="button" class="gm-ui-btn" data-tabs-stop>
                 <span class="material-symbols-outlined" aria-hidden="true">stop</span>
                 <span data-i18n="mock.common.stop">Stop</span>
-              </span>
-              <span class="gm-ui-btn gm-ui-btn-accent gm-ui-btn-static">
+              </button>
+              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
                 <span class="material-symbols-outlined" aria-hidden="true">repeat</span>
                 <span data-i18n="mock.common.loop">Loop</span>
               </span>
-              <span class="gm-ui-btn gm-ui-btn-static">
+              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
                 <span class="material-symbols-outlined" aria-hidden="true">timer</span>
                 <span data-i18n="mock.tabs.metronome">Metronome</span>
               </span>
               <span class="gmt-select-box gmt-select-static gm-mono">4 beats <span class="gm-badge gm-badge-indigo">+4</span> ▾</span>
               <span class="gmt-meta-pair">
                 <span class="gmt-band-kicker">BPM</span>
-                <span class="gmt-num-pill gm-mono">96</span>
+                <span class="gmt-num-pill gm-mono">${DEMO_TAB_BPM}</span>
               </span>
               <span class="gmt-select-box gmt-select-static gm-mono">100% ▾</span>
               <span class="gmt-meta-pair">
@@ -298,12 +315,12 @@ export function mountTabsEditorMock(host: HTMLElement): void {
                 <span class="material-symbols-outlined">volume_up</span>
                 <span class="gmt-static-slider"><span class="gmt-static-slider-fill"></span><span class="gmt-static-slider-thumb"></span></span>
               </div>
-              <span class="gmt-select-box gmt-select-static gmt-select-rig">Modern Metal (5150 III + M… ▾</span>
-              <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-static">
+              <span class="gmt-select-box gmt-select-static gmt-select-rig" data-i18n="mock.rig.preset">Modern Metal (5150 III + Mesa)</span>
+              <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
                 <span class="material-symbols-outlined" aria-hidden="true">equalizer</span>
                 <span data-i18n="mock.tabs.rig">Rig</span>
               </span>
-              <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-static">
+              <span class="gm-ui-btn gm-ui-btn-sm gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
                 <span class="material-symbols-outlined" aria-hidden="true">mic</span>
                 <span data-i18n="mock.tabs.matchGuitar">Match Guitar</span>
               </span>
@@ -359,7 +376,7 @@ export function mountTabsEditorMock(host: HTMLElement): void {
             </div>
           </div>
 
-          <!-- Static Tablature Canvas -->
+          <!-- Tablature Canvas -->
           <div class="gm-panel gmt-sheet-card">
             <div class="gmt-system">
               <div class="gmt-clef-col" aria-hidden="true">
@@ -392,4 +409,26 @@ export function mountTabsEditorMock(host: HTMLElement): void {
 
   const stage = host.querySelector<HTMLElement>('[data-tabs-stage]')!;
   attachProportionalStage(host, stage, 1140);
+
+  const playBtn = host.querySelector<HTMLButtonElement>('[data-tabs-play]');
+  const stopBtn = host.querySelector<HTMLButtonElement>('[data-tabs-stop]');
+  const cells = Array.from(host.querySelectorAll<HTMLElement>('[data-tab-cell]'));
+
+  playBtn?.addEventListener('click', () => handlers.onPlay());
+  stopBtn?.addEventListener('click', () => handlers.onStop());
+
+  const setCursor = (barIndex: number, stepInBar: number) => {
+    const key = `${barIndex}:${stepInBar}`;
+    // Only move highlight if this step has a rendered note cell (keep previous note lit across sustain rests)
+    const hasMatch = cells.some((c) => c.dataset.tabCell === key);
+    if (!hasMatch) return;
+    cells.forEach((cell) => {
+      cell.classList.toggle('is-selected-cell', cell.dataset.tabCell === key);
+    });
+  };
+
+  return {
+    setCursor,
+    resetCursor: () => setCursor(0, 0),
+  };
 }

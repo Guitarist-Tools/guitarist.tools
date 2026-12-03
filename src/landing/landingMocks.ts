@@ -9,11 +9,17 @@ import {
 import type { NamEngineStatus } from './landingRigAudio';
 import { mountRigFacadeMock } from './landingRigFacade';
 import { mountSongsStudioMock } from './landingSongsMock';
-import { mountTabsEditorMock } from './landingTabsMock';
+import {
+  DEMO_TAB_BARS,
+  DEMO_TAB_BPM,
+  mountTabsEditorMock,
+  type TabsMockController,
+} from './landingTabsMock';
 
 let rigAudioModulePromise: Promise<typeof import('./landingRigAudio')> | null = null;
 let rigStatusSubscribed = false;
 let latestNamStatus: NamEngineStatus = { state: 'idle' };
+const tabControllers: TabsMockController[] = [];
 
 function syncAllRigStatusBadges(): void {
   document.querySelectorAll<HTMLElement>('[data-rig-status]').forEach((badge) => {
@@ -50,8 +56,9 @@ function loadRigAudioOnDemand(): Promise<typeof import('./landingRigAudio')> {
 }
 
 /**
- * Strictly lazy-loads the distortion NAM audio engine ONLY when the user opens
- * the Hero Neural Amp Rigs tab (zero bytes fetched on initial page load).
+ * Strictly lazy-loads the distortion NAM audio engine ONLY when the user navigates
+ * to the Tabs or Neural Amp Rigs showcase tab, scrolls to Feature 02 / Feature 03,
+ * or clicks Play / Audition Riff (zero bytes fetched on initial page load).
  */
 export function activateLiveRigMock(_host?: HTMLElement): void {
   void loadRigAudioOnDemand().then((mod) => {
@@ -60,7 +67,29 @@ export function activateLiveRigMock(_host?: HTMLElement): void {
 }
 
 function triggerDistortionRiff(): void {
+  tabControllers.forEach((ctrl) => ctrl.resetCursor());
   void loadRigAudioOnDemand().then((mod) => mod.playDistortionRiff());
+}
+
+function triggerDemoTabPlay(): void {
+  void loadRigAudioOnDemand().then((mod) => {
+    mod.playDemoTab(
+      DEMO_TAB_BARS,
+      DEMO_TAB_BPM,
+      (barIndex, stepInBar) => {
+        tabControllers.forEach((ctrl) => ctrl.setCursor(barIndex, stepInBar));
+      },
+      () => {
+        tabControllers.forEach((ctrl) => ctrl.resetCursor());
+      },
+    );
+  });
+}
+
+export function stopLandingTabPlayback(): void {
+  tabControllers.forEach((ctrl) => ctrl.resetCursor());
+  if (!rigAudioModulePromise) return;
+  void rigAudioModulePromise.then((mod) => mod.stopDemoTab());
 }
 
 export function syncMockDynamicTranslations(locale: LocaleCode, resolver: TextResolver): void {
@@ -74,6 +103,7 @@ export function initAppMocks(): void {
 
   const visibleHosts = new Set<HTMLElement>();
   const tickers = new Map<HTMLElement, (dtMs?: number) => void>();
+  const scrollPreloadHosts: HTMLElement[] = [];
 
   subscribeMockLocale(() => syncAllRigStatusBadges());
 
@@ -82,12 +112,40 @@ export function initAppMocks(): void {
     if (kind === 'songs') {
       tickers.set(host, mountSongsStudioMock(host));
     } else if (kind === 'tabs') {
-      mountTabsEditorMock(host);
+      tabControllers.push(
+        mountTabsEditorMock(host, {
+          onPlay: triggerDemoTabPlay,
+          onStop: stopLandingTabPlayback,
+        }),
+      );
+      if (!host.hasAttribute('data-hero-mock')) {
+        scrollPreloadHosts.push(host);
+      }
     } else if (kind === 'rigs') {
       mountRigFacadeMock(host, () => {
         triggerDistortionRiff();
       });
+      if (!host.hasAttribute('data-hero-mock')) {
+        scrollPreloadHosts.push(host);
+      }
     }
+  }
+
+  // Strictly lazy-preload the shared NAM rig when the user scrolls down to Feature 02 (Tabs) or Feature 03 (Rigs)
+  if (typeof IntersectionObserver !== 'undefined' && scrollPreloadHosts.length > 0) {
+    const preloadObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            activateLiveRigMock();
+            preloadObserver.disconnect();
+            break;
+          }
+        }
+      },
+      { threshold: 0.15 },
+    );
+    scrollPreloadHosts.forEach((el) => preloadObserver.observe(el));
   }
 
   if (typeof IntersectionObserver !== 'undefined') {

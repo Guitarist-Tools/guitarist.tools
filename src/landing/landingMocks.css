@@ -266,6 +266,11 @@
     cursor: default;
   }
 
+  .gm-ui-btn-disabled {
+    opacity: 0.56;
+    cursor: default;
+  }
+
   .gm-badge {
     display: inline-flex;
     align-items: center;
@@ -1017,8 +1022,60 @@
     flex-shrink: 0;
   }
 
+  .gms-seg-static,
+  .gms-zoom-static,
+  .gms-mix-btn-static,
+  .gms-wave-static,
+  .gmt-select-static,
+  .gmr-static-field,
+  .gmr-static-hw {
+    cursor: default !important;
+  }
+
+  .gmr-static-hw:hover {
+    transform: none !important;
+    border-color: inherit;
+    background: inherit;
+    color: inherit;
+  }
+
+  .gmr-add-slot.gmr-static-hw:hover {
+    border-color: #3f3f46;
+    background: rgb(255 255 255 / 0.02);
+    color: #a1a1aa;
+  }
+
+  .gmt-static-slider {
+    position: relative;
+    flex: 1;
+    block-size: 4px;
+    border-radius: var(--radius-full);
+    background: var(--border-strong);
+  }
+
+  .gmt-static-slider-fill {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: 82%;
+    border-radius: var(--radius-full);
+    background: #e4e4e7;
+  }
+
+  .gmt-static-slider-thumb {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 82%;
+    inline-size: 0.72rem;
+    block-size: 0.72rem;
+    border-radius: 50%;
+    background: #f4f4f5;
+    border: 1.5px solid rgba(0, 0, 0, 0.35);
+    transform: translate(-50%, -50%);
+  }
+
   .gmt-clef-spacer {
-    block-size: 2.35rem;
+    block-size: 3.15rem;
   }
 
   .gmt-clef-staff {
@@ -1084,11 +1141,12 @@
   }
 
   .gmt-measure-head {
-    block-size: 2.35rem;
+    block-size: 3.15rem;
     display: flex;
     align-items: flex-start;
     gap: 0.45rem;
     padding-inline-start: 0.25rem;
+    padding-block-start: 0.05rem;
   }
 
   .gmt-bar-num {
@@ -1122,8 +1180,8 @@
   .gmt-art-svg {
     position: absolute;
     inset-block-start: 0;
-    inset-inline: 8px;
-    inline-size: calc(100% - 16px);
+    inset-inline: 10px;
+    inline-size: calc(100% - 20px);
     block-size: 100%;
     pointer-events: none;
     color: var(--text-primary);
@@ -1133,7 +1191,22 @@
   .gmt-notes-layer {
     position: absolute;
     inset-block: 0;
-    inset-inline: 8px;
+    inset-inline: 10px;
+  }
+
+  .gmt-col-static {
+    position: absolute;
+    inset-block: 0;
+    inline-size: 1.45rem;
+    margin-inline-start: -0.725rem;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    pointer-events: none;
+  }
+
+  .gmt-col-static.is-selected-cell {
+    background: color-mix(in oklab, var(--accent-primary) 14%, transparent);
+    border-color: color-mix(in oklab, var(--accent-primary) 65%, transparent);
   }
 
   .gmt-col-btn {

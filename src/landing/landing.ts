@@ -225,6 +225,9 @@ function initShowcaseTabs(): void {
       for (const panel of panels) {
         const isTarget = panel.dataset.heroMock === id;
         panel.hidden = !isTarget;
+        if (isTarget) {
+          panel.dispatchEvent(new Event('gm:sync-stage'));
+        }
         // Strictly lazy-load the NAM audio engine ONLY when user opens the Tabs or Rigs showcase tab
         if (isTarget && (id === 'rigs' || id === 'tabs')) {
           activateLiveRigMock(panel);

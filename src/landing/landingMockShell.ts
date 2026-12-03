@@ -195,11 +195,13 @@ export function attachProportionalStage(
   ro?.observe(host);
   ro?.observe(stage);
   window.addEventListener('resize', scheduleSync);
-  scheduleSync();
+  host.addEventListener('gm:sync-stage', applySync);
+  applySync();
 
   return () => {
     if (rafId !== 0) cancelAnimationFrame(rafId);
     ro?.disconnect();
     window.removeEventListener('resize', scheduleSync);
+    host.removeEventListener('gm:sync-stage', applySync);
   };
 }

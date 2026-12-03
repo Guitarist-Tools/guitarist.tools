@@ -778,12 +778,15 @@
     align-items: stretch;
     gap: var(--space-3);
     padding: var(--space-4);
+    min-inline-size: 0;
   }
 
   .transportBtns {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+    min-inline-size: 0;
   }
 
   .timelineGroup {

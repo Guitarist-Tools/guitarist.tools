@@ -22,19 +22,29 @@ export type OpenChordId =
   | 'C7'
   | 'Cadd9';
 
-export interface OpenChordDefinition {
-  readonly id: OpenChordId;
+export interface ChordVoicingSpec {
+  readonly id: string;
   readonly name: string;
   readonly rootPc: number;
   /**
    * Standard 6-string fret positions ordered high-e (index 0) to low-E (index 5).
-   * `null` = muted string (`X`), `0` = open string (`O`), `1..4` = fretted note.
+   * `null` = muted string (`X`), `0` = open string (`O`), `1..15` = fretted note.
    */
   readonly frets: readonly (number | null)[];
   /** Optional left-hand finger numbers ordered high-e (0) to low-E (5). */
   readonly fingers: readonly (number | null)[];
   /** Unique pitch classes (0..11) belonging to this chord. */
   readonly pitchClasses: readonly number[];
+  /** Optional barre metadata for movable barre shapes (e.g. index finger barring fret N). */
+  readonly barre?: {
+    readonly fret: number;
+    readonly fromString: number; // highest pitched string index (0 = high e)
+    readonly toString: number;   // lowest pitched string index (4 = A or 5 = low E)
+  };
+}
+
+export interface OpenChordDefinition extends ChordVoicingSpec {
+  readonly id: OpenChordId;
 }
 
 export interface OpenChordProgression {
@@ -139,28 +149,35 @@ export function getOpenChordProgression(id: string): OpenChordProgression {
   return OPEN_CHORD_PROGRESSIONS.find((p) => p.id === id) ?? OPEN_CHORD_PROGRESSIONS[0]!;
 }
 
-/** Resolves all sounding string positions and MIDI targets for an open chord in the given tuning. */
-export function getChordStringTargets(
-  chordId: OpenChordId,
+/** Resolves all sounding string positions and MIDI targets for any chord voicing in the given tuning. */
+export function getVoicingStringTargets(
+  voicing: ChordVoicingSpec,
   tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
 ): readonly ChordStringTarget[] {
-  const def = OPEN_CHORDS[chordId];
   const out: ChordStringTarget[] = [];
   for (let s = 0; s < Math.min(6, tuning.stringCount); s += 1) {
-    const fret = def.frets[s] ?? null;
+    const fret = voicing.frets[s] ?? null;
     if (fret === null) continue;
     const midiNote = getStringOpenMidi(s, tuning) + fret;
     const pc = ((midiNote % 12) + 12) % 12;
     out.push({
       stringIndex: s,
       fret,
-      finger: def.fingers[s] ?? null,
+      finger: voicing.fingers[s] ?? null,
       midiNote,
       pitchClass: pc,
       noteName: NOTES[pc] ?? '',
     });
   }
   return out;
+}
+
+/** Resolves all sounding string positions and MIDI targets for an open chord in the given tuning. */
+export function getChordStringTargets(
+  chordId: OpenChordId,
+  tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
+): readonly ChordStringTarget[] {
+  return getVoicingStringTargets(OPEN_CHORDS[chordId], tuning);
 }
 
 /** Builds `TabNote[]` targets suitable for `scoreTargetsWithHarmonicComb`. */
@@ -176,18 +193,20 @@ export function openChordToTabNotes(
 }
 
 /**
- * Finds the best open-position fret `(stringIndex, fret)` in frets 0–4 for a played MIDI note,
- * so wrong notes light up at their actual physical spot on the open-position fretboard.
+ * Finds the best fretboard cell `(stringIndex, fret)` inside `[minFret..maxFret]` for a played MIDI note,
+ * so wrong notes light up at their physical spot inside the visible fretboard window.
  */
-export function findOpenPositionForMidi(
+export function findPositionInWindowForMidi(
   midiNote: number,
+  minFret = 0,
+  maxFret = 4,
   tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
 ): { stringIndex: number; fret: number } | null {
   const rounded = Math.round(midiNote);
   let best: { stringIndex: number; fret: number } | null = null;
   for (let s = 0; s < Math.min(6, tuning.stringCount); s += 1) {
     const fret = rounded - getStringOpenMidi(s, tuning);
-    if (fret >= 0 && fret <= 4) {
+    if (fret >= minFret && fret <= maxFret) {
       if (!best || fret < best.fret) {
         best = { stringIndex: s, fret };
       }
@@ -197,13 +216,24 @@ export function findOpenPositionForMidi(
 }
 
 /**
- * Polyphonic real-time open-chord evaluator using FFT harmonic-comb scoring on the target chord's
- * sounding strings plus a 12-pitch-class off-chord detector so wrong chords reliably light up red.
+ * Finds the best open-position fret `(stringIndex, fret)` in frets 0–4 for a played MIDI note.
  */
-export function evaluateOpenChordAudioFrame(
+export function findOpenPositionForMidi(
+  midiNote: number,
+  tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
+): { stringIndex: number; fret: number } | null {
+  return findPositionInWindowForMidi(midiNote, 0, 4, tuning);
+}
+
+/**
+ * Polyphonic real-time chord evaluator for any open or movable barre chord voicing.
+ * Combines FFT harmonic-comb per-string scoring with harmonic-aware 12-pitch-class chroma
+ * filtering so target chords light up green and off-chord strums reliably light up red.
+ */
+export function evaluateChordVoicingAudioFrame(
   samples: Float32Array,
   sampleRate: number,
-  chordId: OpenChordId,
+  voicing: ChordVoicingSpec,
   tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
 ): OpenChordMatchEvaluation {
   if (samples.length < 512 || sampleRate <= 0) {
@@ -220,7 +250,7 @@ export function evaluateOpenChordAudioFrame(
     return { status: 'idle', matchedStrings: [], wrongPitchClasses: [], hitRatio: 0 };
   }
 
-  const targets = getChordStringTargets(chordId, tuning);
+  const targets = getVoicingStringTargets(voicing, tuning);
   const tabNotes = targets.map((t) => ({
     stringIndex: t.stringIndex,
     fret: t.fret,
@@ -243,9 +273,7 @@ export function evaluateOpenChordAudioFrame(
     }
   });
 
-  // Compute 12-pitch-class harmonic chroma vector over guitar open-chord fundamentals (MIDI 40..76).
-  // Weight each MIDI note's peak magnitude, skipping non-chord fundamentals that collide with
-  // natural 2nd–4th overtones of the target chord's strings.
+  // Compute 12-pitch-class harmonic chroma vector spanning open & movable barre fundamentals (MIDI 40..80)
   const { magnitudes, binHz } = computeMagnitudeSpectrum(samples, sampleRate);
   const chordPcSet = new Set(targets.map((t) => t.pitchClass));
   const targetOvertones: number[] = [];
@@ -258,9 +286,14 @@ export function evaluateOpenChordAudioFrame(
   const isTargetOvertone = (freqHz: number): boolean =>
     targetOvertones.some((ov) => Math.abs(ov - freqHz) <= Math.max(ov * 0.032, binHz * 1.6));
 
+  const minTargetMidi = Math.min(...targets.map((t) => t.midiNote));
+  const maxTargetMidi = Math.max(...targets.map((t) => t.midiNote));
+  const scanLo = Math.max(40, minTargetMidi - 5);
+  const scanHi = Math.min(82, Math.max(72, maxTargetMidi + 5));
+
   const chroma = new Float64Array(12);
   let maxChroma = 0;
-  for (let midi = 40; midi <= 72; midi += 1) {
+  for (let midi = scanLo; midi <= scanHi; midi += 1) {
     const f0 = 440 * Math.pow(2, (midi - 69) / 12);
     const pc = ((midi % 12) + 12) % 12;
     const isInChord = chordPcSet.has(pc);
@@ -330,9 +363,45 @@ export function evaluateOpenChordAudioFrame(
   };
 }
 
+/** Polyphonic real-time open-chord evaluator. */
+export function evaluateOpenChordAudioFrame(
+  samples: Float32Array,
+  sampleRate: number,
+  chordId: OpenChordId,
+  tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
+): OpenChordMatchEvaluation {
+  return evaluateChordVoicingAudioFrame(samples, sampleRate, OPEN_CHORDS[chordId], tuning);
+}
+
+/** Evaluates a single detected MIDI pitch against any open or movable barre chord voicing. */
+export function evaluatePlayedMidiAgainstVoicing(
+  midiNote: number,
+  voicing: ChordVoicingSpec,
+  minFret = 0,
+  maxFret = 4,
+  tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
+): {
+  readonly isChordTone: boolean;
+  readonly pitchClass: number;
+  readonly matchingStrings: readonly number[];
+  readonly openPosition: { readonly stringIndex: number; readonly fret: number } | null;
+} {
+  const pc = ((Math.round(midiNote) % 12) + 12) % 12;
+  const targets = getVoicingStringTargets(voicing, tuning);
+  const matchingStrings = targets
+    .filter((t) => t.pitchClass === pc)
+    .map((t) => t.stringIndex);
+
+  return {
+    isChordTone: matchingStrings.length > 0,
+    pitchClass: pc,
+    matchingStrings,
+    openPosition: findPositionInWindowForMidi(midiNote, minFret, maxFret, tuning),
+  };
+}
+
 /**
- * Evaluates a single detected MIDI pitch against the active open chord (used both for desktop
- * native CoreAudio/WASAPI/ALSA pitch streams and live played-note fretboard highlighting).
+ * Evaluates a single detected MIDI pitch against the active open chord.
  */
 export function evaluatePlayedMidiAgainstOpenChord(
   midiNote: number,
@@ -344,17 +413,28 @@ export function evaluatePlayedMidiAgainstOpenChord(
   readonly matchingStrings: readonly number[];
   readonly openPosition: { readonly stringIndex: number; readonly fret: number } | null;
 } {
-  const pc = ((Math.round(midiNote) % 12) + 12) % 12;
-  const targets = getChordStringTargets(chordId, tuning);
-  const matchingStrings = targets
-    .filter((t) => t.pitchClass === pc)
-    .map((t) => t.stringIndex);
+  return evaluatePlayedMidiAgainstVoicing(midiNote, OPEN_CHORDS[chordId], 0, 4, tuning);
+}
 
+/** Computes the 4-fret visible window (`startFret..startFret+3`) for any open or movable barre voicing. */
+export function resolveVoicingFretWindow(voicing: ChordVoicingSpec): {
+  readonly isOpenWindow: boolean;
+  readonly startFret: number;
+  readonly frets: readonly number[];
+} {
+  const fretted = voicing.frets.filter((f): f is number => f !== null && f > 0);
+  const minFret = fretted.length > 0 ? Math.min(...fretted) : 1;
+  const maxFret = fretted.length > 0 ? Math.max(...fretted) : 4;
+  const hasOpenStrings = voicing.frets.some((f) => f === 0);
+
+  if (hasOpenStrings || (maxFret <= 4 && !voicing.barre)) {
+    return { isOpenWindow: true, startFret: 1, frets: [1, 2, 3, 4] };
+  }
+  const base = Math.max(1, voicing.barre?.fret ?? minFret);
   return {
-    isChordTone: matchingStrings.length > 0,
-    pitchClass: pc,
-    matchingStrings,
-    openPosition: findOpenPositionForMidi(midiNote, tuning),
+    isOpenWindow: base === 1 && !voicing.barre,
+    startFret: base,
+    frets: [base, base + 1, base + 2, base + 3],
   };
 }
 

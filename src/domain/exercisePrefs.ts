@@ -5,13 +5,24 @@ import type {
   BendPrecisionId,
   BendStringFilter,
 } from './bending';
+import {
+  BARRE_CHORD_PROGRESSIONS,
+  BARRE_CHORDS,
+  DEFAULT_BARRE_CHORD_PROGRESSION_ID,
+} from './barreChords';
 import { LEGATO_DRILLS, type LegatoDrillId } from './legato';
 import { SCALE_DEFINITIONS } from './music';
 import {
   DEFAULT_OPEN_CHORD_PROGRESSION_ID,
   OPEN_CHORD_PROGRESSIONS,
+  OPEN_CHORDS,
 } from './openChords';
 import { RHYTHM_PATTERNS, type RhythmPatternId } from './rhythm';
+import {
+  DEFAULT_STRUMMING_PATTERN_ID,
+  STRUMMING_PATTERNS,
+  type StrumPracticeMode,
+} from './strummingPatterns';
 import type { CagedShape, ScaleType, Subdivision } from './types';
 
 export type ClickSubdivision = '1/2' | '1/4' | '1/8' | '1/16';
@@ -86,9 +97,24 @@ export interface OpenChordsExercisePrefs {
   readonly rampPassesPerStep: number;
 }
 
+export interface StrummingExercisePrefs {
+  readonly patternId: string;
+  readonly practiceMode: StrumPracticeMode;
+  readonly chordStyle: 'open' | 'barre';
+  readonly singleChordId: string;
+  readonly progressionId: string;
+  readonly bpm: number;
+  readonly autoRampEnabled: boolean;
+  readonly rampTargetBpm: number;
+  readonly rampStepBpm: number;
+  readonly rampPassesPerStep: number;
+}
+
 export interface ExercisePreferences {
   readonly gallop: GallopExercisePrefs;
   readonly openChords: OpenChordsExercisePrefs;
+  readonly barreChords: OpenChordsExercisePrefs;
+  readonly strumming: StrummingExercisePrefs;
   readonly bending: BendingExercisePrefs;
   readonly legato: LegatoExercisePrefs;
   readonly caged: CagedExercisePrefs;
@@ -112,6 +138,27 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     beatsPerChord: 4,
     autoRampEnabled: false,
     rampTargetBpm: 120,
+    rampStepBpm: 5,
+    rampPassesPerStep: 2,
+  },
+  barreChords: {
+    progressionId: DEFAULT_BARRE_CHORD_PROGRESSION_ID,
+    bpm: 64,
+    beatsPerChord: 4,
+    autoRampEnabled: false,
+    rampTargetBpm: 112,
+    rampStepBpm: 5,
+    rampPassesPerStep: 2,
+  },
+  strumming: {
+    patternId: DEFAULT_STRUMMING_PATTERN_ID,
+    practiceMode: 'progression',
+    chordStyle: 'open',
+    singleChordId: 'G',
+    progressionId: DEFAULT_OPEN_CHORD_PROGRESSION_ID,
+    bpm: 84,
+    autoRampEnabled: false,
+    rampTargetBpm: 124,
     rampStepBpm: 5,
     rampPassesPerStep: 2,
   },
@@ -172,6 +219,14 @@ const VALID_PATTERN_IDS: ReadonlySet<string> = new Set(RHYTHM_PATTERNS.map((p) =
 const VALID_OPEN_CHORD_PROG_IDS: ReadonlySet<string> = new Set(
   OPEN_CHORD_PROGRESSIONS.map((p) => p.id),
 );
+const VALID_BARRE_CHORD_PROG_IDS: ReadonlySet<string> = new Set(
+  BARRE_CHORD_PROGRESSIONS.map((p) => p.id),
+);
+const VALID_STRUM_PATTERN_IDS: ReadonlySet<string> = new Set(
+  STRUMMING_PATTERNS.map((p) => p.id),
+);
+const VALID_OPEN_CHORD_IDS: ReadonlySet<string> = new Set(Object.keys(OPEN_CHORDS));
+const VALID_BARRE_CHORD_IDS: ReadonlySet<string> = new Set(Object.keys(BARRE_CHORDS));
 const VALID_LEGATO_IDS: ReadonlySet<string> = new Set(LEGATO_DRILLS.map((d) => d.id));
 const VALID_SCALE_TYPES: ReadonlySet<string> = new Set(Object.keys(SCALE_DEFINITIONS));
 const VALID_CAGED_SCOPES: ReadonlySet<string> = new Set(['ALL', 'C', 'A', 'G', 'E', 'D']);
@@ -209,6 +264,22 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
     src.gallop && typeof src.gallop === 'object' ? src.gallop : {};
   const oc: Partial<OpenChordsExercisePrefs> =
     src.openChords && typeof src.openChords === 'object' ? src.openChords : {};
+  const bc: Partial<OpenChordsExercisePrefs> =
+    src.barreChords && typeof src.barreChords === 'object' ? src.barreChords : {};
+  const st: Partial<StrummingExercisePrefs> =
+    src.strumming && typeof src.strumming === 'object' ? src.strumming : {};
+  const strumPracticeMode: StrumPracticeMode =
+    st.practiceMode === 'muted' || st.practiceMode === 'single' ? st.practiceMode : 'progression';
+  const strumChordStyle: 'open' | 'barre' = st.chordStyle === 'barre' ? 'barre' : 'open';
+  const validStrumProgs =
+    strumChordStyle === 'barre' ? VALID_BARRE_CHORD_PROG_IDS : VALID_OPEN_CHORD_PROG_IDS;
+  const defaultStrumProg =
+    strumChordStyle === 'barre'
+      ? DEFAULT_BARRE_CHORD_PROGRESSION_ID
+      : DEFAULT_OPEN_CHORD_PROGRESSION_ID;
+  const validStrumSingleChords =
+    strumChordStyle === 'barre' ? VALID_BARRE_CHORD_IDS : VALID_OPEN_CHORD_IDS;
+  const defaultStrumSingleChord = strumChordStyle === 'barre' ? 'F' : 'G';
   const b: Partial<BendingExercisePrefs> =
     src.bending && typeof src.bending === 'object' ? src.bending : {};
   const l: Partial<LegatoExercisePrefs> =
@@ -264,6 +335,70 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
           1,
           32,
           DEFAULT_EXERCISE_PREFS.openChords.rampPassesPerStep,
+        ),
+      ),
+    },
+    barreChords: {
+      progressionId:
+        typeof bc.progressionId === 'string' && VALID_BARRE_CHORD_PROG_IDS.has(bc.progressionId)
+          ? bc.progressionId
+          : DEFAULT_EXERCISE_PREFS.barreChords.progressionId,
+      bpm: Math.round(clampFinite(bc.bpm, 40, 200, DEFAULT_EXERCISE_PREFS.barreChords.bpm)),
+      beatsPerChord:
+        bc.beatsPerChord === 1 || bc.beatsPerChord === 2 || bc.beatsPerChord === 4
+          ? bc.beatsPerChord
+          : DEFAULT_EXERCISE_PREFS.barreChords.beatsPerChord,
+      autoRampEnabled:
+        typeof bc.autoRampEnabled === 'boolean'
+          ? bc.autoRampEnabled
+          : DEFAULT_EXERCISE_PREFS.barreChords.autoRampEnabled,
+      rampTargetBpm: Math.round(
+        clampFinite(bc.rampTargetBpm, 40, 240, DEFAULT_EXERCISE_PREFS.barreChords.rampTargetBpm),
+      ),
+      rampStepBpm: Math.round(
+        clampFinite(bc.rampStepBpm, 1, 30, DEFAULT_EXERCISE_PREFS.barreChords.rampStepBpm),
+      ),
+      rampPassesPerStep: Math.round(
+        clampFinite(
+          bc.rampPassesPerStep,
+          1,
+          32,
+          DEFAULT_EXERCISE_PREFS.barreChords.rampPassesPerStep,
+        ),
+      ),
+    },
+    strumming: {
+      patternId:
+        typeof st.patternId === 'string' && VALID_STRUM_PATTERN_IDS.has(st.patternId)
+          ? st.patternId
+          : DEFAULT_EXERCISE_PREFS.strumming.patternId,
+      practiceMode: strumPracticeMode,
+      chordStyle: strumChordStyle,
+      singleChordId:
+        typeof st.singleChordId === 'string' && validStrumSingleChords.has(st.singleChordId)
+          ? st.singleChordId
+          : defaultStrumSingleChord,
+      progressionId:
+        typeof st.progressionId === 'string' && validStrumProgs.has(st.progressionId)
+          ? st.progressionId
+          : defaultStrumProg,
+      bpm: Math.round(clampFinite(st.bpm, 40, 200, DEFAULT_EXERCISE_PREFS.strumming.bpm)),
+      autoRampEnabled:
+        typeof st.autoRampEnabled === 'boolean'
+          ? st.autoRampEnabled
+          : DEFAULT_EXERCISE_PREFS.strumming.autoRampEnabled,
+      rampTargetBpm: Math.round(
+        clampFinite(st.rampTargetBpm, 40, 240, DEFAULT_EXERCISE_PREFS.strumming.rampTargetBpm),
+      ),
+      rampStepBpm: Math.round(
+        clampFinite(st.rampStepBpm, 1, 30, DEFAULT_EXERCISE_PREFS.strumming.rampStepBpm),
+      ),
+      rampPassesPerStep: Math.round(
+        clampFinite(
+          st.rampPassesPerStep,
+          1,
+          32,
+          DEFAULT_EXERCISE_PREFS.strumming.rampPassesPerStep,
         ),
       ),
     },

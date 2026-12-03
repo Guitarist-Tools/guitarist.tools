@@ -2,17 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import {
+  BARRE_CHORD_PROGRESSIONS,
+  BARRE_CHORDS,
+  getBarreChordProgression,
+} from '../../domain/barreChords';
 import { NOTES } from '../../domain/music';
 import {
   advanceOpenChordCycle,
-  evaluateOpenChordAudioFrame,
-  evaluatePlayedMidiAgainstOpenChord,
-  findOpenPositionForMidi,
-  getChordStringTargets,
+  evaluateChordVoicingAudioFrame,
+  evaluatePlayedMidiAgainstVoicing,
+  findPositionInWindowForMidi,
   getOpenChordProgression,
+  getVoicingStringTargets,
   OPEN_CHORD_PROGRESSIONS,
   OPEN_CHORDS,
-  type OpenChordId,
+  resolveVoicingFretWindow,
+  type ChordVoicingSpec,
 } from '../../domain/openChords';
 import {
   advanceSpeedRampOnPass,
@@ -29,6 +35,13 @@ import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { OpenChordFretboard, type PlayedWrongNote } from './OpenChordFretboard';
 import styles from './OpenChordProgressionsDrill.module.css';
 
+export type ChordExerciseMode = 'open' | 'barre';
+
+export interface OpenChordProgressionsDrillProps {
+  /** Selects either open-position chords (`open`) or movable E/A-shape barre chords (`barre`). */
+  readonly mode?: ChordExerciseMode;
+}
+
 const BEATS_PER_CHORD_OPTIONS = [1, 2, 4] as const;
 const MIN_BPM = 40;
 const MAX_BPM = 200;
@@ -36,17 +49,20 @@ const LOOKAHEAD_SEC = 0.1;
 const SCHEDULER_INTERVAL_MS = 25;
 
 /**
- * Minimalistic Open Chord Progressions trainer:
- * - 16 most popular open-chord progressions ordered by popularity (~95% of open-chord repertoire)
- * - Live open-position fretboard with real-time polyphonic + pitch green/red feedback
- * - Metronome beat loop that advances cleanly on beat when each chord is played right
- * - Toggleable Auto-Speed Ramp that increments BPM after each completed cycle
+ * Minimalistic Chord Progressions trainer shared cleanly by both Open Chords and Barre Chords:
+ * - Top 16 progressions ordered by popularity
+ * - Movable or open-position fretboard with real-time polyphonic + pitch green/red feedback
+ * - Metronome loop that advances on beat when each chord is played cleanly and cycles endlessly
+ * - One-click Auto Speed toggle + SpeedRampControl popover for incremental BPM speedup
  */
-export function OpenChordProgressionsDrill() {
+export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressionsDrillProps) {
   const { data, updateExercisePrefs } = usePractice();
-  const saved = data.exercisePrefs.openChords;
+  const prefsKey = mode === 'barre' ? 'barreChords' : 'openChords';
+  const saved = mode === 'barre' ? data.exercisePrefs.barreChords : data.exercisePrefs.openChords;
   const tuning = data.guitarTuning;
   const { inputShortLabel } = getRuntimeCapabilities();
+
+  const progressions = mode === 'barre' ? BARRE_CHORD_PROGRESSIONS : OPEN_CHORD_PROGRESSIONS;
 
   const [progressionId, setProgressionId] = useState<string>(saved.progressionId);
   const [bpm, setBpm] = useState<number>(saved.bpm);
@@ -54,7 +70,7 @@ export function OpenChordProgressionsDrill() {
   const [isRunning, setIsRunning] = useState<boolean>(false);
 
   const [chordIndex, setChordIndex] = useState<number>(0);
-  const [activeBeat, setActiveBeat] = useState<number>(0); // 1..beatsPerChord while running, 0 when stopped
+  const [activeBeat, setActiveBeat] = useState<number>(0);
   const [chordStatus, setChordStatus] = useState<'idle' | 'correct' | 'wrong'>('idle');
   const [matchedStrings, setMatchedStrings] = useState<ReadonlySet<number>>(() => new Set());
   const [wrongNotes, setWrongNotes] = useState<readonly PlayedWrongNote[]>([]);
@@ -76,16 +92,23 @@ export function OpenChordProgressionsDrill() {
     createInitialSpeedRampState(speedRampConfig, GALLOP_BPM_RAMP_BOUNDS),
   );
 
-  const progression = useMemo(() => getOpenChordProgression(progressionId), [progressionId]);
-  const currentChordId: OpenChordId = progression.chords[chordIndex] ?? progression.chords[0]!;
-  const nextChordId: OpenChordId =
-    progression.chords[(chordIndex + 1) % progression.chords.length] ?? currentChordId;
+  const chordSequence = useMemo<readonly ChordVoicingSpec[]>(() => {
+    if (mode === 'barre') {
+      const prog = getBarreChordProgression(progressionId);
+      return prog.chords.map((id) => BARRE_CHORDS[id]);
+    }
+    const prog = getOpenChordProgression(progressionId);
+    return prog.chords.map((id) => OPEN_CHORDS[id]);
+  }, [mode, progressionId]);
 
-  // Refs for jitter-free Web Audio scheduler + real-time audio callbacks
+  const currentVoicing = chordSequence[chordIndex] ?? chordSequence[0]!;
+  const nextVoicing =
+    chordSequence[(chordIndex + 1) % chordSequence.length] ?? currentVoicing;
+
   const bpmRef = useRef(bpm);
   const beatsPerChordRef = useRef(beatsPerChord);
   const soundRef = useRef(data.metronomeSound);
-  const progressionRef = useRef(progression);
+  const chordSequenceRef = useRef(chordSequence);
   const chordIndexRef = useRef(chordIndex);
   const chordMatchedRef = useRef(false);
   const chordWrongSeenRef = useRef(false);
@@ -101,13 +124,13 @@ export function OpenChordProgressionsDrill() {
   const schedulerTimerRef = useRef<number | null>(null);
   const uiTimersRef = useRef<Set<number>>(new Set());
   const nextBeatTimeRef = useRef(0);
-  const scheduledBeatRef = useRef(0); // 0..beatsPerChord-1
+  const scheduledBeatRef = useRef(0);
 
   useEffect(() => {
     bpmRef.current = bpm;
     beatsPerChordRef.current = beatsPerChord;
     soundRef.current = data.metronomeSound;
-    progressionRef.current = progression;
+    chordSequenceRef.current = chordSequence;
     chordIndexRef.current = chordIndex;
     tuningRef.current = tuning;
     speedRampConfigRef.current = speedRampConfig;
@@ -129,7 +152,7 @@ export function OpenChordProgressionsDrill() {
       const clamped = Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(nextRaw)));
       setBpm(clamped);
       bpmRef.current = clamped;
-      updateExercisePrefs('openChords', { bpm: clamped });
+      updateExercisePrefs(prefsKey, { bpm: clamped });
       setSpeedRampState((prev) => {
         const nextState: SpeedRampState = {
           ...prev,
@@ -140,7 +163,7 @@ export function OpenChordProgressionsDrill() {
         return nextState;
       });
     },
-    [updateExercisePrefs],
+    [prefsKey, updateExercisePrefs],
   );
 
   const handleChangeSpeedRamp = useCallback(
@@ -149,7 +172,7 @@ export function OpenChordProgressionsDrill() {
       const startChanged = next.startValue !== speedRampConfigRef.current.startValue;
       setSpeedRampConfig(next);
       speedRampConfigRef.current = next;
-      updateExercisePrefs('openChords', {
+      updateExercisePrefs(prefsKey, {
         autoRampEnabled: next.enabled,
         rampTargetBpm: next.targetValue,
         rampStepBpm: next.stepValue,
@@ -162,7 +185,7 @@ export function OpenChordProgressionsDrill() {
         updateBpm(next.startValue);
       }
     },
-    [updateBpm, updateExercisePrefs],
+    [prefsKey, updateBpm, updateExercisePrefs],
   );
 
   const handleToggleAutoRamp = useCallback(() => {
@@ -201,13 +224,12 @@ export function OpenChordProgressionsDrill() {
   const handleBeatBoundary = useCallback(
     (beatInChord: number) => {
       setActiveBeat(beatInChord);
-      // On beat 1 of a new chord bar, advance ONLY if the player nailed the current chord!
       if (beatInChord === 1) {
         if (chordMatchedRef.current) {
-          const prog = progressionRef.current;
+          const seq = chordSequenceRef.current;
           const { nextIndex, completedCycle } = advanceOpenChordCycle(
             chordIndexRef.current,
-            prog.chords.length,
+            seq.length,
           );
           chordIndexRef.current = nextIndex;
           setChordIndex(nextIndex);
@@ -230,7 +252,6 @@ export function OpenChordProgressionsDrill() {
             }
           }
         } else if (chordWrongSeenRef.current) {
-          // Keep red feedback visible until corrected, then reset wrong flag for next attempt
           chordWrongSeenRef.current = false;
         }
       }
@@ -238,7 +259,6 @@ export function OpenChordProgressionsDrill() {
     [resetChordAttempt, updateBpm],
   );
 
-  // Lookahead Web Audio metronome scheduler synced to current BPM & beats-per-chord
   useEffect(() => {
     if (!isRunning) {
       clearMetronomeTimers();
@@ -296,7 +316,6 @@ export function OpenChordProgressionsDrill() {
     };
   }, [clearMetronomeTimers, handleBeatBoundary, isRunning]);
 
-  // Live guitar input: polyphonic FFT harmonic-comb on Web + low-latency pitch matcher on Desktop
   const pitch = useLivePitch(isRunning, {
     onAudioFrame: (samples, sampleRate, nowMs) => {
       hasAudioFramesRef.current = true;
@@ -304,9 +323,14 @@ export function OpenChordProgressionsDrill() {
       lastAudioEvalMsRef.current = nowMs;
       if (chordMatchedRef.current) return;
 
-      const activeId = progressionRef.current.chords[chordIndexRef.current];
-      if (!activeId) return;
-      const result = evaluateOpenChordAudioFrame(samples, sampleRate, activeId, tuningRef.current);
+      const activeVoicing = chordSequenceRef.current[chordIndexRef.current];
+      if (!activeVoicing) return;
+      const result = evaluateChordVoicingAudioFrame(
+        samples,
+        sampleRate,
+        activeVoicing,
+        tuningRef.current,
+      );
 
       if (result.status === 'idle') {
         if (nowMs - lastWrongClearAtRef.current > 450 && chordWrongSeenRef.current) {
@@ -318,7 +342,9 @@ export function OpenChordProgressionsDrill() {
       if (result.status === 'correct') {
         chordMatchedRef.current = true;
         chordWrongSeenRef.current = false;
-        const allStrings = new Set(getChordStringTargets(activeId, tuningRef.current).map((t) => t.stringIndex));
+        const allStrings = new Set(
+          getVoicingStringTargets(activeVoicing, tuningRef.current).map((t) => t.stringIndex),
+        );
         setMatchedStrings(allStrings);
         setWrongNotes([]);
         setChordStatus('correct');
@@ -328,12 +354,14 @@ export function OpenChordProgressionsDrill() {
       chordWrongSeenRef.current = true;
       lastWrongClearAtRef.current = nowMs;
       setMatchedStrings(new Set(result.matchedStrings));
+      const win = resolveVoicingFretWindow(activeVoicing);
+      const minFret = win.isOpenWindow ? 0 : win.startFret;
+      const maxFret = win.frets[win.frets.length - 1] ?? 4;
       const mappedWrong: PlayedWrongNote[] = [];
       for (const pc of result.wrongPitchClasses.slice(0, 2)) {
-        // Place wrong pitch class at its lowest open-position fret (MIDI 40..64)
-        for (let midi = 40; midi <= 64; midi += 1) {
+        for (let midi = 40; midi <= 76; midi += 1) {
           if (((midi % 12) + 12) % 12 !== pc) continue;
-          const pos = findOpenPositionForMidi(midi, tuningRef.current);
+          const pos = findPositionInWindowForMidi(midi, minFret, maxFret, tuningRef.current);
           if (pos) {
             mappedWrong.push({ ...pos, noteName: NOTES[pc] ?? '' });
             break;
@@ -348,12 +376,19 @@ export function OpenChordProgressionsDrill() {
       setDetectedNoteLabel(NOTES[pc] ?? null);
       if (chordMatchedRef.current) return;
 
-      const activeId = progressionRef.current.chords[chordIndexRef.current];
-      if (!activeId) return;
-      const evalRes = evaluatePlayedMidiAgainstOpenChord(midiNote, activeId, tuningRef.current);
+      const activeVoicing = chordSequenceRef.current[chordIndexRef.current];
+      if (!activeVoicing) return;
+      const win = resolveVoicingFretWindow(activeVoicing);
+      const minFret = win.isOpenWindow ? 0 : win.startFret;
+      const maxFret = win.frets[win.frets.length - 1] ?? 4;
+      const evalRes = evaluatePlayedMidiAgainstVoicing(
+        midiNote,
+        activeVoicing,
+        minFret,
+        maxFret,
+        tuningRef.current,
+      );
 
-      // On Desktop native audio (where raw PCM frames are not streamed over IPC),
-      // use live pitch samples to light strings green/red and confirm the chord cleanly.
       if (!hasAudioFramesRef.current) {
         if (evalRes.isChordTone) {
           desktopGoodStreakRef.current += 1;
@@ -365,7 +400,7 @@ export function OpenChordProgressionsDrill() {
           });
           setWrongNotes([]);
 
-          const neededPcs = Math.min(2, OPEN_CHORDS[activeId].pitchClasses.length);
+          const neededPcs = Math.min(2, activeVoicing.pitchClasses.length);
           if (
             desktopPitchHitsRef.current.size >= neededPcs ||
             desktopGoodStreakRef.current >= 4
@@ -373,7 +408,7 @@ export function OpenChordProgressionsDrill() {
             chordMatchedRef.current = true;
             chordWrongSeenRef.current = false;
             const allStrings = new Set(
-              getChordStringTargets(activeId, tuningRef.current).map((t) => t.stringIndex),
+              getVoicingStringTargets(activeVoicing, tuningRef.current).map((t) => t.stringIndex),
             );
             setMatchedStrings(allStrings);
             setChordStatus('correct');
@@ -393,7 +428,6 @@ export function OpenChordProgressionsDrill() {
           }
         }
       } else if (!evalRes.isChordTone && evalRes.openPosition) {
-        // Complement Web FFT detection with exact live wrong-note position
         setWrongNotes([
           {
             ...evalRes.openPosition,
@@ -426,7 +460,7 @@ export function OpenChordProgressionsDrill() {
 
   const handleSelectProgression = (nextId: string) => {
     setProgressionId(nextId);
-    updateExercisePrefs('openChords', { progressionId: nextId });
+    updateExercisePrefs(prefsKey, { progressionId: nextId });
     setChordIndex(0);
     chordIndexRef.current = 0;
     setCompletedCycles(0);
@@ -436,11 +470,14 @@ export function OpenChordProgressionsDrill() {
   const handleChangeBeatsPerChord = (nextBeats: 1 | 2 | 4) => {
     setBeatsPerChord(nextBeats);
     beatsPerChordRef.current = nextBeats;
-    updateExercisePrefs('openChords', { beatsPerChord: nextBeats });
+    updateExercisePrefs(prefsKey, { beatsPerChord: nextBeats });
   };
 
   return (
-    <section className={styles.stage} aria-label="Open chord progressions practice">
+    <section
+      className={styles.stage}
+      aria-label={mode === 'barre' ? 'Barre chord progressions practice' : 'Open chord progressions practice'}
+    >
       {/* Minimalistic top control bar */}
       <div className={styles.controlBar}>
         <label className={styles.progressionPicker}>
@@ -448,9 +485,9 @@ export function OpenChordProgressionsDrill() {
           <select
             value={progressionId}
             onChange={(e) => handleSelectProgression(e.target.value)}
-            aria-label="Open chord progression ordered by popularity"
+            aria-label={`${mode === 'barre' ? 'Barre' : 'Open'} chord progression ordered by popularity`}
           >
-            {OPEN_CHORD_PROGRESSIONS.map((prog) => (
+            {progressions.map((prog) => (
               <option key={prog.id} value={prog.id}>
                 {prog.rank}. {prog.chords.join(' – ')} · {prog.roman} ({prog.feel})
               </option>
@@ -540,19 +577,19 @@ export function OpenChordProgressionsDrill() {
               .join(' ')}
             aria-live="polite"
           >
-            {OPEN_CHORDS[currentChordId].name}
+            {currentVoicing.name}
           </span>
           <span className={styles.nextChordHint}>
-            Next: <strong>{OPEN_CHORDS[nextChordId].name}</strong>
+            Next: <strong>{nextVoicing.name}</strong>
           </span>
         </div>
 
         {/* Circular progression cycle strip */}
         <div className={styles.cycleStrip} role="list" aria-label="Chord progression cycle">
-          {progression.chords.map((cId, idx) => {
+          {chordSequence.map((v, idx) => {
             const isActive = idx === chordIndex;
             return (
-              <span key={`${cId}-${idx}`} className={styles.cycleEntry} role="listitem">
+              <span key={`${v.id}-${idx}`} className={styles.cycleEntry} role="listitem">
                 <button
                   type="button"
                   className={[
@@ -569,9 +606,9 @@ export function OpenChordProgressionsDrill() {
                     resetChordAttempt();
                   }}
                 >
-                  {OPEN_CHORDS[cId].name}
+                  {v.name}
                 </button>
-                {idx < progression.chords.length - 1 && (
+                {idx < chordSequence.length - 1 && (
                   <span className={styles.cycleArrow} aria-hidden="true">
                     →
                   </span>
@@ -612,9 +649,9 @@ export function OpenChordProgressionsDrill() {
         </div>
       </div>
 
-      {/* Minimalistic Open-Position Fretboard */}
+      {/* Minimalistic Open or Movable Barre Fretboard */}
       <OpenChordFretboard
-        chordId={currentChordId}
+        voicing={currentVoicing}
         tuning={tuning}
         status={chordStatus}
         matchedStrings={matchedStrings}
@@ -640,7 +677,7 @@ export function OpenChordProgressionsDrill() {
               </>
             )
           ) : (
-            `Press Start to play in beat with the metronome`
+            `Press Start to play ${mode === 'barre' ? 'barre' : 'open'} chords in beat with the metronome`
           )}
         </span>
 

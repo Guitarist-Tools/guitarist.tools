@@ -65,6 +65,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     const needsExerciseNorm =
       !rawData.exercisePrefs ||
       !rawData.exercisePrefs.gallop ||
+      !rawData.exercisePrefs.openChords ||
+      !rawData.exercisePrefs.barreChords ||
+      !rawData.exercisePrefs.strumming ||
+      !rawData.exercisePrefs.strumming.practiceMode ||
       !rawData.exercisePrefs.bending ||
       !rawData.exercisePrefs.tabPlayer ||
       !rawData.lastSubdivisionByExercise ||

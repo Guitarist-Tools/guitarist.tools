@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_EXERCISE_TAB,
+  EXERCISE_CATEGORIES,
   INTERACTIVE_EXERCISES,
+  getGroupedInteractiveExercises,
   parseExerciseTabParam,
   parseRhythmPatternParam,
 } from './exercisesCatalog';
 
 describe('exercisesCatalog', () => {
-  it('should expose all seven standalone interactive exercises with unique ids', () => {
+  it('should expose all nine standalone interactive exercises with unique ids', () => {
     const ids = INTERACTIVE_EXERCISES.map((ex) => ex.id);
 
     expect(ids).toEqual([
       'gallop-sync',
       'call-response',
       'open-chords',
+      'barre-chords',
+      'strumming',
       'bending',
       'legato',
       'caged-shapes',
@@ -22,12 +26,25 @@ describe('exercisesCatalog', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it('should group all interactive exercises across the defined skill categories', () => {
+    const groups = getGroupedInteractiveExercises();
+    expect(groups.map((g) => g.category.id)).toEqual(EXERCISE_CATEGORIES.map((c) => c.id));
+    const groupedIds = groups.flatMap((g) => g.exercises.map((ex) => ex.id));
+    expect(groupedIds).toHaveLength(INTERACTIVE_EXERCISES.length);
+    expect(new Set(groupedIds)).toEqual(new Set(INTERACTIVE_EXERCISES.map((ex) => ex.id)));
+  });
+
   it('should parse valid exercise tab query params and legacy aliases', () => {
     expect(parseExerciseTabParam('gallop-sync')).toBe('gallop-sync');
     expect(parseExerciseTabParam('call-response')).toBe('call-response');
     expect(parseExerciseTabParam('call-and-response')).toBe('call-response');
     expect(parseExerciseTabParam('open-chords')).toBe('open-chords');
     expect(parseExerciseTabParam('chords')).toBe('open-chords');
+    expect(parseExerciseTabParam('barre-chords')).toBe('barre-chords');
+    expect(parseExerciseTabParam('barre')).toBe('barre-chords');
+    expect(parseExerciseTabParam('strumming')).toBe('strumming');
+    expect(parseExerciseTabParam('strum')).toBe('strumming');
+    expect(parseExerciseTabParam('strumming-patterns')).toBe('strumming');
     expect(parseExerciseTabParam('bending')).toBe('bending');
     expect(parseExerciseTabParam('legato')).toBe('legato');
     expect(parseExerciseTabParam('caged-shapes')).toBe('caged-shapes');

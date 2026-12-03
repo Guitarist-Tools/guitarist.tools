@@ -1,8 +1,10 @@
 import { memo, useMemo } from 'react';
 import { NOTES } from '../../domain/music';
 import {
-  getChordStringTargets,
+  getVoicingStringTargets,
   OPEN_CHORDS,
+  resolveVoicingFretWindow,
+  type ChordVoicingSpec,
   type OpenChordId,
 } from '../../domain/openChords';
 import { getTuningStringLabels, type GuitarTuningConfig } from '../../domain/tuning';
@@ -15,40 +17,52 @@ export interface PlayedWrongNote {
 }
 
 export interface OpenChordFretboardProps {
-  readonly chordId: OpenChordId;
+  /** Pass either a generic open/barre `voicing` OR an `OpenChordId` (legacy shorthand). */
+  readonly voicing?: ChordVoicingSpec;
+  readonly chordId?: OpenChordId;
   readonly tuning: GuitarTuningConfig;
   readonly status: 'idle' | 'correct' | 'wrong';
   readonly matchedStrings: ReadonlySet<number>;
   readonly wrongNotes: readonly PlayedWrongNote[];
+  /** Compact mode slightly trims row height when stacked under a strumming pattern strip. */
+  readonly compact?: boolean;
 }
 
-const FRET_NUMBERS = [1, 2, 3, 4] as const;
+const INLAY_FRETS = new Set([3, 5, 7, 9, 12, 15]);
 
 /**
- * Minimalistic horizontal open-position guitar fretboard (nut + frets 1–4).
- * Highlights target chord notes in green when played cleanly and red when off-chord.
+ * Minimalistic horizontal 4-fret guitar fretboard supporting both open chords (nut + frets 1–4)
+ * and movable barre chords (`baseFret..baseFret+3` with a continuous barre finger indicator).
+ * Lights matched notes green and off-chord notes red.
  */
 export const OpenChordFretboard = memo(function OpenChordFretboard({
+  voicing: voicingProp,
   chordId,
   tuning,
   status,
   matchedStrings,
   wrongNotes,
+  compact = false,
 }: OpenChordFretboardProps) {
-  const chord = OPEN_CHORDS[chordId];
+  const voicing: ChordVoicingSpec = voicingProp ?? OPEN_CHORDS[chordId ?? 'G'];
   const stringLabels = useMemo(() => getTuningStringLabels(tuning).slice(0, 6), [tuning]);
+  const windowInfo = useMemo(() => resolveVoicingFretWindow(voicing), [voicing]);
+
   const targetsByString = useMemo(() => {
-    const map = new Map<number, { fret: number; finger: number | null; noteName: string; isRoot: boolean }>();
-    for (const t of getChordStringTargets(chordId, tuning)) {
+    const map = new Map<
+      number,
+      { fret: number; finger: number | null; noteName: string; isRoot: boolean }
+    >();
+    for (const t of getVoicingStringTargets(voicing, tuning)) {
       map.set(t.stringIndex, {
         fret: t.fret,
         finger: t.finger,
         noteName: t.noteName,
-        isRoot: t.pitchClass === chord.rootPc,
+        isRoot: t.pitchClass === voicing.rootPc,
       });
     }
     return map;
-  }, [chord.rootPc, chordId, tuning]);
+  }, [tuning, voicing]);
 
   const wrongByCell = useMemo(() => {
     const map = new Map<string, string>();
@@ -58,24 +72,30 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
     return map;
   }, [wrongNotes]);
 
+  const barre = voicing.barre;
+  const isAllMuted = voicing.pitchClasses.length === 0;
+
   return (
     <div
       className={[
         styles.fretboardShell,
+        compact ? styles.fretboardCompact : '',
         status === 'correct' ? styles.fretboardCorrect : '',
         status === 'wrong' ? styles.fretboardWrong : '',
       ]
         .filter(Boolean)
         .join(' ')}
       role="img"
-      aria-label={`${chord.name} open chord fretboard diagram`}
+      aria-label={isAllMuted ? 'Muted strings fretboard diagram' : `${voicing.name} chord fretboard diagram`}
     >
       <div className={styles.fretboardGrid}>
-        {/* Header row: nut + fret numbers 1..4 */}
+        {/* Header row: nut/position + 4 visible frets */}
         <div className={styles.fretHeaderRow} aria-hidden="true">
           <span className={styles.stringLabelHead} />
-          <span className={styles.nutHead}>Open</span>
-          {FRET_NUMBERS.map((f) => (
+          <span className={`${styles.nutHead} mono-tabular`}>
+            {isAllMuted ? 'Mute' : windowInfo.isOpenWindow ? 'Open' : `${windowInfo.startFret}fr`}
+          </span>
+          {windowInfo.frets.map((f) => (
             <span key={f} className={`${styles.fretNumHead} mono-tabular`}>
               {f}
             </span>
@@ -95,14 +115,25 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
             <div key={`${sIdx}-${label}`} className={styles.stringRow}>
               <span className={`${styles.stringName} mono-tabular`}>{label}</span>
 
-              {/* Nut / Open-string cell (fret 0) */}
-              <div className={styles.nutCell}>
-                {openWrongNote ? (
+              {/* Nut / Muted-string indicator column */}
+              <div
+                className={`${styles.nutCell} ${!windowInfo.isOpenWindow ? styles.nutCellMovable : ''}`}
+              >
+                {openWrongNote && windowInfo.isOpenWindow ? (
                   <span className={`${styles.noteDot} ${styles.noteDotWrong}`}>
                     {openWrongNote}
                   </span>
                 ) : isMuted ? (
-                  <span className={styles.mutedMark} title="Muted string">
+                  <span
+                    className={[
+                      styles.mutedMark,
+                      isAllMuted && status === 'correct' ? styles.mutedMarkCorrect : '',
+                      isAllMuted && status === 'wrong' ? styles.mutedMarkWrong : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    title="Muted string"
+                  >
                     ×
                   </span>
                 ) : isOpenTarget ? (
@@ -125,20 +156,60 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
                 )}
               </div>
 
-              {/* Frets 1..4 */}
-              {FRET_NUMBERS.map((fret) => {
+              {/* Visible 4-fret window */}
+              {windowInfo.frets.map((fret) => {
                 const isTargetHere = target?.fret === fret;
                 const wrongLabel = wrongByCell.get(`${sIdx}:${fret}`);
-                const showInlay = fret === 3 && sIdx === 2;
+                const showInlay = INLAY_FRETS.has(fret) && sIdx === 2;
+                const inBarreSpan =
+                  barre !== undefined &&
+                  barre.fret === fret &&
+                  sIdx >= barre.fromString &&
+                  sIdx <= barre.toString;
+                const isBarreTop = inBarreSpan && sIdx === barre.fromString;
+                const isBarreBottom = inBarreSpan && sIdx === barre.toString;
+                const showMutedRestBar = isAllMuted && fret === 2;
 
                 return (
                   <div
                     key={fret}
-                    className={`${styles.fretCell} ${fret === 1 ? styles.fretCellFirst : ''}`}
+                    className={styles.fretCell}
                     style={{ '--string-thickness': `${1 + sIdx * 0.28}px` } as React.CSSProperties}
                   >
                     <span className={styles.stringWire} aria-hidden="true" />
                     {showInlay && <span className={styles.fretInlay} aria-hidden="true" />}
+
+                    {/* Light fretting-hand dampener strip when practicing muted strumming */}
+                    {showMutedRestBar && (
+                      <span
+                        className={[
+                          styles.mutedHandStrip,
+                          sIdx === 0 ? styles.barreStripTop : '',
+                          sIdx === stringLabels.length - 1 ? styles.barreStripBottom : '',
+                          status === 'correct' ? styles.barreStripCorrect : '',
+                          status === 'wrong' ? styles.barreStripWrong : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        aria-hidden="true"
+                      />
+                    )}
+
+                    {/* Continuous vertical barre bar across the barred strings */}
+                    {inBarreSpan && (
+                      <span
+                        className={[
+                          styles.barreStrip,
+                          isBarreTop ? styles.barreStripTop : '',
+                          isBarreBottom ? styles.barreStripBottom : '',
+                          status === 'correct' ? styles.barreStripCorrect : '',
+                          status === 'wrong' ? styles.barreStripWrong : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        aria-hidden="true"
+                      />
+                    )}
 
                     {wrongLabel && !isTargetHere ? (
                       <span className={`${styles.noteDot} ${styles.noteDotWrong}`}>
@@ -170,7 +241,9 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
       {/* Subtle chord tone footer */}
       <div className={styles.chordToneFooter}>
         <span className="mono-tabular">
-          Notes: {chord.pitchClasses.map((pc) => NOTES[pc]).join(' · ')}
+          {isAllMuted
+            ? 'All strings lightly muted · Focus purely on strumming rhythm'
+            : `${barre ? `Barre Fret ${barre.fret} · ` : ''}Notes: ${voicing.pitchClasses.map((pc) => NOTES[pc]).join(' · ')}`}
         </span>
       </div>
     </div>

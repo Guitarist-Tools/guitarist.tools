@@ -80,4 +80,25 @@ describe('exercisePrefs normalization', () => {
     expect(normalizeSubdivision(2)).toBe(2);
     expect(normalizeSubdivision(99, 2)).toBe(2);
   });
+
+  it('normalizes strumming practiceMode and singleChordId across open and barre styles', () => {
+    const muted = normalizeExercisePreferences({
+      strumming: { practiceMode: 'muted', chordStyle: 'open', singleChordId: 'Em' },
+    });
+    expect(muted.strumming.practiceMode).toBe('muted');
+    expect(muted.strumming.singleChordId).toBe('Em');
+
+    const singleBarre = normalizeExercisePreferences({
+      strumming: { practiceMode: 'single', chordStyle: 'barre', singleChordId: 'Bm' },
+    });
+    expect(singleBarre.strumming.practiceMode).toBe('single');
+    expect(singleBarre.strumming.chordStyle).toBe('barre');
+    expect(singleBarre.strumming.singleChordId).toBe('Bm');
+
+    // Invalid chord ID for barre falls back to 'F'
+    const fallbackBarre = normalizeExercisePreferences({
+      strumming: { practiceMode: 'single', chordStyle: 'barre', singleChordId: 'Cadd9' },
+    });
+    expect(fallbackBarre.strumming.singleChordId).toBe('F');
+  });
 });

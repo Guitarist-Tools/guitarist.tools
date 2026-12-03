@@ -1,5 +1,6 @@
 import '../styles/index.css';
 import './landing.css';
+import './landingMocks.css';
 import {
   DEFAULT_LOCALE,
   normalizeLocale,
@@ -9,6 +10,7 @@ import {
 } from '../i18n/catalog';
 import type { LandingDictionary, LandingTranslationKey } from '../i18n/landing/en';
 import { loadLandingDictionary } from '../i18n/landing/loader';
+import { initAppMocks, syncMockDynamicTranslations } from './landingMocks';
 
 const THEME_KEY = 'color-scheme';
 const YOUTUBE_ID = 'UYn9fmuRc7U';
@@ -18,9 +20,6 @@ interface ShowcaseMeta {
   readonly badgeKey: LandingTranslationKey;
   readonly defaultTitle: string;
   readonly defaultBadge: string;
-  readonly darkSrc: string;
-  readonly lightSrc: string;
-  readonly alt: string;
 }
 
 const SHOWCASE_SCREENS: Record<string, ShowcaseMeta> = {
@@ -29,27 +28,18 @@ const SHOWCASE_SCREENS: Record<string, ShowcaseMeta> = {
     badgeKey: 'showcase.badgeDesktop',
     defaultTitle: 'guitarist.tools — Songs Studio',
     defaultBadge: 'Desktop release',
-    darkSrc: './screenshots/songs-dark.webp',
-    lightSrc: './screenshots/songs-light.webp',
-    alt: 'guitarist.tools Songs Studio showing multi-stem waveforms, loop controls, and the Smart Metronome bar',
   },
   tabs: {
     titleKey: 'showcase.titleTabs',
     badgeKey: 'showcase.badgeWebDesktop',
     defaultTitle: 'guitarist.tools — Tabs Library & Editor',
     defaultBadge: 'Web & Desktop',
-    darkSrc: './screenshots/tabs-dark.webp',
-    lightSrc: './screenshots/tabs-light.webp',
-    alt: 'guitarist.tools Tab Editor showing labeled studio toolbar bands, guitar tablature with bends and vibrato, and rig playback selector',
   },
   rigs: {
     titleKey: 'showcase.titleRigs',
     badgeKey: 'showcase.badgeWebDesktop',
     defaultTitle: 'guitarist.tools — Rig Builder',
     defaultBadge: 'Web & Desktop',
-    darkSrc: './screenshots/rig-dark.webp',
-    lightSrc: './screenshots/rig-light.webp',
-    alt: 'guitarist.tools Rig Builder showing an EVH 5150 III Neural Amp Modeler head, Mesa 4x12 cabinet IR, reverb, and Tube Screamer pedalboard',
   },
 };
 
@@ -57,6 +47,10 @@ let activeShowcaseId = 'songs';
 let activeLandingDict: LandingDictionary | null = null;
 let englishHtmlSnapshot: Map<HTMLElement, string> | null = null;
 let englishDocTitle: string | null = null;
+
+function resolveLandingText(key: LandingTranslationKey, fallback: string): string {
+  return activeLandingDict?.[key] ?? fallback;
+}
 
 function getResolvedTheme(): 'light' | 'dark' {
   const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
@@ -81,16 +75,9 @@ function syncThemeUI(theme: 'light' | 'dark'): void {
   if (label) {
     label.textContent =
       theme === 'dark'
-        ? (activeLandingDict?.['nav.themeLight'] ?? 'Light')
-        : (activeLandingDict?.['nav.themeDark'] ?? 'Dark');
+        ? resolveLandingText('nav.themeLight', 'Light')
+        : resolveLandingText('nav.themeDark', 'Dark');
   }
-
-  document.querySelectorAll<HTMLImageElement>('img[data-dark][data-light]').forEach((img) => {
-    const targetSrc = theme === 'dark' ? img.dataset.dark : img.dataset.light;
-    if (targetSrc && img.getAttribute('src') !== targetSrc) {
-      img.setAttribute('src', targetSrc);
-    }
-  });
 }
 
 function syncActiveShowcaseHeader(): void {
@@ -99,10 +86,10 @@ function syncActiveShowcaseHeader(): void {
   const titleEl = document.getElementById('hero-shot-title');
   const badgeEl = document.getElementById('hero-shot-badge');
   if (titleEl) {
-    titleEl.textContent = activeLandingDict?.[meta.titleKey] ?? meta.defaultTitle;
+    titleEl.textContent = resolveLandingText(meta.titleKey, meta.defaultTitle);
   }
   if (badgeEl) {
-    badgeEl.textContent = activeLandingDict?.[meta.badgeKey] ?? meta.defaultBadge;
+    badgeEl.textContent = resolveLandingText(meta.badgeKey, meta.defaultBadge);
   }
 }
 
@@ -111,6 +98,7 @@ function captureEnglishSnapshotOnce(): void {
   englishDocTitle = document.title;
   englishHtmlSnapshot = new Map();
   document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+    if (el.dataset.i18nDynamic === 'true') return;
     englishHtmlSnapshot!.set(el, el.innerHTML);
   });
 }
@@ -135,6 +123,7 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
     if (langSelect) {
       langSelect.setAttribute('aria-label', 'Select language');
     }
+    syncMockDynamicTranslations(resolveLandingText);
     syncThemeUI(getResolvedTheme());
     syncActiveShowcaseHeader();
     return;
@@ -151,11 +140,13 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
       langSelect.setAttribute('aria-label', dict['nav.langAria']);
     }
     document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+      if (el.dataset.i18nDynamic === 'true') return;
       const key = el.dataset.i18n as LandingTranslationKey | undefined;
       if (key && key in dict) {
         el.textContent = dict[key];
       }
     });
+    syncMockDynamicTranslations(resolveLandingText);
     syncThemeUI(getResolvedTheme());
     syncActiveShowcaseHeader();
   } catch {
@@ -206,16 +197,14 @@ function initThemeToggle(): void {
 
 function initShowcaseTabs(): void {
   const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-showcase-tab]'));
-  const imgEl = document.getElementById('hero-shot-img') as HTMLImageElement | null;
-  if (tabs.length === 0 || !imgEl) return;
+  const panels = Array.from(document.querySelectorAll<HTMLElement>('[data-hero-mock]'));
+  if (tabs.length === 0 || panels.length === 0) return;
 
   for (const tab of tabs) {
     tab.addEventListener('click', () => {
       const id = tab.dataset.showcaseTab;
       if (!id || !(id in SHOWCASE_SCREENS)) return;
       activeShowcaseId = id;
-      const meta = SHOWCASE_SCREENS[id]!;
-      const theme = getResolvedTheme();
 
       for (const candidate of tabs) {
         const isActive = candidate === tab;
@@ -223,11 +212,11 @@ function initShowcaseTabs(): void {
         candidate.classList.toggle('showcase-tab-active', isActive);
       }
 
+      for (const panel of panels) {
+        panel.hidden = panel.dataset.heroMock !== id;
+      }
+
       syncActiveShowcaseHeader();
-      imgEl.dataset.dark = meta.darkSrc;
-      imgEl.dataset.light = meta.lightSrc;
-      imgEl.alt = meta.alt;
-      imgEl.setAttribute('src', theme === 'dark' ? meta.darkSrc : meta.lightSrc);
     });
   }
 }
@@ -256,6 +245,8 @@ function initYouTubeFacade(): void {
   });
 }
 
+// Mount interactive app mocks BEFORE language switcher so English snapshots cover mock labels too
+initAppMocks();
 initThemeToggle();
 initShowcaseTabs();
 initYouTubeFacade();

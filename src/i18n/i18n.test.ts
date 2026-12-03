@@ -1,4 +1,5 @@
 import indexHtml from '../../index.html?raw';
+import landingMocksSource from '../landing/landingMocks.ts?raw';
 import { describe, expect, it } from 'vitest';
 import { parseBackup, serializeBackup } from '../domain/backup';
 import { createInitialPracticeData, normalizePracticeData } from '../state/storage';
@@ -75,14 +76,18 @@ describe('i18n catalog & zero-overhead loader', () => {
     );
   });
 
-  it('loads all 10 non-English landing packs with 100% key parity and valid index.html data-i18n bindings', async () => {
+  it('loads all 10 non-English landing packs with 100% key parity and valid index.html + landingMocks data-i18n bindings', async () => {
     const htmlKeys = [...indexHtml.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]!);
+    const mockKeys = [...landingMocksSource.matchAll(/data-i18n="(mock\.[^"]+)"/g)].map(
+      (m) => m[1]!,
+    );
     expect(htmlKeys.length).toBeGreaterThan(30);
+    expect(mockKeys.length).toBeGreaterThan(20);
 
     const enLandingKeys = Object.keys(landingEn) as LandingTranslationKey[];
     const enLandingKeySet = new Set<string>(enLandingKeys);
-    for (const k of htmlKeys) {
-      expect(enLandingKeySet.has(k), `index.html data-i18n="${k}" must exist in landingEn`).toBe(
+    for (const k of [...htmlKeys, ...mockKeys]) {
+      expect(enLandingKeySet.has(k), `landing data-i18n="${k}" must exist in landingEn`).toBe(
         true,
       );
     }

@@ -208,18 +208,29 @@
                   <span id="hero-shot-badge" class="shot-badge">Desktop release</span>
                 </div>
                 <div class="shot-viewport">
-                  <img
-                    id="hero-shot-img"
-                    src="./screenshots/songs-dark.webp"
-                    data-dark="./screenshots/songs-dark.webp"
-                    data-light="./screenshots/songs-light.webp"
-                    alt="guitarist.tools Songs Studio showing multi-stem waveforms, loop controls, and the Smart Metronome bar"
-                    width="1440"
-                    height="900"
-                    fetchpriority="high"
-                    decoding="async"
-                    class="shot-img"
-                  />
+                  <div
+                    class="app-mock-host"
+                    data-hero-mock="songs"
+                    data-app-mock="songs"
+                    role="region"
+                    aria-label="Interactive preview of Songs Studio"
+                  ></div>
+                  <div
+                    class="app-mock-host"
+                    data-hero-mock="tabs"
+                    data-app-mock="tabs"
+                    role="region"
+                    aria-label="Interactive preview of Tabs Library and Editor"
+                    hidden
+                  ></div>
+                  <div
+                    class="app-mock-host"
+                    data-hero-mock="rigs"
+                    data-app-mock="rigs"
+                    role="region"
+                    aria-label="Interactive preview of Rig Builder"
+                    hidden
+                  ></div>
                 </div>
               </figure>
             </div>
@@ -277,17 +288,12 @@
                       <span class="shot-badge" data-i18n="showcase.badgeDesktop">Desktop release</span>
                     </div>
                     <div class="shot-viewport">
-                      <img
-                        src="./screenshots/songs-dark.webp"
-                        data-dark="./screenshots/songs-dark.webp"
-                        data-light="./screenshots/songs-light.webp"
-                        alt="guitarist.tools Songs Studio showing multi-stem waveforms, loop controls, and the Smart Metronome bar"
-                        width="1440"
-                        height="900"
-                        loading="lazy"
-                        decoding="async"
-                        class="shot-img"
-                      />
+                      <div
+                        class="app-mock-host"
+                        data-app-mock="songs"
+                        role="region"
+                        aria-label="Interactive preview of Songs Studio"
+                      ></div>
                     </div>
                   </figure>
                 </div>
@@ -330,17 +336,12 @@
                       <span class="shot-badge" data-i18n="showcase.badgeWebDesktop">Web &amp; Desktop</span>
                     </div>
                     <div class="shot-viewport">
-                      <img
-                        src="./screenshots/tabs-dark.webp"
-                        data-dark="./screenshots/tabs-dark.webp"
-                        data-light="./screenshots/tabs-light.webp"
-                        alt="guitarist.tools Tab Editor showing labeled studio toolbar bands, guitar tablature with bends and vibrato, and rig playback selector"
-                        width="1440"
-                        height="900"
-                        loading="lazy"
-                        decoding="async"
-                        class="shot-img"
-                      />
+                      <div
+                        class="app-mock-host"
+                        data-app-mock="tabs"
+                        role="region"
+                        aria-label="Interactive preview of Tabs Library and Editor"
+                      ></div>
                     </div>
                   </figure>
                 </div>
@@ -383,17 +384,12 @@
                       <span class="shot-badge" data-i18n="showcase.badgeWebDesktop">Web &amp; Desktop</span>
                     </div>
                     <div class="shot-viewport">
-                      <img
-                        src="./screenshots/rig-dark.webp"
-                        data-dark="./screenshots/rig-dark.webp"
-                        data-light="./screenshots/rig-light.webp"
-                        alt="guitarist.tools Rig Builder showing an EVH 5150 III Neural Amp Modeler head, Mesa 4x12 cabinet IR, reverb, and Tube Screamer pedalboard"
-                        width="1440"
-                        height="900"
-                        loading="lazy"
-                        decoding="async"
-                        class="shot-img"
-                      />
+                      <div
+                        class="app-mock-host"
+                        data-app-mock="rigs"
+                        role="region"
+                        aria-label="Interactive preview of Rig Builder"
+                      ></div>
                     </div>
                   </figure>
                 </div>
@@ -578,19 +574,6 @@
         </div>
       </footer>
     </div>
-    <script>
-      (function () {
-        var meta = document.querySelector('meta[name="color-scheme"]');
-        var c = meta && meta.content;
-        var dark = c === 'dark' || (c !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        if (!dark) {
-          var imgs = document.querySelectorAll('img[data-light]');
-          for (var i = 0; i < imgs.length; i++) {
-            imgs[i].setAttribute('src', imgs[i].getAttribute('data-light'));
-          }
-        }
-      })();
-    </script>
     <script type="module" src="/src/landing/landing.ts"></script>
   </body>
 </html>

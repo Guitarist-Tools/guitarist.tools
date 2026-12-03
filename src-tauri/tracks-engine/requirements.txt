@@ -9,6 +9,8 @@ numpy>=1.26.0; sys_platform != "darwin" or platform_machine != "x86_64"
 audioread>=3.0.0
 librosa>=0.10.2,<1.0; sys_platform == "darwin" and platform_machine == "x86_64"
 librosa>=0.10.2; sys_platform != "darwin" or platform_machine != "x86_64"
+numba<0.63; sys_platform == "darwin" and platform_machine == "x86_64"
+llvmlite<0.46; sys_platform == "darwin" and platform_machine == "x86_64"
 onnxruntime>=1.19.0,<1.24; sys_platform == "darwin" and platform_machine == "x86_64"
 onnxruntime>=1.19.0; sys_platform != "darwin" or platform_machine != "x86_64"
 torch==2.2.2; sys_platform == "darwin" and platform_machine == "x86_64"

@@ -1024,6 +1024,11 @@ mod tests {
                 content.contains("demucs==4.0.1; sys_platform == \"darwin\" and platform_machine == \"x86_64\""),
                 "{label} must pin demucs==4.0.1 on macOS Intel x86_64 (avoids sphn>=0.1.12 without x86_64 wheels)"
             );
+            assert!(
+                content.contains("numba<0.63; sys_platform == \"darwin\" and platform_machine == \"x86_64\"")
+                    && content.contains("llvmlite<0.46; sys_platform == \"darwin\" and platform_machine == \"x86_64\""),
+                "{label} must pin numba<0.63 and llvmlite<0.46 on macOS Intel x86_64 (last prebuilt x86_64 wheels)"
+            );
         }
     }
 

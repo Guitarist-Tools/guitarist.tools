@@ -10,7 +10,11 @@ import {
 } from '../i18n/catalog';
 import type { LandingDictionary, LandingTranslationKey } from '../i18n/landing/en';
 import { loadLandingDictionary } from '../i18n/landing/loader';
-import { initAppMocks, syncMockDynamicTranslations } from './landingMocks';
+import {
+  activateLiveRigMock,
+  initAppMocks,
+  syncMockDynamicTranslations,
+} from './landingMocks';
 
 const THEME_KEY = 'color-scheme';
 const YOUTUBE_ID = 'UYn9fmuRc7U';
@@ -123,7 +127,7 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
     if (langSelect) {
       langSelect.setAttribute('aria-label', 'Select language');
     }
-    syncMockDynamicTranslations(resolveLandingText);
+    syncMockDynamicTranslations('en', resolveLandingText);
     syncThemeUI(getResolvedTheme());
     syncActiveShowcaseHeader();
     return;
@@ -146,7 +150,7 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
         el.textContent = dict[key];
       }
     });
-    syncMockDynamicTranslations(resolveLandingText);
+    syncMockDynamicTranslations(locale, resolveLandingText);
     syncThemeUI(getResolvedTheme());
     syncActiveShowcaseHeader();
   } catch {
@@ -213,9 +217,15 @@ function initShowcaseTabs(): void {
       }
 
       for (const panel of panels) {
-        panel.hidden = panel.dataset.heroMock !== id;
+        const isTarget = panel.dataset.heroMock === id;
+        panel.hidden = !isTarget;
+        // Strictly lazy-load real playable NAM Rig Builder ONLY when user opens the Rigs tab
+        if (isTarget && id === 'rigs') {
+          activateLiveRigMock(panel);
+        }
       }
 
+      window.dispatchEvent(new Event('resize'));
       syncActiveShowcaseHeader();
     });
   }

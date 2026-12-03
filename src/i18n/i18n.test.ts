@@ -1,5 +1,8 @@
 import indexHtml from '../../index.html?raw';
-import landingMocksSource from '../landing/landingMocks.ts?raw';
+import landingMockShellSource from '../landing/landingMockShell.ts?raw';
+import landingSongsMockSource from '../landing/landingSongsMock.ts?raw';
+import landingTabsMockSource from '../landing/landingTabsMock.ts?raw';
+import landingRigFacadeSource from '../landing/landingRigFacade.ts?raw';
 import { describe, expect, it } from 'vitest';
 import { parseBackup, serializeBackup } from '../domain/backup';
 import { createInitialPracticeData, normalizePracticeData } from '../state/storage';
@@ -78,7 +81,13 @@ describe('i18n catalog & zero-overhead loader', () => {
 
   it('loads all 10 non-English landing packs with 100% key parity and valid index.html + landingMocks data-i18n bindings', async () => {
     const htmlKeys = [...indexHtml.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]!);
-    const mockKeys = [...landingMocksSource.matchAll(/data-i18n="(mock\.[^"]+)"/g)].map(
+    const allMockSources = [
+      landingMockShellSource,
+      landingSongsMockSource,
+      landingTabsMockSource,
+      landingRigFacadeSource,
+    ].join('\n');
+    const mockKeys = [...allMockSources.matchAll(/data-i18n="(mock\.[^"]+)"/g)].map(
       (m) => m[1]!,
     );
     expect(htmlKeys.length).toBeGreaterThan(30);

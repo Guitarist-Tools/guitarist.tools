@@ -54,26 +54,34 @@ jobs:
         run: npm run lint && npm run test && npm run build
 
   build-desktop:
-    name: Build Desktop (${{ matrix.label }})
+    name: Build Desktop & AI Runtime (${{ matrix.label }})
     needs: verify
     strategy:
       fail-fast: false
       matrix:
         include:
           - label: macOS Apple Silicon (ARM64)
-            platform: macos-latest
+            platform: macos-15
+            os: macos
+            arch: aarch64
             target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
           - label: macOS Intel (x64)
-            platform: macos-latest
+            platform: macos-15-intel
+            os: macos
+            arch: x86_64
             target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
           - label: Windows (x64)
             platform: windows-latest
+            os: windows
+            arch: x86_64
             target: x86_64-pc-windows-msvc
             args: --target x86_64-pc-windows-msvc
           - label: Linux (x64)
             platform: ubuntu-22.04
+            os: linux
+            arch: x86_64
             target: x86_64-unknown-linux-gnu
             args: --target x86_64-unknown-linux-gnu
 
@@ -99,7 +107,7 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: Install Linux Tauri & ALSA audio dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: matrix.os == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -115,14 +123,13 @@ jobs:
         run: npm ci
 
       - name: Run Rust audio backend unit tests
-        if: matrix.target != 'x86_64-apple-darwin'
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Stage bundled standalone sidecars (FFmpeg, FFprobe)
         run: node scripts/fetch-sidecars.mjs --target ${{ matrix.target }}
 
       - name: Configure macOS signing environment
-        if: matrix.platform == 'macos-latest'
+        if: matrix.os == 'macos'
         shell: bash
         env:
           RAW_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -181,47 +188,13 @@ jobs:
           args: ${{ matrix.args }}
 
       - name: Verify macOS app bundle signature
-        if: matrix.platform == 'macos-latest'
+        if: matrix.os == 'macos'
         shell: bash
         run: |
           APP_PATH="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Guitarist Tools.app"
           test -d "$APP_PATH"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           codesign -dv --verbose=2 "$APP_PATH" 2>&1
-
-  build-runtime-packs:
-    name: Build Verified AI Runtime Pack (${{ matrix.label }})
-    needs: [verify, build-desktop]
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: macOS Apple Silicon (ARM64)
-            platform: macos-latest
-            os: macos
-            arch: aarch64
-          - label: macOS Intel (x64)
-            platform: macos-15-intel
-            os: macos
-            arch: x86_64
-          - label: Windows (x64)
-            platform: windows-latest
-            os: windows
-            arch: x86_64
-          - label: Linux (x64)
-            platform: ubuntu-22.04
-            os: linux
-            arch: x86_64
-
-    runs-on: ${{ matrix.platform }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
 
       - name: Install Astral uv
         uses: astral-sh/setup-uv@v5
@@ -235,7 +208,14 @@ jobs:
         shell: bash
         run: |
           TAG="${{ needs.verify.outputs.tag }}"
-          gh release upload "$TAG" \
-            "dist-runtime/tracks-runtime-${{ matrix.os }}-${{ matrix.arch }}.tar.gz" \
-            "dist-runtime/tracks-runtime-${{ matrix.os }}-${{ matrix.arch }}.tar.gz.sha256" \
-            --clobber
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" \
+              "dist-runtime/tracks-runtime-${{ matrix.os }}-${{ matrix.arch }}.tar.gz" \
+              "dist-runtime/tracks-runtime-${{ matrix.os }}-${{ matrix.arch }}.tar.gz.sha256" \
+              --clobber; then
+              exit 0
+            fi
+            echo "gh release upload attempt ${attempt} failed; retrying in 5s..."
+            sleep 5
+          done
+          exit 1

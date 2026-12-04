@@ -8,12 +8,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from app.config import DEFAULT_ALLOWED_EXTENSIONS
 from app.engines.ensemble import map_separator_outputs
 from app.engines.guitar_splitter import separate_lead_and_rhythm
 from app.errors import UnsupportedMediaError
 from app.services.media import extract_normalized_wav, probe_media, validate_filename
 
-ALLOWED = frozenset({".mp3", ".mp4", ".wav"})
+ALLOWED = DEFAULT_ALLOWED_EXTENSIONS
 
 
 def _generate_fixture(command: list[str]) -> None:
@@ -23,7 +24,41 @@ def _generate_fixture(command: list[str]) -> None:
 def test_should_accept_supported_audio_and_video_extensions() -> None:
     assert validate_filename("song.MP3", ALLOWED) == ".mp3"
     assert validate_filename("clip.mp4", ALLOWED) == ".mp4"
+    assert validate_filename("track.m4a", ALLOWED) == ".m4a"
     assert validate_filename("master.wav", ALLOWED) == ".wav"
+    assert validate_filename("lossless.FLAC", ALLOWED) == ".flac"
+    assert validate_filename("vorbis.ogg", ALLOWED) == ".ogg"
+    assert validate_filename("audio.oga", ALLOWED) == ".oga"
+    assert validate_filename("podcast_jam.opus", ALLOWED) == ".opus"
+
+
+def test_should_extract_normalized_stereo_wav_from_flac_ogg_and_opus(tmp_path: Path) -> None:
+    fixtures = [
+        ("sample.flac", ["-c:a", "flac"]),
+        ("sample.ogg", ["-c:a", "libvorbis"]),
+        ("sample.opus", ["-c:a", "libopus"]),
+    ]
+    for filename, codec_args in fixtures:
+        src_path = tmp_path / filename
+        _generate_fixture(
+            [
+                "ffmpeg",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1.2",
+                *codec_args,
+                str(src_path),
+            ]
+        )
+        probe = probe_media(src_path)
+        out_wav = extract_normalized_wav(src_path, tmp_path / f"{src_path.stem}_norm.wav", sample_rate=44100)
+        out_probe = probe_media(out_wav)
+        assert probe.has_audio is True
+        assert probe.duration_seconds == pytest.approx(1.2, abs=0.25)
+        assert out_probe.channels == 2
+        assert out_probe.sample_rate == 44100
 
 
 def test_should_reject_unsupported_extensions() -> None:

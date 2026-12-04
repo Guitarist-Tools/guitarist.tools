@@ -15,7 +15,7 @@ export interface TrackMetadataFormDefaults {
 }
 
 function stripAudioExtension(filename: string): string {
-  return filename.replace(/\.(mp3|mp4|wav|m4a|flac|ogg|aac|webm|mov)$/i, '').trim();
+  return filename.replace(/\.(mp3|mp4|wav|m4a|flac|ogg|oga|opus|aac|webm|mov)$/i, '').trim();
 }
 
 /**

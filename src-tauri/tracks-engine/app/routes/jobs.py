@@ -77,7 +77,7 @@ def build_jobs_router(
         artwork: UploadFile | None = File(default=None),
         original_filename: str | None = Form(default=None),
     ) -> JobRecord:
-        """Accept an MP3, MP4, or WAV upload and queue it for stem separation."""
+        """Accept an audio/video upload (MP3, WAV, FLAC, OGG/Vorbis, Opus, M4A, MP4) and queue it for stem separation."""
         uploaded_name = Path(file.filename or "").name
         extension = validate_filename(uploaded_name, settings.allowed_extensions)
         display_filename = Path(original_filename).name if original_filename and original_filename.strip() else uploaded_name

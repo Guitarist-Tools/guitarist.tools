@@ -8,7 +8,9 @@ from pathlib import Path
 
 DEFAULT_MAX_UPLOAD_BYTES = 200 * 1024 * 1024  # 200 MB
 DEFAULT_SAMPLE_RATE = 44100
-DEFAULT_ALLOWED_EXTENSIONS = frozenset({".mp3", ".mp4", ".wav"})
+DEFAULT_ALLOWED_EXTENSIONS = frozenset(
+    {".mp3", ".mp4", ".m4a", ".wav", ".flac", ".ogg", ".oga", ".opus"}
+)
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:5179",
     "http://127.0.0.1:5179",

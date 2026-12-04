@@ -60,5 +60,18 @@ describe('trackMetadata', () => {
       songTitle: 'solo_take_04',
       album: '',
     });
+
+    for (const filename of [
+      'Metallica - Orion.flac',
+      'Metallica - Orion.ogg',
+      'Metallica - Orion.oga',
+      'Metallica - Orion.opus',
+    ]) {
+      expect(getInitialMetadataFormValues(makeJob({ original_filename: filename }))).toEqual({
+        artist: 'Metallica',
+        songTitle: 'Orion',
+        album: '',
+      });
+    }
   });
 });

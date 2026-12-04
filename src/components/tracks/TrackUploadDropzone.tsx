@@ -11,7 +11,8 @@ interface TrackUploadDropzoneProps {
   readonly onSubmit: (file: File, options: TrackUploadOptions) => void;
 }
 
-const ACCEPTED_EXTENSIONS = '.mp3,.mp4,.wav,audio/mpeg,audio/wav,video/mp4';
+const ACCEPTED_EXTENSIONS =
+  '.mp3,.wav,.flac,.ogg,.oga,.opus,.m4a,.mp4,audio/mpeg,audio/wav,audio/flac,audio/x-flac,audio/ogg,audio/opus,audio/mp4,video/mp4';
 
 const MODE_OPTIONS: readonly {
   readonly value: SeparationMode;
@@ -102,9 +103,9 @@ export function TrackUploadDropzone({
             </>
           ) : (
             <>
-              <span className={styles.dropTitle}>Drop an MP3, MP4, or WAV track here</span>
+              <span className={styles.dropTitle}>Drop an MP3, WAV, FLAC, OGG, Opus, or MP4 track here</span>
               <span className={styles.dropSub}>
-                Audio is extracted locally via FFmpeg and saved to your portable Desktop data folder
+                Audio is decoded locally and saved to your portable Desktop data folder
               </span>
             </>
           )}

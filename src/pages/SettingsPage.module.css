@@ -266,7 +266,7 @@
     padding: 0;
     border-radius: var(--radius-full);
     border: 1px solid var(--border-strong);
-    background: light-dark(var(--gray-300), var(--surface-sunken));
+    background: var(--surface-sunken);
     cursor: pointer;
     transition: background-color var(--duration-fast) var(--ease-standard),
       border-color var(--duration-fast) var(--ease-standard);

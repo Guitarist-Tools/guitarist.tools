@@ -5,7 +5,7 @@
     border-block-end: 1px solid color-mix(in oklab, var(--accent-primary) 26%, var(--border-subtle));
     padding-block: 0.35rem;
     padding-inline: clamp(var(--space-4), 3vw, var(--space-8));
-    transition: opacity var(--duration-base) var(--ease-standard);
+    transition: opacity var(--duration-normal) var(--ease-standard);
   }
 
   .inner {

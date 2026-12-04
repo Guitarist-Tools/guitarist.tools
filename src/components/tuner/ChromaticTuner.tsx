@@ -162,12 +162,11 @@ export function ChromaticTuner() {
 
         <div className={styles.statusRow} aria-live="polite">
           <span className={styles.statusLabel}>{statusText}</span>
-          {hasNote && (
-            <span className={`${styles.centsDetail} mono-tabular`}>
-              {smoothed.cents > 0 ? '+' : ''}
-              {Math.round(smoothed.cents)}¢ · {smoothed.hz.toFixed(1)} Hz
-            </span>
-          )}
+          <span className={`${styles.centsDetail} mono-tabular`}>
+            {hasNote
+              ? `${smoothed.cents > 0 ? '+' : ''}${Math.round(smoothed.cents)}¢ · ${smoothed.hz.toFixed(1)} Hz`
+              : '\u00A0'}
+          </span>
         </div>
       </div>
 

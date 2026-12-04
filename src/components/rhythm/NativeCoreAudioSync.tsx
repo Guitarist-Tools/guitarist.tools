@@ -1036,15 +1036,20 @@ export function NativeCoreAudioSync({
           <div>
             <div className={styles.badges}>
               <h3 className={styles.cardHeading}>Live Waveform vs. Metronome Grid (1 Bar)</h3>
-              {isPlaying && (
-                <Badge tone={barPhase.mode === 'rest' ? 'info' : 'success'}>
-                  {barPhase.mode === 'rest'
-                    ? `REST · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}${activeSlot >= 12 ? ' · GET READY!' : ''}`
-                    : restBars > 0
-                      ? `PLAY · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}`
-                      : 'PLAYING'}
-                </Badge>
-              )}
+              <Badge
+                className="mono-tabular"
+                tone={!isPlaying ? 'neutral' : barPhase.mode === 'rest' ? 'info' : 'success'}
+              >
+                <span style={{ display: 'inline-block', minInlineSize: '13.5rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                  {!isPlaying
+                    ? 'IDLE'
+                    : barPhase.mode === 'rest'
+                      ? `REST · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}${activeSlot >= 12 ? ' · GET READY!' : ''}`
+                      : restBars > 0
+                        ? `PLAY · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}`
+                        : 'PLAYING'}
+                </span>
+              </Badge>
             </div>
             <p className={styles.cardHint}>{pattern.coachingTip}</p>
           </div>

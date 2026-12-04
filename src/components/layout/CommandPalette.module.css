@@ -38,6 +38,7 @@
     gap: 2px;
     max-block-size: 20rem;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     margin: 0;
     padding: 0;
     list-style: none;

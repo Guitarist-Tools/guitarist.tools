@@ -253,6 +253,7 @@
   .modalBody {
     padding: var(--space-4);
     overflow-y: auto;
+    scrollbar-gutter: stable;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);

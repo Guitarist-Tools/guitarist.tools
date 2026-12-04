@@ -770,11 +770,13 @@ export function TabBuilderToolbar({
                 )}
                 <span
                   className={`${styles.matchPill} ${matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}
+                  style={{ minInlineSize: '6.8rem', justifyContent: 'center' }}
                 >
                   {matchNoteLabel ? `Note: ${matchNoteLabel}` : 'Listening…'}
                 </span>
                 <span
                   className={`${styles.matchPill} ${matchTotalCount > 0 && matchAccuracyPct >= 80 ? styles.matchPillSuccess : styles.matchPillAccent} mono-tabular`}
+                  style={{ minInlineSize: '10.5rem', justifyContent: 'center' }}
                 >
                   {loopEnabled ? `Pass ${matchLoopPass} · ` : ''}
                   {matchAccuracyPct}% ({matchHitCount}/{matchTotalCount})

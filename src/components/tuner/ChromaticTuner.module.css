@@ -142,6 +142,7 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-1);
+    min-block-size: 2.75rem;
     text-align: center;
   }
 
@@ -153,6 +154,7 @@
   .centsDetail {
     font-size: var(--text-xs);
     color: var(--text-secondary);
+    min-block-size: 1.15rem;
   }
 
   .stringsGrid {

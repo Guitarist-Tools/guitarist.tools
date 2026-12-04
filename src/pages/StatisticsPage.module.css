@@ -70,6 +70,7 @@
     display: flex;
     align-items: baseline;
     gap: var(--space-2);
+    white-space: nowrap;
   }
 
   .statValue {
@@ -77,11 +78,13 @@
     font-weight: var(--weight-semibold);
     letter-spacing: -0.02em;
     color: var(--text-primary);
+    white-space: nowrap;
   }
 
   .statHint {
     font-size: var(--text-2xs);
     color: var(--text-muted);
+    min-block-size: 1.15rem;
   }
 
   .deltaPositive {

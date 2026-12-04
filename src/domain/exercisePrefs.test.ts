@@ -110,4 +110,106 @@ describe('exercisePrefs normalization', () => {
     });
     expect(fallbackBarre.strumming.singleChordId).toBe('F');
   });
+
+  it('normalizes exercisesNav, callResponse, gallop speedRamp, tabPlayer autoAdvance/speedRamp, and rampMinAccuracyPct', () => {
+    const normalized = normalizeExercisePreferences({
+      exercisesNav: {
+        lastTab: 'call-response',
+        railCollapsed: true,
+      },
+      callResponse: {
+        difficulty: 'advanced',
+        bars: 2,
+        bpm: 132,
+        clickEnabled: false,
+        earMode: true,
+        autoLoop: false,
+        speedRamp: {
+          enabled: true,
+          startValue: 90,
+          targetValue: 140,
+          stepValue: 10,
+          passesPerStep: 3,
+          minAccuracyPct: 85,
+        },
+      },
+      gallop: {
+        speedRamp: {
+          enabled: true,
+          startValue: 120,
+          targetValue: 180,
+          stepValue: 5,
+          passesPerStep: 4,
+          minAccuracyPct: 90,
+        },
+      },
+      openChords: { rampMinAccuracyPct: 88 },
+      barreChords: { rampMinAccuracyPct: 140 },
+      strumming: { rampMinAccuracyPct: -20 },
+      tabPlayer: {
+        autoAdvance: true,
+        speedRamp: {
+          enabled: true,
+          startValue: 70,
+          targetValue: 110,
+          stepValue: 5,
+          passesPerStep: 2,
+          minAccuracyPct: 80,
+        },
+      },
+    });
+
+    expect(normalized.exercisesNav).toEqual({
+      lastTab: 'call-response',
+      railCollapsed: true,
+    });
+    expect(normalized.callResponse).toEqual({
+      difficulty: 'advanced',
+      bars: 2,
+      bpm: 132,
+      clickEnabled: false,
+      earMode: true,
+      autoLoop: false,
+      speedRamp: {
+        enabled: true,
+        startValue: 90,
+        targetValue: 140,
+        stepValue: 10,
+        passesPerStep: 3,
+        minAccuracyPct: 85,
+      },
+    });
+    expect(normalized.gallop.speedRamp).toEqual({
+      enabled: true,
+      startValue: 120,
+      targetValue: 180,
+      stepValue: 5,
+      passesPerStep: 4,
+      minAccuracyPct: 90,
+    });
+    expect(normalized.openChords.rampMinAccuracyPct).toBe(88);
+    expect(normalized.barreChords.rampMinAccuracyPct).toBe(100);
+    expect(normalized.strumming.rampMinAccuracyPct).toBe(0);
+    expect(normalized.tabPlayer.autoAdvance).toBe(true);
+    expect(normalized.tabPlayer.speedRamp).toEqual({
+      enabled: true,
+      startValue: 70,
+      targetValue: 110,
+      stepValue: 5,
+      passesPerStep: 2,
+      minAccuracyPct: 80,
+    });
+  });
+
+  it('falls back safely when exercisesNav or callResponse fields are invalid', () => {
+    const normalized = normalizeExercisePreferences({
+      exercisesNav: { lastTab: 'unknown-tab' as never, railCollapsed: 'yes' as never },
+      callResponse: { difficulty: 'expert' as never, bars: 4 as never, bpm: 999 },
+    });
+
+    expect(normalized.exercisesNav).toEqual(DEFAULT_EXERCISE_PREFS.exercisesNav);
+    expect(normalized.callResponse.difficulty).toBe(DEFAULT_EXERCISE_PREFS.callResponse.difficulty);
+    expect(normalized.callResponse.bars).toBe(DEFAULT_EXERCISE_PREFS.callResponse.bars);
+    expect(normalized.callResponse.bpm).toBe(240);
+  });
 });

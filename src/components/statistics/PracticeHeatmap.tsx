@@ -113,16 +113,18 @@ export function PracticeHeatmap({
                 : noPracticeLabel}
             </span>
           </div>
-          {activeCell.runCount > 0 && (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="open_in_new"
-              onClick={() => onInspectDay(activeCell)}
-            >
-              {inspectDayLabel}
-            </Button>
-          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="open_in_new"
+            className={activeCell.runCount > 0 ? undefined : styles.dayDetailActionHidden}
+            disabled={activeCell.runCount === 0}
+            tabIndex={activeCell.runCount > 0 ? 0 : -1}
+            aria-hidden={activeCell.runCount === 0}
+            onClick={() => onInspectDay(activeCell)}
+          >
+            {inspectDayLabel}
+          </Button>
         </div>
       )}
     </Card>

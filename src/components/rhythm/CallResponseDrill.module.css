@@ -236,6 +236,10 @@
   }
 
   .phasePill {
+    min-inline-size: 4.9rem;
+    text-align: center;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
     padding: 0.22rem 0.58rem;
     border-radius: var(--radius-full);
     border: 1px solid var(--border-subtle);
@@ -417,7 +421,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
-    min-block-size: 2rem;
+    min-block-size: 2.35rem;
   }
 
   .feelHint {
@@ -460,11 +464,10 @@
   }
 
   .statsRow {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-4);
+    gap: var(--space-3);
   }
 
   .statItem {

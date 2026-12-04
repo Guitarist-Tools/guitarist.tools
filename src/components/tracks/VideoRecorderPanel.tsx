@@ -74,7 +74,7 @@ export const RecorderElapsedText = memo(function RecorderElapsedText({
   }, [getElapsedSec, subscribeElapsed, prefix, suffix]);
 
   return (
-    <span ref={spanRef}>
+    <span ref={spanRef} className="mono-tabular">
       {prefix}
       {formatRecordingDuration(getElapsedSec())}
       {suffix}

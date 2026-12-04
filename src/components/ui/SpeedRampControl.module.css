@@ -57,6 +57,9 @@
   }
 
   .progressTag {
+    min-inline-size: 2.2rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
     font-size: 0.64rem;
     padding: 0.04rem 0.28rem;
     border-radius: var(--radius-xs);

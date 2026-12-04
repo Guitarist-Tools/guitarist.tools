@@ -859,9 +859,17 @@ export function StrummingPatternsDrill() {
           ) : (
             <span className={styles.nextChordHint}>Right-hand rhythm focus</span>
           )}
-          {lastBarAccuracy !== null && (
-            <span className={`${styles.accuracyPill} mono-tabular`}>{lastBarAccuracy}%</span>
-          )}
+          <span
+            className={`${styles.accuracyPill} mono-tabular`}
+            style={{
+              minInlineSize: '3.2rem',
+              textAlign: 'center',
+              visibility: lastBarAccuracy !== null ? 'visible' : 'hidden',
+            }}
+            aria-hidden={lastBarAccuracy === null}
+          >
+            {lastBarAccuracy !== null ? `${lastBarAccuracy}%` : '—'}
+          </span>
         </div>
 
         {practiceMode === 'progression' ? (
@@ -905,11 +913,21 @@ export function StrummingPatternsDrill() {
               </span>
             )}
           </div>
-        ) : completedCycles > 0 ? (
-          <span className={`${styles.cycleCount} mono-tabular`}>
-            {completedCycles} {completedCycles === 1 ? 'bar' : 'bars'}
-          </span>
-        ) : null}
+        ) : (
+          <div className={styles.cycleStrip}>
+            <span
+              className={`${styles.cycleCount} mono-tabular`}
+              style={{
+                visibility: completedCycles > 0 ? 'visible' : 'hidden',
+              }}
+              aria-hidden={completedCycles === 0}
+            >
+              {completedCycles > 0
+                ? `${completedCycles} ${completedCycles === 1 ? 'bar' : 'bars'}`
+                : '0 bars'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* 8-Slot Strumming Pattern Lane (1 & 2 & 3 & 4 &) */}

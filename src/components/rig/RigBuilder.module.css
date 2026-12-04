@@ -42,8 +42,8 @@
   }
 
   .namStatusBadge {
-    min-inline-size: 6.5rem;
-    max-inline-size: 9rem;
+    min-inline-size: 8.4rem;
+    max-inline-size: 10rem;
     justify-content: center;
     text-align: center;
     white-space: nowrap;
@@ -100,7 +100,7 @@
 
   .chainStrip {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
@@ -110,6 +110,19 @@
     background: var(--surface-panel);
     font-size: var(--text-xs);
     color: var(--text-secondary);
+    overflow: hidden;
+  }
+
+  .chainStrip > span:first-child {
+    min-inline-size: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chainStrip > span:last-child {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   /* Dark Anodized Dual-Rail Studio Rack */

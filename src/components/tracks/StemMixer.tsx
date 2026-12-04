@@ -68,7 +68,6 @@ import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import {
   advanceSpeedRampOnPass,
-  createDefaultPercentRampConfig,
   createInitialSpeedRampState,
   SONG_SPEED_RAMP_BOUNDS,
   type SpeedRampConfig,
@@ -165,17 +164,15 @@ export function StemMixer({
   const [loopEnabled, setLoopEnabled] = useState(false);
   const [loopRange, setLoopRange] = useState<TrackLoopRange | null>(null);
   const [draftLoop, setDraftLoop] = useState<TrackLoopRange | null>(null);
-  const [speedRampConfig, setSpeedRampConfig] = useState<SpeedRampConfig>(() =>
-    createDefaultPercentRampConfig(SONG_SPEED_RAMP_BOUNDS),
-  );
+  const speedRampConfig = trackPrefs.songSpeedRamp;
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
-    createInitialSpeedRampState(
-      createDefaultPercentRampConfig(SONG_SPEED_RAMP_BOUNDS),
-      SONG_SPEED_RAMP_BOUNDS,
-    ),
+    createInitialSpeedRampState(trackPrefs.songSpeedRamp, SONG_SPEED_RAMP_BOUNDS),
   );
   const speedRampConfigRef = useRef(speedRampConfig);
   const speedRampStateRef = useRef(speedRampState);
+  useEffect(() => {
+    speedRampConfigRef.current = speedRampConfig;
+  }, [speedRampConfig]);
   const prevLoopPassRef = useRef(1);
   const [chapterSelectState, setChapterSelectState] = useState<{
     readonly contextKey: string;
@@ -534,8 +531,8 @@ export function StemMixer({
     (next: SpeedRampConfig) => {
       const wasEnabled = speedRampConfigRef.current.enabled;
       const startChanged = next.startValue !== speedRampConfigRef.current.startValue;
-      setSpeedRampConfig(next);
       speedRampConfigRef.current = next;
+      updateTrackStudioPrefs({ songSpeedRamp: next });
 
       if (next.enabled && (!wasEnabled || startChanged)) {
         const fresh = createInitialSpeedRampState(next, SONG_SPEED_RAMP_BOUNDS);
@@ -549,7 +546,7 @@ export function StemMixer({
         }
       }
     },
-    [loopEnabled, scheduleMixPresetSave, setAudioPlaybackRate],
+    [loopEnabled, scheduleMixPresetSave, setAudioPlaybackRate, updateTrackStudioPrefs],
   );
 
   const handleResetSpeedRamp = useCallback(() => {

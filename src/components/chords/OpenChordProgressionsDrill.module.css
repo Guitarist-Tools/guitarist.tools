@@ -184,6 +184,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.35rem;
+    min-block-size: 2rem;
   }
 
   .cycleEntry {
@@ -234,6 +235,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
+    min-block-size: 1.35rem;
   }
 
   .beatDots {
@@ -490,6 +492,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
+    min-block-size: 1.85rem;
     font-size: var(--text-xs);
     color: var(--text-muted);
   }
@@ -532,7 +535,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.45rem;
-    flex: 1 1 20rem;
+    flex: 1 1 100%;
+    min-block-size: 2.15rem;
   }
 
   .patternPicker {

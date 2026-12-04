@@ -1,5 +1,6 @@
 @layer components {
   .wrap {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
@@ -245,10 +246,17 @@
   }
 
   .liveCountIn {
-    padding: 0.18rem 0.5rem;
+    position: absolute;
+    inset-block-start: calc(100% + 0.35rem);
+    inset-inline-start: 0;
+    z-index: 40;
+    white-space: nowrap;
+    pointer-events: none;
+    padding: 0.2rem 0.55rem;
     border-radius: var(--radius-sm);
     background: color-mix(in oklab, var(--accent-primary) 18%, var(--surface-elevated));
     border: 1px solid color-mix(in oklab, var(--accent-primary) 48%, var(--border-subtle));
+    box-shadow: var(--shadow-md);
     color: var(--accent-primary);
     font-size: 0.7rem;
     font-weight: var(--weight-semibold);

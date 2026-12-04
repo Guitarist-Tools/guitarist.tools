@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SONG_SPEED_RAMP_BOUNDS } from './speedRamp';
 import {
   clampRecorderSplitRatio,
   clampSyncedTabZoom,
@@ -89,5 +90,51 @@ describe('trackStudioPrefs', () => {
     expect(prefs.smartMetronomeAccentDownbeat).toBe(false);
     expect(prefs.syncedTabOffsetByJobId).toEqual({ 'job-a': -0.15, 'job-b': 2 });
     expect(prefs.syncedTabKeyByJobId).toEqual({ 'job-a': 'tab-1' });
+  });
+
+  it('persists extraction upload defaults and song speed ramp with bounds clamping', () => {
+    const prefs = normalizeTrackStudioPreferences({
+      defaultSeparationMode: 'ultra_roformer',
+      defaultOutputFormat: 'mp3',
+      defaultSplitGuitar: false,
+      songSpeedRamp: {
+        enabled: true,
+        startValue: 65,
+        targetValue: 100,
+        stepValue: 5,
+        passesPerStep: 3,
+        minAccuracyPct: 0,
+      },
+    });
+
+    expect(prefs.defaultSeparationMode).toBe('ultra_roformer');
+    expect(prefs.defaultOutputFormat).toBe('mp3');
+    expect(prefs.defaultSplitGuitar).toBe(false);
+    expect(prefs.songSpeedRamp).toEqual({
+      enabled: true,
+      startValue: 65,
+      targetValue: 100,
+      stepValue: 5,
+      passesPerStep: 3,
+      minAccuracyPct: 0,
+    });
+
+    const invalid = normalizeTrackStudioPreferences({
+      defaultSeparationMode: 'invalid' as never,
+      defaultOutputFormat: 'flac' as never,
+      songSpeedRamp: {
+        enabled: true,
+        startValue: 10,
+        targetValue: 300,
+        stepValue: 0,
+        passesPerStep: 99,
+        minAccuracyPct: 50,
+      },
+    });
+    expect(invalid.defaultSeparationMode).toBe(DEFAULT_TRACK_STUDIO_PREFS.defaultSeparationMode);
+    expect(invalid.defaultOutputFormat).toBe(DEFAULT_TRACK_STUDIO_PREFS.defaultOutputFormat);
+    expect(invalid.songSpeedRamp.startValue).toBe(SONG_SPEED_RAMP_BOUNDS.min);
+    expect(invalid.songSpeedRamp.targetValue).toBe(SONG_SPEED_RAMP_BOUNDS.max);
+    expect(invalid.songSpeedRamp.stepValue).toBe(1);
   });
 });

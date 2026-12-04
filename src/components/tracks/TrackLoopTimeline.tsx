@@ -920,8 +920,12 @@ export const SongLoopBar = memo(function SongLoopBar({
                 {formatTrackTime(loopRange.startTime)} – {formatTrackTime(loopRange.endTime)}
               </Badge>
             )}
-            {barLabel && <Badge tone="neutral">{barLabel}</Badge>}
-            {isPlaying && <Badge tone="success">Pass {loopPass}</Badge>}
+            {barLabel && <Badge className="mono-tabular" tone="neutral">{barLabel}</Badge>}
+            <Badge className="mono-tabular" tone={isPlaying ? 'success' : 'neutral'}>
+              <span style={{ display: 'inline-block', minInlineSize: '3.6rem', textAlign: 'center' }}>
+                Pass {loopPass}
+              </span>
+            </Badge>
           </>
         ) : (
           <span>Drag across the song waveform (or Alt+Drag anytime), click a section label above, or use Set A / Set B to loop.</span>

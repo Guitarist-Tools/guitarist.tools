@@ -19,7 +19,6 @@ import {
 } from '../../domain/tabModel';
 import {
   advanceSpeedRampOnPass,
-  createDefaultPercentRampConfig,
   createInitialSpeedRampState,
   TAB_SPEED_RAMP_BOUNDS,
   type SpeedRampConfig,
@@ -213,14 +212,9 @@ export function TabBuilderEditor({
 
   const [activeDuration, setActiveDuration] = useState<NoteDurationId>('1/8');
   const [speedRatio, setSpeedRatio] = useState<number>(tabPrefs.speedRatio);
-  const [speedRampConfig, setSpeedRampConfig] = useState<SpeedRampConfig>(() =>
-    createDefaultPercentRampConfig(TAB_SPEED_RAMP_BOUNDS),
-  );
+  const speedRampConfig = tabPrefs.speedRamp;
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
-    createInitialSpeedRampState(
-      createDefaultPercentRampConfig(TAB_SPEED_RAMP_BOUNDS),
-      TAB_SPEED_RAMP_BOUNDS,
-    ),
+    createInitialSpeedRampState(tabPrefs.speedRamp, TAB_SPEED_RAMP_BOUNDS),
   );
   const speedRampConfigRef = useRef(speedRampConfig);
   const speedRampStateRef = useRef(speedRampState);
@@ -229,7 +223,7 @@ export function TabBuilderEditor({
   const matchAccuracyRef = useRef<number | null>(null);
   const updateExercisePrefsRef = useRef(updateExercisePrefs);
   const [volume, setVolume] = useState<number>(tabPrefs.playbackVolume);
-  const [autoAdvance, setAutoAdvance] = useState<boolean>(false);
+  const autoAdvance = tabPrefs.autoAdvance;
   const [guitarInputEnabled, setGuitarInputEnabled] = useState<boolean>(false);
   const [matchEnabled, setMatchEnabled] = useState<boolean>(false);
   const [matchMap, setMatchMap] = useState<Record<string, NoteMatchStatus>>({});
@@ -1778,7 +1772,6 @@ export function TabBuilderEditor({
     (next: SpeedRampConfig) => {
       const wasEnabled = speedRampConfigRef.current.enabled;
       const startChanged = next.startValue !== speedRampConfigRef.current.startValue;
-      setSpeedRampConfig(next);
       speedRampConfigRef.current = next;
 
       if (next.enabled && (!wasEnabled || startChanged)) {
@@ -1788,10 +1781,12 @@ export function TabBuilderEditor({
         lastRampIterationRef.current = 0;
         const ratio = Math.max(0.25, Math.min(1.5, next.startValue / 100));
         setSpeedRatio(ratio);
-        updateExercisePrefs('tabPlayer', { speedRatio: ratio });
+        updateExercisePrefs('tabPlayer', { speedRamp: next, speedRatio: ratio });
         if (!loopEnabledRef.current) {
           setLoopEnabled(true);
         }
+      } else {
+        updateExercisePrefs('tabPlayer', { speedRamp: next });
       }
     },
     [updateExercisePrefs],
@@ -1938,7 +1933,9 @@ export function TabBuilderEditor({
         onToggleAccent={handleToggleAccent}
         onToggleTie={handleToggleTie}
         onClearSelectionOrNote={handleClearSelectionOrNote}
-        onToggleAutoAdvance={() => setAutoAdvance((v) => !v)}
+        onToggleAutoAdvance={() =>
+          updateExercisePrefs('tabPlayer', { autoAdvance: !autoAdvance })
+        }
         onToggleGuitarInput={handleToggleGuitarInput}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         onOpenShortcuts={() => setShortcutsOpen(true)}

@@ -452,6 +452,7 @@ export function CagedStepper({
             <>
               {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
               <Badge
+                className="mono-tabular"
                 tone={
                   pitch.noteName
                     ? drillMode === 'shapes'
@@ -462,21 +463,24 @@ export function CagedStepper({
                     : 'neutral'
                 }
               >
-                {pitch.noteName
-                  ? drillMode === 'shapes'
-                    ? `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz) · ${liveIsWrong ? 'Outside Shape' : 'In Shape ✓'}`
-                    : `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
-                  : 'Listening…'}
+                <span style={{ display: 'inline-block', minInlineSize: '14.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {pitch.noteName
+                    ? drillMode === 'shapes'
+                      ? `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz) · ${liveIsWrong ? 'Outside Shape' : 'In Shape ✓'}`
+                      : `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
+                    : 'Listening…'}
+                </span>
               </Badge>
               {drillMode === 'shapes' && (
                 <>
-                  <Badge tone={isCurrentShapeHitComplete ? 'success' : 'accent'}>
+                  <Badge className="mono-tabular" tone={isCurrentShapeHitComplete ? 'success' : 'accent'}>
                     {playedCanonical.size}/{targetMidiSet.size} notes hit
+                    {remainingNoteLabels.length > 0 && remainingNoteLabels.length <= 3
+                      ? ` · Left: ${remainingNoteLabels.join(', ')}`
+                      : allShapesDone
+                        ? ` · All ${shapes.length} done ✓`
+                        : ''}
                   </Badge>
-                  {remainingNoteLabels.length > 0 && remainingNoteLabels.length <= 3 && (
-                    <Badge tone="neutral">Left: {remainingNoteLabels.join(', ')}</Badge>
-                  )}
-                  {allShapesDone && <Badge tone="success">All {shapes.length} shapes completed!</Badge>}
                 </>
               )}
             </>
@@ -588,6 +592,7 @@ export function CagedStepper({
           <button
             type="button"
             className={`${styles.toggleChip} ${labelMode === 'intervals' ? styles.chipOn : ''}`}
+            style={{ minInlineSize: '4.9rem', justifyContent: 'center' }}
             onClick={() => {
               const next = labelMode === 'notes' ? 'intervals' : 'notes';
               updateExercisePrefs('caged', { labelMode: next });

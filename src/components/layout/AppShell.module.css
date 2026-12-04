@@ -43,6 +43,7 @@
     gap: var(--space-4);
     flex: 1;
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   .navGroup {

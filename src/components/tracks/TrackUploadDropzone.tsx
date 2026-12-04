@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { usePractice } from '../../state/store';
 import type { OutputFormat, SeparationMode, TrackUploadOptions } from '../../tracks/types';
 import { Button, Card } from '../ui/Primitives';
 import styles from '../../pages/TrackExtractionPage.module.css';
@@ -46,11 +47,12 @@ export function TrackUploadDropzone({
   const formatSelectId = useId();
   const splitCheckboxId = useId();
 
+  const { data, updateTrackStudioPrefs } = usePractice();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [mode, setMode] = useState<SeparationMode>('ensemble');
-  const [outputFormat, setOutputFormat] = useState<OutputFormat>('wav');
-  const [splitGuitar, setSplitGuitar] = useState(true);
+  const mode = data.trackStudio.defaultSeparationMode;
+  const outputFormat = data.trackStudio.defaultOutputFormat;
+  const splitGuitar = data.trackStudio.defaultSplitGuitar;
 
   const handleFileChange = (fileList: FileList | null) => {
     const file = fileList?.[0];
@@ -132,7 +134,9 @@ export function TrackUploadDropzone({
                     name="separation-mode"
                     value={option.value}
                     checked={mode === option.value}
-                    onChange={() => setMode(option.value)}
+                    onChange={() =>
+                      updateTrackStudioPrefs({ defaultSeparationMode: option.value })
+                    }
                   />
                   <span className={styles.modeCardCopy}>
                     <strong>{option.title}</strong>
@@ -151,7 +155,11 @@ export function TrackUploadDropzone({
               <select
                 id={formatSelectId}
                 value={outputFormat}
-                onChange={(event) => setOutputFormat(event.target.value as OutputFormat)}
+                onChange={(event) =>
+                  updateTrackStudioPrefs({
+                    defaultOutputFormat: event.target.value as OutputFormat,
+                  })
+                }
               >
                 <option value="wav">WAV — Lossless 16-bit PCM</option>
                 <option value="mp3">MP3 — 320 kbps High Quality</option>
@@ -170,7 +178,9 @@ export function TrackUploadDropzone({
                   className={styles.accentCheckbox}
                   checked={splitGuitar}
                   aria-describedby={guitarHintId}
-                  onChange={(event) => setSplitGuitar(event.target.checked)}
+                  onChange={(event) =>
+                    updateTrackStudioPrefs({ defaultSplitGuitar: event.target.checked })
+                  }
                 />
                 <span>Extract Lead &amp; Rhythm Guitar tracks</span>
               </label>

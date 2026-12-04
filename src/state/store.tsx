@@ -530,6 +530,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     setData((prev) => (prev.language === safe ? prev : { ...prev, language: safe }));
   }, []);
 
+  const setCheckForUpdates = useCallback((enabled: boolean) => {
+    setData((prev) => (prev.checkForUpdates === enabled ? prev : { ...prev, checkForUpdates: enabled }));
+  }, []);
+
   const replaceAllData = useCallback((next: PracticeData) => {
     setData(next);
   }, []);
@@ -586,6 +590,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       deleteRigPreset,
       setGeminiApiKey,
       setLanguage,
+      setCheckForUpdates,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,
@@ -624,6 +629,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       deleteRigPreset,
       setGeminiApiKey,
       setLanguage,
+      setCheckForUpdates,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,

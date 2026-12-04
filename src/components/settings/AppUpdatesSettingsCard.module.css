@@ -1,0 +1,107 @@
+@layer components {
+  .titleRow {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .switchLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-block-size: 2rem;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* Accessible pill switch styling across Chromium, Firefox, and Safari/WebKit */
+  .switchInput {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    inline-size: 2.4rem;
+    block-size: 1.35rem;
+    margin: 0;
+    border-radius: 9999px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-sunken);
+    accent-color: var(--accent-primary);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .switchInput::before {
+    content: '';
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 0.16rem;
+    inline-size: 0.94rem;
+    block-size: 0.94rem;
+    border-radius: 9999px;
+    background: var(--text-secondary);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    transform: translateY(-50%);
+    transition: transform var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .switchInput:checked {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+  }
+
+  .switchInput:checked::before {
+    background: #ffffff;
+    transform: translate(1.04rem, -50%);
+  }
+
+  .switchInput:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 3px;
+  }
+
+  .switchText {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+    min-inline-size: 4.5rem;
+  }
+
+  .statusRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border-subtle);
+    flex-wrap: wrap;
+  }
+
+  .statusText {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .statusAccent {
+    color: var(--accent-primary);
+    font-weight: var(--weight-semibold);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .switchInput,
+    .switchInput::before {
+      transition: none;
+    }
+  }
+}

@@ -164,6 +164,55 @@ async fn set_desktop_data_dir(
     .map_err(|e| format!("Failed to update desktop data directory: {e}"))?
 }
 
+const ALLOWED_RELEASE_URL_PREFIX: &str =
+    "https://github.com/Guitarist-Tools/guitarist.tools/releases";
+
+fn validate_release_url(url: &str) -> Result<&str, String> {
+    let trimmed = url.trim();
+    if trimmed.starts_with(ALLOWED_RELEASE_URL_PREFIX)
+        && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        Ok(trimmed)
+    } else {
+        Err("Only official guitarist.tools GitHub release URLs can be opened.".to_string())
+    }
+}
+
+fn open_url_in_system_browser(url: &str) -> Result<(), String> {
+    let safe_url = validate_release_url(url)?;
+
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(safe_url).status();
+
+    #[cfg(target_os = "windows")]
+    let status = {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", safe_url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+    };
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let status = std::process::Command::new("xdg-open")
+        .arg(safe_url)
+        .status();
+
+    match status {
+        Ok(exit) if exit.success() => Ok(()),
+        Ok(exit) => Err(format!("System browser exited with status {exit}")),
+        Err(err) => Err(format!("Could not launch system browser: {err}")),
+    }
+}
+
+#[tauri::command]
+async fn open_release_url(url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || open_url_in_system_browser(&url))
+        .await
+        .map_err(|e| format!("Failed to open release page: {e}"))?
+}
+
 #[tauri::command]
 async fn reveal_desktop_data_dir(
     storage: State<'_, Arc<DesktopStorage>>,
@@ -601,6 +650,7 @@ pub fn run() {
             read_desktop_document,
             write_desktop_document,
             set_desktop_data_dir,
+            open_release_url,
             reveal_desktop_data_dir,
             save_exported_pdf,
             get_movies_directory,
@@ -638,4 +688,33 @@ pub fn run() {
             tracks_manager_for_exit.stop();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_release_url;
+
+    #[test]
+    fn accepts_official_github_release_urls_and_rejects_arbitrary_urls() {
+        assert!(
+            validate_release_url(
+                "https://github.com/Guitarist-Tools/guitarist.tools/releases/tag/v2.11.0"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_release_url(
+                "https://github.com/Guitarist-Tools/guitarist.tools/releases/latest"
+            )
+            .is_ok()
+        );
+        assert!(validate_release_url("https://example.com/evil").is_err());
+        assert!(validate_release_url("javascript:alert(1)").is_err());
+        assert!(
+            validate_release_url(
+                "https://github.com/Guitarist-Tools/guitarist.tools/releases/tag/v2.11.0 && echo hi"
+            )
+            .is_err()
+        );
+    }
 }

@@ -67,6 +67,7 @@ export interface PracticeContextValue {
   deleteRigPreset: (rigId: string) => void;
   setGeminiApiKey: (key: string) => void;
   setLanguage: (locale: LocaleCode) => void;
+  setCheckForUpdates: (enabled: boolean) => void;
   replaceAllData: (next: PracticeData) => void;
   resetStatisticsOnly: () => void;
   resetAllData: () => void;

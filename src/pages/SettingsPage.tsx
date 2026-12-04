@@ -17,6 +17,7 @@ import { usePractice } from '../state/store';
 import { useTheme } from '../state/useTheme';
 import { Button, Card, ModalDialog, SegmentedControl } from '../components/ui/Primitives';
 import { showAppToast } from '../components/ui/AppToast';
+import { AppUpdatesSettingsCard } from '../components/settings/AppUpdatesSettingsCard';
 import { AudioInterfaceSettingsCard } from '../components/settings/AudioInterfaceSettingsCard';
 import { DesktopStorageCard } from '../components/settings/DesktopStorageCard';
 import { GeminiApiSettingsCard } from '../components/settings/GeminiApiSettingsCard';
@@ -174,6 +175,8 @@ export default function SettingsPage() {
           </div>
         </div>
       </Card>
+
+      <AppUpdatesSettingsCard />
 
       {isDesktopApp && <ModelManagerCard />}
 

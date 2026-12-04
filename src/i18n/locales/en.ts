@@ -645,6 +645,20 @@ export const en = {
   'stats.inWorkout': 'in {name}',
   'stats.deletedToast': 'Practice entry removed.',
   'common.undo': 'Undo',
+  'updates.banner.title': 'Update available',
+  'updates.banner.download': 'Download {version}',
+  'updates.banner.reload': 'Reload to update',
+  'updates.banner.releaseNotes': 'Release notes',
+  'updates.banner.dismiss': 'Dismiss update notice',
+  'settings.updates.title': 'App Updates',
+  'settings.updates.sub': 'Automatically check for newer releases when opening the app and every 2 hours.',
+  'settings.updates.enabled': 'Enabled',
+  'settings.updates.disabled': 'Disabled',
+  'settings.updates.checkNow': 'Check Now',
+  'settings.updates.checking': 'Checking…',
+  'settings.updates.upToDate': 'You are up to date ({version}).',
+  'settings.updates.available': 'New version available: {version}',
+  'settings.updates.error': 'Could not check for updates right now. Try again when online.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

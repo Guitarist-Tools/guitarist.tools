@@ -4,10 +4,12 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
+import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
 import { AppToastHost } from '../ui/AppToastHost';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
+import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
 
 interface NavItem {
@@ -67,6 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  useAppUpdateScheduler();
   const isFullWidthStudio =
     location.pathname === '/track-extraction' ||
     location.pathname.startsWith('/session/') ||
@@ -232,6 +235,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             </NavLink>
           </div>
         </header>
+
+        <UpdateBanner />
 
         <main id="main-content" className={`${styles.main} ${isFullWidthStudio ? styles.mainFluid : ''}`}>
           <div className={`${styles.container} ${isFullWidthStudio ? styles.containerFluid : ''}`}>

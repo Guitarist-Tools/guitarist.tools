@@ -55,6 +55,7 @@ export function createInitialPracticeData(): PracticeData {
     metronomeSound: 'woodblock',
     metronomeSubdivision: 1,
     lastSubdivisionByExercise: {},
+    checkForUpdates: true,
     guitarTuning: DEFAULT_GUITAR_TUNING_CONFIG,
     trackStudio: {
       ...DEFAULT_TRACK_STUDIO_PREFS,
@@ -99,6 +100,7 @@ export function normalizePracticeData(parsed: Partial<PracticeData> | null | und
       : undefined,
     activeRigId: typeof parsed.activeRigId === 'string' ? parsed.activeRigId : defaults.activeRigId,
     language: typeof parsed.language === 'string' ? normalizeLocale(parsed.language) : undefined,
+    checkForUpdates: typeof parsed.checkForUpdates === 'boolean' ? parsed.checkForUpdates : true,
     metronomeSubdivision: normalizeSubdivision(parsed.metronomeSubdivision, defaults.metronomeSubdivision),
     lastSubdivisionByExercise: (() => {
       const out: Record<string, 1 | 2 | 3 | 4> = {};

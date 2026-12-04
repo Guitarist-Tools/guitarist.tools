@@ -137,6 +137,42 @@ function reportTopBundles() {
   }
 }
 
+function checkCrossPlatformBuildGuards() {
+  const issues = [];
+  const rustfmtPath = resolve(ROOT_DIR, 'rustfmt.toml');
+  const gitattributesPath = resolve(ROOT_DIR, '.gitattributes');
+  const ciPath = resolve(ROOT_DIR, '.github/workflows/ci.yml');
+
+  if (existsSync(rustfmtPath) && readFileSync(rustfmtPath, 'utf8').includes('newline_style = "Unix"')) {
+    if (!existsSync(gitattributesPath)) {
+      issues.push('Missing .gitattributes to enforce LF line endings on Windows checkout (breaks rustfmt --check).');
+    } else {
+      const attrs = readFileSync(gitattributesPath, 'utf8');
+      if (!attrs.includes('eol=lf')) {
+        issues.push('.gitattributes does not enforce eol=lf for Rust source files.');
+      }
+    }
+  }
+
+  const rustFiles = walkFiles(resolve(ROOT_DIR, 'src-tauri/src'), new Set(['.rs']));
+  for (const file of rustFiles) {
+    if (readFileSync(file, 'utf8').includes('\r\n')) {
+      issues.push(`CRLF line ending found in ${relative(ROOT_DIR, file)} (rustfmt requires Unix LF).`);
+    }
+  }
+
+  if (existsSync(ciPath)) {
+    const ciText = readFileSync(ciPath, 'utf8');
+    for (const osMarker of ['ubuntu-', 'macos-', 'windows-']) {
+      if (!ciText.includes(osMarker)) {
+        issues.push(`.github/workflows/ci.yml is missing ${osMarker}* runner in Rust cross-platform CI matrix.`);
+      }
+    }
+  }
+
+  return issues;
+}
+
 function main() {
   let failed = false;
 
@@ -158,6 +194,16 @@ function main() {
     for (const hit of debugHits) console.error(`  - ${hit}`);
   } else {
     console.log('  OK: No stray debugger statements found.');
+  }
+
+  console.log('\n2b. Checking cross-platform CI & line-ending regression guards...');
+  const ciGuards = checkCrossPlatformBuildGuards();
+  if (ciGuards.length > 0) {
+    failed = true;
+    console.error(`ERROR: Found ${ciGuards.length} cross-platform CI guard issue(s):`);
+    for (const issue of ciGuards) console.error(`  - ${issue}`);
+  } else {
+    console.log('  OK: .gitattributes LF enforcement, Unix Rust sources, and 3-OS CI matrix verified.');
   }
 
   if (!skipBuild) {

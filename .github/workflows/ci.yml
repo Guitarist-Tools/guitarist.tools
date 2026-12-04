@@ -23,10 +23,24 @@ jobs:
 
       - run: npm ci
       - run: npm run lint && npm run typecheck && npm run test && npm run build
+      - run: node .agents/skills/pre-release-regression-audit/scripts/preflight-audit.mjs --skip-build --skip-rust
 
   rust:
-    name: Rust Checks
-    runs-on: ubuntu-22.04
+    name: Rust Checks (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux (x64)
+            platform: ubuntu-22.04
+            os: linux
+          - label: macOS (ARM64)
+            platform: macos-15
+            os: macos
+          - label: Windows (x64)
+            platform: windows-latest
+            os: windows
+    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,6 +52,7 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: Install Linux Tauri & ALSA dependencies
+        if: matrix.os == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -48,6 +63,32 @@ jobs:
             libssl-dev \
             pkg-config
 
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+      - name: Run Rust Clippy lints
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  tracks-engine:
+    name: Python Tracks Engine Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install FFmpeg and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libsndfile1
+          python -m pip install --upgrade pip
+          python -m pip install fastapi httpx numpy pydantic python-multipart pytest scipy soundfile uvicorn
+
+      - name: Run tracks-engine pytest suite
+        working-directory: src-tauri/tracks-engine
+        run: pytest -q

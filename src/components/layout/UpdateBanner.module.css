@@ -41,7 +41,7 @@
     display: inline-flex;
     align-items: center;
     padding: 0.1rem 0.5rem;
-    border-radius: 9999px;
+    border-radius: var(--radius-full);
     border: 1px solid color-mix(in oklab, var(--accent-primary) 30%, var(--border-subtle));
     background: color-mix(in oklab, var(--accent-primary) 12%, var(--surface-elevated));
     color: var(--text-primary);
@@ -129,6 +129,18 @@
   .dismissBtn:focus-visible {
     outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
+  }
+
+  @media (pointer: coarse) {
+    .primaryBtn,
+    .secondaryBtn {
+      min-block-size: var(--target-size);
+    }
+
+    .dismissBtn {
+      inline-size: var(--target-size);
+      block-size: var(--target-size);
+    }
   }
 
   @media (max-width: 720px) {

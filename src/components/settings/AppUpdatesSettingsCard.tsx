@@ -15,6 +15,8 @@ export function AppUpdatesSettingsCard() {
   const { t } = useI18n();
   const { isDesktopApp } = getRuntimeCapabilities();
   const switchId = useId();
+  const titleId = useId();
+  const subId = useId();
   const {
     currentVersion,
     status,
@@ -27,15 +29,28 @@ export function AppUpdatesSettingsCard() {
   const currentTag = formatVersionTag(currentVersion);
   const isChecking = status === 'checking';
 
+  const statusMessage =
+    status === 'available' && availableRelease
+      ? t('settings.updates.available', { version: availableRelease.tagName })
+      : status === 'up-to-date'
+        ? t('settings.updates.upToDate', { version: currentTag })
+        : status === 'error'
+          ? t('settings.updates.error')
+          : '';
+
   return (
     <Card className={settingsStyles.section}>
       <div className={settingsStyles.rowBetween}>
         <div>
           <div className={styles.titleRow}>
-            <h2 className={settingsStyles.sectionTitle}>{t('settings.updates.title')}</h2>
+            <h2 id={titleId} className={settingsStyles.sectionTitle}>
+              {t('settings.updates.title')}
+            </h2>
             <Badge tone="neutral">{currentTag}</Badge>
           </div>
-          <p className={settingsStyles.sectionSub}>{t('settings.updates.sub')}</p>
+          <p id={subId} className={settingsStyles.sectionSub}>
+            {t('settings.updates.sub')}
+          </p>
         </div>
 
         <div className={styles.controls}>
@@ -46,10 +61,12 @@ export function AppUpdatesSettingsCard() {
               role="switch"
               className={styles.switchInput}
               checked={isAutoCheckEnabled}
+              aria-labelledby={titleId}
+              aria-describedby={subId}
               onChange={(e) => setAutoCheckEnabled(e.target.checked)}
               {...({ switch: '' } as Record<string, string>)}
             />
-            <span className={styles.switchText}>
+            <span className={styles.switchText} aria-hidden="true">
               {isAutoCheckEnabled ? t('settings.updates.enabled') : t('settings.updates.disabled')}
             </span>
           </label>
@@ -66,11 +83,15 @@ export function AppUpdatesSettingsCard() {
         </div>
       </div>
 
-      {status === 'available' && availableRelease && (
-        <div className={styles.statusRow} role="status" aria-live="polite">
-          <span className={`${styles.statusText} ${styles.statusAccent}`}>
-            {t('settings.updates.available', { version: availableRelease.tagName })}
-          </span>
+      <div className={statusMessage ? styles.statusRow : 'sr-only'}>
+        <span
+          role="status"
+          aria-live="polite"
+          className={`${styles.statusText} ${status === 'available' ? styles.statusAccent : ''}`}
+        >
+          {statusMessage}
+        </span>
+        {status === 'available' && availableRelease && (
           <Button
             variant="primary"
             size="sm"
@@ -81,22 +102,8 @@ export function AppUpdatesSettingsCard() {
               ? t('updates.banner.download', { version: availableRelease.tagName })
               : t('updates.banner.releaseNotes')}
           </Button>
-        </div>
-      )}
-
-      {status === 'up-to-date' && (
-        <div className={styles.statusRow} role="status" aria-live="polite">
-          <span className={styles.statusText}>
-            {t('settings.updates.upToDate', { version: currentTag })}
-          </span>
-        </div>
-      )}
-
-      {status === 'error' && (
-        <div className={styles.statusRow} role="status" aria-live="polite">
-          <span className={styles.statusText}>{t('settings.updates.error')}</span>
-        </div>
-      )}
+        )}
+      </div>
     </Card>
   );
 }

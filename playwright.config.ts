@@ -5,6 +5,7 @@ const BASE_URL = `http://127.0.0.1:${PREVIEW_PORT}`;
 
 export default defineConfig({
   testDir: './e2e',
+  snapshotPathTemplate: '{testDir}/__screenshots__/{testFilePath}/{arg}{ext}',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
@@ -13,6 +14,12 @@ export default defineConfig({
   timeout: 30_000,
   expect: {
     timeout: 8_000,
+    toHaveScreenshot: {
+      animations: 'disabled',
+      scale: 'css',
+      threshold: 0.25,
+      maxDiffPixelRatio: 0.04,
+    },
   },
   use: {
     baseURL: BASE_URL,

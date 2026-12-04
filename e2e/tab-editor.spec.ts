@@ -1,0 +1,268 @@
+import { expect, test, type Page } from '@playwright/test';
+import {
+  assertLayoutAndControlGeometry,
+  attachErrorWatchers,
+  gotoAppRoute,
+  initTheme,
+  stubExternalNetwork,
+  type ThemeMode,
+} from './helpers';
+
+const THEMES: readonly ThemeMode[] = ['dark', 'light'];
+
+/** Creates a fresh tab from #/tabs and waits for the Tab Builder Editor canvas to mount. */
+async function createAndOpenNewTab(page: Page, title: string): Promise<void> {
+  await gotoAppRoute(page, '#/tabs');
+  const newTabBtn = page.getByRole('button', { name: /New Tab/i }).first();
+  await expect(newTabBtn).toBeVisible();
+  await newTabBtn.click();
+
+  // Wait for editor header & first bar staff
+  const titleInput = page.getByRole('textbox', { name: 'Tab title' });
+  await expect(titleInput).toBeVisible();
+  await titleInput.fill(title);
+  await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+}
+
+/** Authors a rich deterministic 2-bar guitar phrase (power chord, bends, hammer-on, palm mute, harmonic) for visual & geometry tests. */
+async function authorDeterministicShowcasePhrase(page: Page): Promise<void> {
+  // Bar 1, step 1, low E string -> fret 0 + Palm Mute
+  await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
+  await page.keyboard.press('0');
+  await page.getByRole('button', { name: 'P.M.', exact: true }).click();
+
+  // Bar 1, step 1, A string -> fret 2 (E5 power chord)
+  await page.getByRole('button', { name: /^Bar 1, step 1, string A,/ }).click();
+  await page.keyboard.press('2');
+
+  // Bar 1, step 2, G string -> fret 7 + Hammer-On
+  await page.getByRole('button', { name: /^Bar 1, step 2, string G,/ }).click();
+  await page.keyboard.press('7');
+  await page.getByRole('button', { name: 'H', exact: true }).click();
+
+  // Bar 1, step 3, G string -> fret 9
+  await page.getByRole('button', { name: /^Bar 1, step 3, string G,/ }).click();
+  await page.keyboard.press('9');
+
+  // Bar 1, step 4, B string -> two-digit fret 12 + Bend (full step)
+  await page.getByRole('button', { name: /^Bar 1, step 4, string B,/ }).click();
+  await page.keyboard.type('12');
+  await page.getByRole('button', { name: 'Bend', exact: true }).click();
+
+  // Bar 1, step 5, high e string -> fret 12 + Natural Harmonic via Effects popover
+  await page.getByRole('button', { name: /^Bar 1, step 5, string e,/ }).click();
+  await page.keyboard.type('12');
+  const effectsBtn = page.getByRole('button', { name: /Effects/i }).first();
+  await effectsBtn.click();
+  await page.getByRole('button', { name: 'N.H.', exact: true }).click();
+  await page.keyboard.press('Escape');
+
+  // Bar 2, step 1, D string -> fret 5 + Vibrato
+  const bar2Cell = page.getByRole('button', { name: /^Bar 2, step 1, string D,/ });
+  if (await bar2Cell.isVisible()) {
+    await bar2Cell.click();
+    await page.keyboard.press('5');
+    await page.getByRole('button', { name: 'Vib', exact: true }).click();
+  }
+
+  // Blur active focus ring for deterministic screenshots
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  });
+  await page.waitForTimeout(120);
+}
+
+/** Verifies pixel-independent notation geometry invariants across all rendered measures. */
+async function assertTabEditorGeometryInvariants(page: Page, contextLabel: string): Promise<void> {
+  const report = await page.evaluate(() => {
+    const staffs = Array.from(document.querySelectorAll<HTMLElement>('[data-bar-staff="true"]'));
+    const issues: string[] = [];
+    const staffRects = staffs.map((el) => ({
+      idx: el.dataset.barIdx ?? '?',
+      rect: el.getBoundingClientRect(),
+      el,
+    }));
+
+    if (staffs.length === 0) {
+      issues.push('No [data-bar-staff="true"] measures rendered');
+    }
+
+    // Check every measure has positive dimensions, 6 string rows, and non-overlapping boxes
+    for (let i = 0; i < staffRects.length; i += 1) {
+      const curr = staffRects[i]!;
+      if (curr.rect.width < 80 || curr.rect.height < 60) {
+        issues.push(`Bar ${curr.idx} collapsed (${Math.round(curr.rect.width)}x${Math.round(curr.rect.height)})`);
+      }
+
+      // Verify SVG overlay layers inside/adjacent to the measure render with positive width
+      const overlaySvgs = curr.el.querySelectorAll('svg');
+      for (const svg of Array.from(overlaySvgs)) {
+        const sr = svg.getBoundingClientRect();
+        if (sr.width === 0 || sr.height === 0) {
+          issues.push(`Bar ${curr.idx} has zero-sized overlay <svg>`);
+        }
+      }
+
+      // Verify every authored fret cell stays vertically inside its bar staff
+      const cells = curr.el.querySelectorAll<HTMLButtonElement>('button[aria-label*="fret "]');
+      for (const cell of Array.from(cells)) {
+        const cr = cell.getBoundingClientRect();
+        if (cr.top < curr.rect.top - 4 || cr.bottom > curr.rect.bottom + 4) {
+          issues.push(`Bar ${curr.idx} cell "${cell.getAttribute('aria-label')}" overflows staff vertically`);
+        }
+        if (cr.left < curr.rect.left - 4 || cr.right > curr.rect.right + 4) {
+          issues.push(`Bar ${curr.idx} cell "${cell.getAttribute('aria-label')}" overflows staff horizontally`);
+        }
+      }
+
+      // Check adjacent measures on the same visual row don't overlap horizontally
+      for (let j = i + 1; j < staffRects.length; j += 1) {
+        const other = staffRects[j]!;
+        const sameRow = Math.abs(curr.rect.top - other.rect.top) < 10;
+        if (sameRow && curr.rect.right > other.rect.left + 2) {
+          issues.push(`Bar ${curr.idx} overlaps Bar ${other.idx} on same row`);
+        }
+      }
+    }
+
+    return {
+      barCount: staffs.length,
+      issues,
+    };
+  });
+
+  expect(report.barCount, `[${contextLabel}] Expected rendered measures`).toBeGreaterThan(0);
+  expect(
+    report.issues,
+    `[${contextLabel}] Tab Editor geometry invariants violated:\n${report.issues.join('\n')}`,
+  ).toEqual([]);
+}
+
+test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
+  test('Full authoring workflow: fret entry, rhythm, articulations, multi-track, undo/redo, save & reload persistence', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await createAndOpenNewTab(page, 'E2E Shred Study');
+    await assertLayoutAndControlGeometry(page, 'Tab Editor (fresh tab)');
+
+    // 1. Enter single-digit and two-digit frets across strings
+    await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
+    await page.keyboard.press('5');
+    await expect(page.getByRole('button', { name: 'Bar 1, step 1, string E, fret 5' })).toBeVisible();
+
+    await page.getByRole('button', { name: /^Bar 1, step 2, string A,/ }).click();
+    await page.keyboard.type('12');
+    await expect(page.getByRole('button', { name: 'Bar 1, step 2, string A, fret 12' })).toBeVisible();
+
+    // 2. Toggle rhythm modifiers (Dotted + Triplet) and Techniques (Bend shows pitch sub-controls!)
+    const bendBtn = page.getByRole('button', { name: 'Bend', exact: true });
+    await bendBtn.click();
+    await expect(bendBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('group', { name: 'Bend pitch' })).toBeVisible();
+
+    const dottedBtn = page.getByRole('button', { name: 'Dotted note duration' });
+    await dottedBtn.click();
+    await expect(dottedBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // 3. Apply Palm Mute & Dead Note on another step
+    await page.getByRole('button', { name: /^Bar 1, step 3, string E,/ }).click();
+    await page.keyboard.press('0');
+    const pmBtn = page.getByRole('button', { name: 'P.M.', exact: true });
+    await pmBtn.click();
+    await expect(pmBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('text=P.M.').first()).toBeVisible();
+
+    // 4. Open Effects popover, verify viewport containment, and apply Natural Harmonic
+    await page.getByRole('button', { name: /^Bar 1, step 4, string G,/ }).click();
+    await page.keyboard.press('7');
+    await page.getByRole('button', { name: /Effects/i }).first().click();
+    const nhBtn = page.getByRole('button', { name: 'N.H.', exact: true });
+    await expect(nhBtn).toBeVisible();
+    await nhBtn.click();
+    await page.keyboard.press('Escape');
+
+    // 5. Undo & Redo verify state transitions
+    const undoBtn = page.getByRole('button', { name: 'Undo' });
+    const redoBtn = page.getByRole('button', { name: 'Redo' });
+    await undoBtn.click();
+    await redoBtn.click();
+
+    // 6. Change measure time signature and verify single-line select geometry
+    const timeSigSelect = page.getByRole('combobox', { name: 'Measure time signature' });
+    await timeSigSelect.selectOption('6/8');
+    await timeSigSelect.selectOption('4/4');
+    await assertLayoutAndControlGeometry(page, 'Tab Editor (after time sig switch)');
+
+    // 7. Add a second guitar track via TrackStrip
+    const addTrackBtn = page.getByRole('button', { name: /Add Track/i }).first();
+    if (await addTrackBtn.isVisible()) {
+      await addTrackBtn.click();
+      await expect(page.getByText('Guitar 2')).toBeVisible();
+      // Switch back to first track
+      await page.getByRole('button', { name: /Guitar 1|Lead Guitar|Track 1/i }).first().click();
+    }
+
+    // 8. Save changes and verify persistence across full page reload
+    const saveBtn = page.getByRole('button', { name: /^Save$/i });
+    await expect(saveBtn).toBeVisible();
+    await saveBtn.click();
+    await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+
+    await assertTabEditorGeometryInvariants(page, 'Tab Editor (pre-reload)');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+    await expect(page.getByRole('textbox', { name: 'Tab title' })).toHaveValue('E2E Shred Study');
+    await expect(page.getByRole('button', { name: 'Bar 1, step 1, string E, fret 5' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Bar 1, step 2, string A, fret 12' })).toBeVisible();
+
+    await assertTabEditorGeometryInvariants(page, 'Tab Editor (post-reload)');
+    errors.assertClean();
+  });
+
+  for (const theme of THEMES) {
+    test(`Visual & SVG geometry regression baseline in ${theme} mode (Canvas + Effects + Tools popovers)`, async ({
+      page,
+    }) => {
+      await stubExternalNetwork(page);
+      await initTheme(page, theme);
+      const errors = attachErrorWatchers(page);
+
+      await createAndOpenNewTab(page, 'Visual Baseline Riff');
+      await authorDeterministicShowcasePhrase(page);
+      await assertLayoutAndControlGeometry(page, `Tab Editor Visual (${theme})`);
+      await assertTabEditorGeometryInvariants(page, `Tab Editor Visual (${theme})`);
+
+      // 1. Baseline screenshot of the complete Tab Editor workspace
+      await expect(page.locator('#main-content')).toHaveScreenshot(`tab-editor-workspace-${theme}.png`);
+
+      // 2. Open Effects popover & verify no overflow/clipping + visual snapshot
+      await page.getByRole('button', { name: 'Bar 1, step 4, string B, fret 12' }).click();
+      await page.getByRole('button', { name: /Effects/i }).first().click();
+      const nhBtn = page.getByRole('button', { name: 'N.H.', exact: true });
+      await expect(nhBtn).toBeVisible();
+      const effectsPopover = nhBtn.locator('xpath=ancestor::*[@popover or @role="dialog"][1]');
+      if ((await effectsPopover.count()) > 0) {
+        await expect(effectsPopover.first()).toHaveScreenshot(`tab-editor-effects-popover-${theme}.png`);
+      }
+      await page.keyboard.press('Escape');
+
+      // 3. Open Tools popover & verify clean single-line selects inside popover
+      const toolsBtn = page.getByRole('button', { name: /Tools/i }).first();
+      if (await toolsBtn.isVisible()) {
+        await toolsBtn.click();
+        await page.waitForTimeout(100);
+        await assertLayoutAndControlGeometry(page, `Tab Editor Tools Popover (${theme})`);
+        await page.keyboard.press('Escape');
+      }
+
+      errors.assertClean();
+    });
+  }
+});

@@ -1,0 +1,564 @@
+import type { Page } from '@playwright/test';
+
+export const MOCK_TRACKS_API_URL = 'http://127.0.0.1:49999/api';
+export const MOCK_SONG_JOB_ID = 'job-e2e-neon-riff';
+
+export interface TauriInvocationRecord {
+  readonly cmd: string;
+  readonly args: Record<string, unknown> | undefined;
+}
+
+interface MockSongStem {
+  readonly id: string;
+  readonly label: string;
+  readonly group: string;
+  readonly filename: string;
+  readonly format: 'wav';
+  readonly size_bytes: number;
+  readonly is_experimental: boolean;
+  readonly is_sub_stem: boolean;
+  readonly parent_stem: string | null;
+}
+
+/** Builds a valid deterministic 44.1 kHz stereo PCM WAV buffer with a modulated sine wave so Web Audio decodes and draws real waveform peaks. */
+function buildDeterministicWavBuffer(frequencyHz: number, durationSec = 1.5): Buffer {
+  const sampleRate = 44_100;
+  const channels = 2;
+  const numSamples = Math.floor(sampleRate * durationSec);
+  const dataBytes = numSamples * channels * 2;
+  const buf = Buffer.alloc(44 + dataBytes);
+
+  buf.write('RIFF', 0, 'ascii');
+  buf.writeUInt32LE(36 + dataBytes, 4);
+  buf.write('WAVE', 8, 'ascii');
+  buf.write('fmt ', 12, 'ascii');
+  buf.writeUInt32LE(16, 16); // PCM header size
+  buf.writeUInt16LE(1, 20); // PCM format
+  buf.writeUInt16LE(channels, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * channels * 2, 28);
+  buf.writeUInt16LE(channels * 2, 32);
+  buf.writeUInt16LE(16, 34); // bits per sample
+  buf.write('data', 36, 'ascii');
+  buf.writeUInt32LE(dataBytes, 40);
+
+  let offset = 44;
+  for (let i = 0; i < numSamples; i += 1) {
+    const t = i / sampleRate;
+    const envelope = 0.25 + 0.55 * Math.abs(Math.sin(Math.PI * 2 * 1.5 * t));
+    const sample = Math.sin(2 * Math.PI * frequencyHz * t) * envelope;
+    const pcm = Math.max(-32767, Math.min(32767, Math.round(sample * 24_000)));
+    buf.writeInt16LE(pcm, offset);
+    buf.writeInt16LE(pcm, offset + 2);
+    offset += 4;
+  }
+  return buf;
+}
+
+const STEM_FREQUENCIES: Record<string, number> = {
+  lead_guitar: 440,
+  rhythm_guitar: 220,
+  guitar: 330,
+  bass: 110,
+  drums: 180,
+  vocals: 523,
+  piano: 392,
+  other: 294,
+};
+
+const DEFAULT_STEMS: readonly MockSongStem[] = [
+  { id: 'lead_guitar', label: 'Lead Guitar', group: 'guitar', filename: 'lead_guitar.wav', format: 'wav', size_bytes: 264_644, is_experimental: true, is_sub_stem: true, parent_stem: 'guitar' },
+  { id: 'rhythm_guitar', label: 'Rhythm Guitar', group: 'guitar', filename: 'rhythm_guitar.wav', format: 'wav', size_bytes: 264_644, is_experimental: true, is_sub_stem: true, parent_stem: 'guitar' },
+  { id: 'guitar', label: 'Guitar (Full)', group: 'guitar', filename: 'guitar.wav', format: 'wav', size_bytes: 264_644, is_experimental: false, is_sub_stem: false, parent_stem: null },
+  { id: 'bass', label: 'Bass', group: 'rhythm', filename: 'bass.wav', format: 'wav', size_bytes: 264_644, is_experimental: false, is_sub_stem: false, parent_stem: null },
+  { id: 'drums', label: 'Drums', group: 'rhythm', filename: 'drums.wav', format: 'wav', size_bytes: 264_644, is_experimental: false, is_sub_stem: false, parent_stem: null },
+  { id: 'vocals', label: 'Vocals', group: 'vocals', filename: 'vocals.wav', format: 'wav', size_bytes: 264_644, is_experimental: false, is_sub_stem: false, parent_stem: null },
+];
+
+function createMockBeatMap() {
+  const bpm = 120;
+  const beatDur = 60 / bpm;
+  const beats = Array.from({ length: 16 }, (_, idx) => ({
+    time: Number((idx * beatDur).toFixed(3)),
+    beat_in_bar: (idx % 4) + 1,
+    bar_index: Math.floor(idx / 4),
+    is_downbeat: idx % 4 === 0,
+    local_bpm: bpm,
+    beats_per_bar: 4,
+  }));
+  return {
+    version: 1,
+    engine: 'beat_this',
+    model: 'final0',
+    analyzed_at: '2026-12-01T12:00:00Z',
+    duration_seconds: 8.0,
+    median_bpm: bpm,
+    min_bpm: bpm,
+    max_bpm: bpm,
+    is_variable_tempo: false,
+    dominant_beats_per_bar: 4,
+    overrides: { tempo_multiplier: 1, downbeat_shift: 0, offset_ms: 0 },
+    beats,
+    segments: [
+      { start_time: 0, end_time: 8.0, start_bar: 0, end_bar: 3, average_bpm: bpm, beats_per_bar: 4 },
+    ],
+  };
+}
+
+/**
+ * Installs a faithful Tauri v2 Desktop IPC runtime (`window.__TAURI_INTERNALS__`) and local
+ * Tracks Engine HTTP API mock so Playwright can test every Desktop-only UI surface and IPC contract.
+ */
+export async function installDesktopHarness(page: Page): Promise<void> {
+  const wavCache = new Map<string, Buffer>();
+  const getStemWav = (stemId: string): Buffer => {
+    const existing = wavCache.get(stemId);
+    if (existing) return existing;
+    const built = buildDeterministicWavBuffer(STEM_FREQUENCIES[stemId] ?? 330, 1.5);
+    wavCache.set(stemId, built);
+    return built;
+  };
+
+  let jobs = [
+    {
+      id: MOCK_SONG_JOB_ID,
+      original_filename: 'neon_riff_session.flac',
+      song_title: 'Neon Riff (Studio Session)',
+      artist: 'Guitarist Tools Trio',
+      album: 'Regression Suite Live',
+      mode: 'ensemble',
+      output_format: 'wav',
+      split_guitar: true,
+      status: 'completed',
+      progress: 100,
+      stage_message: 'Completed',
+      duration_seconds: 8.0,
+      created_at: '2026-12-01T12:00:00Z',
+      updated_at: '2026-12-01T12:00:00Z',
+      error_message: null,
+      stems: DEFAULT_STEMS,
+      beat_map_status: 'ready',
+      median_bpm: 120,
+      dominant_beats_per_bar: 4,
+      is_variable_tempo: false,
+      has_artwork: false,
+    },
+  ];
+  let beatMap = createMockBeatMap();
+
+  await page.route(`${MOCK_TRACKS_API_URL}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const method = route.request().method();
+    const path = url.pathname.replace(/^\/api/, '');
+
+    if (path === '/health') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          status: 'ok',
+          accelerator: 'MPS (Apple Silicon)',
+          beat_tracker: 'beat_this',
+          beat_model: 'final0',
+          storage_dir: '/Users/test/GuitaristTools/tracks',
+          models_cache_dir: '/Users/test/GuitaristTools/models_cache',
+        }),
+      });
+      return;
+    }
+
+    if (path === '/jobs' && method === 'GET') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(jobs),
+      });
+      return;
+    }
+
+    const jobMatch = /^\/jobs\/([^/]+)$/.exec(path);
+    if (jobMatch) {
+      const jobId = decodeURIComponent(jobMatch[1]!);
+      if (method === 'GET') {
+        const found = jobs.find((j) => j.id === jobId);
+        await route.fulfill({
+          status: found ? 200 : 404,
+          contentType: 'application/json',
+          body: JSON.stringify(found ?? { detail: 'Job not found' }),
+        });
+        return;
+      }
+      if (method === 'PATCH') {
+        const patch = JSON.parse(route.request().postData() || '{}') as Record<string, unknown>;
+        jobs = jobs.map((j) => (j.id === jobId ? { ...j, ...patch } : j));
+        const updated = jobs.find((j) => j.id === jobId);
+        await route.fulfill({
+          status: updated ? 200 : 404,
+          contentType: 'application/json',
+          body: JSON.stringify(updated ?? { detail: 'Job not found' }),
+        });
+        return;
+      }
+      if (method === 'DELETE') {
+        jobs = jobs.filter((j) => j.id !== jobId);
+        await route.fulfill({ status: 204, body: '' });
+        return;
+      }
+    }
+
+    const beatMapMatch = /^\/jobs\/([^/]+)\/beat-map$/.exec(path);
+    if (beatMapMatch) {
+      if (method === 'PATCH') {
+        const patch = JSON.parse(route.request().postData() || '{}') as Record<string, unknown>;
+        beatMap = {
+          ...beatMap,
+          overrides: {
+            ...beatMap.overrides,
+            ...patch,
+          },
+        };
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(beatMap),
+      });
+      return;
+    }
+
+    const stemMatch = /^\/jobs\/([^/]+)\/stems\/([^/]+)$/.exec(path);
+    if (stemMatch) {
+      const stemId = decodeURIComponent(stemMatch[2]!);
+      await route.fulfill({
+        status: 200,
+        contentType: 'audio/wav',
+        headers: { 'Accept-Ranges': 'bytes' },
+        body: getStemWav(stemId),
+      });
+      return;
+    }
+
+    if (/^\/jobs\/[^/]+\/artwork$/.test(path)) {
+      await route.fulfill({ status: 404, body: '' });
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true }),
+    });
+  });
+
+  await page.addInitScript((tracksApiUrl: string) => {
+    const DOC_STORAGE_KEY = '__gt_e2e_tauri_docs_v1';
+    const loadDocs = (): Record<string, string> => {
+      try {
+        return JSON.parse(window.sessionStorage.getItem(DOC_STORAGE_KEY) || '{}') as Record<string, string>;
+      } catch {
+        return {};
+      }
+    };
+    const saveDocs = (docs: Record<string, string>) => {
+      try {
+        window.sessionStorage.setItem(DOC_STORAGE_KEY, JSON.stringify(docs));
+      } catch {
+        // Ignore storage errors
+      }
+    };
+
+    let nextCallbackId = 1;
+    let nextEventId = 1;
+    const callbacks = new Map<number, (payload: unknown) => void>();
+    const listenersByEvent = new Map<string, Map<number, number>>();
+    const calls: Array<{ cmd: string; args: unknown }> = [];
+
+    let dataDir = '/Users/test/GuitaristTools';
+    let rigRunning = false;
+    let rigOutputOpen = true;
+    let rigInputChannel = 0;
+    let rigOutputPair = 0;
+    let rhythmRunning = false;
+    let rhythmMetronomePlaying = false;
+
+    const buildRigStatus = () => ({
+      running: rigRunning,
+      driverId: 'coreaudio',
+      inputDevice: 'Fractal Audio AM4',
+      outputDevice: 'Fractal Audio AM4',
+      inputIsInterface: true,
+      sampleRate: 48000,
+      bufferFrames: 64,
+      latencyMs: 4.2,
+      hardwareLatencyMs: 2.9,
+      cushionMs: 1.3,
+      resampleMs: 0.0,
+      inputPeak: rigRunning ? 0.42 : 0.0,
+      inputChannel: rigInputChannel,
+      inputChannels: 4,
+      inputChannelNames: ['In 1 (Dry DI)', 'In 2 (Wet L)', 'In 3 (Wet R)', 'In 4 (Aux)'],
+      outputPair: rigOutputPair,
+      outputChannels: 4,
+      outputChannelNames: ['Out 1–2 (Main)', 'Out 3–4 (Phones)'],
+      outputOpen: rigOutputOpen,
+      inputGateClamping: false,
+      modelLoaded: true,
+      modelSampleRate: 48000,
+      underruns: 0,
+      unsupportedPedals: [],
+    });
+
+    const buildStorageInfo = () => {
+      const docs = loadDocs();
+      const practiceBytes = (docs['practice'] || '').length || 1240;
+      const tabLibraryBytes = (docs['tab-library'] || '').length || 4820;
+      return {
+        dataDir,
+        defaultDataDir: '/Users/test/GuitaristTools',
+        isCustomDir: dataDir !== '/Users/test/GuitaristTools',
+        tracksDir: `${dataDir}/tracks`,
+        modelsCacheDir: `${dataDir}/models_cache`,
+        practiceBytes,
+        tabLibraryBytes,
+        tracksBytes: 1_587_864,
+        tracksJobCount: 1,
+        modelsBytes: 342_000_000,
+        totalBytes: practiceBytes + tabLibraryBytes + 1_587_864 + 342_000_000,
+      };
+    };
+
+    const emitEvent = (eventName: string, payload: unknown) => {
+      const map = listenersByEvent.get(eventName);
+      if (!map) return;
+      for (const [eventId, cbId] of map.entries()) {
+        const fn = callbacks.get(cbId);
+        fn?.({ event: eventName, id: eventId, payload });
+      }
+    };
+
+    const invoke = async (cmd: string, args?: Record<string, unknown>) => {
+      calls.push({ cmd, args });
+
+      if (cmd === 'plugin:event|listen') {
+        const eventName = String(args?.event ?? '');
+        const handlerId = Number(args?.handler ?? 0);
+        const eventId = nextEventId++;
+        if (!listenersByEvent.has(eventName)) {
+          listenersByEvent.set(eventName, new Map());
+        }
+        listenersByEvent.get(eventName)!.set(eventId, handlerId);
+        return eventId;
+      }
+      if (cmd === 'plugin:event|unlisten') {
+        const eventName = String(args?.event ?? '');
+        const eventId = Number(args?.eventId ?? 0);
+        listenersByEvent.get(eventName)?.delete(eventId);
+        return null;
+      }
+      if (cmd === 'plugin:event|emit' || cmd === 'plugin:event|emit_to' || cmd === 'plugin:resources|close') {
+        return null;
+      }
+
+      switch (cmd) {
+        case 'get_desktop_storage_info':
+          return buildStorageInfo();
+        case 'read_desktop_document': {
+          const docKey = String(args?.docKey ?? '');
+          const docs = loadDocs();
+          return docKey in docs ? docs[docKey] : null;
+        }
+        case 'write_desktop_document': {
+          const docKey = String(args?.docKey ?? '');
+          const jsonContent = String(args?.jsonContent ?? '');
+          const docs = loadDocs();
+          docs[docKey] = jsonContent;
+          saveDocs(docs);
+          return null;
+        }
+        case 'set_desktop_data_dir': {
+          const nextDir = args?.newDir;
+          dataDir = typeof nextDir === 'string' && nextDir.trim() ? nextDir.trim() : '/Users/test/GuitaristTools';
+          return buildStorageInfo();
+        }
+        case 'reveal_desktop_data_dir':
+        case 'open_release_url':
+          return null;
+
+        case 'list_audio_devices':
+          return {
+            driverBackend: 'CoreAudio',
+            inputs: [
+              { name: 'Fractal Audio AM4', channels: 4, isDefault: true, isAudioInterface: true, isFractal: true },
+              { name: 'Focusrite Scarlett 2i2', channels: 2, isDefault: false, isAudioInterface: true, isFractal: false },
+            ],
+            outputs: [
+              { name: 'Fractal Audio AM4', channels: 4, isDefault: true, isAudioInterface: true, isFractal: true },
+              { name: 'MacBook Pro Speakers', channels: 2, isDefault: false, isAudioInterface: false, isFractal: false },
+            ],
+            recommendedInput: 'Fractal Audio AM4',
+            recommendedOutput: 'Fractal Audio AM4',
+          };
+
+        case 'start_audio_engine':
+          rhythmRunning = true;
+          return {
+            running: true,
+            metronomePlaying: rhythmMetronomePlaying,
+            channelMode: String((args?.config as Record<string, unknown> | undefined)?.channelMode ?? 'auto'),
+            fineTrimMs: 0,
+            hal: {
+              driverBackend: 'CoreAudio',
+              sampleRate: 48000,
+              bufferFrames: 64,
+              bufferMs: 1.33,
+              inputDeviceName: 'Fractal Audio AM4',
+              outputDeviceName: 'Fractal Audio AM4',
+              inputChannels: 4,
+              outputChannels: 2,
+              inputDeviceLatencyFrames: 48,
+              inputStreamLatencyFrames: 16,
+              inputSafetyOffsetFrames: 12,
+              outputDeviceLatencyFrames: 48,
+              outputStreamLatencyFrames: 16,
+              outputSafetyOffsetFrames: 12,
+              inputTotalMs: 1.58,
+              outputTotalMs: 1.58,
+              roundTripHardwareMs: 3.16,
+            },
+          };
+        case 'stop_audio_engine':
+          rhythmRunning = false;
+          rhythmMetronomePlaying = false;
+          return null;
+        case 'set_metronome_running':
+          rhythmMetronomePlaying = Boolean(args?.playing);
+          return null;
+        case 'update_audio_params':
+          return null;
+        case 'get_audio_status':
+          return {
+            running: rhythmRunning,
+            metronomePlaying: rhythmMetronomePlaying,
+            channelMode: 'auto',
+            fineTrimMs: 0,
+            hal: null,
+          };
+
+        case 'live_rig_list_drivers':
+          return [{ id: 'coreaudio', label: 'CoreAudio (Low-Latency)' }];
+        case 'live_rig_start':
+          rigRunning = true;
+          rigOutputOpen = true;
+          return buildRigStatus();
+        case 'live_rig_stop':
+          rigRunning = false;
+          return null;
+        case 'live_rig_status':
+          return buildRigStatus();
+        case 'live_rig_set_output_open':
+          rigOutputOpen = Boolean(args?.open);
+          return null;
+        case 'live_rig_set_input_channel':
+          rigInputChannel = Number(args?.channel ?? 0);
+          return null;
+        case 'live_rig_set_output_pair':
+          rigOutputPair = Number(args?.pair ?? 0);
+          return null;
+        case 'live_rig_set_params':
+        case 'live_rig_set_pedals':
+        case 'live_rig_load_model':
+        case 'live_rig_set_ir':
+          return null;
+
+        case 'list_local_models':
+          return {
+            ffmpegBundled: true,
+            modelsCacheDir: `${dataDir}/models_cache`,
+            totalInstalledBytes: 342_000_000,
+            models: [
+              {
+                id: 'htdemucs_6s',
+                name: 'HT-Demucs 6-Stem',
+                category: 'core-separation',
+                description: '6-stem guitar/bass/drums/vocals/piano/other separation',
+                approxSizeMb: 326,
+                recommended: true,
+                installed: true,
+                installedBytes: 342_000_000,
+              },
+            ],
+          };
+
+        case 'get_tracks_engine_status':
+        case 'start_tracks_engine':
+        case 'setup_tracks_engine':
+          return {
+            running: true,
+            apiUrl: tracksApiUrl,
+            pythonReady: true,
+            beatTrackerReady: true,
+            sttReady: true,
+            ffmpegReady: true,
+            nativeDecoderReady: true,
+            uvReady: true,
+            pythonPath: '/Users/test/GuitaristTools/venv/bin/python',
+            engineDir: '/Users/test/GuitaristTools/tracks-engine',
+            storageDir: `${dataDir}/tracks`,
+            modelsCacheDir: `${dataDir}/models_cache`,
+            isSettingUp: false,
+            error: null,
+          };
+
+        default:
+          return null;
+      }
+    };
+
+    const win = window as unknown as Record<string, unknown>;
+    win.isTauri = true;
+    win.__TAURI_INTERNALS__ = {
+      invoke,
+      transformCallback: (callback: (payload: unknown) => void, once = false) => {
+        const id = nextCallbackId++;
+        callbacks.set(id, (payload: unknown) => {
+          if (once) callbacks.delete(id);
+          callback(payload);
+        });
+        return id;
+      },
+      convertFileSrc: (filePath: string) => filePath,
+    };
+    win.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+      unregisterListener: (eventName: string, eventId: number) => {
+        listenersByEvent.get(eventName)?.delete(eventId);
+      },
+    };
+    win.__GT_TEST_TAURI__ = {
+      calls,
+      emit: emitEvent,
+      getDocs: loadDocs,
+    };
+  }, MOCK_TRACKS_API_URL);
+}
+
+/** Returns all Tauri IPC commands invoked during the current page lifecycle. */
+export async function getTauriInvocations(page: Page): Promise<TauriInvocationRecord[]> {
+  return page.evaluate(() => {
+    const bridge = (window as unknown as { __GT_TEST_TAURI__?: { calls: TauriInvocationRecord[] } })
+      .__GT_TEST_TAURI__;
+    return bridge ? bridge.calls.map((c) => ({ cmd: c.cmd, args: c.args })) : [];
+  });
+}
+
+/** Emits a simulated Tauri backend event (e.g. `rhythm:frame`, `tracks:setup-log`) into the frontend. */
+export async function emitTauriEvent(page: Page, eventName: string, payload: unknown): Promise<void> {
+  await page.evaluate(
+    ({ name, data }) => {
+      const bridge = (window as unknown as {
+        __GT_TEST_TAURI__?: { emit: (ev: string, p: unknown) => void };
+      }).__GT_TEST_TAURI__;
+      bridge?.emit(name, data);
+    },
+    { name: eventName, data: payload },
+  );
+}

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:update-snapshots": "playwright test --update-snapshots",
     "lint": "eslint .",
     "preview": "vite preview",
     "rust:fmt": "node scripts/run-cargo.mjs fmt --manifest-path src-tauri/Cargo.toml",

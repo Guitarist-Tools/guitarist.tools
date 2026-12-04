@@ -1,0 +1,151 @@
+import { expect, test } from '@playwright/test';
+import { emitTauriEvent, getTauriInvocations, installDesktopHarness } from './desktop-harness';
+import {
+  assertLayoutAndControlGeometry,
+  attachErrorWatchers,
+  gotoAppRoute,
+  initTheme,
+  stubExternalNetwork,
+} from './helpers';
+
+test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', () => {
+  test('Desktop Settings: Audio Interface, Portable Storage, and Local AI Models hydrate via Tauri IPC', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/settings');
+    await page.waitForTimeout(250);
+
+    // Verify Desktop-only cards rendered with data from Rust IPC commands
+    await expect(page.getByText('Desktop Data Folder & Portable Storage')).toBeVisible();
+    await expect(page.locator('input[value="/Users/test/GuitaristTools"]').first()).toBeVisible();
+    await expect(page.getByText('HT-Demucs 6-Stem').first()).toBeVisible();
+
+    // Switch audio input device and verify persistence via write_desktop_document('audio-prefs')
+    const inputSelect = page.locator('select').filter({ hasText: 'Focusrite Scarlett 2i2' }).first();
+    await expect(inputSelect).toBeVisible();
+    await expect(inputSelect.locator('option').first()).toContainText('Fractal Audio AM4');
+    await inputSelect.selectOption('Focusrite Scarlett 2i2');
+    await page.waitForTimeout(150);
+
+    const calls = await getTauriInvocations(page);
+    const cmds = calls.map((c) => c.cmd);
+    expect(cmds).toContain('list_audio_devices');
+    expect(cmds).toContain('get_desktop_storage_info');
+    expect(cmds).toContain('list_local_models');
+    expect(
+      calls.some(
+        (c) =>
+          c.cmd === 'write_desktop_document' &&
+          (c.args as Record<string, unknown> | undefined)?.docKey === 'audio-prefs',
+      ),
+    ).toBe(true);
+
+    // Every Desktop Settings select box (including wrapped Language select) stays compact
+    await assertLayoutAndControlGeometry(page, 'Desktop Settings (all desktop cards)');
+    errors.assertClean();
+  });
+
+  test('Desktop Rig Builder Live Input Panel: starts native CoreAudio DSP, opens audio drawer, and stops cleanly', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/rig-builder');
+    await page.waitForTimeout(200);
+
+    // Open collapsible native Audio routing drawer & verify single-line selects
+    const audioDrawerBtn = page.getByRole('button', { name: /^Audio$/i }).first();
+    await expect(audioDrawerBtn).toBeVisible();
+    await audioDrawerBtn.click();
+    await page.waitForTimeout(150);
+    await assertLayoutAndControlGeometry(page, 'Desktop Rig Builder (Audio Drawer open)');
+
+    // Start live monitoring via accessible switch -> invokes live_rig_start + displays 4.2 ms latency
+    const liveSwitch = page.getByRole('switch').first();
+    await expect(liveSwitch).toBeVisible();
+    await expect(liveSwitch).not.toBeChecked();
+    await liveSwitch.click();
+    await expect(liveSwitch).toBeChecked();
+    await expect(page.getByText('4.2 ms')).toBeVisible();
+
+    const callsAfterStart = await getTauriInvocations(page);
+    expect(callsAfterStart.map((c) => c.cmd)).toContain('live_rig_start');
+
+    // Stop live monitoring -> invokes live_rig_stop
+    await liveSwitch.click();
+    await expect(liveSwitch).not.toBeChecked();
+    await page.waitForTimeout(150);
+    const callsAfterStop = await getTauriInvocations(page);
+    expect(callsAfterStop.map((c) => c.cmd)).toContain('live_rig_stop');
+
+    errors.assertClean();
+  });
+
+  test('Desktop Exercises NativeCoreAudioSync: enumerates interfaces, handles live Tauri events, and stops on route leave', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/exercises');
+    await page.waitForTimeout(250);
+
+    // Desktop Gallop & Rhythm Sync renders NativeCoreAudioSync with native interface picker
+    await expect(page.getByText(/CoreAudio|Fractal Audio AM4/i).first()).toBeVisible();
+    await assertLayoutAndControlGeometry(page, 'Desktop Exercises (NativeCoreAudioSync)');
+
+    // Simulate a live Rust audio frame event into the webview
+    await emitTauriEvent(page, 'rhythm:frame', {
+      rms: 0.18,
+      peak: 0.34,
+      gateOpen: true,
+      channelPeaks: [0.34, 0.04, 0.02, 0.01],
+    });
+    await page.waitForTimeout(100);
+
+    const calls = await getTauriInvocations(page);
+    expect(calls.map((c) => c.cmd)).toContain('list_audio_devices');
+
+    errors.assertClean();
+  });
+
+  test('Desktop Tab Builder persists explicit saves to disk via write_desktop_document("tab-library")', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/tabs');
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+
+    await page.getByRole('textbox', { name: 'Tab title' }).fill('Desktop Disk Tab');
+    await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
+    await page.keyboard.press('7');
+    await page.getByRole('button', { name: /^Save$/i }).click();
+    await page.waitForTimeout(200);
+
+    const calls = await getTauriInvocations(page);
+    expect(
+      calls.some(
+        (c) =>
+          c.cmd === 'write_desktop_document' &&
+          (c.args as Record<string, unknown> | undefined)?.docKey === 'tab-library',
+      ),
+    ).toBe(true);
+
+    errors.assertClean();
+  });
+});

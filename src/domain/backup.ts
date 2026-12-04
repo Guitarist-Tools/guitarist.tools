@@ -113,6 +113,10 @@ export function parseBackup(raw: string, fallback: PracticeData): BackupParseRes
     activeRigId: typeof payload.activeRigId === 'string' ? payload.activeRigId : fallback.activeRigId,
     language:
       typeof payload.language === 'string' ? normalizeLocale(payload.language) : fallback.language,
+    checkForUpdates:
+      typeof payload.checkForUpdates === 'boolean'
+        ? payload.checkForUpdates
+        : fallback.checkForUpdates,
     metronomeSound:
       payload.metronomeSound === 'synth' || payload.metronomeSound === 'cowbell'
         ? payload.metronomeSound

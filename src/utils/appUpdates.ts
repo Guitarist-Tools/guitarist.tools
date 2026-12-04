@@ -68,6 +68,19 @@ export function isNewerVersion(candidate: string, current: string): boolean {
   return next.patch > curr.patch;
 }
 
+const ALLOWED_RELEASE_URL_PREFIX =
+  'https://github.com/Guitarist-Tools/guitarist.tools/releases';
+const SAFE_RELEASE_SUFFIX_RE = /^\/[A-Za-z0-9._/-]+$/;
+
+/** Returns true only for clean official guitarist.tools GitHub release URLs (no traversal or shell metacharacters). */
+export function isAllowedReleaseUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed.startsWith(ALLOWED_RELEASE_URL_PREFIX)) return false;
+  const suffix = trimmed.slice(ALLOWED_RELEASE_URL_PREFIX.length);
+  if (suffix.length === 0) return true;
+  return SAFE_RELEASE_SUFFIX_RE.test(suffix) && !suffix.includes('..');
+}
+
 /** Parses and validates a GitHub Releases API payload into a safe `AppReleaseInfo`. */
 export function parseGitHubReleasePayload(payload: unknown): AppReleaseInfo | null {
   if (!payload || typeof payload !== 'object') return null;
@@ -80,9 +93,7 @@ export function parseGitHubReleasePayload(payload: unknown): AppReleaseInfo | nu
 
   const version = `${parsed.major}.${parsed.minor}.${parsed.patch}`;
   const rawUrl = typeof row.html_url === 'string' ? row.html_url.trim() : '';
-  const releaseUrl = rawUrl.startsWith('https://github.com/Guitarist-Tools/guitarist.tools/releases')
-    ? rawUrl
-    : GITHUB_RELEASES_PAGE_URL;
+  const releaseUrl = isAllowedReleaseUrl(rawUrl) ? rawUrl : GITHUB_RELEASES_PAGE_URL;
 
   return {
     version,
@@ -145,11 +156,14 @@ export function setDismissedUpdateVersion(version: string | null): void {
 }
 
 /**
- * Allows previewing the update banner in local dev / QA builds via `?previewUpdate=2.11.0`
- * (or `#...?previewUpdate=2.11.0`). Ignored unless a valid semver is passed.
+ * Allows previewing the update banner in local dev / localhost preview builds via
+ * `?previewUpdate=2.11.0`. Disabled on production origins so URLs cannot spoof update notices.
  */
 export function readPreviewUpdateOverride(): AppReleaseInfo | null {
   if (typeof window === 'undefined') return null;
+  const host = window.location.hostname;
+  const isLocalHost = host === 'localhost' || host === '127.0.0.1';
+  if (!import.meta.env.DEV && !isLocalHost) return null;
   try {
     const searchParams = new URLSearchParams(window.location.search);
     let raw = searchParams.get('previewUpdate');
@@ -174,9 +188,7 @@ export function readPreviewUpdateOverride(): AppReleaseInfo | null {
 
 /** Opens the official GitHub Release download page in the OS browser (Desktop) or a new tab (Web). */
 export async function openReleaseDownloadUrl(url: string): Promise<void> {
-  const safeUrl = url.startsWith('https://github.com/Guitarist-Tools/guitarist.tools/releases')
-    ? url
-    : GITHUB_RELEASES_PAGE_URL;
+  const safeUrl = isAllowedReleaseUrl(url) ? url.trim() : GITHUB_RELEASES_PAGE_URL;
 
   if (isTauriRuntime()) {
     try {

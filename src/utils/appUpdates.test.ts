@@ -3,6 +3,7 @@ import {
   fetchLatestRelease,
   formatVersionTag,
   GITHUB_RELEASES_PAGE_URL,
+  isAllowedReleaseUrl,
   isNewerVersion,
   parseGitHubReleasePayload,
   parseSemver,
@@ -55,6 +56,19 @@ describe('appUpdates', () => {
       prerelease: false,
     });
     expect(untrustedUrl?.releaseUrl).toBe(GITHUB_RELEASES_PAGE_URL);
+
+    expect(
+      isAllowedReleaseUrl('https://github.com/Guitarist-Tools/guitarist.tools/releases/tag/v2.11.0'),
+    ).toBe(true);
+    expect(
+      isAllowedReleaseUrl('https://github.com/Guitarist-Tools/guitarist.tools/releases-evil'),
+    ).toBe(false);
+    expect(
+      isAllowedReleaseUrl('https://github.com/Guitarist-Tools/guitarist.tools/releases/../../other'),
+    ).toBe(false);
+    expect(
+      isAllowedReleaseUrl('https://github.com/Guitarist-Tools/guitarist.tools/releases/tag/v1&calc'),
+    ).toBe(false);
   });
 
   it('returns null gracefully when GitHub Releases API fails or is unreachable', async () => {

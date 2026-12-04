@@ -169,9 +169,16 @@ const ALLOWED_RELEASE_URL_PREFIX: &str =
 
 fn validate_release_url(url: &str) -> Result<&str, String> {
     let trimmed = url.trim();
-    if trimmed.starts_with(ALLOWED_RELEASE_URL_PREFIX)
-        && !trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
-    {
+    let Some(suffix) = trimmed.strip_prefix(ALLOWED_RELEASE_URL_PREFIX) else {
+        return Err("Only official guitarist.tools GitHub release URLs can be opened.".to_string());
+    };
+    let is_valid_suffix = suffix.is_empty()
+        || (suffix.starts_with('/')
+            && !suffix.contains("..")
+            && suffix
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'-' | b'_')));
+    if is_valid_suffix {
         Ok(trimmed)
     } else {
         Err("Only official guitarist.tools GitHub release URLs can be opened.".to_string())
@@ -188,8 +195,9 @@ fn open_url_in_system_browser(url: &str) -> Result<(), String> {
     let status = {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", safe_url])
+        // Use rundll32 FileProtocolHandler directly instead of `cmd /C start` so no shell metacharacters are parsed.
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", safe_url])
             .creation_flags(CREATE_NO_WINDOW)
             .status()
     };
@@ -712,7 +720,19 @@ mod tests {
         assert!(validate_release_url("javascript:alert(1)").is_err());
         assert!(
             validate_release_url(
-                "https://github.com/Guitarist-Tools/guitarist.tools/releases/tag/v2.11.0 && echo hi"
+                "https://github.com/Guitarist-Tools/guitarist.tools/releases/tag/v2.11.0&calc.exe"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_release_url(
+                "https://github.com/Guitarist-Tools/guitarist.tools/releases-evil/tag/v2.11.0"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_release_url(
+                "https://github.com/Guitarist-Tools/guitarist.tools/releases/../../other/repo"
             )
             .is_err()
         );

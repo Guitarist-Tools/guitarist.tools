@@ -31,6 +31,7 @@ class AppUpdatesStore {
   private snapshot: AppUpdatesSnapshot;
   private readonly listeners = new Set<() => void>();
   private inFlight: Promise<AppReleaseInfo | null> | null = null;
+  private generation = 0;
 
   constructor() {
     const preview = readPreviewUpdateOverride();
@@ -56,22 +57,24 @@ class AppUpdatesStore {
 
   public async checkNow(options?: { readonly clearDismissed?: boolean }): Promise<void> {
     if (readPreviewUpdateOverride()) return;
+    if (options?.clearDismissed && this.snapshot.dismissedVersion !== null) {
+      setDismissedUpdateVersion(null);
+      this.update({ dismissedVersion: null });
+    }
     if (this.inFlight) {
       await this.inFlight;
       return;
     }
 
-    const nextDismissed = options?.clearDismissed ? null : this.snapshot.dismissedVersion;
-    if (options?.clearDismissed) {
-      setDismissedUpdateVersion(null);
-    }
-
-    this.update({ status: 'checking', dismissedVersion: nextDismissed });
+    const runGen = ++this.generation;
+    this.update({ status: 'checking' });
 
     const pending = fetchLatestRelease();
     this.inFlight = pending;
     const latest = await pending;
     this.inFlight = null;
+
+    if (runGen !== this.generation) return;
 
     const checkedAt = Date.now();
     if (!latest) {
@@ -104,6 +107,7 @@ class AppUpdatesStore {
 
   public clearAvailableWhenDisabled(): void {
     if (readPreviewUpdateOverride()) return;
+    this.generation += 1;
     if (!this.snapshot.availableRelease && this.snapshot.status === 'idle') return;
     this.update({ status: 'idle', availableRelease: null });
   }
@@ -133,7 +137,10 @@ export function useAppUpdateScheduler(): void {
     }
 
     const initialTimer = globalThis.setTimeout(() => {
-      void appUpdatesStore.checkNow();
+      const last = appUpdatesStore.getSnapshot().lastCheckedAt;
+      if (last === null || Date.now() - last >= UPDATE_CHECK_INTERVAL_MS) {
+        void appUpdatesStore.checkNow();
+      }
     }, INITIAL_CHECK_DELAY_MS);
 
     const intervalId = globalThis.setInterval(() => {

@@ -1,0 +1,132 @@
+@layer components {
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .title {
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+  }
+
+  .subtitle {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .readout {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0.25rem 0.6rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .readoutLabel {
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .svgWrap {
+    inline-size: 100%;
+    overflow: hidden;
+  }
+
+  .svg {
+    display: block;
+    inline-size: 100%;
+    block-size: 11.5rem;
+  }
+
+  .gridLine {
+    stroke: var(--border-subtle);
+    stroke-dasharray: 3 3;
+  }
+
+  .axisText {
+    fill: var(--text-muted);
+    font-size: 10px;
+    font-family: var(--font-mono);
+  }
+
+  .barGroup {
+    cursor: pointer;
+    outline: none;
+  }
+
+  .barHit {
+    fill: transparent;
+  }
+
+  .barGroup:hover .barHit,
+  .barGroup:focus-visible .barHit {
+    fill: color-mix(in srgb, var(--accent-primary) 8%, transparent);
+  }
+
+  .segWorkout {
+    fill: var(--accent-primary);
+  }
+
+  .segExercise {
+    fill: var(--status-success);
+  }
+
+  .segTab {
+    fill: var(--status-info);
+  }
+
+  .segSong {
+    fill: var(--status-warning);
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .legendItem {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .legendDot {
+    inline-size: 0.6rem;
+    block-size: 0.6rem;
+    border-radius: 2px;
+  }
+
+  .dotWorkout {
+    background: var(--accent-primary);
+  }
+
+  .dotExercise {
+    background: var(--status-success);
+  }
+
+  .dotTab {
+    background: var(--status-info);
+  }
+
+  .dotSong {
+    background: var(--status-warning);
+  }
+}

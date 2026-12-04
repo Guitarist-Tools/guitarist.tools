@@ -14,6 +14,8 @@ import {
   formatLoopBarRange,
   MIN_TRACK_LOOP_SEC,
   normalizeTrackLoopRange,
+  resizeTrackLoopBoundary,
+  translateTrackLoopRange,
   type TrackLoopRange,
 } from '../../tracks/trackLoopMath';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
@@ -84,7 +86,7 @@ export interface SongLoopBarProps {
   readonly onClearLoopRange: () => void;
 }
 
-type DragMode = 'sweep' | 'start' | 'end';
+type DragMode = 'sweep' | 'start' | 'end' | 'move';
 
 const DRAG_THRESHOLD_PX = 6;
 
@@ -144,12 +146,14 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
 
   const dragModeRef = useRef<DragMode | null>(null);
   const anchorTimeRef = useRef(0);
+  const moveInitialRangeRef = useRef<TrackLoopRange | null>(null);
   const originClientXRef = useRef(0);
   const hasDraggedRef = useRef(false);
   const latestDraftRef = useRef<TrackLoopRange | null>(null);
   const isMinimapDraggingRef = useRef(false);
 
   const [isTracking, setIsTracking] = useState(false);
+  const [isMovingLoop, setIsMovingLoop] = useState(false);
   const [draftLoop, setDraftLoop] = useState<TrackLoopRange | null>(null);
   const [viewportWidth, setViewportWidth] = useState(0);
   const [focusedChapterIndex, setFocusedChapterIndex] = useState(0);
@@ -392,20 +396,54 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
     [duration],
   );
 
+  const dragCtxRef = useRef({
+    clientXToTime,
+    duration,
+    snapBeats,
+    onDraftLoopChange,
+    onCommitLoopRange,
+    onSeek,
+  });
+  useEffect(() => {
+    dragCtxRef.current = {
+      clientXToTime,
+      duration,
+      snapBeats,
+      onDraftLoopChange,
+      onCommitLoopRange,
+      onSeek,
+    };
+  });
+
   useEffect(() => {
     if (!isTracking) return;
 
     const handleMove = (event: PointerEvent) => {
-      if (!dragModeRef.current) return;
+      const mode = dragModeRef.current;
+      if (!mode) return;
       if (!hasDraggedRef.current && Math.abs(event.clientX - originClientXRef.current) < DRAG_THRESHOLD_PX) {
         return;
       }
       hasDraggedRef.current = true;
-      const hoveredTime = clientXToTime(event.clientX);
-      const next = normalizeTrackLoopRange(anchorTimeRef.current, hoveredTime, duration, snapBeats);
+      const { clientXToTime: toTime, duration: dur, snapBeats: beats, onDraftLoopChange: emitDraft } =
+        dragCtxRef.current;
+      const hoveredTime = toTime(event.clientX);
+
+      const next: TrackLoopRange | null =
+        mode === 'move' && moveInitialRangeRef.current
+          ? translateTrackLoopRange(
+              moveInitialRangeRef.current,
+              hoveredTime - anchorTimeRef.current,
+              dur,
+              beats,
+            )
+          : mode === 'start' || mode === 'end'
+            ? resizeTrackLoopBoundary(anchorTimeRef.current, hoveredTime, dur, beats)
+            : normalizeTrackLoopRange(anchorTimeRef.current, hoveredTime, dur, beats);
+      if (!next) return;
       latestDraftRef.current = next;
       setDraftLoop(next);
-      onDraftLoopChange(next);
+      emitDraft(next);
     };
 
     const handleEnd = (event: PointerEvent) => {
@@ -413,20 +451,24 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
       const mode = dragModeRef.current;
       const committed = latestDraftRef.current;
       const clickedTime = anchorTimeRef.current;
+      const { onDraftLoopChange: emitDraft, onCommitLoopRange: commitRange, onSeek: seek } =
+        dragCtxRef.current;
 
       dragModeRef.current = null;
+      moveInitialRangeRef.current = null;
       hasDraggedRef.current = false;
       latestDraftRef.current = null;
       setIsTracking(false);
+      setIsMovingLoop(false);
       setDraftLoop(null);
-      onDraftLoopChange(null);
+      emitDraft(null);
 
       if (wasDrag && committed) {
-        onCommitLoopRange(committed);
+        commitRange(committed);
         return;
       }
-      if (event.type === 'pointerup' && mode === 'sweep') {
-        onSeek(clickedTime);
+      if (event.type === 'pointerup' && (mode === 'sweep' || mode === 'move')) {
+        seek(clickedTime);
       }
     };
 
@@ -438,15 +480,22 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
       window.removeEventListener('pointerup', handleEnd);
       window.removeEventListener('pointercancel', handleEnd);
     };
-  }, [isTracking, clientXToTime, duration, snapBeats, onDraftLoopChange, onCommitLoopRange, onSeek]);
+  }, [isTracking]);
 
-  const beginDrag = (mode: DragMode, anchorTime: number, clientX: number) => {
+  const beginDrag = (
+    mode: DragMode,
+    anchorTime: number,
+    clientX: number,
+    initialRange: TrackLoopRange | null = null,
+  ) => {
     if (disabled || duration <= 0) return;
     dragModeRef.current = mode;
     anchorTimeRef.current = anchorTime;
+    moveInitialRangeRef.current = initialRange;
     originClientXRef.current = clientX;
-    hasDraggedRef.current = mode !== 'sweep';
-    latestDraftRef.current = loopRange;
+    hasDraggedRef.current = false;
+    latestDraftRef.current = mode === 'sweep' ? null : (initialRange ?? visibleLoop);
+    setIsMovingLoop(mode === 'move');
     setIsTracking(true);
   };
 
@@ -749,9 +798,15 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
             ) : visibleLoop ? (
               <>
                 <div
-                  className={styles.loopRegion}
+                  className={`${styles.loopRegion} ${styles.loopRegionInteractive} ${isMovingLoop ? styles.loopRegionDragging : ''}`}
                   style={{ insetInlineStart: `${loopStartPct}%`, inlineSize: `${loopWidthPct}%` }}
-                  aria-hidden="true"
+                  title="Drag to move loop · Click to seek"
+                  onPointerDown={(event) => {
+                    event.stopPropagation();
+                    if (event.button !== 0 || disabled) return;
+                    const clickedTime = clientXToTime(event.clientX);
+                    beginDrag('move', clickedTime, event.clientX, visibleLoop);
+                  }}
                 />
                 <button
                   type="button"
@@ -761,7 +816,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                   onPointerDown={(event) => {
                     event.stopPropagation();
                     if (event.button !== 0) return;
-                    beginDrag('start', visibleLoop.endTime, event.clientX);
+                    beginDrag('start', visibleLoop.endTime, event.clientX, visibleLoop);
                   }}
                   onKeyDown={(event) => {
                     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -778,7 +833,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                   onPointerDown={(event) => {
                     event.stopPropagation();
                     if (event.button !== 0) return;
-                    beginDrag('end', visibleLoop.startTime, event.clientX);
+                    beginDrag('end', visibleLoop.startTime, event.clientX, visibleLoop);
                   }}
                   onKeyDown={(event) => {
                     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {

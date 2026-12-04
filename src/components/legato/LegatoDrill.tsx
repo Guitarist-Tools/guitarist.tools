@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { getTuningStringLabels } from '../../domain/tuning';
 import {
   buildLegatoSteps,
@@ -132,6 +133,7 @@ export interface LegatoDrillProps {
   readonly initialDrillId?: LegatoDrillId;
   readonly initialBaseFret?: number;
   readonly initialStringIndex?: number;
+  readonly workoutContext?: WorkoutContext;
 }
 
 /**
@@ -143,16 +145,24 @@ export function LegatoDrill({
   initialDrillId,
   initialBaseFret,
   initialStringIndex,
+  workoutContext,
 }: LegatoDrillProps = {}) {
   const { data, updateExercisePrefs } = usePractice();
   const savedLegato = data.exercisePrefs.legato;
   const guitarTuning = data.guitarTuning;
   const stringLabels = useMemo(() => getTuningStringLabels(guitarTuning), [guitarTuning]);
-  const [drillId, setDrillId] = useState<LegatoDrillId>(initialDrillId ?? savedLegato.drillId);
-  const [baseFret, setBaseFret] = useState<number>(initialBaseFret ?? savedLegato.baseFret);
-  const [singleStringIdx, setSingleStringIdx] = useState<number>(
-    initialStringIndex ?? savedLegato.stringIndex,
+  const [overrideDrillId, setOverrideDrillId] = useState<LegatoDrillId | null>(
+    initialDrillId ?? null,
   );
+  const [overrideBaseFret, setOverrideBaseFret] = useState<number | null>(
+    initialBaseFret ?? null,
+  );
+  const [overrideStringIdx, setOverrideStringIdx] = useState<number | null>(
+    initialStringIndex ?? null,
+  );
+  const drillId = overrideDrillId ?? savedLegato.drillId;
+  const baseFret = overrideBaseFret ?? savedLegato.baseFret;
+  const singleStringIdx = overrideStringIdx ?? savedLegato.stringIndex;
   const [listenEnabled, setListenEnabled] = useState<boolean>(false);
   const [progress, setProgress] = useState<LegatoProgressSnapshot>(INITIAL_PROGRESS);
   const [announcement, setAnnouncement] = useState('');
@@ -178,20 +188,29 @@ export function LegatoDrill({
   }, []);
 
   const handleSelectDrill = (nextId: LegatoDrillId) => {
-    setDrillId(nextId);
-    updateExercisePrefs('legato', { drillId: nextId });
+    if (overrideDrillId !== null) {
+      setOverrideDrillId(nextId);
+    } else {
+      updateExercisePrefs('legato', { drillId: nextId });
+    }
     setProgress(INITIAL_PROGRESS);
   };
 
   const handleChangeFret = (nextFret: number) => {
-    setBaseFret(nextFret);
-    updateExercisePrefs('legato', { baseFret: nextFret });
+    if (overrideBaseFret !== null) {
+      setOverrideBaseFret(nextFret);
+    } else {
+      updateExercisePrefs('legato', { baseFret: nextFret });
+    }
     setProgress(INITIAL_PROGRESS);
   };
 
   const handleChangeString = (nextStr: number) => {
-    setSingleStringIdx(nextStr);
-    updateExercisePrefs('legato', { stringIndex: nextStr });
+    if (overrideStringIdx !== null) {
+      setOverrideStringIdx(nextStr);
+    } else {
+      updateExercisePrefs('legato', { stringIndex: nextStr });
+    }
     setProgress(INITIAL_PROGRESS);
   };
 
@@ -215,6 +234,37 @@ export function LegatoDrill({
   const { inputShortLabel } = getRuntimeCapabilities();
   const activeStep = steps[progress.cursor] ?? steps[0];
   const repickedSet = new Set(progress.repickedStepIndices);
+
+  const legatoSpec = useMemo(
+    () => ({
+      source: 'exercise' as const,
+      category: 'lead' as const,
+      itemId: `exercise:legato:${drillId}`,
+      title: 'Legato Practice Lab',
+      subtitle: spec.name,
+      exerciseType: 'legato',
+      workoutId: workoutContext?.workoutId,
+      workoutName: workoutContext?.workoutName,
+      route: '/exercises?tab=legato',
+    }),
+    [drillId, spec.name, workoutContext?.workoutId, workoutContext?.workoutName],
+  );
+
+  usePracticeActivityTracker({
+    isActive: listenEnabled,
+    spec: legatoSpec,
+    sessionKey: `${legatoSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    getMetrics: () => ({
+      completedCycles: progress.repsCompleted > 0 ? progress.repsCompleted : undefined,
+      peakNotesPerSec: progress.peakNotesPerSec > 0 ? progress.peakNotesPerSec : undefined,
+      peakBpm: progress.equivalent16thBpm > 0 ? progress.equivalent16thBpm : undefined,
+      bpm: progress.equivalent16thBpm > 0 ? progress.equivalent16thBpm : undefined,
+      legatoPurityPct: progress.repsCompleted > 0 ? progress.legatoPurityPct : undefined,
+      accuracyPct: progress.repsCompleted > 0 ? progress.legatoPurityPct : undefined,
+      usedGuitarInput: true,
+      detail: `${spec.name} · Fret ${baseFret}`,
+    }),
+  });
 
   return (
     <div className={styles.drill}>

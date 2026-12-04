@@ -1,47 +1,248 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { EXERCISES } from '../data/exercises';
+import type { PracticeCategoryKey, PracticeSourceKind } from '../domain/practiceActivity';
+import { buildAllRoutineStats, formatLoggedDuration } from '../domain/routineStats';
 import {
-  getExerciseStats,
-  getPracticeStreak,
-  getWeeklyMinutes,
-} from '../domain/progress';
-import {
-  buildAllRoutineStats,
-  formatLoggedDuration,
-  getTotalPracticeSeconds,
-} from '../domain/routineStats';
+  buildCategoryBreakdown,
+  buildPracticeHeatmap,
+  buildPracticeInsights,
+  buildPracticeItemSummaries,
+  buildPracticeVolumeSeries,
+  buildUnifiedActivityFeed,
+  buildUnifiedBpmRecords,
+  computeOverviewKpis,
+  filterActivitiesByPeriod,
+  getUnifiedWeeklyMinutes,
+  type HeatmapDayCell,
+  type PracticeInsight,
+  type StatsTimeRange,
+} from '../domain/statisticsAnalytics';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
-import { BpmSparkline } from '../components/ui/BpmSparkline';
-import { Badge, Button, Card } from '../components/ui/Primitives';
+import { CategoryBreakdownCard } from '../components/statistics/CategoryBreakdownCard';
+import { PracticeHeatmap } from '../components/statistics/PracticeHeatmap';
+import { PracticeItemDrilldown } from '../components/statistics/PracticeItemDrilldown';
+import { PracticeLogTab } from '../components/statistics/PracticeLogTab';
+import { PracticeVolumeChart } from '../components/statistics/PracticeVolumeChart';
+import { SortableStatsTable } from '../components/statistics/SortableStatsTable';
+import {
+  buildExerciseColumns,
+  buildRepertoireColumns,
+} from '../components/statistics/statsTableColumns';
+import { WorkoutsStatsTab } from '../components/statistics/WorkoutsStatsTab';
+import { Button, Card, SegmentedControl } from '../components/ui/Primitives';
 import styles from './StatisticsPage.module.css';
+
+type DashboardTabId = 'overview' | 'exercises' | 'repertoire' | 'workouts' | 'log';
+
+const DASHBOARD_TABS: readonly DashboardTabId[] = [
+  'overview',
+  'exercises',
+  'repertoire',
+  'workouts',
+  'log',
+];
 
 export default function StatisticsPage() {
   const { locale, t } = useI18n();
-  const { data, setActiveTodayWorkout } = usePractice();
+  const { data, setActiveTodayWorkout, deletePracticeActivity } = usePractice();
   const navigate = useNavigate();
 
-  const streak = useMemo(() => getPracticeStreak(data.sessions), [data.sessions]);
-  const weeklyMin = useMemo(() => getWeeklyMinutes(data.sessions), [data.sessions]);
-  const totalSec = useMemo(() => getTotalPracticeSeconds(data.sessions), [data.sessions]);
+  const [timeRange, setTimeRange] = useState<StatsTimeRange>('30d');
+  const [activeTab, setActiveTab] = useState<DashboardTabId>('overview');
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<PracticeCategoryKey | 'all'>('all');
+  const [dayFilterKey, setDayFilterKey] = useState<string | null>(null);
+
+  const allFeed = useMemo(() => buildUnifiedActivityFeed(data), [data]);
+  const { current: periodEntries, previous: prevEntries } = useMemo(
+    () => filterActivitiesByPeriod(allFeed, timeRange, 'all'),
+    [allFeed, timeRange],
+  );
+
+  const kpis = useMemo(
+    () => computeOverviewKpis(allFeed, periodEntries, prevEntries),
+    [allFeed, periodEntries, prevEntries],
+  );
+  const weeklyMin = useMemo(() => getUnifiedWeeklyMinutes(data), [data]);
+  const heatmapCells = useMemo(() => buildPracticeHeatmap(allFeed, 16), [allFeed]);
+  const volumeBuckets = useMemo(
+    () => buildPracticeVolumeSeries(periodEntries, timeRange, locale),
+    [periodEntries, timeRange, locale],
+  );
+  const categories = useMemo(() => buildCategoryBreakdown(periodEntries), [periodEntries]);
+  const allItems = useMemo(() => buildPracticeItemSummaries(periodEntries), [periodEntries]);
+  const allTimeItems = useMemo(() => buildPracticeItemSummaries(allFeed), [allFeed]);
+  const exerciseItems = useMemo(
+    () =>
+      allItems.filter(
+        (it) =>
+          it.source === 'exercise' &&
+          (categoryFilter === 'all' || it.category === categoryFilter),
+      ),
+    [allItems, categoryFilter],
+  );
+  const repertoireItems = useMemo(
+    () => allItems.filter((it) => it.source === 'tab' || it.source === 'song'),
+    [allItems],
+  );
+  const insights = useMemo(
+    () => buildPracticeInsights(kpis, categories, allItems),
+    [kpis, categories, allItems],
+  );
   const routineStats = useMemo(
     () => buildAllRoutineStats(data.customWorkouts, data.sessions),
     [data.customWorkouts, data.sessions],
   );
-
+  const bpmRecords = useMemo(
+    () => buildUnifiedBpmRecords(data.bpmLogs, allFeed),
+    [data.bpmLogs, allFeed],
+  );
   const customIds = useMemo(
     () => new Set(data.customWorkouts.map((w) => w.id)),
     [data.customWorkouts],
   );
 
-  const loggedExercises = useMemo(
+  const selectedSummary = useMemo(
     () =>
-      EXERCISES.map((ex) => ({ ex, stats: getExerciseStats(ex.id, data.bpmLogs) })).filter(
-        (row) => row.stats.logCount > 0,
-      ),
-    [data.bpmLogs],
+      selectedItemId
+        ? allTimeItems.find((it) => it.itemId === selectedItemId) ?? null
+        : null,
+    [allTimeItems, selectedItemId],
   );
+
+  const sourceLabels = useMemo<Record<PracticeSourceKind, string>>(
+    () => ({
+      workout: t('stats.source.workout'),
+      exercise: t('stats.source.exercise'),
+      tab: t('stats.source.tab'),
+      song: t('stats.source.song'),
+    }),
+    [t],
+  );
+
+  const categoryLabels = useMemo<Record<PracticeCategoryKey, string>>(
+    () => ({
+      rhythm: t('stats.cat.rhythm'),
+      chords: t('stats.cat.chords'),
+      lead: t('stats.cat.lead'),
+      fretboard: t('stats.cat.fretboard'),
+      tabs: t('stats.cat.tabs'),
+      songs: t('stats.cat.songs'),
+      workout: t('stats.cat.workout'),
+    }),
+    [t],
+  );
+
+  const renderInsightText = useCallback(
+    (insight: PracticeInsight): string => {
+      if (insight.kind === 'streak-momentum') {
+        return t('stats.insight.streak', {
+          days: insight.values.days ?? 0,
+          best: insight.values.best ?? 0,
+        });
+      }
+      if (insight.kind === 'top-focus') {
+        const cat = insight.values.category as PracticeCategoryKey;
+        return t('stats.insight.topFocus', {
+          category: categoryLabels[cat] ?? cat,
+          pct: insight.values.pct ?? 0,
+        });
+      }
+      if (insight.kind === 'accuracy-strong') {
+        return t('stats.insight.accuracy', {
+          pct: insight.values.pct ?? 0,
+          runs: insight.values.runs ?? 0,
+        });
+      }
+      if (insight.kind === 'timing-tendency') {
+        return t('stats.insight.timing', {
+          title: String(insight.values.title ?? ''),
+          ms: insight.values.ms ?? 0,
+          direction: String(insight.values.direction ?? ''),
+        });
+      }
+      const cat = insight.values.category as PracticeCategoryKey;
+      return t('stats.insight.neglected', { category: categoryLabels[cat] ?? cat });
+    },
+    [categoryLabels, t],
+  );
+
+  const handleSelectCategory = (cat: PracticeCategoryKey) => {
+    setSelectedItemId(null);
+    if (cat === 'tabs' || cat === 'songs') {
+      setActiveTab('repertoire');
+      return;
+    }
+    if (cat === 'workout') {
+      setActiveTab('workouts');
+      return;
+    }
+    setCategoryFilter(cat);
+    setActiveTab('exercises');
+  };
+
+  const handleInspectDay = (cell: HeatmapDayCell) => {
+    setSelectedItemId(null);
+    setDayFilterKey(cell.dateKey);
+    setActiveTab('log');
+  };
+
+  const handleInspectWorkout = (workoutId: string) => {
+    const match = allTimeItems.find(
+      (it) => it.itemId === `workout:${workoutId}` || it.entries.some((e) => e.workoutId === workoutId),
+    );
+    if (match) setSelectedItemId(match.itemId);
+  };
+
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const idx = DASHBOARD_TABS.indexOf(activeTab);
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setActiveTab(DASHBOARD_TABS[(idx + 1) % DASHBOARD_TABS.length]!);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setActiveTab(DASHBOARD_TABS[(idx - 1 + DASHBOARD_TABS.length) % DASHBOARD_TABS.length]!);
+    }
+  };
+
+  const tableColumnOpts = useMemo(
+    () => ({
+      locale,
+      categoryLabels,
+      sourceLabels,
+      labels: {
+        colExercise: t('stats.col.exercise'),
+        colSongOrTab: t('stats.col.songOrTab'),
+        colCategory: t('stats.col.category'),
+        colSource: t('stats.col.source'),
+        colTotalLogged: t('stats.col.totalLogged'),
+        colRuns: t('stats.col.runs'),
+        colBestBpm: t('stats.col.bestBpm'),
+        colMaxSpeed: t('stats.col.maxSpeed'),
+        colAccuracy: t('stats.col.accuracy'),
+        colLoopPasses: t('stats.col.loopPasses'),
+        colLastPlayed: t('stats.col.lastPlayed'),
+        colActions: t('stats.col.actions'),
+        drillIn: t('stats.drillIn'),
+        practiceNow: t('stats.practiceNow'),
+      },
+      onDrillIn: (itemId: string) => setSelectedItemId(itemId),
+      onNavigate: (route: string) => navigate(route),
+    }),
+    [categoryLabels, locale, navigate, sourceLabels, t],
+  );
+
+  const exerciseColumns = useMemo(() => buildExerciseColumns(tableColumnOpts), [tableColumnOpts]);
+  const repertoireColumns = useMemo(() => buildRepertoireColumns(tableColumnOpts), [tableColumnOpts]);
+
+  const tabMeta: ReadonlyArray<{ id: DashboardTabId; label: string; count?: number }> = [
+    { id: 'overview', label: t('stats.tab.overview') },
+    { id: 'exercises', label: t('stats.tab.exercises'), count: exerciseItems.length },
+    { id: 'repertoire', label: t('stats.tab.tabsSongs'), count: repertoireItems.length },
+    { id: 'workouts', label: t('stats.tab.workouts'), count: routineStats.length },
+    { id: 'log', label: t('stats.tab.activityLog'), count: periodEntries.length },
+  ];
 
   return (
     <div className={styles.page}>
@@ -51,177 +252,381 @@ export default function StatisticsPage() {
           <h1 className={styles.title}>{t('stats.title')}</h1>
           <p className={styles.subtitle}>{t('stats.subtitle')}</p>
         </div>
-        <Button variant="secondary" icon="tune" onClick={() => navigate('/workouts')}>
-          {t('stats.openBuilder')}
-        </Button>
+        <div className={styles.headerActions}>
+          <SegmentedControl<StatsTimeRange>
+            ariaLabel={t('stats.rangeLabel')}
+            value={timeRange}
+            onChange={(next) => {
+              setTimeRange(next);
+              setDayFilterKey(null);
+            }}
+            options={[
+              { value: '7d', label: t('stats.range.7d') },
+              { value: '30d', label: t('stats.range.30d') },
+              { value: '90d', label: t('stats.range.90d') },
+              { value: 'all', label: t('stats.range.all') },
+            ]}
+          />
+          <Button variant="secondary" icon="tune" onClick={() => navigate('/workouts')}>
+            {t('stats.openBuilder')}
+          </Button>
+        </div>
       </header>
 
       <section className={styles.statsStrip} aria-label={t('stats.title')}>
         <div className={styles.statCell}>
+          <span className={styles.statLabel}>{t('stats.totalPracticeTime')}</span>
+          <div className={styles.statValueRow}>
+            <span className={`${styles.statValue} mono-tabular`}>
+              {formatLoggedDuration(kpis.totalDurationSec)}
+            </span>
+            {kpis.durationDeltaPct !== null && (
+              <span
+                className={`${kpis.durationDeltaPct >= 0 ? styles.deltaPositive : styles.deltaNegative} mono-tabular`}
+              >
+                {kpis.durationDeltaPct >= 0 ? '+' : ''}
+                {kpis.durationDeltaPct}%
+              </span>
+            )}
+          </div>
+          <span className={styles.statHint}>
+            {t('stats.activeDaysHint', { days: kpis.activeDaysInPeriod })}
+          </span>
+        </div>
+
+        <div className={styles.statCell}>
           <span className={styles.statLabel}>{t('today.streak')}</span>
           <span className={`${styles.statValue} mono-tabular`}>
-            {streak} {streak === 1 ? t('common.day') : t('common.days')}
+            {kpis.currentStreakDays}{' '}
+            {kpis.currentStreakDays === 1 ? t('common.day') : t('common.days')}
           </span>
-          <span className={styles.statHint}>{t('stats.streakHint')}</span>
+          <span className={styles.statHint}>
+            {t('stats.longestStreakHint', { days: kpis.longestStreakDays })}
+          </span>
         </div>
+
+        <div className={styles.statCell}>
+          <span className={styles.statLabel}>{t('stats.practiceRuns')}</span>
+          <span className={`${styles.statValue} mono-tabular`}>{kpis.totalRuns}</span>
+          <span className={`${styles.statHint} mono-tabular`}>
+            {kpis.runsBySource.exercise} {t('stats.short.ex')} · {kpis.runsBySource.tab}{' '}
+            {t('stats.short.tab')} · {kpis.runsBySource.song} {t('stats.short.song')} ·{' '}
+            {kpis.runsBySource.workout} {t('stats.short.wk')}
+          </span>
+        </div>
+
+        <div className={styles.statCell}>
+          <span className={styles.statLabel}>{t('stats.avgAccuracy')}</span>
+          <span className={`${styles.statValue} mono-tabular`}>
+            {kpis.avgAccuracyPct !== null ? `${Math.round(kpis.avgAccuracyPct)}%` : '—'}
+          </span>
+          <span className={styles.statHint}>
+            {kpis.gradedRunCount > 0
+              ? t('stats.gradedRunsHint', { count: kpis.gradedRunCount })
+              : t('stats.noGradedHint')}
+          </span>
+        </div>
+
+        <div className={styles.statCell}>
+          <span className={styles.statLabel}>{t('stats.guitarInShare')}</span>
+          <span className={`${styles.statValue} mono-tabular`}>
+            {kpis.guitarInRatioPct !== null ? `${kpis.guitarInRatioPct}%` : '—'}
+          </span>
+          <span className={styles.statHint}>{t('stats.guitarInHint')}</span>
+        </div>
+
         <div className={styles.statCell}>
           <span className={styles.statLabel}>{t('today.last7Days')}</span>
           <span className={`${styles.statValue} mono-tabular`}>
             {formatLoggedDuration(weeklyMin * 60)}
           </span>
-          <span className={styles.statHint}>{t('stats.last7Hint')}</span>
-        </div>
-        <div className={styles.statCell}>
-          <span className={styles.statLabel}>{t('stats.sessionsCompleted')}</span>
-          <span className={`${styles.statValue} mono-tabular`}>{data.sessions.length}</span>
-          <span className={styles.statHint}>{t('stats.allTimeRuns')}</span>
-        </div>
-        <div className={styles.statCell}>
-          <span className={styles.statLabel}>{t('stats.totalPracticeTime')}</span>
-          <span className={`${styles.statValue} mono-tabular`}>{formatLoggedDuration(totalSec)}</span>
           <span className={styles.statHint}>
-            {t('stats.trackedRoutines', {
-              count: routineStats.length,
-              unit: routineStats.length === 1 ? t('stats.routineSingular') : t('stats.routinePlural'),
-            })}
+            {kpis.avgSessionSec > 0
+              ? t('stats.avgRunHint', { dur: formatLoggedDuration(kpis.avgSessionSec) })
+              : t('stats.last7Hint')}
           </span>
         </div>
       </section>
 
-      <Card className={styles.section}>
-        <div>
-          <h2 className={styles.sectionTitle}>
-            {t('stats.routineHistory', { count: routineStats.length })}
-          </h2>
-          <p className={styles.sectionSub}>{t('stats.routineHistorySub')}</p>
-        </div>
-
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th scope="col">{t('stats.col.routine')}</th>
-                <th scope="col">{t('stats.col.duration')}</th>
-                <th scope="col">{t('stats.col.timesPlayed')}</th>
-                <th scope="col">{t('stats.col.totalLogged')}</th>
-                <th scope="col">{t('stats.col.lastPlayed')}</th>
-                <th scope="col" style={{ textAlign: 'end' }}>{t('stats.col.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {routineStats.map((row) => {
-                const exists = customIds.has(row.workoutId);
-                const isToday = data.activeTodayWorkoutId === row.workoutId;
-                return (
-                  <tr key={row.workoutId}>
-                    <td>
-                      <div className={styles.routineNameCell}>
-                        <span>{row.workoutName}</span>
-                        {isToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
-                        {row.source === 'voice' && <Badge tone="info">Gemini</Badge>}
-                        {row.source === 'archived' && <Badge tone="neutral">{t('stats.archived')}</Badge>}
-                      </div>
-                    </td>
-                    <td className="mono-tabular">
-                      {row.exactDurationMin} {t('common.min')} ({row.blockCount}{' '}
-                      {row.blockCount === 1 ? t('common.exercise') : t('common.exercises')})
-                    </td>
-                    <td className="mono-tabular">
-                      {row.playCount} {row.playCount === 1 ? t('common.playSingular') : t('common.playPlural')}
-                    </td>
-                    <td className="mono-tabular">
-                      {row.totalLoggedSec > 0 ? formatLoggedDuration(row.totalLoggedSec) : '—'}
-                    </td>
-                    <td className="mono-tabular">
-                      {row.lastPlayedIso ? new Date(row.lastPlayedIso).toLocaleDateString(locale) : t('common.never')}
-                    </td>
-                    <td>
-                      {exists && (
-                        <div className={styles.actionsCell}>
-                          {!isToday && (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => setActiveTodayWorkout(row.workoutId)}
-                            >
-                              {t('today.useToday')}
-                            </Button>
-                          )}
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            onClick={() =>
-                              navigate(`/workouts?id=${encodeURIComponent(row.workoutId)}`)
-                            }
-                          >
-                            {t('common.edit')}
-                          </Button>
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            icon="play_arrow"
-                            onClick={() => navigate(`/session/${row.workoutId}`)}
-                          >
-                            {t('today.run')}
-                          </Button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      <Card className={styles.section}>
-        <h2 className={styles.sectionTitle}>{t('stats.bpmHistory')}</h2>
-        {loggedExercises.length === 0 ? (
-          <p className={styles.sectionSub}>{t('stats.noBpmLogs')}</p>
-        ) : (
-          <ul className={styles.list}>
-            {loggedExercises.map(({ ex, stats }) => (
-              <li key={ex.id} className={styles.listRow}>
-                <div>
-                  <div className={styles.rowTitle}>{ex.title}</div>
-                  <div className={`${styles.rowMeta} mono-tabular`}>
-                    PB {stats.bestBpm} BPM · {stats.latestBpm} BPM · {stats.logCount}
-                  </div>
-                </div>
-                <BpmSparkline entries={stats.history} targetBpm={ex.graduationBpm} />
-              </li>
+      {selectedSummary ? (
+        <PracticeItemDrilldown
+          summary={selectedSummary}
+          locale={locale}
+          sourceLabel={sourceLabels[selectedSummary.source]}
+          categoryLabel={categoryLabels[selectedSummary.category]}
+          labels={{
+            back: t('stats.backToDashboard'),
+            practiceNow: t('stats.practiceNow'),
+            totalTime: t('stats.totalPracticeTime'),
+            runs: t('stats.col.runs'),
+            bestBpm: t('stats.col.bestBpm'),
+            maxSpeed: t('stats.col.maxSpeed'),
+            avgAccuracy: t('stats.avgAccuracy'),
+            bestStreak: t('stats.bestStreak'),
+            avgTiming: t('stats.avgTiming'),
+            avgPitch: t('stats.avgPitch'),
+            peakNps: t('stats.peakNps'),
+            trendTitle: t('stats.progressionTitle'),
+            runHistory: t('stats.runHistory'),
+            colDate: t('stats.col.date'),
+            colDuration: t('stats.col.duration'),
+            colTempo: t('stats.col.tempo'),
+            colAccuracy: t('stats.col.accuracy'),
+            colDetails: t('stats.col.details'),
+            colActions: t('stats.col.actions'),
+            deleteEntry: t('common.delete'),
+          }}
+          onBack={() => setSelectedItemId(null)}
+          onPracticeNow={selectedSummary.route ? () => navigate(selectedSummary.route!) : undefined}
+          onDeleteEntry={(entryId) => {
+            deletePracticeActivity(entryId);
+            if (selectedSummary.entries.length <= 1) setSelectedItemId(null);
+          }}
+        />
+      ) : (
+        <>
+          <div
+            className={styles.tablist}
+            role="tablist"
+            aria-label={t('stats.title')}
+            onKeyDown={handleTabKeyDown}
+          >
+            {tabMeta.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`stats-tab-${tab.id}`}
+                aria-selected={activeTab === tab.id}
+                className={styles.tabBtn}
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (tab.id !== 'exercises') setCategoryFilter('all');
+                }}
+              >
+                <span>{tab.label}</span>
+                {tab.count !== undefined && (
+                  <span className={`${styles.tabCount} mono-tabular`}>{tab.count}</span>
+                )}
+              </button>
             ))}
-          </ul>
-        )}
-      </Card>
+          </div>
 
-      <Card className={styles.section}>
-        <h2 className={styles.sectionTitle}>
-          {t('stats.recentSessions', { count: data.sessions.length })}
-        </h2>
-        {data.sessions.length === 0 ? (
-          <p className={styles.sectionSub}>{t('stats.noSessions')}</p>
-        ) : (
-          <ul className={styles.list}>
-            {data.sessions.slice(0, 20).map((session) => (
-              <li key={session.id} className={styles.listRow}>
-                <div>
-                  <div className={styles.rowTitle}>{session.workoutName}</div>
-                  <div className={`${styles.rowMeta} mono-tabular`}>
-                    {new Date(session.dateIso).toLocaleDateString(locale)} ·{' '}
-                    {Math.max(1, Math.round(session.durationSec / 60))} {t('common.min')}
+          {activeTab === 'overview' && (
+            <div role="tabpanel" aria-labelledby="stats-tab-overview" className={styles.tabStack}>
+              <div className={styles.chartsGrid}>
+                <PracticeVolumeChart
+                  buckets={volumeBuckets}
+                  title={t('stats.volumeTitle')}
+                  subtitle={t('stats.volumeSub')}
+                  labels={{
+                    workouts: sourceLabels.workout,
+                    exercises: sourceLabels.exercise,
+                    tabs: sourceLabels.tab,
+                    songs: sourceLabels.song,
+                  }}
+                />
+                <PracticeHeatmap
+                  cells={heatmapCells}
+                  locale={locale}
+                  title={t('stats.heatmapTitle')}
+                  subtitle={t('stats.heatmapSub')}
+                  lessLabel={t('stats.less')}
+                  moreLabel={t('stats.more')}
+                  inspectDayLabel={t('stats.inspectDay')}
+                  noPracticeLabel={t('stats.noPracticeDay')}
+                  onInspectDay={handleInspectDay}
+                />
+              </div>
+
+              <CategoryBreakdownCard
+                categories={categories}
+                insights={insights}
+                balanceTitle={t('stats.balanceTitle')}
+                balanceSubtitle={t('stats.balanceSub')}
+                insightsTitle={t('stats.insightsTitle')}
+                insightsSubtitle={t('stats.insightsSub')}
+                noInsightsLabel={t('stats.noInsights')}
+                categoryLabels={categoryLabels}
+                renderInsightText={renderInsightText}
+                onSelectCategory={handleSelectCategory}
+              />
+
+              {allItems.length === 0 ? (
+                <Card className={styles.emptyCard}>
+                  <h2 className={styles.sectionTitle}>{t('stats.emptyTitle')}</h2>
+                  <p className={styles.sectionSub}>{t('stats.emptyBody')}</p>
+                  <div className={styles.emptyActions}>
+                    <Button variant="primary" icon="bolt" onClick={() => navigate('/exercises')}>
+                      {t('nav.exercises')}
+                    </Button>
+                    <Button variant="secondary" icon="library_music" onClick={() => navigate('/tabs')}>
+                      {t('nav.tabs')}
+                    </Button>
+                    <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
+                      {t('nav.songs')}
+                    </Button>
                   </div>
+                </Card>
+              ) : (
+                <Card className={styles.section}>
+                  <div className={styles.sectionHeader}>
+                    <div>
+                      <h2 className={styles.sectionTitle}>{t('stats.topPracticed')}</h2>
+                      <p className={styles.sectionSub}>{t('stats.topPracticedSub')}</p>
+                    </div>
+                  </div>
+                  <SortableStatsTable
+                    caption={t('stats.topPracticed')}
+                    rows={allItems.slice(0, 10)}
+                    getRowKey={(r) => r.itemId}
+                    columns={exerciseColumns}
+                    defaultSortId="time"
+                    defaultSortDir="descending"
+                    locale={locale}
+                    onRowClick={(r) => setSelectedItemId(r.itemId)}
+                  />
+                </Card>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'exercises' && (
+            <div role="tabpanel" aria-labelledby="stats-tab-exercises" className={styles.tabStack}>
+              <Card className={styles.section}>
+                <div className={styles.filterToolbar}>
+                  <div>
+                    <h2 className={styles.sectionTitle}>
+                      {t('stats.tab.exercises')} ({exerciseItems.length})
+                    </h2>
+                    <p className={styles.sectionSub}>{t('stats.exercisesSub')}</p>
+                  </div>
+                  {categoryFilter !== 'all' && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon="close"
+                      onClick={() => setCategoryFilter('all')}
+                    >
+                      {categoryLabels[categoryFilter]}
+                    </Button>
+                  )}
                 </div>
-                <Badge tone="success">
-                  {session.completedBlockIds.length}{' '}
-                  {session.completedBlockIds.length === 1 ? t('common.exercise') : t('common.exercises')}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+
+                {exerciseItems.length === 0 ? (
+                  <p className={styles.sectionSub}>{t('stats.noExercises')}</p>
+                ) : (
+                  <SortableStatsTable
+                    caption={t('stats.tab.exercises')}
+                    rows={exerciseItems}
+                    getRowKey={(r) => r.itemId}
+                    columns={exerciseColumns}
+                    defaultSortId="last"
+                    defaultSortDir="descending"
+                    locale={locale}
+                    onRowClick={(r) => setSelectedItemId(r.itemId)}
+                  />
+                )}
+              </Card>
+            </div>
+          )}
+
+          {activeTab === 'repertoire' && (
+            <div role="tabpanel" aria-labelledby="stats-tab-repertoire" className={styles.tabStack}>
+              <Card className={styles.section}>
+                <div>
+                  <h2 className={styles.sectionTitle}>
+                    {t('stats.tab.tabsSongs')} ({repertoireItems.length})
+                  </h2>
+                  <p className={styles.sectionSub}>{t('stats.repertoireSub')}</p>
+                </div>
+
+                {repertoireItems.length === 0 ? (
+                  <p className={styles.sectionSub}>{t('stats.noRepertoire')}</p>
+                ) : (
+                  <SortableStatsTable
+                    caption={t('stats.tab.tabsSongs')}
+                    rows={repertoireItems}
+                    getRowKey={(r) => r.itemId}
+                    columns={repertoireColumns}
+                    defaultSortId="last"
+                    defaultSortDir="descending"
+                    locale={locale}
+                    onRowClick={(r) => setSelectedItemId(r.itemId)}
+                  />
+                )}
+              </Card>
+            </div>
+          )}
+
+          {activeTab === 'workouts' && (
+            <div role="tabpanel" aria-labelledby="stats-tab-workouts">
+              <WorkoutsStatsTab
+                routineStats={routineStats}
+                bpmRecords={bpmRecords}
+                customIds={customIds}
+                activeTodayWorkoutId={data.activeTodayWorkoutId}
+                locale={locale}
+                labels={{
+                  routineHistoryTitle: t('stats.routineHistory', { count: routineStats.length }),
+                  routineHistorySub: t('stats.routineHistorySub'),
+                  colRoutine: t('stats.col.routine'),
+                  colDuration: t('stats.col.duration'),
+                  colTimesPlayed: t('stats.col.timesPlayed'),
+                  colTotalLogged: t('stats.col.totalLogged'),
+                  colLastPlayed: t('stats.col.lastPlayed'),
+                  colActions: t('stats.col.actions'),
+                  activeToday: t('today.activeToday'),
+                  archived: t('stats.archived'),
+                  min: t('common.min'),
+                  exercise: t('common.exercise'),
+                  exercises: t('common.exercises'),
+                  playSingular: t('common.playSingular'),
+                  playPlural: t('common.playPlural'),
+                  never: t('common.never'),
+                  useToday: t('today.useToday'),
+                  edit: t('common.edit'),
+                  run: t('today.run'),
+                  bpmHistoryTitle: t('stats.bpmHistory'),
+                  noBpmLogs: t('stats.noBpmLogs'),
+                }}
+                onSetActiveToday={setActiveTodayWorkout}
+                onEditWorkout={(id) => navigate(`/workouts?id=${encodeURIComponent(id)}`)}
+                onRunWorkout={(id) => navigate(`/session/${id}`)}
+                onInspectWorkout={handleInspectWorkout}
+              />
+            </div>
+          )}
+
+          {activeTab === 'log' && (
+            <div role="tabpanel" aria-labelledby="stats-tab-log">
+              <PracticeLogTab
+                entries={dayFilterKey ? allFeed : periodEntries}
+                locale={locale}
+                dayFilterKey={dayFilterKey}
+                sourceLabels={sourceLabels}
+                labels={{
+                  title: t('stats.tab.activityLog'),
+                  searchPlaceholder: t('stats.searchLog'),
+                  allSources: t('stats.allSources'),
+                  clearDayFilter: t('stats.clearDay'),
+                  empty: t('stats.noSessions'),
+                  colDate: t('stats.col.date'),
+                  colActivity: t('stats.col.exercise'),
+                  colSource: t('stats.col.source'),
+                  colDuration: t('stats.col.duration'),
+                  colMetrics: t('stats.col.details'),
+                  colActions: t('stats.col.actions'),
+                  deleteEntry: t('common.delete'),
+                }}
+                onClearDayFilter={() => setDayFilterKey(null)}
+                onSelectItem={(itemId) => setSelectedItemId(itemId)}
+                onDeleteEntry={deletePracticeActivity}
+              />
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

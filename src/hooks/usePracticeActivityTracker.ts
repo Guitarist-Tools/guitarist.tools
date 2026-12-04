@@ -1,0 +1,230 @@
+import { useEffect, useRef } from 'react';
+import {
+  MIN_PRACTICE_CAPTURE_SEC,
+  type PracticeActivityEntry,
+  type PracticeActivityMetrics,
+  type PracticeCategoryKey,
+  type PracticeSourceKind,
+} from '../domain/practiceActivity';
+import { usePractice } from '../state/store';
+
+export interface WorkoutContext {
+  readonly workoutId: string;
+  readonly workoutName: string;
+}
+
+export interface PracticeActivitySpec {
+  source: PracticeSourceKind;
+  category: PracticeCategoryKey;
+  itemId: string;
+  title: string;
+  subtitle?: string;
+  exerciseType?: string;
+  workoutId?: string;
+  workoutName?: string;
+  route?: string;
+}
+
+export interface PracticeActivityTrackerOptions {
+  /** True while the user is actively playing, listening with guitar input, or running the drill. */
+  isActive: boolean;
+  /** Descriptor for the item being practiced. Null disables capture. */
+  spec: PracticeActivitySpec | null;
+  /** Latest metrics snapshot read at periodic flushes, pause, item switch, and unmount. */
+  getMetrics: () => PracticeActivityMetrics;
+  /** Optional explicit boundary key; changing it flushes the previous run and starts a new entry. */
+  sessionKey?: string;
+}
+
+/** Pause gap longer than 5 minutes starts a fresh activity entry upon resuming. */
+export const SESSION_GAP_RESET_MS = 5 * 60 * 1000;
+const PERIODIC_FLUSH_INTERVAL_SEC = 15;
+const MAX_TICK_DELTA_SEC = 3;
+
+export interface TrackerState {
+  entryId: string | null;
+  startedAtIso: string | null;
+  activeSec: number;
+  lastPausedAtMs: number | null;
+  lastFlushedSec: number;
+  sessionKey: string | null;
+}
+
+export function createTrackerState(): TrackerState {
+  return {
+    entryId: null,
+    startedAtIso: null,
+    activeSec: 0,
+    lastPausedAtMs: null,
+    lastFlushedSec: 0,
+    sessionKey: null,
+  };
+}
+
+/** Decides whether a run has enough real practice activity to be persisted. */
+export function hasCapturablePractice(
+  durationSec: number,
+  metrics: PracticeActivityMetrics,
+): boolean {
+  if (durationSec >= MIN_PRACTICE_CAPTURE_SEC) return true;
+  if (durationSec >= 1) {
+    if ((metrics.attempts ?? 0) >= 3) return true;
+    if ((metrics.hits ?? 0) >= 3) return true;
+    if ((metrics.completedCycles ?? 0) >= 1) return true;
+  }
+  return false;
+}
+
+/** Builds a persisted PracticeActivityEntry if the accumulated session qualifies; otherwise null. */
+export function buildTrackedActivityEntry(
+  state: TrackerState,
+  spec: PracticeActivitySpec | null,
+  metrics: PracticeActivityMetrics,
+  nowMs: number,
+): PracticeActivityEntry | null {
+  if (!spec || !state.entryId || !state.startedAtIso) return null;
+  const roundedSec = Math.round(state.activeSec);
+  if (!hasCapturablePractice(roundedSec, metrics)) return null;
+
+  return {
+    id: state.entryId,
+    source: spec.source,
+    category: spec.category,
+    itemId: spec.itemId,
+    title: spec.title,
+    subtitle: spec.subtitle,
+    exerciseType: spec.exerciseType,
+    workoutId: spec.workoutId,
+    workoutName: spec.workoutName,
+    route: spec.route,
+    startedAtIso: state.startedAtIso,
+    endedAtIso: new Date(nowMs).toISOString(),
+    durationSec: Math.max(1, roundedSec),
+    metrics,
+  };
+}
+
+function makeActivityId(): string {
+  return `act-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/**
+ * Automatically tracks active practice time and performance metrics for any exercise, tab, song,
+ * or workout block. Flushes periodically while active, on pause, on item switch, and on unmount.
+ */
+export function usePracticeActivityTracker({
+  isActive,
+  spec,
+  getMetrics,
+  sessionKey,
+}: PracticeActivityTrackerOptions): void {
+  const { upsertPracticeActivity } = usePractice();
+
+  const stateRef = useRef<TrackerState>(createTrackerState());
+  const specRef = useRef<PracticeActivitySpec | null>(spec);
+  const getMetricsRef = useRef(getMetrics);
+  const upsertRef = useRef(upsertPracticeActivity);
+  const isActiveRef = useRef(isActive);
+  const lastTickMsRef = useRef<number | null>(null);
+
+  const effectiveKey = spec ? (sessionKey ?? spec.itemId) : null;
+
+  // Keep latest callbacks fresh without restarting timers
+  useEffect(() => {
+    getMetricsRef.current = getMetrics;
+    upsertRef.current = upsertPracticeActivity;
+  }, [getMetrics, upsertPracticeActivity]);
+
+  const flushCurrent = (nowMs = Date.now()) => {
+    const entry = buildTrackedActivityEntry(
+      stateRef.current,
+      specRef.current,
+      getMetricsRef.current(),
+      nowMs,
+    );
+    if (entry) {
+      stateRef.current.lastFlushedSec = stateRef.current.activeSec;
+      upsertRef.current(entry);
+    }
+  };
+
+  // Detect item / sessionKey switches: flush previous item, reset for next
+  useEffect(() => {
+    const prevKey = stateRef.current.sessionKey;
+    if (prevKey !== null && prevKey !== effectiveKey) {
+      flushCurrent();
+      stateRef.current = createTrackerState();
+      lastTickMsRef.current = null;
+    }
+    specRef.current = spec;
+    stateRef.current.sessionKey = effectiveKey;
+  }, [effectiveKey, spec]);
+
+  // Handle active/paused transitions and 1-second active accumulation loop
+  useEffect(() => {
+    const wasActive = isActiveRef.current;
+    isActiveRef.current = isActive;
+    const nowMs = Date.now();
+
+    if (!isActive || effectiveKey === null) {
+      if (wasActive && lastTickMsRef.current !== null) {
+        const delta = Math.min(MAX_TICK_DELTA_SEC, Math.max(0, (nowMs - lastTickMsRef.current) / 1000));
+        stateRef.current.activeSec += delta;
+      }
+      lastTickMsRef.current = null;
+      if (wasActive) {
+        stateRef.current.lastPausedAtMs = nowMs;
+        flushCurrent(nowMs);
+      }
+      return;
+    }
+
+    // Starting or resuming an active practice stretch
+    const st = stateRef.current;
+    const gapExceeded =
+      st.lastPausedAtMs !== null && nowMs - st.lastPausedAtMs >= SESSION_GAP_RESET_MS;
+    if (!st.entryId || gapExceeded) {
+      st.entryId = makeActivityId();
+      st.startedAtIso = new Date(nowMs).toISOString();
+      st.activeSec = 0;
+      st.lastFlushedSec = 0;
+    }
+    st.lastPausedAtMs = null;
+    lastTickMsRef.current = nowMs;
+
+    const timer = window.setInterval(() => {
+      const tickNow = Date.now();
+      const prevTick = lastTickMsRef.current ?? tickNow;
+      lastTickMsRef.current = tickNow;
+      const delta = Math.min(MAX_TICK_DELTA_SEC, Math.max(0, (tickNow - prevTick) / 1000));
+      stateRef.current.activeSec += delta;
+
+      if (stateRef.current.activeSec - stateRef.current.lastFlushedSec >= PERIODIC_FLUSH_INTERVAL_SEC) {
+        flushCurrent(tickNow);
+      }
+    }, 1000);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [isActive, effectiveKey]);
+
+  // Flush cleanly on pagehide and unmount so no active practice is ever lost
+  useEffect(() => {
+    const handlePageHide = () => {
+      const nowMs = Date.now();
+      if (isActiveRef.current && lastTickMsRef.current !== null) {
+        const delta = Math.min(MAX_TICK_DELTA_SEC, Math.max(0, (nowMs - lastTickMsRef.current) / 1000));
+        stateRef.current.activeSec += delta;
+        lastTickMsRef.current = nowMs;
+      }
+      flushCurrent(nowMs);
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+    return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      handlePageHide();
+    };
+  }, []);
+}

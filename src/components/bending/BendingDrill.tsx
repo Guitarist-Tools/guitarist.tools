@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { getTuningStringLabels } from '../../domain/tuning';
 import {
   BEND_INTERVALS,
   BEND_PRECISION_TOLERANCE_CENTS,
   BendIntonationTracker,
+  formatBendStringFilterKey,
   getAvailableBendNoteOptions,
+  isBendStringSelected,
+  listBendCandidates,
   resolveNextBendPrompt,
+  sanitizeBendStringFilterForMode,
+  toggleBendStringInFilter,
   type BendEvaluationSnapshot,
   type BendIntervalId,
   type BendMode,
@@ -13,6 +19,7 @@ import {
   type BendPrecisionId,
   type BendPrompt,
   type BendStringFilter,
+  type BendStringIndex,
 } from '../../domain/bending';
 import {
   BendCurveTracker,
@@ -31,7 +38,7 @@ import { BendFretboardSvg } from './BendFretboardSvg';
 import { BendMeterCard } from './BendMeterCard';
 import styles from './BendingDrill.module.css';
 
-const STRING_FILTERS: readonly { value: BendStringFilter; label: string; unisonAllowed: boolean }[] = [
+const STRING_FILTERS: readonly { value: 'all' | BendStringIndex; label: string; unisonAllowed: boolean }[] = [
   { value: 'all', label: 'All Strings', unisonAllowed: true },
   { value: 0, label: 'e (1)', unisonAllowed: false },
   { value: 1, label: 'B (2)', unisonAllowed: true },
@@ -85,24 +92,60 @@ export interface BendingDrillProps {
   readonly initialIntervalId?: BendIntervalId | 'mix';
   readonly initialStringFilter?: BendStringFilter;
   readonly initialPrecision?: BendPrecisionId;
+  readonly initialAutoAdvance?: boolean;
   readonly initialOrderMode?: BendOrderMode;
   readonly initialStartMidi?: number | null;
   readonly initialEndMidi?: number | null;
+  readonly initialCurveShape?: BendCurveShapeId;
+  readonly initialCurveDurationMs?: number;
+  /**
+   * When `true` (default for standalone Exercises), every setting reads from and writes to
+   * persisted `exercisePrefs.bending` so Web & Desktop sessions always restore your selections.
+   * Routine session widgets pass `false` so block-specific presets don't overwrite standalone defaults.
+   */
+  readonly persistToPrefs?: boolean;
+  readonly workoutContext?: WorkoutContext;
+}
+
+function buildBendConfigKey(opts: {
+  mode: BendMode;
+  intervalId: BendIntervalId | 'mix';
+  stringFilter: BendStringFilter;
+  orderMode: BendOrderMode;
+  startMidi: number | null;
+  endMidi: number | null;
+  tuningId: string;
+}): string {
+  return [
+    opts.mode,
+    opts.intervalId,
+    formatBendStringFilterKey(opts.stringFilter),
+    opts.orderMode,
+    opts.startMidi ?? 'any',
+    opts.endMidi ?? 'any',
+    opts.tuningId,
+  ].join('|');
 }
 
 /**
- * Interactive Guitar Bend Intonation Trainer supporting Regular Bends (¼, ½, Full, 1½, 2-step)
- * and Unison Bends (½, Full, 1½) with low-latency native/Web Audio pitch tracking, configurable
- * Start → End note range (Sequential or Random), and a target-pitch ear-training drone.
+ * Interactive Guitar Bend Intonation Trainer supporting Regular Bends (¼, ½, Full, 1½, 2-step),
+ * Unison Bends (½, Full, 1½), and continuous Bend Curve tracking with low-latency native/Web Audio
+ * pitch tracking, multi-string selection, Start → End note range (Sequential or Random),
+ * persisted cross-session preferences, and a target-pitch ear-training drone.
  */
 export function BendingDrill({
   initialMode,
   initialIntervalId,
   initialStringFilter,
   initialPrecision,
+  initialAutoAdvance,
   initialOrderMode,
   initialStartMidi,
   initialEndMidi,
+  initialCurveShape,
+  initialCurveDurationMs,
+  persistToPrefs = true,
+  workoutContext,
 }: BendingDrillProps = {}) {
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
@@ -112,53 +155,123 @@ export function BendingDrill({
 
   const resolvedInitMode: BendMode = initialMode ?? saved.mode;
   const resolvedInitInterval: BendIntervalId | 'mix' = initialIntervalId ?? saved.intervalId;
-  const resolvedInitString: BendStringFilter =
-    resolvedInitMode === 'unison' && (initialStringFilter ?? saved.stringFilter) === 0
-      ? 'all'
-      : (initialStringFilter ?? saved.stringFilter);
+  const resolvedInitString: BendStringFilter = sanitizeBendStringFilterForMode(
+    initialStringFilter ?? saved.stringFilter,
+    resolvedInitMode,
+  );
   const resolvedInitPrecision: BendPrecisionId = initialPrecision ?? saved.precision;
+  const resolvedInitAutoAdvance: boolean =
+    initialAutoAdvance !== undefined ? initialAutoAdvance : saved.autoAdvance;
   const resolvedInitOrder: BendOrderMode = initialOrderMode ?? saved.orderMode;
   const resolvedInitStart: number | null =
     initialStartMidi !== undefined ? initialStartMidi : saved.startMidi;
   const resolvedInitEnd: number | null =
     initialEndMidi !== undefined ? initialEndMidi : saved.endMidi;
+  const resolvedInitCurveShape: BendCurveShapeId = initialCurveShape ?? saved.curveShape;
+  const resolvedInitCurveDurationMs: number = initialCurveDurationMs ?? saved.curveDurationMs;
 
-  const [mode, setMode] = useState<BendMode>(resolvedInitMode);
-  const [intervalId, setIntervalId] = useState<BendIntervalId | 'mix'>(resolvedInitInterval);
-  const [stringFilter, setStringFilter] = useState<BendStringFilter>(resolvedInitString);
-  const [precision, setPrecision] = useState<BendPrecisionId>(resolvedInitPrecision);
-  const [autoAdvance, setAutoAdvance] = useState<boolean>(saved.autoAdvance);
-  const [orderMode, setOrderMode] = useState<BendOrderMode>(resolvedInitOrder);
-  const [startMidi, setStartMidi] = useState<number | null>(resolvedInitStart);
-  const [endMidi, setEndMidi] = useState<number | null>(resolvedInitEnd);
+  // Local state is used when rendered inside a Routine Widget (`persistToPrefs === false`).
+  // In standalone mode (`persistToPrefs === true`), settings read directly from `saved` so
+  // both Web localStorage and async Desktop practice.json hydration always stay in sync.
+  const [localMode, setLocalMode] = useState<BendMode>(resolvedInitMode);
+  const [localIntervalId, setLocalIntervalId] = useState<BendIntervalId | 'mix'>(resolvedInitInterval);
+  const [localStringFilter, setLocalStringFilter] = useState<BendStringFilter>(resolvedInitString);
+  const [localPrecision, setLocalPrecision] = useState<BendPrecisionId>(resolvedInitPrecision);
+  const [localAutoAdvance, setLocalAutoAdvance] = useState<boolean>(resolvedInitAutoAdvance);
+  const [localOrderMode, setLocalOrderMode] = useState<BendOrderMode>(resolvedInitOrder);
+  const [localStartMidi, setLocalStartMidi] = useState<number | null>(resolvedInitStart);
+  const [localEndMidi, setLocalEndMidi] = useState<number | null>(resolvedInitEnd);
+  const [localCurveShape, setLocalCurveShape] = useState<BendCurveShapeId>(resolvedInitCurveShape);
+  const [localCurveDurationMs, setLocalCurveDurationMs] = useState<number>(resolvedInitCurveDurationMs);
+
+  const mode: BendMode = persistToPrefs ? saved.mode : localMode;
+  const intervalId: BendIntervalId | 'mix' = persistToPrefs ? saved.intervalId : localIntervalId;
+  const stringFilter: BendStringFilter = sanitizeBendStringFilterForMode(
+    persistToPrefs ? saved.stringFilter : localStringFilter,
+    mode,
+  );
+  const precision: BendPrecisionId = persistToPrefs ? saved.precision : localPrecision;
+  const autoAdvance: boolean = persistToPrefs ? saved.autoAdvance : localAutoAdvance;
+  const orderMode: BendOrderMode = persistToPrefs ? saved.orderMode : localOrderMode;
+  const startMidi: number | null = persistToPrefs ? saved.startMidi : localStartMidi;
+  const endMidi: number | null = persistToPrefs ? saved.endMidi : localEndMidi;
+  const curveShape: BendCurveShapeId = persistToPrefs ? saved.curveShape : localCurveShape;
+  const curveDurationMs: number = persistToPrefs ? saved.curveDurationMs : localCurveDurationMs;
+
   const [listenEnabled, setListenEnabled] = useState(false);
   const [droneEnabled, setDroneEnabled] = useState(false);
   const [droneHelpOpen, setDroneHelpOpen] = useState(false);
 
-  const initialAssignment = useMemo(
-    () =>
-      resolveNextBendPrompt({
+  const tuningKey = guitarTuning.midiNotes.join(',');
+  const activeConfigKey = buildBendConfigKey({
+    mode,
+    intervalId,
+    stringFilter,
+    orderMode,
+    startMidi,
+    endMidi,
+    tuningId: tuningKey,
+  });
+
+  const [promptState, setPromptState] = useState<{
+    readonly configKey: string;
+    readonly prompt: BendPrompt;
+    readonly sequenceIndex: number;
+    readonly sequenceTotal: number;
+  }>(() => {
+    const initial = resolveNextBendPrompt({
+      mode: resolvedInitMode,
+      intervalId: resolvedInitInterval,
+      stringFilter: resolvedInitString,
+      orderMode: resolvedInitOrder,
+      startMidi: resolvedInitStart,
+      endMidi: resolvedInitEnd,
+      sequenceIndex: 0,
+      tuning: guitarTuning,
+    });
+    return {
+      configKey: buildBendConfigKey({
         mode: resolvedInitMode,
         intervalId: resolvedInitInterval,
         stringFilter: resolvedInitString,
         orderMode: resolvedInitOrder,
         startMidi: resolvedInitStart,
         endMidi: resolvedInitEnd,
-        sequenceIndex: 0,
-        tuning: guitarTuning,
+        tuningId: tuningKey,
       }),
-    // Only seed initial state on mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+      prompt: initial.prompt,
+      sequenceIndex: initial.sequenceIndex,
+      sequenceTotal: initial.sequenceTotal,
+    };
+  });
 
-  const [prompt, setPrompt] = useState<BendPrompt>(initialAssignment.prompt);
-  const [sequenceIndex, setSequenceIndex] = useState<number>(initialAssignment.sequenceIndex);
-  const [sequenceTotal, setSequenceTotal] = useState<number>(initialAssignment.sequenceTotal);
+  // If external hydration (e.g., Desktop practice.json load or tuning change) alters the config,
+  // derive a deterministic prompt for the hydrated settings immediately without setState-in-effect.
+  const hydratedFallback = useMemo(() => {
+    if (promptState.configKey === activeConfigKey) return null;
+    const candidates = listBendCandidates({
+      mode,
+      intervalId,
+      stringFilter,
+      startMidi,
+      endMidi,
+      tuning: guitarTuning,
+      deduplicateByPitch: orderMode === 'sequential',
+    });
+    if (candidates.length === 0) return null;
+    return {
+      prompt: candidates[0]!,
+      sequenceIndex: 0,
+      sequenceTotal: candidates.length,
+    };
+  }, [activeConfigKey, endMidi, guitarTuning, intervalId, mode, orderMode, promptState.configKey, startMidi, stringFilter]);
+
+  const prompt = hydratedFallback?.prompt ?? promptState.prompt;
+  const sequenceIndex = hydratedFallback?.sequenceIndex ?? promptState.sequenceIndex;
+  const sequenceTotal = hydratedFallback?.sequenceTotal ?? promptState.sequenceTotal;
+
   const [evalSnap, setEvalSnap] = useState<BendEvaluationSnapshot>(INITIAL_EVAL);
   const [trace, setTrace] = useState<number[]>([]);
-  const [curveShape, setCurveShape] = useState<BendCurveShapeId>('bend-release');
-  const [curveDurationMs, setCurveDurationMs] = useState<number>(3000);
   const [stats, setStats] = useState<SessionStats>(EMPTY_STATS);
   const [announcement, setAnnouncement] = useState('');
 
@@ -243,9 +356,20 @@ export function BendingDrill({
         tuning: guitarTuning,
         previousId: opts.prevId,
       });
-      setPrompt(resolved.prompt);
-      setSequenceIndex(resolved.sequenceIndex);
-      setSequenceTotal(resolved.sequenceTotal);
+      setPromptState({
+        configKey: buildBendConfigKey({
+          mode: opts.nextMode,
+          intervalId: opts.nextInterval,
+          stringFilter: opts.nextString,
+          orderMode: opts.nextOrder,
+          startMidi: opts.nextStartMidi,
+          endMidi: opts.nextEndMidi,
+          tuningId: tuningKey,
+        }),
+        prompt: resolved.prompt,
+        sequenceIndex: resolved.sequenceIndex,
+        sequenceTotal: resolved.sequenceTotal,
+      });
       trackerRef.current.setPrompt(resolved.prompt, toleranceCents);
       curveTrackerRef.current.configure({
         prompt: resolved.prompt,
@@ -256,13 +380,20 @@ export function BendingDrill({
       setEvalSnap(INITIAL_EVAL);
       setTrace([]);
     },
-    [clearAutoNext, guitarTuning, toleranceCents],
+    [clearAutoNext, guitarTuning, toleranceCents, tuningKey],
   );
 
+  // Sync imperative pitch/curve trackers whenever hydrated prompt, tolerance, shape, or duration updates
   useEffect(() => {
-    trackerRef.current.setTolerance(toleranceCents);
-    curveTrackerRef.current.configure({ toleranceCents, reset: false });
-  }, [toleranceCents]);
+    trackerRef.current.setPrompt(prompt, toleranceCents);
+    curveTrackerRef.current.configure({
+      prompt,
+      shapeId: curveShape,
+      durationMs: curveDurationMs,
+      toleranceCents,
+      reset: false,
+    });
+  }, [curveDurationMs, curveShape, prompt, toleranceCents]);
 
   useEffect(() => {
     const drone = droneRef.current;
@@ -288,15 +419,18 @@ export function BendingDrill({
       !BEND_INTERVALS.find((b) => b.id === intervalId)?.supportedInUnison
         ? 'full'
         : intervalId;
-    const safeString: BendStringFilter = nextMode === 'unison' && stringFilter === 0 ? 'all' : stringFilter;
-    setMode(nextMode);
-    setIntervalId(safeInterval);
-    setStringFilter(safeString);
-    updateExercisePrefs('bending', {
-      mode: nextMode,
-      intervalId: safeInterval,
-      stringFilter: safeString,
-    });
+    const safeString: BendStringFilter = sanitizeBendStringFilterForMode(stringFilter, nextMode);
+    if (persistToPrefs) {
+      updateExercisePrefs('bending', {
+        mode: nextMode,
+        intervalId: safeInterval,
+        stringFilter: safeString,
+      });
+    } else {
+      setLocalMode(nextMode);
+      setLocalIntervalId(safeInterval);
+      setLocalStringFilter(safeString);
+    }
     loadNewPrompt({
       nextMode,
       nextInterval: safeInterval,
@@ -310,8 +444,11 @@ export function BendingDrill({
   };
 
   const handleIntervalChange = (nextInterval: BendIntervalId | 'mix') => {
-    setIntervalId(nextInterval);
-    updateExercisePrefs('bending', { intervalId: nextInterval });
+    if (persistToPrefs) {
+      updateExercisePrefs('bending', { intervalId: nextInterval });
+    } else {
+      setLocalIntervalId(nextInterval);
+    }
     loadNewPrompt({
       nextMode: mode,
       nextInterval,
@@ -324,9 +461,14 @@ export function BendingDrill({
     });
   };
 
-  const handleStringChange = (nextString: BendStringFilter) => {
-    setStringFilter(nextString);
-    updateExercisePrefs('bending', { stringFilter: nextString });
+  const handleStringChange = (clicked: 'all' | BendStringIndex) => {
+    const nextString: BendStringFilter =
+      clicked === 'all' ? 'all' : toggleBendStringInFilter(stringFilter, clicked, mode);
+    if (persistToPrefs) {
+      updateExercisePrefs('bending', { stringFilter: nextString });
+    } else {
+      setLocalStringFilter(nextString);
+    }
     loadNewPrompt({
       nextMode: mode,
       nextInterval: intervalId,
@@ -340,8 +482,11 @@ export function BendingDrill({
   };
 
   const handleOrderChange = (nextOrder: BendOrderMode) => {
-    setOrderMode(nextOrder);
-    updateExercisePrefs('bending', { orderMode: nextOrder });
+    if (persistToPrefs) {
+      updateExercisePrefs('bending', { orderMode: nextOrder });
+    } else {
+      setLocalOrderMode(nextOrder);
+    }
     loadNewPrompt({
       nextMode: mode,
       nextInterval: intervalId,
@@ -355,9 +500,12 @@ export function BendingDrill({
   };
 
   const handleRangeChange = (nextStart: number | null, nextEnd: number | null) => {
-    setStartMidi(nextStart);
-    setEndMidi(nextEnd);
-    updateExercisePrefs('bending', { startMidi: nextStart, endMidi: nextEnd });
+    if (persistToPrefs) {
+      updateExercisePrefs('bending', { startMidi: nextStart, endMidi: nextEnd });
+    } else {
+      setLocalStartMidi(nextStart);
+      setLocalEndMidi(nextEnd);
+    }
     loadNewPrompt({
       nextMode: mode,
       nextInterval: intervalId,
@@ -394,14 +542,22 @@ export function BendingDrill({
 
   const handleCurveShapeChange = (nextShape: BendCurveShapeId) => {
     clearAutoNext();
-    setCurveShape(nextShape);
+    if (persistToPrefs) {
+      updateExercisePrefs('bending', { curveShape: nextShape });
+    } else {
+      setLocalCurveShape(nextShape);
+    }
     curveTrackerRef.current.configure({ shapeId: nextShape, reset: true });
     setCurveSnap(curveTrackerRef.current.getSnapshot());
   };
 
   const handleCurveDurationChange = (nextDurationMs: number) => {
     clearAutoNext();
-    setCurveDurationMs(nextDurationMs);
+    if (persistToPrefs) {
+      updateExercisePrefs('bending', { curveDurationMs: nextDurationMs });
+    } else {
+      setLocalCurveDurationMs(nextDurationMs);
+    }
     curveTrackerRef.current.configure({ durationMs: nextDurationMs, reset: true });
     setCurveSnap(curveTrackerRef.current.getSnapshot());
   };
@@ -512,6 +668,42 @@ export function BendingDrill({
     stats.errors.length > 0
       ? stats.errors.reduce((sum, e) => sum + e, 0) / stats.errors.length
       : 0;
+
+  const bendSpec = useMemo(
+    () => ({
+      source: 'exercise' as const,
+      category: 'lead' as const,
+      itemId: `exercise:bending:${mode}`,
+      title: 'Bending Studio',
+      subtitle: mode === 'unison' ? 'Unison Bend' : mode === 'curve' ? 'Bend Curve' : 'Regular Bend',
+      exerciseType: 'bending',
+      workoutId: workoutContext?.workoutId,
+      workoutName: workoutContext?.workoutName,
+      route: '/exercises?tab=bending',
+    }),
+    [mode, workoutContext?.workoutId, workoutContext?.workoutName],
+  );
+
+  usePracticeActivityTracker({
+    isActive: listenEnabled,
+    spec: bendSpec,
+    sessionKey: `${bendSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    getMetrics: () => ({
+      hits: stats.completed > 0 ? stats.completed : undefined,
+      attempts: stats.completed > 0 ? stats.completed : undefined,
+      bestStreak: stats.bestStreak > 0 ? stats.bestStreak : undefined,
+      avgPitchErrorCents: avgAbsError ?? undefined,
+      avgSignedPitchErrorCents: stats.errors.length > 0 ? avgSignedError : undefined,
+      accuracyPct:
+        mode === 'curve' && curveSnap.accuracyPct > 0
+          ? curveSnap.accuracyPct
+          : avgAbsError !== null
+            ? Math.max(0, Math.min(100, Math.round((1 - avgAbsError / Math.max(25, toleranceCents * 2)) * 100)))
+            : undefined,
+      usedGuitarInput: true,
+      detail: `${intervalId === 'mix' ? 'Random Mix' : prompt.interval.label} · ${precision}`,
+    }),
+  });
   const tendencyLabel =
     stats.errors.length === 0
       ? '—'
@@ -684,6 +876,10 @@ export function BendingDrill({
             <div className={styles.chipCluster} role="group" aria-label={t('bend.allStrings')}>
               {STRING_FILTERS.map((sf) => {
                 const unavailable = mode === 'unison' && !sf.unisonAllowed;
+                const isSelected =
+                  sf.value === 'all'
+                    ? stringFilter === 'all'
+                    : isBendStringSelected(stringFilter, sf.value);
                 const label =
                   sf.value === 'all'
                     ? t('bend.allStrings')
@@ -693,8 +889,8 @@ export function BendingDrill({
                     key={String(sf.value)}
                     type="button"
                     disabled={unavailable}
-                    className={`${styles.chipBtn} ${stringFilter === sf.value ? styles.chipBtnActive : ''}`}
-                    aria-pressed={stringFilter === sf.value}
+                    className={`${styles.chipBtn} ${isSelected ? styles.chipBtnActive : ''}`}
+                    aria-pressed={isSelected}
                     onClick={() => handleStringChange(sf.value)}
                   >
                     {label}
@@ -713,8 +909,11 @@ export function BendingDrill({
                 value={precision}
                 onChange={(e) => {
                   const next = e.target.value as BendPrecisionId;
-                  setPrecision(next);
-                  updateExercisePrefs('bending', { precision: next });
+                  if (persistToPrefs) {
+                    updateExercisePrefs('bending', { precision: next });
+                  } else {
+                    setLocalPrecision(next);
+                  }
                 }}
               >
                 <option value="standard">{t('bend.toleranceStandard')}</option>
@@ -728,8 +927,11 @@ export function BendingDrill({
               aria-pressed={autoAdvance}
               onClick={() => {
                 const next = !autoAdvance;
-                setAutoAdvance(next);
-                updateExercisePrefs('bending', { autoAdvance: next });
+                if (persistToPrefs) {
+                  updateExercisePrefs('bending', { autoAdvance: next });
+                } else {
+                  setLocalAutoAdvance(next);
+                }
               }}
             >
               {t('bend.autoNext')}

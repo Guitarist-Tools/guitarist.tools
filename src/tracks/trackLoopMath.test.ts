@@ -4,9 +4,11 @@ import {
   formatLoopBarRange,
   mapElapsedToSongPosition,
   normalizeTrackLoopRange,
+  resizeTrackLoopBoundary,
   resolveTrackPlayStart,
   resolveTrackSeekWithLoop,
   splitElapsedWindowForLoop,
+  translateTrackLoopRange,
 } from './trackLoopMath';
 import type { BeatMap } from './types';
 
@@ -93,5 +95,26 @@ describe('trackLoopMath', () => {
     expect(slices[1]!.songStart).toBeCloseTo(2.0, 4);
     expect(slices[1]!.songEnd).toBeCloseTo(2.07, 4);
     expect(slices[1]!.audioElapsedStart).toBeCloseTo(4.0, 4);
+  });
+
+  it('keeps the untouched anchor boundary pinned when resizing one edge with bar snapping on', () => {
+    const beats = buildEffectiveBeats(makeBeatMap());
+    // Suppose a tab section starts slightly off-beat at 2.35s; dragging the right handle to 5.8s
+    // must snap ONLY the right edge (6.0s) and keep startTime pinned at 2.35s.
+    const resized = resizeTrackLoopBoundary(2.35, 5.8, 10, beats);
+    expect(resized).toEqual({ startTime: 2.35, endTime: 6 });
+
+    // Dragging the right handle past the left anchor cleanly flips the bounds while keeping 2.35 pinned.
+    const flipped = resizeTrackLoopBoundary(2.35, 0.2, 10, beats);
+    expect(flipped).toEqual({ startTime: 0, endTime: 2.35 });
+  });
+
+  it('slides an existing loop window while preserving its exact duration span', () => {
+    const initial = { startTime: 2, endTime: 5.5 }; // 3.5s span
+    expect(translateTrackLoopRange(initial, 1.5, 10)).toEqual({ startTime: 3.5, endTime: 7.0 });
+    // Clamps against end of song without shrinking the 3.5s span
+    expect(translateTrackLoopRange(initial, 9, 10)).toEqual({ startTime: 6.5, endTime: 10 });
+    // Clamps against start of song without shrinking the 3.5s span
+    expect(translateTrackLoopRange(initial, -5, 10)).toEqual({ startTime: 0, endTime: 3.5 });
   });
 });

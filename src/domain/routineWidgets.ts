@@ -1,11 +1,14 @@
 import {
+  formatBendStringFilterLabel,
   formatExactMidiNote,
+  normalizeBendStringFilter,
   type BendIntervalId,
   type BendMode,
   type BendOrderMode,
   type BendPrecisionId,
   type BendStringFilter,
 } from './bending';
+import type { BendCurveShapeId } from './bendCurve';
 import { getLegatoDrillSpec, type LegatoDrillId } from './legato';
 import { NOTES, SCALE_DEFINITIONS, SHAPES } from './music';
 import { getRhythmPattern, type RhythmPatternId } from './rhythm';
@@ -26,9 +29,12 @@ export interface BendingWidgetConfig {
   readonly intervalId?: BendIntervalId | 'mix';
   readonly stringFilter?: BendStringFilter;
   readonly precision?: BendPrecisionId;
+  readonly autoAdvance?: boolean;
   readonly orderMode?: BendOrderMode;
   readonly startMidi?: number | null;
   readonly endMidi?: number | null;
+  readonly curveShape?: BendCurveShapeId;
+  readonly curveDurationMs?: number;
 }
 
 export interface LegatoWidgetConfig {
@@ -347,15 +353,19 @@ export function formatWidgetSummary(block: WorkoutBlock): string {
       return `${pattern.shortLabel} · ${bpm} BPM`;
     }
     case 'bending': {
-      const mode = widget.mode === 'unison' ? 'Unison' : 'Regular';
+      const mode =
+        widget.mode === 'unison' ? 'Unison' : widget.mode === 'curve' ? 'Curve' : 'Regular';
       const interval = widget.intervalId === 'mix' ? 'Mixed' : (widget.intervalId ?? 'full');
       const order = widget.orderMode === 'sequential' ? 'Sequential' : 'Random';
+      const normalizedStrings = normalizeBendStringFilter(widget.stringFilter);
+      const stringsPart =
+        normalizedStrings !== 'all' ? ` · ${formatBendStringFilterLabel(normalizedStrings)}` : '';
       const hasRange =
         typeof widget.startMidi === 'number' || typeof widget.endMidi === 'number';
       const rangePart = hasRange
         ? ` · ${typeof widget.startMidi === 'number' ? formatExactMidiNote(widget.startMidi) : 'Any'}→${typeof widget.endMidi === 'number' ? formatExactMidiNote(widget.endMidi) : 'Any'}`
         : '';
-      return `${mode} · ${interval} step · ${order}${rangePart}`;
+      return `${mode} · ${interval} step · ${order}${stringsPart}${rangePart}`;
     }
     case 'legato': {
       const fret = widget.baseFret ?? 7;

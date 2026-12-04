@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import type { MetronomeSound } from '../../domain/types';
 import {
   computeDebounceSec,
@@ -21,7 +22,6 @@ import { usePractice } from '../../state/store';
 import { getExerciseStats } from '../../domain/progress';
 import {
   advanceSpeedRampOnPass,
-  createDefaultBpmRampConfig,
   createInitialSpeedRampState,
   GALLOP_BPM_RAMP_BOUNDS,
   type SpeedRampConfig,
@@ -53,10 +53,15 @@ const SLOTS_PER_BAR = 16;
 interface RhythmSyncMonitorProps {
   initialPatternId?: RhythmPatternId;
   initialBpm?: number;
+  workoutContext?: WorkoutContext;
 }
 
 /** Interactive guitar-to-metronome rhythm synchronization trainer (Gallop, Downpicking, 16ths). */
-export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMonitorProps) {
+export function RhythmSyncMonitor({
+  initialPatternId,
+  initialBpm,
+  workoutContext,
+}: RhythmSyncMonitorProps) {
   const { t } = useI18n();
   const {
     data,
@@ -77,29 +82,19 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
   const [bpm, setBpm] = useState<number>(
     () => initialBpm ?? data.lastBpmByExercise[pattern.linkedExerciseId] ?? pattern.defaultBpm,
   );
-  const [speedRampConfig, setSpeedRampConfig] = useState<SpeedRampConfig>(() =>
-    createDefaultBpmRampConfig(
-      initialBpm ?? data.lastBpmByExercise[pattern.linkedExerciseId] ?? pattern.defaultBpm,
-      GALLOP_BPM_RAMP_BOUNDS,
-    ),
-  );
+  const speedRampConfig = savedGallop.speedRamp;
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
-    createInitialSpeedRampState(
-      createDefaultBpmRampConfig(
-        initialBpm ?? data.lastBpmByExercise[pattern.linkedExerciseId] ?? pattern.defaultBpm,
-        GALLOP_BPM_RAMP_BOUNDS,
-      ),
-      GALLOP_BPM_RAMP_BOUNDS,
-    ),
+    createInitialSpeedRampState(savedGallop.speedRamp, GALLOP_BPM_RAMP_BOUNDS),
   );
   const speedRampConfigRef = useRef(speedRampConfig);
   const speedRampStateRef = useRef(speedRampState);
+  useEffect(() => {
+    speedRampConfigRef.current = speedRampConfig;
+  }, [speedRampConfig]);
   const lastRampBarRef = useRef(0);
   const recentAccuracyRef = useRef<number | null>(null);
   const updateBpmRef = useRef<(next: number) => void>(() => {});
-  const [clickSubdivision, setClickSubdivision] = useState<ClickSubdivision>(
-    savedGallop.clickSubdivision,
-  );
+  const clickSubdivision = savedGallop.clickSubdivision;
   const [isPlaying, setIsPlaying] = useState(false);
   const [activeSlot, setActiveSlot] = useState<number>(-1);
   const [slotGrades, setSlotGrades] = useState<Record<number, HitJudgment['grade']>>({});
@@ -334,7 +329,6 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
   };
 
   const handleClickSubdivisionChange = (nextSub: ClickSubdivision) => {
-    setClickSubdivision(nextSub);
     updateExercisePrefs('gallop', { clickSubdivision: nextSub });
     if (nextSub === '1/4') setMetronomeSubdivision(1);
     else if (nextSub === '1/8') setMetronomeSubdivision(2);
@@ -402,8 +396,8 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
     (next: SpeedRampConfig) => {
       const wasEnabled = speedRampConfigRef.current.enabled;
       const startChanged = next.startValue !== speedRampConfigRef.current.startValue;
-      setSpeedRampConfig(next);
       speedRampConfigRef.current = next;
+      updateExercisePrefs('gallop', { speedRamp: next });
       if (next.enabled && (!wasEnabled || startChanged)) {
         const fresh = createInitialSpeedRampState(next, GALLOP_BPM_RAMP_BOUNDS);
         setSpeedRampState(fresh);
@@ -412,7 +406,7 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
         updateBpm(next.startValue);
       }
     },
-    [updateBpm],
+    [updateBpm, updateExercisePrefs],
   );
 
   const handleResetSpeedRamp = useCallback(() => {
@@ -433,6 +427,41 @@ export function RhythmSyncMonitor({ initialPatternId, initialBpm }: RhythmSyncMo
   useEffect(() => {
     recentAccuracyRef.current = judgments.length > 0 ? stats.onGridPercent : null;
   }, [judgments.length, stats.onGridPercent]);
+
+  const rhythmSpec = useMemo(
+    () => ({
+      source: 'exercise' as const,
+      category: 'rhythm' as const,
+      itemId: `exercise:gallop-sync:${pattern.id}`,
+      title: pattern.title,
+      subtitle: 'Gallop & Rhythm Sync',
+      exerciseType: 'gallop-sync',
+      workoutId: workoutContext?.workoutId,
+      workoutName: workoutContext?.workoutName,
+      route: `/exercises?tab=gallop-sync&pattern=${pattern.id}`,
+    }),
+    [pattern.id, pattern.title, workoutContext?.workoutId, workoutContext?.workoutName],
+  );
+
+  usePracticeActivityTracker({
+    isActive: isPlaying,
+    spec: rhythmSpec,
+    sessionKey: `${rhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    getMetrics: () => ({
+      bpm,
+      peakBpm: bpm,
+      targetBpm: pattern.graduationBpm,
+      accuracyPct: stats.totalHits > 0 ? stats.onGridPercent : undefined,
+      hits: stats.totalHits > 0 ? stats.tightCount + stats.closeCount : undefined,
+      misses: stats.totalHits > 0 ? stats.offCount : undefined,
+      attempts: stats.totalHits > 0 ? stats.totalHits : undefined,
+      bestStreak: stats.bestStreak > 0 ? stats.bestStreak : undefined,
+      avgTimingOffsetMs: stats.totalHits > 0 ? stats.avgOffsetMs : undefined,
+      usedGuitarInput: inputSnap.status === 'connected',
+      usedSpeedRamp: speedRampConfig.enabled,
+      detail: `${bpm} BPM · ${clickSubdivision} click`,
+    }),
+  });
   const exerciseStats = getExerciseStats(pattern.linkedExerciseId, data.bpmLogs);
   const isConnected = inputSnap.status === 'connected';
   const gatePercent = Math.min(100, Math.round((inputSnap.threshold / 0.25) * 100));

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { SongWidgetConfig } from '../../domain/routineWidgets';
+import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import { useAvailableSongs } from '../../tracks/useAvailableSongs';
 import { StemMixer } from '../tracks/StemMixer';
@@ -8,6 +9,7 @@ import { Button, Card } from '../ui/Primitives';
 
 interface SessionSongWidgetProps {
   readonly widget: SongWidgetConfig;
+  readonly workoutContext?: WorkoutContext;
 }
 
 function normalizeTitle(val: string): string {
@@ -45,7 +47,7 @@ function scoreJobTitleMatch(targetNorm: string, jobTitle: string, jobArtist?: st
  * Reusable Song Player widget embedded directly inside a practice session.
  * Mounts the exact same `StemMixer` used by the Songs studio (no duplication).
  */
-export function SessionSongWidget({ widget }: SessionSongWidgetProps) {
+export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetProps) {
   const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(true);
   const [overrideJobId, setOverrideJobId] = useState<string>('');
 
@@ -157,6 +159,7 @@ export function SessionSongWidget({ widget }: SessionSongWidgetProps) {
         initialSectionQuery={widget.sectionQuery}
         initialAutoLoop={widget.autoLoop}
         initialAutoCountIn={widget.autoCountIn}
+        workoutContext={workoutContext}
       />
     </div>
   );

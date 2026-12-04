@@ -24,14 +24,16 @@ describe('exercisePrefs normalization', () => {
         bufferFrames: 128,
       },
       bending: {
-        mode: 'unison',
-        intervalId: 'half',
-        stringFilter: 2,
+        mode: 'curve',
+        intervalId: 'quarter',
+        stringFilter: [1, 2],
         precision: 'studio',
         autoAdvance: false,
         orderMode: 'sequential',
         startMidi: 62,
         endMidi: 72,
+        curveShape: 'pre-bend-release',
+        curveDurationMs: 4000,
       },
       legato: {
         drillId: 'trill-endurance',
@@ -66,9 +68,16 @@ describe('exercisePrefs normalization', () => {
     expect(normalized.gallop.playBars).toBe(1);
     expect(normalized.gallop.restBars).toBe(0);
     expect(normalized.gallop.clickSubdivision).toBe('1/8');
+    expect(normalized.bending.mode).toBe('curve');
+    expect(normalized.bending.intervalId).toBe('quarter');
+    expect(normalized.bending.stringFilter).toEqual([1, 2]);
+    expect(normalized.bending.precision).toBe('studio');
+    expect(normalized.bending.autoAdvance).toBe(false);
     expect(normalized.bending.orderMode).toBe('sequential');
     expect(normalized.bending.startMidi).toBe(62);
     expect(normalized.bending.endMidi).toBe(72);
+    expect(normalized.bending.curveShape).toBe('pre-bend-release');
+    expect(normalized.bending.curveDurationMs).toBe(4000);
     expect(normalized.legato.baseFret).toBe(12);
     expect(normalized.caged.labelMode).toBe('intervals');
     expect(normalized.tools.metronomeBpm).toBe(165);

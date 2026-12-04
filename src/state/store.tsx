@@ -22,6 +22,10 @@ import {
   type SavedRigPreset,
 } from '../domain/pedalboard';
 import {
+  upsertPracticeActivityList,
+  type PracticeActivityEntry,
+} from '../domain/practiceActivity';
+import {
   clampSongPlaybackRate,
   normalizeTrackStudioPreferences,
   type TrackStudioPreferences,
@@ -62,16 +66,23 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.trackStudio ||
       !Number.isFinite(rawData.trackStudio.syncedTabZoom) ||
       !rawData.trackStudio.syncedTabOffsetByJobId ||
-      !rawData.trackStudio.syncedTabKeyByJobId;
+      !rawData.trackStudio.syncedTabKeyByJobId ||
+      !rawData.trackStudio.defaultSeparationMode ||
+      !rawData.trackStudio.songSpeedRamp;
     const needsExerciseNorm =
       !rawData.exercisePrefs ||
+      !rawData.exercisePrefs.exercisesNav ||
       !rawData.exercisePrefs.gallop ||
+      !rawData.exercisePrefs.gallop.speedRamp ||
+      !rawData.exercisePrefs.callResponse ||
       !rawData.exercisePrefs.openChords ||
       !rawData.exercisePrefs.barreChords ||
       !rawData.exercisePrefs.strumming ||
       !rawData.exercisePrefs.strumming.practiceMode ||
       !rawData.exercisePrefs.bending ||
+      !rawData.exercisePrefs.bending.curveShape ||
       !rawData.exercisePrefs.tabPlayer ||
+      !rawData.exercisePrefs.tabPlayer.speedRamp ||
       !rawData.lastSubdivisionByExercise ||
       !(
         rawData.metronomeSubdivision === 1 ||
@@ -361,6 +372,20 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     setData((prev) => ({ ...prev, sessions: [entry, ...prev.sessions] }));
   }, []);
 
+  const upsertPracticeActivity = useCallback((entry: PracticeActivityEntry) => {
+    setData((prev) => ({
+      ...prev,
+      practiceActivities: upsertPracticeActivityList(prev.practiceActivities, entry),
+    }));
+  }, []);
+
+  const deletePracticeActivity = useCallback((entryId: string) => {
+    setData((prev) => ({
+      ...prev,
+      practiceActivities: prev.practiceActivities.filter((entry) => entry.id !== entryId),
+    }));
+  }, []);
+
   const updateSongProgress = useCallback((songId: string, patch: Partial<SongProgressState>) => {
     setData((prev) => {
       const existing = prev.songProgress[songId] ?? { rhythmStatus: 'not-started', soloStatus: 'not-started' };
@@ -511,6 +536,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       ...prev,
       sessions: [],
       bpmLogs: [],
+      practiceActivities: [],
       lastBpmByExercise: {},
     }));
   }, []);
@@ -542,6 +568,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       rememberExerciseBpm,
       logBpm,
       recordSession,
+      upsertPracticeActivity,
+      deletePracticeActivity,
       updateSongProgress,
       upsertCustomWorkout,
       deleteCustomWorkout,
@@ -578,6 +606,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       rememberExerciseBpm,
       logBpm,
       recordSession,
+      upsertPracticeActivity,
+      deletePracticeActivity,
       updateSongProgress,
       upsertCustomWorkout,
       deleteCustomWorkout,

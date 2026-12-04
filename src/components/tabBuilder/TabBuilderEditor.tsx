@@ -120,6 +120,7 @@ import {
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
+import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { showAppToast } from '../ui/AppToast';
 import { PedalboardModal } from '../tabs/PedalboardModal';
 import { BarContextMenu, type BarContextMenuState } from './BarContextMenu';
@@ -133,6 +134,13 @@ import { TabCommandPalette, type TabPaletteCommand } from './TabCommandPalette';
 import styles from './TabBuilder.module.css';
 
 export interface TabBuilderEditorProps {
+  tabMeta?: {
+    readonly tabId: string;
+    readonly title: string;
+    readonly artist?: string;
+    readonly trackId: string;
+    readonly trackName?: string;
+  };
   bars: TabBar[];
   backingTracks?: Array<{ bars: TabBar[]; volume: number; capo?: number; autoLetRing?: boolean }>;
   allTracks?: readonly { readonly name: string; readonly bars: readonly TabBar[] }[];
@@ -157,6 +165,7 @@ const DIGIT_BUFFER_MS = 480;
  * custom bar labels, undo/redo, and real 48 kHz dry DI + dual-mono stereo NAM playback.
  */
 export function TabBuilderEditor({
+  tabMeta,
   bars,
   backingTracks,
   allTracks,
@@ -1807,6 +1816,45 @@ export function TabBuilderEditor({
   useEffect(() => {
     matchAccuracyRef.current = matchTotalCount > 0 ? matchAccuracyPct : null;
   }, [matchAccuracyPct, matchTotalCount]);
+
+  const tabPracticeSpec = useMemo(
+    () =>
+      tabMeta
+        ? {
+            source: 'tab' as const,
+            category: 'tabs' as const,
+            itemId: `tab:${tabMeta.tabId}:${tabMeta.trackId}`,
+            title: tabMeta.title || 'Untitled Tab',
+            subtitle: [tabMeta.artist, tabMeta.trackName].filter(Boolean).join(' · ') || undefined,
+            route: `/tabs?tab=${encodeURIComponent(tabMeta.tabId)}`,
+          }
+        : null,
+    [tabMeta],
+  );
+
+  usePracticeActivityTracker({
+    isActive: isPlaying || matchEnabled || guitarInputEnabled,
+    spec: tabPracticeSpec,
+    sessionKey: tabPracticeSpec?.itemId,
+    getMetrics: () => {
+      const speedPct = Math.round(speedRatio * 100);
+      return {
+        bpm: effectiveBpm,
+        peakBpm: effectiveBpm,
+        targetBpm: bpm,
+        speedPct,
+        accuracyPct: matchTotalCount > 0 ? matchAccuracyPct : undefined,
+        hits: matchTotalCount > 0 ? matchHitCount : undefined,
+        misses: matchTotalCount > 0 ? Math.max(0, matchTotalCount - matchHitCount) : undefined,
+        attempts: matchTotalCount > 0 ? matchTotalCount : undefined,
+        completedCycles: loopPass > 0 ? loopPass : undefined,
+        usedGuitarInput: matchEnabled || guitarInputEnabled,
+        usedLoop: loopEnabled,
+        usedSpeedRamp: speedRampConfig.enabled,
+        detail: `${speedPct}% speed (${effectiveBpm} BPM)${matchEnabled ? ' · Match' : ''}`,
+      };
+    },
+  });
 
   return (
     <div className={styles.editor}>

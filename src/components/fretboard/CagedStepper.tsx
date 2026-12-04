@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import type { CagedConfig, CagedShape, ScaleType } from '../../domain/types';
 import {
   NOTES,
@@ -36,6 +37,7 @@ export interface CagedStepperProps {
   /** Hide the internal Shape Drill / Scale Heatmap toggle when controlled by outer tabs. */
   hideModeSwitch?: boolean;
   onAllShapesCompleted?: () => void;
+  workoutContext?: WorkoutContext;
 }
 
 const MODE_OPTIONS: readonly { value: CagedDrillMode; label: string }[] = [
@@ -54,25 +56,33 @@ export function CagedStepper({
   initialDrillMode = 'shapes',
   hideModeSwitch = false,
   onAllShapesCompleted,
+  workoutContext,
 }: CagedStepperProps) {
   const { data, updateExercisePrefs } = usePractice();
   const savedCaged = data.exercisePrefs.caged;
   const guitarTuning = data.guitarTuning;
   const shapes = config.shapes.length > 0 ? config.shapes : [...SHAPES];
 
+  const isStandalone = !workoutContext;
   const [drillMode, setDrillMode] = useState<CagedDrillMode>(initialDrillMode);
   const [shapeIdx, setShapeIdx] = useState(0);
-  const [heatmapScope, setHeatmapScope] = useState<CagedShape | 'ALL'>(savedCaged.heatmapScope);
+  const heatmapScope = savedCaged.heatmapScope;
   const [completed, setCompleted] = useState<Set<CagedShape>>(() => new Set());
-  const [keyIndex, setKeyIndex] = useState(config.keyIndex);
-  const [scaleType, setScaleType] = useState<ScaleType>(config.scaleType);
-  const [labelMode, setLabelMode] = useState<'notes' | 'intervals'>(savedCaged.labelMode);
-  const [showPentatonic, setShowPentatonic] = useState(config.showPentatonic);
-  const [showChord, setShowChord] = useState(config.showChord);
-  const [showBluesNote, setShowBluesNote] = useState(config.showBluesNote);
+  const [localKeyIndex, setLocalKeyIndex] = useState(config.keyIndex);
+  const [localScaleType, setLocalScaleType] = useState<ScaleType>(config.scaleType);
+  const labelMode = savedCaged.labelMode;
+  const [localShowPentatonic, setLocalShowPentatonic] = useState(config.showPentatonic);
+  const [localShowChord, setLocalShowChord] = useState(config.showChord);
+  const [localShowBluesNote, setLocalShowBluesNote] = useState(config.showBluesNote);
+
+  const keyIndex = isStandalone ? savedCaged.keyIndex : localKeyIndex;
+  const scaleType = isStandalone ? savedCaged.scaleType : localScaleType;
+  const showPentatonic = isStandalone ? savedCaged.showPentatonic : localShowPentatonic;
+  const showChord = isStandalone ? savedCaged.showChord : localShowChord;
+  const showBluesNote = isStandalone ? savedCaged.showBluesNote : localShowBluesNote;
 
   const [listenEnabled, setListenEnabled] = useState(autoListen);
-  const [autoAdvance, setAutoAdvance] = useState(savedCaged.autoAdvance);
+  const autoAdvance = savedCaged.autoAdvance;
   const [playedMidi, setPlayedMidi] = useState<Set<number>>(() => new Set());
   const [playedCanonical, setPlayedCanonical] = useState<Set<number>>(() => new Set());
 
@@ -181,6 +191,54 @@ export function CagedStepper({
     () => buildScaleHeatmapSnapshot(heatmapCounts, keyIndex, scaleType, showBluesNote),
     [heatmapCounts, keyIndex, scaleType, showBluesNote],
   );
+
+  const scaleTitle = formatScaleTitle(keyIndex, scaleType);
+  const fretboardSpec = useMemo(
+    () => ({
+      source: 'exercise' as const,
+      category: 'fretboard' as const,
+      itemId:
+        drillMode === 'heatmap'
+          ? `exercise:scale-heatmap:${keyIndex}:${scaleType}`
+          : `exercise:caged-shapes:${keyIndex}:${scaleType}`,
+      title: drillMode === 'heatmap' ? 'Scale Heatmap' : 'CAGED Scale Shapes',
+      subtitle: scaleTitle,
+      exerciseType: drillMode === 'heatmap' ? 'scale-heatmap' : 'caged-shapes',
+      workoutId: workoutContext?.workoutId,
+      workoutName: workoutContext?.workoutName,
+      route: `/exercises?tab=${drillMode === 'heatmap' ? 'scale-heatmap' : 'caged-shapes'}`,
+    }),
+    [drillMode, keyIndex, scaleType, scaleTitle, workoutContext?.workoutId, workoutContext?.workoutName],
+  );
+
+  usePracticeActivityTracker({
+    isActive: listenEnabled,
+    spec: fretboardSpec,
+    sessionKey: `${fretboardSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    getMetrics: () =>
+      drillMode === 'heatmap'
+        ? {
+            accuracyPct: heatmapSnapshot.totalPlayed > 0 ? heatmapSnapshot.inScaleAccuracyPct : undefined,
+            hits: heatmapSnapshot.inScaleCount > 0 ? heatmapSnapshot.inScaleCount : undefined,
+            misses: heatmapSnapshot.outsideScaleCount > 0 ? heatmapSnapshot.outsideScaleCount : undefined,
+            attempts: heatmapSnapshot.totalPlayed > 0 ? heatmapSnapshot.totalPlayed : undefined,
+            coverageCompleted: heatmapSnapshot.scaleDegreesHit,
+            coverageTotal: heatmapSnapshot.scaleDegreesTotal,
+            usedGuitarInput: true,
+            detail: `${scaleTitle} · ${heatmapScope === 'ALL' ? 'All Neck' : `${heatmapScope} Shape`}`,
+          }
+        : {
+            hits: playedCanonical.size > 0 ? playedCanonical.size : undefined,
+            coverageCompleted: completed.size,
+            coverageTotal: shapes.length,
+            accuracyPct:
+              shapes.length > 0 && completed.size > 0
+                ? Math.round((completed.size / shapes.length) * 100)
+                : undefined,
+            usedGuitarInput: true,
+            detail: `${scaleTitle} · ${activeShape} Shape`,
+          },
+  });
 
   const activeScopeShape: CagedShape | 'ALL' = drillMode === 'shapes' ? activeShape : heatmapScope;
   const activeFretWindow = useMemo<readonly [number, number] | null>(() => {
@@ -364,7 +422,6 @@ export function CagedStepper({
                   aria-checked={heatmapScope === scope}
                   className={`${styles.shapeBtn} ${heatmapScope === scope ? styles.shapeCurrent : ''}`}
                   onClick={() => {
-                    setHeatmapScope(scope);
                     updateExercisePrefs('caged', { heatmapScope: scope });
                   }}
                 >
@@ -440,9 +497,7 @@ export function CagedStepper({
                 className={`${styles.toggleChip} ${autoAdvance ? styles.chipOn : ''}`}
                 aria-pressed={autoAdvance}
                 onClick={() => {
-                  const next = !autoAdvance;
-                  setAutoAdvance(next);
-                  updateExercisePrefs('caged', { autoAdvance: next });
+                  updateExercisePrefs('caged', { autoAdvance: !autoAdvance });
                 }}
               >
                 Auto-Next Shape
@@ -492,8 +547,11 @@ export function CagedStepper({
               value={keyIndex}
               onChange={(e) => {
                 const next = Number(e.target.value);
-                setKeyIndex(next);
-                updateExercisePrefs('caged', { keyIndex: next });
+                if (isStandalone) {
+                  updateExercisePrefs('caged', { keyIndex: next });
+                } else {
+                  setLocalKeyIndex(next);
+                }
                 resetPlayed();
               }}
             >
@@ -511,8 +569,11 @@ export function CagedStepper({
               value={scaleType}
               onChange={(e) => {
                 const next = e.target.value as ScaleType;
-                setScaleType(next);
-                updateExercisePrefs('caged', { scaleType: next });
+                if (isStandalone) {
+                  updateExercisePrefs('caged', { scaleType: next });
+                } else {
+                  setLocalScaleType(next);
+                }
                 resetPlayed();
               }}
             >
@@ -529,7 +590,6 @@ export function CagedStepper({
             className={`${styles.toggleChip} ${labelMode === 'intervals' ? styles.chipOn : ''}`}
             onClick={() => {
               const next = labelMode === 'notes' ? 'intervals' : 'notes';
-              setLabelMode(next);
               updateExercisePrefs('caged', { labelMode: next });
             }}
           >
@@ -543,8 +603,11 @@ export function CagedStepper({
                 className={`${styles.toggleChip} ${showPentatonic ? styles.chipOn : ''}`}
                 onClick={() => {
                   const next = !showPentatonic;
-                  setShowPentatonic(next);
-                  updateExercisePrefs('caged', { showPentatonic: next });
+                  if (isStandalone) {
+                    updateExercisePrefs('caged', { showPentatonic: next });
+                  } else {
+                    setLocalShowPentatonic(next);
+                  }
                 }}
               >
                 Pentatonic
@@ -555,8 +618,11 @@ export function CagedStepper({
                 className={`${styles.toggleChip} ${showChord ? styles.chipOn : ''}`}
                 onClick={() => {
                   const next = !showChord;
-                  setShowChord(next);
-                  updateExercisePrefs('caged', { showChord: next });
+                  if (isStandalone) {
+                    updateExercisePrefs('caged', { showChord: next });
+                  } else {
+                    setLocalShowChord(next);
+                  }
                 }}
               >
                 Triads
@@ -569,8 +635,11 @@ export function CagedStepper({
             className={`${styles.toggleChip} ${showBluesNote ? styles.chipOn : ''}`}
             onClick={() => {
               const next = !showBluesNote;
-              setShowBluesNote(next);
-              updateExercisePrefs('caged', { showBluesNote: next });
+              if (isStandalone) {
+                updateExercisePrefs('caged', { showBluesNote: next });
+              } else {
+                setLocalShowBluesNote(next);
+              }
             }}
           >
             b5 Blue

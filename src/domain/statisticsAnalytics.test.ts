@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest';
+import { parseBackup, serializeBackup } from './backup';
+import {
+  normalizePracticeActivities,
+  sanitizePracticeActivity,
+  upsertPracticeActivityList,
+  type PracticeActivityEntry,
+} from './practiceActivity';
+import {
+  buildCategoryBreakdown,
+  buildPracticeHeatmap,
+  buildPracticeInsights,
+  buildPracticeItemSummaries,
+  buildPracticeVolumeSeries,
+  buildUnifiedActivityFeed,
+  buildUnifiedBpmRecords,
+  computeOverviewKpis,
+  computeUnifiedStreaks,
+  filterActivitiesByPeriod,
+  getUnifiedWeeklyMinutes,
+} from './statisticsAnalytics';
+import {
+  buildTrackedActivityEntry,
+  createTrackerState,
+  hasCapturablePractice,
+} from '../hooks/usePracticeActivityTracker';
+import { createInitialPracticeData } from '../state/storage';
+
+function makeActivity(overrides: Partial<PracticeActivityEntry> = {}): PracticeActivityEntry {
+  return {
+    id: overrides.id ?? 'act-1',
+    source: overrides.source ?? 'exercise',
+    category: overrides.category ?? 'rhythm',
+    itemId: overrides.itemId ?? 'exercise:gallop-sync:gallop',
+    title: overrides.title ?? 'Gallop 16ths',
+    subtitle: overrides.subtitle ?? 'Gallop & Rhythm Sync',
+    exerciseType: overrides.exerciseType ?? 'gallop-sync',
+    workoutId: overrides.workoutId,
+    workoutName: overrides.workoutName,
+    route: overrides.route ?? '/exercises?tab=gallop-sync&pattern=gallop',
+    startedAtIso: overrides.startedAtIso ?? '2026-12-03T10:00:00.000Z',
+    endedAtIso: overrides.endedAtIso ?? '2026-12-03T10:08:00.000Z',
+    durationSec: overrides.durationSec ?? 480,
+    metrics: overrides.metrics ?? {
+      bpm: 140,
+      peakBpm: 145,
+      targetBpm: 165,
+      accuracyPct: 88,
+      hits: 44,
+      misses: 6,
+      attempts: 50,
+      bestStreak: 19,
+      avgTimingOffsetMs: -9.5,
+      usedGuitarInput: true,
+    },
+  };
+}
+
+describe('practiceActivity normalization & tracker helpers', () => {
+  it('sanitizes valid entries, clamps out-of-range metrics, and rejects malformed records', () => {
+    expect(sanitizePracticeActivity(null)).toBeNull();
+    expect(sanitizePracticeActivity({ id: 'x', source: 'invalid' })).toBeNull();
+
+    const clean = sanitizePracticeActivity({
+      ...makeActivity(),
+      metrics: {
+        bpm: 135.6,
+        accuracyPct: 120,
+        avgTimingOffsetMs: -12.34,
+        usedGuitarInput: true,
+      },
+    });
+    expect(clean).not.toBeNull();
+    expect(clean!.metrics.bpm).toBe(136);
+    expect(clean!.metrics.accuracyPct).toBe(100);
+    expect(clean!.metrics.avgTimingOffsetMs).toBe(-12.3);
+  });
+
+  it('upserts entries by id while preserving newest-first ordering', () => {
+    const older = makeActivity({ id: 'a1', endedAtIso: '2026-12-01T10:00:00.000Z', durationSec: 120 });
+    const newer = makeActivity({ id: 'a2', endedAtIso: '2026-12-03T10:00:00.000Z', durationSec: 180 });
+    let list = normalizePracticeActivities([older, newer, older]);
+    expect(list.map((e) => e.id)).toEqual(['a2', 'a1']);
+
+    const updated = { ...newer, durationSec: 360 };
+    list = upsertPracticeActivityList(list, updated);
+    expect(list).toHaveLength(2);
+    expect(list[0]!.durationSec).toBe(360);
+  });
+
+  it('captures tracker entries only when active duration or graded reps meet minimum threshold', () => {
+    expect(hasCapturablePractice(2, {})).toBe(false);
+    expect(hasCapturablePractice(5, {})).toBe(true);
+    expect(hasCapturablePractice(2, { attempts: 3 })).toBe(true);
+    expect(hasCapturablePractice(2, { completedCycles: 1 })).toBe(true);
+
+    const state = {
+      ...createTrackerState(),
+      entryId: 'act-track-1',
+      startedAtIso: '2026-12-03T10:00:00.000Z',
+      activeSec: 42.4,
+    };
+    const built = buildTrackedActivityEntry(
+      state,
+      {
+        source: 'tab',
+        category: 'tabs',
+        itemId: 'tab:seek:rhythm',
+        title: 'Seek and Destroy',
+        route: '/tabs?tab=seek',
+      },
+      { bpm: 120, speedPct: 85, usedGuitarInput: true },
+      Date.parse('2026-12-03T10:01:00.000Z'),
+    );
+    expect(built).not.toBeNull();
+    expect(built!.durationSec).toBe(42);
+    expect(built!.metrics.speedPct).toBe(85);
+  });
+});
+
+describe('statisticsAnalytics engine', () => {
+  const now = new Date('2026-12-03T18:00:00.000Z');
+
+  it('merges activities with legacy sessions without double-counting covered workout runs', () => {
+    const coveredChild = makeActivity({
+      id: 'child-1',
+      workoutId: 'wk-metal',
+      workoutName: 'Metal Precision',
+      endedAtIso: '2026-12-03T12:15:00.000Z',
+      durationSec: 600,
+    });
+    const feed = buildUnifiedActivityFeed({
+      practiceActivities: [coveredChild],
+      sessions: [
+        {
+          id: 'sess-covered',
+          workoutId: 'wk-metal',
+          workoutName: 'Metal Precision',
+          dateIso: '2026-12-03T12:16:00.000Z',
+          durationSec: 600,
+          completedBlockIds: ['b1'],
+        },
+        {
+          id: 'sess-legacy',
+          workoutId: 'wk-old',
+          workoutName: 'Old Routine',
+          dateIso: '2026-11-20T12:00:00.000Z',
+          durationSec: 900,
+          completedBlockIds: ['b1', 'b2'],
+        },
+      ],
+    });
+
+    expect(feed).toHaveLength(2);
+    expect(feed.map((e) => e.id)).toEqual(['child-1', 'legacy-sess-legacy']);
+  });
+
+  it('computes unified streaks, period deltas, heatmap cells, volume buckets, and drill-down summaries', () => {
+    const entries: PracticeActivityEntry[] = [
+      makeActivity({
+        id: 'e1',
+        source: 'exercise',
+        category: 'rhythm',
+        itemId: 'exercise:gallop-sync:gallop',
+        title: 'Gallop 16ths',
+        endedAtIso: '2026-12-03T14:00:00.000Z',
+        durationSec: 600,
+        metrics: { bpm: 150, peakBpm: 155, accuracyPct: 92, avgTimingOffsetMs: -11, bestStreak: 24, usedGuitarInput: true },
+      }),
+      makeActivity({
+        id: 'e2',
+        source: 'exercise',
+        category: 'rhythm',
+        itemId: 'exercise:gallop-sync:gallop',
+        title: 'Gallop 16ths',
+        endedAtIso: '2026-12-02T14:00:00.000Z',
+        durationSec: 300,
+        metrics: { bpm: 140, peakBpm: 140, accuracyPct: 84, avgTimingOffsetMs: -13, bestStreak: 15, usedGuitarInput: true },
+      }),
+      makeActivity({
+        id: 't1',
+        source: 'tab',
+        category: 'tabs',
+        itemId: 'tab:master:rhythm',
+        title: 'Master of Puppets',
+        subtitle: 'Metallica · Rhythm',
+        endedAtIso: '2026-12-01T14:00:00.000Z',
+        durationSec: 900,
+        metrics: { bpm: 180, speedPct: 85, accuracyPct: 88, completedCycles: 6, usedGuitarInput: true, usedLoop: true },
+      }),
+      makeActivity({
+        id: 's1',
+        source: 'song',
+        category: 'songs',
+        itemId: 'song:job-1',
+        title: 'Holy Diver',
+        subtitle: 'Dio',
+        endedAtIso: '2026-11-24T14:00:00.000Z',
+        durationSec: 600,
+        metrics: { speedPct: 90, completedCycles: 4, usedLoop: true },
+      }),
+    ];
+
+    const streaks = computeUnifiedStreaks(entries, now);
+    expect(streaks).toEqual({ currentStreakDays: 3, longestStreakDays: 3 });
+
+    expect(getUnifiedWeeklyMinutes({ sessions: [], practiceActivities: entries }, now)).toBe(30);
+
+    const { current, previous } = filterActivitiesByPeriod(entries, '7d', 'all', now);
+    expect(current).toHaveLength(3);
+    expect(previous).toHaveLength(1);
+
+    const kpis = computeOverviewKpis(entries, current, previous, now);
+    expect(kpis.totalDurationSec).toBe(1800);
+    expect(kpis.previousDurationSec).toBe(600);
+    expect(kpis.durationDeltaPct).toBe(200);
+    expect(kpis.avgAccuracyPct).toBe(88);
+    expect(kpis.guitarInRatioPct).toBe(100);
+    expect(kpis.runsBySource).toEqual({ workout: 0, exercise: 2, tab: 1, song: 0 });
+
+    const heatmap = buildPracticeHeatmap(entries, 16, now);
+    expect(heatmap).toHaveLength(112);
+    expect(heatmap.filter((c) => c.durationSec > 0)).toHaveLength(4);
+
+    const volume = buildPracticeVolumeSeries(current, '7d', 'en-US', now);
+    expect(volume).toHaveLength(7);
+    expect(volume.reduce((s, b) => s + b.totalSec, 0)).toBe(1800);
+
+    const categories = buildCategoryBreakdown(current);
+    expect(categories[0]!.durationSec).toBe(900);
+
+    const items = buildPracticeItemSummaries(current);
+    const gallop = items.find((i) => i.itemId === 'exercise:gallop-sync:gallop')!;
+    expect(gallop.runCount).toBe(2);
+    expect(gallop.bestBpm).toBe(155);
+    expect(gallop.bestAccuracyPct).toBe(92);
+    expect(gallop.bestStreak).toBe(24);
+    expect(gallop.avgTimingOffsetMs).toBe(-12);
+    expect(gallop.entries[0]!.id).toBe('e2');
+    expect(gallop.entries[1]!.id).toBe('e1');
+
+    const bpmRecords = buildUnifiedBpmRecords([], entries);
+    expect(bpmRecords.some((r) => r.exerciseId === 'exercise:gallop-sync:gallop' && r.bestBpm === 155)).toBe(true);
+
+    const insights = buildPracticeInsights(kpis, categories, items);
+    expect(insights.some((i) => i.kind === 'streak-momentum')).toBe(true);
+    expect(insights.some((i) => i.kind === 'timing-tendency')).toBe(true);
+  });
+
+  it('preserves practiceActivities across JSON backup export and import', () => {
+    const base = createInitialPracticeData();
+    const withStats = {
+      ...base,
+      practiceActivities: [makeActivity({ id: 'backup-act-1', durationSec: 320 })],
+    };
+    const raw = serializeBackup(withStats);
+    const restored = parseBackup(raw, createInitialPracticeData());
+    expect(restored.ok).toBe(true);
+    if (restored.ok) {
+      expect(restored.data.practiceActivities).toHaveLength(1);
+      expect(restored.data.practiceActivities[0]!.id).toBe('backup-act-1');
+      expect(restored.data.practiceActivities[0]!.durationSec).toBe(320);
+    }
+  });
+});

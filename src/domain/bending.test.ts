@@ -3,10 +3,14 @@ import {
   BEND_INTERVALS,
   BendIntonationTracker,
   createBendPrompt,
+  formatBendStringFilterLabel,
   getAvailableBendNoteOptions,
   listBendCandidates,
   midiToFrequencyHz,
+  normalizeBendStringFilter,
   resolveNextBendPrompt,
+  sanitizeBendStringFilterForMode,
+  toggleBendStringInFilter,
   type BendPrompt,
 } from './bending';
 
@@ -225,5 +229,33 @@ describe('bending domain & intonation tracker', () => {
       expect(assigned.prompt.baseMidi).toBeGreaterThanOrEqual(65);
       expect(assigned.prompt.baseMidi).toBeLessThanOrEqual(69);
     }
+  });
+
+  it('supports multi-string selection toggling, normalization, unison sanitization, and candidate filtering', () => {
+    // Toggling from 'all' selects a single string, adding a second forms a sorted array, selecting all resets to 'all'
+    const onlyG = toggleBendStringInFilter('all', 2, 'regular');
+    expect(onlyG).toBe(2);
+    const bAndG = toggleBendStringInFilter(onlyG, 1, 'regular');
+    expect(bAndG).toEqual([1, 2]);
+    expect(formatBendStringFilterLabel(bAndG)).toBe('B + G');
+
+    // Selecting remaining strings collapses cleanly back to 'all'
+    const three = toggleBendStringInFilter(bAndG, 0, 'regular');
+    expect(three).toEqual([0, 1, 2]);
+    expect(toggleBendStringInFilter(three, 3, 'regular')).toBe('all');
+
+    // Unison mode strips string 0 (high e) cleanly
+    expect(sanitizeBendStringFilterForMode([0, 1, 2], 'unison')).toEqual([1, 2]);
+    expect(sanitizeBendStringFilterForMode(0, 'unison')).toBe('all');
+    expect(normalizeBendStringFilter([2, 1, 2, 99])).toEqual([1, 2]);
+
+    // Candidates respect multi-string selection strictly
+    const bgCandidates = listBendCandidates({
+      mode: 'regular',
+      intervalId: 'full',
+      stringFilter: [1, 2],
+    });
+    expect(bgCandidates.length).toBeGreaterThan(0);
+    expect(new Set(bgCandidates.map((p) => p.bendStringIndex))).toEqual(new Set([1, 2]));
   });
 });

@@ -1,3 +1,10 @@
+import type { OutputFormat, SeparationMode } from '../tracks/types';
+import {
+  createDefaultPercentRampConfig,
+  sanitizeSpeedRampConfig,
+  SONG_SPEED_RAMP_BOUNDS,
+  type SpeedRampConfig,
+} from './speedRamp';
 import type { Subdivision } from './types';
 
 export type TrackGuitarMixPreference = 'split' | 'combined';
@@ -48,6 +55,14 @@ export interface TrackStudioPreferences {
   readonly snapToBars: boolean;
   /** Remember Follow Playhead toggle when zoomed in on the timeline. */
   readonly followPlayhead: boolean;
+  /** Default stem separation pipeline in Add Song upload form. */
+  readonly defaultSeparationMode: SeparationMode;
+  /** Default exported audio format (WAV / MP3) in Add Song upload form. */
+  readonly defaultOutputFormat: OutputFormat;
+  /** Default Lead & Rhythm guitar sub-splitting checkbox in Add Song upload form. */
+  readonly defaultSplitGuitar: boolean;
+  /** Saved Auto-Speed Ramp configuration for Songs Studio playback. */
+  readonly songSpeedRamp: SpeedRampConfig;
   /** Per-song Synced Tab timing nudge offset in seconds. */
   readonly syncedTabOffsetByJobId: Readonly<Record<string, number>>;
   /** Per-song manually selected tab source key. */
@@ -69,6 +84,10 @@ export const DEFAULT_TRACK_STUDIO_PREFS: TrackStudioPreferences = {
   syncedTabsExpanded: false,
   snapToBars: true,
   followPlayhead: true,
+  defaultSeparationMode: 'ensemble',
+  defaultOutputFormat: 'wav',
+  defaultSplitGuitar: true,
+  songSpeedRamp: createDefaultPercentRampConfig(SONG_SPEED_RAMP_BOUNDS),
   syncedTabOffsetByJobId: {},
   syncedTabKeyByJobId: {},
   trackMixByJobId: {},
@@ -222,6 +241,52 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
       typeof candidate.followPlayhead === 'boolean'
         ? candidate.followPlayhead
         : DEFAULT_TRACK_STUDIO_PREFS.followPlayhead,
+    defaultSeparationMode:
+      candidate.defaultSeparationMode === 'fast_6stem' ||
+      candidate.defaultSeparationMode === 'ultra_roformer' ||
+      candidate.defaultSeparationMode === 'ensemble'
+        ? candidate.defaultSeparationMode
+        : DEFAULT_TRACK_STUDIO_PREFS.defaultSeparationMode,
+    defaultOutputFormat:
+      candidate.defaultOutputFormat === 'mp3' || candidate.defaultOutputFormat === 'wav'
+        ? candidate.defaultOutputFormat
+        : DEFAULT_TRACK_STUDIO_PREFS.defaultOutputFormat,
+    defaultSplitGuitar:
+      typeof candidate.defaultSplitGuitar === 'boolean'
+        ? candidate.defaultSplitGuitar
+        : DEFAULT_TRACK_STUDIO_PREFS.defaultSplitGuitar,
+    songSpeedRamp:
+      candidate.songSpeedRamp && typeof candidate.songSpeedRamp === 'object'
+        ? sanitizeSpeedRampConfig(
+            {
+              enabled:
+                typeof candidate.songSpeedRamp.enabled === 'boolean'
+                  ? candidate.songSpeedRamp.enabled
+                  : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.enabled,
+              startValue:
+                typeof candidate.songSpeedRamp.startValue === 'number'
+                  ? candidate.songSpeedRamp.startValue
+                  : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.startValue,
+              targetValue:
+                typeof candidate.songSpeedRamp.targetValue === 'number'
+                  ? candidate.songSpeedRamp.targetValue
+                  : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.targetValue,
+              stepValue:
+                typeof candidate.songSpeedRamp.stepValue === 'number'
+                  ? candidate.songSpeedRamp.stepValue
+                  : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.stepValue,
+              passesPerStep:
+                typeof candidate.songSpeedRamp.passesPerStep === 'number'
+                  ? candidate.songSpeedRamp.passesPerStep
+                  : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.passesPerStep,
+              minAccuracyPct:
+                typeof candidate.songSpeedRamp.minAccuracyPct === 'number'
+                  ? candidate.songSpeedRamp.minAccuracyPct
+                  : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp.minAccuracyPct,
+            },
+            SONG_SPEED_RAMP_BOUNDS,
+          )
+        : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp,
     syncedTabOffsetByJobId,
     syncedTabKeyByJobId,
     trackMixByJobId,

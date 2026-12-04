@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   barsToAsciiTab,
   parseAsciiTabToBars,
@@ -32,6 +32,7 @@ import {
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
+import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { useStickyStuckState } from '../../utils/useStickyStuckState';
 import { Badge, Button, Card, ModalDialog } from '../ui/Primitives';
 import { RigPresetPicker } from '../rig/RigPresetPicker';
@@ -50,6 +51,7 @@ interface TabPlayerProps {
   songArtist?: string;
   songSubtitle?: string;
   notes?: readonly string[];
+  disableActivityTracking?: boolean;
   onUpdateTrack: (updated: TabTrack) => void;
 }
 
@@ -60,6 +62,7 @@ export function TabPlayer({
   songArtist,
   songSubtitle,
   notes,
+  disableActivityTracking = false,
   onUpdateTrack,
 }: TabPlayerProps) {
   const { data, setPedalboard, setCountInEnabled, updateTrackStudioPrefs, updateExercisePrefs } = usePractice();
@@ -322,6 +325,44 @@ export function TabPlayer({
   const matchEntries = Object.values(matchMap);
   const hitCount = matchEntries.filter((v) => v === 'hit').length;
   const accuracyPct = matchEntries.length > 0 ? Math.round((hitCount / matchEntries.length) * 100) : 0;
+
+  const tabPlayerSpec = useMemo(
+    () =>
+      disableActivityTracking
+        ? null
+        : {
+            source: 'tab' as const,
+            category: 'tabs' as const,
+            itemId: `tab-player:${track.id}`,
+            title: songTitle || track.name || 'Tab Practice',
+            subtitle: [songArtist, track.name].filter(Boolean).join(' · ') || songSubtitle,
+            route: '/tabs',
+          },
+    [disableActivityTracking, songArtist, songSubtitle, songTitle, track.id, track.name],
+  );
+
+  usePracticeActivityTracker({
+    isActive: !disableActivityTracking && (isPlaying || matchEnabled),
+    spec: tabPlayerSpec,
+    sessionKey: tabPlayerSpec?.itemId,
+    getMetrics: () => {
+      const speedPct = Math.round(speedRatio * 100);
+      return {
+        bpm: effectiveBpm,
+        peakBpm: effectiveBpm,
+        targetBpm: track.bpm,
+        speedPct,
+        accuracyPct: matchEntries.length > 0 ? accuracyPct : undefined,
+        hits: matchEntries.length > 0 ? hitCount : undefined,
+        misses: matchEntries.length > 0 ? Math.max(0, matchEntries.length - hitCount) : undefined,
+        attempts: matchEntries.length > 0 ? matchEntries.length : undefined,
+        completedCycles: loopPass > 0 ? loopPass : undefined,
+        usedGuitarInput: matchEnabled,
+        usedLoop: loopEnabled,
+        detail: `${speedPct}% speed (${effectiveBpm} BPM)${matchEnabled ? ' · Match' : ''}`,
+      };
+    },
+  });
 
   return (
     <div className={styles.player}>

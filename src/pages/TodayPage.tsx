@@ -1,7 +1,11 @@
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { getPracticeStreak, getWeeklyMinutes } from '../domain/progress';
 import { formatLoggedDuration, getRoutinePlayStats, getWorkoutExactDurationMin } from '../domain/routineStats';
+import {
+  buildUnifiedActivityFeed,
+  computeUnifiedStreaks,
+  getUnifiedWeeklyMinutes,
+} from '../domain/statisticsAnalytics';
 import {
   formatWidgetSummary,
   getWidgetBadgeLabel,
@@ -25,8 +29,9 @@ export default function TodayPage() {
     () => (todayWorkout ? getRoutinePlayStats(todayWorkout.id, data.sessions) : null),
     [todayWorkout, data.sessions],
   );
-  const streak = useMemo(() => getPracticeStreak(data.sessions), [data.sessions]);
-  const weeklyMin = useMemo(() => getWeeklyMinutes(data.sessions), [data.sessions]);
+  const unifiedFeed = useMemo(() => buildUnifiedActivityFeed(data), [data]);
+  const streak = useMemo(() => computeUnifiedStreaks(unifiedFeed).currentStreakDays, [unifiedFeed]);
+  const weeklyMin = useMemo(() => getUnifiedWeeklyMinutes(data), [data]);
 
   const savedHistory = useMemo(
     () =>

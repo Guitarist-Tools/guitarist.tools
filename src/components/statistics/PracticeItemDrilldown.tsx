@@ -1,0 +1,296 @@
+import { useMemo } from 'react';
+import { formatLoggedDuration } from '../../domain/routineStats';
+import type { PracticeActivityEntry } from '../../domain/practiceActivity';
+import type { PracticeItemSummary } from '../../domain/statisticsAnalytics';
+import { Badge, Button, Card } from '../ui/Primitives';
+import { DrilldownTrendChart } from './DrilldownTrendChart';
+import { SortableStatsTable, type SortableColumn } from './SortableStatsTable';
+import styles from './PracticeItemDrilldown.module.css';
+
+interface PracticeItemDrilldownProps {
+  readonly summary: PracticeItemSummary;
+  readonly locale: string;
+  readonly sourceLabel: string;
+  readonly categoryLabel: string;
+  readonly labels: {
+    readonly back: string;
+    readonly practiceNow: string;
+    readonly totalTime: string;
+    readonly runs: string;
+    readonly bestBpm: string;
+    readonly maxSpeed: string;
+    readonly avgAccuracy: string;
+    readonly bestStreak: string;
+    readonly avgTiming: string;
+    readonly avgPitch: string;
+    readonly peakNps: string;
+    readonly trendTitle: string;
+    readonly runHistory: string;
+    readonly colDate: string;
+    readonly colDuration: string;
+    readonly colTempo: string;
+    readonly colAccuracy: string;
+    readonly colDetails: string;
+    readonly colActions: string;
+    readonly deleteEntry: string;
+  };
+  readonly onBack: () => void;
+  readonly onPracticeNow?: () => void;
+  readonly onDeleteEntry?: (entryId: string) => void;
+}
+
+export function PracticeItemDrilldown({
+  summary,
+  locale,
+  sourceLabel,
+  categoryLabel,
+  labels,
+  onBack,
+  onPracticeNow,
+  onDeleteEntry,
+}: PracticeItemDrilldownProps) {
+  const dateTimeFmt = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
+    [locale],
+  );
+
+  const newestFirstEntries = useMemo(
+    () => [...summary.entries].reverse(),
+    [summary.entries],
+  );
+
+  const columns = useMemo<SortableColumn<PracticeActivityEntry>[]>(() => {
+    const cols: SortableColumn<PracticeActivityEntry>[] = [
+      {
+        id: 'date',
+        label: labels.colDate,
+        sortType: 'number',
+        sortValue: (e) => Date.parse(e.endedAtIso),
+        mono: true,
+        renderCell: (e) => dateTimeFmt.format(new Date(e.endedAtIso)),
+      },
+      {
+        id: 'duration',
+        label: labels.colDuration,
+        sortType: 'number',
+        sortValue: (e) => e.durationSec,
+        mono: true,
+        renderCell: (e) => formatLoggedDuration(e.durationSec),
+      },
+      {
+        id: 'tempo',
+        label: labels.colTempo,
+        sortType: 'number',
+        sortValue: (e) => e.metrics.peakBpm ?? e.metrics.bpm ?? e.metrics.speedPct ?? 0,
+        mono: true,
+        renderCell: (e) => {
+          const parts: string[] = [];
+          if (e.metrics.bpm) parts.push(`${e.metrics.bpm} BPM`);
+          if (e.metrics.speedPct) parts.push(`${e.metrics.speedPct}%`);
+          if (e.metrics.peakNotesPerSec) parts.push(`${e.metrics.peakNotesPerSec} n/s`);
+          return parts.length > 0 ? parts.join(' · ') : '—';
+        },
+      },
+      {
+        id: 'accuracy',
+        label: labels.colAccuracy,
+        sortType: 'number',
+        sortValue: (e) => e.metrics.accuracyPct ?? -1,
+        mono: true,
+        renderCell: (e) => {
+          if (e.metrics.accuracyPct === undefined) return '—';
+          const tone =
+            e.metrics.accuracyPct >= 85
+              ? 'success'
+              : e.metrics.accuracyPct >= 65
+                ? 'accent'
+                : 'neutral';
+          return <Badge tone={tone}>{Math.round(e.metrics.accuracyPct)}%</Badge>;
+        },
+      },
+      {
+        id: 'details',
+        label: labels.colDetails,
+        renderCell: (e) => (
+          <div className={styles.tagsWrap}>
+            {e.metrics.usedGuitarInput && <Badge tone="info">Guitar In</Badge>}
+            {e.metrics.usedLoop && <Badge tone="neutral">Loop</Badge>}
+            {e.metrics.usedSpeedRamp && <Badge tone="accent">Ramp</Badge>}
+            {e.metrics.avgTimingOffsetMs !== undefined && (
+              <Badge tone="neutral">
+                {e.metrics.avgTimingOffsetMs >= 0 ? '+' : ''}
+                {e.metrics.avgTimingOffsetMs.toFixed(0)}ms
+              </Badge>
+            )}
+            {e.metrics.avgPitchErrorCents !== undefined && (
+              <Badge tone="neutral">±{e.metrics.avgPitchErrorCents.toFixed(1)}¢</Badge>
+            )}
+            {e.metrics.completedCycles !== undefined && e.metrics.completedCycles > 0 && (
+              <Badge tone="neutral">{e.metrics.completedCycles}×</Badge>
+            )}
+            {e.metrics.detail && <span className={styles.detailText}>{e.metrics.detail}</span>}
+          </div>
+        ),
+      },
+    ];
+
+    if (onDeleteEntry) {
+      cols.push({
+        id: 'actions',
+        label: labels.colActions,
+        align: 'end',
+        renderCell: (e) =>
+          e.id.startsWith('legacy-') ? null : (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="delete"
+              aria-label={labels.deleteEntry}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                onDeleteEntry(e.id);
+              }}
+            />
+          ),
+      });
+    }
+    return cols;
+  }, [dateTimeFmt, labels, onDeleteEntry]);
+
+  return (
+    <Card className={styles.panel}>
+      <div className={styles.topBar}>
+        <div className={styles.titleBlock}>
+          <div className={styles.badges}>
+            <Badge tone="accent">{sourceLabel}</Badge>
+            <Badge tone="neutral">{categoryLabel}</Badge>
+          </div>
+          <h2 className={styles.title}>{summary.title}</h2>
+          {summary.subtitle && <p className={styles.subtitle}>{summary.subtitle}</p>}
+        </div>
+
+        <div className={styles.actions}>
+          <Button variant="ghost" size="sm" icon="arrow_back" onClick={onBack}>
+            {labels.back}
+          </Button>
+          {onPracticeNow && (
+            <Button variant="primary" size="sm" icon="play_arrow" onClick={onPracticeNow}>
+              {labels.practiceNow}
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className={styles.kpiGrid}>
+        <div className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>{labels.totalTime}</span>
+          <span className={`${styles.kpiValue} mono-tabular`}>
+            {formatLoggedDuration(summary.totalDurationSec)}
+          </span>
+          <span className={`${styles.kpiSub} mono-tabular`}>
+            ~{formatLoggedDuration(summary.avgDurationSec)} / run
+          </span>
+        </div>
+
+        <div className={styles.kpiCard}>
+          <span className={styles.kpiLabel}>{labels.runs}</span>
+          <span className={`${styles.kpiValue} mono-tabular`}>{summary.runCount}</span>
+          {summary.totalCycles > 0 && (
+            <span className={`${styles.kpiSub} mono-tabular`}>{summary.totalCycles} cycles</span>
+          )}
+        </div>
+
+        {summary.bestBpm !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.bestBpm}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>{summary.bestBpm} BPM</span>
+            {summary.targetBpm !== null && (
+              <span className={`${styles.kpiSub} mono-tabular`}>Goal {summary.targetBpm} BPM</span>
+            )}
+          </div>
+        )}
+
+        {summary.maxSpeedPct !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.maxSpeed}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>{summary.maxSpeedPct}%</span>
+            {summary.latestSpeedPct !== null && (
+              <span className={`${styles.kpiSub} mono-tabular`}>Latest {summary.latestSpeedPct}%</span>
+            )}
+          </div>
+        )}
+
+        {summary.avgAccuracyPct !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.avgAccuracy}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>{Math.round(summary.avgAccuracyPct)}%</span>
+            {summary.bestAccuracyPct !== null && (
+              <span className={`${styles.kpiSub} mono-tabular`}>Best {Math.round(summary.bestAccuracyPct)}%</span>
+            )}
+          </div>
+        )}
+
+        {summary.bestStreak !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.bestStreak}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>{summary.bestStreak}</span>
+          </div>
+        )}
+
+        {summary.avgTimingOffsetMs !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.avgTiming}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>
+              {summary.avgTimingOffsetMs >= 0 ? '+' : ''}
+              {summary.avgTimingOffsetMs.toFixed(1)} ms
+            </span>
+          </div>
+        )}
+
+        {summary.avgPitchErrorCents !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.avgPitch}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>
+              ±{summary.avgPitchErrorCents.toFixed(1)}¢
+            </span>
+          </div>
+        )}
+
+        {summary.peakNotesPerSec !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.peakNps}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>
+              {summary.peakNotesPerSec.toFixed(1)} n/s
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <h3 className={styles.subHeading}>{labels.trendTitle}</h3>
+        <DrilldownTrendChart entries={summary.entries} locale={locale} />
+      </div>
+
+      <div>
+        <h3 className={styles.subHeading}>
+          {labels.runHistory} ({newestFirstEntries.length})
+        </h3>
+        <SortableStatsTable
+          caption={`${summary.title} ${labels.runHistory}`}
+          rows={newestFirstEntries}
+          getRowKey={(e) => e.id}
+          columns={columns}
+          defaultSortId="date"
+          defaultSortDir="descending"
+          locale={locale}
+        />
+      </div>
+    </Card>
+  );
+}

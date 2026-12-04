@@ -481,6 +481,13 @@ export default function TabBuilderPage() {
 
         <TabBuilderEditor
           key={activeTrack.id}
+          tabMeta={{
+            tabId: workingTab.id,
+            title: workingTab.title,
+            artist: workingTab.artist,
+            trackId: activeTrack.id,
+            trackName: activeTrack.name,
+          }}
           bars={activeTrack.bars}
           backingTracks={backingTracks}
           allTracks={docTracks}

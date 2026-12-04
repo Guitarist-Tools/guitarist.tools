@@ -13,6 +13,7 @@ import type {
 import type { UploadedTabSong } from '../domain/tabModel';
 import type { ExercisePreferences } from '../domain/exercisePrefs';
 import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
+import type { PracticeActivityEntry } from '../domain/practiceActivity';
 import type {
   TrackGuitarMixPreference,
   TrackStudioPreferences,
@@ -51,6 +52,8 @@ export interface PracticeContextValue {
   rememberExerciseBpm: (exerciseId: string, bpm: number) => void;
   logBpm: (exerciseId: string, bpm: number, subdivision: Subdivision, note?: string) => BpmLogEntry;
   recordSession: (record: Omit<SessionRecord, 'id' | 'dateIso'>) => void;
+  upsertPracticeActivity: (entry: PracticeActivityEntry) => void;
+  deletePracticeActivity: (entryId: string) => void;
   updateSongProgress: (songId: string, patch: Partial<SongProgressState>) => void;
   upsertCustomWorkout: (workout: Workout) => void;
   deleteCustomWorkout: (workoutId: string) => void;

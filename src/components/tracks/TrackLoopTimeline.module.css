@@ -327,6 +327,17 @@
     background: color-mix(in oklab, var(--accent-primary) 20%, transparent);
     border-block: 1.5px solid color-mix(in oklab, var(--accent-primary) 72%, transparent);
     pointer-events: none;
+    z-index: 2;
+  }
+
+  .loopRegionInteractive {
+    pointer-events: auto;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .loopRegionDragging {
+    cursor: grabbing;
   }
 
   .playhead {
@@ -356,8 +367,8 @@
   .handle {
     position: absolute;
     inset-block: 1.375rem 0;
-    min-inline-size: 1rem;
-    margin-inline-start: -0.5rem;
+    min-inline-size: 1.25rem;
+    margin-inline-start: -0.625rem;
     padding: 0;
     border: 0;
     background: transparent;
@@ -366,6 +377,7 @@
     align-items: center;
     justify-content: center;
     touch-action: none;
+    z-index: 5;
   }
 
   .handle::after {

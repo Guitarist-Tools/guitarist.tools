@@ -1,5 +1,6 @@
 import type { TabBar, UploadedTabSong } from './tabModel';
 import type { PedalboardConfig, SavedRigPreset } from './pedalboard';
+import type { PracticeActivityEntry } from './practiceActivity';
 import type { ExercisePreferences } from './exercisePrefs';
 import type { ExerciseWidgetConfig } from './routineWidgets';
 import type { TrackStudioPreferences } from './trackStudioPrefs';
@@ -199,6 +200,8 @@ export interface PracticeData {
   lastBpmByExercise: Record<string, number>;
   bpmLogs: BpmLogEntry[];
   sessions: SessionRecord[];
+  /** Unified automatic telemetry log across workouts, standalone exercises, tabs, and songs. */
+  practiceActivities: PracticeActivityEntry[];
   customWorkouts: Workout[];
   /** Optional ID of the custom routine currently active as Today's workout. */
   activeTodayWorkoutId?: string;

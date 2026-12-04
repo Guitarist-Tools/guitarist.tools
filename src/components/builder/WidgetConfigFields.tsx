@@ -1,12 +1,18 @@
 import { useMemo } from 'react';
 import {
+  BEND_INTERVALS,
   getAvailableBendNoteOptions,
+  isBendStringSelected,
+  sanitizeBendStringFilterForMode,
+  toggleBendStringInFilter,
   type BendIntervalId,
   type BendMode,
   type BendOrderMode,
   type BendPrecisionId,
   type BendStringFilter,
+  type BendStringIndex,
 } from '../../domain/bending';
+import { BEND_CURVE_SHAPES, type BendCurveShapeId } from '../../domain/bendCurve';
 import { LEGATO_DRILLS, type LegatoDrillId } from '../../domain/legato';
 import { NOTES, SCALE_DEFINITIONS } from '../../domain/music';
 import { RHYTHM_PATTERNS, type RhythmPatternId } from '../../domain/rhythm';
@@ -17,7 +23,9 @@ import {
   MAX_SONG_PLAYBACK_RATE,
   MIN_SONG_PLAYBACK_RATE,
 } from '../../domain/trackStudioPrefs';
+import { getTuningStringLabels } from '../../domain/tuning';
 import type { ScaleType } from '../../domain/types';
+import { usePractice } from '../../state/store';
 import { STANDARD_SONG_SECTION_OPTIONS } from '../../tracks/songSectionMath';
 import {
   collectSongSectionOptions,
@@ -53,6 +61,9 @@ export function WidgetConfigFields({
   tabCandidates = EMPTY_TAB_CANDIDATES,
   onChange,
 }: WidgetConfigFieldsProps) {
+  const { data } = usePractice();
+  const guitarTuning = data.guitarTuning;
+  const tuningStringLabels = useMemo(() => getTuningStringLabels(guitarTuning), [guitarTuning]);
   const selectedSongTitle = widget.type === 'song' ? widget.songTitle ?? '' : '';
   const selectedSongArtist = widget.type === 'song' ? widget.artist ?? '' : '';
   const selectedJob =
@@ -194,13 +205,26 @@ export function WidgetConfigFields({
   if (widget.type === 'bending') {
     const bendMode: BendMode = widget.mode ?? 'regular';
     const bendInterval: BendIntervalId | 'mix' = widget.intervalId ?? 'full';
-    const bendString: BendStringFilter =
-      bendMode === 'unison' && widget.stringFilter === 0 ? 'all' : (widget.stringFilter ?? 'all');
+    const bendString: BendStringFilter = sanitizeBendStringFilterForMode(
+      widget.stringFilter ?? 'all',
+      bendMode,
+    );
+    const bendAutoAdvance = widget.autoAdvance ?? true;
+    const bendCurveShape: BendCurveShapeId = widget.curveShape ?? 'bend-release';
+    const bendCurveDurationMs = widget.curveDurationMs ?? 3000;
     const noteOptions = getAvailableBendNoteOptions({
       mode: bendMode,
       intervalId: bendInterval,
       stringFilter: bendString,
+      tuning: guitarTuning,
     });
+    const bendStringChips: readonly { value: 'all' | BendStringIndex; label: string; unisonAllowed: boolean }[] = [
+      { value: 'all', label: 'All Strings', unisonAllowed: true },
+      { value: 0, label: `${tuningStringLabels[0] ?? 'e'} (1)`, unisonAllowed: false },
+      { value: 1, label: `${tuningStringLabels[1] ?? 'B'} (2)`, unisonAllowed: true },
+      { value: 2, label: `${tuningStringLabels[2] ?? 'G'} (3)`, unisonAllowed: true },
+      { value: 3, label: `${tuningStringLabels[3] ?? 'D'} (4)`, unisonAllowed: true },
+    ];
 
     return (
       <fieldset className={styles.cagedBox}>
@@ -212,10 +236,17 @@ export function WidgetConfigFields({
               value={bendMode}
               onChange={(e) => {
                 const nextMode = e.target.value as BendMode;
+                const safeInterval =
+                  nextMode === 'unison' &&
+                  bendInterval !== 'mix' &&
+                  !BEND_INTERVALS.find((b) => b.id === bendInterval)?.supportedInUnison
+                    ? 'full'
+                    : bendInterval;
                 onChange({
                   ...widget,
                   mode: nextMode,
-                  stringFilter: nextMode === 'unison' && bendString === 0 ? 'all' : bendString,
+                  intervalId: safeInterval,
+                  stringFilter: sanitizeBendStringFilterForMode(bendString, nextMode),
                 });
               }}
             >
@@ -226,38 +257,23 @@ export function WidgetConfigFields({
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>Target Interval</span>
+            <span>Bend Type</span>
             <select
               value={bendInterval}
               onChange={(e) =>
                 onChange({ ...widget, intervalId: e.target.value as BendIntervalId | 'mix' })
               }
             >
-              <option value="quarter">¼-step</option>
-              <option value="half">½-step</option>
-              <option value="full">Full step</option>
-              <option value="one-half">1½-step</option>
-              <option value="two-step">2-step</option>
+              {BEND_INTERVALS.map((spec) => (
+                <option
+                  key={spec.id}
+                  value={spec.id}
+                  disabled={bendMode === 'unison' && !spec.supportedInUnison}
+                >
+                  {spec.label} (+{spec.cents}¢)
+                </option>
+              ))}
               <option value="mix">Mixed</option>
-            </select>
-          </label>
-
-          <label className={styles.cagedInlineField}>
-            <span>String</span>
-            <select
-              value={String(bendString)}
-              onChange={(e) => {
-                const raw = e.target.value;
-                const parsed: BendStringFilter =
-                  raw === 'all' ? 'all' : (Number(raw) as 0 | 1 | 2 | 3);
-                onChange({ ...widget, stringFilter: parsed });
-              }}
-            >
-              <option value="all">All Strings</option>
-              {bendMode !== 'unison' && <option value="0">String 1 (high e)</option>}
-              <option value="1">String 2 (B)</option>
-              <option value="2">String 3 (G)</option>
-              <option value="3">String 4 (D)</option>
             </select>
           </label>
 
@@ -323,6 +339,82 @@ export function WidgetConfigFields({
                 </option>
               ))}
             </select>
+          </label>
+
+          {bendMode === 'curve' && (
+            <>
+              <label className={styles.cagedInlineField}>
+                <span>Curve Shape</span>
+                <select
+                  value={bendCurveShape}
+                  onChange={(e) =>
+                    onChange({ ...widget, curveShape: e.target.value as BendCurveShapeId })
+                  }
+                >
+                  {BEND_CURVE_SHAPES.map((shape) => (
+                    <option key={shape.id} value={shape.id}>
+                      {shape.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className={styles.cagedInlineField}>
+                <span>Sweep Duration</span>
+                <select
+                  value={String(bendCurveDurationMs)}
+                  onChange={(e) =>
+                    onChange({ ...widget, curveDurationMs: Number(e.target.value) })
+                  }
+                >
+                  <option value="2200">2.2s (Fast)</option>
+                  <option value="3000">3.0s (Medium)</option>
+                  <option value="4000">4.0s (Slow)</option>
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+
+        <div className={styles.cagedInlineField}>
+          <span>Strings</span>
+          <div className={styles.chipGroup} role="group" aria-label="Bend strings">
+            {bendStringChips.map((chip) => {
+              const disabled = bendMode === 'unison' && !chip.unisonAllowed;
+              const active =
+                chip.value === 'all'
+                  ? bendString === 'all'
+                  : isBendStringSelected(bendString, chip.value);
+              return (
+                <button
+                  key={String(chip.value)}
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={active}
+                  className={`${styles.chipBtn} ${active ? styles.chipBtnActive : ''}`}
+                  onClick={() => {
+                    const nextFilter: BendStringFilter =
+                      chip.value === 'all'
+                        ? 'all'
+                        : toggleBendStringInFilter(bendString, chip.value, bendMode);
+                    onChange({ ...widget, stringFilter: nextFilter });
+                  }}
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className={styles.checkRow}>
+          <label className={styles.checkLabel}>
+            <input
+              type="checkbox"
+              checked={bendAutoAdvance}
+              onChange={(e) => onChange({ ...widget, autoAdvance: e.target.checked })}
+            />
+            <span>Auto-Next (advance automatically after locking pitch)</span>
           </label>
         </div>
       </fieldset>

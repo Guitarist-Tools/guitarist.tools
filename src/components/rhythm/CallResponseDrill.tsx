@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import {
   scheduleCallResponseCycle,
@@ -8,6 +9,7 @@ import {
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import {
   CALL_RESPONSE_PASS_PCT,
+  CALL_RESPONSE_PATTERNS,
   formatSixteenthSyllable,
   gradeCallResponseAttempt,
   pickNextCallResponsePattern,
@@ -20,7 +22,6 @@ import {
 } from '../../domain/callResponseRhythm';
 import {
   advanceSpeedRampOnPass,
-  createDefaultBpmRampConfig,
   createInitialSpeedRampState,
   GALLOP_BPM_RAMP_BOUNDS,
   type SpeedRampConfig,
@@ -51,8 +52,6 @@ const EMPTY_STATS: SessionStats = {
   offsets: [],
 };
 
-const INITIAL_BPM = 96;
-
 /**
  * Call-and-Response Rhythm Trainer:
  * The studio plays a 1-bar or 2-bar rhythmic guitar motif (Count-In -> Call),
@@ -61,20 +60,31 @@ const INITIAL_BPM = 96;
  */
 export function CallResponseDrill() {
   const { t } = useI18n();
-  const { data } = usePractice();
+  const { data, updateExercisePrefs } = usePractice();
   const { inputShortLabel } = getRuntimeCapabilities();
+  const saved = data.exercisePrefs.callResponse;
 
-  const [difficulty, setDifficulty] = useState<CallResponseDifficulty>('intermediate');
-  const [bars, setBars] = useState<CallResponseBars>(1);
-  const [bpm, setBpm] = useState<number>(INITIAL_BPM);
-  const [clickEnabled, setClickEnabled] = useState<boolean>(true);
-  const [earMode, setEarMode] = useState<boolean>(false);
-  const [autoLoop, setAutoLoop] = useState<boolean>(true);
+  const difficulty = saved.difficulty;
+  const bars = saved.bars;
+  const bpm = saved.bpm;
+  const clickEnabled = saved.clickEnabled;
+  const earMode = saved.earMode;
+  const autoLoop = saved.autoLoop;
+  const speedRampConfig = saved.speedRamp;
   const [listenEnabled, setListenEnabled] = useState<boolean>(false);
 
-  const [pattern, setPattern] = useState<CallResponsePattern>(() =>
-    pickNextCallResponsePattern('intermediate', 1),
+  const [rawPattern, setPattern] = useState<CallResponsePattern>(() =>
+    pickNextCallResponsePattern(saved.difficulty, saved.bars),
   );
+  const pattern = useMemo(() => {
+    if (rawPattern.difficulty === difficulty && rawPattern.bars === bars) {
+      return rawPattern;
+    }
+    return (
+      CALL_RESPONSE_PATTERNS.find((p) => p.difficulty === difficulty && p.bars === bars) ??
+      rawPattern
+    );
+  }, [rawPattern, difficulty, bars]);
   const [phase, setPhase] = useState<CallResponsePhase>('idle');
   const [activeSlot, setActiveSlot] = useState<number>(-1);
   const [countInBeat, setCountInBeat] = useState<number>(0);
@@ -83,18 +93,15 @@ export function CallResponseDrill() {
   const [stats, setStats] = useState<SessionStats>(EMPTY_STATS);
   const [announcement, setAnnouncement] = useState<string>('');
 
-  const [speedRampConfig, setSpeedRampConfig] = useState<SpeedRampConfig>(() =>
-    createDefaultBpmRampConfig(INITIAL_BPM, GALLOP_BPM_RAMP_BOUNDS),
-  );
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
-    createInitialSpeedRampState(
-      createDefaultBpmRampConfig(INITIAL_BPM, GALLOP_BPM_RAMP_BOUNDS),
-      GALLOP_BPM_RAMP_BOUNDS,
-    ),
+    createInitialSpeedRampState(saved.speedRamp, GALLOP_BPM_RAMP_BOUNDS),
   );
 
   const speedRampConfigRef = useRef(speedRampConfig);
   const speedRampStateRef = useRef(speedRampState);
+  useEffect(() => {
+    speedRampConfigRef.current = speedRampConfig;
+  }, [speedRampConfig]);
   const phaseRef = useRef<CallResponsePhase>('idle');
   const timingsRef = useRef<ScheduledCallResponseTimings | null>(null);
   const responseOnsetsRef = useRef<number[]>([]);
@@ -130,26 +137,29 @@ export function CallResponseDrill() {
     };
   }, [stopSession]);
 
-  const updateBpm = useCallback((next: number) => {
-    const clamped = Math.max(40, Math.min(240, Math.round(next)));
-    setBpm(clamped);
-    setSpeedRampState((prev) => {
-      const nextState = {
-        ...prev,
-        currentValue: clamped,
-        reachedTarget: clamped >= speedRampConfigRef.current.targetValue,
-      };
-      speedRampStateRef.current = nextState;
-      return nextState;
-    });
-  }, []);
+  const updateBpm = useCallback(
+    (next: number) => {
+      const clamped = Math.max(40, Math.min(240, Math.round(next)));
+      updateExercisePrefs('callResponse', { bpm: clamped });
+      setSpeedRampState((prev) => {
+        const nextState = {
+          ...prev,
+          currentValue: clamped,
+          reachedTarget: clamped >= speedRampConfigRef.current.targetValue,
+        };
+        speedRampStateRef.current = nextState;
+        return nextState;
+      });
+    },
+    [updateExercisePrefs],
+  );
 
   const handleChangeSpeedRamp = useCallback(
     (next: SpeedRampConfig) => {
       const wasEnabled = speedRampConfigRef.current.enabled;
       const startChanged = next.startValue !== speedRampConfigRef.current.startValue;
-      setSpeedRampConfig(next);
       speedRampConfigRef.current = next;
+      updateExercisePrefs('callResponse', { speedRamp: next });
       if (next.enabled && (!wasEnabled || startChanged)) {
         const fresh = createInitialSpeedRampState(next, GALLOP_BPM_RAMP_BOUNDS);
         setSpeedRampState(fresh);
@@ -157,7 +167,7 @@ export function CallResponseDrill() {
         updateBpm(next.startValue);
       }
     },
-    [updateBpm],
+    [updateBpm, updateExercisePrefs],
   );
 
   const handleResetSpeedRamp = useCallback(() => {
@@ -391,7 +401,7 @@ export function CallResponseDrill() {
 
   const handleDifficultyChange = (nextDiff: CallResponseDifficulty) => {
     stopSession();
-    setDifficulty(nextDiff);
+    updateExercisePrefs('callResponse', { difficulty: nextDiff });
     const nextPat = pickNextCallResponsePattern(nextDiff, bars, pattern.id);
     setPattern(nextPat);
     setRoundResult(null);
@@ -399,7 +409,7 @@ export function CallResponseDrill() {
 
   const handleBarsChange = (nextBars: CallResponseBars) => {
     stopSession();
-    setBars(nextBars);
+    updateExercisePrefs('callResponse', { bars: nextBars });
     const nextPat = pickNextCallResponsePattern(difficulty, nextBars, pattern.id);
     setPattern(nextPat);
     setRoundResult(null);
@@ -450,6 +460,39 @@ export function CallResponseDrill() {
           : `+${avgOffset.toFixed(0)}ms`;
 
   const barIndices = bars === 2 ? [0, 1] : [0];
+
+  const callResponseSpec = useMemo(
+    () => ({
+      source: 'exercise' as const,
+      category: 'rhythm' as const,
+      itemId: `exercise:call-response:${difficulty}`,
+      title: 'Call & Response Rhythm',
+      subtitle: `${difficulty[0]!.toUpperCase()}${difficulty.slice(1)} · ${bars}-Bar`,
+      exerciseType: 'call-response',
+      route: '/exercises?tab=call-response',
+    }),
+    [difficulty, bars],
+  );
+
+  usePracticeActivityTracker({
+    isActive: phase !== 'idle',
+    spec: callResponseSpec,
+    sessionKey: `${callResponseSpec.itemId}:${bars}`,
+    getMetrics: () => ({
+      bpm,
+      peakBpm: bpm,
+      accuracyPct: avgAccuracy ?? undefined,
+      hits: stats.passed > 0 ? stats.passed : undefined,
+      misses: stats.rounds > stats.passed ? stats.rounds - stats.passed : undefined,
+      attempts: stats.rounds > 0 ? stats.rounds : undefined,
+      completedCycles: stats.rounds > 0 ? stats.rounds : undefined,
+      bestStreak: stats.bestStreak > 0 ? stats.bestStreak : undefined,
+      avgTimingOffsetMs: avgOffset ?? undefined,
+      usedGuitarInput: isConnected,
+      usedSpeedRamp: speedRampConfig.enabled,
+      detail: `${difficulty} · ${bars} bar${bars === 2 ? 's' : ''}${earMode ? ' · Ear Mode' : ''}`,
+    }),
+  });
 
   return (
     <div className={styles.drill}>
@@ -544,7 +587,7 @@ export function CallResponseDrill() {
               type="button"
               className={`${styles.chipBtn} ${clickEnabled ? styles.chipBtnActive : ''}`}
               aria-pressed={clickEnabled}
-              onClick={() => setClickEnabled((v) => !v)}
+              onClick={() => updateExercisePrefs('callResponse', { clickEnabled: !clickEnabled })}
             >
               {t('callResp.clickPulse')}
             </button>
@@ -553,7 +596,7 @@ export function CallResponseDrill() {
               className={`${styles.chipBtn} ${earMode ? styles.chipBtnActive : ''}`}
               aria-pressed={earMode}
               title={t('callResp.earMode')}
-              onClick={() => setEarMode((v) => !v)}
+              onClick={() => updateExercisePrefs('callResponse', { earMode: !earMode })}
             >
               {t('callResp.earMode')}
             </button>
@@ -561,7 +604,7 @@ export function CallResponseDrill() {
               type="button"
               className={`${styles.chipBtn} ${autoLoop ? styles.chipBtnActive : ''}`}
               aria-pressed={autoLoop}
-              onClick={() => setAutoLoop((v) => !v)}
+              onClick={() => updateExercisePrefs('callResponse', { autoLoop: !autoLoop })}
             >
               {t('bend.autoNext')}
             </button>

@@ -134,11 +134,18 @@ function CagedExercisePanel({ drillMode }: CagedExercisePanelProps) {
  */
 export default function ExercisesPage() {
   const { t } = useI18n();
+  const { data, updateExercisePrefs } = usePractice();
   const [searchParams, setSearchParams] = useSearchParams();
   const { isDesktopApp } = getRuntimeCapabilities();
-  const [railCollapsed, setRailCollapsed] = useState(false);
+  const exercisesNav = data.exercisePrefs.exercisesNav;
+  const railCollapsed = exercisesNav.railCollapsed;
+  const setRailCollapsed = (collapsed: boolean) =>
+    updateExercisePrefs('exercisesNav', { railCollapsed: collapsed });
 
-  const activeTab = parseExerciseTabParam(searchParams.get('tab'));
+  const rawTabParam = searchParams.get('tab');
+  const activeTab: ExerciseTabId = rawTabParam
+    ? parseExerciseTabParam(rawTabParam)
+    : exercisesNav.lastTab;
   const rawPatternParam = searchParams.get('pattern');
   const initialPattern = rawPatternParam ? parseRhythmPatternParam(rawPatternParam) : undefined;
 
@@ -149,6 +156,7 @@ export default function ExercisesPage() {
     EXERCISE_CATEGORIES.find((c) => c.id === activeSpec.category) ?? EXERCISE_CATEGORIES[0]!;
 
   const handleTabChange = (nextTab: ExerciseTabId) => {
+    updateExercisePrefs('exercisesNav', { lastTab: nextTab });
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);

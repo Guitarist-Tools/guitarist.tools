@@ -12,6 +12,8 @@ import { resolveActiveTodayWorkout } from '../domain/todayWorkout';
 import { playTimerCompleteChime } from '../audio/chime';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
+import { usePracticeActivityTracker, type WorkoutContext } from '../hooks/usePracticeActivityTracker';
+import type { PracticeCategoryKey } from '../domain/practiceActivity';
 import { useWakeLock } from '../state/useWakeLock';
 import { Badge, Button, Card, ProgressBar } from '../components/ui/Primitives';
 import { BpmSparkline } from '../components/ui/BpmSparkline';
@@ -31,13 +33,22 @@ function formatClock(totalSeconds: number): string {
   return `${prefix}${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+function mapBlockCategoryToPracticeCategory(category: WorkoutBlock['category']): PracticeCategoryKey {
+  if (category === 'song-rhythm' || category === 'song-solo') return 'songs';
+  if (category === 'rhythm' || category === 'picking' || category === 'gallop') return 'rhythm';
+  if (category === 'bends' || category === 'legato') return 'lead';
+  if (category === 'scale-caged') return 'fretboard';
+  return 'workout';
+}
+
 interface BlockRunnerProps {
   block: WorkoutBlock;
+  workoutContext: WorkoutContext;
   isLastStep: boolean;
   onComplete: () => void;
 }
 
-function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) {
+function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: BlockRunnerProps) {
   const { t } = useI18n();
   const {
     data,
@@ -110,6 +121,33 @@ function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) 
 
   const usesWidget = hasDedicatedSessionWidget(block);
 
+  const timerBlockSpec = useMemo(
+    () => ({
+      source: block.songId ? ('song' as const) : ('workout' as const),
+      category: mapBlockCategoryToPracticeCategory(block.category),
+      itemId: block.songId ? `song-block:${block.songId}:${block.songPart ?? 'rhythm'}` : `exercise:${block.exerciseId}`,
+      title: block.title,
+      subtitle: block.subtitle || workoutContext.workoutName,
+      exerciseType: block.exerciseId,
+      workoutId: workoutContext.workoutId,
+      workoutName: workoutContext.workoutName,
+      route: `/session/${encodeURIComponent(workoutContext.workoutId)}`,
+    }),
+    [block.category, block.exerciseId, block.songId, block.songPart, block.subtitle, block.title, workoutContext.workoutId, workoutContext.workoutName],
+  );
+
+  usePracticeActivityTracker({
+    isActive: !usesWidget && timerRunning,
+    spec: timerBlockSpec,
+    sessionKey: `${workoutContext.workoutId}:${block.id}`,
+    getMetrics: () => ({
+      bpm,
+      peakBpm: bpm,
+      targetBpm: block.graduationBpm,
+      detail: `${workoutContext.workoutName} · ${bpm} BPM`,
+    }),
+  });
+
   return (
     <>
       <Card className={styles.timerCard}>
@@ -168,7 +206,7 @@ function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) 
       </Card>
 
       {usesWidget ? (
-        <SessionWidgetHost block={block} />
+        <SessionWidgetHost block={block} workoutContext={workoutContext} />
       ) : (
         <div className={styles.cockpitGrid}>
         <div className={styles.leftCol}>
@@ -273,6 +311,7 @@ function ActiveBlockRunner({ block, isLastStep, onComplete }: BlockRunnerProps) 
               songTitle={block.title}
               songSubtitle={block.subtitle}
               notes={block.cues}
+              disableActivityTracking
               onUpdateTrack={() => {
                 // Read-only inside active session runner; edit via Routine Builder or Tab Builder
               }}
@@ -461,6 +500,7 @@ export default function SessionPage() {
       <ActiveBlockRunner
         key={`${safeStepIndex}:${activeBlock.id}`}
         block={activeBlock}
+        workoutContext={{ workoutId: workout.id, workoutName: workout.name }}
         isLastStep={safeStepIndex >= workout.blocks.length - 1}
         onComplete={handleCompleteAndNext}
       />

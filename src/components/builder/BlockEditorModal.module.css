@@ -116,6 +116,46 @@
     color: var(--text-primary);
   }
 
+  .chipGroup {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .chipBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.28rem 0.55rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-sunken);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+
+  .chipBtn:hover:not(:disabled) {
+    border-color: var(--accent-primary);
+    color: var(--text-primary);
+  }
+
+  .chipBtn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .chipBtnActive {
+    background: color-mix(in oklch, var(--accent-primary) 18%, var(--surface-sunken));
+    border-color: var(--accent-primary);
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+  }
+
   .tabBuilderSection {
     display: flex;
     flex-direction: column;

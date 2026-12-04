@@ -1,15 +1,23 @@
-import type {
-  BendIntervalId,
-  BendMode,
-  BendOrderMode,
-  BendPrecisionId,
-  BendStringFilter,
+import {
+  normalizeBendStringFilter,
+  type BendIntervalId,
+  type BendMode,
+  type BendOrderMode,
+  type BendPrecisionId,
+  type BendStringFilter,
 } from './bending';
+import { BEND_CURVE_SHAPES, type BendCurveShapeId } from './bendCurve';
 import {
   BARRE_CHORD_PROGRESSIONS,
   BARRE_CHORDS,
   DEFAULT_BARRE_CHORD_PROGRESSION_ID,
 } from './barreChords';
+import type { CallResponseBars, CallResponseDifficulty } from './callResponseRhythm';
+import {
+  DEFAULT_EXERCISE_TAB,
+  INTERACTIVE_EXERCISES,
+  type ExerciseTabId,
+} from './exercisesCatalog';
 import { LEGATO_DRILLS, type LegatoDrillId } from './legato';
 import { SCALE_DEFINITIONS } from './music';
 import {
@@ -18,6 +26,15 @@ import {
   OPEN_CHORDS,
 } from './openChords';
 import { RHYTHM_PATTERNS, type RhythmPatternId } from './rhythm';
+import {
+  createDefaultBpmRampConfig,
+  createDefaultPercentRampConfig,
+  GALLOP_BPM_RAMP_BOUNDS,
+  sanitizeSpeedRampConfig,
+  TAB_SPEED_RAMP_BOUNDS,
+  type SpeedRampBounds,
+  type SpeedRampConfig,
+} from './speedRamp';
 import {
   DEFAULT_STRUMMING_PATTERN_ID,
   STRUMMING_PATTERNS,
@@ -35,6 +52,22 @@ export interface GallopExercisePrefs {
   readonly threshold: number;
   readonly fineTrimMs: number;
   readonly bufferFrames: number;
+  readonly speedRamp: SpeedRampConfig;
+}
+
+export interface CallResponseExercisePrefs {
+  readonly difficulty: CallResponseDifficulty;
+  readonly bars: CallResponseBars;
+  readonly bpm: number;
+  readonly clickEnabled: boolean;
+  readonly earMode: boolean;
+  readonly autoLoop: boolean;
+  readonly speedRamp: SpeedRampConfig;
+}
+
+export interface ExercisesNavPrefs {
+  readonly lastTab: ExerciseTabId;
+  readonly railCollapsed: boolean;
 }
 
 export interface BendingExercisePrefs {
@@ -46,6 +79,8 @@ export interface BendingExercisePrefs {
   readonly orderMode: BendOrderMode;
   readonly startMidi: number | null;
   readonly endMidi: number | null;
+  readonly curveShape: BendCurveShapeId;
+  readonly curveDurationMs: number;
 }
 
 export interface LegatoExercisePrefs {
@@ -85,6 +120,8 @@ export interface TabPlayerPreferences {
   readonly playbackVolume: number;
   readonly speedRatio: number;
   readonly loopEnabled: boolean;
+  readonly autoAdvance: boolean;
+  readonly speedRamp: SpeedRampConfig;
 }
 
 export interface OpenChordsExercisePrefs {
@@ -95,6 +132,7 @@ export interface OpenChordsExercisePrefs {
   readonly rampTargetBpm: number;
   readonly rampStepBpm: number;
   readonly rampPassesPerStep: number;
+  readonly rampMinAccuracyPct: number;
 }
 
 export interface StrummingExercisePrefs {
@@ -108,10 +146,13 @@ export interface StrummingExercisePrefs {
   readonly rampTargetBpm: number;
   readonly rampStepBpm: number;
   readonly rampPassesPerStep: number;
+  readonly rampMinAccuracyPct: number;
 }
 
 export interface ExercisePreferences {
+  readonly exercisesNav: ExercisesNavPrefs;
   readonly gallop: GallopExercisePrefs;
+  readonly callResponse: CallResponseExercisePrefs;
   readonly openChords: OpenChordsExercisePrefs;
   readonly barreChords: OpenChordsExercisePrefs;
   readonly strumming: StrummingExercisePrefs;
@@ -123,6 +164,10 @@ export interface ExercisePreferences {
 }
 
 export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
+  exercisesNav: {
+    lastTab: DEFAULT_EXERCISE_TAB,
+    railCollapsed: false,
+  },
   gallop: {
     patternId: 'gallop',
     clickSubdivision: '1/4',
@@ -131,6 +176,16 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     threshold: 0.015,
     fineTrimMs: 0,
     bufferFrames: 64,
+    speedRamp: createDefaultBpmRampConfig(135, GALLOP_BPM_RAMP_BOUNDS),
+  },
+  callResponse: {
+    difficulty: 'intermediate',
+    bars: 1,
+    bpm: 96,
+    clickEnabled: true,
+    earMode: false,
+    autoLoop: true,
+    speedRamp: createDefaultBpmRampConfig(96, GALLOP_BPM_RAMP_BOUNDS),
   },
   openChords: {
     progressionId: DEFAULT_OPEN_CHORD_PROGRESSION_ID,
@@ -140,6 +195,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     rampTargetBpm: 120,
     rampStepBpm: 5,
     rampPassesPerStep: 2,
+    rampMinAccuracyPct: 0,
   },
   barreChords: {
     progressionId: DEFAULT_BARRE_CHORD_PROGRESSION_ID,
@@ -149,6 +205,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     rampTargetBpm: 112,
     rampStepBpm: 5,
     rampPassesPerStep: 2,
+    rampMinAccuracyPct: 0,
   },
   strumming: {
     patternId: DEFAULT_STRUMMING_PATTERN_ID,
@@ -161,6 +218,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     rampTargetBpm: 124,
     rampStepBpm: 5,
     rampPassesPerStep: 2,
+    rampMinAccuracyPct: 0,
   },
   bending: {
     mode: 'regular',
@@ -171,6 +229,8 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     orderMode: 'random',
     startMidi: null,
     endMidi: null,
+    curveShape: 'bend-release',
+    curveDurationMs: 3000,
   },
   legato: {
     drillId: 'hammer-climb',
@@ -206,8 +266,17 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     playbackVolume: 0.82,
     speedRatio: 1.0,
     loopEnabled: false,
+    autoAdvance: false,
+    speedRamp: createDefaultPercentRampConfig(TAB_SPEED_RAMP_BOUNDS),
   },
 };
+
+const VALID_EXERCISE_TAB_IDS: ReadonlySet<string> = new Set(INTERACTIVE_EXERCISES.map((ex) => ex.id));
+const VALID_CALL_RESPONSE_DIFFS: ReadonlySet<string> = new Set([
+  'beginner',
+  'intermediate',
+  'advanced',
+]);
 
 const VALID_CLICK_SUBDIVISIONS: ReadonlySet<string> = new Set<ClickSubdivision>([
   '1/2',
@@ -238,6 +307,8 @@ const VALID_BEND_INTERVALS: ReadonlySet<string> = new Set([
   'two-step',
   'mix',
 ]);
+const VALID_BEND_CURVE_SHAPES: ReadonlySet<string> = new Set(BEND_CURVE_SHAPES.map((s) => s.id));
+const VALID_BEND_CURVE_DURATIONS: ReadonlySet<number> = new Set([2200, 3000, 4000]);
 
 export function normalizeSubdivision(raw: unknown, fallback: Subdivision = 1): Subdivision {
   return raw === 1 || raw === 2 || raw === 3 || raw === 4 ? raw : fallback;
@@ -253,15 +324,49 @@ function normalizeOptionalMidi(raw: unknown): number | null {
   return Math.max(36, Math.min(96, Math.round(raw)));
 }
 
-function normalizeBendStringFilter(raw: unknown): BendStringFilter {
-  if (raw === 'all' || raw === 0 || raw === 1 || raw === 2 || raw === 3) return raw;
-  return 'all';
+function normalizeSpeedRampPrefs(
+  raw: unknown,
+  fallback: SpeedRampConfig,
+  bounds: SpeedRampBounds,
+): SpeedRampConfig {
+  if (!raw || typeof raw !== 'object') return fallback;
+  const src = raw as Partial<SpeedRampConfig>;
+  return sanitizeSpeedRampConfig(
+    {
+      enabled: typeof src.enabled === 'boolean' ? src.enabled : fallback.enabled,
+      startValue:
+        typeof src.startValue === 'number' && Number.isFinite(src.startValue)
+          ? src.startValue
+          : fallback.startValue,
+      targetValue:
+        typeof src.targetValue === 'number' && Number.isFinite(src.targetValue)
+          ? src.targetValue
+          : fallback.targetValue,
+      stepValue:
+        typeof src.stepValue === 'number' && Number.isFinite(src.stepValue)
+          ? src.stepValue
+          : fallback.stepValue,
+      passesPerStep:
+        typeof src.passesPerStep === 'number' && Number.isFinite(src.passesPerStep)
+          ? src.passesPerStep
+          : fallback.passesPerStep,
+      minAccuracyPct:
+        typeof src.minAccuracyPct === 'number' && Number.isFinite(src.minAccuracyPct)
+          ? src.minAccuracyPct
+          : fallback.minAccuracyPct,
+    },
+    bounds,
+  );
 }
 
 export function normalizeExercisePreferences(raw: unknown): ExercisePreferences {
   const src = raw && typeof raw === 'object' ? (raw as Partial<ExercisePreferences>) : {};
+  const nav: Partial<ExercisesNavPrefs> =
+    src.exercisesNav && typeof src.exercisesNav === 'object' ? src.exercisesNav : {};
   const g: Partial<GallopExercisePrefs> =
     src.gallop && typeof src.gallop === 'object' ? src.gallop : {};
+  const cr: Partial<CallResponseExercisePrefs> =
+    src.callResponse && typeof src.callResponse === 'object' ? src.callResponse : {};
   const oc: Partial<OpenChordsExercisePrefs> =
     src.openChords && typeof src.openChords === 'object' ? src.openChords : {};
   const bc: Partial<OpenChordsExercisePrefs> =
@@ -292,6 +397,16 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
     src.tabPlayer && typeof src.tabPlayer === 'object' ? src.tabPlayer : {};
 
   return {
+    exercisesNav: {
+      lastTab:
+        typeof nav.lastTab === 'string' && VALID_EXERCISE_TAB_IDS.has(nav.lastTab)
+          ? (nav.lastTab as ExerciseTabId)
+          : DEFAULT_EXERCISE_PREFS.exercisesNav.lastTab,
+      railCollapsed:
+        typeof nav.railCollapsed === 'boolean'
+          ? nav.railCollapsed
+          : DEFAULT_EXERCISE_PREFS.exercisesNav.railCollapsed,
+    },
     gallop: {
       patternId:
         typeof g.patternId === 'string' && VALID_PATTERN_IDS.has(g.patternId)
@@ -308,6 +423,36 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
       bufferFrames: [32, 64, 128, 256, 512].includes(Number(g.bufferFrames))
         ? Number(g.bufferFrames)
         : DEFAULT_EXERCISE_PREFS.gallop.bufferFrames,
+      speedRamp: normalizeSpeedRampPrefs(
+        g.speedRamp,
+        DEFAULT_EXERCISE_PREFS.gallop.speedRamp,
+        GALLOP_BPM_RAMP_BOUNDS,
+      ),
+    },
+    callResponse: {
+      difficulty:
+        typeof cr.difficulty === 'string' && VALID_CALL_RESPONSE_DIFFS.has(cr.difficulty)
+          ? (cr.difficulty as CallResponseDifficulty)
+          : DEFAULT_EXERCISE_PREFS.callResponse.difficulty,
+      bars: cr.bars === 2 ? 2 : 1,
+      bpm: Math.round(clampFinite(cr.bpm, 40, 240, DEFAULT_EXERCISE_PREFS.callResponse.bpm)),
+      clickEnabled:
+        typeof cr.clickEnabled === 'boolean'
+          ? cr.clickEnabled
+          : DEFAULT_EXERCISE_PREFS.callResponse.clickEnabled,
+      earMode:
+        typeof cr.earMode === 'boolean'
+          ? cr.earMode
+          : DEFAULT_EXERCISE_PREFS.callResponse.earMode,
+      autoLoop:
+        typeof cr.autoLoop === 'boolean'
+          ? cr.autoLoop
+          : DEFAULT_EXERCISE_PREFS.callResponse.autoLoop,
+      speedRamp: normalizeSpeedRampPrefs(
+        cr.speedRamp,
+        DEFAULT_EXERCISE_PREFS.callResponse.speedRamp,
+        GALLOP_BPM_RAMP_BOUNDS,
+      ),
     },
     openChords: {
       progressionId:
@@ -337,6 +482,14 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
           DEFAULT_EXERCISE_PREFS.openChords.rampPassesPerStep,
         ),
       ),
+      rampMinAccuracyPct: Math.round(
+        clampFinite(
+          oc.rampMinAccuracyPct,
+          0,
+          100,
+          DEFAULT_EXERCISE_PREFS.openChords.rampMinAccuracyPct,
+        ),
+      ),
     },
     barreChords: {
       progressionId:
@@ -364,6 +517,14 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
           1,
           32,
           DEFAULT_EXERCISE_PREFS.barreChords.rampPassesPerStep,
+        ),
+      ),
+      rampMinAccuracyPct: Math.round(
+        clampFinite(
+          bc.rampMinAccuracyPct,
+          0,
+          100,
+          DEFAULT_EXERCISE_PREFS.barreChords.rampMinAccuracyPct,
         ),
       ),
     },
@@ -401,6 +562,14 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
           DEFAULT_EXERCISE_PREFS.strumming.rampPassesPerStep,
         ),
       ),
+      rampMinAccuracyPct: Math.round(
+        clampFinite(
+          st.rampMinAccuracyPct,
+          0,
+          100,
+          DEFAULT_EXERCISE_PREFS.strumming.rampMinAccuracyPct,
+        ),
+      ),
     },
     bending: {
       mode: b.mode === 'unison' ? 'unison' : b.mode === 'curve' ? 'curve' : 'regular',
@@ -415,6 +584,14 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
       orderMode: b.orderMode === 'sequential' ? 'sequential' : 'random',
       startMidi: normalizeOptionalMidi(b.startMidi),
       endMidi: normalizeOptionalMidi(b.endMidi),
+      curveShape:
+        typeof b.curveShape === 'string' && VALID_BEND_CURVE_SHAPES.has(b.curveShape)
+          ? (b.curveShape as BendCurveShapeId)
+          : DEFAULT_EXERCISE_PREFS.bending.curveShape,
+      curveDurationMs:
+        typeof b.curveDurationMs === 'number' && VALID_BEND_CURVE_DURATIONS.has(b.curveDurationMs)
+          ? b.curveDurationMs
+          : DEFAULT_EXERCISE_PREFS.bending.curveDurationMs,
     },
     legato: {
       drillId:
@@ -518,6 +695,15 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
         typeof tp.loopEnabled === 'boolean'
           ? tp.loopEnabled
           : DEFAULT_EXERCISE_PREFS.tabPlayer.loopEnabled,
+      autoAdvance:
+        typeof tp.autoAdvance === 'boolean'
+          ? tp.autoAdvance
+          : DEFAULT_EXERCISE_PREFS.tabPlayer.autoAdvance,
+      speedRamp: normalizeSpeedRampPrefs(
+        tp.speedRamp,
+        DEFAULT_EXERCISE_PREFS.tabPlayer.speedRamp,
+        TAB_SPEED_RAMP_BOUNDS,
+      ),
     },
   };
 }

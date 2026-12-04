@@ -50,6 +50,67 @@ export function normalizeTrackLoopRange(
   return { startTime: start, endTime: end };
 }
 
+/**
+ * Resizes a single loop boundary while keeping the opposite anchor pinned (never re-snapping the
+ * untouched boundary even when bar snapping is enabled). Supports dragging past the anchor to invert.
+ */
+export function resizeTrackLoopBoundary(
+  anchorTime: number,
+  hoveredTime: number,
+  duration: number,
+  snapBeats?: readonly EffectiveBeat[],
+): TrackLoopRange | null {
+  if (!Number.isFinite(duration) || duration <= MIN_TRACK_LOOP_SEC) return null;
+
+  const pinnedAnchor = clamp(anchorTime, 0, duration);
+  let moving = clamp(hoveredTime, 0, duration);
+
+  if (snapBeats && snapBeats.length > 0) {
+    moving = clamp(findNearestDownbeatTime(snapBeats, moving), 0, duration);
+  }
+
+  let start = Math.min(pinnedAnchor, moving);
+  let end = Math.max(pinnedAnchor, moving);
+
+  if (end - start < MIN_TRACK_LOOP_SEC) {
+    if (hoveredTime >= pinnedAnchor) {
+      end = Math.min(duration, pinnedAnchor + MIN_TRACK_LOOP_SEC);
+      start = Math.max(0, Math.min(pinnedAnchor, end - MIN_TRACK_LOOP_SEC));
+    } else {
+      start = Math.max(0, pinnedAnchor - MIN_TRACK_LOOP_SEC);
+      end = Math.min(duration, Math.max(pinnedAnchor, start + MIN_TRACK_LOOP_SEC));
+    }
+  }
+  if (end - start < MIN_TRACK_LOOP_SEC) return null;
+
+  return { startTime: start, endTime: end };
+}
+
+/**
+ * Slides an existing loop window by `deltaSec` while preserving its exact duration span
+ * and clamping cleanly to `[0, duration]`.
+ */
+export function translateTrackLoopRange(
+  initialRange: TrackLoopRange,
+  deltaSec: number,
+  duration: number,
+  snapBeats?: readonly EffectiveBeat[],
+): TrackLoopRange | null {
+  if (!Number.isFinite(duration) || duration <= MIN_TRACK_LOOP_SEC) return null;
+  const span = Math.max(MIN_TRACK_LOOP_SEC, Math.min(duration, initialRange.endTime - initialRange.startTime));
+  const maxStart = Math.max(0, duration - span);
+  let nextStart = clamp(initialRange.startTime + deltaSec, 0, maxStart);
+
+  if (snapBeats && snapBeats.length > 0) {
+    nextStart = clamp(findNearestDownbeatTime(snapBeats, nextStart), 0, maxStart);
+  }
+
+  return {
+    startTime: nextStart,
+    endTime: clamp(nextStart + span, nextStart + MIN_TRACK_LOOP_SEC, duration),
+  };
+}
+
 /** Resolves where Play starts: from 0:00 or past loop end jumps to loop start; explicit lead-in/inside loop is kept. */
 export function resolveTrackPlayStart(
   currentTime: number,

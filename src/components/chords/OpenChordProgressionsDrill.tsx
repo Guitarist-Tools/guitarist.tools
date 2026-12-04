@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -64,9 +65,10 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
 
   const progressions = mode === 'barre' ? BARRE_CHORD_PROGRESSIONS : OPEN_CHORD_PROGRESSIONS;
 
-  const [progressionId, setProgressionId] = useState<string>(saved.progressionId);
+  const progressionId = saved.progressionId;
+  const beatsPerChord = saved.beatsPerChord;
   const [bpm, setBpm] = useState<number>(saved.bpm);
-  const [beatsPerChord, setBeatsPerChord] = useState<1 | 2 | 4>(saved.beatsPerChord);
+  const [rampStartBpm, setRampStartBpm] = useState<number>(saved.bpm);
   const [isRunning, setIsRunning] = useState<boolean>(false);
 
   const [chordIndex, setChordIndex] = useState<number>(0);
@@ -77,17 +79,25 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
   const [completedCycles, setCompletedCycles] = useState<number>(0);
   const [detectedNoteLabel, setDetectedNoteLabel] = useState<string | null>(null);
 
-  const [speedRampConfig, setSpeedRampConfig] = useState<SpeedRampConfig>(() => {
-    const base = createDefaultBpmRampConfig(saved.bpm, GALLOP_BPM_RAMP_BOUNDS);
+  const speedRampConfig = useMemo<SpeedRampConfig>(() => {
+    const base = createDefaultBpmRampConfig(rampStartBpm, GALLOP_BPM_RAMP_BOUNDS);
     return {
       ...base,
       enabled: saved.autoRampEnabled,
-      startValue: saved.bpm,
-      targetValue: Math.max(saved.bpm + 20, saved.rampTargetBpm),
+      startValue: rampStartBpm,
+      targetValue: Math.max(rampStartBpm, saved.rampTargetBpm),
       stepValue: saved.rampStepBpm,
       passesPerStep: saved.rampPassesPerStep,
+      minAccuracyPct: saved.rampMinAccuracyPct,
     };
-  });
+  }, [
+    rampStartBpm,
+    saved.autoRampEnabled,
+    saved.rampTargetBpm,
+    saved.rampStepBpm,
+    saved.rampPassesPerStep,
+    saved.rampMinAccuracyPct,
+  ]);
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
     createInitialSpeedRampState(speedRampConfig, GALLOP_BPM_RAMP_BOUNDS),
   );
@@ -170,13 +180,14 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     (next: SpeedRampConfig) => {
       const wasEnabled = speedRampConfigRef.current.enabled;
       const startChanged = next.startValue !== speedRampConfigRef.current.startValue;
-      setSpeedRampConfig(next);
+      setRampStartBpm(next.startValue);
       speedRampConfigRef.current = next;
       updateExercisePrefs(prefsKey, {
         autoRampEnabled: next.enabled,
         rampTargetBpm: next.targetValue,
         rampStepBpm: next.stepValue,
         rampPassesPerStep: next.passesPerStep,
+        rampMinAccuracyPct: next.minAccuracyPct,
       });
       if (next.enabled && (!wasEnabled || startChanged)) {
         const fresh = createInitialSpeedRampState(next, GALLOP_BPM_RAMP_BOUNDS);
@@ -459,7 +470,6 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
   };
 
   const handleSelectProgression = (nextId: string) => {
-    setProgressionId(nextId);
     updateExercisePrefs(prefsKey, { progressionId: nextId });
     setChordIndex(0);
     chordIndexRef.current = 0;
@@ -468,10 +478,41 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
   };
 
   const handleChangeBeatsPerChord = (nextBeats: 1 | 2 | 4) => {
-    setBeatsPerChord(nextBeats);
     beatsPerChordRef.current = nextBeats;
     updateExercisePrefs(prefsKey, { beatsPerChord: nextBeats });
   };
+
+  const activeProgression =
+    mode === 'barre'
+      ? getBarreChordProgression(progressionId)
+      : getOpenChordProgression(progressionId);
+
+  const chordSpec = useMemo(
+    () => ({
+      source: 'exercise' as const,
+      category: 'chords' as const,
+      itemId: `exercise:${mode === 'barre' ? 'barre-chords' : 'open-chords'}:${progressionId}`,
+      title: mode === 'barre' ? 'Barre Chord Progressions' : 'Open Chord Progressions',
+      subtitle: activeProgression.chords.join(' – '),
+      exerciseType: mode === 'barre' ? 'barre-chords' : 'open-chords',
+      route: `/exercises?tab=${mode === 'barre' ? 'barre-chords' : 'open-chords'}`,
+    }),
+    [mode, progressionId, activeProgression.chords],
+  );
+
+  usePracticeActivityTracker({
+    isActive: isRunning,
+    spec: chordSpec,
+    sessionKey: chordSpec.itemId,
+    getMetrics: () => ({
+      bpm,
+      peakBpm: bpm,
+      completedCycles: completedCycles > 0 ? completedCycles : undefined,
+      usedGuitarInput: hasAudioFramesRef.current || desktopGoodStreakRef.current > 0,
+      usedSpeedRamp: speedRampConfig.enabled,
+      detail: `${activeProgression.roman} · ${beatsPerChord}b/chord`,
+    }),
+  });
 
   return (
     <section

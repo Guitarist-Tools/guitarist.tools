@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { formatBendStringFilterKey } from '../../domain/bending';
 import {
   resolveBlockWidget,
   widgetToCagedConfig,
@@ -7,6 +8,7 @@ import {
   type ExerciseWidgetConfig,
 } from '../../domain/routineWidgets';
 import type { Subdivision, WorkoutBlock } from '../../domain/types';
+import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { usePractice } from '../../state/store';
 import { BendingDrill } from '../bending/BendingDrill';
 import { CagedStepper } from '../fretboard/CagedStepper';
@@ -19,14 +21,17 @@ import { SessionSongWidget } from './SessionSongWidget';
 
 interface SessionWidgetHostProps {
   readonly block: WorkoutBlock;
+  readonly workoutContext?: WorkoutContext;
 }
 
 function CagedSessionWidget({
   block,
   widget,
+  workoutContext,
 }: {
   readonly block: WorkoutBlock;
   readonly widget: CagedWidgetConfig;
+  readonly workoutContext?: WorkoutContext;
 }) {
   const {
     data,
@@ -67,6 +72,7 @@ function CagedSessionWidget({
           config={widgetToCagedConfig(widget, block.caged)}
           initialDrillMode={widget.drillMode ?? 'shapes'}
           autoListen
+          workoutContext={workoutContext}
         />
       </Card>
     </div>
@@ -77,7 +83,7 @@ function CagedSessionWidget({
  * Single reusable widget renderer for `SessionPage`.
  * Delegates directly to the app's canonical widget components with zero duplication.
  */
-export function SessionWidgetHost({ block }: SessionWidgetHostProps) {
+export function SessionWidgetHost({ block, workoutContext }: SessionWidgetHostProps) {
   const widget: ExerciseWidgetConfig = resolveBlockWidget(block);
   const { isDesktopApp } = getRuntimeCapabilities();
 
@@ -88,26 +94,45 @@ export function SessionWidgetHost({ block }: SessionWidgetHostProps) {
           key={`${block.id}-${widget.patternId}-${widget.bpm ?? block.defaultBpm}`}
           initialPatternId={widget.patternId}
           initialBpm={widget.bpm ?? block.defaultBpm}
+          workoutContext={workoutContext}
         />
       ) : (
         <RhythmSyncMonitor
           key={`${block.id}-${widget.patternId}-${widget.bpm ?? block.defaultBpm}`}
           initialPatternId={widget.patternId}
           initialBpm={widget.bpm ?? block.defaultBpm}
+          workoutContext={workoutContext}
         />
       );
 
     case 'bending':
       return (
         <BendingDrill
-          key={`${block.id}-${widget.mode ?? 'regular'}-${widget.intervalId ?? 'full'}-${widget.orderMode ?? 'random'}-${widget.startMidi ?? 'any'}-${widget.endMidi ?? 'any'}`}
+          key={[
+            block.id,
+            widget.mode ?? 'regular',
+            widget.intervalId ?? 'full',
+            formatBendStringFilterKey(widget.stringFilter ?? 'all'),
+            widget.precision ?? 'standard',
+            widget.autoAdvance === undefined ? 'saved' : String(widget.autoAdvance),
+            widget.orderMode ?? 'random',
+            widget.startMidi ?? 'any',
+            widget.endMidi ?? 'any',
+            widget.curveShape ?? 'bend-release',
+            widget.curveDurationMs ?? 3000,
+          ].join('-')}
           initialMode={widget.mode}
           initialIntervalId={widget.intervalId}
           initialStringFilter={widget.stringFilter}
           initialPrecision={widget.precision}
+          initialAutoAdvance={widget.autoAdvance}
           initialOrderMode={widget.orderMode}
           initialStartMidi={widget.startMidi}
           initialEndMidi={widget.endMidi}
+          initialCurveShape={widget.curveShape}
+          initialCurveDurationMs={widget.curveDurationMs}
+          persistToPrefs={false}
+          workoutContext={workoutContext}
         />
       );
 
@@ -118,14 +143,15 @@ export function SessionWidgetHost({ block }: SessionWidgetHostProps) {
           initialDrillId={widget.drillId}
           initialBaseFret={widget.baseFret}
           initialStringIndex={widget.stringIndex}
+          workoutContext={workoutContext}
         />
       );
 
     case 'caged':
-      return <CagedSessionWidget key={block.id} block={block} widget={widget} />;
+      return <CagedSessionWidget key={block.id} block={block} widget={widget} workoutContext={workoutContext} />;
 
     case 'song':
-      return <SessionSongWidget key={block.id} widget={widget} />;
+      return <SessionSongWidget key={block.id} widget={widget} workoutContext={workoutContext} />;
 
     case 'timer':
       return null;

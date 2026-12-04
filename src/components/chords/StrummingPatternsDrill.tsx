@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -96,6 +97,7 @@ export function StrummingPatternsDrill() {
   const progressionId = saved.progressionId;
 
   const [bpm, setBpm] = useState<number>(saved.bpm);
+  const [rampStartBpm, setRampStartBpm] = useState<number>(saved.bpm);
   const [isRunning, setIsRunning] = useState<boolean>(false);
 
   const [chordIndex, setChordIndex] = useState<number>(0);
@@ -109,17 +111,25 @@ export function StrummingPatternsDrill() {
   const [completedCycles, setCompletedCycles] = useState<number>(0);
   const [lastBarAccuracy, setLastBarAccuracy] = useState<number | null>(null);
 
-  const [speedRampConfig, setSpeedRampConfig] = useState<SpeedRampConfig>(() => {
-    const base = createDefaultBpmRampConfig(saved.bpm, GALLOP_BPM_RAMP_BOUNDS);
+  const speedRampConfig = useMemo<SpeedRampConfig>(() => {
+    const base = createDefaultBpmRampConfig(rampStartBpm, GALLOP_BPM_RAMP_BOUNDS);
     return {
       ...base,
       enabled: saved.autoRampEnabled,
-      startValue: saved.bpm,
-      targetValue: Math.max(saved.bpm + 20, saved.rampTargetBpm),
+      startValue: rampStartBpm,
+      targetValue: Math.max(rampStartBpm, saved.rampTargetBpm),
       stepValue: saved.rampStepBpm,
       passesPerStep: saved.rampPassesPerStep,
+      minAccuracyPct: saved.rampMinAccuracyPct,
     };
-  });
+  }, [
+    rampStartBpm,
+    saved.autoRampEnabled,
+    saved.rampTargetBpm,
+    saved.rampStepBpm,
+    saved.rampPassesPerStep,
+    saved.rampMinAccuracyPct,
+  ]);
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
     createInitialSpeedRampState(speedRampConfig, GALLOP_BPM_RAMP_BOUNDS),
   );
@@ -221,13 +231,14 @@ export function StrummingPatternsDrill() {
     (next: SpeedRampConfig) => {
       const wasEnabled = speedRampConfigRef.current.enabled;
       const startChanged = next.startValue !== speedRampConfigRef.current.startValue;
-      setSpeedRampConfig(next);
+      setRampStartBpm(next.startValue);
       speedRampConfigRef.current = next;
       updateExercisePrefs('strumming', {
         autoRampEnabled: next.enabled,
         rampTargetBpm: next.targetValue,
         rampStepBpm: next.stepValue,
         rampPassesPerStep: next.passesPerStep,
+        rampMinAccuracyPct: next.minAccuracyPct,
       });
       if (next.enabled && (!wasEnabled || startChanged)) {
         const fresh = createInitialSpeedRampState(next, GALLOP_BPM_RAMP_BOUNDS);
@@ -612,6 +623,40 @@ export function StrummingPatternsDrill() {
   };
 
   const passNoun = practiceMode === 'progression' ? 'loops' : 'bars';
+  const strumSpec = useMemo(
+    () => ({
+      source: 'exercise' as const,
+      category: 'chords' as const,
+      itemId: `exercise:strumming:${pattern.id}`,
+      title: 'Strumming Patterns',
+      subtitle: pattern.name,
+      exerciseType: 'strumming',
+      route: '/exercises?tab=strumming',
+    }),
+    [pattern.id, pattern.name],
+  );
+
+  usePracticeActivityTracker({
+    isActive: isRunning,
+    spec: strumSpec,
+    sessionKey: `${strumSpec.itemId}:${practiceMode}`,
+    getMetrics: () => {
+      const accs = passAccuraciesRef.current;
+      const meanAcc =
+        accs.length > 0
+          ? Math.round((accs.reduce((s, a) => s + a, 0) / accs.length) * 10) / 10
+          : lastBarAccuracy ?? undefined;
+      return {
+        bpm,
+        peakBpm: bpm,
+        accuracyPct: meanAcc,
+        completedCycles: completedCycles > 0 ? completedCycles : undefined,
+        usedGuitarInput: hasAudioFramesRef.current,
+        usedSpeedRamp: speedRampConfig.enabled,
+        detail: `${pattern.name} · ${practiceMode}`,
+      };
+    },
+  });
   const idleTargetSummary =
     practiceMode === 'muted'
       ? 'muted strings'

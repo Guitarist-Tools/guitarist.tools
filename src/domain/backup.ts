@@ -1,5 +1,6 @@
 import type { TabLibraryState } from './tabBuilder';
 import { normalizeExercisePreferences, normalizeSubdivision } from './exercisePrefs';
+import { normalizePracticeActivities } from './practiceActivity';
 import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
 import { normalizeLocale } from '../i18n/catalog';
@@ -70,6 +71,9 @@ export function parseBackup(raw: string, fallback: PracticeData): BackupParseRes
         : fallback.lastBpmByExercise,
     bpmLogs: Array.isArray(payload.bpmLogs) ? payload.bpmLogs : fallback.bpmLogs,
     sessions: Array.isArray(payload.sessions) ? payload.sessions : fallback.sessions,
+    practiceActivities: Array.isArray(payload.practiceActivities)
+      ? normalizePracticeActivities(payload.practiceActivities)
+      : fallback.practiceActivities,
     customWorkouts: Array.isArray(payload.customWorkouts) ? payload.customWorkouts : fallback.customWorkouts,
     activeTodayWorkoutId:
       typeof payload.activeTodayWorkoutId === 'string'

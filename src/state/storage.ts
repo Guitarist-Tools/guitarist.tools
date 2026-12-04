@@ -11,6 +11,7 @@ import {
   normalizeExercisePreferences,
   normalizeSubdivision,
 } from '../domain/exercisePrefs';
+import { normalizePracticeActivities } from '../domain/practiceActivity';
 import {
   DEFAULT_TRACK_STUDIO_PREFS,
   normalizeTrackStudioPreferences,
@@ -43,6 +44,7 @@ export function createInitialPracticeData(): PracticeData {
     lastBpmByExercise: {},
     bpmLogs: [],
     sessions: [],
+    practiceActivities: [],
     customWorkouts: defaultWorkouts,
     activeTodayWorkoutId: defaultWorkouts[0]?.id,
     tabSongs: [],
@@ -75,6 +77,7 @@ export function normalizePracticeData(parsed: Partial<PracticeData> | null | und
     lastBpmByExercise: parsed.lastBpmByExercise ?? {},
     bpmLogs: Array.isArray(parsed.bpmLogs) ? parsed.bpmLogs : [],
     sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+    practiceActivities: normalizePracticeActivities(parsed.practiceActivities),
     customWorkouts: Array.isArray(parsed.customWorkouts) ? parsed.customWorkouts : defaults.customWorkouts,
     activeTodayWorkoutId:
       typeof parsed.activeTodayWorkoutId === 'string' ? parsed.activeTodayWorkoutId : undefined,

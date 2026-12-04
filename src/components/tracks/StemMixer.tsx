@@ -65,6 +65,7 @@ import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
 import { usePlayAlongRecorder } from '../../tracks/usePlayAlongRecorder';
 import { useSyncedTabAlignment } from '../../tracks/useSyncedTabAlignment';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
+import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import {
   advanceSpeedRampOnPass,
   createDefaultPercentRampConfig,
@@ -94,6 +95,7 @@ interface StemMixerProps {
   readonly onEditMetadata?: (job: TrackJobRecord) => void;
   readonly onContextMenuTrack?: (job: TrackJobRecord, x: number, y: number) => void;
   readonly onBeatMapDetected?: (jobId: string, beatMap: BeatMap) => void;
+  readonly workoutContext?: WorkoutContext;
 }
 
 const FULL_VIEW_WINDOW: TimelineViewportWindow = { startRatio: 0, endRatio: 1, spanRatio: 1 };
@@ -122,6 +124,7 @@ export function StemMixer({
   onEditMetadata,
   onContextMenuTrack,
   onBeatMapDetected,
+  workoutContext,
 }: StemMixerProps) {
   const {
     data: practiceData,
@@ -763,6 +766,46 @@ export function StemMixer({
   }, [audio.duration, beatState.effectiveBeats]);
 
   const visibleLoop = loopEnabled ? (draftLoop ?? effectiveLoopRange) : draftLoop;
+  const trackDisplayMeta = useMemo(() => getTrackDisplayMetadata(job), [job]);
+  const songPracticeSpec = useMemo(
+    () => ({
+      source: 'song' as const,
+      category: 'songs' as const,
+      itemId: `song:${job.id}`,
+      title: trackDisplayMeta.title,
+      subtitle: trackDisplayMeta.artist || undefined,
+      workoutId: workoutContext?.workoutId,
+      workoutName: workoutContext?.workoutName,
+      route: '/track-extraction',
+    }),
+    [job.id, trackDisplayMeta.artist, trackDisplayMeta.title, workoutContext?.workoutId, workoutContext?.workoutName],
+  );
+
+  usePracticeActivityTracker({
+    isActive: audio.isPlaying || recorder.status === 'recording',
+    spec: songPracticeSpec,
+    sessionKey: `${songPracticeSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    getMetrics: () => {
+      const speedPct = Math.round(audio.playbackRate * 100);
+      const baseBpm = beatState.beatMap?.median_bpm ?? job.median_bpm;
+      const effectiveBpm = baseBpm ? Math.round(baseBpm * audio.playbackRate) : undefined;
+      const sectionDetail = chapterSelection.summaryLabel ?? resolvedSection?.label;
+      const detailParts = [`${speedPct}% speed`];
+      if (sectionDetail) detailParts.push(sectionDetail);
+      if (isSyncedTabOpen) detailParts.push('Synced Tab');
+      return {
+        bpm: effectiveBpm,
+        peakBpm: effectiveBpm,
+        targetBpm: baseBpm ? Math.round(baseBpm) : undefined,
+        speedPct,
+        completedCycles: audio.loopPass > 1 ? audio.loopPass - 1 : undefined,
+        usedGuitarInput: recorder.monitorGuitar || recorder.status === 'recording',
+        usedLoop: loopEnabled,
+        usedSpeedRamp: speedRampConfig.enabled,
+        detail: detailParts.join(' · '),
+      };
+    },
+  });
   const loopRatios = useMemo<readonly [number, number] | null>(() => {
     if (!visibleLoop || audio.duration <= 0) return null;
     return [visibleLoop.startTime / audio.duration, visibleLoop.endTime / audio.duration];
@@ -931,10 +974,14 @@ export function StemMixer({
       setLoopEnabled(true);
       setLoopRange(next);
       if (!audio.isPlaying) {
-        seekAudio(next.startTime);
+        const nowTime = getAudioCurrentTime();
+        const isAlreadyInside = nowTime >= next.startTime - 0.05 && nowTime <= next.endTime - 0.05;
+        if (!isAlreadyInside) {
+          seekAudio(next.startTime);
+        }
       }
     },
-    [audio.isPlaying, clearChapterSelection, seekAudio],
+    [audio.isPlaying, clearChapterSelection, getAudioCurrentTime, seekAudio],
   );
 
   const handleChapterClick = useCallback(
@@ -1155,24 +1202,24 @@ export function StemMixer({
     const nowTime = getAudioCurrentTime();
     const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
     const endTarget =
-      loopRange && nowTime < loopRange.endTime - 0.3
-        ? loopRange.endTime
+      effectiveLoopRange && nowTime < effectiveLoopRange.endTime - 0.3
+        ? effectiveLoopRange.endTime
         : Math.min(audio.duration, nowTime + QUICK_LOOP_SPAN_SEC);
     const next = normalizeTrackLoopRange(nowTime, endTarget, audio.duration, snapBeats);
     if (next) handleCommitLoopRange(next);
-  }, [getAudioCurrentTime, audio.duration, beatState.effectiveBeats, handleCommitLoopRange, loopRange, snapToBars]);
+  }, [getAudioCurrentTime, audio.duration, beatState.effectiveBeats, handleCommitLoopRange, effectiveLoopRange, snapToBars]);
 
   const handleSetLoopEnd = useCallback(() => {
     if (audio.duration <= 0) return;
     const nowTime = getAudioCurrentTime();
     const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
     const startTarget =
-      loopRange && nowTime > loopRange.startTime + 0.3
-        ? loopRange.startTime
+      effectiveLoopRange && nowTime > effectiveLoopRange.startTime + 0.3
+        ? effectiveLoopRange.startTime
         : Math.max(0, nowTime - QUICK_LOOP_SPAN_SEC);
     const next = normalizeTrackLoopRange(startTarget, nowTime, audio.duration, snapBeats);
     if (next) handleCommitLoopRange(next);
-  }, [getAudioCurrentTime, audio.duration, beatState.effectiveBeats, handleCommitLoopRange, loopRange, snapToBars]);
+  }, [getAudioCurrentTime, audio.duration, beatState.effectiveBeats, handleCommitLoopRange, effectiveLoopRange, snapToBars]);
 
   const handleMetronomeSettingsChange = useCallback(
     (patch: Partial<SmartMetronomeSettings>) => {

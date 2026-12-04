@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import type { MetronomeSound } from '../../domain/types';
 import {
   BAR_CYCLE_PRESETS,
@@ -36,7 +37,6 @@ import { stopAllWebMetronomes } from '../../audio/metronome';
 import { usePractice } from '../../state/store';
 import {
   advanceSpeedRampOnPass,
-  createDefaultBpmRampConfig,
   createInitialSpeedRampState,
   GALLOP_BPM_RAMP_BOUNDS,
   type SpeedRampConfig,
@@ -70,9 +70,11 @@ const MAX_JUDGMENTS = 64;
 export function NativeCoreAudioSync({
   initialPatternId,
   initialBpm,
+  workoutContext,
 }: {
   initialPatternId?: RhythmPatternId;
   initialBpm?: number;
+  workoutContext?: WorkoutContext;
 }) {
   const {
     data,
@@ -93,9 +95,7 @@ export function NativeCoreAudioSync({
   const [outputDevice, setOutputDevice] = useState<string>('');
   const [bufferFrames, setBufferFrames] = useState<number>(savedGallop.bufferFrames);
   const [channelMode, setChannelMode] = useState<string>('auto');
-  const [clickSubdivision, setClickSubdivision] = useState<ClickSubdivision>(
-    savedGallop.clickSubdivision,
-  );
+  const clickSubdivision = savedGallop.clickSubdivision;
   const [threshold, setThreshold] = useState<number>(savedGallop.threshold);
   const [fineTrimMs, setFineTrimMs] = useState<number>(savedGallop.fineTrimMs);
 
@@ -106,28 +106,20 @@ export function NativeCoreAudioSync({
   const [bpm, setBpm] = useState<number>(
     () => initialBpm ?? data.lastBpmByExercise[pattern.linkedExerciseId] ?? pattern.defaultBpm,
   );
-  const [speedRampConfig, setSpeedRampConfig] = useState<SpeedRampConfig>(() =>
-    createDefaultBpmRampConfig(
-      initialBpm ?? data.lastBpmByExercise[pattern.linkedExerciseId] ?? pattern.defaultBpm,
-      GALLOP_BPM_RAMP_BOUNDS,
-    ),
-  );
+  const speedRampConfig = savedGallop.speedRamp;
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
-    createInitialSpeedRampState(
-      createDefaultBpmRampConfig(
-        initialBpm ?? data.lastBpmByExercise[pattern.linkedExerciseId] ?? pattern.defaultBpm,
-        GALLOP_BPM_RAMP_BOUNDS,
-      ),
-      GALLOP_BPM_RAMP_BOUNDS,
-    ),
+    createInitialSpeedRampState(savedGallop.speedRamp, GALLOP_BPM_RAMP_BOUNDS),
   );
   const speedRampConfigRef = useRef(speedRampConfig);
   const speedRampStateRef = useRef(speedRampState);
+  useEffect(() => {
+    speedRampConfigRef.current = speedRampConfig;
+  }, [speedRampConfig]);
   const lastRampBarRef = useRef(0);
   const recentAccuracyRef = useRef<number | null>(null);
   const updateBpmRef = useRef<(next: number) => void>(() => {});
-  const [playBars, setPlayBars] = useState<number>(savedGallop.playBars);
-  const [restBars, setRestBars] = useState<number>(savedGallop.restBars);
+  const playBars = savedGallop.playBars;
+  const restBars = savedGallop.restBars;
   const [barPhase, setBarPhase] = useState<BarPhaseInfo>({
     mode: 'play',
     barInPhase: 1,
@@ -189,6 +181,12 @@ export function NativeCoreAudioSync({
     scheduledBarsRef.current.clear();
     targetsRef.current = [];
   }, [playBars, restBars]);
+
+  useEffect(() => {
+    if (engineRunning) {
+      void updateNativeAudioParams({ clickSubdivision });
+    }
+  }, [clickSubdivision, engineRunning]);
 
   const startCoreAudio = useCallback(
     async (opts: {
@@ -588,8 +586,8 @@ export function NativeCoreAudioSync({
     (next: SpeedRampConfig) => {
       const wasEnabled = speedRampConfigRef.current.enabled;
       const startChanged = next.startValue !== speedRampConfigRef.current.startValue;
-      setSpeedRampConfig(next);
       speedRampConfigRef.current = next;
+      updateExercisePrefs('gallop', { speedRamp: next });
       if (next.enabled && (!wasEnabled || startChanged)) {
         const fresh = createInitialSpeedRampState(next, GALLOP_BPM_RAMP_BOUNDS);
         setSpeedRampState(fresh);
@@ -598,7 +596,7 @@ export function NativeCoreAudioSync({
         updateBpm(next.startValue);
       }
     },
-    [updateBpm],
+    [updateBpm, updateExercisePrefs],
   );
 
   const handleResetSpeedRamp = useCallback(() => {
@@ -648,7 +646,6 @@ export function NativeCoreAudioSync({
   };
 
   const handleClickSubdivisionChange = (nextSub: ClickSubdivision) => {
-    setClickSubdivision(nextSub);
     updateExercisePrefs('gallop', { clickSubdivision: nextSub });
     if (nextSub === '1/4') setMetronomeSubdivision(1);
     else if (nextSub === '1/8') setMetronomeSubdivision(2);
@@ -657,8 +654,6 @@ export function NativeCoreAudioSync({
   };
 
   const handleCycleChange = (nextPlayBars: number, nextRestBars: number) => {
-    setPlayBars(nextPlayBars);
-    setRestBars(nextRestBars);
     updateExercisePrefs('gallop', { playBars: nextPlayBars, restBars: nextRestBars });
   };
 
@@ -666,6 +661,41 @@ export function NativeCoreAudioSync({
   useEffect(() => {
     recentAccuracyRef.current = judgments.length > 0 ? stats.onGridPercent : null;
   }, [judgments.length, stats.onGridPercent]);
+
+  const nativeRhythmSpec = useMemo(
+    () => ({
+      source: 'exercise' as const,
+      category: 'rhythm' as const,
+      itemId: `exercise:gallop-sync:${pattern.id}`,
+      title: pattern.title,
+      subtitle: 'Gallop & Rhythm Sync',
+      exerciseType: 'gallop-sync',
+      workoutId: workoutContext?.workoutId,
+      workoutName: workoutContext?.workoutName,
+      route: `/exercises?tab=gallop-sync&pattern=${pattern.id}`,
+    }),
+    [pattern.id, pattern.title, workoutContext?.workoutId, workoutContext?.workoutName],
+  );
+
+  usePracticeActivityTracker({
+    isActive: isPlaying,
+    spec: nativeRhythmSpec,
+    sessionKey: `${nativeRhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    getMetrics: () => ({
+      bpm,
+      peakBpm: bpm,
+      targetBpm: pattern.graduationBpm,
+      accuracyPct: stats.totalHits > 0 ? stats.onGridPercent : undefined,
+      hits: stats.totalHits > 0 ? stats.tightCount + stats.closeCount : undefined,
+      misses: stats.totalHits > 0 ? stats.offCount : undefined,
+      attempts: stats.totalHits > 0 ? stats.totalHits : undefined,
+      bestStreak: stats.bestStreak > 0 ? stats.bestStreak : undefined,
+      avgTimingOffsetMs: stats.totalHits > 0 ? stats.avgOffsetMs : undefined,
+      usedGuitarInput: engineRunning,
+      usedSpeedRamp: speedRampConfig.enabled,
+      detail: `${bpm} BPM · ${clickSubdivision} click`,
+    }),
+  });
   const exerciseStats = getExerciseStats(pattern.linkedExerciseId, data.bpmLogs);
   const gatePercent = Math.min(100, Math.round((threshold / 0.15) * 100));
 

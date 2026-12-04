@@ -1,0 +1,130 @@
+import { useMemo, useState } from 'react';
+import { formatLoggedDuration } from '../../domain/routineStats';
+import type { HeatmapDayCell } from '../../domain/statisticsAnalytics';
+import { Button, Card } from '../ui/Primitives';
+import styles from './PracticeHeatmap.module.css';
+
+interface PracticeHeatmapProps {
+  readonly cells: readonly HeatmapDayCell[];
+  readonly locale: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly lessLabel: string;
+  readonly moreLabel: string;
+  readonly inspectDayLabel: string;
+  readonly noPracticeLabel: string;
+  readonly onInspectDay: (cell: HeatmapDayCell) => void;
+}
+
+const LEVEL_CLASSES = [styles.lvl0, styles.lvl1, styles.lvl2, styles.lvl3, styles.lvl4] as const;
+
+export function PracticeHeatmap({
+  cells,
+  locale,
+  title,
+  subtitle,
+  lessLabel,
+  moreLabel,
+  inspectDayLabel,
+  noPracticeLabel,
+  onInspectDay,
+}: PracticeHeatmapProps) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
+  const dateFmt = useMemo(
+    () => new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric' }),
+    [locale],
+  );
+
+  const weekdayLabels = useMemo(() => {
+    const fmt = new Intl.DateTimeFormat(locale, { weekday: 'narrow' });
+    // 2026-01-04 is a Sunday
+    return [0, 1, 2, 3, 4, 5, 6].map((offset) => {
+      const label = fmt.format(new Date(2026, 0, 4 + offset));
+      return offset === 1 || offset === 3 || offset === 5 ? label : '';
+    });
+  }, [locale]);
+
+  const activeCell = useMemo(() => {
+    if (selectedKey) {
+      return cells.find((c) => c.dateKey === selectedKey) ?? null;
+    }
+    for (let i = cells.length - 1; i >= 0; i -= 1) {
+      if (cells[i]!.durationSec > 0) return cells[i]!;
+    }
+    return cells[cells.length - 1] ?? null;
+  }, [cells, selectedKey]);
+
+  return (
+    <Card className={styles.card}>
+      <div className={styles.header}>
+        <div>
+          <h2 className={styles.title}>{title}</h2>
+          <p className={styles.subtitle}>{subtitle}</p>
+        </div>
+        <div className={styles.legend} aria-hidden="true">
+          <span>{lessLabel}</span>
+          {LEVEL_CLASSES.map((cls, idx) => (
+            <span key={idx} className={`${styles.legendSwatch} ${cls}`} />
+          ))}
+          <span>{moreLabel}</span>
+        </div>
+      </div>
+
+      <div className={styles.gridScroller} tabIndex={0} role="region" aria-label={title}>
+        <div className={styles.gridWrap}>
+          <div className={styles.weekdayLabels} aria-hidden="true">
+            {weekdayLabels.map((lbl, idx) => (
+              <span key={idx}>{lbl}</span>
+            ))}
+          </div>
+          <div className={styles.weeksGrid}>
+            {cells.map((cell) => {
+              const formattedDate = dateFmt.format(new Date(cell.dateMs));
+              const durText =
+                cell.durationSec > 0 ? formatLoggedDuration(cell.durationSec) : noPracticeLabel;
+              const isSelected = activeCell?.dateKey === cell.dateKey;
+              return (
+                <button
+                  key={cell.dateKey}
+                  type="button"
+                  className={`${styles.cell} ${LEVEL_CLASSES[cell.level]} ${isSelected ? styles.cellSelected : ''}`}
+                  title={`${formattedDate}: ${durText}${cell.runCount > 0 ? ` (${cell.runCount})` : ''}`}
+                  aria-label={`${formattedDate}: ${durText}`}
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedKey(cell.dateKey)}
+                  onMouseEnter={() => setSelectedKey(cell.dateKey)}
+                />
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {activeCell && (
+        <div className={styles.dayDetail}>
+          <div className={styles.dayDetailMain}>
+            <span className={styles.dayDetailDate}>
+              {dateFmt.format(new Date(activeCell.dateMs))}
+            </span>
+            <span className="mono-tabular">
+              {activeCell.durationSec > 0
+                ? `${formatLoggedDuration(activeCell.durationSec)} · ${activeCell.runCount} ${activeCell.runCount === 1 ? 'run' : 'runs'}`
+                : noPracticeLabel}
+            </span>
+          </div>
+          {activeCell.runCount > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="open_in_new"
+              onClick={() => onInspectDay(activeCell)}
+            >
+              {inspectDayLabel}
+            </Button>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}

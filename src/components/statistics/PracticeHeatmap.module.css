@@ -1,0 +1,144 @@
+@layer components {
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .title {
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+  }
+
+  .subtitle {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: var(--text-2xs);
+    color: var(--text-muted);
+  }
+
+  .gridScroller {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-block: 0.2rem;
+  }
+
+  .gridWrap {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-2);
+    align-items: start;
+    min-inline-size: 28rem;
+  }
+
+  .weekdayLabels {
+    display: grid;
+    grid-template-rows: repeat(7, 0.82rem);
+    gap: 0.22rem;
+    font-size: 0.65rem;
+    color: var(--text-muted);
+    line-height: 0.82rem;
+    padding-inline-end: 0.2rem;
+  }
+
+  .weeksGrid {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(7, 0.82rem);
+    gap: 0.22rem;
+  }
+
+  .cell {
+    inline-size: 0.82rem;
+    block-size: 0.82rem;
+    border-radius: 3px;
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-sunken);
+    padding: 0;
+    cursor: pointer;
+    transition: transform 0.12s ease, border-color 0.12s ease;
+  }
+
+  .cell:hover,
+  .cell:focus-visible {
+    transform: scale(1.18);
+    border-color: var(--accent-primary);
+    outline: none;
+  }
+
+  .cellSelected {
+    border-color: var(--text-primary);
+    box-shadow: 0 0 0 1px var(--text-primary);
+  }
+
+  .lvl0 {
+    background: var(--surface-sunken);
+  }
+
+  .lvl1 {
+    background: color-mix(in srgb, var(--accent-primary) 26%, var(--surface-sunken));
+    border-color: color-mix(in srgb, var(--accent-primary) 35%, transparent);
+  }
+
+  .lvl2 {
+    background: color-mix(in srgb, var(--accent-primary) 50%, var(--surface-sunken));
+    border-color: color-mix(in srgb, var(--accent-primary) 58%, transparent);
+  }
+
+  .lvl3 {
+    background: color-mix(in srgb, var(--accent-primary) 74%, var(--surface-sunken));
+    border-color: color-mix(in srgb, var(--accent-primary) 80%, transparent);
+  }
+
+  .lvl4 {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+  }
+
+  .legendSwatch {
+    inline-size: 0.7rem;
+    block-size: 0.7rem;
+    border-radius: 2px;
+    border: 1px solid var(--border-subtle);
+  }
+
+  .dayDetail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-subtle);
+    font-size: var(--text-xs);
+  }
+
+  .dayDetailMain {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--text-secondary);
+  }
+
+  .dayDetailDate {
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+}

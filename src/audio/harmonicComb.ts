@@ -69,6 +69,75 @@ function nextPow2(n: number): number {
   return p;
 }
 
+function parabolicMinimum(
+  arr: Float64Array,
+  idx: number,
+): { lag: number; value: number } {
+  if (idx <= 1 || idx + 1 >= arr.length) {
+    return { lag: idx, value: arr[idx] ?? 1 };
+  }
+  const s0 = arr[idx - 1]!;
+  const s1 = arr[idx]!;
+  const s2 = arr[idx + 1]!;
+  const denom = s0 - 2 * s1 + s2;
+  if (denom <= 1e-12) {
+    return { lag: idx, value: s1 };
+  }
+  const offset = Math.max(-0.5, Math.min(0.5, (s0 - s2) / (2 * denom)));
+  const value = Math.max(0, s1 - 0.25 * (s0 - s2) * offset);
+  return { lag: idx + offset, value };
+}
+
+/**
+ * Refines a short decimated lag (< 32 samples, i.e. > ~250 Hz) directly on the
+ * undecimated full-rate signal in a tiny local window around `approxRawTau` so
+ * high-fret notes (F5..E6) achieve sub-cent accuracy without 8 kHz parabolic bias.
+ */
+function refineHighFreqLag(
+  samples: Float32Array,
+  mean: number,
+  approxRawTau: number,
+  decimFactor: number,
+): number {
+  const rawN = samples.length;
+  const rawHalf = Math.min(2048, Math.floor(rawN / 2));
+  const center = Math.round(approxRawTau);
+  const radius = Math.max(2, decimFactor + 1);
+  const lo = Math.max(2, center - radius);
+  const hi = Math.min(rawHalf - 2, center + radius);
+  if (hi - lo < 2) return approxRawTau;
+
+  const len = hi - lo + 1;
+  const diff = new Float64Array(len);
+  let bestLocal = 0;
+  let bestVal = Infinity;
+  for (let k = 0; k < len; k++) {
+    const tau = lo + k;
+    let d = 0;
+    for (let j = 0; j < rawHalf; j++) {
+      const delta = (samples[j]! - mean) - (samples[j + tau]! - mean);
+      d += delta * delta;
+    }
+    diff[k] = d;
+    if (d < bestVal) {
+      bestVal = d;
+      bestLocal = k;
+    }
+  }
+
+  if (bestLocal > 0 && bestLocal + 1 < len) {
+    const s0 = diff[bestLocal - 1]!;
+    const s1 = diff[bestLocal]!;
+    const s2 = diff[bestLocal + 1]!;
+    const denom = s0 - 2 * s1 + s2;
+    if (denom > 1e-12) {
+      const offset = Math.max(-0.5, Math.min(0.5, (s0 - s2) / (2 * denom)));
+      return lo + bestLocal + offset;
+    }
+  }
+  return lo + bestLocal;
+}
+
 /**
  * Decimated 8 kHz YIN pitch detector with 4th-order Butterworth anti-aliasing low-pass.
  * Resolves 6-, 7-, and 8-string guitar tunings (down to 30 Hz) accurately with minimal CPU.
@@ -166,39 +235,38 @@ export function detectDecimatedGuitarPitch(
     }
   }
 
-  // Sub-harmonic check for hammer-ons with strong 2nd harmonic
-  const doubleTau = tauIdx * 2;
-  if (doubleTau + 2 < maxTau) {
-    const lo = Math.max(minTau, doubleTau - 2);
-    const hi = Math.min(maxTau - 1, doubleTau + 2);
-    let best2x = doubleTau;
-    let best2xVal = cmnd[doubleTau]!;
+  // Sub-harmonic check for hammer-ons with strong 2nd harmonic.
+  // Compare parabolically interpolated minima (not raw integer samples) so high notes whose
+  // fractional period sits near *.5 at 8 kHz (e.g. F5 = 698.5 Hz, tau = 11.45) never falsely
+  // drop an octave when 2*tau happens to land near an integer sample.
+  const firstMin = parabolicMinimum(cmnd, tauIdx);
+  const doubleCenter = Math.round(firstMin.lag * 2);
+  if (doubleCenter + 2 < maxTau) {
+    const lo = Math.max(minTau, doubleCenter - 2);
+    const hi = Math.min(maxTau - 1, doubleCenter + 2);
+    let best2x = doubleCenter;
+    let best2xVal = cmnd[doubleCenter]!;
     for (let i = lo; i <= hi; i++) {
       if (cmnd[i]! < best2xVal) {
         best2xVal = cmnd[i]!;
         best2x = i;
       }
     }
-    if (best2xVal < cmnd[tauIdx]! * 0.55 && cmnd[tauIdx]! - best2xVal > 0.05) {
+    const secondMin = parabolicMinimum(cmnd, best2x);
+    if (secondMin.value < firstMin.value * 0.55 && firstMin.value - secondMin.value > 0.05) {
       tauIdx = best2x;
     }
   }
 
-  const clarity = Math.max(0, Math.min(1, 1 - cmnd[tauIdx]!));
+  const finalMin = parabolicMinimum(cmnd, tauIdx);
+  const clarity = Math.max(0, Math.min(1, 1 - finalMin.value));
   if (clarity < MIN_CLARITY) return null;
 
-  let betterTau = tauIdx;
-  if (tauIdx > 1 && tauIdx + 1 < cmnd.length) {
-    const s0 = cmnd[tauIdx - 1]!;
-    const s1 = cmnd[tauIdx]!;
-    const s2 = cmnd[tauIdx + 1]!;
-    const denom = 2 * (s0 - 2 * s1 + s2);
-    if (Math.abs(denom) > 1e-12) {
-      betterTau = tauIdx + (s0 - s2) / denom;
-    }
-  }
-
-  const frequency = internalSr / betterTau;
+  const betterTau = finalMin.lag;
+  const frequency =
+    decimFactor > 1 && betterTau < 32
+      ? sampleRate / refineHighFreqLag(samples, mean, betterTau * decimFactor, decimFactor)
+      : internalSr / betterTau;
   if (frequency < MIN_FREQ_HZ || frequency > MAX_FREQ_HZ) return null;
 
   const midiNote = Math.round(69 + 12 * Math.log2(frequency / 440));

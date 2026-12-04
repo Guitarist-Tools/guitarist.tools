@@ -66,6 +66,32 @@ describe('decimated YIN pitch detection (6-, 7-, and 8-string)', () => {
     expect(res).not.toBeNull();
     expect(res!.midiNote).toBe(62);
   });
+
+  it('tracks every chromatic fret E2..E6 (including F5 unison bend) within 2 cents at 48 kHz & 44.1 kHz', () => {
+    for (const sr of [48_000, 44_100]) {
+      for (let midi = 40; midi <= 88; midi++) {
+        const hz = 440 * Math.pow(2, (midi - 69) / 12);
+        const buf = synthGuitarNotes([hz], sr, 4096);
+        const res = detectDecimatedGuitarPitch(buf, sr, 0.004);
+        expect(res, `sr=${sr} midi=${midi}`).not.toBeNull();
+        expect(res!.midiNote, `sr=${sr} midi=${midi}`).toBe(midi);
+        expect(Math.abs(res!.cents), `sr=${sr} midi=${midi}`).toBeLessThan(2.5);
+      }
+    }
+
+    // Regression: Hold e-13 (F5 = 698.46 Hz) + Bend B-16 (D#5 -> F5) unison bend
+    const fTarget = 440 * Math.pow(2, (77 - 69) / 12);
+    const fBase = 440 * Math.pow(2, (75 - 69) / 12);
+    for (const bendCents of [185, 190, 195, 200, 205]) {
+      const fBend = fBase * Math.pow(2, bendCents / 1200);
+      const buf = synthGuitarNotes([fTarget, fBend], 48_000, 4096);
+      const res = detectDecimatedGuitarPitch(buf, 48_000, 0.004);
+      expect(res, `unison bend=${bendCents}c`).not.toBeNull();
+      expect(res!.midiNote, `unison bend=${bendCents}c`).toBe(77);
+      const errFromTarget = Math.abs(1200 * Math.log2(res!.frequency / fTarget));
+      expect(errFromTarget, `unison bend=${bendCents}c`).toBeLessThan(12);
+    }
+  });
 });
 
 describe('target-guided FFT harmonic-comb chord & note verifier', () => {

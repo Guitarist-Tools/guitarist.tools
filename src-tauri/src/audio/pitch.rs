@@ -60,6 +60,71 @@ impl LowpassBiquad {
     }
 }
 
+fn parabolic_minimum(arr: &[f64], idx: usize) -> (f64, f64) {
+    if idx <= 1 || idx + 1 >= arr.len() {
+        return (idx as f64, arr.get(idx).copied().unwrap_or(1.0));
+    }
+    let s0 = arr[idx - 1];
+    let s1 = arr[idx];
+    let s2 = arr[idx + 1];
+    let denom = s0 - 2.0 * s1 + s2;
+    if denom <= 1e-12 {
+        return (idx as f64, s1);
+    }
+    let offset = ((s0 - s2) / (2.0 * denom)).clamp(-0.5, 0.5);
+    let value = (s1 - 0.25 * (s0 - s2) * offset).max(0.0);
+    (idx as f64 + offset, value)
+}
+
+/// Refines a short decimated lag (< 32 samples, i.e. > ~250 Hz) directly on the
+/// undecimated full-rate signal in a tiny local window around `approx_raw_tau` so
+/// high-fret notes (F5..E6) achieve sub-cent accuracy without 8 kHz parabolic bias.
+fn refine_high_freq_lag(
+    samples: &[f32],
+    mean: f64,
+    approx_raw_tau: f64,
+    decim_factor: usize,
+) -> f64 {
+    let raw_half = (samples.len() / 2).min(2048);
+    let center = approx_raw_tau.round() as usize;
+    let radius = (decim_factor + 1).max(2);
+    let lo = center.saturating_sub(radius).max(2);
+    let hi = (center + radius).min(raw_half.saturating_sub(2));
+    if hi <= lo + 1 {
+        return approx_raw_tau;
+    }
+
+    let len = hi - lo + 1;
+    let mut diff = Vec::with_capacity(len);
+    let mut best_local = 0usize;
+    let mut best_val = f64::INFINITY;
+    for k in 0..len {
+        let tau = lo + k;
+        let mut d = 0.0_f64;
+        for j in 0..raw_half {
+            let delta = (samples[j] as f64 - mean) - (samples[j + tau] as f64 - mean);
+            d += delta * delta;
+        }
+        if d < best_val {
+            best_val = d;
+            best_local = k;
+        }
+        diff.push(d);
+    }
+
+    if best_local > 0 && best_local + 1 < len {
+        let s0 = diff[best_local - 1];
+        let s1 = diff[best_local];
+        let s2 = diff[best_local + 1];
+        let denom = s0 - 2.0 * s1 + s2;
+        if denom > 1e-12 {
+            let offset = ((s0 - s2) / (2.0 * denom)).clamp(-0.5, 0.5);
+            return (lo + best_local) as f64 + offset;
+        }
+    }
+    (lo + best_local) as f64
+}
+
 /// High-precision decimated YIN pitch detector for 6/7/8-string guitar & bass Dry DI.
 ///
 /// Applies DC removal, 4th-order Butterworth anti-aliasing low-pass (~2.2 kHz), and
@@ -169,45 +234,40 @@ pub fn detect_guitar_pitch(samples: &[f32], sample_rate: f64, min_rms: f32) -> O
     };
 
     // Sub-harmonic (octave-down) check: guitar hammer-ons frequently excite a stronger 2nd harmonic
-    // than fundamental, causing YIN to trigger at tau/2. Promote to 2*tau when 2*tau is substantially deeper.
-    let double_tau = tau_idx * 2;
-    if double_tau + 2 < max_tau {
-        let lo = double_tau.saturating_sub(2).max(min_tau);
-        let hi = (double_tau + 2).min(max_tau - 1);
-        let mut best_2x = double_tau;
-        let mut best_2x_val = cmnd[double_tau];
+    // than fundamental, causing YIN to trigger at tau/2. Compare parabolically interpolated minima
+    // so high notes whose fractional period sits near *.5 at 8 kHz (e.g. F5 = 698.5 Hz, tau = 11.45)
+    // never falsely drop an octave when 2*tau lands near an integer sample.
+    let (first_lag, first_val) = parabolic_minimum(&cmnd, tau_idx);
+    let double_center = (first_lag * 2.0).round() as usize;
+    if double_center + 2 < max_tau {
+        let lo = double_center.saturating_sub(2).max(min_tau);
+        let hi = (double_center + 2).min(max_tau - 1);
+        let mut best_2x = double_center;
+        let mut best_2x_val = cmnd[double_center];
         for i in lo..=hi {
             if cmnd[i] < best_2x_val {
                 best_2x_val = cmnd[i];
                 best_2x = i;
             }
         }
-        if best_2x_val < cmnd[tau_idx] * 0.55 && (cmnd[tau_idx] - best_2x_val) > 0.05 {
+        let (_, second_val) = parabolic_minimum(&cmnd, best_2x);
+        if second_val < first_val * 0.55 && (first_val - second_val) > 0.05 {
             tau_idx = best_2x;
         }
     }
 
-    let clarity = (1.0 - cmnd[tau_idx]).clamp(0.0, 1.0);
+    let (better_tau, final_val) = parabolic_minimum(&cmnd, tau_idx);
+    let clarity = (1.0 - final_val).clamp(0.0, 1.0);
     if clarity < MIN_CLARITY {
         return None;
     }
 
-    // Step 4: Parabolic interpolation around tau_idx for sub-sample frequency precision
-    let better_tau = if tau_idx > 1 && tau_idx + 1 < cmnd.len() {
-        let s0 = cmnd[tau_idx - 1];
-        let s1 = cmnd[tau_idx];
-        let s2 = cmnd[tau_idx + 1];
-        let denom = 2.0 * (s0 - 2.0 * s1 + s2);
-        if denom.abs() > 1e-12 {
-            tau_idx as f64 + (s0 - s2) / denom
-        } else {
-            tau_idx as f64
-        }
+    // Refine high-fret lags (< 32 decimated samples) at full sample rate for sub-cent precision.
+    let frequency = if decim_factor > 1 && better_tau < 32.0 {
+        sample_rate / refine_high_freq_lag(samples, mean, better_tau * decim_factor as f64, decim_factor)
     } else {
-        tau_idx as f64
+        internal_sr / better_tau
     };
-
-    let frequency = internal_sr / better_tau;
     if !(MIN_FREQ_HZ..=MAX_FREQ_HZ).contains(&frequency) {
         return None;
     }
@@ -293,6 +353,39 @@ mod tests {
         let detected =
             detect_guitar_pitch(&samples, sr, 0.0025).expect("should detect soft hammer-on D4");
         assert_eq!(detected.midi_note, 62);
+    }
+
+    #[test]
+    fn tracks_all_high_frets_e2_to_e6_and_f5_unison_bend_without_octave_drop() {
+        for sr in [48_000.0_f64, 44_100.0_f64] {
+            for midi in 40..=88 {
+                let freq = 440.0 * 2.0_f64.powf((midi - 69) as f64 / 12.0);
+                let wave = make_guitar_wave(freq as f32, sr as f32, 3840);
+                let detected = detect_guitar_pitch(&wave, sr, 0.004)
+                    .unwrap_or_else(|| panic!("should detect midi={midi} at sr={sr}"));
+                assert_eq!(detected.midi_note, midi, "midi mismatch at sr={sr}");
+                assert!(
+                    detected.cents.abs() < 2.5,
+                    "cents error too high ({}) for midi={midi} at sr={sr}",
+                    detected.cents
+                );
+            }
+        }
+
+        // Regression: Hold e-13 (F5 = 698.46 Hz) + Bend B-16 (D#5 -> F5)
+        let sr = 48_000.0_f64;
+        let f_target = 440.0 * 2.0_f64.powf((77 - 69) as f64 / 12.0);
+        let f_base = 440.0 * 2.0_f64.powf((75 - 69) as f64 / 12.0);
+        for bend_cents in [185.0_f64, 190.0, 195.0, 200.0, 205.0] {
+            let f_bend = f_base * 2.0_f64.powf(bend_cents / 1200.0);
+            let a = make_guitar_wave(f_target as f32, sr as f32, 3840);
+            let b = make_guitar_wave(f_bend as f32, sr as f32, 3840);
+            let mix: Vec<f32> = a.iter().zip(b.iter()).map(|(x, y)| x + y).collect();
+            let detected = detect_guitar_pitch(&mix, sr, 0.004)
+                .unwrap_or_else(|| panic!("should detect F5 unison bend at {bend_cents}c"));
+            assert_eq!(detected.midi_note, 77, "octave drop at unison {bend_cents}c");
+            assert!(detected.cents.abs() < 12.0);
+        }
     }
 
     #[test]

@@ -414,7 +414,7 @@ mod tests {
         let mut block = sine(220.0, 0.2, 48_000);
         chain.process_block(&mut block);
         let peak = block[24_000..].iter().fold(0.0f32, |m, s| m.max(s.abs()));
-        let expected = 0.2 * 0.85 * 0.9 * CompressorSettings::LIMITER.makeup_gain();
+        let expected = 0.2 * 0.85 * 0.9 * crate::audio::rig::compressor::Curve::new(&CompressorSettings::LIMITER).makeup_gain() as f32;
         assert!((peak - expected).abs() < 0.01, "peak {peak} vs {expected}");
     }
 
@@ -559,5 +559,82 @@ mod tests {
         let secs = start.elapsed().as_secs_f64();
         println!("10 s of audio in {:.3} s ({:.1}% of one core)", secs, secs / 10.0 * 100.0);
         assert!(secs < 5.0);
+    }
+
+    /// Whole-rig check against the browser's `PedalboardAudioChain` on the same DI.
+    /// `CHAIN_REF_DIR` holds, per rig name: `meta.json` (`buildRigParams` / `buildPedalSpecs`
+    /// output, model id, pickup), `ir_<rig>.f32` (cab IR decoded at 48 kHz), and
+    /// `web_<rig>_<level>.f32` renders of `input_<level>.f32` (little-endian f32, 48 kHz).
+    /// The browser chain voices a simulated pickup first; that's reproduced here for the comparison
+    /// only (the live rig skips it for a real guitar).
+    /// `CHAIN_REF_DIR=… cargo test --release -- --ignored rig_parity --nocapture`
+    #[test]
+    #[ignore]
+    fn rig_parity_with_web_audio() {
+        use crate::audio::rig::pedals::PedalSpec;
+        let dir = std::env::var("CHAIN_REF_DIR").expect("CHAIN_REF_DIR");
+        let read = |name: &str| -> Vec<f32> {
+            std::fs::read(format!("{dir}/{name}.f32"))
+                .unwrap()
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect()
+        };
+        let meta: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{dir}/meta.json")).unwrap()).unwrap();
+        let sr = 48_000.0f64;
+        let energy = |x: &[f32]| x.iter().map(|&v| (v as f64).powi(2)).sum::<f64>();
+        let rms_db = |x: &[f32]| 10.0 * (energy(x) / x.len() as f64).log10();
+        let peak_db = |x: &[f32]| 20.0 * (x.iter().fold(0.0f32, |m, v| m.max(v.abs())) as f64).log10();
+        for (rig, m) in meta.as_object().unwrap() {
+            let params: RigParams = serde_json::from_value(m["params"].clone()).unwrap();
+            let pedals: Vec<PedalSpec> = serde_json::from_value(m["pedals"].clone()).unwrap();
+            let model_file = match m["model"].as_str().unwrap() {
+                "nam-deluxe" => "deluxe-a2",
+                "nam-jc120" => "jc",
+                other => panic!("map model {other}"),
+            };
+            let pickup = m["pickup"].as_str().unwrap().to_string();
+            for level in ["m12", "m2"] {
+                let input = read(&format!("input_{level}"));
+                let web = read(&format!("web_{rig}_{level}"));
+                let mut chain = RigChain::new(sr as f32);
+                chain.set_params(params);
+                chain.set_model(Some(Box::new(LoadedModel::from_json(&bundled_model_json(model_file), sr).unwrap())));
+                chain.set_ir(Some(Box::new(Convolver::new(&read(&format!("ir_{rig}")), sr).unwrap())));
+                chain.set_pedals(Box::new(PedalChain::build(&pedals, sr)));
+                chain.set_output_open(true);
+                // pickupVoicing from pedalboardGraph.ts, for the comparison only.
+                let mut voiced: Vec<f32> = match pickup.as_str() {
+                    "single-coil" => {
+                        let mut f = Biquad::new(BiquadKind::Peaking, sr, 4100.0, 1.1, 1.6);
+                        input.iter().map(|&x| f.process(x)).collect()
+                    }
+                    "humbucker-neck" => {
+                        let mut a = Biquad::new(BiquadKind::Peaking, sr, 310.0, 0.85, 2.4);
+                        let mut b = Biquad::new(BiquadKind::Lowpass, sr, 2250.0, 1.15, 0.0);
+                        input.iter().map(|&x| b.process(a.process(x)) * 1.24).collect()
+                    }
+                    other => panic!("voicing for {other}"),
+                };
+                for block in voiced.chunks_mut(64) {
+                    chain.process_block(block);
+                }
+                let native = voiced;
+                let w = 9_600..native.len() - 1_600;
+                let (mut best_lag, mut best_esr) = (0i64, f64::MAX);
+                for lag in -800i64..=800 {
+                    let err: f64 = w.clone().map(|i| (native[(i as i64 + lag) as usize] as f64 - web[i] as f64).powi(2)).sum();
+                    let esr = err / energy(&web[w.clone()]);
+                    if esr < best_esr {
+                        best_esr = esr;
+                        best_lag = lag;
+                    }
+                }
+                println!(
+                    "{rig:17} in {level:3}: web rms {:6.1} dB peak {:5.1} | native rms {:6.1} dB peak {:5.1} | ESR {:.2e} @ {:+} smp",
+                    rms_db(&web[w.clone()]), peak_db(&web[w.clone()]), rms_db(&native[w.clone()]), peak_db(&native[w.clone()]), best_esr, best_lag
+                );
+            }
+        }
     }
 }

@@ -1,8 +1,9 @@
-//! Soft-knee compressor modelled on Web Audio's `DynamicsCompressorNode` as Chromium implements
-//! it: a static curve (threshold, knee, ratio) on a peak envelope, plus Chromium's automatic makeup
-//! gain, (1 / curve gain at 0 dBFS)^0.6, which sets how loud a compressed signal comes out.
-//! Chromium's 6 ms look-ahead is left out to keep live latency down, so attacks are a little
-//! less tamed than in the browser.
+//! Compressor modelled on Web Audio's `DynamicsCompressorNode` as Chromium implements it
+//! (`DynamicsCompressorKernel`): the same static curve, which is linear up to the threshold, then
+//! an exponential knee from the threshold to threshold + knee (in linear amplitude), then a
+//! constant ratio, and the same automatic makeup gain, (1 / curve gain at 0 dBFS)^0.6. The
+//! detector is a simpler peak envelope, and Chromium's 6 ms look-ahead is left out to keep live
+//! latency down, so attacks are a little less tamed than in the browser.
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CompressorSettings {
@@ -16,44 +17,120 @@ pub struct CompressorSettings {
 impl CompressorSettings {
     /// The browser chain's output safety limiter.
     pub const LIMITER: Self = Self { threshold_db: -3.0, knee_db: 6.0, ratio: 12.0, attack_sec: 0.002, release_sec: 0.08 };
+}
 
-    /// Gain change in dB (≤ 0) for a level in dB, before makeup.
-    pub fn gain_reduction_db(&self, level_db: f32) -> f32 {
-        let over = level_db - self.threshold_db;
-        let slope = 1.0 / self.ratio.max(1.0) - 1.0;
-        let knee = self.knee_db.max(0.0);
-        if knee > 0.0 && 2.0 * over.abs() <= knee {
-            slope * (over + knee / 2.0).powi(2) / (2.0 * knee)
-        } else if over > 0.0 {
-            slope * over
+fn db_to_lin(db: f64) -> f64 {
+    10f64.powf(db / 20.0)
+}
+
+fn lin_to_db(x: f64) -> f64 {
+    20.0 * x.max(1e-12).log10()
+}
+
+/// Chromium's static compression curve for one setting.
+#[derive(Debug, Clone, Copy)]
+pub struct Curve {
+    linear_threshold: f64,
+    knee_threshold_db: f64,
+    y_knee_threshold_db: f64,
+    slope: f64,
+    k: f64,
+}
+
+impl Curve {
+    pub fn new(s: &CompressorSettings) -> Self {
+        let threshold_db = s.threshold_db as f64;
+        let knee_db = (s.knee_db as f64).max(0.0);
+        let slope = 1.0 / (s.ratio as f64).max(1.0);
+        let mut c = Self {
+            linear_threshold: db_to_lin(threshold_db),
+            knee_threshold_db: threshold_db + knee_db,
+            y_knee_threshold_db: 0.0,
+            slope,
+            k: 5.0,
+        };
+        c.k = c.k_at_slope(slope);
+        c.y_knee_threshold_db = lin_to_db(c.knee_curve(db_to_lin(c.knee_threshold_db)));
+        c
+    }
+
+    /// Linear up to the threshold, then an exponential approach (Chromium `KneeCurve`).
+    fn knee_curve(&self, x: f64) -> f64 {
+        if x < self.linear_threshold {
+            return x;
+        }
+        self.linear_threshold + (1.0 - (-self.k * (x - self.linear_threshold)).exp()) / self.k
+    }
+
+    /// dB-domain slope of the knee curve at `x` (Chromium `SlopeAt`).
+    fn slope_at(&self, x: f64) -> f64 {
+        if x < self.linear_threshold {
+            return 1.0;
+        }
+        let x2 = x * 1.001;
+        let (x_db, x2_db) = (lin_to_db(x), lin_to_db(x2));
+        let (y_db, y2_db) = (lin_to_db(self.knee_curve(x)), lin_to_db(self.knee_curve(x2)));
+        (y2_db - y_db) / (x2_db - x_db)
+    }
+
+    /// The knee sharpness whose slope at the end of the knee is `1 / ratio` (Chromium `KAtSlope`).
+    fn k_at_slope(&mut self, desired: f64) -> f64 {
+        let x = db_to_lin(self.knee_threshold_db);
+        let (mut min_k, mut max_k, mut k) = (0.1f64, 10_000.0f64, 5.0f64);
+        for _ in 0..15 {
+            self.k = k;
+            if self.slope_at(x) < desired {
+                max_k = k;
+            } else {
+                min_k = k;
+            }
+            k = (min_k * max_k).sqrt();
+        }
+        k
+    }
+
+    /// Output amplitude for input amplitude `x` (Chromium `Saturate`).
+    pub fn saturate(&self, x: f64) -> f64 {
+        if lin_to_db(x) < self.knee_threshold_db {
+            self.knee_curve(x)
         } else {
-            0.0
+            db_to_lin(self.y_knee_threshold_db + self.slope * (lin_to_db(x) - self.knee_threshold_db))
         }
     }
 
-    /// Chromium's automatic makeup gain, as a linear factor.
-    pub fn makeup_gain(&self) -> f32 {
-        10f32.powf(-0.6 * self.gain_reduction_db(0.0) / 20.0)
+    /// Gain (≤ 1) for an input amplitude, before makeup.
+    pub fn gain(&self, x: f64) -> f64 {
+        if x <= self.linear_threshold {
+            1.0
+        } else {
+            self.saturate(x) / x
+        }
+    }
+
+    /// Chromium's automatic makeup gain: (1 / curve gain at full scale)^0.6.
+    pub fn makeup_gain(&self) -> f64 {
+        (1.0 / self.saturate(1.0)).powf(0.6)
     }
 }
 
 pub struct Compressor {
-    settings: CompressorSettings,
+    curve: Curve,
     attack_coef: f32,
     release_coef: f32,
     makeup: f32,
-    env_db: f32,
+    env: f32,
 }
 
 impl Compressor {
     pub fn new(sample_rate: f32, settings: CompressorSettings) -> Self {
         let sr = sample_rate.max(8000.0);
+        let curve = Curve::new(&settings);
         Self {
             attack_coef: (-1.0 / (settings.attack_sec.max(1e-4) * sr)).exp(),
             release_coef: (-1.0 / (settings.release_sec.max(1e-3) * sr)).exp(),
-            makeup: settings.makeup_gain(),
-            settings,
-            env_db: -120.0,
+            makeup: curve.makeup_gain() as f32,
+            curve,
+            env: 0.0,
         }
     }
 
@@ -72,10 +149,9 @@ impl Compressor {
 
     #[inline]
     fn gain_for(&mut self, level: f32) -> f32 {
-        let level_db = 20.0 * level.max(1e-6).log10();
-        let coef = if level_db > self.env_db { self.attack_coef } else { self.release_coef };
-        self.env_db = level_db + coef * (self.env_db - level_db);
-        10f32.powf(self.settings.gain_reduction_db(self.env_db) / 20.0) * self.makeup
+        let coef = if level > self.env { self.attack_coef } else { self.release_coef };
+        self.env = level + coef * (self.env - level);
+        self.curve.gain(self.env as f64) as f32 * self.makeup
     }
 }
 
@@ -98,35 +174,48 @@ mod tests {
     }
 
     #[test]
-    fn static_curve() {
-        assert_eq!(LIM.gain_reduction_db(-20.0), 0.0);
-        assert!(LIM.gain_reduction_db(-3.0) < 0.0, "inside the knee already reduces a little");
-        let gr = LIM.gain_reduction_db(9.0);
-        assert!((9.0 + gr - (LIM.threshold_db + 12.0 / LIM.ratio)).abs() < 1e-4);
+    fn curve_is_linear_below_threshold_and_follows_the_ratio_above_the_knee() {
+        let c = Curve::new(&LIM);
+        assert_eq!(c.gain(db_to_lin(-20.0)), 1.0);
+        assert_eq!(c.gain(db_to_lin(-3.0)), 1.0, "Chromium's knee starts at the threshold");
+        // Past threshold + knee each extra dB in adds 1/ratio dB out.
+        let (a, b) = (lin_to_db(c.saturate(db_to_lin(6.0))), lin_to_db(c.saturate(db_to_lin(18.0))));
+        assert!(((b - a) - 12.0 / 12.0).abs() < 1e-3, "{a} -> {b}");
     }
 
     #[test]
-    fn makeup_follows_chromium_rule() {
-        // Limiter: 2.75 dB of reduction at 0 dBFS → 0.6 × 2.75 = 1.65 dB of makeup.
-        let db = 20.0 * LIM.makeup_gain().log10();
-        assert!((db - 1.65).abs() < 0.01, "makeup {db} dB");
+    fn knee_meets_the_ratio_slope_smoothly() {
+        let c = Curve::new(&LIM);
+        let x = db_to_lin(c.knee_threshold_db);
+        assert!((c.slope_at(x) - 1.0 / 12.0).abs() < 0.01, "slope {}", c.slope_at(x));
+    }
+
+    #[test]
+    fn makeup_is_smaller_than_a_centred_knee_would_give() {
+        // 0 dBFS sits half-way into Chromium's knee, so it is reduced well under 2.75 dB.
+        let db = lin_to_db(Curve::new(&LIM).makeup_gain());
+        assert!(db > 0.1 && db < 1.0, "makeup {db} dB");
         let none = CompressorSettings { threshold_db: 0.0, knee_db: 0.0, ratio: 1.0, ..LIM };
-        assert!((none.makeup_gain() - 1.0).abs() < 1e-6);
+        assert!((Curve::new(&none).makeup_gain() - 1.0).abs() < 1e-3);
     }
 
     #[test]
     fn quiet_signal_gets_only_makeup() {
         let mut c = Compressor::new(48_000.0, LIM);
+        let makeup = Curve::new(&LIM).makeup_gain() as f32;
         let peak = sine_peak_after(&mut c, 0.05);
-        assert!((peak - 0.05 * LIM.makeup_gain()).abs() < 1e-3, "peak {peak}");
+        assert!((peak - 0.05 * makeup).abs() < 1e-3, "peak {peak}");
     }
 
     #[test]
     fn loud_signal_is_held_down() {
+        // +6 dBFS sustained: the curve's static output plus makeup, within the envelope's ripple.
+        let curve = Curve::new(&LIM);
+        let expected = (curve.saturate(2.0) * curve.makeup_gain()) as f32;
         let mut c = Compressor::new(48_000.0, LIM);
         let peak = sine_peak_after(&mut c, 2.0);
-        // +6 dBFS in: about -2.25 dBFS after the curve, +1.65 dB makeup ≈ -0.6 dBFS.
-        assert!(peak < 1.05 && peak > 0.75, "peak {peak}");
+        assert!(peak < 2.0 * 0.6, "well below the input, peak {peak}");
+        assert!((peak - expected).abs() < 0.15 * expected, "peak {peak} vs curve {expected}");
     }
 
     #[test]

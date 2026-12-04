@@ -138,11 +138,23 @@ async function flushPersistQueue(): Promise<void> {
   }
 }
 
+function getLatestTimestamp(state: TabLibraryState): string {
+  let maxTs = '';
+  for (const tab of state.tabs) {
+    if (tab.updatedAt && tab.updatedAt > maxTs) maxTs = tab.updatedAt;
+  }
+  for (const folder of state.folders) {
+    if (folder.updatedAt && folder.updatedAt > maxTs) maxTs = folder.updatedAt;
+  }
+  return maxTs;
+}
+
 function ensureUnloadFlushBound(): void {
   if (unloadListenerBound || typeof window === 'undefined') return;
   unloadListenerBound = true;
   window.addEventListener('pagehide', () => {
     if (memoryCache && lastPersistedRevision < latestRevision) {
+      writeLocalFallback(JSON.stringify(memoryCache));
       void flushPersistQueue();
     }
   });
@@ -234,9 +246,14 @@ export async function loadTabLibrary(): Promise<TabLibraryState> {
     db.close();
     if (fromIdb) {
       if (latestRevision !== revAtStart && memoryCache) return memoryCache;
-      const ensured = ensureSongsFolder(fromIdb);
+      const fromLocal = readLocalFallback();
+      const chosen =
+        fromLocal && getLatestTimestamp(fromLocal) > getLatestTimestamp(fromIdb)
+          ? fromLocal
+          : fromIdb;
+      const ensured = ensureSongsFolder(chosen);
       memoryCache = ensured.library;
-      if (ensured.changed || isTauriRuntime()) {
+      if (ensured.changed || chosen !== fromIdb || isTauriRuntime()) {
         await saveTabLibrary(ensured.library);
       }
       return ensured.library;
@@ -303,11 +320,14 @@ export function useTabLibrary() {
     };
   }, []);
 
-  const commit = useCallback((updater: (prev: TabLibraryState) => TabLibraryState) => {
-    const next = applyLibraryTransition(updater, false);
-    appliedRevRef.current = latestRevision;
-    setLibrary(next);
-  }, []);
+  const commit = useCallback(
+    (updater: (prev: TabLibraryState) => TabLibraryState, immediate = false) => {
+      const next = applyLibraryTransition(updater, immediate);
+      appliedRevRef.current = latestRevision;
+      setLibrary(next);
+    },
+    [],
+  );
 
   const upsertTab = useCallback(
     (doc: CustomTabDocument) => {
@@ -320,14 +340,14 @@ export function useTabLibrary() {
             ? prev.tabs.map((t) => (t.id === stamped.id ? stamped : t))
             : [stamped, ...prev.tabs],
         };
-      });
+      }, true);
     },
     [commit],
   );
 
   const deleteTab = useCallback(
     (tabId: string) => {
-      commit((prev) => ({ ...prev, tabs: prev.tabs.filter((t) => t.id !== tabId) }));
+      commit((prev) => ({ ...prev, tabs: prev.tabs.filter((t) => t.id !== tabId) }), true);
     },
     [commit],
   );
@@ -343,7 +363,7 @@ export function useTabLibrary() {
             ? prev.folders.map((f) => (f.id === stamped.id ? stamped : f))
             : [...prev.folders, stamped],
         };
-      });
+      }, true);
     },
     [commit],
   );

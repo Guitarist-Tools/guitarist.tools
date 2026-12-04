@@ -4,8 +4,8 @@
 //! side only ever writes `write_pos`, the other only `read_pos`; both are monotonically
 //! increasing counters, so `write_pos - read_pos` is the fill level without wrap ambiguity.
 
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 pub struct SampleRing {
     slots: Box<[AtomicU32]>,
@@ -82,23 +82,55 @@ const MAX_EXTRA_BUFFERS: usize = 2;
 
 impl DriftPolicy {
     pub fn for_buffer(buffer_frames: usize) -> Self {
-        let buffer = buffer_frames.max(16);
-        Self { buffer, target: buffer, ceiling: buffer * 3 }
+        let buffer = buffer_frames.max(8);
+        Self {
+            buffer,
+            target: buffer,
+            ceiling: buffer * 3,
+        }
     }
 
     /// One more buffer of cushion after an underrun, until the maximum.
     pub fn grown(self) -> Self {
         let target = (self.target + self.buffer).min(self.buffer * (1 + MAX_EXTRA_BUFFERS));
-        Self { target, ceiling: target + self.buffer * 2, ..self }
+        Self {
+            target,
+            ceiling: target + self.buffer * 2,
+            ..self
+        }
+    }
+
+    /// Raises the base buffer size when the OS driver actually delivers larger callbacks than
+    /// requested (e.g. WASAPI shared-mode fallback or ALSA period rounding). Returns true if raised.
+    pub fn adapt_buffer(&mut self, actual_buffer: usize) -> bool {
+        let actual = actual_buffer.max(8);
+        if actual <= self.buffer {
+            return false;
+        }
+        let extra = (self.target / self.buffer)
+            .saturating_sub(1)
+            .min(MAX_EXTRA_BUFFERS);
+        self.buffer = actual;
+        self.target = actual * (1 + extra);
+        self.ceiling = self.target + actual * 2;
+        true
     }
 
     /// Samples to drop given the current fill.
-    pub fn excess(&self, fill: usize) -> usize {
+    #[cfg(test)]
+    pub const fn excess(&self, fill: usize) -> usize {
         if fill > self.ceiling {
             fill - self.target
         } else {
             0
         }
+    }
+
+    /// Samples to drop while guaranteeing at least `block_frames` remain for the active render pass.
+    pub fn excess_for_block(&self, fill: usize, block_frames: usize) -> usize {
+        let keep = self.target.max(block_frames);
+        let limit = self.ceiling.max(keep + self.buffer);
+        if fill > limit { fill - keep } else { 0 }
     }
 }
 
@@ -182,5 +214,17 @@ mod tests {
         assert_eq!((p.target, p.ceiling), (384, 640));
         assert_eq!(p.excess(640), 0);
         assert_eq!(p.excess(700), 700 - 384);
+    }
+
+    #[test]
+    fn drift_policy_adapts_to_larger_actual_callbacks_and_preserves_block() {
+        let mut p = DriftPolicy::for_buffer(64);
+        assert!(!p.adapt_buffer(64));
+        assert!(p.adapt_buffer(441));
+        assert_eq!((p.target, p.ceiling), (441, 441 * 3));
+        // Even with a single-period fill, excess_for_block never trims below the active block.
+        assert_eq!(p.excess_for_block(441, 441), 0);
+        assert_eq!(p.excess_for_block(900, 882), 0);
+        assert_eq!(p.excess_for_block(2000, 441), 2000 - 441);
     }
 }

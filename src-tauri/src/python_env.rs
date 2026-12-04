@@ -1,6 +1,6 @@
 //! Environment hygiene for app-managed Python runtimes.
 //!
-//! Linux AppImages export `PYTHONHOME`, `PYTHONPATH`, and an `LD_LIBRARY_PATH`
+//! Linux `AppImages` export `PYTHONHOME`, `PYTHONPATH`, and an `LD_LIBRARY_PATH`
 //! that points at the AppImage's own bundled libraries. Those values must not
 //! leak into the standalone Python/venv that Guitarist Tools provisions for the
 //! extraction engine: Python would look for its standard library inside the
@@ -47,9 +47,7 @@ pub fn sanitize(cmd: &mut Command) {
         let fallback_dir = app_dir.join(APPIMAGE_RUNTIME_LIBS_SUBDIR);
         let fallback = fallback_dir.is_dir().then_some(fallback_dir.as_path());
         let library_path = std::env::var_os("LD_LIBRARY_PATH");
-        let library_path = library_path
-            .as_deref()
-            .map(|value| value.to_string_lossy());
+        let library_path = library_path.as_deref().map(|value| value.to_string_lossy());
         let filtered = sanitize_library_path(app_dir, library_path.as_deref(), fallback);
         match filtered {
             Some(filtered) => {
@@ -60,10 +58,10 @@ pub fn sanitize(cmd: &mut Command) {
             }
         }
 
-        if let Some(ld_preload) = std::env::var_os("LD_PRELOAD") {
-            if ld_preload_references_appdir(ld_preload.to_string_lossy().as_ref(), app_dir) {
-                cmd.env_remove("LD_PRELOAD");
-            }
+        if let Some(ld_preload) = std::env::var_os("LD_PRELOAD")
+            && ld_preload_references_appdir(ld_preload.to_string_lossy().as_ref(), app_dir)
+        {
+            cmd.env_remove("LD_PRELOAD");
         }
     }
 }
@@ -134,16 +132,14 @@ fn sanitize_library_path(
     value: Option<&str>,
     fallback_dir: Option<&Path>,
 ) -> Option<String> {
-    let mut kept: Vec<String> = value
-        .map(|value| {
-            value
-                .split(':')
-                .filter(|entry| !entry.is_empty())
-                .filter(|entry| !Path::new(entry).starts_with(app_dir))
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut kept: Vec<String> = value.map_or_else(Vec::new, |value| {
+        value
+            .split(':')
+            .filter(|entry| !entry.is_empty())
+            .filter(|entry| !Path::new(entry).starts_with(app_dir))
+            .map(str::to_string)
+            .collect()
+    });
 
     if let Some(fallback_dir) = fallback_dir {
         kept.push(fallback_dir.to_string_lossy().into_owned());
@@ -263,7 +259,9 @@ mod tests {
 
             assert_eq!(
                 sanitize_library_path(app_dir, Some(value), Some(Path::new(FALLBACK))).as_deref(),
-                Some("/nix/store/gcc/lib:/usr/lib:/tmp/.mount_Guitarist/usr/lib/guitarist-runtime-libs")
+                Some(
+                    "/nix/store/gcc/lib:/usr/lib:/tmp/.mount_Guitarist/usr/lib/guitarist-runtime-libs"
+                )
             );
         }
 

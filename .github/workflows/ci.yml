@@ -25,6 +25,52 @@ jobs:
       - run: npm run lint && npm run typecheck && npm run test && npm run build
       - run: node .agents/skills/pre-release-regression-audit/scripts/preflight-audit.mjs --skip-build --skip-rust
 
+  e2e:
+    name: E2E, A11y & Design Consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - run: npm ci
+      - name: Install Playwright Chromium browser
+        run: npx playwright install --with-deps chromium
+      - name: Build production bundle and run Playwright regression suite
+        run: npm run build && npm run test:e2e
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  security:
+    name: Security & Supply-Chain Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Audit production npm dependencies (high/critical)
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@cargo-audit
+
+      - name: Audit Rust dependencies against RustSec advisory database
+        run: cargo audit --file src-tauri/Cargo.lock
+
   rust:
     name: Rust Checks (${{ matrix.label }})
     strategy:
@@ -72,6 +118,9 @@ jobs:
       - name: Run Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      - name: Verify release-profile Rust compilation
+        run: cargo check --release --manifest-path src-tauri/Cargo.toml
+
   tracks-engine:
     name: Python Tracks Engine Tests
     runs-on: ubuntu-latest
@@ -88,7 +137,7 @@ jobs:
           sudo apt-get install -y ffmpeg libsndfile1
           python -m pip install --upgrade pip
           python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu \
-            fastapi httpx numpy pydantic python-multipart pytest scipy soundfile torch tqdm uvicorn
+            audioread fastapi httpx librosa numpy onnxruntime pydantic python-multipart pytest scipy soundfile torch tqdm uvicorn
 
       - name: Run tracks-engine pytest suite
         working-directory: src-tauri/tracks-engine

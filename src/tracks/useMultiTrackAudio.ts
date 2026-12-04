@@ -477,7 +477,9 @@ export function useMultiTrackAudio(
   const ensureAudioOutputBus = useCallback((): TrackAudioOutputBus => {
     let ctx = audioContextRef.current;
     if (!ctx) {
-      ctx = new AudioContext();
+      // Use playback-sized hardware render buffers so macOS WKWebView stem playback stays
+      // glitch-free alongside live video preview and AudioWorklet pitch restoration.
+      ctx = new AudioContext({ latencyHint: 'playback' });
       audioContextRef.current = ctx;
 
       // Auto-recover playback if macOS WKWebView / CoreAudio momentarily interrupts the AudioContext

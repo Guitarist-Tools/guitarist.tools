@@ -3,6 +3,7 @@ mod audio_decode;
 mod models_manager;
 mod python_env;
 mod recording;
+mod recording_audio;
 mod runtime_pack;
 mod sidecars;
 mod storage;
@@ -21,6 +22,7 @@ use audio::rig::commands as live_rig;
 use audio::rig::engine::LiveRigEngine;
 use models_manager::{LocalModelStatus, StandaloneEnvironmentSummary};
 use recording::{RecordingSaveResult, RecordingSessionStart, VideoRecordingManager};
+use recording_audio::{PlayAlongAudioCapture, PlayAlongCaptureInfo};
 use storage::{DesktopStorage, DesktopStorageInfo};
 use tauri::{AppHandle, Manager, RunEvent, State};
 use tracks::{TracksEngineManager, TracksEngineStatus};
@@ -366,6 +368,47 @@ async fn reveal_saved_video(
     .map_err(|e| format!("Failed to reveal saved video: {e}"))?
 }
 
+#[tauri::command]
+async fn start_play_along_audio_capture(
+    capture: State<'_, Arc<PlayAlongAudioCapture>>,
+    device_name: Option<String>,
+    channel_mode: String,
+    on_packet: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+) -> Result<PlayAlongCaptureInfo, String> {
+    let capture = Arc::clone(capture.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        capture.start(device_name, &channel_mode, on_packet)
+    })
+    .await
+    .map_err(|e| format!("Failed to start native audio capture: {e}"))?
+}
+
+#[tauri::command]
+async fn stop_play_along_audio_capture(
+    capture: State<'_, Arc<PlayAlongAudioCapture>>,
+) -> Result<(), String> {
+    let capture = Arc::clone(capture.inner());
+    tauri::async_runtime::spawn_blocking(move || capture.stop())
+        .await
+        .map_err(|e| format!("Failed to stop native audio capture: {e}"))
+}
+
+#[tauri::command]
+fn set_play_along_audio_channel_mode(
+    capture: State<'_, Arc<PlayAlongAudioCapture>>,
+    channel_mode: String,
+) {
+    capture.set_channel_mode(&channel_mode);
+}
+
+#[tauri::command]
+fn set_play_along_audio_streaming(
+    capture: State<'_, Arc<PlayAlongAudioCapture>>,
+    enabled: bool,
+) {
+    capture.set_streaming(enabled);
+}
+
 // ---------------------------------------------------------------------------
 // Local AI Track Extraction Sidecar Commands
 // ---------------------------------------------------------------------------
@@ -508,6 +551,8 @@ pub fn run() {
     let tracks_manager_for_exit = Arc::clone(&tracks_manager);
     let recording_manager = Arc::new(VideoRecordingManager::new());
     let recording_manager_for_exit = Arc::clone(&recording_manager);
+    let play_along_capture = Arc::new(PlayAlongAudioCapture::new());
+    let play_along_capture_for_exit = Arc::clone(&play_along_capture);
 
     let app = tauri::Builder::default()
         .setup(move |app| {
@@ -534,6 +579,7 @@ pub fn run() {
         .manage(Arc::new(CoreAudioEngine::new()))
         .manage(Arc::new(LiveRigEngine::new()))
         .manage(recording_manager)
+        .manage(play_along_capture)
         .manage(tracks_manager)
         .invoke_handler(tauri::generate_handler![
             list_audio_devices,
@@ -566,6 +612,10 @@ pub fn run() {
             finish_video_recording,
             cancel_video_recording,
             reveal_saved_video,
+            start_play_along_audio_capture,
+            stop_play_along_audio_capture,
+            set_play_along_audio_channel_mode,
+            set_play_along_audio_streaming,
             get_tracks_engine_status,
             start_tracks_engine,
             setup_tracks_engine,
@@ -580,6 +630,7 @@ pub fn run() {
 
     app.run(move |_app_handle, event| {
         if matches!(event, RunEvent::Exit) {
+            play_along_capture_for_exit.stop();
             recording_manager_for_exit.cancel_all();
             tracks_manager_for_exit.stop();
         }

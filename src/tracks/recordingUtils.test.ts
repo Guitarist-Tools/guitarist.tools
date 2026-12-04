@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   buildRecordingFilename,
   doesOpenedTrackMatchTarget,
+  findMatchingDeviceId,
   formatRecordingDuration,
   isAudioContextInterrupted,
   pickPreferredAudioInput,
   pickPreferredCamera,
   pickSupportedVideoMimeType,
   resolveChannelIndices,
+  resolvePostOpenDeviceSelection,
 } from './recordingUtils';
 
 describe('recordingUtils', () => {
@@ -116,5 +118,69 @@ describe('recordingUtils', () => {
         devices,
       }),
     ).toBe(false);
+  });
+
+  it('adopts an already-open camera stream after permission reveals deviceIds without reopening hardware', () => {
+    const cameras = [
+      { deviceId: 'cam-facetime-hd', label: 'FaceTime HD Camera' },
+      { deviceId: 'cam-usb', label: 'UGREEN 15389' },
+    ];
+    const resolved = resolvePostOpenDeviceSelection({
+      kind: 'video',
+      devices: cameras,
+      openedId: '__default__',
+      openedLabel: 'fake_device_0',
+      savedId: '',
+      savedLabel: '',
+    });
+    expect(resolved).toEqual({
+      selectedId: 'cam-facetime-hd',
+      adoptOpenedStream: true,
+    });
+  });
+
+  it('keeps an already-open guitar interface or non-interface default without reopening, and upgrades only from built-in mic to guitar interface', () => {
+    const devicesWithAm4 = [
+      { deviceId: 'mic-1', label: 'MacBook Pro Microphone' },
+      { deviceId: 'am4-1', label: 'AM4 (4ch)' },
+    ];
+
+    // Already opened AM4 -> adopt without reopening
+    expect(
+      resolvePostOpenDeviceSelection({
+        kind: 'audio',
+        devices: devicesWithAm4,
+        openedId: '__default__',
+        openedLabel: 'AM4 (4ch)',
+        savedId: '',
+        savedLabel: '',
+      }),
+    ).toEqual({ selectedId: 'am4-1', adoptOpenedStream: true });
+
+    // Opened built-in mic while AM4 is connected -> upgrade to AM4
+    expect(
+      resolvePostOpenDeviceSelection({
+        kind: 'audio',
+        devices: devicesWithAm4,
+        openedId: 'mic-1',
+        openedLabel: 'MacBook Pro Microphone',
+        savedId: '',
+        savedLabel: '',
+      }),
+    ).toEqual({ selectedId: 'am4-1', adoptOpenedStream: false });
+
+    // Only built-in mics exist -> adopt without reopening
+    expect(
+      resolvePostOpenDeviceSelection({
+        kind: 'audio',
+        devices: [{ deviceId: 'mic-1', label: 'MacBook Pro Microphone' }],
+        openedId: '__default__',
+        openedLabel: 'Fake Default Audio Input',
+        savedId: '',
+        savedLabel: '',
+      }),
+    ).toEqual({ selectedId: 'mic-1', adoptOpenedStream: true });
+
+    expect(findMatchingDeviceId(devicesWithAm4, 'stale-id', 'AM4 (4ch)')).toBe('am4-1');
   });
 });

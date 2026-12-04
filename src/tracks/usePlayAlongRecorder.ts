@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { triggerMetronomeClick } from '../audio/clickSynth';
+import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import {
   formatRecordingError,
   getDesktopMoviesDir,
@@ -8,6 +9,13 @@ import {
   type RecordingSink,
   type SavedVideoRecording,
 } from './desktopRecordingBridge';
+import {
+  listNativeAudioInputDevices,
+  setNativePlayAlongChannelMode,
+  setNativePlayAlongStreaming,
+  startNativePlayAlongCapture,
+  stopNativePlayAlongCapture,
+} from './nativeRecordingAudioBridge';
 import { PlayAlongAudioGraph } from './recordingAudioGraph';
 import {
   RecordingLoudnessObserver,
@@ -24,10 +32,14 @@ import {
 import {
   buildRecordingFilename,
   doesOpenedTrackMatchTarget,
+  findMatchingDeviceId,
   isAudioContextInterrupted,
+  loadSavedRecorderDevicePrefs,
   pickPreferredAudioInput,
   pickPreferredCamera,
   pickSupportedVideoMimeType,
+  resolvePostOpenDeviceSelection,
+  saveRecorderDevicePrefs,
   type RecordingChannelMode,
   type SimpleMediaDevice,
 } from './recordingUtils';
@@ -98,7 +110,7 @@ function isSameBalanceSuggestion(
   if (!a || !b) return false;
   return (
     a.status === b.status &&
-    Math.round(a.currentDiffDb * 2) === Math.round(b.currentDiffDb * 2) &&
+    Math.round(a.currentDiffDb) === Math.round(b.currentDiffDb) &&
     a.recommendedGuitarGain === b.recommendedGuitarGain &&
     a.recommendedBackingGain === b.recommendedBackingGain
   );
@@ -108,6 +120,8 @@ export interface PlayAlongRecorderController {
   readonly status: RecorderStatus;
   readonly error: string | null;
   readonly previewStream: MediaStream | null;
+  readonly isAudioInputArmed: boolean;
+  readonly isArmingAudio: boolean;
   readonly cameras: readonly SimpleMediaDevice[];
   readonly audioInputs: readonly SimpleMediaDevice[];
   readonly selectedCameraId: string;
@@ -145,6 +159,7 @@ export interface PlayAlongRecorderController {
   readonly applyBalanceSuggestion: () => void;
   readonly startRecording: () => Promise<void>;
   readonly stopRecording: () => Promise<void>;
+  readonly armAudioInput: () => Promise<boolean>;
   readonly revealLastSaved: () => Promise<void>;
   readonly refreshDevices: () => Promise<void>;
   readonly resetPreview: () => void;
@@ -231,6 +246,8 @@ export function usePlayAlongRecorder(
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const [previewStream, setPreviewStream] = useState<MediaStream | null>(null);
+  const [isAudioInputArmed, setIsAudioInputArmed] = useState(false);
+  const [isArmingAudio, setIsArmingAudio] = useState(false);
   const [cameras, setCameras] = useState<readonly SimpleMediaDevice[]>([]);
   const [audioInputs, setAudioInputs] = useState<readonly SimpleMediaDevice[]>([]);
   const [selectedCameraId, setSelectedCameraIdState] = useState('');
@@ -321,6 +338,13 @@ export function usePlayAlongRecorder(
   const requestedAudioIdRef = useRef<string | null>(null);
   const camerasRef = useRef<readonly SimpleMediaDevice[]>([]);
   const audioInputsRef = useRef<readonly SimpleMediaDevice[]>([]);
+  const isEnabledRef = useRef(isEnabled);
+  const selectedAudioIdRef = useRef(selectedAudioId);
+  const channelModeRef = useRef(channelMode);
+  const monitorGuitarRef = useRef(monitorGuitar);
+  const audioArmInFlightRef = useRef<Promise<boolean> | null>(null);
+  const audioArmGenRef = useRef(0);
+  const nativeAudioActiveRef = useRef(false);
 
   const mediaUnavailableError =
     isEnabled && typeof navigator !== 'undefined' && !navigator.mediaDevices?.getUserMedia
@@ -330,6 +354,8 @@ export function usePlayAlongRecorder(
   const effectiveCameraError = isEnabled ? (cameraError ?? mediaUnavailableError) : null;
   const effectiveError = isEnabled ? (recordingError ?? effectiveCameraError) : null;
   const effectivePreviewStream = isEnabled ? previewStream : null;
+  const effectiveIsAudioInputArmed = isEnabled && isAudioInputArmed;
+  const effectiveIsArmingAudio = isEnabled && isArmingAudio;
   const status: RecorderStatus = !isEnabled
     ? 'idle'
     : recordingPhase === 'recording'
@@ -345,6 +371,7 @@ export function usePlayAlongRecorder(
   const statusRef = useRef<RecorderStatus>(status);
   const isTrackPlayingRef = useRef(isTrackPlaying);
 
+  const savedDevicePrefsRef = useRef(loadSavedRecorderDevicePrefs());
   const setSelectedCameraId = useCallback((deviceId: string) => {
     setCameraError(null);
     setRecordingError(null);
@@ -352,16 +379,14 @@ export function usePlayAlongRecorder(
     openedCameraIdRef.current = null;
     openedCameraLabelRef.current = '';
     requestedCameraIdRef.current = null;
+    const label = camerasRef.current.find((d) => d.deviceId === deviceId)?.label ?? '';
+    savedDevicePrefsRef.current = {
+      ...savedDevicePrefsRef.current,
+      cameraId: deviceId,
+      cameraLabel: label,
+    };
+    saveRecorderDevicePrefs({ cameraId: deviceId, cameraLabel: label });
     setSelectedCameraIdState(deviceId);
-  }, []);
-
-  const setSelectedAudioId = useCallback((deviceId: string) => {
-    setCameraError(null);
-    setRecordingError(null);
-    openedAudioIdRef.current = null;
-    openedAudioLabelRef.current = '';
-    requestedAudioIdRef.current = null;
-    setSelectedAudioIdState(deviceId);
   }, []);
 
   const setGuitarGain = useCallback((gain: number) => {
@@ -406,12 +431,16 @@ export function usePlayAlongRecorder(
     autoBalanceCleanupRef.current?.();
     autoBalanceCleanupRef.current = null;
     passiveObserverRef.current.reset();
+    audioArmGenRef.current += 1;
+    audioArmInFlightRef.current = null;
     setCalibration(IDLE_CALIBRATION);
     setAutoBalance(IDLE_AUTO_BALANCE);
     setBalanceSuggestion(null);
     setCameraError(null);
     setRecordingError(null);
     setPreviewStream(null);
+    setIsAudioInputArmed(false);
+    setIsArmingAudio(false);
     setRecordingPhase('idle');
     emitMeters(IDLE_METER_SNAPSHOT);
     emitElapsed(0);
@@ -429,9 +458,28 @@ export function usePlayAlongRecorder(
     isTrackPlayingRef.current = isTrackPlaying;
   }, [isTrackPlaying]);
 
+  useEffect(() => {
+    isEnabledRef.current = isEnabled;
+  }, [isEnabled]);
+
+  useEffect(() => {
+    selectedAudioIdRef.current = selectedAudioId;
+  }, [selectedAudioId]);
+
+  useEffect(() => {
+    channelModeRef.current = channelMode;
+  }, [channelMode]);
+
+  useEffect(() => {
+    monitorGuitarRef.current = monitorGuitar;
+  }, [monitorGuitar]);
+
   // Keep live audio graph parameters synced without rebuilding streams
   useEffect(() => {
     graphRef.current?.setChannelMode(channelMode);
+    if (nativeAudioActiveRef.current) {
+      void setNativePlayAlongChannelMode(channelMode);
+    }
   }, [channelMode]);
 
   useEffect(() => {
@@ -444,6 +492,10 @@ export function usePlayAlongRecorder(
 
   useEffect(() => {
     graphRef.current?.setMonitorGuitar(monitorGuitar);
+    if (nativeAudioActiveRef.current) {
+      const shouldStream = monitorGuitar || statusRef.current === 'recording';
+      void setNativePlayAlongStreaming(shouldStream);
+    }
   }, [monitorGuitar]);
 
   useEffect(() => {
@@ -465,10 +517,19 @@ export function usePlayAlongRecorder(
   }, [isEnabled]);
 
   const refreshDevices = useCallback(async (openedVideoId?: string, openedAudioId?: string) => {
-    if (!navigator.mediaDevices?.enumerateDevices) return;
-    const all = await navigator.mediaDevices.enumerateDevices();
-    const nextCameras = toSimpleDevices(all, 'videoinput');
-    const nextAudio = toSimpleDevices(all, 'audioinput');
+    const nextCameras = navigator.mediaDevices?.enumerateDevices
+      ? toSimpleDevices(await navigator.mediaDevices.enumerateDevices(), 'videoinput')
+      : [];
+
+    // On Desktop, enumerate audio inputs natively via CoreAudio/WASAPI/ALSA (exact hardware names,
+    // channel counts, and zero WebKit permission-masking issues).
+    const nativeAudioList = isTauriRuntime() ? await listNativeAudioInputDevices() : null;
+    const nextAudio =
+      nativeAudioList?.devices ??
+      (navigator.mediaDevices?.enumerateDevices
+        ? toSimpleDevices(await navigator.mediaDevices.enumerateDevices(), 'audioinput')
+        : []);
+
     camerasRef.current = nextCameras;
     audioInputsRef.current = nextAudio;
     setCameras(nextCameras);
@@ -476,39 +537,356 @@ export function usePlayAlongRecorder(
 
     if (!hasAutoPickedDevicesRef.current) {
       hasAutoPickedDevicesRef.current = true;
-      const preferredCam =
-        (openedVideoId && nextCameras.some((d) => d.deviceId === openedVideoId) ? openedVideoId : null) ??
-        pickPreferredCamera(nextCameras);
-      const preferredAudio =
-        (openedAudioId && nextAudio.some((d) => d.deviceId === openedAudioId) ? openedAudioId : null) ??
-        pickPreferredAudioInput(nextAudio);
-      if (preferredCam) {
-        if (
-          openedCameraIdRef.current !== null &&
-          (openedVideoId === preferredCam || requestedCameraIdRef.current === preferredCam)
-        ) {
-          openedCameraIdRef.current = preferredCam;
-          requestedCameraIdRef.current = preferredCam;
+      const saved = savedDevicePrefsRef.current;
+
+      const camResolution = resolvePostOpenDeviceSelection({
+        kind: 'video',
+        devices: nextCameras,
+        openedId: openedVideoId ?? openedCameraIdRef.current,
+        openedLabel: openedCameraLabelRef.current,
+        savedId: saved.cameraId,
+        savedLabel: saved.cameraLabel,
+      });
+      if (camResolution.selectedId) {
+        if (camResolution.adoptOpenedStream && videoStreamRef.current !== null) {
+          openedCameraIdRef.current = camResolution.selectedId;
+          requestedCameraIdRef.current = camResolution.selectedId;
         }
-        setSelectedCameraIdState((prev) => prev || preferredCam);
+        const matchedCam = nextCameras.find((d) => d.deviceId === camResolution.selectedId);
+        if (matchedCam) {
+          savedDevicePrefsRef.current = {
+            ...savedDevicePrefsRef.current,
+            cameraId: matchedCam.deviceId,
+            cameraLabel: matchedCam.label,
+          };
+          saveRecorderDevicePrefs({ cameraId: matchedCam.deviceId, cameraLabel: matchedCam.label });
+        }
+        setSelectedCameraIdState((prev) => prev || camResolution.selectedId);
       }
-      if (preferredAudio) {
+
+      const audioResolution = resolvePostOpenDeviceSelection({
+        kind: 'audio',
+        devices: nextAudio,
+        openedId: openedAudioId ?? openedAudioIdRef.current,
+        openedLabel: openedAudioLabelRef.current,
+        savedId: saved.audioId,
+        savedLabel: saved.audioLabel,
+      });
+      const resolvedAudioId = audioResolution.selectedId || nativeAudioList?.recommendedDeviceId || '';
+      if (resolvedAudioId) {
         if (
-          openedAudioIdRef.current !== null &&
-          (openedAudioId === preferredAudio || requestedAudioIdRef.current === preferredAudio)
+          audioResolution.adoptOpenedStream &&
+          (audioStreamRef.current !== null || nativeAudioActiveRef.current)
         ) {
-          openedAudioIdRef.current = preferredAudio;
-          requestedAudioIdRef.current = preferredAudio;
+          openedAudioIdRef.current = resolvedAudioId;
+          requestedAudioIdRef.current = resolvedAudioId;
         }
-        setSelectedAudioIdState((prev) => prev || preferredAudio);
+        const matchedAudio = nextAudio.find((d) => d.deviceId === resolvedAudioId);
+        if (matchedAudio) {
+          savedDevicePrefsRef.current = {
+            ...savedDevicePrefsRef.current,
+            audioId: matchedAudio.deviceId,
+            audioLabel: matchedAudio.label,
+          };
+          saveRecorderDevicePrefs({ audioId: matchedAudio.deviceId, audioLabel: matchedAudio.label });
+        }
+        selectedAudioIdRef.current = selectedAudioIdRef.current || resolvedAudioId;
+        setSelectedAudioIdState((prev) => prev || resolvedAudioId);
       }
     }
   }, []);
 
-  // Acquire/update video + guitar audio streams independently without double-opening hardware
-  // or interrupting live song playback when the side panel opens or when only one device changes.
+  const ensurePreviewGraph = useCallback((): PlayAlongAudioGraph => {
+    if (graphRef.current) return graphRef.current;
+    const { ctx, mixOutputBus } = ensureAudioOutputBus();
+    const graph = new PlayAlongAudioGraph({
+      ctx,
+      mixOutputBus,
+      guitarStream: audioStreamRef.current,
+      channelMode: channelModeRef.current,
+      guitarGain: guitarGainRef.current,
+      backingGain: backingGainRef.current,
+      monitorGuitar: monitorGuitarRef.current,
+      syncCompensationMs: syncCompensationMsRef.current,
+    });
+    graphRef.current = graph;
+    return graph;
+  }, [ensureAudioOutputBus]);
+
+  const armAudioInputInternal = useCallback(
+    async (overrideDeviceId?: string): Promise<boolean> => {
+      if (!isEnabledRef.current) return false;
+
+      if (!overrideDeviceId && audioArmInFlightRef.current) {
+        return audioArmInFlightRef.current;
+      }
+
+      const run = async (): Promise<boolean> => {
+        const gen = ++audioArmGenRef.current;
+        const savedPrefs = savedDevicePrefsRef.current;
+
+        // Desktop fast path: open an input-only native Rust CoreAudio/WASAPI/ALSA stream via cpal.
+        // Never invokes WebKit getUserMedia({ audio }) / VoiceProcessingIO, so MacBook speaker
+        // playback experiences ZERO interruption while guitar/mic metering & recording stay live immediately!
+        if (isTauriRuntime()) {
+          const nativeList = await listNativeAudioInputDevices();
+          if (!isEnabledRef.current || gen !== audioArmGenRef.current) return false;
+
+          if (nativeList && nativeList.devices.length > 0) {
+            audioInputsRef.current = nativeList.devices;
+            setAudioInputs(nativeList.devices);
+
+            let targetNativeName = overrideDeviceId ?? selectedAudioIdRef.current;
+            if (!targetNativeName || !nativeList.devices.some((d) => d.deviceId === targetNativeName)) {
+              targetNativeName =
+                findMatchingDeviceId(nativeList.devices, savedPrefs.audioId, savedPrefs.audioLabel) ||
+                nativeList.recommendedDeviceId ||
+                nativeList.devices[0]!.deviceId;
+            }
+
+            if (
+              nativeAudioActiveRef.current &&
+              graphRef.current?.hasGuitarStream &&
+              openedAudioIdRef.current === targetNativeName
+            ) {
+              setIsAudioInputArmed(true);
+              return true;
+            }
+
+            requestedAudioIdRef.current = targetNativeName || '__default__';
+            setIsArmingAudio(true);
+            try {
+              const info = await startNativePlayAlongCapture({
+                deviceName: targetNativeName,
+                channelMode: channelModeRef.current,
+                onPacket: (packet) => {
+                  const graph = graphRef.current;
+                  if (!graph) return;
+                  graph.updateNativeGuitarLevels(packet.peak, packet.rms);
+                  if (packet.pcmBuffer) {
+                    graph.pushNativeGuitarPcm(packet.sampleRate, packet.pcmBuffer);
+                  }
+                },
+              });
+
+              if (!isEnabledRef.current || gen !== audioArmGenRef.current) {
+                void stopNativePlayAlongCapture();
+                return false;
+              }
+
+              nativeAudioActiveRef.current = true;
+              openedAudioIdRef.current = info.deviceName;
+              openedAudioLabelRef.current = info.deviceName;
+              activeAudioLabelRef.current = info.deviceName;
+              selectedAudioIdRef.current = info.deviceName;
+              setSelectedAudioIdState(info.deviceName);
+              savedDevicePrefsRef.current = {
+                ...savedDevicePrefsRef.current,
+                audioId: info.deviceName,
+                audioLabel: info.deviceName,
+              };
+              saveRecorderDevicePrefs({ audioId: info.deviceName, audioLabel: info.deviceName });
+
+              const { ctx } = ensureAudioOutputBus();
+              const inputLatencySec =
+                info.sampleRate > 0 ? info.bufferFrames / info.sampleRate + 0.028 : 0.04;
+              const savedSyncMs = loadSavedSyncCompensationMs(info.deviceName);
+              const resolvedSyncMs =
+                savedSyncMs ??
+                estimateDefaultSyncCompensationMs(ctx.baseLatency, ctx.outputLatency, inputLatencySec);
+              syncCompensationMsRef.current = resolvedSyncMs;
+              setSyncCompensationMsState(resolvedSyncMs);
+
+              const graph = ensurePreviewGraph();
+              graph.setSyncCompensationMs(resolvedSyncMs);
+              graph.enableNativeInput(info.channels);
+              setDetectedChannels(graph.detectedChannels);
+              setIsAudioInputArmed(true);
+              setRecordingError(null);
+
+              if (monitorGuitarRef.current || statusRef.current === 'recording') {
+                void setNativePlayAlongStreaming(true);
+              }
+              return true;
+            } catch {
+              // Fall back to Web getUserMedia({ audio }) if native input stream cannot open
+              nativeAudioActiveRef.current = false;
+            } finally {
+              if (gen === audioArmGenRef.current) {
+                setIsArmingAudio(false);
+              }
+            }
+          }
+        }
+
+        if (!navigator.mediaDevices?.getUserMedia) return false;
+        let targetAudioId = overrideDeviceId ?? selectedAudioIdRef.current;
+        let knownAudio = audioInputsRef.current;
+
+        if (!targetAudioId && navigator.mediaDevices.enumerateDevices) {
+          try {
+            const unlockedDevices = await navigator.mediaDevices.enumerateDevices();
+            if (!isEnabledRef.current || gen !== audioArmGenRef.current) return false;
+            const unlockedAudio = toSimpleDevices(unlockedDevices, 'audioinput');
+            if (unlockedAudio.some((d) => d.label && !/^Audio Input \d+$/.test(d.label))) {
+              knownAudio = unlockedAudio;
+              audioInputsRef.current = unlockedAudio;
+              setAudioInputs(unlockedAudio);
+              targetAudioId =
+                findMatchingDeviceId(unlockedAudio, savedPrefs.audioId, savedPrefs.audioLabel) ||
+                pickPreferredAudioInput(unlockedAudio) ||
+                '';
+            }
+          } catch {
+            // Fall back to saved ID or system default constraints.
+          }
+        }
+        if (!targetAudioId && savedPrefs.audioId) {
+          targetAudioId = savedPrefs.audioId;
+        }
+
+        const audioAlreadyMatches = doesOpenedTrackMatchTarget({
+          hasStream: audioStreamRef.current !== null && Boolean(graphRef.current?.hasGuitarStream),
+          openedId: openedAudioIdRef.current,
+          requestedId: requestedAudioIdRef.current,
+          openedLabel: openedAudioLabelRef.current,
+          targetId: targetAudioId,
+          devices: knownAudio,
+        });
+        if (audioAlreadyMatches) {
+          setIsAudioInputArmed(true);
+          return true;
+        }
+
+        requestedAudioIdRef.current = targetAudioId || '__default__';
+        setIsArmingAudio(true);
+
+        try {
+          const nextAudio = await navigator.mediaDevices.getUserMedia({
+            video: false,
+            audio: buildAudioConstraints(targetAudioId),
+          });
+
+          if (!isEnabledRef.current || gen !== audioArmGenRef.current) {
+            stopStreamTracks(nextAudio);
+            return false;
+          }
+
+          stopStreamTracks(audioStreamRef.current);
+          audioStreamRef.current = nextAudio;
+
+          const { ctx } = ensureAudioOutputBus();
+          if (isAudioContextInterrupted(ctx.state)) {
+            void ctx.resume().catch(() => {});
+          }
+
+          const audioTrack = nextAudio.getAudioTracks()[0];
+          const actualAudioId = audioTrack?.getSettings?.().deviceId;
+          openedAudioIdRef.current = actualAudioId || targetAudioId || '__default__';
+          const audioLabel = audioTrack?.label ?? '';
+          openedAudioLabelRef.current = audioLabel;
+          activeAudioLabelRef.current = audioLabel;
+          const trackSettings = audioTrack?.getSettings?.() as
+            | (MediaTrackSettings & { latency?: number })
+            | undefined;
+          const savedSyncMs = loadSavedSyncCompensationMs(audioLabel);
+          const resolvedSyncMs =
+            savedSyncMs ??
+            estimateDefaultSyncCompensationMs(
+              ctx.baseLatency,
+              ctx.outputLatency,
+              trackSettings?.latency,
+            );
+          syncCompensationMsRef.current = resolvedSyncMs;
+          setSyncCompensationMsState(resolvedSyncMs);
+
+          const graph = ensurePreviewGraph();
+          graph.setSyncCompensationMs(resolvedSyncMs);
+          graph.attachGuitarStream(nextAudio);
+          setDetectedChannels(graph.detectedChannels);
+          setIsAudioInputArmed(true);
+          setRecordingError(null);
+
+          await refreshDevices(
+            openedCameraIdRef.current ?? undefined,
+            openedAudioIdRef.current ?? undefined,
+          );
+          if (isTrackPlayingRef.current && isAudioContextInterrupted(ctx.state)) {
+            void ctx.resume().catch(() => {});
+          }
+          return true;
+        } catch (err: unknown) {
+          if (isEnabledRef.current && gen === audioArmGenRef.current) {
+            setRecordingError(formatMediaError(err));
+          }
+          return false;
+        } finally {
+          if (gen === audioArmGenRef.current) {
+            setIsArmingAudio(false);
+          }
+        }
+      };
+
+      const promise = run().finally(() => {
+        if (audioArmInFlightRef.current === promise) {
+          audioArmInFlightRef.current = null;
+        }
+      });
+      audioArmInFlightRef.current = promise;
+      return promise;
+    },
+    [ensureAudioOutputBus, ensurePreviewGraph, refreshDevices],
+  );
+
+  const armAudioInput = useCallback(() => armAudioInputInternal(), [armAudioInputInternal]);
+
+  const setSelectedAudioId = useCallback(
+    (deviceId: string) => {
+      setCameraError(null);
+      setRecordingError(null);
+      openedAudioIdRef.current = null;
+      openedAudioLabelRef.current = '';
+      requestedAudioIdRef.current = null;
+      const label = audioInputsRef.current.find((d) => d.deviceId === deviceId)?.label ?? '';
+      savedDevicePrefsRef.current = {
+        ...savedDevicePrefsRef.current,
+        audioId: deviceId,
+        audioLabel: label,
+      };
+      saveRecorderDevicePrefs({ audioId: deviceId, audioLabel: label });
+      selectedAudioIdRef.current = deviceId;
+      setSelectedAudioIdState(deviceId);
+      if (isEnabledRef.current) {
+        void armAudioInputInternal(deviceId);
+      }
+    },
+    [armAudioInputInternal],
+  );
+
+  const setMonitorGuitarWithArm = useCallback(
+    (enabled: boolean) => {
+      monitorGuitarRef.current = enabled;
+      setMonitorGuitar(enabled);
+      if (
+        enabled &&
+        isEnabledRef.current &&
+        !audioStreamRef.current &&
+        !nativeAudioActiveRef.current
+      ) {
+        void armAudioInputInternal();
+      }
+    },
+    [armAudioInputInternal],
+  );
+
+  // Acquire/update video stream without touching CoreAudio while live song playback is active.
+  // Calling getUserMedia({ audio }) on macOS WKWebView triggers a ~0.5-1s CoreAudio HAL
+  // reconfiguration across active speakers, so audio input is deferred until playback pauses
+  // (silent auto-arm) or the user explicitly starts Recording / Calibration / Auto-Balance / Arm Now.
   useEffect(() => {
     if (!isEnabled) {
+      audioArmGenRef.current += 1;
+      audioArmInFlightRef.current = null;
       calibrationCleanupRef.current?.();
       calibrationCleanupRef.current = null;
       autoBalanceCleanupRef.current?.();
@@ -533,6 +911,10 @@ export function usePlayAlongRecorder(
 
       graphRef.current?.dispose();
       graphRef.current = null;
+      if (nativeAudioActiveRef.current) {
+        nativeAudioActiveRef.current = false;
+        void stopNativePlayAlongCapture();
+      }
       stopStreamTracks(videoStreamRef.current);
       stopStreamTracks(audioStreamRef.current);
       videoStreamRef.current = null;
@@ -555,29 +937,18 @@ export function usePlayAlongRecorder(
     let raf1 = 0;
     let raf2 = 0;
 
-    const resumePlaybackIfInterrupted = () => {
-      try {
-        const { ctx } = ensureAudioOutputBus();
-        if (isTrackPlayingRef.current && isAudioContextInterrupted(ctx.state)) {
-          void ctx.resume().catch(() => {});
-        }
-      } catch {
-        // Ignore if AudioContext is unavailable.
-      }
-    };
-
     const yieldFrame = () =>
       new Promise<void>((resolve) => {
         window.requestAnimationFrame(() => resolve());
       });
 
-    const openStreams = async () => {
-      // Pre-enumerate devices before getUserMedia so we open the preferred camera/audio interface
-      // directly on the first pass instead of opening defaults and immediately reopening.
+    const openVideoAndPreview = async () => {
+      // Mount passive backing-track loudness tap immediately (never touches CoreAudio input)
+      ensurePreviewGraph();
+
+      const savedPrefs = savedDevicePrefsRef.current;
       let targetCameraId = selectedCameraId;
-      let targetAudioId = selectedAudioId;
       let knownCameras = camerasRef.current;
-      let knownAudio = audioInputsRef.current;
 
       if (!hasAutoPickedDevicesRef.current && navigator.mediaDevices.enumerateDevices) {
         try {
@@ -589,18 +960,22 @@ export function usePlayAlongRecorder(
             knownCameras = preCams;
             camerasRef.current = preCams;
             setCameras(preCams);
-            if (!targetCameraId) targetCameraId = pickPreferredCamera(preCams) ?? '';
+            if (!targetCameraId) {
+              targetCameraId =
+                findMatchingDeviceId(preCams, savedPrefs.cameraId, savedPrefs.cameraLabel) ||
+                pickPreferredCamera(preCams) ||
+                '';
+            }
           }
           if (preAudio.length > 0 && preAudio.some((d) => d.label && !/^Audio Input \d+$/.test(d.label))) {
-            knownAudio = preAudio;
             audioInputsRef.current = preAudio;
             setAudioInputs(preAudio);
-            if (!targetAudioId) targetAudioId = pickPreferredAudioInput(preAudio) ?? '';
           }
         } catch {
-          // Permissions not yet granted; fall back to default constraints.
+          // Permissions not yet granted; fall back to saved IDs or default constraints.
         }
       }
+      if (!targetCameraId && savedPrefs.cameraId) targetCameraId = savedPrefs.cameraId;
 
       const videoAlreadyMatches = doesOpenedTrackMatchTarget({
         hasStream: videoStreamRef.current !== null,
@@ -610,40 +985,19 @@ export function usePlayAlongRecorder(
         targetId: targetCameraId,
         devices: knownCameras,
       });
-      const audioAlreadyMatches = doesOpenedTrackMatchTarget({
-        hasStream: audioStreamRef.current !== null && graphRef.current !== null,
-        openedId: openedAudioIdRef.current,
-        requestedId: requestedAudioIdRef.current,
-        openedLabel: openedAudioLabelRef.current,
-        targetId: targetAudioId,
-        devices: knownAudio,
-      });
-      const needVideo = !videoAlreadyMatches;
-      const needAudio = !audioAlreadyMatches;
 
-      if (!needVideo && !needAudio) {
-        return;
-      }
+      if (!videoAlreadyMatches) {
+        requestedCameraIdRef.current = targetCameraId || '__default__';
+        const nextVideo = await navigator.mediaDevices.getUserMedia({
+          video: buildVideoConstraints(targetCameraId),
+          audio: false,
+        });
 
-      if (needVideo) requestedCameraIdRef.current = targetCameraId || '__default__';
-      if (needAudio) requestedAudioIdRef.current = targetAudioId || '__default__';
+        if (cancelled) {
+          stopStreamTracks(nextVideo);
+          return;
+        }
 
-      // Acquire video first, yield a frame, then acquire guitar audio so AVFoundation camera
-      // initialization and CoreAudio input activation never contend simultaneously with live
-      // song stem playback on macOS WKWebView.
-      const nextVideo = needVideo
-        ? await navigator.mediaDevices.getUserMedia({
-            video: buildVideoConstraints(targetCameraId),
-            audio: false,
-          })
-        : null;
-
-      if (cancelled) {
-        stopStreamTracks(nextVideo);
-        return;
-      }
-
-      if (nextVideo) {
         stopStreamTracks(videoStreamRef.current);
         videoStreamRef.current = nextVideo;
         const videoTrack = nextVideo.getVideoTracks()[0];
@@ -651,69 +1005,6 @@ export function usePlayAlongRecorder(
         openedCameraIdRef.current = actualCamId || targetCameraId || '__default__';
         openedCameraLabelRef.current = videoTrack?.label ?? '';
         setPreviewStream(nextVideo);
-        resumePlaybackIfInterrupted();
-      }
-
-      if (needVideo && needAudio) {
-        await yieldFrame();
-        if (cancelled) return;
-      }
-
-      const nextAudio = needAudio
-        ? await navigator.mediaDevices.getUserMedia({
-            video: false,
-            audio: buildAudioConstraints(targetAudioId),
-          })
-        : null;
-
-      if (cancelled) {
-        stopStreamTracks(nextAudio);
-        return;
-      }
-
-      if (nextAudio) {
-        graphRef.current?.dispose();
-        stopStreamTracks(audioStreamRef.current);
-        audioStreamRef.current = nextAudio;
-
-        const { ctx, mixOutputBus } = ensureAudioOutputBus();
-        if (isAudioContextInterrupted(ctx.state)) {
-          void ctx.resume().catch(() => {});
-        }
-
-        const audioTrack = nextAudio.getAudioTracks()[0];
-        const actualAudioId = audioTrack?.getSettings?.().deviceId;
-        openedAudioIdRef.current = actualAudioId || targetAudioId || '__default__';
-        const audioLabel = audioTrack?.label ?? '';
-        openedAudioLabelRef.current = audioLabel;
-        activeAudioLabelRef.current = audioLabel;
-        const trackSettings = audioTrack?.getSettings?.() as
-          | (MediaTrackSettings & { latency?: number })
-          | undefined;
-        const savedSyncMs = loadSavedSyncCompensationMs(audioLabel);
-        const resolvedSyncMs =
-          savedSyncMs ??
-          estimateDefaultSyncCompensationMs(
-            ctx.baseLatency,
-            ctx.outputLatency,
-            trackSettings?.latency,
-          );
-        syncCompensationMsRef.current = resolvedSyncMs;
-        setSyncCompensationMsState(resolvedSyncMs);
-
-        const graph = new PlayAlongAudioGraph({
-          ctx,
-          mixOutputBus,
-          guitarStream: nextAudio,
-          channelMode,
-          guitarGain: guitarGainRef.current,
-          backingGain: backingGainRef.current,
-          monitorGuitar,
-          syncCompensationMs: resolvedSyncMs,
-        });
-        graphRef.current = graph;
-        setDetectedChannels(graph.detectedChannels);
-        resumePlaybackIfInterrupted();
       }
 
       setCameraError(null);
@@ -722,16 +1013,30 @@ export function usePlayAlongRecorder(
         openedCameraIdRef.current ?? undefined,
         openedAudioIdRef.current ?? undefined,
       );
-      resumePlaybackIfInterrupted();
+      if (cancelled) return;
+
+      // On Desktop, immediately start input-only native Rust CoreAudio capture — NEVER calls
+      // WebKit getUserMedia({ audio }), so guitar/mic meters are live immediately with ZERO
+      // speaker dropout even while a song is playing! On Web fallback, defer until paused.
+      if (
+        (isTauriRuntime() || !isTrackPlayingRef.current) &&
+        audioStreamRef.current === null &&
+        !nativeAudioActiveRef.current
+      ) {
+        await yieldFrame();
+        if (cancelled) return;
+        if (!isTauriRuntime() && isTrackPlayingRef.current) return;
+        await armAudioInputInternal();
+      }
     };
 
     // Defer hardware stream initialization by two animation frames so the split-pane UI paints
-    // smoothly first without competing with AVFoundation/CoreAudio stream bring-up.
+    // smoothly first without competing with AVFoundation camera bring-up.
     raf1 = window.requestAnimationFrame(() => {
       if (cancelled) return;
       raf2 = window.requestAnimationFrame(() => {
         if (cancelled) return;
-        void openStreams().catch((err: unknown) => {
+        void openVideoAndPreview().catch((err: unknown) => {
           if (cancelled) return;
           stopStreamTracks(videoStreamRef.current);
           videoStreamRef.current = null;
@@ -756,9 +1061,23 @@ export function usePlayAlongRecorder(
       window.cancelAnimationFrame(raf2);
       navigator.mediaDevices.removeEventListener?.('devicechange', handleDeviceChange);
     };
-    // Intentionally exclude live audio gain/channel/monitor knobs so tweaking them never restarts hardware streams.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEnabled, selectedCameraId, selectedAudioId, ensureAudioOutputBus, refreshDevices]);
+  }, [isEnabled, selectedCameraId, ensurePreviewGraph, refreshDevices, armAudioInputInternal]);
+
+  // Silently auto-arm guitar audio the instant song playback pauses/stops so CoreAudio capture
+  // initializes while speakers are quiet (zero audible interruption) and stays warm for recording.
+  useEffect(() => {
+    if (!isEnabled || isTrackPlaying || !previewStream || isAudioInputArmed || isArmingAudio) {
+      return;
+    }
+    void armAudioInputInternal();
+  }, [
+    isEnabled,
+    isTrackPlaying,
+    previewStream,
+    isAudioInputArmed,
+    isArmingAudio,
+    armAudioInputInternal,
+  ]);
 
   // Always release hardware camera, mic, audio graph, and unfinished file handles on unmount
   useEffect(() => {
@@ -781,6 +1100,10 @@ export function usePlayAlongRecorder(
       if (openSink) void openSink.cancel();
       graphRef.current?.dispose();
       graphRef.current = null;
+      if (nativeAudioActiveRef.current) {
+        nativeAudioActiveRef.current = false;
+        void stopNativePlayAlongCapture();
+      }
       stopStreamTracks(videoStreamRef.current);
       stopStreamTracks(audioStreamRef.current);
       videoStreamRef.current = null;
@@ -837,15 +1160,18 @@ export function usePlayAlongRecorder(
 
   const runSyncCalibration = useCallback(async () => {
     if (statusRef.current !== 'ready') return;
+    if (isTrackPlayingRef.current) {
+      onStopTrackPlayback();
+    }
+    if (!graphRef.current?.hasGuitarStream) {
+      const armed = await armAudioInputInternal();
+      if (!armed) return;
+    }
     const graph = graphRef.current;
     if (!graph) return;
 
     calibrationCleanupRef.current?.();
     calibrationCleanupRef.current = null;
-
-    if (isTrackPlayingRef.current) {
-      onStopTrackPlayback();
-    }
 
     const { ctx } = ensureAudioOutputBus();
     if (isAudioContextInterrupted(ctx.state)) {
@@ -994,7 +1320,7 @@ export function usePlayAlongRecorder(
     }, 6);
 
     calibrationCleanupRef.current = cleanup;
-  }, [ensureAudioOutputBus, onStopTrackPlayback, setSyncCompensationMs]);
+  }, [armAudioInputInternal, ensureAudioOutputBus, onStopTrackPlayback, setSyncCompensationMs]);
 
   const applyBalanceSuggestion = useCallback(() => {
     const rec = passiveObserverRef.current.evaluate(guitarGainRef.current, backingGainRef.current);
@@ -1019,6 +1345,10 @@ export function usePlayAlongRecorder(
 
   const runAutoBalance = useCallback(async () => {
     if (statusRef.current !== 'ready') return;
+    if (!graphRef.current?.hasGuitarStream) {
+      const armed = await armAudioInputInternal();
+      if (!armed) return;
+    }
     const graph = graphRef.current;
     if (!graph) return;
 
@@ -1118,13 +1448,21 @@ export function usePlayAlongRecorder(
     }, 50);
 
     autoBalanceCleanupRef.current = cleanup;
-  }, [ensureAudioOutputBus, onStartTrackPlayback, onStopTrackPlayback]);
+  }, [armAudioInputInternal, ensureAudioOutputBus, onStartTrackPlayback, onStopTrackPlayback]);
 
   const startRecording = useCallback(async () => {
     if (statusRef.current !== 'ready') return;
     const videoStream = videoStreamRef.current;
+    if (!videoStream) {
+      setRecordingError('Camera is not ready yet.');
+      return;
+    }
+    if (!graphRef.current?.hasGuitarStream) {
+      const armed = await armAudioInputInternal();
+      if (!armed) return;
+    }
     const graph = graphRef.current;
-    if (!videoStream || !graph) {
+    if (!graph || !graph.hasGuitarStream) {
       setRecordingError('Camera or audio graph is not ready yet.');
       return;
     }
@@ -1152,9 +1490,22 @@ export function usePlayAlongRecorder(
       return;
     }
 
+    let recordedAudioStream: MediaStream;
+    try {
+      recordedAudioStream = await graph.prepareRecordingStreamAsync();
+    } catch (err: unknown) {
+      await sink.cancel();
+      setRecordingError(formatRecordingError(err, 'Could not initialize recording audio mixer.'));
+      return;
+    }
+
+    if (nativeAudioActiveRef.current) {
+      await setNativePlayAlongStreaming(true);
+    }
+
     const combinedStream = new MediaStream([
       ...videoStream.getVideoTracks(),
-      ...graph.recordedStream.getAudioTracks(),
+      ...recordedAudioStream.getAudioTracks(),
     ]);
 
     const recorderOptions: MediaRecorderOptions = {
@@ -1167,6 +1518,10 @@ export function usePlayAlongRecorder(
     try {
       recorder = new MediaRecorder(combinedStream, recorderOptions);
     } catch (err: unknown) {
+      if (nativeAudioActiveRef.current && !monitorGuitarRef.current) {
+        void setNativePlayAlongStreaming(false);
+      }
+      graph.releaseRecordingBranch();
       await sink.cancel();
       setRecordingError(formatRecordingError(err, 'Failed to initialize video encoder.'));
       return;
@@ -1210,7 +1565,14 @@ export function usePlayAlongRecorder(
     } else if (syncWithPlayback && !isTrackPlayingRef.current) {
       onStartTrackPlayback();
     }
-  }, [ensureAudioOutputBus, songTitle, syncWithPlayback, onStartTrackPlayback, emitElapsed]);
+  }, [
+    armAudioInputInternal,
+    ensureAudioOutputBus,
+    songTitle,
+    syncWithPlayback,
+    onStartTrackPlayback,
+    emitElapsed,
+  ]);
 
   const stopRecording = useCallback(async () => {
     const recorder = mediaRecorderRef.current;
@@ -1245,6 +1607,10 @@ export function usePlayAlongRecorder(
       setRecordingError(formatRecordingError(err, 'Failed to save recorded video.'));
       setRecordingPhase('idle');
     } finally {
+      if (nativeAudioActiveRef.current && !monitorGuitarRef.current) {
+        void setNativePlayAlongStreaming(false);
+      }
+      graphRef.current?.releaseRecordingBranch();
       recorder.ondataavailable = null;
       recorder.onstop = null;
       recorder.onerror = null;
@@ -1265,6 +1631,8 @@ export function usePlayAlongRecorder(
       status,
       error: effectiveError,
       previewStream: effectivePreviewStream,
+      isAudioInputArmed: effectiveIsAudioInputArmed,
+      isArmingAudio: effectiveIsArmingAudio,
       cameras,
       audioInputs,
       selectedCameraId,
@@ -1291,7 +1659,7 @@ export function usePlayAlongRecorder(
       setChannelMode,
       setGuitarGain,
       setBackingGain,
-      setMonitorGuitar,
+      setMonitorGuitar: setMonitorGuitarWithArm,
       setSyncWithPlayback,
       setMirrorPreview,
       setSyncCompensationMs,
@@ -1302,6 +1670,7 @@ export function usePlayAlongRecorder(
       applyBalanceSuggestion,
       startRecording,
       stopRecording,
+      armAudioInput,
       revealLastSaved,
       refreshDevices,
       resetPreview,
@@ -1310,6 +1679,8 @@ export function usePlayAlongRecorder(
       status,
       effectiveError,
       effectivePreviewStream,
+      effectiveIsAudioInputArmed,
+      effectiveIsArmingAudio,
       cameras,
       audioInputs,
       selectedCameraId,
@@ -1335,6 +1706,7 @@ export function usePlayAlongRecorder(
       setSelectedAudioId,
       setGuitarGain,
       setBackingGain,
+      setMonitorGuitarWithArm,
       setSyncCompensationMs,
       runSyncCalibration,
       cancelSyncCalibration,
@@ -1343,6 +1715,7 @@ export function usePlayAlongRecorder(
       applyBalanceSuggestion,
       startRecording,
       stopRecording,
+      armAudioInput,
       revealLastSaved,
       refreshDevices,
       resetPreview,

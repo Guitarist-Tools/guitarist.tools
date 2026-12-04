@@ -1,15 +1,21 @@
+import { createNativeGuitarBridgeNode } from './nativeGuitarBridgeWorklet';
 import { resolveChannelIndices, type RecordingChannelMode } from './recordingUtils';
 import { clampSyncCompensationMs } from './recordingSyncCalibration';
 
 export interface PlayAlongAudioGraphOptions {
   readonly ctx: AudioContext;
   readonly mixOutputBus: GainNode;
-  readonly guitarStream: MediaStream;
+  /** Optional Web MediaStream; null when using native Rust CoreAudio capture or before arming. */
+  readonly guitarStream: MediaStream | null;
   readonly channelMode: RecordingChannelMode;
   readonly guitarGain: number;
   readonly backingGain: number;
   readonly monitorGuitar: boolean;
   readonly syncCompensationMs: number;
+  /** Optional isolated AudioContext factory (defaults to a dedicated playback-hint context). */
+  readonly createMeterContext?: () => AudioContext;
+  /** Optional AudioWorklet bridge factory for unit testing native PCM mode. */
+  readonly createNativeBridgeNode?: (ctx: AudioContext) => Promise<AudioWorkletNode | null>;
 }
 
 export interface PlayAlongLoudnessSnapshot {
@@ -29,6 +35,34 @@ export interface PlayAlongLoudnessSnapshot {
   readonly rawBackingRms: number;
 }
 
+interface RecordingBranchNodes {
+  readonly guitarSource: MediaStreamAudioSourceNode | null;
+  readonly nativeBridgeNode: AudioWorkletNode | null;
+  readonly splitter: ChannelSplitterNode | null;
+  readonly merger: ChannelMergerNode | null;
+  readonly guitarGainNode: GainNode;
+  readonly backingSyncDelayNode: DelayNode;
+  readonly backingGainNode: GainNode;
+  readonly monitorGainNode: GainNode;
+  readonly safetyLimiter: DynamicsCompressorNode;
+  readonly recordDestination: MediaStreamAudioDestinationNode;
+  monitorConnected: boolean;
+}
+
+interface GuitarMeterNodes {
+  readonly meterCtx: AudioContext;
+  readonly ownsMeterCtx: boolean;
+  readonly guitarSource: MediaStreamAudioSourceNode;
+  readonly splitter: ChannelSplitterNode;
+  readonly merger: ChannelMergerNode;
+  readonly guitarAnalyser: AnalyserNode;
+  readonly silentSink: GainNode;
+  readonly buffer: Float32Array<ArrayBuffer>;
+}
+
+const ANALYSER_FFT_SIZE = 512;
+const NATIVE_LEVEL_STALE_MS = 350;
+
 function measureBufferStats(buf: Float32Array): { readonly peak: number; readonly rms: number } {
   let peak = 0;
   let sumSq = 0;
@@ -42,171 +76,325 @@ function measureBufferStats(buf: Float32Array): { readonly peak: number; readonl
   return { peak: Math.min(1, peak), rms: Math.min(1, rms) };
 }
 
+function createIsolatedMeterContext(factory?: () => AudioContext): AudioContext | null {
+  try {
+    return factory ? factory() : new AudioContext({ latencyHint: 'playback' });
+  } catch {
+    return null;
+  }
+}
+
+function safeDisconnect(node: AudioNode | null | undefined, target?: AudioNode): void {
+  if (!node) return;
+  try {
+    if (target) {
+      node.disconnect(target);
+    } else {
+      node.disconnect();
+    }
+  } catch {
+    // Node was already disconnected during teardown.
+  }
+}
+
+function wireSplitterToStereoMerger(
+  splitter: ChannelSplitterNode,
+  merger: ChannelMergerNode,
+  mode: RecordingChannelMode,
+  sourceChannels: number,
+): void {
+  safeDisconnect(splitter);
+  const [leftCh, rightCh] = resolveChannelIndices(mode, sourceChannels);
+  splitter.connect(merger, leftCh, 0);
+  splitter.connect(merger, rightCh, 1);
+}
+
 /**
- * Web Audio routing graph that blends the active Track Extraction mix bus with live
- * guitar input into a single stereo MediaStream for MediaRecorder, plus round-trip
- * latency compensation on the recorded backing branch, optional headphone monitoring,
- * and dual-channel pre/post loudness metering for zero-monitoring auto-balancing.
+ * Web Audio routing graph for Play-Along Video Recording.
+ *
+ * - **Native Desktop mode (macOS/Windows/Linux Tauri):** Guitar/mic capture runs in Rust via
+ *   input-only `cpal` CoreAudio (`HALOutput`) — never touching WebKit's `getUserMedia({ audio })`
+ *   or `VoiceProcessingIO`. During preview, only a single passive `backingAnalyser` taps the song
+ *   mix bus while Rust streams 16-byte level packets; during recording or monitoring, Rust streams
+ *   stereo Int16 PCM into a lazy `NativeGuitarBridgeProcessor` AudioWorkletNode.
+ * - **Web fallback mode:** Isolates `MediaStreamAudioSourceNode` metering onto a dedicated
+ *   `AudioContext` during preview and lazily attaches the recording branch only while capturing.
  */
 export class PlayAlongAudioGraph {
   private readonly ctx: AudioContext;
   private readonly mixOutputBus: GainNode;
-  private readonly guitarSource: MediaStreamAudioSourceNode;
-  private readonly splitter: ChannelSplitterNode;
-  private readonly merger: ChannelMergerNode;
-  private readonly guitarGainNode: GainNode;
-  private readonly backingSyncDelayNode: DelayNode;
-  private readonly backingGainNode: GainNode;
-  private readonly monitorGainNode: GainNode;
-  private readonly safetyLimiter: DynamicsCompressorNode;
-  private readonly recordDestination: MediaStreamAudioDestinationNode;
-  private readonly guitarAnalyser: AnalyserNode;
+  private readonly createMeterContextFactory?: () => AudioContext;
+  private readonly createNativeBridgeFactory: (ctx: AudioContext) => Promise<AudioWorkletNode | null>;
   private readonly backingAnalyser: AnalyserNode;
-  private readonly guitarBuffer: Float32Array<ArrayBuffer>;
   private readonly backingBuffer: Float32Array<ArrayBuffer>;
-  private readonly sourceChannels: number;
+
+  private guitarStream: MediaStream | null = null;
+  private guitarMeter: GuitarMeterNodes | null = null;
+  private hasNativeInput = false;
+  private nativeGuitarPeak = 0;
+  private nativeGuitarRms = 0;
+  private nativeLevelUpdatedAt = 0;
+
+  private sourceChannels = 2;
+  private currentChannelMode: RecordingChannelMode;
   private currentGuitarGain: number;
   private currentBackingGain: number;
-  private monitorConnected = false;
+  private currentMonitorGuitar: boolean;
+  private currentSyncCompensationMs: number;
+  private isRecordingActive = false;
+  private recordingBranch: RecordingBranchNodes | null = null;
+  private pendingNativeBranch: Promise<RecordingBranchNodes> | null = null;
   private disposed = false;
 
   constructor(options: PlayAlongAudioGraphOptions) {
     const { ctx, mixOutputBus, guitarStream } = options;
     this.ctx = ctx;
     this.mixOutputBus = mixOutputBus;
+    this.createMeterContextFactory = options.createMeterContext;
+    this.createNativeBridgeFactory = options.createNativeBridgeNode ?? createNativeGuitarBridgeNode;
+    this.currentChannelMode = options.channelMode;
     this.currentGuitarGain = Math.max(0, Math.min(2, options.guitarGain));
     this.currentBackingGain = Math.max(0, Math.min(2, options.backingGain));
+    this.currentMonitorGuitar = options.monitorGuitar;
+    this.currentSyncCompensationMs = clampSyncCompensationMs(options.syncCompensationMs);
 
-    this.guitarSource = ctx.createMediaStreamSource(guitarStream);
-    this.guitarSource.channelInterpretation = 'discrete';
-
-    const trackChannels = guitarStream.getAudioTracks()[0]?.getSettings().channelCount ?? 2;
-    this.sourceChannels = Math.max(
-      1,
-      Math.min(8, Math.max(this.guitarSource.channelCount, trackChannels)),
-    );
-
-    this.splitter = ctx.createChannelSplitter(this.sourceChannels);
-    this.merger = ctx.createChannelMerger(2);
-
-    this.guitarGainNode = ctx.createGain();
-    this.guitarGainNode.gain.value = this.currentGuitarGain;
-
-    // Delays ONLY the backing track branch entering the recorder (NOT your live headphones!)
-    // so your guitar (delayed by headphone output + USB/WebKit input capture latency) locks on the beat.
-    this.backingSyncDelayNode = ctx.createDelay(1.0);
-    this.backingSyncDelayNode.delayTime.value =
-      clampSyncCompensationMs(options.syncCompensationMs) / 1000;
-
-    this.backingGainNode = ctx.createGain();
-    this.backingGainNode.gain.value = this.currentBackingGain;
-
-    this.monitorGainNode = ctx.createGain();
-    this.monitorGainNode.gain.value = options.monitorGuitar ? 1 : 0;
-
-    // Gentle broadcast safety limiter so loud stems + high-gain guitar never clip the recorded video
-    this.safetyLimiter = ctx.createDynamicsCompressor();
-    this.safetyLimiter.threshold.value = -1.5;
-    this.safetyLimiter.knee.value = 6;
-    this.safetyLimiter.ratio.value = 10;
-    this.safetyLimiter.attack.value = 0.002;
-    this.safetyLimiter.release.value = 0.06;
-
-    this.recordDestination = ctx.createMediaStreamDestination();
-
-    // Tap PRE-fader guitar (merger) and PRE-fader backing mix (mixOutputBus) so loudness balancing
-    // and sync calibration always observe true source energy regardless of slider position.
-    this.guitarAnalyser = ctx.createAnalyser();
-    this.guitarAnalyser.fftSize = 1024;
-    this.guitarAnalyser.smoothingTimeConstant = 0.25;
-    this.guitarBuffer = new Float32Array(new ArrayBuffer(this.guitarAnalyser.fftSize * 4));
-
+    // Single passive pre-fader analyser tap on the song mix bus (zero latency, zero DSP overhead)
     this.backingAnalyser = ctx.createAnalyser();
-    this.backingAnalyser.fftSize = 1024;
+    this.backingAnalyser.fftSize = ANALYSER_FFT_SIZE;
     this.backingAnalyser.smoothingTimeConstant = 0.25;
     this.backingBuffer = new Float32Array(new ArrayBuffer(this.backingAnalyser.fftSize * 4));
-
-    // Wire guitar path: source -> splitter -> merger (stereo) -> guitarGain -> limiter -> recorder
-    this.guitarSource.connect(this.splitter);
-    this.applyChannelRouting(options.channelMode);
-    this.merger.connect(this.guitarGainNode);
-    this.merger.connect(this.guitarAnalyser);
-    this.guitarGainNode.connect(this.safetyLimiter);
-
-    // Optional software headphone monitor: keep disconnected from ctx.destination while muted so
-    // attaching the recorder graph during live playback never perturbs the active AudioContext output bus.
-    this.guitarGainNode.connect(this.monitorGainNode);
-    if (options.monitorGuitar) {
-      this.monitorGainNode.connect(ctx.destination);
-      this.monitorConnected = true;
-    }
-
-    // Wire Track Extraction master mix tap -> syncDelay -> backingGain -> limiter -> recorder
-    this.mixOutputBus.connect(this.backingSyncDelayNode);
     this.mixOutputBus.connect(this.backingAnalyser);
-    this.backingSyncDelayNode.connect(this.backingGainNode);
-    this.backingGainNode.connect(this.safetyLimiter);
-    this.safetyLimiter.connect(this.recordDestination);
-  }
 
-  public get recordedStream(): MediaStream {
-    return this.recordDestination.stream;
+    if (guitarStream) {
+      this.attachGuitarStream(guitarStream);
+    }
   }
 
   public get detectedChannels(): number {
     return this.sourceChannels;
   }
 
+  public get hasGuitarStream(): boolean {
+    return this.hasNativeInput || this.guitarStream !== null;
+  }
+
+  /** Enables native Rust CoreAudio/WASAPI/ALSA input mode (zero WebKit getUserMedia audio). */
+  public enableNativeInput(channels: number): void {
+    if (this.disposed) return;
+    this.teardownGuitarMeter();
+    this.guitarStream = null;
+    this.hasNativeInput = true;
+    this.sourceChannels = Math.max(1, Math.min(8, Math.round(channels || 2)));
+    if (this.currentMonitorGuitar) {
+      void this.ensureNativeRecordingBranch().catch(() => {});
+    }
+  }
+
+  /** Feeds pre-fader guitar peak/RMS computed in Rust (zero WebAudio work during preview). */
+  public updateNativeGuitarLevels(peak: number, rms: number): void {
+    if (this.disposed) return;
+    this.nativeGuitarPeak = Math.max(0, Math.min(1, peak));
+    this.nativeGuitarRms = Math.max(0, Math.min(1, rms));
+    this.nativeLevelUpdatedAt = performance.now();
+  }
+
+  /** Transfers a raw stereo Int16 PCM chunk from Rust directly into the AudioWorklet ring buffer. */
+  public pushNativeGuitarPcm(sampleRate: number, pcmBuffer: ArrayBuffer): void {
+    if (this.disposed) return;
+    const bridge = this.recordingBranch?.nativeBridgeNode;
+    if (!bridge) return;
+    bridge.port.postMessage({ type: 'pcm', sampleRate, buffer: pcmBuffer }, [pcmBuffer]);
+  }
+
+  /**
+   * Attaches (or swaps) a Web MediaStream on an isolated metering AudioContext (browser fallback).
+   */
+  public attachGuitarStream(guitarStream: MediaStream): void {
+    if (this.disposed) return;
+    if (this.guitarStream === guitarStream && this.guitarMeter !== null) return;
+
+    const wasRecording = this.isRecordingActive;
+    this.hasNativeInput = false;
+    this.teardownRecordingBranch();
+    this.teardownGuitarMeter();
+
+    this.guitarStream = guitarStream;
+
+    const isolatedCtx = createIsolatedMeterContext(this.createMeterContextFactory);
+    const meterCtx = isolatedCtx ?? this.ctx;
+    const ownsMeterCtx = isolatedCtx !== null && isolatedCtx !== this.ctx;
+    if (ownsMeterCtx && meterCtx.state === 'suspended') {
+      void meterCtx.resume().catch(() => {});
+    }
+
+    const guitarSource = meterCtx.createMediaStreamSource(guitarStream);
+    guitarSource.channelInterpretation = 'discrete';
+
+    const trackChannels = guitarStream.getAudioTracks()[0]?.getSettings().channelCount ?? 2;
+    this.sourceChannels = Math.max(
+      1,
+      Math.min(8, Math.max(guitarSource.channelCount, trackChannels)),
+    );
+
+    const splitter = meterCtx.createChannelSplitter(this.sourceChannels);
+    const merger = meterCtx.createChannelMerger(2);
+
+    const guitarAnalyser = meterCtx.createAnalyser();
+    guitarAnalyser.fftSize = ANALYSER_FFT_SIZE;
+    guitarAnalyser.smoothingTimeConstant = 0.25;
+    const buffer = new Float32Array(new ArrayBuffer(guitarAnalyser.fftSize * 4));
+
+    const silentSink = meterCtx.createGain();
+    silentSink.gain.value = 0;
+
+    guitarSource.connect(splitter);
+    wireSplitterToStereoMerger(splitter, merger, this.currentChannelMode, this.sourceChannels);
+    merger.connect(guitarAnalyser);
+    if (ownsMeterCtx) {
+      guitarAnalyser.connect(silentSink);
+      silentSink.connect(meterCtx.destination);
+    }
+
+    this.guitarMeter = {
+      meterCtx,
+      ownsMeterCtx,
+      guitarSource,
+      splitter,
+      merger,
+      guitarAnalyser,
+      silentSink,
+      buffer,
+    };
+
+    if (wasRecording || this.currentMonitorGuitar) {
+      this.ensureWebRecordingBranch();
+    }
+  }
+
+  /** Lazily attaches the mixed backing+guitar recording pipeline (native or Web) and returns its MediaStream. */
+  public async prepareRecordingStreamAsync(): Promise<MediaStream> {
+    if (!this.hasGuitarStream) {
+      throw new Error('Guitar audio input must be active before recording.');
+    }
+    this.isRecordingActive = true;
+    const branch = this.hasNativeInput
+      ? await this.ensureNativeRecordingBranch()
+      : this.ensureWebRecordingBranch();
+    branch.nativeBridgeNode?.port.postMessage({ type: 'reset' });
+    return branch.recordDestination.stream;
+  }
+
+  /** Synchronous convenience wrapper for Web MediaStream recording (used by existing tests). */
+  public prepareRecordingStream(): MediaStream {
+    if (!this.guitarStream) {
+      throw new Error('Guitar audio input must be armed before recording.');
+    }
+    this.isRecordingActive = true;
+    const branch = this.ensureWebRecordingBranch();
+    return branch.recordDestination.stream;
+  }
+
+  /** Detaches the recording pipeline from the live song AudioContext once recording stops. */
+  public releaseRecordingBranch(): void {
+    this.isRecordingActive = false;
+    if (!this.currentMonitorGuitar) {
+      this.teardownRecordingBranch();
+    }
+  }
+
   public setChannelMode(mode: RecordingChannelMode): void {
     if (this.disposed) return;
-    try {
-      this.splitter.disconnect();
-    } catch {
-      // Already disconnected.
+    this.currentChannelMode = mode;
+    if (this.guitarMeter) {
+      wireSplitterToStereoMerger(
+        this.guitarMeter.splitter,
+        this.guitarMeter.merger,
+        mode,
+        this.sourceChannels,
+      );
     }
-    this.applyChannelRouting(mode);
+    if (this.recordingBranch?.splitter && this.recordingBranch.merger) {
+      wireSplitterToStereoMerger(
+        this.recordingBranch.splitter,
+        this.recordingBranch.merger,
+        mode,
+        this.sourceChannels,
+      );
+    }
   }
 
   public setGuitarGain(value: number): void {
     if (this.disposed) return;
     const clamped = Math.max(0, Math.min(2, value));
     this.currentGuitarGain = clamped;
-    this.guitarGainNode.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.012);
+    if (this.recordingBranch) {
+      this.recordingBranch.guitarGainNode.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.012);
+    }
   }
 
   public setBackingGain(value: number): void {
     if (this.disposed) return;
     const clamped = Math.max(0, Math.min(2, value));
     this.currentBackingGain = clamped;
-    this.backingGainNode.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.012);
+    if (this.recordingBranch) {
+      this.recordingBranch.backingGainNode.gain.setTargetAtTime(clamped, this.ctx.currentTime, 0.012);
+    }
   }
 
   public setMonitorGuitar(enabled: boolean): void {
     if (this.disposed) return;
-    if (enabled && !this.monitorConnected) {
-      this.monitorGainNode.connect(this.ctx.destination);
-      this.monitorConnected = true;
-    } else if (!enabled && this.monitorConnected) {
-      try {
-        this.monitorGainNode.disconnect(this.ctx.destination);
-      } catch {
-        // Already disconnected.
+    this.currentMonitorGuitar = enabled;
+    if (enabled) {
+      if (!this.hasGuitarStream) return;
+      if (this.hasNativeInput) {
+        void this.ensureNativeRecordingBranch()
+          .then((branch) => {
+            if (this.disposed || !this.currentMonitorGuitar) return;
+            this.connectMonitorGain(branch);
+          })
+          .catch(() => {});
+        return;
       }
-      this.monitorConnected = false;
+      const branch = this.ensureWebRecordingBranch();
+      this.connectMonitorGain(branch);
+      return;
     }
-    this.monitorGainNode.gain.setTargetAtTime(enabled ? 1 : 0, this.ctx.currentTime, 0.012);
+
+    if (this.recordingBranch) {
+      if (this.recordingBranch.monitorConnected) {
+        safeDisconnect(this.recordingBranch.monitorGainNode, this.ctx.destination);
+        this.recordingBranch.monitorConnected = false;
+      }
+      this.recordingBranch.monitorGainNode.gain.setTargetAtTime(0, this.ctx.currentTime, 0.012);
+      if (!this.isRecordingActive) {
+        this.teardownRecordingBranch();
+      }
+    }
   }
 
   public setSyncCompensationMs(ms: number): void {
     if (this.disposed) return;
-    const delaySec = clampSyncCompensationMs(ms) / 1000;
-    this.backingSyncDelayNode.delayTime.setTargetAtTime(delaySec, this.ctx.currentTime, 0.015);
+    const clamped = clampSyncCompensationMs(ms);
+    this.currentSyncCompensationMs = clamped;
+    if (this.recordingBranch) {
+      this.recordingBranch.backingSyncDelayNode.delayTime.setTargetAtTime(
+        clamped / 1000,
+        this.ctx.currentTime,
+        0.015,
+      );
+    }
   }
 
   public readGuitarPeakLevel(): number {
     if (this.disposed) return 0;
-    this.guitarAnalyser.getFloatTimeDomainData(this.guitarBuffer);
-    return measureBufferStats(this.guitarBuffer).peak;
+    if (this.hasNativeInput) {
+      return performance.now() - this.nativeLevelUpdatedAt <= NATIVE_LEVEL_STALE_MS
+        ? this.nativeGuitarPeak
+        : 0;
+    }
+    if (!this.guitarMeter) return 0;
+    this.guitarMeter.guitarAnalyser.getFloatTimeDomainData(this.guitarMeter.buffer);
+    return measureBufferStats(this.guitarMeter.buffer).peak;
   }
 
   public readLoudnessSnapshot(): PlayAlongLoudnessSnapshot {
@@ -221,10 +409,22 @@ export class PlayAlongAudioGraph {
         rawBackingRms: 0,
       };
     }
-    this.guitarAnalyser.getFloatTimeDomainData(this.guitarBuffer);
     this.backingAnalyser.getFloatTimeDomainData(this.backingBuffer);
-    const g = measureBufferStats(this.guitarBuffer);
     const b = measureBufferStats(this.backingBuffer);
+
+    let g: { readonly peak: number; readonly rms: number };
+    if (this.hasNativeInput) {
+      const fresh = performance.now() - this.nativeLevelUpdatedAt <= NATIVE_LEVEL_STALE_MS;
+      g = fresh
+        ? { peak: this.nativeGuitarPeak, rms: this.nativeGuitarRms }
+        : { peak: 0, rms: 0 };
+    } else if (this.guitarMeter) {
+      this.guitarMeter.guitarAnalyser.getFloatTimeDomainData(this.guitarMeter.buffer);
+      g = measureBufferStats(this.guitarMeter.buffer);
+    } else {
+      g = { peak: 0, rms: 0 };
+    }
+
     return {
       guitarPeak: Math.min(1, g.peak * this.currentGuitarGain),
       guitarRms: Math.min(1, g.rms * this.currentGuitarGain),
@@ -239,40 +439,167 @@ export class PlayAlongAudioGraph {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    try {
-      this.mixOutputBus.disconnect(this.backingSyncDelayNode);
-    } catch {
-      // Already disconnected.
+    this.isRecordingActive = false;
+    this.hasNativeInput = false;
+    this.teardownRecordingBranch();
+    this.teardownGuitarMeter();
+    this.guitarStream = null;
+    safeDisconnect(this.mixOutputBus, this.backingAnalyser);
+    safeDisconnect(this.backingAnalyser);
+  }
+
+  private connectMonitorGain(branch: RecordingBranchNodes): void {
+    if (!branch.monitorConnected) {
+      branch.monitorGainNode.connect(this.ctx.destination);
+      branch.monitorConnected = true;
     }
-    try {
-      this.mixOutputBus.disconnect(this.backingAnalyser);
-    } catch {
-      // Already disconnected.
-    }
-    const nodes: AudioNode[] = [
-      this.guitarSource,
-      this.splitter,
-      this.merger,
-      this.guitarGainNode,
-      this.backingSyncDelayNode,
-      this.backingGainNode,
-      this.monitorGainNode,
-      this.safetyLimiter,
-      this.guitarAnalyser,
-      this.backingAnalyser,
-    ];
-    for (const node of nodes) {
-      try {
-        node.disconnect();
-      } catch {
-        // Ignore teardown disconnect errors.
-      }
+    branch.monitorGainNode.gain.setTargetAtTime(1, this.ctx.currentTime, 0.012);
+  }
+
+  private teardownGuitarMeter(): void {
+    const meter = this.guitarMeter;
+    if (!meter) return;
+    this.guitarMeter = null;
+    safeDisconnect(meter.guitarSource);
+    safeDisconnect(meter.splitter);
+    safeDisconnect(meter.merger);
+    safeDisconnect(meter.guitarAnalyser);
+    safeDisconnect(meter.silentSink);
+    if (meter.ownsMeterCtx && meter.meterCtx.state !== 'closed') {
+      void meter.meterCtx.close().catch(() => {});
     }
   }
 
-  private applyChannelRouting(mode: RecordingChannelMode): void {
-    const [leftCh, rightCh] = resolveChannelIndices(mode, this.sourceChannels);
-    this.splitter.connect(this.merger, leftCh, 0);
-    this.splitter.connect(this.merger, rightCh, 1);
+  private buildSharedBranchTail(): {
+    readonly guitarGainNode: GainNode;
+    readonly backingSyncDelayNode: DelayNode;
+    readonly backingGainNode: GainNode;
+    readonly monitorGainNode: GainNode;
+    readonly safetyLimiter: DynamicsCompressorNode;
+    readonly recordDestination: MediaStreamAudioDestinationNode;
+    readonly monitorConnected: boolean;
+  } {
+    const ctx = this.ctx;
+    const guitarGainNode = ctx.createGain();
+    guitarGainNode.gain.value = this.currentGuitarGain;
+
+    const backingSyncDelayNode = ctx.createDelay(1.0);
+    backingSyncDelayNode.delayTime.value = this.currentSyncCompensationMs / 1000;
+
+    const backingGainNode = ctx.createGain();
+    backingGainNode.gain.value = this.currentBackingGain;
+
+    const monitorGainNode = ctx.createGain();
+    monitorGainNode.gain.value = this.currentMonitorGuitar ? 1 : 0;
+
+    const safetyLimiter = ctx.createDynamicsCompressor();
+    safetyLimiter.threshold.value = -1.5;
+    safetyLimiter.knee.value = 6;
+    safetyLimiter.ratio.value = 10;
+    safetyLimiter.attack.value = 0.002;
+    safetyLimiter.release.value = 0.06;
+
+    const recordDestination = ctx.createMediaStreamDestination();
+
+    guitarGainNode.connect(safetyLimiter);
+    guitarGainNode.connect(monitorGainNode);
+
+    let monitorConnected = false;
+    if (this.currentMonitorGuitar) {
+      monitorGainNode.connect(ctx.destination);
+      monitorConnected = true;
+    }
+
+    this.mixOutputBus.connect(backingSyncDelayNode);
+    backingSyncDelayNode.connect(backingGainNode);
+    backingGainNode.connect(safetyLimiter);
+    safetyLimiter.connect(recordDestination);
+
+    return {
+      guitarGainNode,
+      backingSyncDelayNode,
+      backingGainNode,
+      monitorGainNode,
+      safetyLimiter,
+      recordDestination,
+      monitorConnected,
+    };
+  }
+
+  private async ensureNativeRecordingBranch(): Promise<RecordingBranchNodes> {
+    if (this.recordingBranch?.nativeBridgeNode) return this.recordingBranch;
+    if (this.pendingNativeBranch) return this.pendingNativeBranch;
+
+    const init = (async () => {
+      const bridge = await this.createNativeBridgeFactory(this.ctx);
+      if (!bridge) {
+        throw new Error('AudioWorklet bridge is unavailable for native audio recording.');
+      }
+      if (this.disposed || !this.hasNativeInput) {
+        safeDisconnect(bridge);
+        throw new Error('Recording graph was disposed before native bridge initialized.');
+      }
+      this.teardownRecordingBranch();
+      const tail = this.buildSharedBranchTail();
+      bridge.connect(tail.guitarGainNode);
+      const branch: RecordingBranchNodes = {
+        guitarSource: null,
+        nativeBridgeNode: bridge,
+        splitter: null,
+        merger: null,
+        ...tail,
+      };
+      this.recordingBranch = branch;
+      return branch;
+    })().finally(() => {
+      this.pendingNativeBranch = null;
+    });
+
+    this.pendingNativeBranch = init;
+    return init;
+  }
+
+  private ensureWebRecordingBranch(): RecordingBranchNodes {
+    if (this.recordingBranch?.guitarSource) return this.recordingBranch;
+    if (!this.guitarStream) {
+      throw new Error('Cannot wire recording branch before guitar stream is attached.');
+    }
+
+    const ctx = this.ctx;
+    const guitarSource = ctx.createMediaStreamSource(this.guitarStream);
+    guitarSource.channelInterpretation = 'discrete';
+    const splitter = ctx.createChannelSplitter(this.sourceChannels);
+    const merger = ctx.createChannelMerger(2);
+
+    const tail = this.buildSharedBranchTail();
+    guitarSource.connect(splitter);
+    wireSplitterToStereoMerger(splitter, merger, this.currentChannelMode, this.sourceChannels);
+    merger.connect(tail.guitarGainNode);
+
+    this.recordingBranch = {
+      guitarSource,
+      nativeBridgeNode: null,
+      splitter,
+      merger,
+      ...tail,
+    };
+    return this.recordingBranch;
+  }
+
+  private teardownRecordingBranch(): void {
+    const branch = this.recordingBranch;
+    if (!branch) return;
+    this.recordingBranch = null;
+    safeDisconnect(this.mixOutputBus, branch.backingSyncDelayNode);
+    safeDisconnect(branch.monitorGainNode, this.ctx.destination);
+    safeDisconnect(branch.guitarSource);
+    safeDisconnect(branch.nativeBridgeNode);
+    safeDisconnect(branch.splitter);
+    safeDisconnect(branch.merger);
+    safeDisconnect(branch.guitarGainNode);
+    safeDisconnect(branch.backingSyncDelayNode);
+    safeDisconnect(branch.backingGainNode);
+    safeDisconnect(branch.monitorGainNode);
+    safeDisconnect(branch.safetyLimiter);
   }
 }

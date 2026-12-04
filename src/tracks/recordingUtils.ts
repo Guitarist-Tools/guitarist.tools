@@ -242,3 +242,135 @@ export function doesOpenedTrackMatchTarget(options: {
   if (!targetDevice) return false;
   return targetDevice.label.trim().toLowerCase() === normalizedOpenedLabel;
 }
+
+const RECORDER_DEVICES_STORAGE_KEY = 'gt:video-recorder-devices:v1';
+
+export interface SavedRecorderDevicePrefs {
+  readonly cameraId: string;
+  readonly cameraLabel: string;
+  readonly audioId: string;
+  readonly audioLabel: string;
+}
+
+const EMPTY_RECORDER_DEVICE_PREFS: SavedRecorderDevicePrefs = {
+  cameraId: '',
+  cameraLabel: '',
+  audioId: '',
+  audioLabel: '',
+};
+
+/** Loads last-used camera and audio interface preferences for single-pass stream acquisition. */
+export function loadSavedRecorderDevicePrefs(): SavedRecorderDevicePrefs {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) {
+      return EMPTY_RECORDER_DEVICE_PREFS;
+    }
+    const raw = window.localStorage.getItem(RECORDER_DEVICES_STORAGE_KEY);
+    if (!raw) return EMPTY_RECORDER_DEVICE_PREFS;
+    const parsed = JSON.parse(raw) as Partial<SavedRecorderDevicePrefs>;
+    return {
+      cameraId: typeof parsed.cameraId === 'string' ? parsed.cameraId : '',
+      cameraLabel: typeof parsed.cameraLabel === 'string' ? parsed.cameraLabel : '',
+      audioId: typeof parsed.audioId === 'string' ? parsed.audioId : '',
+      audioLabel: typeof parsed.audioLabel === 'string' ? parsed.audioLabel : '',
+    };
+  } catch {
+    return EMPTY_RECORDER_DEVICE_PREFS;
+  }
+}
+
+/** Persists the active camera or audio interface preference so future opens skip fallback probing. */
+export function saveRecorderDevicePrefs(patch: Partial<SavedRecorderDevicePrefs>): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const prev = loadSavedRecorderDevicePrefs();
+    const next: SavedRecorderDevicePrefs = {
+      cameraId: patch.cameraId ?? prev.cameraId,
+      cameraLabel: patch.cameraLabel ?? prev.cameraLabel,
+      audioId: patch.audioId ?? prev.audioId,
+      audioLabel: patch.audioLabel ?? prev.audioLabel,
+    };
+    window.localStorage.setItem(RECORDER_DEVICES_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
+
+/** Finds a device matching a saved deviceId first, then falling back to a case-insensitive label match. */
+export function findMatchingDeviceId(
+  devices: readonly SimpleMediaDevice[],
+  savedId: string,
+  savedLabel: string,
+): string {
+  if (savedId && devices.some((d) => d.deviceId === savedId)) {
+    return savedId;
+  }
+  const normalizedLabel = savedLabel.trim().toLowerCase();
+  if (!normalizedLabel) return '';
+  return devices.find((d) => d.label.trim().toLowerCase() === normalizedLabel)?.deviceId ?? '';
+}
+
+export interface PostOpenDeviceResolution {
+  readonly selectedId: string;
+  /** True when the already-opened stream should be kept without closing/reopening hardware. */
+  readonly adoptOpenedStream: boolean;
+}
+
+/**
+ * Reconciles the first-pass opened MediaStream track against newly enumerated device labels.
+ * Prevents WKWebView double-open churn (opening default hardware, then closing and reopening it
+ * 40ms later when enumerateDevices finally reveals real deviceIds) while still upgrading from
+ * a built-in laptop mic to a dedicated guitar interface when one is discovered.
+ */
+export function resolvePostOpenDeviceSelection(options: {
+  readonly kind: 'video' | 'audio';
+  readonly devices: readonly SimpleMediaDevice[];
+  readonly openedId: string | null;
+  readonly openedLabel: string;
+  readonly savedId: string;
+  readonly savedLabel: string;
+}): PostOpenDeviceResolution {
+  const { kind, devices, openedId, openedLabel, savedId, savedLabel } = options;
+  if (devices.length === 0) {
+    return { selectedId: '', adoptOpenedStream: true };
+  }
+
+  const normalizedOpenedLabel = openedLabel.trim().toLowerCase();
+  const matchedOpened =
+    (openedId ? devices.find((d) => d.deviceId === openedId) : undefined) ??
+    (normalizedOpenedLabel
+      ? devices.find((d) => d.label.trim().toLowerCase() === normalizedOpenedLabel)
+      : undefined);
+
+  const savedMatchId = findMatchingDeviceId(devices, savedId, savedLabel);
+  if (savedMatchId) {
+    return {
+      selectedId: savedMatchId,
+      adoptOpenedStream: !openedId || matchedOpened?.deviceId === savedMatchId,
+    };
+  }
+
+  if (kind === 'video') {
+    const resolvedId = matchedOpened?.deviceId ?? pickPreferredCamera(devices);
+    // Keep the already-streaming camera alive rather than tearing it down right after preview appears.
+    return { selectedId: resolvedId, adoptOpenedStream: true };
+  }
+
+  const preferredGuitarId = pickPreferredAudioInput(devices);
+  const preferredDevice = devices.find((d) => d.deviceId === preferredGuitarId);
+  const openedIsGuitar =
+    isGuitarInterfaceLabel(openedLabel) ||
+    (matchedOpened ? isGuitarInterfaceLabel(matchedOpened.label) : false);
+  const preferredIsGuitar = preferredDevice ? isGuitarInterfaceLabel(preferredDevice.label) : false;
+
+  if (matchedOpened && (openedIsGuitar || !preferredIsGuitar)) {
+    return { selectedId: matchedOpened.deviceId, adoptOpenedStream: true };
+  }
+  if (!matchedOpened && !preferredIsGuitar) {
+    return { selectedId: preferredGuitarId, adoptOpenedStream: true };
+  }
+  if (matchedOpened && matchedOpened.deviceId === preferredGuitarId) {
+    return { selectedId: preferredGuitarId, adoptOpenedStream: true };
+  }
+  return { selectedId: preferredGuitarId, adoptOpenedStream: false };
+}

@@ -1,17 +1,22 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { getSharedAudioContext } from '../../audio/audioContext';
-import { getWebChannelOptions, type WebInputChannelMode } from '../../audio/channelSelection';
 import { NOTES } from '../../domain/music';
 import { formatTuningShortName, getTuningStringsLowToHigh } from '../../domain/tuning';
-import { tunerEngine } from '../../audio/tunerEngine';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
+import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { Button, Card } from '../ui/Primitives';
 import styles from './ChromaticTuner.module.css';
 
 const IN_TUNE_CENTS = 5;
 const HOLD_MS = 1100;
 const IDLE_SMOOTHED = { midi: null as number | null, cents: 0, hz: 0, live: false };
+
+interface LivePitchSample {
+  readonly midiNote: number;
+  readonly cents: number;
+  readonly frequency: number;
+}
 
 /** Precision Chromatic Tuner synced to the user's global 6-, 7-, or 8-string guitar tuning. */
 export function ChromaticTuner() {
@@ -20,30 +25,31 @@ export function ChromaticTuner() {
   const tuning = data.guitarTuning;
   const targetStrings = getTuningStringsLowToHigh(tuning);
   const tuningName = formatTuningShortName(tuning);
-  const snap = useSyncExternalStore(tunerEngine.subscribe, tunerEngine.getSnapshot);
+  const [isEnabled, setIsEnabled] = useState(false);
+  const pitch = useLivePitch(isEnabled);
   const [rawSmoothed, setSmoothed] = useState(IDLE_SMOOTHED);
-  const releaseLeaseRef = useRef<(() => void) | null>(null);
-  const isConnected = snap.status === 'connected';
+  const latestPitchRef = useRef<LivePitchSample | null>(null);
+  const isConnected = pitch.isListening;
   const smoothed = isConnected ? rawSmoothed : IDLE_SMOOTHED;
 
   useEffect(() => {
-    return () => {
-      releaseLeaseRef.current?.();
-      releaseLeaseRef.current = null;
-    };
-  }, []);
+    latestPitchRef.current =
+      pitch.isListening && pitch.midiNote !== null
+        ? { midiNote: pitch.midiNote, cents: pitch.cents, frequency: pitch.frequency }
+        : null;
+  }, [pitch.isListening, pitch.midiNote, pitch.cents, pitch.frequency]);
 
   useEffect(() => {
     if (!isConnected) return;
 
     let rafId = 0;
     let avgCents = 0;
-    let held = tunerEngine.getSnapshot().pitch;
+    let held: LivePitchSample | null = latestPitchRef.current;
     let heldAt = 0;
 
     const tick = () => {
       rafId = window.requestAnimationFrame(tick);
-      const livePitch = tunerEngine.getSnapshot().pitch;
+      const livePitch = latestPitchRef.current;
       const now = performance.now();
       if (livePitch) {
         held = livePitch;
@@ -108,28 +114,28 @@ export function ChromaticTuner() {
         </div>
 
         <div className={styles.connControls}>
-          {snap.devices.length > 1 && (
+          {pitch.devices.length > 1 && (
             <select
               className={styles.deviceSelect}
-              value={snap.selectedDeviceId}
-              onChange={(e) => tunerEngine.selectDevice(e.target.value)}
+              value={pitch.selectedDeviceId}
+              onChange={(e) => pitch.selectDevice(e.target.value)}
               aria-label="Audio input device"
             >
-              {snap.devices.map((d, i) => (
-                <option key={d.deviceId || i} value={d.deviceId}>
+              {pitch.devices.map((d, i) => (
+                <option key={d.id || i} value={d.id}>
                   {d.label || `Audio Input ${i + 1}`}
                 </option>
               ))}
             </select>
           )}
-          {isConnected && snap.detectedChannelCount >= 2 && (
+          {isConnected && pitch.channelOptions.length > 0 && (
             <select
               className={styles.deviceSelect}
-              value={snap.channelMode}
-              onChange={(e) => tunerEngine.setChannelMode(e.target.value as WebInputChannelMode)}
+              value={pitch.channelMode}
+              onChange={(e) => pitch.setChannelMode(e.target.value)}
               aria-label="Audio input channel"
             >
-              {getWebChannelOptions(snap.detectedChannelCount).map((opt) => (
+              {pitch.channelOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -140,17 +146,17 @@ export function ChromaticTuner() {
             variant={isConnected ? 'secondary' : 'primary'}
             icon={isConnected ? 'mic_off' : 'mic'}
             onClick={() => {
-              if (isConnected) {
-                releaseLeaseRef.current?.();
-                releaseLeaseRef.current = null;
-                tunerEngine.disconnect();
+              if (isConnected || pitch.isConnecting) {
+                setIsEnabled(false);
+              } else if (isEnabled) {
+                pitch.retry();
               } else {
-                releaseLeaseRef.current?.();
-                releaseLeaseRef.current = tunerEngine.acquire();
+                primeLivePitchAudioContext();
+                setIsEnabled(true);
               }
             }}
           >
-            {snap.status === 'connecting'
+            {pitch.isConnecting
               ? t('common.loading')
               : isConnected
                 ? t('tuner.stop')
@@ -159,9 +165,9 @@ export function ChromaticTuner() {
         </div>
       </div>
 
-      {snap.error && (
+      {pitch.error && (
         <div className={styles.errorBanner} role="alert">
-          {snap.error}
+          {pitch.error}
         </div>
       )}
 

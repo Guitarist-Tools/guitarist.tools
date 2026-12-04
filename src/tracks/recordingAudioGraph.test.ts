@@ -1,0 +1,222 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PlayAlongAudioGraph } from './recordingAudioGraph';
+
+function createFakeAudioContext() {
+  const created = {
+    mediaStreamSource: 0,
+    mediaStreamDestination: 0,
+    compressor: 0,
+    delay: 0,
+    analyser: 0,
+    gain: 0,
+    closed: false,
+  };
+  const makeNode = (extra: Record<string, unknown> = {}) => ({
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    ...extra,
+  });
+  const ctx = {
+    state: 'running',
+    currentTime: 0,
+    destination: makeNode(),
+    resume: vi.fn().mockResolvedValue(undefined),
+    close: vi.fn().mockImplementation(async () => {
+      created.closed = true;
+    }),
+    createMediaStreamSource: vi.fn(() => {
+      created.mediaStreamSource += 1;
+      return makeNode({ channelCount: 4, channelInterpretation: 'speakers' });
+    }),
+    createMediaStreamDestination: vi.fn(() => {
+      created.mediaStreamDestination += 1;
+      return makeNode({ stream: { id: 'recorded-stream' } as unknown as MediaStream });
+    }),
+    createDynamicsCompressor: vi.fn(() => {
+      created.compressor += 1;
+      return makeNode({
+        threshold: { value: 0 },
+        knee: { value: 0 },
+        ratio: { value: 1 },
+        attack: { value: 0 },
+        release: { value: 0 },
+      });
+    }),
+    createDelay: vi.fn(() => {
+      created.delay += 1;
+      return makeNode({
+        delayTime: { value: 0, setTargetAtTime: vi.fn() },
+      });
+    }),
+    createChannelSplitter: vi.fn(() => makeNode()),
+    createChannelMerger: vi.fn(() => makeNode()),
+    createGain: vi.fn(() => {
+      created.gain += 1;
+      return makeNode({
+        gain: { value: 1, setTargetAtTime: vi.fn() },
+      });
+    }),
+    createAnalyser: vi.fn(() => {
+      created.analyser += 1;
+      return makeNode({
+        fftSize: 512,
+        smoothingTimeConstant: 0.25,
+        getFloatTimeDomainData: vi.fn((arr: Float32Array) => {
+          arr.fill(0.25);
+        }),
+      });
+    }),
+  };
+  return { ctx: ctx as unknown as AudioContext, created };
+}
+
+function createFakeStream(): MediaStream {
+  return {
+    getAudioTracks: () => [
+      {
+        getSettings: () => ({ channelCount: 4 }),
+      },
+    ],
+  } as unknown as MediaStream;
+}
+
+describe('PlayAlongAudioGraph', () => {
+  it('keeps the live song AudioContext isolated from MediaStream input, limiter, delay, and MediaStreamDestination during preview', () => {
+    const song = createFakeAudioContext();
+    const meter = createFakeAudioContext();
+    const mixOutputBus = song.ctx.createGain();
+
+    const graph = new PlayAlongAudioGraph({
+      ctx: song.ctx,
+      mixOutputBus,
+      guitarStream: createFakeStream(),
+      channelMode: 'ch1-2',
+      guitarGain: 0.8,
+      backingGain: 1.0,
+      monitorGuitar: false,
+      syncCompensationMs: 140,
+      createMeterContext: () => meter.ctx,
+    });
+
+    // Live song context ONLY gets one passive AnalyserNode tap during preview!
+    expect(song.created.mediaStreamSource).toBe(0);
+    expect(song.created.mediaStreamDestination).toBe(0);
+    expect(song.created.compressor).toBe(0);
+    expect(song.created.delay).toBe(0);
+    expect(song.created.analyser).toBe(1);
+
+    // Guitar metering runs on its own isolated context
+    expect(meter.created.mediaStreamSource).toBe(1);
+    expect(meter.created.analyser).toBe(1);
+    expect(graph.detectedChannels).toBe(4);
+
+    // Live loudness readings work cleanly in preview mode
+    const snap = graph.readLoudnessSnapshot();
+    expect(snap.rawGuitarPeak).toBeCloseTo(0.25, 3);
+    expect(snap.rawBackingRms).toBeCloseTo(0.25, 3);
+
+    // Lazily attaches recording branch ONLY when recording starts
+    const recorded = graph.prepareRecordingStream();
+    expect(recorded).toBeTruthy();
+    expect(song.created.mediaStreamSource).toBe(1);
+    expect(song.created.mediaStreamDestination).toBe(1);
+    expect(song.created.compressor).toBe(1);
+    expect(song.created.delay).toBe(1);
+
+    // Releases recording branch back to isolated preview when recording stops
+    graph.releaseRecordingBranch();
+    graph.dispose();
+    expect(meter.created.closed).toBe(true);
+  });
+
+  it('supports previewing with guitarStream=null (zero CoreAudio capture) and lazily attaching guitar later', () => {
+    const song = createFakeAudioContext();
+    const meter = createFakeAudioContext();
+    const createMeterContext = vi.fn(() => meter.ctx);
+    const mixOutputBus = song.ctx.createGain();
+
+    const graph = new PlayAlongAudioGraph({
+      ctx: song.ctx,
+      mixOutputBus,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 0.7,
+      backingGain: 1.0,
+      monitorGuitar: false,
+      syncCompensationMs: 140,
+      createMeterContext,
+    });
+
+    // Zero meter context and zero MediaStream nodes while playback runs uninterrupted
+    expect(graph.hasGuitarStream).toBe(false);
+    expect(createMeterContext).not.toHaveBeenCalled();
+    expect(song.created.mediaStreamSource).toBe(0);
+    expect(song.created.analyser).toBe(1);
+
+    // Backing track meter still reads live while guitar reads 0
+    const beforeArm = graph.readLoudnessSnapshot();
+    expect(beforeArm.rawBackingRms).toBeCloseTo(0.25, 3);
+    expect(beforeArm.rawGuitarPeak).toBe(0);
+
+    // Attaching guitar stream later spins up isolated metering without touching song AudioContext
+    graph.attachGuitarStream(createFakeStream());
+    expect(graph.hasGuitarStream).toBe(true);
+    expect(createMeterContext).toHaveBeenCalledTimes(1);
+    expect(song.created.mediaStreamSource).toBe(0);
+    expect(graph.readLoudnessSnapshot().rawGuitarPeak).toBeCloseTo(0.25, 3);
+
+    graph.dispose();
+    expect(meter.created.closed).toBe(true);
+  });
+
+  it('supports native Rust CoreAudio mode with live levels during preview and AudioWorklet PCM during recording', async () => {
+    const song = createFakeAudioContext();
+    const mixOutputBus = song.ctx.createGain();
+    const postMessage = vi.fn();
+    const fakeBridgeNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: { postMessage },
+    } as unknown as AudioWorkletNode;
+
+    const graph = new PlayAlongAudioGraph({
+      ctx: song.ctx,
+      mixOutputBus,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 1.0,
+      backingGain: 1.0,
+      monitorGuitar: false,
+      syncCompensationMs: 90,
+      createNativeBridgeNode: async () => fakeBridgeNode,
+    });
+
+    graph.enableNativeInput(4);
+    graph.updateNativeGuitarLevels(0.6, 0.35);
+
+    // Zero MediaStreamAudioSourceNode / compressor / delay on song AudioContext during preview!
+    expect(graph.hasGuitarStream).toBe(true);
+    expect(graph.detectedChannels).toBe(4);
+    expect(song.created.mediaStreamSource).toBe(0);
+    expect(song.created.mediaStreamDestination).toBe(0);
+    expect(song.created.compressor).toBe(0);
+    expect(graph.readGuitarPeakLevel()).toBeCloseTo(0.6, 3);
+    expect(graph.readLoudnessSnapshot().rawGuitarRms).toBeCloseTo(0.35, 3);
+
+    // Recording attaches AudioWorklet bridge (still 0 MediaStreamAudioSourceNode!)
+    const recorded = await graph.prepareRecordingStreamAsync();
+    expect(recorded).toBeTruthy();
+    expect(song.created.mediaStreamSource).toBe(0);
+    expect(song.created.mediaStreamDestination).toBe(1);
+
+    const pcm = new Int16Array([1000, -1000]).buffer;
+    graph.pushNativeGuitarPcm(48_000, pcm);
+    expect(postMessage).toHaveBeenCalledWith(
+      { type: 'pcm', sampleRate: 48_000, buffer: pcm },
+      [pcm],
+    );
+
+    graph.releaseRecordingBranch();
+    graph.dispose();
+  });
+});

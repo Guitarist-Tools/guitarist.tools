@@ -98,6 +98,7 @@ interface StemMixerProps {
 }
 
 const FULL_VIEW_WINDOW: TimelineViewportWindow = { startRatio: 0, endRatio: 1, spanRatio: 1 };
+const EMPTY_LOOP_SEGMENTS: readonly TrackLoopRange[] = [];
 const DEFAULT_STEM_MIX_STATE = { volume: 1, isMuted: false, isSolo: false } as const;
 const QUICK_LOOP_SPAN_SEC = 8;
 const MIX_PRESET_SAVE_DEBOUNCE_MS = 220;
@@ -1147,9 +1148,10 @@ export function StemMixer({
     initialSectionQuery,
   ]);
 
+  const { forceResync: forceResyncTab } = tabAlignment;
   const handleForceResync = useCallback(() => {
-    void tabAlignment.forceResync();
-  }, [tabAlignment]);
+    void forceResyncTab();
+  }, [forceResyncTab]);
 
   const handleSongSeek = useCallback(
     (targetTime: number) => {
@@ -1323,10 +1325,14 @@ export function StemMixer({
 
   const songPanePct = Math.round((1 - effectiveVideoSplitRatio) * 100);
   const videoPanePct = 100 - songPanePct;
-  const splitStyle = {
-    '--song-pane-fr': `${songPanePct}fr`,
-    '--video-pane-fr': `${videoPanePct}fr`,
-  } as CSSProperties;
+  const splitStyle = useMemo(
+    () =>
+      ({
+        '--song-pane-fr': `${songPanePct}fr`,
+        '--video-pane-fr': `${videoPanePct}fr`,
+      }) as CSSProperties,
+    [songPanePct, videoPanePct],
+  );
 
   const isRecorderRecording = recorder.status === 'recording';
   const isRecorderBusy = isRecorderRecording || recorder.status === 'saving';
@@ -1603,7 +1609,7 @@ export function StemMixer({
           downbeatRatios={downbeatRatios}
           chapters={songChapters}
           selectedChapterIds={selectedChapterIds}
-          selectedChapterSegments={draftLoop ? [] : chapterSelection.segments}
+          selectedChapterSegments={draftLoop ? EMPTY_LOOP_SEGMENTS : chapterSelection.segments}
           onChapterClick={handleChapterClick}
           zoom={zoom}
           viewWindow={viewWindow}

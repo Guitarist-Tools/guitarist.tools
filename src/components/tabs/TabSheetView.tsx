@@ -8,6 +8,11 @@ import {
   type PackedTabSystem,
 } from '../../domain/tabSheetLayout';
 import {
+  buildVirtualSystemLayout,
+  computeVirtualSystemWindow,
+  shouldKeepVirtualWindow,
+} from '../../domain/tabSheetVirtualization';
+import {
   DEFAULT_GUITAR_TUNING_CONFIG,
   formatTuningSummary,
   getTuningStringLabels,
@@ -834,6 +839,112 @@ export const TabSheetView = memo(function TabSheetView({
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
 
+  const shouldVirtualize = autoScrollMode === 'container-top' && systems.length > 14;
+  const virtualLayout = useMemo(
+    () =>
+      shouldVirtualize
+        ? buildVirtualSystemLayout(systems, stringLabels.length, safeZoom)
+        : null,
+    [shouldVirtualize, systems, stringLabels.length, safeZoom],
+  );
+
+  const [virtualRange, setVirtualRange] = useState<{ startIdx: number; endIdx: number }>({
+    startIdx: 0,
+    endIdx: 12,
+  });
+  const lastCursorPosRef = useRef<TabPos | null>(activeCursor);
+
+  const renderStart = shouldVirtualize
+    ? Math.max(0, Math.min(virtualRange.startIdx, Math.max(0, systems.length - 1)))
+    : 0;
+  const renderEnd = shouldVirtualize
+    ? Math.max(renderStart, Math.min(virtualRange.endIdx, systems.length - 1))
+    : systems.length - 1;
+
+  const virtualTopSpacerPx =
+    shouldVirtualize && virtualLayout && renderStart > 0
+      ? Math.max(0, (virtualLayout.offsets[renderStart] ?? 0) - virtualLayout.gapPx)
+      : 0;
+  const virtualBottomSpacerPx =
+    shouldVirtualize && virtualLayout && renderEnd < systems.length - 1
+      ? Math.max(
+          0,
+          virtualLayout.totalHeight -
+            ((virtualLayout.offsets[renderEnd] ?? 0) + (virtualLayout.heights[renderEnd] ?? 0)) -
+            virtualLayout.gapPx,
+        )
+      : 0;
+
+  const virtualRangeRef = useRef({ startIdx: renderStart, endIdx: renderEnd });
+  useEffect(() => {
+    virtualRangeRef.current = { startIdx: renderStart, endIdx: renderEnd };
+  }, [renderStart, renderEnd]);
+
+  // Keep only visible + overscan system rows mounted inside scroll viewports so 200+ bar
+  // Synced Tabs stay ~3k DOM nodes instead of 30k+ and resize/re-pack in <15ms.
+  useEffect(() => {
+    if (!shouldVirtualize || !virtualLayout) return;
+    const root = sheetRef.current;
+    const scroller = (root?.closest('[data-tab-scroll-viewport]') as HTMLElement | null) ?? null;
+    if (!scroller) return;
+
+    const commitWindow = (force: boolean) => {
+      const scrollTop = scroller.scrollTop;
+      const viewportHeight = scroller.clientHeight || 472;
+      const cur = virtualRangeRef.current;
+      if (
+        !force &&
+        shouldKeepVirtualWindow({
+          current: {
+            startIdx: cur.startIdx,
+            endIdx: cur.endIdx,
+            topSpacerPx: 0,
+            bottomSpacerPx: 0,
+          },
+          layout: virtualLayout,
+          scrollTop,
+          viewportHeight,
+          minMarginSystems: 2,
+        })
+      ) {
+        return;
+      }
+      const pinnedBar = lastCursorPosRef.current?.bar;
+      const pinnedSystemIdx =
+        pinnedBar !== undefined ? (barToSystemIdx.get(pinnedBar) ?? -1) : -1;
+      const next = computeVirtualSystemWindow({
+        layout: virtualLayout,
+        scrollTop,
+        viewportHeight,
+        overscanAbove: 3,
+        overscanBelow: 5,
+        pinnedSystemIdx: isPlayingRef.current ? pinnedSystemIdx : -1,
+      });
+      setVirtualRange((prev) =>
+        prev.startIdx === next.startIdx && prev.endIdx === next.endIdx
+          ? prev
+          : { startIdx: next.startIdx, endIdx: next.endIdx },
+      );
+    };
+
+    commitWindow(true);
+
+    let scrollRaf: number | null = null;
+    const onScroll = () => {
+      if (scrollRaf !== null) return;
+      scrollRaf = window.requestAnimationFrame(() => {
+        scrollRaf = null;
+        commitWindow(false);
+      });
+    };
+
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      if (scrollRaf !== null) window.cancelAnimationFrame(scrollRaf);
+    };
+  }, [shouldVirtualize, virtualLayout, barToSystemIdx]);
+
   // Imperative zero-React-render cursor highlighting when `subscribeCursor` is provided
   useEffect(() => {
     if (!subscribeCursor) return;
@@ -880,9 +991,40 @@ export const TabSheetView = memo(function TabSheetView({
     };
 
     const unsub = subscribeCursor((pos) => {
+      lastCursorPosRef.current = pos;
       clearHighlight();
       if (!pos) {
         lastSysIdx = -1;
+        return;
+      }
+
+      const nextSysIdx = barToSystemIdx.get(pos.bar) ?? -1;
+      if (
+        shouldVirtualize &&
+        virtualLayout &&
+        nextSysIdx >= 0 &&
+        (nextSysIdx < renderStart || nextSysIdx > renderEnd)
+      ) {
+        const targetTop = Math.max(0, (virtualLayout.offsets[nextSysIdx] ?? 0) - 8);
+        if (autoScrollMode === 'container-top' && scroller && isPlayingRef.current) {
+          if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
+            scroller.scrollTop = targetTop;
+          }
+        }
+        const nextWin = computeVirtualSystemWindow({
+          layout: virtualLayout,
+          scrollTop: scroller && !isPlayingRef.current ? scroller.scrollTop : targetTop,
+          viewportHeight: scroller?.clientHeight || 472,
+          overscanAbove: 3,
+          overscanBelow: 5,
+          pinnedSystemIdx: nextSysIdx,
+        });
+        setVirtualRange((prev) =>
+          prev.startIdx === nextWin.startIdx && prev.endIdx === nextWin.endIdx
+            ? prev
+            : { startIdx: nextWin.startIdx, endIdx: nextWin.endIdx },
+        );
+        lastSysIdx = nextSysIdx;
         return;
       }
 
@@ -908,26 +1050,29 @@ export const TabSheetView = memo(function TabSheetView({
       }
 
       if (autoScrollMode !== 'none') {
-        const nextSysIdx = barToSystemIdx.get(pos.bar) ?? -1;
         if (nextSysIdx >= 0 && nextSysIdx !== lastSysIdx) {
           lastSysIdx = nextSysIdx;
           const sysEl = systemElByIdx.get(nextSysIdx);
           if (sysEl) {
             if (autoScrollMode === 'container-top' && scroller) {
-              const sysRect = sysEl.getBoundingClientRect();
-              const scrollerRect = scroller.getBoundingClientRect();
-              const isAlreadyVisible =
-                sysRect.top >= scrollerRect.top - 4 && sysRect.bottom <= scrollerRect.bottom + 4;
-              // When paused and clicking a visible bar, keep scroll position steady under the pointer
-              if (!isPlayingRef.current && isAlreadyVisible) {
-                return;
+              if (!isPlayingRef.current) {
+                const sysRect = sysEl.getBoundingClientRect();
+                const scrollerRect = scroller.getBoundingClientRect();
+                const isAlreadyVisible =
+                  sysRect.top >= scrollerRect.top - 4 && sysRect.bottom <= scrollerRect.bottom + 4;
+                // When paused and clicking a visible bar, keep scroll position steady under the pointer
+                if (isAlreadyVisible) {
+                  return;
+                }
               }
               const targetTop =
                 sysEl.offsetParent === scroller
                   ? Math.max(0, sysEl.offsetTop - 8)
                   : Math.max(
                       0,
-                      scroller.scrollTop + (sysRect.top - scrollerRect.top) - 8,
+                      scroller.scrollTop +
+                        (sysEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top) -
+                        8,
                     );
               if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
                 scroller.scrollTop = targetTop;
@@ -944,7 +1089,16 @@ export const TabSheetView = memo(function TabSheetView({
       unsub();
       clearHighlight();
     };
-  }, [subscribeCursor, systems, barToSystemIdx, autoScrollMode]);
+  }, [
+    subscribeCursor,
+    systems,
+    barToSystemIdx,
+    autoScrollMode,
+    shouldVirtualize,
+    virtualLayout,
+    renderStart,
+    renderEnd,
+  ]);
 
   useEffect(() => {
     if (subscribeCursor || autoScrollMode === 'none' || activeSystemIdx < 0 || !activeSystemRef.current) return;
@@ -1184,10 +1338,18 @@ export const TabSheetView = memo(function TabSheetView({
         </div>
       )}
 
-      {systems.map((sys, sysIdx) => {
+      {virtualTopSpacerPx > 0 && (
+        <div
+          style={{ blockSize: `${virtualTopSpacerPx}px`, flexShrink: 0 }}
+          aria-hidden="true"
+        />
+      )}
+
+      {systems.slice(renderStart, renderEnd + 1).map((sys, localIdx) => {
+        const sysIdx = renderStart + localIdx;
         const isSystemActive = !subscribeCursor && sysIdx === activeSystemIdx;
-        // Static below-the-fold deferral via CSS content-visibility: auto (never churns containment classes mid-drag)
-        const isDeferredBelowFold = sysIdx >= 4;
+        // Static below-the-fold deferral via CSS content-visibility: auto (when not virtualized)
+        const isDeferredBelowFold = !shouldVirtualize && sysIdx >= 4;
         const firstBarIdx = sys.bars[0]?.index ?? -1;
         const lastBarIdx = sys.bars[sys.bars.length - 1]?.index ?? -1;
         const systemLoop =
@@ -1218,6 +1380,13 @@ export const TabSheetView = memo(function TabSheetView({
           />
         );
       })}
+
+      {virtualBottomSpacerPx > 0 && (
+        <div
+          style={{ blockSize: `${virtualBottomSpacerPx}px`, flexShrink: 0 }}
+          aria-hidden="true"
+        />
+      )}
     </div>
   );
 });

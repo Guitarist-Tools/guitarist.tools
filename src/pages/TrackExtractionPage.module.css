@@ -1247,6 +1247,7 @@
     overflow-y: auto;
     scrollbar-gutter: stable;
     overscroll-behavior: contain;
+    contain: layout style;
   }
 
   @media (max-width: 960px) {

@@ -6,6 +6,7 @@
     gap: var(--space-3);
     border-color: var(--border-strong);
     min-inline-size: 0;
+    contain: layout style;
   }
 
   .panelRecording {
@@ -313,8 +314,11 @@
     font-size: var(--text-2xs);
     color: var(--text-muted);
     inline-size: 3.3rem;
+    block-size: 1rem;
+    line-height: 1rem;
     text-align: end;
     flex-shrink: 0;
+    contain: strict;
   }
 
   .balanceBanner {

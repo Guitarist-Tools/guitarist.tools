@@ -96,6 +96,8 @@ const RecorderDualMeters = memo(function RecorderDualMeters({
   const trackDbRef = useRef<HTMLSpanElement | null>(null);
 
   useEffect(() => {
+    let lastGuitarText = '';
+    let lastTrackText = '';
     const sync = (snap: RecorderMeterSnapshot) => {
       const gScale = Math.max(0, Math.min(1, snap.guitarLevel));
       const bScale = Math.max(0, Math.min(1, snap.backingLevel));
@@ -105,11 +107,15 @@ const RecorderDualMeters = memo(function RecorderDualMeters({
       if (trackFillRef.current) {
         trackFillRef.current.style.transform = `scaleX(${bScale.toFixed(3)})`;
       }
-      if (guitarDbRef.current) {
-        guitarDbRef.current.textContent = formatDbfs(snap.guitarDbfs);
+      const nextGuitarText = formatDbfs(snap.guitarDbfs);
+      if (guitarDbRef.current && nextGuitarText !== lastGuitarText) {
+        lastGuitarText = nextGuitarText;
+        guitarDbRef.current.textContent = nextGuitarText;
       }
-      if (trackDbRef.current) {
-        trackDbRef.current.textContent = formatDbfs(snap.backingDbfs);
+      const nextTrackText = formatDbfs(snap.backingDbfs);
+      if (trackDbRef.current && nextTrackText !== lastTrackText) {
+        lastTrackText = nextTrackText;
+        trackDbRef.current.textContent = nextTrackText;
       }
     };
     sync(getMeterSnapshot());
@@ -464,19 +470,34 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               <span
                 className={styles.balanceSummary}
                 title={
-                  suggestion?.summary ??
-                  'Play along with the track to observe live guitar vs. track balance'
+                  !recorder.isAudioInputArmed
+                    ? 'Guitar audio input waits until playback pauses or Record is pressed so macOS CoreAudio never interrupts active song playback.'
+                    : suggestion?.summary ??
+                      'Play along with the track to observe live guitar vs. track balance'
                 }
               >
-                {suggestion
-                  ? suggestion.status === 'balanced'
-                    ? `Balanced (${suggestion.currentDiffDb >= 0 ? '+' : ''}${suggestion.currentDiffDb.toFixed(1)} dB)`
-                    : suggestion.status === 'guitar-loud'
-                      ? `Guitar +${suggestion.currentDiffDb.toFixed(1)} dB louder`
-                      : `Guitar ${suggestion.currentDiffDb.toFixed(1)} dB quieter`
-                  : 'Play along to check mix balance…'}
+                {!recorder.isAudioInputArmed
+                  ? recorder.isArmingAudio
+                    ? 'Connecting guitar input…'
+                    : 'Input arms on pause or Record'
+                  : suggestion
+                    ? suggestion.status === 'balanced'
+                      ? `Balanced (${suggestion.currentDiffDb >= 0 ? '+' : ''}${suggestion.currentDiffDb.toFixed(1)} dB)`
+                      : suggestion.status === 'guitar-loud'
+                        ? `Guitar +${suggestion.currentDiffDb.toFixed(1)} dB louder`
+                        : `Guitar ${suggestion.currentDiffDb.toFixed(1)} dB quieter`
+                    : 'Play along to check mix balance…'}
               </span>
-              {suggestion && suggestion.status !== 'balanced' && (
+              {!recorder.isAudioInputArmed && isReady && !recorder.isArmingAudio && (
+                <button
+                  type="button"
+                  className={styles.balanceApplyBtn}
+                  onClick={() => void recorder.armAudioInput()}
+                >
+                  Arm Now
+                </button>
+              )}
+              {recorder.isAudioInputArmed && suggestion && suggestion.status !== 'balanced' && (
                 <button
                   type="button"
                   className={styles.balanceApplyBtn}

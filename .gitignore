@@ -13,6 +13,7 @@ dist-ssr
 playwright-report
 test-results
 src-tauri/target
+crates/*/target
 src-tauri/appimage-libs/
 src-tauri/sidecars/*
 !src-tauri/sidecars/.gitkeep

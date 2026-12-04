@@ -53,15 +53,15 @@ export function mountRigFacadeMock(
               </div>
             </div>
             <div class="gmr-preset-actions" aria-hidden="true">
-              <span class="gm-ui-btn gm-ui-btn-primary gm-ui-btn-static gm-ui-btn-disabled">
+              <span class="gm-ui-btn gm-ui-btn-primary gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
                 <span class="material-symbols-outlined">save</span>
                 <span data-i18n="mock.rig.saveRig">Save Rig</span>
               </span>
-              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled">
+              <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
                 <span class="material-symbols-outlined">content_copy</span>
                 <span data-i18n="mock.rig.saveAsNew">Save as New</span>
               </span>
-              <span class="gm-ui-btn gm-ui-btn-danger gm-ui-btn-static gm-ui-btn-disabled">
+              <span class="gm-ui-btn gm-ui-btn-danger gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
                 <span class="material-symbols-outlined">delete</span>
                 <span data-i18n="mock.rig.delete">Delete</span>
               </span>

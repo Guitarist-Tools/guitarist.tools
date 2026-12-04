@@ -87,7 +87,7 @@
 
   .quickJumpBtn :global(.material-symbols-outlined) {
     font-size: 0.92rem;
-    opacity: 0.85;
+    opacity: 0.95;
   }
 
   .quickJumpLabel {
@@ -134,7 +134,7 @@
 
   .sideLink :global(.material-symbols-outlined) {
     font-size: 0.98rem;
-    opacity: 0.7;
+    opacity: 0.92;
     transition: opacity var(--duration-fast) var(--ease-standard),
       color var(--duration-fast) var(--ease-standard);
   }
@@ -257,6 +257,7 @@
       block-size: var(--target-size);
       border-radius: var(--radius-sm);
       color: var(--text-secondary);
+      overflow: hidden;
     }
 
     .main {

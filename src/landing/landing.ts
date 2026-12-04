@@ -69,17 +69,17 @@ function syncThemeUI(theme: 'light' | 'dark'): void {
   const icon = document.getElementById('theme-toggle-icon');
   const label = document.getElementById('theme-toggle-label');
   const nextLabel = theme === 'dark' ? 'light' : 'dark';
+  const visibleLabel =
+    theme === 'dark'
+      ? resolveLandingText('nav.themeLight', 'Light')
+      : resolveLandingText('nav.themeDark', 'Dark');
 
   if (toggle) {
-    toggle.setAttribute('aria-label', `Switch to ${nextLabel} mode`);
     toggle.setAttribute('title', `Switch to ${nextLabel} mode`);
   }
   if (icon) icon.textContent = theme === 'dark' ? 'light_mode' : 'dark_mode';
   if (label) {
-    label.textContent =
-      theme === 'dark'
-        ? resolveLandingText('nav.themeLight', 'Light')
-        : resolveLandingText('nav.themeDark', 'Dark');
+    label.textContent = visibleLabel;
   }
 }
 

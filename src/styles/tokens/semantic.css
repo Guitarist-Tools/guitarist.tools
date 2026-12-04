@@ -69,7 +69,7 @@
     --status-warning-soft-light: rgba(217, 119, 6, 0.11);
     --status-warning-soft-dark: rgba(252, 211, 77, 0.13);
 
-    --status-danger-light: var(--palette-crimson-600);
+    --status-danger-light: var(--palette-crimson-700);
     --status-danger-dark: var(--palette-crimson-400);
     --status-danger-contrast-light: #ffffff;
     --status-danger-contrast-dark: #09090b;

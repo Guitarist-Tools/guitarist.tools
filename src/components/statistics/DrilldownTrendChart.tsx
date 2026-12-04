@@ -228,6 +228,7 @@ export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendC
                 cy={pt.y}
                 r={isActive ? 5 : 3.5}
                 className={isActive ? styles.dotActive : styles.dot}
+                role="img"
                 tabIndex={0}
                 aria-label={`${pt.label}: ${activeMetric.formatValue(pt.value, labels)}`}
                 onMouseEnter={() => setHoveredIdx(idx)}

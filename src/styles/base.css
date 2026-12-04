@@ -307,7 +307,13 @@
   }
 }
 
-/* Unlayered override so Google Fonts Material Symbols' unlayered `font-size: 24px` does not inflate desktop buttons, while allowing components to customize via `--icon-size` */
+/* Unlayered override so Google Fonts Material Symbols' unlayered `font-size: 24px` does not inflate desktop buttons, while allowing components to customize via `--icon-size`. Fixed 1em box also prevents raw ligature text from causing layout shift or horizontal overflow while the icon font loads or offline. */
 .material-symbols-outlined {
   font-size: var(--icon-size, 1.18em);
+  inline-size: 1em;
+  block-size: 1em;
+  line-height: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  flex-shrink: 0;
 }

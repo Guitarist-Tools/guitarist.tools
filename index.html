@@ -164,12 +164,13 @@
               type="button"
               id="theme-toggle"
               class="theme-toggle"
-              aria-label="Toggle color theme"
+              title="Toggle color theme"
             >
               <span id="theme-toggle-icon" class="material-symbols-outlined" aria-hidden="true">
                 contrast
               </span>
               <span id="theme-toggle-label" class="theme-toggle-label">Theme</span>
+              <span class="sr-only"> mode</span>
             </button>
 
             <a
@@ -521,20 +522,21 @@
                   type="button"
                   id="yt-poster-btn"
                   class="video-poster-btn"
-                  aria-label="Play guitarist.tools demo video on YouTube"
+                  title="Play guitarist.tools demo video on YouTube"
                 >
                   <img
                     id="yt-poster-img"
                     src="https://i.ytimg.com/vi/UYn9fmuRc7U/maxresdefault.jpg"
-                    alt="guitarist.tools demo video preview"
+                    alt=""
                     class="video-poster-img"
                     loading="lazy"
                     decoding="async"
                   />
                   <span class="video-poster-scrim" aria-hidden="true"></span>
-                  <span class="video-play-badge" aria-hidden="true">
-                    <span class="material-symbols-outlined">play_arrow</span>
+                  <span class="video-play-badge">
+                    <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
                     <span data-i18n="demo.play">Play Demo</span>
+                    <span class="sr-only"> — guitarist.tools walkthrough on YouTube</span>
                   </span>
                 </button>
               </div>

@@ -149,13 +149,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           type="button"
           className={styles.quickJumpBtn}
           onClick={() => setPaletteOpen(true)}
-          aria-label="Open Quick Command Palette (Cmd+K)"
+          title={`${t('nav.quickJump')} (Cmd+K)`}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             search
           </span>
           <span className={styles.quickJumpLabel}>{t('nav.quickJump')}</span>
-          <kbd className={styles.quickJumpKbd}>⌘K</kbd>
+          <span className="sr-only"> (Cmd+K)</span>
+          <kbd className={styles.quickJumpKbd} aria-hidden="true">
+            ⌘K
+          </kbd>
         </button>
 
         <nav className={styles.sideNav} aria-label="Primary">

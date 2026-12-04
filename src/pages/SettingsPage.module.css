@@ -59,12 +59,14 @@
   .languageControl {
     display: inline-flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 0.4rem;
     max-inline-size: 100%;
-    padding: 0.25rem 0.65rem;
-    border-radius: var(--radius-sm);
+    min-block-size: var(--target-size);
+    padding-block: 0;
+    padding-inline: var(--space-2);
+    border-radius: var(--control-radius);
     border: 1px solid var(--border-subtle);
-    background: var(--surface-elevated);
+    background: var(--control-bg);
   }
 
   .languageIcon {
@@ -77,13 +79,15 @@
     inline-size: clamp(12rem, 36vw, 15.5rem);
     max-inline-size: 100%;
     min-inline-size: 0;
+    min-block-size: 0;
     border: 0;
     background: transparent;
     color: var(--text-primary);
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     cursor: pointer;
-    padding: 0.25rem 0.2rem;
+    padding-block: var(--space-1);
+    padding-inline: 0.15rem;
   }
 
   .languageSelect option {

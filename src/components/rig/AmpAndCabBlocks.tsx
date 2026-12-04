@@ -48,8 +48,6 @@ export function AmpHeadBlock({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
       className={[
         hw.ampHead,
         hw.blockInteractive,
@@ -59,16 +57,6 @@ export function AmpHeadBlock({
         .filter(Boolean)
         .join(' ')}
       style={{ background: spec.tolexBg }}
-      aria-pressed={selected}
-      aria-label={`${spec.brand} ${spec.model} NAM Amplifier (${nam.enabled ? 'active' : 'bypassed'}) — click to configure`}
-      onClick={onSelect}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
       onContextMenu={(e) => e.preventDefault()}
       onPointerUp={(e) => {
         if (e.button === 2 || e.ctrlKey) {
@@ -78,6 +66,13 @@ export function AmpHeadBlock({
         }
       }}
     >
+      <button
+        type="button"
+        className={hw.blockSelectOverlay}
+        aria-pressed={selected}
+        aria-label={`${spec.brand} ${spec.model} NAM Amplifier (${nam.enabled ? 'active' : 'bypassed'}) — select to configure`}
+        onClick={onSelect}
+      />
       <span className={hw.ampHandle} aria-hidden="true" />
 
       <div
@@ -117,7 +112,7 @@ export function AmpHeadBlock({
             type="button"
             className={hw.ampPowerSwitch}
             aria-pressed={nam.enabled}
-            aria-label={nam.enabled ? 'Bypass NAM amp' : 'Engage NAM amp'}
+            aria-label={nam.enabled ? 'ON — Bypass NAM amp' : 'STBY — Engage NAM amp'}
             onClick={(e) => {
               e.stopPropagation();
               onToggleBypass();
@@ -156,8 +151,6 @@ export function SpeakerCabBlock({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
       className={[
         hw.speakerCab,
         hw.blockInteractive,
@@ -166,16 +159,6 @@ export function SpeakerCabBlock({
       ]
         .filter(Boolean)
         .join(' ')}
-      aria-pressed={selected}
-      aria-label={`${spec.brand} ${spec.model} Speaker Cabinet (${isActive ? 'active' : 'bypassed'}) — click to configure`}
-      onClick={onSelect}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
       onContextMenu={(e) => e.preventDefault()}
       onPointerUp={(e) => {
         if (e.button === 2 || e.ctrlKey) {
@@ -185,6 +168,13 @@ export function SpeakerCabBlock({
         }
       }}
     >
+      <button
+        type="button"
+        className={hw.blockSelectOverlay}
+        aria-pressed={selected}
+        aria-label={`${spec.brand} ${spec.model} Speaker Cabinet (${isActive ? 'active' : 'bypassed'}) — select to configure`}
+        onClick={onSelect}
+      />
       <div
         className={`${hw.cabClothFrame} ${clothClass}`}
         style={{ '--cab-piping': spec.pipingColor } as CSSProperties}
@@ -215,7 +205,7 @@ export function SpeakerCabBlock({
           type="button"
           className={hw.cabBypassBtn}
           aria-pressed={isActive}
-          aria-label={isActive ? 'Bypass Speaker Cabinet IR' : 'Engage Speaker Cabinet IR'}
+          aria-label={isActive ? 'IR ON — Bypass Speaker Cabinet IR' : 'OFF — Engage Speaker Cabinet IR'}
           onClick={(e) => {
             e.stopPropagation();
             onToggleBypass();

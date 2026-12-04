@@ -100,7 +100,8 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    min-block-size: 2rem;
+    min-block-size: var(--target-size);
+    padding-block: 0;
     padding-inline: 0.5rem 0.3rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
@@ -138,7 +139,9 @@
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
     cursor: pointer;
-    padding-inline-end: 0.15rem;
+    min-block-size: 0;
+    padding-block: var(--space-1);
+    padding-inline: 0 0.15rem;
     max-inline-size: 6.75rem;
     outline: none;
   }

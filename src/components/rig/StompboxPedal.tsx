@@ -279,7 +279,7 @@ export function StompboxPedal({
           type="button"
           className={hw.bossTread}
           aria-pressed={pedal.enabled}
-          aria-label={`${pedal.enabled ? 'Bypass' : 'Engage'} ${spec.title}`}
+          aria-label={`${pedal.enabled ? 'ON — Bypass' : 'BYPASS — Engage'} ${spec.title}`}
           onClick={(e) => {
             e.stopPropagation();
             onToggleBypass?.();
@@ -292,7 +292,7 @@ export function StompboxPedal({
           type="button"
           className={hw.stompSwitchArea}
           aria-pressed={pedal.enabled}
-          aria-label={`${pedal.enabled ? 'Bypass' : 'Engage'} ${spec.title}`}
+          aria-label={`${pedal.enabled ? 'ON — Bypass' : 'BYPASS — Engage'} ${spec.title}`}
           onClick={(e) => {
             e.stopPropagation();
             onToggleBypass?.();
@@ -305,7 +305,7 @@ export function StompboxPedal({
           type="button"
           className={hw.stompSwitchArea}
           aria-pressed={pedal.enabled}
-          aria-label={`${pedal.enabled ? 'Bypass' : 'Engage'} ${spec.title}`}
+          aria-label={`${pedal.enabled ? 'ON — Bypass' : 'BYPASS — Engage'} ${spec.title}`}
           onClick={(e) => {
             e.stopPropagation();
             onToggleBypass?.();

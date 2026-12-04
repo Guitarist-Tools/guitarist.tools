@@ -105,6 +105,7 @@ export function PracticeVolumeChart({
               <g
                 key={bucket.key}
                 className={styles.barGroup}
+                role="img"
                 tabIndex={0}
                 aria-label={`${bucket.label}: ${formatLoggedDuration(bucket.totalSec)}`}
                 onMouseEnter={() => setHoveredIdx(idx)}

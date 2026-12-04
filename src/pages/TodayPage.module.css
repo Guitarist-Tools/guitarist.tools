@@ -246,6 +246,7 @@
 
   .activeSongBox {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
@@ -275,6 +276,7 @@
 
   .pinnedRow {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
@@ -283,6 +285,10 @@
     border: 1px solid var(--border-subtle);
     transition: background-color var(--duration-fast) var(--ease-standard),
       border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .pinnedRow > div {
+    min-inline-size: 0;
   }
 
   .pinnedRow:hover {

@@ -4,8 +4,11 @@
 pub mod chain;
 pub mod convolver;
 pub mod filters;
-pub mod limiter;
+pub mod compressor;
 pub mod ring;
 pub mod engine;
 pub mod commands;
 pub mod resampler;
+pub mod shaper;
+pub mod modulation;
+pub mod pedals;

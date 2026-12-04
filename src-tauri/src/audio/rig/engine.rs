@@ -13,10 +13,10 @@ use serde::{Deserialize, Serialize};
 
 use super::chain::{LoadedModel, RigChain, RigParams, MAX_BLOCK};
 use super::convolver::Convolver;
+use super::pedals::{PedalChain, PedalSpec};
 use super::resampler::BRIDGE_LATENCY_SAMPLES;
 use super::ring::{DriftPolicy, SampleRing};
 use crate::audio::devices::{is_guitar_interface_or_modeler, resolve_stream_spec, select_device};
-use crate::audio::dsp::write_stereo_monitor_frame;
 use crate::audio::hal::{device_nominal_sample_rate, native_driver_name, query_hal_latency};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -53,12 +53,15 @@ pub struct LiveRigStatus {
     /// The model's capture rate, when it differs from the device rate and is being resampled.
     pub model_sample_rate: Option<f64>,
     pub underruns: u64,
+    /// Pedal types the native rig doesn't implement; they're skipped.
+    pub unsupported_pedals: Vec<String>,
 }
 
 enum RigCommand {
     Params(RigParams),
     Model(Option<Box<LoadedModel>>),
     Ir(Option<Box<Convolver>>),
+    Pedals(Box<PedalChain>),
     OutputOpen(bool),
 }
 
@@ -68,6 +71,8 @@ enum Garbage {
     Model(Box<LoadedModel>),
     #[allow(dead_code)]
     Ir(Box<Convolver>),
+    #[allow(dead_code)]
+    Pedals(Box<PedalChain>),
 }
 
 enum OwnerCommand {
@@ -95,6 +100,7 @@ struct RigState {
     params: Option<RigParams>,
     model_json: Option<Arc<String>>,
     ir: Option<(Arc<Vec<f32>>, f64)>,
+    pedals: Vec<PedalSpec>,
 }
 
 pub struct LiveRigEngine {
@@ -178,6 +184,13 @@ impl LiveRigEngine {
         self.meters.input_channel.store(channel, Ordering::Relaxed);
     }
 
+    /// Builds the pedal chain on the calling (command) thread, then hands it to audio.
+    pub fn set_pedals(&self, specs: Vec<PedalSpec>) -> Result<(), String> {
+        self.state.lock().map_err(|_| "lock poisoned")?.pedals = specs.clone();
+        self.install_pedals(&specs);
+        Ok(())
+    }
+
     pub fn set_output_open(&self, open: bool) {
         self.send(RigCommand::OutputOpen(open));
         self.meters.output_open.store(open, Ordering::Relaxed);
@@ -196,13 +209,14 @@ impl LiveRigEngine {
     }
 
     fn replay_state(&self) -> Result<(), String> {
-        let (params, model, ir) = {
+        let (params, model, ir, pedals) = {
             let st = self.state.lock().map_err(|_| "lock poisoned")?;
-            (st.params, st.model_json.clone(), st.ir.clone())
+            (st.params, st.model_json.clone(), st.ir.clone(), st.pedals.clone())
         };
         if let Some(p) = params {
             self.send(RigCommand::Params(p));
         }
+        self.install_pedals(&pedals);
         let sr = self.status().sample_rate;
         self.install_model(model.as_deref().map(String::as_str), sr)?;
         self.install_ir(ir.as_ref().map(|(s, sr)| (s.as_slice(), *sr)))
@@ -228,6 +242,18 @@ impl LiveRigEngine {
         }
         self.send(RigCommand::Model(loaded));
         Ok(())
+    }
+
+    fn install_pedals(&self, specs: &[PedalSpec]) {
+        let sr = self.status().sample_rate;
+        if sr == 0 {
+            return;
+        }
+        let chain = PedalChain::build(specs, sr as f64);
+        if let Ok(mut st) = self.status.lock() {
+            st.unsupported_pedals = chain.unknown.clone();
+        }
+        self.send(RigCommand::Pedals(Box::new(chain)));
     }
 
     fn install_ir(&self, ir: Option<(&[f32], f64)>) -> Result<(), String> {
@@ -335,7 +361,17 @@ fn open_rig_streams(
         &output,
         &out_spec.config,
         out_spec.sample_format,
-        OutputState { ring, policy, chain, rig_rx, garbage_tx, meters: Arc::clone(meters), started: false, mono: vec![0.0; MAX_BLOCK] },
+        OutputState {
+            ring,
+            policy,
+            chain,
+            rig_rx,
+            garbage_tx,
+            meters: Arc::clone(meters),
+            started: false,
+            left: vec![0.0; MAX_BLOCK],
+            right: vec![0.0; MAX_BLOCK],
+        },
     )?;
     input_stream.play().map_err(|e| format!("Could not start {in_name}: {e}"))?;
     output_stream.play().map_err(|e| format!("Could not start {out_name}: {e}"))?;
@@ -419,7 +455,8 @@ struct OutputState {
     garbage_tx: Sender<Garbage>,
     meters: Arc<Meters>,
     started: bool,
-    mono: Vec<f32>,
+    left: Vec<f32>,
+    right: Vec<f32>,
 }
 
 impl OutputState {
@@ -439,23 +476,29 @@ impl OutputState {
                         retire(&self.garbage_tx, Garbage::Ir(old));
                     }
                 }
+                RigCommand::Pedals(p) => {
+                    if let Some(displaced) = self.chain.set_pedals(p) {
+                        retire(&self.garbage_tx, Garbage::Pedals(displaced));
+                    }
+                }
             }
         }
     }
 
-    /// Fills `n` mono samples from the ring and runs the rig over them.
+    /// Fills `n` samples from the ring and runs the rig over them into `left` / `right`.
     fn render(&mut self, n: usize) {
         let fill = self.ring.len();
         if !self.started {
             if fill < self.policy.target {
-                self.mono[..n].iter_mut().for_each(|s| *s = 0.0);
+                self.left[..n].iter_mut().for_each(|s| *s = 0.0);
+                self.right[..n].iter_mut().for_each(|s| *s = 0.0);
                 return;
             }
             self.started = true;
         }
         self.ring.skip(self.policy.excess(fill));
         let mut short = false;
-        for s in self.mono[..n].iter_mut() {
+        for s in self.left[..n].iter_mut() {
             *s = match self.ring.pop() {
                 Some(x) => x,
                 None => {
@@ -469,8 +512,10 @@ impl OutputState {
             // Re-buffer to the target cushion instead of crackling sample by sample.
             self.started = false;
         }
-        let mono = &mut self.mono[..n];
-        self.chain.process_block(mono);
+        self.chain.process_stereo(&mut self.left[..n], &mut self.right[..n]);
+        if let Some(old) = self.chain.take_retired_pedals() {
+            retire(&self.garbage_tx, Garbage::Pedals(old));
+        }
     }
 }
 
@@ -511,8 +556,17 @@ where
                 for frames in data.chunks_mut(channels * MAX_BLOCK) {
                     let n = frames.len() / channels;
                     state.render(n);
-                    for (frame, &s) in frames.chunks_exact_mut(channels).zip(state.mono.iter()) {
-                        write_stereo_monitor_frame(frame, T::from_sample(s), silence);
+                    for ((frame, &l), &r) in frames.chunks_exact_mut(channels).zip(&state.left).zip(&state.right) {
+                        // Outputs 1–2 carry the rig; a mono output gets the sum.
+                        match frame {
+                            [only] => *only = T::from_sample(0.5 * (l + r)),
+                            [first, second, rest @ ..] => {
+                                *first = T::from_sample(l);
+                                *second = T::from_sample(r);
+                                rest.iter_mut().for_each(|s| *s = silence);
+                            }
+                            [] => {}
+                        }
                     }
                 }
             },
@@ -534,6 +588,14 @@ mod tests {
         let engine = LiveRigEngine::new();
         let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../public/nam/models/5153.nam");
         engine.set_params(RigParams::default()).unwrap();
+        let pedal = |kind: &str, position: &str| crate::audio::rig::pedals::PedalSpec {
+            kind: kind.into(),
+            position: position.into(),
+            params: Default::default(),
+        };
+        engine
+            .set_pedals(vec![pedal("ts808", "pre"), pedal("delay", "post"), pedal("reverb", "post")])
+            .unwrap();
         engine.load_model(Some(std::fs::read_to_string(models).unwrap())).unwrap();
         let status = engine
             .start(LiveRigStartConfig {

@@ -1,10 +1,11 @@
 //! The live rig's DSP, mirroring the browser chain (`src/audio/pedalboardGraph.ts` and
 //! `src/audio/namWorklet.ts`) for amp + NAM + cab:
 //!
-//!   trim → [NAM on: input gain → gate → NAM → ×output gain×loudness → clamp → DC block → fade-in
-//!           → post-EQ → cab IR + polish (or a 5.2 kHz safety low-pass while no IR)]
-//!          [NAM off: 7.2 kHz low-pass]
-//!   → limiter → volume → output gate
+//!   trim → pre-amp pedals
+//!   → [NAM on: input gain → gate → NAM → ×output gain×loudness → clamp → DC block → fade-in
+//!      → post-EQ → cab IR + polish (or a 5.2 kHz safety low-pass while no IR)]
+//!     [NAM off: 7.2 kHz low-pass]
+//!   → post-amp pedals (stereo from the first reverb on) → limiter → volume → output gate
 //!
 //! `process_block` never allocates, locks or makes system calls. Models and IRs are built
 //! elsewhere and handed in whole; what they replace is handed back to be dropped elsewhere.
@@ -13,7 +14,8 @@ use serde::Deserialize;
 
 use super::convolver::Convolver;
 use super::filters::{Biquad, BiquadKind, DcBlocker};
-use super::limiter::Limiter;
+use super::pedals::PedalChain;
+use super::compressor::{Compressor, CompressorSettings};
 use super::resampler::RateBridge;
 
 /// Mirrors `NamConfig` plus the live trim and volume. Sent from the UI whenever the rig changes.
@@ -104,6 +106,9 @@ pub fn db_to_gain(db: f32) -> f32 {
 pub const MAX_BLOCK: usize = 4096;
 const FADE_IN_SEC: f32 = 0.014;
 const OUTPUT_GATE_SEC: f32 = 0.03;
+/// Like the browser's rebuild: dip the output, swap the pedals, ramp back up.
+const SWAP_DOWN_SEC: f32 = 0.004;
+const SWAP_UP_SEC: f32 = 0.012;
 
 struct CabFilters {
     hp: Biquad,
@@ -129,12 +134,20 @@ pub struct RigChain {
     eq: [Biquad; 3],
     cab: CabFilters,
     nam_off_lp: Biquad,
-    limiter: Limiter,
+    limiter: Compressor,
     master: f32,
     gate_gain: f32,
     gate_target: f32,
     gate_coef: f32,
     scratch: Vec<f32>,
+    pedals: Box<PedalChain>,
+    pending_pedals: Option<Box<PedalChain>>,
+    retired_pedals: Option<Box<PedalChain>>,
+    swap_gain: f32,
+    swap_down: f32,
+    swap_up: f32,
+    #[cfg(test)]
+    test_right: Vec<f32>,
 }
 
 impl RigChain {
@@ -163,12 +176,20 @@ impl RigChain {
                 safety_lp: Biquad::new(BiquadKind::Lowpass, sr, 5200.0, 1.0, 0.0),
             },
             nam_off_lp: Biquad::new(BiquadKind::Lowpass, sr, 7200.0, 1.0, 0.0),
-            limiter: Limiter::new(sample_rate),
+            limiter: Compressor::new(sample_rate, CompressorSettings::LIMITER),
             master: 0.0,
             gate_gain: 0.0,
             gate_target: 0.0,
             gate_coef: 1.0 - (-1.0 / (OUTPUT_GATE_SEC / 4.0 * sample_rate.max(8000.0))).exp(),
             scratch: vec![0.0; MAX_BLOCK],
+            pedals: Box::new(PedalChain::empty()),
+            pending_pedals: None,
+            retired_pedals: None,
+            swap_gain: 1.0,
+            swap_down: 1.0 / (SWAP_DOWN_SEC * sample_rate.max(8000.0)),
+            swap_up: 1.0 / (SWAP_UP_SEC * sample_rate.max(8000.0)),
+            #[cfg(test)]
+            test_right: vec![0.0; MAX_BLOCK],
         };
         chain.set_params(RigParams::default());
         chain
@@ -200,22 +221,75 @@ impl RigChain {
         std::mem::replace(&mut self.ir, ir)
     }
 
+    /// Queues a new pedal chain; it goes in at the bottom of a short output dip. Returns a queued
+    /// chain it displaces, for the caller to drop off-thread.
+    pub fn set_pedals(&mut self, pedals: Box<PedalChain>) -> Option<Box<PedalChain>> {
+        self.pending_pedals.replace(pedals)
+    }
+
+    /// A chain swapped out during the last block, for the caller to drop off-thread.
+    pub fn take_retired_pedals(&mut self) -> Option<Box<PedalChain>> {
+        self.retired_pedals.take()
+    }
+
     pub fn set_output_open(&mut self, open: bool) {
         self.gate_target = if open { 1.0 } else { 0.0 };
     }
 
-    /// Processes mono audio in place.
-    pub fn process_block(&mut self, block: &mut [f32]) {
-        for chunk in block.chunks_mut(MAX_BLOCK) {
-            self.process_chunk(chunk);
+    /// Processes mono input in `left` (at most `MAX_BLOCK` samples); writes the stereo result to
+    /// `left` and `right`.
+    pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
+        debug_assert!(left.len() <= MAX_BLOCK && right.len() >= left.len());
+        let n = left.len();
+        self.process_mono_section(left);
+        for (l, r) in left.iter_mut().zip(right[..n].iter_mut()) {
+            self.advance_swap();
+            let (pl, pr) = self.pedals.process_post(*l);
+            let (ll, lr) = self.limiter.process_stereo(pl, pr);
+            self.gate_gain += (self.gate_target - self.gate_gain) * self.gate_coef;
+            let g = self.master * self.gate_gain * self.swap_gain;
+            *l = ll * g;
+            *r = lr * g;
         }
     }
 
-    fn process_chunk(&mut self, io: &mut [f32]) {
-        let n = io.len();
+    /// Mono convenience for tests: the left channel only.
+    #[cfg(test)]
+    pub fn process_block(&mut self, block: &mut [f32]) {
+        let mut right = std::mem::take(&mut self.test_right);
+        for chunk in block.chunks_mut(MAX_BLOCK) {
+            self.process_stereo(chunk, &mut right[..chunk.len()]);
+        }
+        self.test_right = right;
+    }
+
+    #[inline]
+    fn advance_swap(&mut self) {
+        if self.pending_pedals.is_some() {
+            self.swap_gain -= self.swap_down;
+            if self.swap_gain <= 0.0 {
+                self.swap_gain = 0.0;
+                if let Some(next) = self.pending_pedals.take() {
+                    let old = std::mem::replace(&mut self.pedals, next);
+                    // The caller collects retired chains after every block. A second swap inside
+                    // one block can't happen (the dip takes milliseconds), but if it did, leaking
+                    // beats freeing memory on the audio thread.
+                    if self.retired_pedals.is_none() {
+                        self.retired_pedals = Some(old);
+                    } else {
+                        std::mem::forget(old);
+                    }
+                }
+            }
+        } else if self.swap_gain < 1.0 {
+            self.swap_gain = (self.swap_gain + self.swap_up).min(1.0);
+        }
+    }
+
+    fn process_mono_section(&mut self, io: &mut [f32]) {
         let p = self.params;
         for s in io.iter_mut() {
-            *s *= self.trim;
+            *s = self.pedals.process_pre(*s * self.trim);
         }
 
         if p.nam_enabled {
@@ -233,12 +307,6 @@ impl RigChain {
             for s in io.iter_mut() {
                 *s = self.nam_off_lp.process(*s);
             }
-        }
-
-        for s in io[..n].iter_mut() {
-            let limited = self.limiter.process(*s) * self.master;
-            self.gate_gain += (self.gate_target - self.gate_gain) * self.gate_coef;
-            *s = limited * self.gate_gain;
         }
     }
 
@@ -346,7 +414,7 @@ mod tests {
         let mut block = sine(220.0, 0.2, 48_000);
         chain.process_block(&mut block);
         let peak = block[24_000..].iter().fold(0.0f32, |m, s| m.max(s.abs()));
-        let expected = 0.2 * 0.85 * 0.9;
+        let expected = 0.2 * 0.85 * 0.9 * CompressorSettings::LIMITER.makeup_gain();
         assert!((peak - expected).abs() < 0.01, "peak {peak} vs {expected}");
     }
 
@@ -401,6 +469,47 @@ mod tests {
         assert!(power(f0) > 50.0 * power(f0 * 48_000.0 / 44_100.0));
     }
 
+    fn board(kinds: &[(&str, &str)]) -> Box<PedalChain> {
+        let specs: Vec<_> = kinds
+            .iter()
+            .map(|(k, pos)| crate::audio::rig::pedals::PedalSpec {
+                kind: (*k).into(),
+                position: (*pos).into(),
+                params: Default::default(),
+            })
+            .collect();
+        Box::new(PedalChain::build(&specs, SR as f64))
+    }
+
+    #[test]
+    fn pedal_swap_dips_then_recovers_and_hands_back_the_old_chain() {
+        let mut chain = open_chain(RigParams { nam_enabled: false, ..RigParams::default() });
+        let mut warm = sine(220.0, 0.2, 4800);
+        chain.process_block(&mut warm);
+        assert!(chain.set_pedals(board(&[("ts808", "pre")])).is_none());
+        let mut audio = sine(220.0, 0.2, 4800);
+        chain.process_block(&mut audio);
+        let dip = audio[..400].iter().fold(f32::MAX, |m, s| m.min(s.abs().max(1e-9)));
+        assert!(dip < 1e-3, "output should dip to silence for the swap");
+        let tail_peak = audio[2400..].iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!(tail_peak > 0.05, "and come back, peak {tail_peak}");
+        assert!(chain.take_retired_pedals().is_some(), "the empty chain comes back to be dropped");
+    }
+
+    #[test]
+    fn post_reverb_makes_the_output_stereo() {
+        let mut chain = open_chain(RigParams { nam_enabled: false, ..RigParams::default() });
+        chain.set_pedals(board(&[("reverb", "post")]));
+        let mut left = sine(330.0, 0.2, MAX_BLOCK);
+        let mut right = vec![0.0; MAX_BLOCK];
+        for _ in 0..6 {
+            chain.process_stereo(&mut left, &mut right);
+            left = sine(330.0, 0.2, MAX_BLOCK);
+        }
+        chain.process_stereo(&mut left, &mut right);
+        assert!(left.iter().zip(&right).any(|(l, r)| (l - r).abs() > 1e-4));
+    }
+
     #[test]
     fn rejects_garbage_model_json() {
         assert!(LoadedModel::from_json("{\"nope\":1}", 48_000.0).is_err());
@@ -432,6 +541,16 @@ mod tests {
         chain.set_model(Some(Box::new(model)));
         let ir: Vec<f32> = (0..24_000).map(|i| (-(i as f32) / 2000.0).exp() * ((i * 7) % 5) as f32 / 5.0).collect();
         chain.set_ir(Some(Box::new(Convolver::new(&ir, SR as f64).unwrap())));
+        // A busy board: two drives and a comp before the amp, mod + delay + 3 s reverb after.
+        chain.set_pedals(board(&[
+            ("comp", "pre"),
+            ("ts808", "pre"),
+            ("fuzz", "pre"),
+            ("phaser", "post"),
+            ("chorus", "post"),
+            ("delay", "post"),
+            ("reverb", "post"),
+        ]));
         let mut audio = sine(110.0, 0.25, SR as usize * 10);
         let start = std::time::Instant::now();
         for block in audio.chunks_mut(64) {

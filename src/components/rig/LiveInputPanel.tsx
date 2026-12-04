@@ -31,11 +31,8 @@ function describeNotes(snap: NativeLiveRigSnapshot): string | null {
   if (snap.status !== 'live') return null;
   const notes: string[] = [];
   if (snap.loadError) notes.push(snap.loadError);
-  if (snap.bypassedPedals > 0) {
-    notes.push(
-      `${snap.bypassedPedals} pedal${snap.bypassedPedals === 1 ? ' is' : 's are'} bypassed: the live rig runs amp and cab only for now.`,
-    );
-  }
+  const unsupported = snap.rig?.unsupportedPedals ?? [];
+  if (unsupported.length > 0) notes.push(`Not available live yet, so bypassed: ${unsupported.join(', ')}.`);
   if (snap.rig && snap.rig.underruns > 0) notes.push(`${snap.rig.underruns} dropouts. Try a larger buffer.`);
   return notes.length > 0 ? notes.join(' ') : null;
 }

@@ -20,6 +20,14 @@ export interface NativeRigStatus {
   modelLoaded: boolean;
   modelSampleRate: number | null;
   underruns: number;
+  unsupportedPedals: string[];
+}
+
+/** Mirrors `PedalSpec` in `src-tauri/src/audio/rig/pedals.rs`. */
+export interface NativePedalSpec {
+  type: string;
+  position: string;
+  params: Record<string, number>;
 }
 
 /** Mirrors `RigParams` in `src-tauri/src/audio/rig/chain.rs`. */
@@ -46,8 +54,6 @@ export interface NativeLiveRigSnapshot {
   loadError: string | null;
   trimDb: number;
   inputChannel: number;
-  /** Enabled pedals, which the live path does not run yet. */
-  bypassedPedals: number;
   /** Live but waiting for the user to confirm headphones on a non-interface input. */
   awaitingHeadphones: boolean;
 }
@@ -76,8 +82,11 @@ export function buildRigParams(board: PedalboardConfig, trimDb: number): NativeR
   };
 }
 
-export function countBypassedPedals(board: PedalboardConfig): number {
-  return board.pedals.filter((p) => p.enabled).length;
+/** Enabled pedals in signal-chain order, as the native rig takes them. */
+export function buildPedalSpecs(board: PedalboardConfig): NativePedalSpec[] {
+  return board.pedals
+    .filter((p) => p.enabled)
+    .map((p) => ({ type: p.type, position: p.position, params: { ...p.params } }));
 }
 
 /** Maps a linear peak to a 0–1 meter over -60…0 dBFS. */
@@ -133,13 +142,13 @@ export class NativeLiveRig {
     loadError: null,
     trimDb: clampTrimDb(readNumber(STORAGE_TRIM_DB, 0)),
     inputChannel: Math.max(0, Math.round(readNumber(STORAGE_CHANNEL, 0))),
-    bypassedPedals: 0,
     awaitingHeadphones: false,
   };
   private listeners = new Set<() => void>();
   private board: PedalboardConfig | null = null;
   private loadedModelId: string | null | undefined = undefined;
   private loadedIrKey: string | null | undefined = undefined;
+  private sentPedalsSig: string | undefined = undefined;
   private pollId: number | null = null;
   private micOutputAllowed = false;
   private session = 0;
@@ -156,6 +165,7 @@ export class NativeLiveRig {
     this.board = board;
     this.loadedModelId = undefined;
     this.loadedIrKey = undefined;
+    this.sentPedalsSig = undefined;
     this.update({ status: 'connecting', error: null, loadError: null, awaitingHeadphones: false });
     try {
       const prefs = loadNativeAudioPrefs();
@@ -213,15 +223,20 @@ export class NativeLiveRig {
     if (this.snapshot.status === 'live') void invoke('live_rig_set_input_channel', { channel: inputChannel });
   }
 
-  /** Sends what changed: parameters always, the model and IR only when their selection changes. */
+  /** Sends what changed: amp parameters always; pedals, model and IR only when they change. */
   public async syncBoard(board: PedalboardConfig): Promise<void> {
     this.board = board;
-    this.update({ bypassedPedals: countBypassedPedals(board) });
     if (this.snapshot.status !== 'live' || !this.snapshot.rig) return;
     const session = this.session;
     const sampleRate = this.snapshot.rig.sampleRate;
     try {
       await invoke('live_rig_set_params', { params: buildRigParams(board, this.snapshot.trimDb) });
+      const pedals = buildPedalSpecs(board);
+      const pedalsSig = JSON.stringify(pedals);
+      if (pedalsSig !== this.sentPedalsSig) {
+        this.sentPedalsSig = pedalsSig;
+        await invoke('live_rig_set_pedals', { pedals });
+      }
       const modelId = board.nam.enabled ? board.nam.activeProfileId : null;
       if (modelId !== this.loadedModelId) {
         this.loadedModelId = modelId;

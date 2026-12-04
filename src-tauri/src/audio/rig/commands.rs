@@ -7,6 +7,7 @@ use tauri::State;
 
 use super::chain::RigParams;
 use super::engine::{LiveRigEngine, LiveRigStartConfig, LiveRigStatus};
+use super::pedals::PedalSpec;
 
 async fn blocking<T: Send + 'static>(
     engine: &State<'_, Arc<LiveRigEngine>>,
@@ -54,6 +55,15 @@ pub async fn live_rig_set_ir(
     sample_rate: f64,
 ) -> Result<(), String> {
     blocking(&engine, "IR load", move |e| e.set_ir(samples, sample_rate)).await?
+}
+
+/// Enabled pedals in signal-chain order. Reverb IRs are generated here, so it runs off the UI thread.
+#[tauri::command]
+pub async fn live_rig_set_pedals(
+    engine: State<'_, Arc<LiveRigEngine>>,
+    pedals: Vec<PedalSpec>,
+) -> Result<(), String> {
+    blocking(&engine, "pedal update", move |e| e.set_pedals(pedals)).await?
 }
 
 #[tauri::command]

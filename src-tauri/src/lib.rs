@@ -547,6 +547,7 @@ pub fn run() {
             live_rig::live_rig_set_params,
             live_rig::live_rig_load_model,
             live_rig::live_rig_set_ir,
+            live_rig::live_rig_set_pedals,
             live_rig::live_rig_set_input_channel,
             live_rig::live_rig_set_output_open,
             live_rig::live_rig_status,

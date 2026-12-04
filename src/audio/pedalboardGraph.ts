@@ -215,7 +215,7 @@ export function synthesizeGuitarPluckBuffer(
 }
 
 /** Generates a synthetic stereo spring/hall reverb impulse response buffer. */
-function createReverbImpulse(ctx: AudioContext, decaySec: number, tone01: number): AudioBuffer {
+function createReverbImpulse(ctx: BaseAudioContext, decaySec: number, tone01: number): AudioBuffer {
   const sr = ctx.sampleRate;
   const length = Math.max(1024, Math.floor(sr * Math.max(0.35, Math.min(3.5, decaySec))));
   const impulse = ctx.createBuffer(2, length, sr);
@@ -235,13 +235,17 @@ function createReverbImpulse(ctx: AudioContext, decaySec: number, tone01: number
   return impulse;
 }
 
-interface NodeChainPair {
+export interface NodeChainPair {
   input: AudioNode;
   output: AudioNode;
   dispose: () => void;
 }
 
-function buildPedalNodes(ctx: AudioContext, pedal: PedalInstance): NodeChainPair {
+/**
+ * Builds one stompbox's node graph. Exported so the desktop live rig's native port
+ * (`src-tauri/src/audio/rig/pedals.rs`) can be checked against it; keep the two in step.
+ */
+export function buildPedalNodes(ctx: BaseAudioContext, pedal: PedalInstance): NodeChainPair {
   const p = pedal.params;
   const cleanups: Array<() => void> = [];
   const dispose = () => {

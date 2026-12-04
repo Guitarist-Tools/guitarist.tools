@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultPedalboard } from '../domain/pedalboard';
-import { buildRigParams, countBypassedPedals, peakToMeter } from './nativeLiveRig';
+import { createDefaultPedalboard, createPedalInstance } from '../domain/pedalboard';
+import { buildPedalSpecs, buildRigParams, peakToMeter } from './nativeLiveRig';
 
 describe('buildRigParams', () => {
   it('copies the amp settings and clamps trim', () => {
@@ -20,12 +20,28 @@ describe('buildRigParams', () => {
   });
 });
 
-describe('countBypassedPedals', () => {
-  it('counts only enabled pedals', () => {
-    const board = createDefaultPedalboard();
-    const enabled = board.pedals.filter((p) => p.enabled).length;
-    expect(countBypassedPedals(board)).toBe(enabled);
-    expect(countBypassedPedals({ ...board, pedals: [] })).toBe(0);
+describe('buildPedalSpecs', () => {
+  const board = () => ({
+    ...createDefaultPedalboard(),
+    pedals: [
+      createPedalInstance('ts808', { id: 'a', position: 'pre', params: { drive: 40 } }),
+      createPedalInstance('chorus', { id: 'b', position: 'post', enabled: false }),
+      createPedalInstance('reverb', { id: 'c', position: 'post', params: { mix: 30 } }),
+    ],
+  });
+
+  it('sends only enabled pedals, in order, with their position and params', () => {
+    expect(buildPedalSpecs(board())).toEqual([
+      { type: 'ts808', position: 'pre', params: expect.objectContaining({ drive: 40 }) },
+      { type: 'reverb', position: 'post', params: expect.objectContaining({ mix: 30 }) },
+    ]);
+  });
+
+  it('copies params so later UI edits do not mutate a sent spec', () => {
+    const b = board();
+    const specs = buildPedalSpecs(b);
+    b.pedals[0]!.params.drive = 99;
+    expect(specs[0]?.params.drive).toBe(40);
   });
 });
 

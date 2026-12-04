@@ -12,6 +12,7 @@ pub enum BiquadKind {
     Peaking,
     Lowshelf,
     Highshelf,
+    Allpass,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,14 +22,16 @@ pub struct Biquad {
     b2: f32,
     a1: f32,
     a2: f32,
-    z1: f32,
-    z2: f32,
+    x1: f32,
+    x2: f32,
+    y1: f32,
+    y2: f32,
 }
 
 impl Biquad {
     /// A pass-through filter (unity, no state).
     pub const fn identity() -> Self {
-        Self { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0, z1: 0.0, z2: 0.0 }
+        Self { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0, x1: 0.0, x2: 0.0, y1: 0.0, y2: 0.0 }
     }
 
     pub fn new(kind: BiquadKind, sample_rate: f64, freq: f64, q: f64, gain_db: f64) -> Self {
@@ -47,6 +50,10 @@ impl Biquad {
                     ((1.0 + cos) / 2.0, -(1.0 + cos))
                 };
                 (b0, b1, b0, 1.0 + alpha, -2.0 * cos, 1.0 - alpha)
+            }
+            BiquadKind::Allpass => {
+                let alpha = sin / (2.0 * q.max(1e-4));
+                (1.0 - alpha, -2.0 * cos, 1.0 + alpha, 1.0 + alpha, -2.0 * cos, 1.0 - alpha)
             }
             BiquadKind::Peaking => {
                 let alpha = sin / (2.0 * q.max(1e-4));
@@ -84,8 +91,10 @@ impl Biquad {
             b2: (b2 / a0) as f32,
             a1: (a1 / a0) as f32,
             a2: (a2 / a0) as f32,
-            z1: 0.0,
-            z2: 0.0,
+            x1: 0.0,
+            x2: 0.0,
+            y1: 0.0,
+            y2: 0.0,
         }
     }
 
@@ -98,19 +107,19 @@ impl Biquad {
         self.a2 = other.a2;
     }
 
-    /// Transposed direct form II.
+    /// Direct form I, as Chromium's `Biquad` uses: it stays stable when coefficients change
+    /// every sample (the phaser), where transposed form II's state no longer fits the new filter.
     #[inline]
     pub fn process(&mut self, x: f32) -> f32 {
-        let y = self.b0 * x + self.z1;
-        self.z1 = self.b1 * x - self.a1 * y + self.z2;
-        self.z2 = self.b2 * x - self.a2 * y;
+        let mut y = self.b0 * x + self.b1 * self.x1 + self.b2 * self.x2 - self.a1 * self.y1 - self.a2 * self.y2;
         // Flush denormals that build up in long silent tails.
-        if self.z1.abs() < 1e-20 {
-            self.z1 = 0.0;
+        if y.abs() < 1e-20 {
+            y = 0.0;
         }
-        if self.z2.abs() < 1e-20 {
-            self.z2 = 0.0;
-        }
+        self.x2 = self.x1;
+        self.x1 = x;
+        self.y2 = self.y1;
+        self.y1 = y;
         y
     }
 
@@ -195,6 +204,14 @@ mod tests {
         let high = Biquad::new(BiquadKind::Highshelf, SR, 2600.0, 1.0, -9.0);
         assert!((db(high.magnitude_at(SR, 20_000.0)) + 9.0).abs() < 0.3);
         assert!((db(high.magnitude_at(SR, 20.0))).abs() < 0.05);
+    }
+
+    #[test]
+    fn allpass_is_flat() {
+        let ap = Biquad::new(BiquadKind::Allpass, SR, 920.0, 1.6, 0.0);
+        for f in [50.0, 920.0, 5000.0, 18_000.0] {
+            assert!((ap.magnitude_at(SR, f) - 1.0).abs() < 1e-5);
+        }
     }
 
     #[test]

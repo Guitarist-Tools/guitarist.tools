@@ -93,7 +93,9 @@ export async function getTrackJob(apiBaseUrl: string, jobId: string): Promise<Tr
   return (await response.json()) as TrackJobRecord;
 }
 
-const RUST_DECODABLE_EXTS = new Set(['mp3', 'm4a', 'mp4', 'aac', 'flac', 'ogg', 'oga']);
+// MP3/MP4/M4A/AAC benefit from pure-Rust Symphonia decoding when FFmpeg isn't installed;
+// FLAC/OGG/Opus are decoded natively by Python's soundfile/libsndfile without 200 MB WAV inflation.
+const RUST_DECODABLE_EXTS = new Set(['mp3', 'm4a', 'mp4', 'aac']);
 
 async function maybeDecodeAudioNativelyToWav(file: File): Promise<File> {
   if (!isTauriRuntime()) return file;

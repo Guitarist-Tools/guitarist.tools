@@ -87,7 +87,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg libsndfile1
           python -m pip install --upgrade pip
-          python -m pip install fastapi httpx numpy pydantic python-multipart pytest scipy soundfile uvicorn
+          python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu \
+            fastapi httpx numpy pydantic python-multipart pytest scipy soundfile torch tqdm uvicorn
 
       - name: Run tracks-engine pytest suite
         working-directory: src-tauri/tracks-engine

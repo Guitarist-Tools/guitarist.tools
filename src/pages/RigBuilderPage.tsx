@@ -8,6 +8,7 @@ import { TabPlaybackEngine } from '../audio/guitarSynth';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { RigBoardView } from '../components/rig/RigBoardView';
+import { LiveInputPanel } from '../components/rig/LiveInputPanel';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { showAppToast } from '../components/ui/AppToast';
 import styles from '../components/rig/RigBuilder.module.css';
@@ -166,6 +167,8 @@ export default function RigBuilderPage() {
           </Button>
         </div>
       </header>
+
+      <LiveInputPanel board={data.pedalboard} />
 
       <Card>
         <div className={styles.presetBar}>

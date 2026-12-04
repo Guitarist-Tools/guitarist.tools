@@ -17,6 +17,8 @@ use audio::engine::{
     AudioDeviceList, CoreAudioEngine, EngineParamPatch, EngineStartConfig, EngineStatusSnapshot,
 };
 use audio::loopback::LoopbackTestResult;
+use audio::rig::commands as live_rig;
+use audio::rig::engine::LiveRigEngine;
 use models_manager::{LocalModelStatus, StandaloneEnvironmentSummary};
 use recording::{RecordingSaveResult, RecordingSessionStart, VideoRecordingManager};
 use storage::{DesktopStorage, DesktopStorageInfo};
@@ -530,6 +532,7 @@ pub fn run() {
             Ok(())
         })
         .manage(Arc::new(CoreAudioEngine::new()))
+        .manage(Arc::new(LiveRigEngine::new()))
         .manage(recording_manager)
         .manage(tracks_manager)
         .invoke_handler(tauri::generate_handler![
@@ -539,6 +542,14 @@ pub fn run() {
             set_metronome_running,
             update_audio_params,
             get_audio_status,
+            live_rig::live_rig_start,
+            live_rig::live_rig_stop,
+            live_rig::live_rig_set_params,
+            live_rig::live_rig_load_model,
+            live_rig::live_rig_set_ir,
+            live_rig::live_rig_set_input_channel,
+            live_rig::live_rig_set_output_open,
+            live_rig::live_rig_status,
             run_loopback_test,
             start_rhythm_diagnostics,
             stop_rhythm_diagnostics,

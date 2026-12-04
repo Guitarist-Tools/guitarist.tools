@@ -1,0 +1,163 @@
+//! Lock-free single-producer / single-consumer sample FIFO between the input and output callbacks.
+//!
+//! Samples are stored as `f32` bits in `AtomicU32` slots so the buffer needs no `unsafe`. One
+//! side only ever writes `write_pos`, the other only `read_pos`; both are monotonically
+//! increasing counters, so `write_pos - read_pos` is the fill level without wrap ambiguity.
+
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::Arc;
+
+pub struct SampleRing {
+    slots: Box<[AtomicU32]>,
+    write_pos: AtomicUsize,
+    read_pos: AtomicUsize,
+}
+
+impl SampleRing {
+    pub fn new(capacity: usize) -> Arc<Self> {
+        let capacity = capacity.max(2);
+        Arc::new(Self {
+            slots: (0..capacity).map(|_| AtomicU32::new(0)).collect(),
+            write_pos: AtomicUsize::new(0),
+            read_pos: AtomicUsize::new(0),
+        })
+    }
+
+    /// Samples waiting to be read.
+    pub fn len(&self) -> usize {
+        let w = self.write_pos.load(Ordering::Acquire);
+        let r = self.read_pos.load(Ordering::Acquire);
+        w.wrapping_sub(r)
+    }
+
+    /// Producer: appends one sample. Returns false (dropping it) when the ring is full.
+    pub fn push(&self, sample: f32) -> bool {
+        let w = self.write_pos.load(Ordering::Relaxed);
+        let r = self.read_pos.load(Ordering::Acquire);
+        if w.wrapping_sub(r) >= self.slots.len() {
+            return false;
+        }
+        self.slots[w % self.slots.len()].store(sample.to_bits(), Ordering::Relaxed);
+        self.write_pos.store(w.wrapping_add(1), Ordering::Release);
+        true
+    }
+
+    /// Consumer: takes one sample, or `None` when empty.
+    pub fn pop(&self) -> Option<f32> {
+        let r = self.read_pos.load(Ordering::Relaxed);
+        let w = self.write_pos.load(Ordering::Acquire);
+        if w == r {
+            return None;
+        }
+        let bits = self.slots[r % self.slots.len()].load(Ordering::Relaxed);
+        self.read_pos.store(r.wrapping_add(1), Ordering::Release);
+        Some(f32::from_bits(bits))
+    }
+
+    /// Consumer: discards up to `n` of the oldest samples (clock-drift catch-up).
+    pub fn skip(&self, n: usize) -> usize {
+        let r = self.read_pos.load(Ordering::Relaxed);
+        let w = self.write_pos.load(Ordering::Acquire);
+        let n = n.min(w.wrapping_sub(r));
+        self.read_pos.store(r.wrapping_add(n), Ordering::Release);
+        n
+    }
+}
+
+/// Keeps the FIFO near its target fill when input and output clocks drift apart
+/// (e.g. a USB interface in and MacBook speakers out).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DriftPolicy {
+    /// Fill to wait for before starting, and to return to after an underrun.
+    pub target: usize,
+    /// Above this fill the oldest samples are dropped back down to `target`.
+    pub ceiling: usize,
+}
+
+impl DriftPolicy {
+    /// Target one input buffer of cushion; tolerate two more before trimming.
+    pub fn for_buffer(buffer_frames: usize) -> Self {
+        let target = buffer_frames.max(16);
+        Self { target, ceiling: target * 3 }
+    }
+
+    /// Samples to drop given the current fill.
+    pub fn excess(&self, fill: usize) -> usize {
+        if fill > self.ceiling {
+            fill - self.target
+        } else {
+            0
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fifo_order_and_full_empty() {
+        let ring = SampleRing::new(4);
+        assert_eq!(ring.pop(), None);
+        for i in 0..4 {
+            assert!(ring.push(i as f32));
+        }
+        assert!(!ring.push(9.0), "full ring drops new samples");
+        assert_eq!(ring.len(), 4);
+        for i in 0..4 {
+            assert_eq!(ring.pop(), Some(i as f32));
+        }
+        assert_eq!(ring.pop(), None);
+    }
+
+    #[test]
+    fn wraps_around_many_times() {
+        let ring = SampleRing::new(3);
+        for i in 0..1000 {
+            assert!(ring.push(i as f32));
+            assert_eq!(ring.pop(), Some(i as f32));
+        }
+    }
+
+    #[test]
+    fn skip_is_bounded_by_fill() {
+        let ring = SampleRing::new(8);
+        for i in 0..5 {
+            ring.push(i as f32);
+        }
+        assert_eq!(ring.skip(3), 3);
+        assert_eq!(ring.pop(), Some(3.0));
+        assert_eq!(ring.skip(10), 1);
+        assert_eq!(ring.len(), 0);
+    }
+
+    #[test]
+    fn works_across_threads() {
+        let ring = SampleRing::new(64);
+        let producer = Arc::clone(&ring);
+        let handle = std::thread::spawn(move || {
+            let mut i = 0;
+            while i < 10_000 {
+                if producer.push(i as f32) {
+                    i += 1;
+                }
+            }
+        });
+        let mut expected = 0;
+        while expected < 10_000 {
+            if let Some(v) = ring.pop() {
+                assert_eq!(v, expected as f32);
+                expected += 1;
+            }
+        }
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn drift_policy_trims_back_to_target() {
+        let p = DriftPolicy::for_buffer(64);
+        assert_eq!(p.excess(64), 0);
+        assert_eq!(p.excess(192), 0);
+        assert_eq!(p.excess(200), 136);
+    }
+}

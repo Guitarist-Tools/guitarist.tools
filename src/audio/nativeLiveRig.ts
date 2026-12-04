@@ -1,0 +1,273 @@
+import type { PedalboardConfig } from '../domain/pedalboard';
+import { clampTrimDb } from './liveMonitorMath';
+import { loadCabinetIrBytes, loadNamModelJson } from './namLibraryDb';
+import { loadNativeAudioPrefs } from './nativeRhythmBridge';
+
+/** Mirrors `LiveRigStatus` in `src-tauri/src/audio/rig/engine.rs`. */
+export interface NativeRigStatus {
+  running: boolean;
+  inputDevice: string | null;
+  outputDevice: string | null;
+  inputIsInterface: boolean;
+  sampleRate: number;
+  bufferFrames: number;
+  latencyMs: number;
+  hardwareLatencyMs: number;
+  inputPeak: number;
+  inputChannel: number;
+  inputChannels: number;
+  outputOpen: boolean;
+  modelLoaded: boolean;
+  modelSampleRate: number | null;
+  underruns: number;
+}
+
+/** Mirrors `RigParams` in `src-tauri/src/audio/rig/chain.rs`. */
+export interface NativeRigParams {
+  trimDb: number;
+  namEnabled: boolean;
+  inputDb: number;
+  outputDb: number;
+  normalize: boolean;
+  gateThresholdDb: number;
+  eqEnabled: boolean;
+  bass: number;
+  mid: number;
+  treble: number;
+  cabEnabled: boolean;
+  volume: number;
+}
+
+export interface NativeLiveRigSnapshot {
+  status: 'idle' | 'connecting' | 'live' | 'error';
+  error: string | null;
+  rig: NativeRigStatus | null;
+  /** Amp/IR load problems; the rig keeps running without them. */
+  loadError: string | null;
+  trimDb: number;
+  inputChannel: number;
+  /** Enabled pedals, which the live path does not run yet. */
+  bypassedPedals: number;
+  /** Live but waiting for the user to confirm headphones on a non-interface input. */
+  awaitingHeadphones: boolean;
+}
+
+const LIVE_VOLUME = 0.85;
+const BUFFER_FRAMES = 64;
+const POLL_MS = 125;
+const STORAGE_TRIM_DB = 'gt_live_rig_trim_db';
+const STORAGE_CHANNEL = 'gt_live_rig_input_channel';
+
+export function buildRigParams(board: PedalboardConfig, trimDb: number): NativeRigParams {
+  const { nam } = board;
+  return {
+    trimDb: clampTrimDb(trimDb),
+    namEnabled: nam.enabled,
+    inputDb: nam.inputDb,
+    outputDb: nam.outputDb,
+    normalize: nam.normalize,
+    gateThresholdDb: nam.gateThresholdDb,
+    eqEnabled: nam.eqEnabled,
+    bass: nam.bass,
+    mid: nam.mid,
+    treble: nam.treble,
+    cabEnabled: nam.cabEnabled,
+    volume: LIVE_VOLUME,
+  };
+}
+
+export function countBypassedPedals(board: PedalboardConfig): number {
+  return board.pedals.filter((p) => p.enabled).length;
+}
+
+/** Maps a linear peak to a 0–1 meter over -60…0 dBFS. */
+export function peakToMeter(peak: number): number {
+  if (!(peak > 0)) return 0;
+  const db = 20 * Math.log10(peak);
+  return Math.min(1, Math.max(0, (db + 60) / 60));
+}
+
+function readNumber(key: string, fallback: number): number {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const n = raw === null ? NaN : Number(raw);
+    return Number.isFinite(n) ? n : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeNumber(key: string, value: number): void {
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Non-critical.
+  }
+}
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const { invoke: tauriInvoke } = await import('@tauri-apps/api/core');
+  return tauriInvoke<T>(cmd, args);
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Decodes an IR at the engine's rate (the browser resamples it) and returns channel 0. */
+async function decodeIrAt(bytes: ArrayBuffer, sampleRate: number): Promise<number[]> {
+  const ctx = new OfflineAudioContext(1, 1, sampleRate);
+  const buf = await ctx.decodeAudioData(bytes.slice(0));
+  return Array.from(buf.getChannelData(0));
+}
+
+/**
+ * Desktop live rig controller: starts the native engine, keeps it in step with the pedalboard,
+ * and polls its status for the meter. Audio never passes through the webview.
+ */
+export class NativeLiveRig {
+  private snapshot: NativeLiveRigSnapshot = {
+    status: 'idle',
+    error: null,
+    rig: null,
+    loadError: null,
+    trimDb: clampTrimDb(readNumber(STORAGE_TRIM_DB, 0)),
+    inputChannel: Math.max(0, Math.round(readNumber(STORAGE_CHANNEL, 0))),
+    bypassedPedals: 0,
+    awaitingHeadphones: false,
+  };
+  private listeners = new Set<() => void>();
+  private board: PedalboardConfig | null = null;
+  private loadedModelId: string | null | undefined = undefined;
+  private loadedIrKey: string | null | undefined = undefined;
+  private pollId: number | null = null;
+  private micOutputAllowed = false;
+  private session = 0;
+
+  public getSnapshot = (): NativeLiveRigSnapshot => this.snapshot;
+
+  public subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  public async start(board: PedalboardConfig): Promise<void> {
+    const session = ++this.session;
+    this.board = board;
+    this.loadedModelId = undefined;
+    this.loadedIrKey = undefined;
+    this.update({ status: 'connecting', error: null, loadError: null, awaitingHeadphones: false });
+    try {
+      const prefs = loadNativeAudioPrefs();
+      await invoke('live_rig_set_params', { params: buildRigParams(board, this.snapshot.trimDb) });
+      const rig = await invoke<NativeRigStatus>('live_rig_start', {
+        config: {
+          inputDevice: prefs.inputDevice,
+          outputDevice: prefs.outputDevice,
+          bufferFrames: BUFFER_FRAMES,
+          inputChannel: this.snapshot.inputChannel,
+        },
+      });
+      if (session !== this.session) return;
+      const safe = rig.inputIsInterface || this.micOutputAllowed;
+      if (safe) await invoke('live_rig_set_output_open', { open: true });
+      this.update({ status: 'live', rig, awaitingHeadphones: !safe });
+      this.startPolling(session);
+      await this.syncBoard(board);
+    } catch (err) {
+      if (session !== this.session) return;
+      this.update({ status: 'error', error: errorText(err), rig: null });
+    }
+  }
+
+  public async stop(): Promise<void> {
+    this.session++;
+    this.stopPolling();
+    this.update({ status: 'idle', rig: null, awaitingHeadphones: false, loadError: null });
+    try {
+      await invoke('live_rig_stop');
+    } catch (err) {
+      this.update({ status: 'error', error: errorText(err) });
+    }
+  }
+
+  public confirmHeadphones(): void {
+    this.micOutputAllowed = true;
+    this.update({ awaitingHeadphones: false });
+    void invoke('live_rig_set_output_open', { open: true });
+  }
+
+  public setTrimDb(db: number): void {
+    const trimDb = clampTrimDb(db);
+    writeNumber(STORAGE_TRIM_DB, trimDb);
+    this.update({ trimDb });
+    if (this.board && this.snapshot.status === 'live') {
+      void invoke('live_rig_set_params', { params: buildRigParams(this.board, trimDb) });
+    }
+  }
+
+  public setInputChannel(channel: number): void {
+    const inputChannel = Math.max(0, Math.round(channel));
+    writeNumber(STORAGE_CHANNEL, inputChannel);
+    this.update({ inputChannel });
+    if (this.snapshot.status === 'live') void invoke('live_rig_set_input_channel', { channel: inputChannel });
+  }
+
+  /** Sends what changed: parameters always, the model and IR only when their selection changes. */
+  public async syncBoard(board: PedalboardConfig): Promise<void> {
+    this.board = board;
+    this.update({ bypassedPedals: countBypassedPedals(board) });
+    if (this.snapshot.status !== 'live' || !this.snapshot.rig) return;
+    const session = this.session;
+    const sampleRate = this.snapshot.rig.sampleRate;
+    try {
+      await invoke('live_rig_set_params', { params: buildRigParams(board, this.snapshot.trimDb) });
+      const modelId = board.nam.enabled ? board.nam.activeProfileId : null;
+      if (modelId !== this.loadedModelId) {
+        this.loadedModelId = modelId;
+        const loaded = modelId ? await loadNamModelJson(modelId) : null;
+        if (modelId && !loaded) throw new Error('The selected amp capture could not be found.');
+        if (session !== this.session) return;
+        await invoke('live_rig_load_model', { modelJson: loaded?.json ?? null });
+      }
+      const irId = board.nam.cabEnabled ? board.nam.activeIrId : null;
+      const irKey = irId ? `${irId}@${sampleRate}` : null;
+      if (irKey !== this.loadedIrKey) {
+        this.loadedIrKey = irKey;
+        const bytes = irId ? await loadCabinetIrBytes(irId) : null;
+        if (irId && !bytes) throw new Error('The selected cabinet IR could not be found.');
+        const samples = bytes ? await decodeIrAt(bytes, sampleRate) : null;
+        if (session !== this.session) return;
+        await invoke('live_rig_set_ir', { samples, sampleRate });
+      }
+      if (this.snapshot.loadError) this.update({ loadError: null });
+    } catch (err) {
+      if (session === this.session) this.update({ loadError: errorText(err) });
+    }
+  }
+
+  private startPolling(session: number): void {
+    this.stopPolling();
+    this.pollId = window.setInterval(() => {
+      void invoke<NativeRigStatus>('live_rig_status')
+        .then((rig) => {
+          if (session === this.session && rig.running) this.update({ rig });
+        })
+        .catch(() => {
+          // A missed poll only delays the meter.
+        });
+    }, POLL_MS);
+  }
+
+  private stopPolling(): void {
+    if (this.pollId !== null) {
+      window.clearInterval(this.pollId);
+      this.pollId = null;
+    }
+  }
+
+  private update(patch: Partial<NativeLiveRigSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch };
+    this.listeners.forEach((l) => l());
+  }
+}

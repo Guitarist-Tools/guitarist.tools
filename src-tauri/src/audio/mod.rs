@@ -6,3 +6,4 @@ pub mod engine;
 pub mod hal;
 pub mod loopback;
 pub mod pitch;
+pub mod rig;

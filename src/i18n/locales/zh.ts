@@ -588,7 +588,6 @@ export const zh: TranslationDictionary = {
   'rig.live.levelPeakTrimmed': '输入峰值为 {peak} dBFS（微调后 {effective}）；音色链期望约 {target} dBFS。',
   'rig.live.levelOk': '电平合适。',
   'rig.live.levelHot': '偏高约 {db} dB：将接口增益调低约 {db} dB，或将微调设为 −{db} dB。',
-  'rig.live.levelQuiet': '偏低约 {db} dB：将接口增益调高约 {db} dB，或将微调设为 +{db} dB。',
   'rig.live.levelClipping': '接口处削波：将其增益调低约 {db} dB。',
   'fretboard.root': '根音',
   'fretboard.scaleNote': '音阶音',

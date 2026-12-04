@@ -76,9 +76,7 @@ function describeLevel(snap: NativeLiveRigSnapshot, t: TranslateFn): { text: str
       ? t('rig.live.levelClipping', { db })
       : level.status === 'hot'
         ? t('rig.live.levelHot', { db })
-        : level.status === 'quiet'
-          ? t('rig.live.levelQuiet', { db })
-          : t('rig.live.levelOk');
+        : t('rig.live.levelOk');
   return { text: `${reading} ${hint}`, warn: level.status !== 'ok' };
 }
 

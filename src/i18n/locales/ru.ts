@@ -588,7 +588,6 @@ export const ru: TranslationDictionary = {
   'rig.live.levelPeakTrimmed': 'Пики входа: {peak} dBFS ({effective} после подстройки); рэки рассчитаны примерно на {target} dBFS.',
   'rig.live.levelOk': 'Хороший уровень.',
   'rig.live.levelHot': 'Примерно на {db} дБ громче нужного: убавьте усиление интерфейса примерно на {db} дБ или поставьте подстройку на −{db} дБ.',
-  'rig.live.levelQuiet': 'Примерно на {db} дБ тише нужного: прибавьте усиление интерфейса примерно на {db} дБ или поставьте подстройку на +{db} дБ.',
   'rig.live.levelClipping': 'Перегрузка на интерфейсе: убавьте его усиление примерно на {db} дБ.',
   'fretboard.root': 'Тоника',
   'fretboard.scaleNote': 'Нота гаммы',

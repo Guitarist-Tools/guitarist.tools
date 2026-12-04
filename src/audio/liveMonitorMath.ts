@@ -21,11 +21,11 @@ export const EXPECTED_INPUT_PEAK_DBFS = -12;
 /** Below this the guitar isn't being played, so there's nothing to judge. */
 const SILENT_DBFS = -45;
 const CLIP_DBFS = -0.5;
-/** How far from the target still counts as a good level. */
+/** How far above the target still counts as a good level. Quieter is never flagged: light
+ * picking is expected to sit well below the target. */
 const HOT_MARGIN_DB = 4;
-const QUIET_MARGIN_DB = 8;
 
-export type InputLevelStatus = 'waiting' | 'ok' | 'hot' | 'quiet' | 'clipping';
+export type InputLevelStatus = 'waiting' | 'ok' | 'hot' | 'clipping';
 
 export interface InputLevelAssessment {
   status: InputLevelStatus;
@@ -33,7 +33,7 @@ export interface InputLevelAssessment {
   peakDb: number | null;
   /** What the rig receives: peak + trim, dBFS. */
   effectiveDb: number | null;
-  /** How many dB to move the interface gain (or trim) to reach the target; positive = up. */
+  /** How many dB to turn the interface gain (or trim) down to reach the target; 0 when not hot. */
   adjustDb: number;
 }
 
@@ -41,21 +41,21 @@ export function linearToDbfs(peak: number): number | null {
   return peak > 0 ? 20 * Math.log10(peak) : null;
 }
 
-/** Judges the recent input peak against the level the rigs expect, counting trim. */
+/** Flags an input that is hotter than the rigs expect (counting trim) or clipping. */
 export function assessInputLevel(peakLinear: number, trimDb: number): InputLevelAssessment {
   const peakDb = linearToDbfs(peakLinear);
   if (peakDb === null || peakDb < SILENT_DBFS) {
     return { status: 'waiting', peakDb, effectiveDb: null, adjustDb: 0 };
   }
   const effectiveDb = peakDb + trimDb;
-  const adjustDb = Math.round(EXPECTED_INPUT_PEAK_DBFS - effectiveDb);
-  let status: InputLevelStatus = 'ok';
-  if (peakDb >= CLIP_DBFS) status = 'clipping';
-  else if (effectiveDb > EXPECTED_INPUT_PEAK_DBFS + HOT_MARGIN_DB) status = 'hot';
-  else if (effectiveDb < EXPECTED_INPUT_PEAK_DBFS - QUIET_MARGIN_DB) status = 'quiet';
-  // Clipping happens before trim can help, so it always asks for less interface gain.
-  const adjust = status === 'clipping' ? Math.min(adjustDb, Math.round(EXPECTED_INPUT_PEAK_DBFS - peakDb)) : adjustDb;
-  return { status, peakDb, effectiveDb, adjustDb: adjust };
+  if (peakDb >= CLIP_DBFS) {
+    // Clipping happens before trim can help, so measure from the raw peak.
+    return { status: 'clipping', peakDb, effectiveDb, adjustDb: Math.round(EXPECTED_INPUT_PEAK_DBFS - peakDb) };
+  }
+  if (effectiveDb > EXPECTED_INPUT_PEAK_DBFS + HOT_MARGIN_DB) {
+    return { status: 'hot', peakDb, effectiveDb, adjustDb: Math.round(EXPECTED_INPUT_PEAK_DBFS - effectiveDb) };
+  }
+  return { status: 'ok', peakDb, effectiveDb, adjustDb: 0 };
 }
 
 /** Meter position (0–1 over -60…0 dBFS) of the expected peak, for the target tick. */

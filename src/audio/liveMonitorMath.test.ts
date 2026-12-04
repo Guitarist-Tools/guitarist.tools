@@ -41,8 +41,9 @@ describe('assessInputLevel', () => {
     expect(assessInputLevel(db(-2), -10)).toMatchObject({ status: 'ok', effectiveDb: -12, adjustDb: 0 });
   });
 
-  it('flags a quiet input with how far up to go', () => {
-    expect(assessInputLevel(db(-26), 0)).toMatchObject({ status: 'quiet', adjustDb: 14 });
+  it('never flags a quiet input: light picking sits well below the target', () => {
+    expect(assessInputLevel(db(-26), 0)).toMatchObject({ status: 'ok', adjustDb: 0 });
+    expect(assessInputLevel(db(-40), 0).status).toBe('ok');
   });
 
   it('flags clipping before trim, which trim cannot fix', () => {

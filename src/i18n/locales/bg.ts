@@ -604,7 +604,6 @@ export const bg: TranslationDictionary = {
   'rig.live.levelPeakTrimmed': 'Входът достига пикове от {peak} dBFS ({effective} след корекция); ригът очаква около {target} dBFS.',
   'rig.live.levelOk': 'Добро ниво.',
   'rig.live.levelHot': 'С около {db} dB по-силно: намалете усилването на интерфейса с около {db} dB или задайте корекция −{db} dB.',
-  'rig.live.levelQuiet': 'С около {db} dB по-слабо: увеличете усилването на интерфейса с около {db} dB или задайте корекция +{db} dB.',
   'rig.live.levelClipping': 'Претоварване на интерфейса: намалете усилването му с около {db} dB.',
   'fretboard.root': 'Тоника',
   'fretboard.scaleNote': 'Тон от гамата',

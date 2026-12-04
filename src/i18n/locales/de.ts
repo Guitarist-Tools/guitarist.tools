@@ -588,7 +588,6 @@ export const de: TranslationDictionary = {
   'rig.live.levelPeakTrimmed': 'Eingangsspitzen bei {peak} dBFS ({effective} nach Trim); die Rigs erwarten etwa {target} dBFS.',
   'rig.live.levelOk': 'Guter Pegel.',
   'rig.live.levelHot': 'Etwa {db} dB zu heiß: Dreh das Gain deines Interfaces um etwa {db} dB runter oder stell Trim auf −{db} dB.',
-  'rig.live.levelQuiet': 'Etwa {db} dB zu leise: Dreh das Gain deines Interfaces um etwa {db} dB hoch oder stell Trim auf +{db} dB.',
   'rig.live.levelClipping': 'Übersteuerung am Interface: Dreh dessen Gain um etwa {db} dB runter.',
   'fretboard.root': 'Grundton',
   'fretboard.scaleNote': 'Skalenton',

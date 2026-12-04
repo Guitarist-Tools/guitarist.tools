@@ -588,7 +588,6 @@ export const hi: TranslationDictionary = {
   'rig.live.levelPeakTrimmed': 'इनपुट का पीक {peak} dBFS है (ट्रिम के बाद {effective}); रिग लगभग {target} dBFS की अपेक्षा करते हैं।',
   'rig.live.levelOk': 'स्तर ठीक है।',
   'rig.live.levelHot': 'लगभग {db} dB अधिक: इंटरफ़ेस गेन लगभग {db} dB कम करें, या ट्रिम −{db} dB पर सेट करें।',
-  'rig.live.levelQuiet': 'लगभग {db} dB कम: इंटरफ़ेस गेन लगभग {db} dB बढ़ाएँ, या ट्रिम +{db} dB पर सेट करें।',
   'rig.live.levelClipping': 'इंटरफ़ेस पर क्लिपिंग: उसका गेन लगभग {db} dB कम करें।',
   'fretboard.root': 'मूल स्वर (Root)',
   'fretboard.scaleNote': 'स्केल नोट',

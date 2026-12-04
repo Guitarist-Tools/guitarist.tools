@@ -588,7 +588,6 @@ export const ko: TranslationDictionary = {
   'rig.live.levelPeakTrimmed': '입력 피크는 {peak} dBFS(트림 후 {effective})이며, 리그는 약 {target} dBFS를 기대합니다.',
   'rig.live.levelOk': '적절한 레벨입니다.',
   'rig.live.levelHot': '약 {db} dB 높음: 인터페이스 게인을 약 {db} dB 낮추거나 트림을 −{db} dB로 설정하세요.',
-  'rig.live.levelQuiet': '약 {db} dB 낮음: 인터페이스 게인을 약 {db} dB 높이거나 트림을 +{db} dB로 설정하세요.',
   'rig.live.levelClipping': '인터페이스에서 클리핑 발생: 게인을 약 {db} dB 낮추세요.',
   'fretboard.root': '루트음',
   'fretboard.scaleNote': '스케일 음',

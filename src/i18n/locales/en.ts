@@ -609,7 +609,6 @@ export const en = {
   'rig.live.levelPeakTrimmed': 'Input peaks at {peak} dBFS ({effective} after trim); rigs expect about {target} dBFS.',
   'rig.live.levelOk': 'Good level.',
   'rig.live.levelHot': 'About {db} dB hot: turn your interface gain down about {db} dB, or set Trim to −{db} dB.',
-  'rig.live.levelQuiet': 'About {db} dB quiet: turn your interface gain up about {db} dB, or set Trim to +{db} dB.',
   'rig.live.levelClipping': 'Clipping at the interface: turn its gain down about {db} dB.',
   'fretboard.root': 'Root',
   'fretboard.scaleNote': 'Scale Note',

@@ -588,7 +588,6 @@ export const fr: TranslationDictionary = {
   'rig.live.levelPeakTrimmed': "L'entrée culmine à {peak} dBFS ({effective} après ajustement) ; les rigs attendent environ {target} dBFS.",
   'rig.live.levelOk': 'Bon niveau.',
   'rig.live.levelHot': "Environ {db} dB trop fort : baissez le gain de l'interface d'environ {db} dB, ou réglez l'ajustement sur −{db} dB.",
-  'rig.live.levelQuiet': "Environ {db} dB trop faible : montez le gain de l'interface d'environ {db} dB, ou réglez l'ajustement sur +{db} dB.",
   'rig.live.levelClipping': "Écrêtage à l'interface : baissez son gain d'environ {db} dB.",
   'fretboard.root': 'Tonique',
   'fretboard.scaleNote': 'Note de gamme',

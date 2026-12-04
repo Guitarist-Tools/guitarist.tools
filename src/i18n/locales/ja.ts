@@ -588,7 +588,6 @@ export const ja: TranslationDictionary = {
   'rig.live.levelPeakTrimmed': '入力のピークは {peak} dBFS（トリム後 {effective}）です。リグは約 {target} dBFS を想定しています。',
   'rig.live.levelOk': '適正レベルです。',
   'rig.live.levelHot': '約 {db} dB 高すぎます：インターフェイスのゲインを約 {db} dB 下げるか、トリムを −{db} dB にしてください。',
-  'rig.live.levelQuiet': '約 {db} dB 低すぎます：インターフェイスのゲインを約 {db} dB 上げるか、トリムを +{db} dB にしてください。',
   'rig.live.levelClipping': 'インターフェイスでクリップしています：ゲインを約 {db} dB 下げてください。',
   'fretboard.root': 'ルート音',
   'fretboard.scaleNote': 'スケール音',

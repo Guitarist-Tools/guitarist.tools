@@ -3,11 +3,12 @@ name: pre-release-regression-audit
 description: >-
   Runs a comprehensive pre-release regression audit across the entire
   guitarist.tools application covering user experience, accessibility (WCAG AA),
-  design consistency across light and dark modes, functional bugs, memory
-  lifecycle regressions, and rendering or audio performance regressions. Use
-  before cutting any new release, bumping version numbers, or pushing a release
-  tag. Don't use for isolated single-file refactors or non-release
-  documentation edits.
+  design consistency across light and dark modes, functional bugs, security
+  vulnerabilities (IPC, command execution, path traversal, XSS, secret
+  handling), memory lifecycle regressions, and rendering or audio performance
+  regressions. Use before cutting any new release, bumping version numbers, or
+  pushing a release tag. Don't use for isolated single-file refactors or
+  non-release documentation edits.
 ---
 
 # Pre-Release Regression Audit (`guitarist.tools`)
@@ -22,16 +23,19 @@ Execute this full-application regression audit **before** running `release-chang
 2. Pass `--skip-build` only when re-checking static CSS/token hygiene after a targeted CSS edit; always run the full mode before sign-off.
 3. Inspect `stdout` and `stderr` for:
    - Undefined CSS custom properties (`var(--...)` not defined anywhere in `src/styles/` or component CSS)
+   - Security static hazards (unsafe DOM/code sinks in `src/`, shell invocation via `cmd`/`sh`/`bash` in `src-tauri/src/`, `shell=True` in `src-tauri/tracks-engine/app/`)
+   - Cross-platform CI & line-ending guards (`.gitattributes` LF enforcement, zero CRLF Rust files, 3-OS CI matrix)
    - TypeScript (`npm run typecheck`), ESLint (`npm run lint`), Vitest (`npm test`), and production build (`npm run build`) failures
    - Rust formatting (`npm run rust:fmt:check`), pedantic Clippy (`npm run rust:clippy`), and unit tests (`npm run rust:test`)
    - Bundle size jumps in `dist/assets/`
 
 ## Step 2: Load the Application Audit Matrix
-1. Read `references/audit-matrix.md` to load the route list and the six regression checklists:
+1. Read `references/audit-matrix.md` to load the route list and the seven regression checklists:
    - User Experience & Flows
    - Accessibility (WCAG AA)
    - Visual Design Consistency (Light & Dark Modes)
    - Functional & Audio Correctness (Desktop & Web Parity)
+   - Security (Tauri IPC, Command/Path Safety, XSS, Secrets & Sidecar Boundaries)
    - Memory & Lifecycle Regressions
    - Rendering & Audio Performance Regressions
 
@@ -41,6 +45,7 @@ Execute this full-application regression audit **before** running `release-chang
    - **UX & Accessibility:** Verify landmarks, single `<h1>`, heading order, ARIA labels/live regions, keyboard navigation (`Cmd/Ctrl+K`, Escape, focus traps), tap targets, and i18n overflow/parity across all 11 locales.
    - **Design Consistency:** Verify every modified CSS module uses valid semantic tokens (`src/styles/tokens/`), passes contrast in both Light and Dark modes, and avoids layout shifts (CLS) or horizontal overflow.
    - **Functional & Audio Parity:** Verify Desktop uses native Rust `cpal` capture everywhere (`CoreAudioEngine`, `PlayAlongAudioCapture`, `NativeLiveRig`) while Web retains working `getUserMedia` fallbacks; check error states and persistence.
+   - **Security:** Audit all Tauri commands, subprocess invocations (`std::process::Command`, Python `subprocess`), URL/protocol allowlists, filesystem/archive path sanitization, DOM injection/XSS sinks, localhost sidecar boundaries, and API-key/privacy handling (never logging secrets or exposing dev-only hooks in production).
    - **Memory & Lifecycle:** Verify every `AudioContext`, `MediaStream`, `requestAnimationFrame`, `setInterval`, `ResizeObserver`, `URL.createObjectURL`, Tauri `listen()` unsubscriber, and Rust audio stream is deterministically released on unmount/stop/exit.
    - **Performance:** Verify zero idle RAF loops, virtualized rendering on large synced tabs, bounded IPC/worker payloads, and no synchronous main-thread stalls when opening panels or switching routes.
 
@@ -57,7 +62,7 @@ Execute this full-application regression audit **before** running `release-chang
 
 ## Step 5: Triage, Remediate, and Re-Verify
 1. Classify every finding:
-   - **Blocker / High:** Broken flows, crashes, audio dropouts, memory leaks, unreadable contrast, undefined tokens, failing tests/Clippy — **must fix before release**.
+   - **Blocker / High:** Security vulnerabilities (injection, traversal, XSS, secret leaks), broken flows, crashes, audio dropouts, memory leaks, unreadable contrast, undefined tokens, failing tests/Clippy — **must fix before release**.
    - **Medium / Low:** Minor polish items — fix if low-risk or document explicitly for the user.
 2. After fixing issues, re-run:
    - `npm run rust:fmt && npm run rust:check` (whenever Rust files changed)

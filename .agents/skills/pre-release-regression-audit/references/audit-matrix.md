@@ -15,7 +15,7 @@
 
 ---
 
-## Six Regression Pillars
+## Seven Regression Pillars
 
 ### 1. User Experience (UX)
 - Every primary workflow completes without dead ends, hidden buttons, or overlapping panels (especially docked Video Recorder & side rails).
@@ -55,3 +55,11 @@
 - Synced Tab sheets with 14+ systems remain virtualized inside `[data-tab-scroll-viewport]` (bounded DOM node count).
 - Main entry chunks (`dist/assets/app-*.js`, `dist/assets/main-*.js`) do not bloat unexpectedly; heavy views (`TabBuilder`, `RigBuilder`, `Songs`, `Statistics`, locale dictionaries) remain lazy-loaded.
 - Opening Video Recorder or switching routes causes zero speaker playback dropouts or main-thread freezes.
+
+### 7. Security (Tauri IPC, Web XSS, Command & Path Safety)
+- **Command & Shell Injection (Rust / Python):** Never pass untrusted or remote input through `cmd /C`, `sh -c`, `bash -c`, or Python `shell=True`. Invoke binaries directly with argument arrays, validate inputs against strict allowlists, and apply `CREATE_NO_WINDOW` on Windows background commands.
+- **URL & Protocol Allowlists:** Enforce exact HTTPS origin + strict path allowlists (rejecting `..`, sibling prefixes, control characters, and shell metacharacters) in both TypeScript and Rust (`open_release_url`); include `rel="noopener noreferrer"` on external `target="_blank"` links.
+- **Path Traversal & Archive Extraction:** Reject `..`, null bytes, drive/absolute paths, and symlink escapes across ZIP/tar extraction (`uv_bootstrap.rs`, `runtime_pack.rs`), exported PDFs/videos (`lib.rs`, `recording.rs`), storage folder subpaths (`storage.rs`), and Python upload handlers (`tracks-engine`).
+- **XSS & Unsafe DOM/Code Execution:** Avoid `dangerouslySetInnerHTML`, `eval`, `new Function`, `document.write`, and dynamic `innerHTML` with untrusted content (song titles, filenames, imported tabs/JSON/PDFs).
+- **Sidecar & Production Boundaries:** Bind `tracks-engine` strictly to `127.0.0.1`, enforce upload size and extension limits, restrict dev/QA URL overrides (such as `?previewUpdate`) to dev/localhost only, and verify SHA-256 checksums for downloaded runtime packs/models.
+- **Secrets & Privacy:** Store user API keys (e.g., `geminiApiKey`) strictly locally, never emit secrets to console/logs/analytics/error toasts, and avoid sending user practice data to third-party endpoints.

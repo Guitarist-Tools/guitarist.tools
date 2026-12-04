@@ -4,9 +4,11 @@
  *
  * Checks:
  *   1. Undefined CSS custom properties (`var(--token)`) across src/ CSS files
- *   2. Stray debug statements (`console.log`, `debugger`) in src/
- *   3. Frontend quality gates: typecheck, lint, vitest, production build + chunk sizes
- *   4. Rust quality gates: rust:fmt:check, rust:clippy, rust:test (when Cargo is installed)
+ *   2. Stray debug statements (`debugger`) in src/
+ *   3. Security static hazards (unsafe DOM/eval sinks, Rust shell invocations, Python shell=True)
+ *   4. Cross-platform CI & line-ending regression guards
+ *   5. Frontend quality gates: typecheck, lint, vitest, production build + chunk sizes
+ *   6. Rust quality gates: rust:fmt:check, rust:clippy, rust:test (when Cargo is installed)
  *
  * Usage:
  *   node .agents/skills/pre-release-regression-audit/scripts/preflight-audit.mjs [--skip-build] [--skip-rust]
@@ -137,6 +139,63 @@ function reportTopBundles() {
   }
 }
 
+function checkSecurityStaticGuards() {
+  const issues = [];
+
+  // 1. Frontend unsafe DOM/eval sinks
+  const tsFiles = walkFiles(SRC_DIR, new Set(['.ts', '.tsx'])).filter(
+    (f) => !f.endsWith('.test.ts') && !f.endsWith('.test.tsx'),
+  );
+  const unsafeJsRe = /\b(dangerouslySetInnerHTML|document\.write\s*\(|eval\s*\(|new\s+Function\s*\()/;
+  const domHtmlSinkRe = /\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(/;
+
+  for (const file of tsFiles) {
+    const rel = relative(ROOT_DIR, file).replace(/\\/g, '/');
+    const lines = readFileSync(file, 'utf8').split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*\/\//.test(line)) continue;
+      if (unsafeJsRe.test(line)) {
+        issues.push(`${rel}:${i + 1} -> unsafe JS/DOM sink`);
+      }
+      if (!rel.startsWith('src/landing/') && domHtmlSinkRe.test(line)) {
+        issues.push(`${rel}:${i + 1} -> raw HTML DOM sink outside static landing mocks`);
+      }
+    }
+  }
+
+  // 2. Rust shell command invocation hazards
+  const rustFiles = walkFiles(resolve(ROOT_DIR, 'src-tauri/src'), new Set(['.rs']));
+  const rustShellRe = /Command::new\(\s*"(cmd|cmd\.exe|sh|bash|powershell)"\s*\)/;
+  for (const file of rustFiles) {
+    const rel = relative(ROOT_DIR, file).replace(/\\/g, '/');
+    const lines = readFileSync(file, 'utf8').split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*\/\//.test(line)) continue;
+      if (rustShellRe.test(line)) {
+        issues.push(`${rel}:${i + 1} -> shell invocation in Rust Command::new (invoke binary directly instead)`);
+      }
+    }
+  }
+
+  // 3. Python subprocess shell=True hazards
+  const pyFiles = walkFiles(resolve(ROOT_DIR, 'src-tauri/tracks-engine/app'), new Set(['.py']));
+  for (const file of pyFiles) {
+    const rel = relative(ROOT_DIR, file).replace(/\\/g, '/');
+    const lines = readFileSync(file, 'utf8').split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i];
+      if (/^\s*#/.test(line)) continue;
+      if (/\bshell\s*=\s*True\b/.test(line)) {
+        issues.push(`${rel}:${i + 1} -> subprocess shell=True in tracks-engine`);
+      }
+    }
+  }
+
+  return issues;
+}
+
 function checkCrossPlatformBuildGuards() {
   const issues = [];
   const rustfmtPath = resolve(ROOT_DIR, 'rustfmt.toml');
@@ -196,7 +255,17 @@ function main() {
     console.log('  OK: No stray debugger statements found.');
   }
 
-  console.log('\n2b. Checking cross-platform CI & line-ending regression guards...');
+  console.log('\n2b. Checking static security guards (XSS sinks, Rust shell commands, Python shell=True)...');
+  const secHits = checkSecurityStaticGuards();
+  if (secHits.length > 0) {
+    failed = true;
+    console.error(`ERROR: Found ${secHits.length} static security hazard(s):`);
+    for (const hit of secHits) console.error(`  - ${hit}`);
+  } else {
+    console.log('  OK: No unsafe DOM/eval sinks, Rust shell invocations, or Python shell=True found.');
+  }
+
+  console.log('\n2c. Checking cross-platform CI & line-ending regression guards...');
   const ciGuards = checkCrossPlatformBuildGuards();
   if (ciGuards.length > 0) {
     failed = true;

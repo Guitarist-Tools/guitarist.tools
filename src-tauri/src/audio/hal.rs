@@ -89,7 +89,7 @@ mod macos_hal {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMaster,
         };
-        let mut cf_str: CFStringRef = std::ptr::null();
+        let mut cf_str: CFStringRef = null();
         let mut size = size_of::<CFStringRef>() as u32;
         // SAFETY: `addr`, `size`, and `cf_str` are valid stack-allocated CoreAudio property descriptors/outputs.
         let status = unsafe {

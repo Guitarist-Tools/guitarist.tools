@@ -12,16 +12,18 @@ use crate::audio::devices::{resolve_stream_spec, select_device};
 use crate::audio::hal::device_nominal_sample_rate;
 
 /// Binary packet header layout (16 bytes, little-endian):
-/// - [0..4]   u32 magic (`0x4754_4131` = "GTA1")
+/// - [0..4]   u32 magic (`0x4754_4132` = "GTA2")
 /// - [4..8]   u32 sample_rate
 /// - [8..12]  f32 peak (0..1)
 /// - [12..16] f32 rms  (0..1)
-/// Followed by `frame_count * 2` little-endian `i16` interleaved stereo PCM samples
-/// (empty when `streaming_pcm == false`, so preview mode sends only 16 bytes at ~20 Hz).
-const PACKET_MAGIC: u32 = 0x4754_4131;
+/// Followed by `frame_count * 2` little-endian `f32` interleaved stereo PCM samples
+/// (lossless 32-bit float from CoreAudio/WASAPI/ALSA; empty when `streaming_pcm == false`,
+/// so preview mode sends only 16 bytes at ~20 Hz).
+const PACKET_MAGIC: u32 = 0x4754_4132;
 const PACKET_HEADER_BYTES: usize = 16;
 const METER_INTERVAL_MS: u32 = 50;
-const PCM_BATCH_MS: u32 = 20;
+const PCM_BATCH_MS: u32 = 8;
+const INPUT_BUFFER_FRAMES: u32 = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordingChannelMode {
@@ -210,13 +212,13 @@ fn resolve_channel_indices(mode: RecordingChannelMode, channels: usize) -> (usiz
     }
 }
 
-fn encode_packet(sample_rate: u32, peak: f32, rms: f32, stereo_i16: &[i16]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(PACKET_HEADER_BYTES + stereo_i16.len() * 2);
+fn encode_packet(sample_rate: u32, peak: f32, rms: f32, stereo_f32: &[f32]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(PACKET_HEADER_BYTES + stereo_f32.len() * 4);
     bytes.extend_from_slice(&PACKET_MAGIC.to_le_bytes());
     bytes.extend_from_slice(&sample_rate.to_le_bytes());
     bytes.extend_from_slice(&peak.clamp(0.0, 1.0).to_le_bytes());
     bytes.extend_from_slice(&rms.clamp(0.0, 1.0).to_le_bytes());
-    for &s in stereo_i16 {
+    for &s in stereo_f32 {
         bytes.extend_from_slice(&s.to_le_bytes());
     }
     bytes
@@ -233,7 +235,7 @@ struct InputAccumulator {
     meter_peak: f32,
     meter_sum_sq: f64,
     meter_samples: usize,
-    pcm_buf: Vec<i16>,
+    pcm_buf: Vec<f32>,
     pcm_peak: f32,
     pcm_sum_sq: f64,
 }
@@ -287,8 +289,8 @@ impl InputAccumulator {
                     self.pcm_peak = abs_max;
                 }
                 self.pcm_sum_sq += energy;
-                self.pcm_buf.push((l * 32767.0).round() as i16);
-                self.pcm_buf.push((r * 32767.0).round() as i16);
+                self.pcm_buf.push(l);
+                self.pcm_buf.push(r);
 
                 if self.pcm_buf.len() >= self.pcm_frames_target * 2 {
                     let frame_count = self.pcm_buf.len() / 2;
@@ -333,7 +335,7 @@ fn open_input_only_stream(
     let device = select_device(inputs, device_name, host.default_input_device())
         .ok_or_else(|| "No audio input device found.".to_string())?;
     let actual_name = device.name().unwrap_or_else(|_| "Audio Input".to_string());
-    let mut spec = resolve_stream_spec(&device, true, 512)?;
+    let mut spec = resolve_stream_spec(&device, true, INPUT_BUFFER_FRAMES)?;
     // Open at the interface's current clock so CoreAudio never re-clocks the device system-wide.
     if let Some(rate) = device_nominal_sample_rate(&actual_name) {
         spec.config.sample_rate = cpal::SampleRate(rate);
@@ -484,15 +486,9 @@ mod tests {
         assert!((f32::from_le_bytes(meter_only[8..12].try_into().unwrap()) - 0.5).abs() < 1e-6);
         assert!((f32::from_le_bytes(meter_only[12..16].try_into().unwrap()) - 0.25).abs() < 1e-6);
 
-        let with_pcm = encode_packet(44_100, 0.8, 0.4, &[16384, -16384]);
-        assert_eq!(with_pcm.len(), PACKET_HEADER_BYTES + 4);
-        assert_eq!(
-            i16::from_le_bytes(with_pcm[16..18].try_into().unwrap()),
-            16384
-        );
-        assert_eq!(
-            i16::from_le_bytes(with_pcm[18..20].try_into().unwrap()),
-            -16384
-        );
+        let with_pcm = encode_packet(44_100, 0.8, 0.4, &[0.5, -0.5]);
+        assert_eq!(with_pcm.len(), PACKET_HEADER_BYTES + 8);
+        assert!((f32::from_le_bytes(with_pcm[16..20].try_into().unwrap()) - 0.5).abs() < 1e-6);
+        assert!((f32::from_le_bytes(with_pcm[20..24].try_into().unwrap()) + 0.5).abs() < 1e-6);
     }
 }

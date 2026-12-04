@@ -11,6 +11,8 @@ import {
 } from './desktopRecordingBridge';
 import {
   listNativeAudioInputDevices,
+  NATIVE_PCM_BATCH_SEC,
+  NATIVE_WORKLET_TARGET_SEC,
   setNativePlayAlongChannelMode,
   setNativePlayAlongStreaming,
   startNativePlayAlongCapture,
@@ -689,7 +691,11 @@ export function usePlayAlongRecorder(
 
               const { ctx } = ensureAudioOutputBus();
               const inputLatencySec =
-                info.sampleRate > 0 ? info.bufferFrames / info.sampleRate + 0.028 : 0.04;
+                info.sampleRate > 0
+                  ? info.bufferFrames / info.sampleRate +
+                    NATIVE_PCM_BATCH_SEC +
+                    NATIVE_WORKLET_TARGET_SEC
+                  : 0.034;
               const savedSyncMs = loadSavedSyncCompensationMs(info.deviceName);
               const resolvedSyncMs =
                 savedSyncMs ??
@@ -1178,6 +1184,20 @@ export function usePlayAlongRecorder(
       await ctx.resume().catch(() => {});
     }
 
+    // On Desktop native capture, route calibration through the actual AudioWorklet PCM bridge
+    // so measured latency matches the real recording signal path to the millisecond (not 50ms meter packets).
+    let activatedNativeCalibrationBranch = false;
+    if (nativeAudioActiveRef.current) {
+      try {
+        await graph.prepareRecordingStreamAsync();
+        await setNativePlayAlongStreaming(true);
+        await graph.waitForNativeBridgePrimed(140);
+        activatedNativeCalibrationBranch = true;
+      } catch {
+        // Fall back to pre-bridge metering if AudioWorklet initialization fails.
+      }
+    }
+
     const clickGain = ctx.createGain();
     clickGain.gain.value = 0.9;
     clickGain.connect(ctx.destination);
@@ -1217,6 +1237,14 @@ export function usePlayAlongRecorder(
       if (finished) return;
       finished = true;
       window.clearInterval(pollId);
+      if (activatedNativeCalibrationBranch) {
+        if (nativeAudioActiveRef.current && !monitorGuitarRef.current && statusRef.current !== 'recording') {
+          void setNativePlayAlongStreaming(false);
+        }
+        if (statusRef.current !== 'recording') {
+          graph.releaseRecordingBranch();
+        }
+      }
       try {
         clickGain.disconnect();
       } catch {
@@ -1233,7 +1261,7 @@ export function usePlayAlongRecorder(
         return;
       }
       const now = ctx.currentTime;
-      const level = graph.readGuitarPeakLevel();
+      const level = graph.readRecordedPathGuitarPeakLevel();
 
       // Measure quiet guitar channel noise floor during count-in beats
       if (now < measureBeats[0]! - 0.12) {
@@ -1501,6 +1529,7 @@ export function usePlayAlongRecorder(
 
     if (nativeAudioActiveRef.current) {
       await setNativePlayAlongStreaming(true);
+      await graph.waitForNativeBridgePrimed(120);
     }
 
     const combinedStream = new MediaStream([

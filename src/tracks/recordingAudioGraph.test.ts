@@ -173,10 +173,14 @@ describe('PlayAlongAudioGraph', () => {
     const song = createFakeAudioContext();
     const mixOutputBus = song.ctx.createGain();
     const postMessage = vi.fn();
+    const port: { postMessage: typeof postMessage; onmessage: ((ev: MessageEvent) => void) | null } = {
+      postMessage,
+      onmessage: null,
+    };
     const fakeBridgeNode = {
       connect: vi.fn(),
       disconnect: vi.fn(),
-      port: { postMessage },
+      port,
     } as unknown as AudioWorkletNode;
 
     const graph = new PlayAlongAudioGraph({
@@ -209,7 +213,15 @@ describe('PlayAlongAudioGraph', () => {
     expect(song.created.mediaStreamSource).toBe(0);
     expect(song.created.mediaStreamDestination).toBe(1);
 
-    const pcm = new Int16Array([1000, -1000]).buffer;
+    // Primed handshake resolves immediately once AudioWorklet signals ready
+    const waitPrimed = graph.waitForNativeBridgePrimed(500);
+    port.onmessage?.({ data: { type: 'primed' } } as MessageEvent);
+    expect(await waitPrimed).toBe(true);
+
+    // Post-bridge analyser is used for calibration peak reads (fake analyser fills 0.25)
+    expect(graph.readRecordedPathGuitarPeakLevel()).toBeCloseTo(0.25, 3);
+
+    const pcm = new Float32Array([0.25, -0.25]).buffer;
     graph.pushNativeGuitarPcm(48_000, pcm);
     expect(postMessage).toHaveBeenCalledWith(
       { type: 'pcm', sampleRate: 48_000, buffer: pcm },

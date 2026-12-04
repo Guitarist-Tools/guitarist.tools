@@ -1,11 +1,46 @@
 /**
- * Self-contained Stereo Ring-Buffer AudioWorkletProcessor that receives raw stereo Int16 PCM
- * frames streamed from the native Rust `cpal` CoreAudio/WASAPI/ALSA input-only capture thread
- * over Tauri binary IPC, linearly resamples them to the Web Audio AudioContext sample rate
- * with gentle drift-adaptive rate nudging, and outputs clean glitch-free stereo audio into
- * `PlayAlongAudioGraph` without ever invoking WebKit's `getUserMedia({ audio })`.
+ * Self-contained Stereo Ring-Buffer AudioWorkletProcessor that receives lossless 32-bit Float
+ * stereo PCM frames streamed from the native Rust `cpal` CoreAudio/WASAPI/ALSA input-only capture
+ * thread over Tauri binary IPC, resamples them with 4-point Hermite (Catmull-Rom cubic)
+ * interpolation under a smooth proportional-integral (PI) clock-drift controller (max ±500 ppm,
+ * < 0.85 cents — inaudible, keeping steady-state latency tightly locked to 20 ± 1.5 ms), and
+ * outputs studio-quality stereo audio into `PlayAlongAudioGraph` without ever invoking WebKit's
+ * `getUserMedia({ audio })`.
  */
 export const NATIVE_GUITAR_BRIDGE_WORKLET_NAME = 'native-guitar-bridge';
+
+/**
+ * 4-point Catmull-Rom Hermite cubic interpolation (shared math used inside the AudioWorklet
+ * and exported for unit testing).
+ */
+export function hermiteInterpolate(
+  xm1: number,
+  x0: number,
+  x1: number,
+  x2: number,
+  t: number,
+): number {
+  const c0 = x0;
+  const c1 = 0.5 * (x1 - xm1);
+  const c2 = xm1 - 2.5 * x0 + 2 * x1 - 0.5 * x2;
+  const c3 = 0.5 * (x2 - xm1) + 1.5 * (x0 - x1);
+  return ((c3 * t + c2) * t + c1) * t + c0;
+}
+
+/**
+ * Smooth PI clock-drift micro-rate adjustment clamped to ±500 ppm (< 0.85 cents) so separate
+ * USB audio interface and system playback clocks stay phase-locked at the target buffer depth
+ * without audible pitch steps or latency wander.
+ */
+export function computePiDriftRateAdj(
+  smoothedErrorSec: number,
+  integralErrorSec: number,
+): number {
+  const MAX_PPM = 0.0005; // ±500 ppm (< 0.85 cents)
+  const raw = smoothedErrorSec * 0.025 + integralErrorSec * 0.0015;
+  const clamped = Math.max(-MAX_PPM, Math.min(MAX_PPM, raw));
+  return 1 + clamped;
+}
 
 export const NATIVE_GUITAR_BRIDGE_WORKLET_SOURCE = `
 class NativeGuitarBridgeProcessor extends AudioWorkletProcessor {
@@ -21,6 +56,8 @@ class NativeGuitarBridgeProcessor extends AudioWorkletProcessor {
     this.primed = false;
     this.lastL = 0;
     this.lastR = 0;
+    this.smoothedErrSec = 0;
+    this.integralErrSec = 0;
 
     this.port.onmessage = (event) => {
       const msg = event.data;
@@ -31,31 +68,34 @@ class NativeGuitarBridgeProcessor extends AudioWorkletProcessor {
         this.primed = false;
         this.lastL = 0;
         this.lastR = 0;
+        this.smoothedErrSec = 0;
+        this.integralErrSec = 0;
         return;
       }
       if (msg.type === 'pcm' && msg.buffer) {
         if (typeof msg.sampleRate === 'number' && msg.sampleRate >= 8000) {
           this.sourceSampleRate = msg.sampleRate;
         }
-        const i16 = new Int16Array(msg.buffer);
-        const frames = i16.length >> 1;
-        const scale = 1 / 32768;
+        const f32 = new Float32Array(msg.buffer);
+        const frames = f32.length >> 1;
         const mask = this.ringMask;
         let w = this.writeIndex;
         for (let i = 0; i < frames; i += 1) {
           const idx = w & mask;
-          this.ringL[idx] = i16[i * 2] * scale;
-          this.ringR[idx] = i16[i * 2 + 1] * scale;
+          this.ringL[idx] = f32[i * 2];
+          this.ringR[idx] = f32[i * 2 + 1];
           w += 1;
         }
         this.writeIndex = w;
 
-        // Bound maximum latency (~140ms) if IPC bursts after a pause or wake
-        const maxBuffered = Math.round(this.sourceSampleRate * 0.14);
+        // Safety bound (~90ms) only if OS sleep/wake or extreme main-thread stall causes a burst
+        const maxBuffered = Math.round(this.sourceSampleRate * 0.09);
         const available = this.writeIndex - this.readPos;
         if (available > maxBuffered) {
-          const targetBuffered = Math.round(this.sourceSampleRate * 0.032);
+          const targetBuffered = Math.round(this.sourceSampleRate * 0.02);
           this.readPos = this.writeIndex - targetBuffered;
+          this.smoothedErrSec = 0;
+          this.integralErrSec = 0;
         }
       }
     };
@@ -68,28 +108,34 @@ class NativeGuitarBridgeProcessor extends AudioWorkletProcessor {
     const outR = output[1] || output[0];
     const blockLen = outL.length;
 
-    const targetBuffer = Math.round(this.sourceSampleRate * 0.028);
+    const targetFrames = Math.round(this.sourceSampleRate * 0.02);
     const available = this.writeIndex - this.readPos;
 
     if (!this.primed) {
-      if (available < targetBuffer) {
+      if (available < targetFrames + 2) {
         outL.fill(0);
         if (outR !== outL) outR.fill(0);
         return true;
       }
+      // Lock initial read cursor to exact targetFrames depth (requires >= 1 prior sample for Hermite)
+      this.readPos = Math.max(1, this.writeIndex - targetFrames);
+      this.smoothedErrSec = 0;
+      this.integralErrSec = 0;
       this.primed = true;
+      this.port.postMessage({ type: 'primed' });
     }
 
-    const baseStep = this.sourceSampleRate / sampleRate;
-    const highWater = Math.round(this.sourceSampleRate * 0.065);
-    const lowWater = Math.round(this.sourceSampleRate * 0.012);
-    let rateAdj = 1.0;
-    if (available > highWater) {
-      rateAdj = 1.0015;
-    } else if (available < lowWater) {
-      rateAdj = 0.9985;
-    }
-    const step = baseStep * rateAdj;
+    // Smooth PI controller locks steady-state buffer depth to 20ms (±500 ppm max = < 0.85 cents)
+    const errSec = (this.writeIndex - this.readPos - targetFrames) / this.sourceSampleRate;
+    this.smoothedErrSec = this.smoothedErrSec * 0.96 + errSec * 0.04;
+    const blockSec = blockLen / sampleRate;
+    this.integralErrSec = Math.max(
+      -0.35,
+      Math.min(0.35, this.integralErrSec + this.smoothedErrSec * blockSec),
+    );
+    const rawAdj = this.smoothedErrSec * 0.025 + this.integralErrSec * 0.0015;
+    const rateAdj = 1 + Math.max(-0.0005, Math.min(0.0005, rawAdj));
+    const step = (this.sourceSampleRate / sampleRate) * rateAdj;
 
     const mask = this.ringMask;
     const rL = this.ringL;
@@ -122,11 +168,31 @@ class NativeGuitarBridgeProcessor extends AudioWorkletProcessor {
         continue;
       }
       const i0 = Math.floor(rp);
-      const frac = rp - i0;
+      const t = rp - i0;
+      const im1 = (i0 - 1) & mask;
       const idx0 = i0 & mask;
       const idx1 = (i0 + 1) & mask;
-      const l = rL[idx0] + (rL[idx1] - rL[idx0]) * frac;
-      const r = rR[idx0] + (rR[idx1] - rR[idx0]) * frac;
+      const idx2 = (i0 + 2) & mask;
+
+      // 4-point Catmull-Rom Hermite cubic interpolation (L & R)
+      const lm1 = rL[im1];
+      const l0 = rL[idx0];
+      const l1 = rL[idx1];
+      const l2 = rL[idx2];
+      const lc1 = 0.5 * (l1 - lm1);
+      const lc2 = lm1 - 2.5 * l0 + 2 * l1 - 0.5 * l2;
+      const lc3 = 0.5 * (l2 - lm1) + 1.5 * (l0 - l1);
+      const l = ((lc3 * t + lc2) * t + lc1) * t + l0;
+
+      const rm1 = rR[im1];
+      const r0 = rR[idx0];
+      const r1 = rR[idx1];
+      const r2 = rR[idx2];
+      const rc1 = 0.5 * (r1 - rm1);
+      const rc2 = rm1 - 2.5 * r0 + 2 * r1 - 0.5 * r2;
+      const rc3 = 0.5 * (r2 - rm1) + 1.5 * (r0 - r1);
+      const r = ((rc3 * t + rc2) * t + rc1) * t + r0;
+
       outL[i] = l;
       if (outR !== outL) outR[i] = r;
       this.lastL = l;

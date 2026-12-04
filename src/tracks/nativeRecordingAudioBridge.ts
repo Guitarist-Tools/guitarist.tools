@@ -1,8 +1,14 @@
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import type { RecordingChannelMode, SimpleMediaDevice } from './recordingUtils';
 
-const PACKET_MAGIC = 0x4754_4131; // "GTA1"
+const PACKET_MAGIC = 0x4754_4132; // "GTA2" (lossless stereo Float32 PCM)
 const PACKET_HEADER_BYTES = 16;
+const STEREO_F32_FRAME_BYTES = 8;
+
+/** Deterministic Rust PCM batch window (matches `PCM_BATCH_MS = 8` in `recording_audio.rs`). */
+export const NATIVE_PCM_BATCH_SEC = 0.008;
+/** Target AudioWorklet jitter buffer depth locked by the PI clock-drift controller. */
+export const NATIVE_WORKLET_TARGET_SEC = 0.02;
 
 export interface NativePlayAlongCaptureInfo {
   readonly deviceName: string;
@@ -15,7 +21,7 @@ export interface ParsedNativeAudioPacket {
   readonly sampleRate: number;
   readonly peak: number;
   readonly rms: number;
-  /** Interleaved stereo Int16Array bytes (empty during preview-only metering). */
+  /** Interleaved stereo Float32Array bytes (empty during preview-only metering). */
   readonly pcmBuffer: ArrayBuffer | null;
 }
 
@@ -35,7 +41,7 @@ interface NativeAudioDeviceListPayload {
 /**
  * Parses a raw binary packet streamed over Tauri IPC from `src-tauri/src/recording_audio.rs`.
  * Header: 16 bytes LE (`u32 magic`, `u32 sampleRate`, `f32 peak`, `f32 rms`), followed by
- * optional interleaved stereo `i16` PCM bytes.
+ * optional interleaved stereo `f32` PCM bytes (8 bytes per stereo frame).
  */
 export function parseNativeAudioPacket(raw: ArrayBuffer | Uint8Array): ParsedNativeAudioPacket | null {
   const bytes =
@@ -56,8 +62,8 @@ export function parseNativeAudioPacket(raw: ArrayBuffer | Uint8Array): ParsedNat
 
   const pcmBytes = bytes.byteLength - PACKET_HEADER_BYTES;
   let pcmBuffer: ArrayBuffer | null = null;
-  if (pcmBytes >= 4) {
-    const alignedBytes = pcmBytes - (pcmBytes % 4);
+  if (pcmBytes >= STEREO_F32_FRAME_BYTES) {
+    const alignedBytes = pcmBytes - (pcmBytes % STEREO_F32_FRAME_BYTES);
     const copy = new Uint8Array(alignedBytes);
     copy.set(bytes.subarray(PACKET_HEADER_BYTES, PACKET_HEADER_BYTES + alignedBytes));
     pcmBuffer = copy.buffer;

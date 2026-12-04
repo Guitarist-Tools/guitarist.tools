@@ -38,6 +38,8 @@ export interface PlayAlongLoudnessSnapshot {
 interface RecordingBranchNodes {
   readonly guitarSource: MediaStreamAudioSourceNode | null;
   readonly nativeBridgeNode: AudioWorkletNode | null;
+  readonly bridgeAnalyser: AnalyserNode | null;
+  readonly bridgeAnalyserBuffer: Float32Array<ArrayBuffer> | null;
   readonly splitter: ChannelSplitterNode | null;
   readonly merger: ChannelMergerNode | null;
   readonly guitarGainNode: GainNode;
@@ -115,8 +117,9 @@ function wireSplitterToStereoMerger(
  * - **Native Desktop mode (macOS/Windows/Linux Tauri):** Guitar/mic capture runs in Rust via
  *   input-only `cpal` CoreAudio (`HALOutput`) — never touching WebKit's `getUserMedia({ audio })`
  *   or `VoiceProcessingIO`. During preview, only a single passive `backingAnalyser` taps the song
- *   mix bus while Rust streams 16-byte level packets; during recording or monitoring, Rust streams
- *   stereo Int16 PCM into a lazy `NativeGuitarBridgeProcessor` AudioWorkletNode.
+ *   mix bus while Rust streams 16-byte level packets; during recording, calibration, or monitoring,
+ *   Rust streams lossless 32-bit Float stereo PCM into a lazy `NativeGuitarBridgeProcessor`
+ *   AudioWorkletNode with Hermite cubic resampling and PI clock-drift lock.
  * - **Web fallback mode:** Isolates `MediaStreamAudioSourceNode` metering onto a dedicated
  *   `AudioContext` during preview and lazily attaches the recording branch only while capturing.
  */
@@ -134,6 +137,8 @@ export class PlayAlongAudioGraph {
   private nativeGuitarPeak = 0;
   private nativeGuitarRms = 0;
   private nativeLevelUpdatedAt = 0;
+  private nativeBridgePrimed = false;
+  private nativePrimedResolvers: Array<(primed: boolean) => void> = [];
 
   private sourceChannels = 2;
   private currentChannelMode: RecordingChannelMode;
@@ -280,8 +285,41 @@ export class PlayAlongAudioGraph {
     const branch = this.hasNativeInput
       ? await this.ensureNativeRecordingBranch()
       : this.ensureWebRecordingBranch();
-    branch.nativeBridgeNode?.port.postMessage({ type: 'reset' });
+    if (branch.nativeBridgeNode) {
+      this.nativeBridgePrimed = false;
+      this.resolvePrimedWaiters(false);
+      branch.nativeBridgeNode.port.postMessage({ type: 'reset' });
+    }
     return branch.recordDestination.stream;
+  }
+
+  /**
+   * Resolves once the native AudioWorklet ring buffer has pre-filled to its locked target depth
+   * (typically ~25 ms) so `MediaRecorder.start()` or sync calibration begins with zero initial
+   * silence gap and deterministic latency.
+   */
+  public waitForNativeBridgePrimed(timeoutMs = 120): Promise<boolean> {
+    if (this.disposed || !this.hasNativeInput || !this.recordingBranch?.nativeBridgeNode) {
+      return Promise.resolve(false);
+    }
+    if (this.nativeBridgePrimed) {
+      return Promise.resolve(true);
+    }
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (primed: boolean) => {
+        if (settled) return;
+        settled = true;
+        globalThis.clearTimeout(timerId);
+        this.nativePrimedResolvers = this.nativePrimedResolvers.filter((fn) => fn !== done);
+        resolve(primed);
+      };
+      const timerId = globalThis.setTimeout(
+        () => done(this.nativeBridgePrimed),
+        Math.max(10, timeoutMs),
+      );
+      this.nativePrimedResolvers.push(done);
+    });
   }
 
   /** Synchronous convenience wrapper for Web MediaStream recording (used by existing tests). */
@@ -395,6 +433,21 @@ export class PlayAlongAudioGraph {
     if (!this.guitarMeter) return 0;
     this.guitarMeter.guitarAnalyser.getFloatTimeDomainData(this.guitarMeter.buffer);
     return measureBufferStats(this.guitarMeter.buffer).peak;
+  }
+
+  /**
+   * Reads the peak level at the exact recorded guitar mixer input (after the native AudioWorklet
+   * bridge when active) so sync calibration measures real end-to-end recording latency instead of
+   * pre-bridge Rust meter packets.
+   */
+  public readRecordedPathGuitarPeakLevel(): number {
+    if (this.disposed) return 0;
+    const branch = this.recordingBranch;
+    if (branch?.bridgeAnalyser && branch.bridgeAnalyserBuffer) {
+      branch.bridgeAnalyser.getFloatTimeDomainData(branch.bridgeAnalyserBuffer);
+      return measureBufferStats(branch.bridgeAnalyserBuffer).peak;
+    }
+    return this.readGuitarPeakLevel();
   }
 
   public readLoudnessSnapshot(): PlayAlongLoudnessSnapshot {
@@ -526,6 +579,15 @@ export class PlayAlongAudioGraph {
     };
   }
 
+  private resolvePrimedWaiters(primed: boolean): void {
+    if (this.nativePrimedResolvers.length === 0) return;
+    const waiters = this.nativePrimedResolvers;
+    this.nativePrimedResolvers = [];
+    for (const resolve of waiters) {
+      resolve(primed);
+    }
+  }
+
   private async ensureNativeRecordingBranch(): Promise<RecordingBranchNodes> {
     if (this.recordingBranch?.nativeBridgeNode) return this.recordingBranch;
     if (this.pendingNativeBranch) return this.pendingNativeBranch;
@@ -540,11 +602,27 @@ export class PlayAlongAudioGraph {
         throw new Error('Recording graph was disposed before native bridge initialized.');
       }
       this.teardownRecordingBranch();
+      this.nativeBridgePrimed = false;
+      bridge.port.onmessage = (event: MessageEvent) => {
+        if (event.data && (event.data as { type?: string }).type === 'primed') {
+          this.nativeBridgePrimed = true;
+          this.resolvePrimedWaiters(true);
+        }
+      };
+
       const tail = this.buildSharedBranchTail();
+      const bridgeAnalyser = this.ctx.createAnalyser();
+      bridgeAnalyser.fftSize = ANALYSER_FFT_SIZE;
+      bridgeAnalyser.smoothingTimeConstant = 0;
+      const bridgeAnalyserBuffer = new Float32Array(new ArrayBuffer(bridgeAnalyser.fftSize * 4));
+
       bridge.connect(tail.guitarGainNode);
+      bridge.connect(bridgeAnalyser);
       const branch: RecordingBranchNodes = {
         guitarSource: null,
         nativeBridgeNode: bridge,
+        bridgeAnalyser,
+        bridgeAnalyserBuffer,
         splitter: null,
         merger: null,
         ...tail,
@@ -579,6 +657,8 @@ export class PlayAlongAudioGraph {
     this.recordingBranch = {
       guitarSource,
       nativeBridgeNode: null,
+      bridgeAnalyser: null,
+      bridgeAnalyserBuffer: null,
       splitter,
       merger,
       ...tail,
@@ -588,12 +668,18 @@ export class PlayAlongAudioGraph {
 
   private teardownRecordingBranch(): void {
     const branch = this.recordingBranch;
+    this.nativeBridgePrimed = false;
+    this.resolvePrimedWaiters(false);
     if (!branch) return;
     this.recordingBranch = null;
+    if (branch.nativeBridgeNode) {
+      branch.nativeBridgeNode.port.onmessage = null;
+    }
     safeDisconnect(this.mixOutputBus, branch.backingSyncDelayNode);
     safeDisconnect(branch.monitorGainNode, this.ctx.destination);
     safeDisconnect(branch.guitarSource);
     safeDisconnect(branch.nativeBridgeNode);
+    safeDisconnect(branch.bridgeAnalyser);
     safeDisconnect(branch.splitter);
     safeDisconnect(branch.merger);
     safeDisconnect(branch.guitarGainNode);

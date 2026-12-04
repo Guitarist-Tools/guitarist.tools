@@ -59,6 +59,8 @@ export interface NativeLiveRigSnapshot {
   inputChannel: number;
   /** Requested buffer size; the interface may run another (see `rig.bufferFrames`). */
   bufferFrames: number;
+  /** Loudest raw input peak over the last few seconds (0–1 of full scale), for the level hint. */
+  heldPeak: number;
   /** Live but waiting for the user to confirm headphones on a non-interface input. */
   awaitingHeadphones: boolean;
 }
@@ -68,6 +70,8 @@ const POLL_MS = 125;
 const STORAGE_TRIM_DB = 'gt_live_rig_trim_db';
 const STORAGE_CHANNEL = 'gt_live_rig_input_channel';
 const STORAGE_BUFFER = 'gt_live_rig_buffer_frames';
+/** Polls the level hint looks back over (~4 s at POLL_MS). */
+const PEAK_HOLD_POLLS = 32;
 
 /** Same choices as the rhythm engine's latency bench. */
 export const LIVE_BUFFER_OPTIONS = [32, 64, 128, 256] as const;
@@ -156,6 +160,7 @@ export class NativeLiveRig {
     trimDb: clampTrimDb(readNumber(STORAGE_TRIM_DB, 0)),
     inputChannel: Math.max(0, Math.round(readNumber(STORAGE_CHANNEL, 0))),
     bufferFrames: normalizeBufferFrames(readNumber(STORAGE_BUFFER, DEFAULT_LIVE_BUFFER)),
+    heldPeak: 0,
     awaitingHeadphones: false,
   };
   private listeners = new Set<() => void>();
@@ -165,6 +170,7 @@ export class NativeLiveRig {
   private sentPedalsSig: string | undefined = undefined;
   private pollId: number | null = null;
   private micOutputAllowed = false;
+  private recentPeaks: number[] = [];
   private session = 0;
 
   public getSnapshot = (): NativeLiveRigSnapshot => this.snapshot;
@@ -180,7 +186,8 @@ export class NativeLiveRig {
     this.loadedModelId = undefined;
     this.loadedIrKey = undefined;
     this.sentPedalsSig = undefined;
-    this.update({ status: 'connecting', error: null, loadError: null, awaitingHeadphones: false });
+    this.recentPeaks = [];
+    this.update({ status: 'connecting', error: null, loadError: null, awaitingHeadphones: false, heldPeak: 0 });
     try {
       const prefs = loadNativeAudioPrefs();
       await invoke('live_rig_set_params', { params: buildRigParams(board, this.snapshot.trimDb) });
@@ -308,7 +315,10 @@ export class NativeLiveRig {
     this.pollId = window.setInterval(() => {
       void invoke<NativeRigStatus>('live_rig_status')
         .then((rig) => {
-          if (session === this.session && rig.running) this.update({ rig });
+          if (session !== this.session || !rig.running) return;
+          this.recentPeaks.push(rig.inputPeak);
+          if (this.recentPeaks.length > PEAK_HOLD_POLLS) this.recentPeaks.shift();
+          this.update({ rig, heldPeak: Math.max(...this.recentPeaks) });
         })
         .catch(() => {
           // A missed poll only delays the meter.

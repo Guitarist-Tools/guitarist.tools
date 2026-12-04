@@ -14,6 +14,7 @@
 
   /* Fixed size so level updates never shift layout. */
   .meter {
+    position: relative;
     flex: 1;
     min-inline-size: 8rem;
     block-size: 0.5rem;
@@ -56,9 +57,27 @@
     text-align: end;
   }
 
-  /* Reserve three lines so status/error text changes never push content down. */
+  /* Reserve two lines so status/error text changes never push content down. */
   .status {
-    min-block-size: 3.9em;
+    min-block-size: 2.6em;
+    margin: 0;
+    font-size: var(--text-sm);
+    line-height: 1.3;
+    color: var(--text-secondary);
+  }
+
+  /* The expected input peak (-12 dBFS): aim the loudest playing at this mark. */
+  .meterTarget {
+    position: absolute;
+    inset-block: 0;
+    inline-size: 2px;
+    background: var(--text-primary);
+    opacity: 0.85;
+  }
+
+  /* Reserved two lines so the level hint appearing never moves the page. */
+  .level {
+    min-block-size: 2.6em;
     margin: 0;
     font-size: var(--text-sm);
     line-height: 1.3;

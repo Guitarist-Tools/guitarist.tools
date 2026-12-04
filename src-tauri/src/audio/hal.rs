@@ -44,7 +44,7 @@ pub struct HalLatencyReport {
 mod macos_hal {
     use coreaudio_sys::{
         kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyDeviceNameCFString,
-        kAudioDevicePropertyLatency, kAudioDevicePropertySafetyOffset,
+        kAudioDevicePropertyLatency, kAudioDevicePropertyNominalSampleRate, kAudioDevicePropertySafetyOffset,
         kAudioDevicePropertyStreams, kAudioHardwarePropertyDevices,
         kAudioObjectPropertyElementMaster, kAudioObjectPropertyScopeGlobal,
         kAudioObjectPropertyScopeInput, kAudioObjectPropertyScopeOutput,
@@ -115,6 +115,22 @@ mod macos_hal {
         }
         let cstr = unsafe { CStr::from_ptr(buf.as_ptr()) };
         cstr.to_str().ok().map(|s| s.to_string())
+    }
+
+    /// The rate the device is currently clocked at (what Audio MIDI Setup / Focusrite Control show).
+    pub fn nominal_sample_rate(device_name: &str) -> Option<f64> {
+        let device_id = find_device_id_by_name(device_name)?;
+        let addr = AudioObjectPropertyAddress {
+            mSelector: kAudioDevicePropertyNominalSampleRate,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMaster,
+        };
+        let mut rate: f64 = 0.0;
+        let mut size = size_of::<f64>() as u32;
+        let status = unsafe {
+            AudioObjectGetPropertyData(device_id, &addr, 0, null(), &mut size, &mut rate as *mut f64 as *mut _)
+        };
+        (status == 0 && rate > 0.0).then_some(rate)
     }
 
     fn find_device_id_by_name(target_name: &str) -> Option<AudioDeviceID> {
@@ -197,6 +213,20 @@ mod macos_hal {
         let stream_lat = get_first_stream_latency(dev_id, scope);
         let safety = get_u32_prop(dev_id, kAudioDevicePropertySafetyOffset, scope);
         (if buffer > 0 { buffer } else { fallback_buffer }, dev_lat, stream_lat, safety)
+    }
+}
+
+/// The device's current hardware sample rate, when the platform can report it (macOS).
+/// Opening a stream at any other rate makes CoreAudio re-clock the device for every app.
+pub fn device_nominal_sample_rate(device_name: &str) -> Option<u32> {
+    #[cfg(target_os = "macos")]
+    {
+        macos_hal::nominal_sample_rate(device_name).map(|r| r.round() as u32)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = device_name;
+        None
     }
 }
 

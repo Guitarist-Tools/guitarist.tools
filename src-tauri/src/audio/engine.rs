@@ -21,7 +21,9 @@ use crate::audio::dsp::{
     click_tier_for_slot, summarize_latency_ms, write_stereo_monitor_frame, ChannelSelect, ClickVoice,
     OnsetDetector,
 };
-use crate::audio::hal::{native_driver_name, query_hal_latency, HalLatencyReport};
+use crate::audio::hal::{
+    device_nominal_sample_rate, native_driver_name, query_hal_latency, HalLatencyReport,
+};
 use crate::audio::loopback::LoopbackTestResult;
 use crate::audio::pitch::{detect_guitar_pitch, NativePitchEvent};
 
@@ -602,8 +604,15 @@ fn open_streams(
     let in_name = input_device.name().unwrap_or_else(|_| "Input".into());
     let out_name = output_device.name().unwrap_or_else(|_| "Output".into());
 
-    let in_spec = resolve_stream_spec(&input_device, true, cfg.buffer_frames)?;
-    let out_spec = resolve_stream_spec(&output_device, false, cfg.buffer_frames)?;
+    let mut in_spec = resolve_stream_spec(&input_device, true, cfg.buffer_frames)?;
+    let mut out_spec = resolve_stream_spec(&output_device, false, cfg.buffer_frames)?;
+    // Open at the interface's current clock; another rate makes CoreAudio re-clock it system-wide.
+    if let Some(rate) = device_nominal_sample_rate(&in_name) {
+        in_spec.config.sample_rate = cpal::SampleRate(rate);
+    }
+    if let Some(rate) = device_nominal_sample_rate(&out_name) {
+        out_spec.config.sample_rate = cpal::SampleRate(rate);
+    }
 
     let sample_rate = in_spec.config.sample_rate.0.max(out_spec.config.sample_rate.0);
     let buffer_frames = in_spec

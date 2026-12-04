@@ -126,17 +126,40 @@ function runNpm(scriptName) {
   });
 }
 
-function reportTopBundles() {
-  if (!existsSync(DIST_ASSETS_DIR)) return;
-  const assets = readdirSync(DIST_ASSETS_DIR)
+const BUNDLE_BUDGETS = [
+  { label: 'App entry JS (app-*.js)', pattern: /^app-[^.]+\.js$/, maxKb: 520 },
+  { label: 'Landing entry JS (main-*.js)', pattern: /^main-[^.]+\.js$/, maxKb: 120 },
+  { label: 'App entry CSS (app-*.css)', pattern: /^app-[^.]+\.css$/, maxKb: 40 },
+  { label: 'Landing entry CSS (main-*.css)', pattern: /^main-[^.]+\.css$/, maxKb: 80 },
+];
+
+function reportAndCheckBundles() {
+  if (!existsSync(DIST_ASSETS_DIR)) return [];
+  const allAssets = readdirSync(DIST_ASSETS_DIR)
     .filter((f) => f.endsWith('.js') || f.endsWith('.css'))
-    .map((f) => ({ name: f, bytes: statSync(join(DIST_ASSETS_DIR, f)).size }))
-    .sort((a, b) => b.bytes - a.bytes)
-    .slice(0, 8);
+    .map((f) => ({ name: f, bytes: statSync(join(DIST_ASSETS_DIR, f)).size }));
+
+  const topAssets = [...allAssets].sort((a, b) => b.bytes - a.bytes).slice(0, 8);
   console.log('\nLargest production bundles (dist/assets):');
-  for (const a of assets) {
+  for (const a of topAssets) {
     console.log(`  - ${a.name}: ${(a.bytes / 1024).toFixed(1)} kB`);
   }
+
+  const budgetErrors = [];
+  console.log('\nBundle size budgets:');
+  for (const budget of BUNDLE_BUDGETS) {
+    const match = allAssets.find((a) => budget.pattern.test(a.name));
+    if (!match) continue;
+    const kb = match.bytes / 1024;
+    const status = kb <= budget.maxKb ? 'OK' : 'EXCEEDED';
+    console.log(`  - [${status}] ${budget.label}: ${kb.toFixed(1)} kB / ${budget.maxKb} kB`);
+    if (kb > budget.maxKb) {
+      budgetErrors.push(
+        `${budget.label} (${match.name}) is ${kb.toFixed(1)} kB, exceeding ${budget.maxKb} kB budget`,
+      );
+    }
+  }
+  return budgetErrors;
 }
 
 function checkSecurityStaticGuards() {
@@ -189,6 +212,21 @@ function checkSecurityStaticGuards() {
       if (/^\s*#/.test(line)) continue;
       if (/\bshell\s*=\s*True\b/.test(line)) {
         issues.push(`${rel}:${i + 1} -> subprocess shell=True in tracks-engine`);
+      }
+    }
+  }
+
+  // 4. External target="_blank" links missing rel="noopener" or rel="noreferrer"
+  const linkFiles = [resolve(ROOT_DIR, 'index.html'), ...tsFiles].filter((f) => existsSync(f));
+  const blankTagRe = /<a\b[^>]*target\s*=\s*["']_blank["'][^>]*>/gs;
+  for (const file of linkFiles) {
+    const rel = relative(ROOT_DIR, file).replace(/\\/g, '/');
+    const content = readFileSync(file, 'utf8');
+    for (const m of content.matchAll(blankTagRe)) {
+      const tag = m[0];
+      if (!/rel\s*=\s*["'][^"']*\b(noopener|noreferrer)\b[^"']*["']/i.test(tag)) {
+        const lineNum = content.slice(0, m.index).split('\n').length;
+        issues.push(`${rel}:${lineNum} -> target="_blank" anchor missing rel="noopener noreferrer"`);
       }
     }
   }
@@ -281,7 +319,13 @@ function main() {
     runNpm('lint');
     runNpm('test');
     runNpm('build');
-    reportTopBundles();
+  }
+
+  const budgetErrors = reportAndCheckBundles();
+  if (budgetErrors.length > 0) {
+    failed = true;
+    console.error(`ERROR: Bundle size budget regression(s):`);
+    for (const err of budgetErrors) console.error(`  - ${err}`);
   }
 
   if (!skipRust) {

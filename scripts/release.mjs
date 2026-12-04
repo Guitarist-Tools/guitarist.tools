@@ -24,6 +24,10 @@ const PKG_PATH = resolve(ROOT_DIR, 'package.json');
 const TAURI_CONF_PATH = resolve(ROOT_DIR, 'src-tauri/tauri.conf.json');
 const CARGO_TOML_PATH = resolve(ROOT_DIR, 'src-tauri/Cargo.toml');
 const CNAME_PATH = resolve(ROOT_DIR, 'public/CNAME');
+const PREFLIGHT_AUDIT_PATH = resolve(
+  ROOT_DIR,
+  '.agents/skills/pre-release-regression-audit/scripts/preflight-audit.mjs',
+);
 
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 
@@ -32,6 +36,7 @@ function parseArgs(argv) {
   let dryRun = false;
   let pagesOnly = false;
   let skipChecks = false;
+  let allowPendingCi = false;
   let allowDirty = false;
   let localBuild = false;
   let help = false;
@@ -40,6 +45,7 @@ function parseArgs(argv) {
     if (arg === '--dry-run' || arg === '-n') dryRun = true;
     else if (arg === '--pages-only') pagesOnly = true;
     else if (arg === '--skip-checks') skipChecks = true;
+    else if (arg === '--allow-pending-ci') allowPendingCi = true;
     else if (arg === '--allow-dirty') allowDirty = true;
     else if (arg === '--local-build') localBuild = true;
     else if (arg === '--help' || arg === '-h') help = true;
@@ -47,7 +53,7 @@ function parseArgs(argv) {
     else throw new Error(`Unknown flag: ${arg}. Run with --help for usage.`);
   }
 
-  return { bump, dryRun, pagesOnly, skipChecks, allowDirty, localBuild, help };
+  return { bump, dryRun, pagesOnly, skipChecks, allowPendingCi, allowDirty, localBuild, help };
 }
 
 function printHelp() {
@@ -59,12 +65,13 @@ Usage:
   npm run deploy:pages
 
 Options:
-  --dry-run, -n     Preview every step without modifying files, committing, or pushing
-  --pages-only      Verify, push current branch, and deploy GitHub Pages only (no version tag)
-  --skip-checks     Skip local vitest, eslint, tsc/vite build, and cargo test checks
-  --allow-dirty     Allow running with uncommitted working tree changes
-  --local-build     Also build a desktop installer locally for the current OS via Tauri
-  --help, -h        Show this help message
+  --dry-run, -n       Preview every step without modifying files, committing, or pushing
+  --pages-only        Verify, push current branch, and deploy GitHub Pages only (no version tag)
+  --skip-checks       Skip local preflight audit, Playwright E2E, and Rust checks (not recommended)
+  --allow-pending-ci  Bypass the GitHub Actions green-CI check on HEAD (use only if offline)
+  --allow-dirty       Allow running with uncommitted working tree changes
+  --local-build       Also build a desktop installer locally for the current OS via Tauri
+  --help, -h          Show this help message
 `.trim());
 }
 
@@ -139,13 +146,69 @@ function updateCargoTomlVersion(filePath, nextVersion) {
   writeFileSync(filePath, updated, 'utf8');
 }
 
+async function verifyRemoteCiOnHead(repoInfo, headSha, { dryRun }) {
+  if (!repoInfo) return;
+  console.log(`\n0. Verifying GitHub Actions CI status on HEAD (${headSha.slice(0, 8)})...`);
+  const url = `https://api.github.com/repos/${repoInfo.owner}/${repoInfo.repo}/actions/runs?head_sha=${encodeURIComponent(headSha)}&per_page=10`;
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'guitarist-tools-release-cli',
+  };
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let payload;
+  try {
+    const res = await fetch(url, { headers });
+    if (!res.ok) {
+      throw new Error(`GitHub API returned HTTP ${res.status}`);
+    }
+    payload = await res.json();
+  } catch (err) {
+    const msg = `Could not verify remote CI on HEAD (${err instanceof Error ? err.message : String(err)}). Push your commits and wait for CI, or pass --allow-pending-ci if offline.`;
+    if (dryRun) {
+      console.warn(`  [dry-run] WARN: ${msg}`);
+      return;
+    }
+    throw new Error(msg);
+  }
+
+  const runs = Array.isArray(payload?.workflow_runs) ? payload.workflow_runs : [];
+  const ciRun = runs.find((r) => r.name === 'CI') ?? null;
+
+  if (!ciRun) {
+    const msg = `No GitHub Actions "CI" run found for HEAD (${headSha.slice(0, 8)}). Push commits to origin and wait for CI to pass before releasing (or pass --allow-pending-ci).`;
+    if (dryRun) {
+      console.warn(`  [dry-run] WARN: ${msg}`);
+      return;
+    }
+    throw new Error(msg);
+  }
+
+  if (ciRun.status !== 'completed' || ciRun.conclusion !== 'success') {
+    const msg = `GitHub Actions "CI" on HEAD (${headSha.slice(0, 8)}) is ${ciRun.status}/${ciRun.conclusion ?? 'pending'} (${ciRun.html_url}). Refusing to cut a release tag until CI is green.`;
+    if (dryRun) {
+      console.warn(`  [dry-run] WARN: ${msg}`);
+      return;
+    }
+    throw new Error(msg);
+  }
+
+  console.log(`  OK: CI run #${ciRun.run_number} on ${headSha.slice(0, 8)} passed (${ciRun.html_url}).`);
+}
+
 function runQualityChecks({ dryRun }) {
   console.log(
-    '\n1. Running quality checks (Vitest, ESLint, Vite build, Rust fmt/clippy/tests)...',
+    '\n1. Running quality checks (Pre-release audit, bundle budgets, Playwright E2E, Rust fmt/clippy/tests)...',
   );
-  runCmd('npm', ['run', 'test'], { dryRun });
-  runCmd('npm', ['run', 'lint'], { dryRun });
-  runCmd('npm', ['run', 'build'], { dryRun });
+  if (existsSync(PREFLIGHT_AUDIT_PATH)) {
+    runCmd('node', [PREFLIGHT_AUDIT_PATH, '--skip-rust'], { dryRun });
+  } else {
+    runCmd('npm', ['run', 'test'], { dryRun });
+    runCmd('npm', ['run', 'lint'], { dryRun });
+    runCmd('npm', ['run', 'build'], { dryRun });
+  }
+  runCmd('npm', ['run', 'test:e2e'], { dryRun });
   if (hasCommand('cargo')) {
     runCmd('npm', ['run', 'rust:fmt:check'], { dryRun });
     runCmd('npm', ['run', 'rust:clippy'], { dryRun });
@@ -171,7 +234,7 @@ function printReleaseLinks(repoInfo, tag) {
   }
 }
 
-function main() {
+async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
     printHelp();
@@ -179,6 +242,7 @@ function main() {
   }
 
   const branch = runCmd('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { capture: true }).trim();
+  const headSha = runCmd('git', ['rev-parse', 'HEAD'], { capture: true }).trim();
   const remoteUrl = runCmd('git', ['remote', 'get-url', 'origin'], { capture: true }).trim();
   const repoInfo = parseGitHubRepo(remoteUrl);
   const dirtyFiles = runCmd('git', ['status', '--porcelain'], { capture: true }).trim();
@@ -191,7 +255,11 @@ function main() {
 
   if (opts.pagesOnly) {
     console.log(`Deploying GitHub Pages from branch "${branch}"${opts.dryRun ? ' (DRY RUN)' : ''}...`);
-    if (!opts.skipChecks) runQualityChecks({ dryRun: opts.dryRun });
+    if (opts.skipChecks) {
+      console.warn('WARN: --skip-checks passed — skipping local quality & E2E gates.');
+    } else {
+      runQualityChecks({ dryRun: opts.dryRun });
+    }
 
     console.log('\n2. Pushing branch & triggering GitHub Pages deploy...');
     runCmd('git', ['push', 'origin', branch], { dryRun: opts.dryRun });
@@ -218,7 +286,15 @@ function main() {
     }`,
   );
 
-  if (!opts.skipChecks) runQualityChecks({ dryRun: opts.dryRun });
+  if (!opts.skipChecks && !opts.allowPendingCi) {
+    await verifyRemoteCiOnHead(repoInfo, headSha, { dryRun: opts.dryRun });
+  }
+
+  if (opts.skipChecks) {
+    console.warn('WARN: --skip-checks passed — skipping local quality, audit & E2E gates.');
+  } else {
+    runQualityChecks({ dryRun: opts.dryRun });
+  }
 
   console.log(`\n2. Syncing version ${nextVersion} across package.json, tauri.conf.json, and Cargo.toml...`);
   if (opts.dryRun) {
@@ -253,9 +329,7 @@ function main() {
   printReleaseLinks(repoInfo, tag);
 }
 
-try {
-  main();
-} catch (err) {
+main().catch((err) => {
   console.error(`\nRelease failed: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
-}
+});

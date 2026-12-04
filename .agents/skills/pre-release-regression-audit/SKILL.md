@@ -23,11 +23,16 @@ Execute this full-application regression audit **before** running `release-chang
 2. Pass `--skip-build` only when re-checking static CSS/token hygiene after a targeted CSS edit; always run the full mode before sign-off.
 3. Inspect `stdout` and `stderr` for:
    - Undefined CSS custom properties (`var(--...)` not defined anywhere in `src/styles/` or component CSS)
-   - Security static hazards (unsafe DOM/code sinks in `src/`, shell invocation via `cmd`/`sh`/`bash` in `src-tauri/src/`, `shell=True` in `src-tauri/tracks-engine/app/`)
+   - Security static hazards (unsafe DOM/code sinks in `src/`, `target="_blank"` anchors without `rel="noopener"`, shell invocation via `cmd`/`sh`/`bash` in `src-tauri/src/`, `shell=True` in `src-tauri/tracks-engine/app/`)
    - Cross-platform CI & line-ending guards (`.gitattributes` LF enforcement, zero CRLF Rust files, 3-OS CI matrix)
    - TypeScript (`npm run typecheck`), ESLint (`npm run lint`), Vitest (`npm test`), and production build (`npm run build`) failures
    - Rust formatting (`npm run rust:fmt:check`), pedantic Clippy (`npm run rust:clippy`), and unit tests (`npm run rust:test`)
-   - Bundle size jumps in `dist/assets/`
+   - Enforced bundle size budgets (`app-*.js <= 520 kB`, `main-*.js <= 120 kB`, `app-*.css <= 40 kB`, `main-*.css <= 80 kB`)
+4. Run the comprehensive Playwright E2E, design-consistency, WCAG 2.1 AA, and performance/memory suite:
+   ```bash
+   npm run test:e2e
+   ```
+   Verify all routes (Landing + 9 app routes + all 9 Exercise drills + Tools tabs) pass in Dark and Light modes on desktop and mobile (`390x844`) with single-line `<select>` controls (including wrapped select containers), zero horizontal overflow, zero critical/serious axe-core WCAG AA violations, `CLS < 0.05`, and zero idle RAF loops or DOM leaks.
 
 ## Step 2: Load the Application Audit Matrix
 1. Read `references/audit-matrix.md` to load the route list and the seven regression checklists:

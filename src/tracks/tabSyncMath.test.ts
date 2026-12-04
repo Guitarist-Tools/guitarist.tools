@@ -4,9 +4,12 @@ import {
   findBestMatchingTabCandidate,
   resolveSyncedTabCursor,
   resolveSyncedTabPositionToSeconds,
+  resolveTabLoopToTrackLoop,
+  resolveTrackLoopToTabLoop,
   type SyncedBarTiming,
   type SyncedTabCandidate,
 } from './tabSyncMath';
+import { MIN_TRACK_LOOP_SEC } from './trackLoopMath';
 import type { TabBar } from '../domain/tabModel';
 
 function makeDummyBars(count: number, stepsPerBar = 8): TabBar[] {
@@ -170,5 +173,150 @@ describe('tabSyncMath', () => {
       'Solo (Bars 5–6)',
     ]);
     expect(collectSongSectionOptions('Unmatched Song', '', seekCandidates)).toEqual([]);
+  });
+
+  it('maps song loop ranges onto synchronized tab bars without bleeding across bar boundaries', () => {
+    const bars = makeDummyBars(4, 8);
+    const timings: SyncedBarTiming[] = [
+      { bar_index: 0, start_sec: 4.0, end_sec: 6.0 },
+      { bar_index: 1, start_sec: 6.0, end_sec: 8.0 },
+      { bar_index: 2, start_sec: 8.0, end_sec: 10.0 },
+      { bar_index: 3, start_sec: 10.0, end_sec: 12.0 },
+    ];
+
+    // Exact bar-boundary loop (bars 1..2 => 6.0s..10.0s) closes on bar 2's final step (7), not bar 3 step 0
+    const mapped = resolveTrackLoopToTabLoop(
+      { startTime: 6.0, endTime: 10.0 },
+      timings,
+      bars,
+      0,
+    );
+    expect(mapped).toEqual({ startBar: 1, startStep: 0, endBar: 2, endStep: 7 });
+
+    // Round-tripping back to song seconds preserves exact bar boundaries
+    const roundTripped = resolveTabLoopToTrackLoop(mapped!, timings, bars, 20.0, 0);
+    expect(roundTripped).toEqual({ startTime: 6.0, endTime: 10.0 });
+
+    // Loop completely before or after the tab returns null
+    expect(resolveTrackLoopToTabLoop({ startTime: 0.0, endTime: 3.5 }, timings, bars, 0)).toBeNull();
+    expect(
+      resolveTrackLoopToTabLoop({ startTime: 12.5, endTime: 16.0 }, timings, bars, 0),
+    ).toBeNull();
+
+    // Loop overhanging both ends clamps cleanly to the tab's first and last columns
+    expect(resolveTrackLoopToTabLoop({ startTime: 1.0, endTime: 15.0 }, timings, bars, 0)).toEqual({
+      startBar: 0,
+      startStep: 0,
+      endBar: 3,
+      endStep: 7,
+    });
+  });
+
+  it('handles sparse columns, mid-bar end times, user sync offset, and clamping in bidirectional loop sync', () => {
+    const sparseBars: TabBar[] = [
+      {
+        index: 0,
+        stepsPerBar: 16,
+        beats: 4,
+        columns: [0, 4, 8, 12].map((stepInBar) => ({
+          id: `0-${stepInBar}`,
+          barIndex: 0,
+          stepInBar,
+          notes: [],
+        })),
+      },
+      {
+        index: 1,
+        stepsPerBar: 16,
+        beats: 4,
+        columns: [0, 8].map((stepInBar) => ({
+          id: `1-${stepInBar}`,
+          barIndex: 1,
+          stepInBar,
+          notes: [],
+        })),
+      },
+      {
+        index: 2,
+        stepsPerBar: 8,
+        beats: 4,
+        columns: [], // Whole-bar rest
+      },
+    ];
+    const timings: SyncedBarTiming[] = [
+      { bar_index: 0, start_sec: 10.0, end_sec: 12.0 },
+      { bar_index: 1, start_sec: 12.0, end_sec: 14.0 },
+      { bar_index: 2, start_sec: 14.0, end_sec: 16.0 },
+    ];
+
+    // Dragging bar 0 step 4 through bar 1 step 0 ends cleanly at bar 1's next column (step 8 => 13.0s)
+    const midBarLoop = resolveTabLoopToTrackLoop(
+      { startBar: 0, startStep: 4, endBar: 1, endStep: 0 },
+      timings,
+      sparseBars,
+      20.0,
+      0,
+    );
+    expect(midBarLoop?.startTime).toBeCloseTo(10.5, 4);
+    expect(midBarLoop?.endTime).toBeCloseTo(13.0, 4);
+
+    // Converting that song loop back to the tab reproduces the exact same sparse selection
+    expect(resolveTrackLoopToTabLoop(midBarLoop!, timings, sparseBars, 0)).toEqual({
+      startBar: 0,
+      startStep: 4,
+      endBar: 1,
+      endStep: 0,
+    });
+
+    // Ending on an empty rest bar spans all the way to the end of that bar (16.0s)
+    const throughRest = resolveTabLoopToTrackLoop(
+      { startBar: 1, startStep: 8, endBar: 2, endStep: 0 },
+      timings,
+      sparseBars,
+      20.0,
+      0,
+    );
+    expect(throughRest?.startTime).toBeCloseTo(13.0, 4);
+    expect(throughRest?.endTime).toBeCloseTo(16.0, 4);
+
+    // User +0.25s sync offset shifts the song loop 0.25s earlier and round-trips accurately
+    const withOffset = resolveTabLoopToTrackLoop(
+      { startBar: 0, startStep: 0, endBar: 0, endStep: 12 },
+      timings,
+      sparseBars,
+      20.0,
+      0.25,
+    );
+    expect(withOffset?.startTime).toBeCloseTo(9.75, 4);
+    expect(withOffset?.endTime).toBeCloseTo(11.75, 4);
+    expect(resolveTrackLoopToTabLoop(withOffset!, timings, sparseBars, 0.25)).toEqual({
+      startBar: 0,
+      startStep: 0,
+      endBar: 0,
+      endStep: 12,
+    });
+
+    // Clamps to songDurationSec and enforces minimum loop duration on ultra-short selections
+    const clamped = resolveTabLoopToTrackLoop(
+      { startBar: 2, startStep: 0, endBar: 2, endStep: 0 },
+      [{ bar_index: 2, start_sec: 15.9, end_sec: 16.0 }],
+      sparseBars,
+      16.0,
+      0,
+    );
+    expect(clamped).not.toBeNull();
+    expect(clamped!.endTime).toBeLessThanOrEqual(16.0);
+    expect(clamped!.endTime - clamped!.startTime).toBeGreaterThanOrEqual(MIN_TRACK_LOOP_SEC - 1e-6);
+
+    // Inverted drag bounds normalize cleanly without dropping the loop
+    const inverted = resolveTabLoopToTrackLoop(
+      { startBar: 1, startStep: 0, endBar: 0, endStep: 4 },
+      timings,
+      sparseBars,
+      20.0,
+      0,
+    );
+    expect(inverted?.startTime).toBeCloseTo(10.5, 4);
+    expect(inverted?.endTime).toBeCloseTo(13.0, 4);
   });
 });

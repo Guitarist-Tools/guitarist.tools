@@ -566,6 +566,11 @@
     box-shadow: inset 2.5px 0 0 var(--accent-primary);
   }
 
+  .measureStaffLooped {
+    background: color-mix(in oklab, var(--accent-primary) 14%, transparent);
+    box-shadow: inset 0 2px 0 var(--accent-primary), inset 0 -2px 0 var(--accent-primary);
+  }
+
   /* Authentic inset vertical barline: strictly from center of string 1 to center of string 6 */
   .measureStaff::after {
     content: '';

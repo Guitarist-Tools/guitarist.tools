@@ -1,7 +1,12 @@
 import type { CustomTabDocument } from '../domain/tabBuilder';
 import type { TabBar, TabTrackRole, UploadedTabSong } from '../domain/tabModel';
 import type { GuitarTuningConfig } from '../domain/tuning';
-import type { TabPos } from '../audio/guitarSynth';
+import {
+  normalizeLoopRange,
+  type TabLoopRange,
+  type TabPos,
+} from '../audio/guitarSynth';
+import { MIN_TRACK_LOOP_SEC, type TrackLoopRange } from './trackLoopMath';
 import {
   extractTabSectionSpans,
   tabHasMatchingSection,
@@ -338,4 +343,120 @@ export function resolveSyncedTabPositionToSeconds(
   const frac = Math.max(0, Math.min(0.999, pos.step / stepsPerBar));
   const rawSec = timing.start_sec + frac * Math.max(0.05, timing.end_sec - timing.start_sec);
   return Math.max(0, rawSec - userOffsetSec);
+}
+
+/**
+ * Converts an active song loop `{ startTime, endTime }` (in seconds) into an inclusive
+ * `{ startBar, startStep, endBar, endStep }` loop region over the synchronized tablature.
+ * Returns null if the song loop does not overlap the tab's timeline span.
+ */
+export function resolveTrackLoopToTabLoop(
+  trackLoop: TrackLoopRange | null,
+  timings: readonly SyncedBarTiming[],
+  bars: readonly TabBar[],
+  userOffsetSec = 0,
+): TabLoopRange | null {
+  if (!trackLoop || timings.length === 0 || bars.length === 0) return null;
+
+  const firstTiming = timings[0]!;
+  const lastTiming = timings[timings.length - 1]!;
+  const tabStartSec = firstTiming.start_sec - userOffsetSec;
+  const tabEndSec = lastTiming.end_sec - userOffsetSec;
+
+  if (trackLoop.endTime <= tabStartSec + 0.01 || trackLoop.startTime >= tabEndSec - 0.01) {
+    return null;
+  }
+
+  const clampedStartSec = Math.max(tabStartSec, trackLoop.startTime);
+  const clampedEndSec = Math.min(tabEndSec, trackLoop.endTime);
+
+  const firstBar = bars[firstTiming.bar_index] ?? bars[0]!;
+  const lastBar = bars[lastTiming.bar_index] ?? bars[bars.length - 1]!;
+  const fallbackStart: TabPos = {
+    bar: firstBar.index,
+    step: firstBar.columns[0]?.stepInBar ?? 0,
+  };
+  const fallbackEnd: TabPos = {
+    bar: lastBar.index,
+    step: lastBar.columns[lastBar.columns.length - 1]?.stepInBar ?? 0,
+  };
+
+  const startPos =
+    resolveSyncedTabCursor(clampedStartSec, timings, bars, userOffsetSec) ?? fallbackStart;
+
+  // Song loop `endTime` is exclusive: subtract a small boundary epsilon so a loop ending
+  // cleanly on bar N's downbeat closes on bar N-1's final note rather than bleeding into bar N.
+  const endProbeSec = Math.max(clampedStartSec, clampedEndSec - 0.02);
+  const endPos =
+    resolveSyncedTabCursor(endProbeSec, timings, bars, userOffsetSec) ?? fallbackEnd;
+
+  return normalizeLoopRange(startPos, endPos);
+}
+
+/**
+ * Converts a dragged tab loop `{ startBar, startStep, endBar, endStep }` (inclusive of the
+ * ending column) back into a song `TrackLoopRange` `{ startTime, endTime }` in seconds.
+ */
+export function resolveTabLoopToTrackLoop(
+  tabLoop: TabLoopRange,
+  timings: readonly SyncedBarTiming[],
+  bars: readonly TabBar[],
+  songDurationSec: number,
+  userOffsetSec = 0,
+): TrackLoopRange | null {
+  if (timings.length === 0 || bars.length === 0 || songDurationSec <= 0) return null;
+
+  const normalized = normalizeLoopRange(
+    { bar: tabLoop.startBar, step: tabLoop.startStep },
+    { bar: tabLoop.endBar, step: tabLoop.endStep },
+  );
+
+  const startRaw = resolveSyncedTabPositionToSeconds(
+    { bar: normalized.startBar, step: normalized.startStep },
+    timings,
+    bars,
+    userOffsetSec,
+  );
+  if (startRaw === null) return null;
+
+  const endBarArrayIdx = bars.findIndex((b) => b.index === normalized.endBar);
+  const resolvedEndIdx = endBarArrayIdx >= 0 ? endBarArrayIdx : normalized.endBar;
+  const endBar = bars[resolvedEndIdx];
+  const endTiming =
+    timings[resolvedEndIdx] ??
+    timings.find(
+      (entry) => entry.bar_index === resolvedEndIdx || entry.bar_index === normalized.endBar,
+    );
+  if (!endBar || !endTiming) return null;
+
+  const stepsPerBar = Math.max(1, endBar.stepsPerBar || endBar.columns.length || 8);
+  let endFrac = 1;
+  for (let i = 0; i < endBar.columns.length; i += 1) {
+    const colStep = endBar.columns[i]!.stepInBar;
+    if (colStep > normalized.endStep) {
+      endFrac = Math.max(0, Math.min(1, colStep / stepsPerBar));
+      break;
+    }
+  }
+
+  const endBarDur = Math.max(0.05, endTiming.end_sec - endTiming.start_sec);
+  const endRaw = Math.max(0, endTiming.start_sec + endFrac * endBarDur - userOffsetSec);
+
+  let startTime = Math.max(0, Math.min(songDurationSec, startRaw));
+  let endTime = Math.max(0, Math.min(songDurationSec, endRaw));
+  if (endTime < startTime) {
+    const tmp = startTime;
+    startTime = endTime;
+    endTime = tmp;
+  }
+
+  const minSpan = Math.min(MIN_TRACK_LOOP_SEC, songDurationSec);
+  if (endTime - startTime < minSpan) {
+    endTime = Math.min(songDurationSec, startTime + minSpan);
+    if (endTime - startTime < minSpan) {
+      startTime = Math.max(0, endTime - minSpan);
+    }
+  }
+
+  return { startTime, endTime };
 }

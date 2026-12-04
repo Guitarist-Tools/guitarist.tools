@@ -1394,6 +1394,9 @@ export function StemMixer({
           getCurrentTime={getAudioCurrentTime}
           subscribeTime={subscribeAudioTime}
           isPlaying={audio.isPlaying}
+          songDuration={effectiveTimelineDuration}
+          loopEnabled={loopEnabled}
+          loopRange={visibleLoop}
           tabZoom={clampSyncedTabZoom(trackPrefs.syncedTabZoom)}
           expanded={trackPrefs.syncedTabsExpanded}
           userOffsetSec={savedTabOffsetSec}
@@ -1404,6 +1407,8 @@ export function StemMixer({
           onForceResync={() => void tabAlignment.forceResync()}
           onClearSyncError={tabAlignment.clearError}
           onSeekSong={handleSyncedTabSeekSong}
+          onDraftLoopChange={setDraftLoop}
+          onCommitLoopRange={handleCommitLoopRange}
           onClose={handleCloseSyncedTab}
         />
       )}
@@ -1544,13 +1549,13 @@ export function StemMixer({
           countInState={audio.countInState}
           masterPeaks={masterPeaks}
           loopEnabled={loopEnabled}
-          loopRange={effectiveLoopRange}
+          loopRange={visibleLoop}
           snapToBars={snapToBars}
           effectiveBeats={beatState.effectiveBeats}
           downbeatRatios={downbeatRatios}
           chapters={songChapters}
           selectedChapterIds={selectedChapterIds}
-          selectedChapterSegments={chapterSelection.segments}
+          selectedChapterSegments={draftLoop ? [] : chapterSelection.segments}
           onChapterClick={handleChapterClick}
           zoom={zoom}
           viewWindow={viewWindow}

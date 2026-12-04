@@ -1,5 +1,5 @@
 import { memo, useCallback, useId, useMemo, useRef, type CSSProperties } from 'react';
-import type { TabPos } from '../../audio/guitarSynth';
+import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
 import {
   clampSyncedTabZoom,
   DEFAULT_SYNCED_TAB_ZOOM,
@@ -10,17 +10,19 @@ import {
 import {
   resolveSyncedTabCursor,
   resolveSyncedTabPositionToSeconds,
+  resolveTabLoopToTrackLoop,
+  resolveTrackLoopToTabLoop,
   type SyncedBarTiming,
   type SyncedTabCandidate,
   type TabSyncResult,
 } from '../../tracks/tabSyncMath';
+import type { TrackLoopRange } from '../../tracks/trackLoopMath';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
 import { TabSheetView } from '../tabs/TabSheetView';
 import { Badge, Button, Card } from '../ui/Primitives';
 import styles from './SyncedTabPreview.module.css';
 
 const EMPTY_MATCH_MAP: Record<string, 'hit' | 'miss'> = {};
-const NOOP_LOOP_CHANGE = () => {};
 
 interface SyncedTabPreviewProps {
   readonly candidates: readonly SyncedTabCandidate[];
@@ -33,6 +35,9 @@ interface SyncedTabPreviewProps {
   readonly getCurrentTime: () => number;
   readonly subscribeTime: (listener: PlaybackTimeListener) => () => void;
   readonly isPlaying: boolean;
+  readonly songDuration: number;
+  readonly loopEnabled: boolean;
+  readonly loopRange: TrackLoopRange | null;
   readonly tabZoom: number;
   readonly expanded: boolean;
   readonly userOffsetSec: number;
@@ -43,6 +48,8 @@ interface SyncedTabPreviewProps {
   readonly onForceResync: () => void;
   readonly onClearSyncError: () => void;
   readonly onSeekSong: (timeSeconds: number) => void;
+  readonly onDraftLoopChange: (next: TrackLoopRange | null) => void;
+  readonly onCommitLoopRange: (next: TrackLoopRange) => void;
   readonly onClose: () => void;
 }
 
@@ -53,8 +60,12 @@ interface SyncedTabSheetContentProps {
   readonly getCurrentTime: () => number;
   readonly subscribeTime: (listener: PlaybackTimeListener) => () => void;
   readonly isPlaying: boolean;
+  readonly loopEnabled: boolean;
+  readonly tabLoopRange: TabLoopRange | null;
   readonly expanded: boolean;
   readonly tabZoom: number;
+  readonly onDraftTabLoopChange: (next: TabLoopRange | null) => void;
+  readonly onCommitTabLoopChange: (next: TabLoopRange) => void;
   readonly onJumpToPos: (pos: TabPos) => void;
 }
 
@@ -75,8 +86,12 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
   getCurrentTime,
   subscribeTime,
   isPlaying,
+  loopEnabled,
+  tabLoopRange,
   expanded,
   tabZoom,
+  onDraftTabLoopChange,
+  onCommitTabLoopChange,
   onJumpToPos,
 }: SyncedTabSheetContentProps) {
   const barCounterRef = useRef<HTMLSpanElement | null>(null);
@@ -140,19 +155,22 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
           activeCursor={null}
           subscribeCursor={subscribeCursor}
           matchMap={EMPTY_MATCH_MAP}
-          loopEnabled={false}
-          loopRange={null}
+          loopEnabled={loopEnabled}
+          loopRange={tabLoopRange}
           isPlaying={isPlaying}
           zoom={safeZoom}
           showTopMeta={false}
           autoScrollMode="container-top"
-          onLoopRangeChange={NOOP_LOOP_CHANGE}
+          onDraftLoopRangeChange={onDraftTabLoopChange}
+          onLoopRangeChange={onCommitTabLoopChange}
           onJumpToPos={onJumpToPos}
         />
       </div>
       <div className={styles.hintFooter}>
         <span>
-          Click any bar or note to seek the song · Fixed-size compact layout
+          {loopEnabled
+            ? 'Click any note to seek · Drag loop edges or sweep across notes to adjust the song loop'
+            : 'Click any bar or note to seek the song · Fixed-size compact layout'}
         </span>
         <span ref={barCounterRef} className="mono-tabular" />
       </div>
@@ -171,6 +189,9 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
   getCurrentTime,
   subscribeTime,
   isPlaying,
+  songDuration,
+  loopEnabled,
+  loopRange,
   tabZoom,
   expanded,
   userOffsetSec,
@@ -181,6 +202,8 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
   onForceResync,
   onClearSyncError,
   onSeekSong,
+  onDraftLoopChange,
+  onCommitLoopRange,
   onClose,
 }: SyncedTabPreviewProps) {
   const selectId = useId();
@@ -224,6 +247,51 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
       }
     },
     [selectedTab, effectiveBarTimings, userOffsetSec, onSeekSong],
+  );
+
+  const tabLoopRange = useMemo<TabLoopRange | null>(() => {
+    if (!selectedTab || effectiveBarTimings.length === 0 || !loopRange) return null;
+    return resolveTrackLoopToTabLoop(
+      loopRange,
+      effectiveBarTimings,
+      selectedTab.bars,
+      userOffsetSec,
+    );
+  }, [selectedTab, effectiveBarTimings, loopRange, userOffsetSec]);
+
+  const handleDraftTabLoopChange = useCallback(
+    (nextTabLoop: TabLoopRange | null) => {
+      if (!nextTabLoop || !selectedTab || effectiveBarTimings.length === 0 || songDuration <= 0) {
+        onDraftLoopChange(null);
+        return;
+      }
+      const nextTrackLoop = resolveTabLoopToTrackLoop(
+        nextTabLoop,
+        effectiveBarTimings,
+        selectedTab.bars,
+        songDuration,
+        userOffsetSec,
+      );
+      onDraftLoopChange(nextTrackLoop);
+    },
+    [selectedTab, effectiveBarTimings, songDuration, userOffsetSec, onDraftLoopChange],
+  );
+
+  const handleCommitTabLoopChange = useCallback(
+    (nextTabLoop: TabLoopRange) => {
+      if (!selectedTab || effectiveBarTimings.length === 0 || songDuration <= 0) return;
+      const nextTrackLoop = resolveTabLoopToTrackLoop(
+        nextTabLoop,
+        effectiveBarTimings,
+        selectedTab.bars,
+        songDuration,
+        userOffsetSec,
+      );
+      if (nextTrackLoop) {
+        onCommitLoopRange(nextTrackLoop);
+      }
+    },
+    [selectedTab, effectiveBarTimings, songDuration, userOffsetSec, onCommitLoopRange],
   );
 
   const safeTabZoom = clampSyncedTabZoom(tabZoom);
@@ -417,8 +485,12 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
           getCurrentTime={getCurrentTime}
           subscribeTime={subscribeTime}
           isPlaying={isPlaying}
+          loopEnabled={loopEnabled || tabLoopRange !== null}
+          tabLoopRange={tabLoopRange}
           expanded={expanded}
           tabZoom={safeTabZoom}
+          onDraftTabLoopChange={handleDraftTabLoopChange}
+          onCommitTabLoopChange={handleCommitTabLoopChange}
           onJumpToPos={handleJumpToPos}
         />
       ) : (

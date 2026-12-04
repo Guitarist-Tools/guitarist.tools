@@ -47,6 +47,8 @@ interface TabSheetViewProps {
   showTopMeta?: boolean;
   /** Controls auto-scrolling when active system changes (defaults to 'nearest'). */
   autoScrollMode?: 'nearest' | 'container-top' | 'none';
+  /** Optional live draft callback while dragging loop boundaries (e.g. to sync with Song Timeline). */
+  onDraftLoopRangeChange?: (next: TabLoopRange | null) => void;
   onLoopRangeChange: (next: TabLoopRange) => void;
   onJumpToPos: (pos: TabPos) => void;
 }
@@ -55,6 +57,7 @@ interface CachedMeasureBox {
   barIndex: number;
   stepsPerBar: number;
   normalizedEdges: readonly number[];
+  columnSteps: readonly number[];
   left: number;
   right: number;
   top: number;
@@ -90,10 +93,15 @@ function resolvePosFromBoxes(
   if (!bestBox) return null;
   const width = Math.max(1, bestBox.right - bestBox.left);
   const ratio = Math.max(0, Math.min(0.9999, (docX - bestBox.left) / width));
-  const step =
-    bestBox.normalizedEdges.length > 0
-      ? resolveColumnIndexFromRatio(bestBox.normalizedEdges, ratio)
-      : Math.floor(ratio * bestBox.stepsPerBar);
+  let step: number;
+  if (bestBox.normalizedEdges.length > 0 && bestBox.columnSteps.length > 0) {
+    const colIdx = resolveColumnIndexFromRatio(bestBox.normalizedEdges, ratio);
+    step = bestBox.columnSteps[colIdx] ?? bestBox.columnSteps[bestBox.columnSteps.length - 1] ?? 0;
+  } else if (bestBox.columnSteps.length === 0) {
+    step = 0;
+  } else {
+    step = Math.floor(ratio * bestBox.stepsPerBar);
+  }
   return { bar: bestBox.barIndex, step };
 }
 
@@ -281,9 +289,20 @@ const TabMeasureView = memo(function TabMeasureView({
       {systemHasArticulations && <div className={styles.measureArtBand} aria-hidden="true" />}
 
       <div
-        className={`${styles.measureStaff} ${activeStep >= 0 && bar.columns.length === 0 ? styles.measureStaffActive : ''}`}
+        className={[
+          styles.measureStaff,
+          bar.columns.length === 0 && loopStartStep >= 0 ? styles.measureStaffLooped : '',
+          activeStep >= 0 && bar.columns.length === 0 ? styles.measureStaffActive : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
         data-measure-bar={bar.index}
         data-measure-steps={bar.columns.length}
+        onPointerDown={(e) => {
+          if (e.button !== 0 || !loopEnabled || bar.columns.length > 0) return;
+          e.preventDefault();
+          onStartNewDrag({ bar: bar.index, step: 0 }, e.clientX, e.clientY);
+        }}
         onClick={(e) => {
           if (loopEnabled) return;
           const step = resolveStepFromClientX(e.clientX, e.currentTarget);
@@ -300,74 +319,113 @@ const TabMeasureView = memo(function TabMeasureView({
           zoom={zoom}
           className={styles.articulationOverlaySvg}
         />
+        {bar.columns.length === 0 && hasLoopStartHandle && (
+          <button
+            type="button"
+            className={`${styles.loopHandle} ${styles.loopHandleStart}`}
+            aria-label="Drag to adjust loop start"
+            title="Drag to adjust loop start"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onStartResizeDrag('start');
+            }}
+          />
+        )}
+        {bar.columns.length === 0 && hasLoopEndHandle && (
+          <button
+            type="button"
+            className={`${styles.loopHandle} ${styles.loopHandleEnd}`}
+            aria-label="Drag to adjust loop end"
+            title="Drag to adjust loop end"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onStartResizeDrag('end');
+            }}
+          />
+        )}
         <div className={styles.columnOverlayGrid} style={colGridStyle}>
-          {bar.columns.map((col, idx) => {
-            const isActiveCol = activeStep === col.stepInBar;
-            const matchChar = barMatchStates[idx];
-            const inLoop = loopStartStep >= 0 && col.stepInBar >= loopStartStep && col.stepInBar <= loopEndStep;
-            const isLoopStart = hasLoopStartHandle && col.stepInBar === loopStartStep;
-            const isLoopEnd = hasLoopEndHandle && col.stepInBar === loopEndStep;
-
-            return (
-              <div
-                key={col.id}
-                data-col-step={col.stepInBar}
-                className={[
-                  styles.colLane,
-                  loopEnabled ? styles.colLaneLoopMode : '',
-                  inLoop ? styles.colLaneLooped : '',
-                  isActiveCol ? styles.colLaneActive : '',
-                  matchChar === 'h' ? styles.colLaneHit : '',
-                  matchChar === 'm' ? styles.colLaneMiss : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                title={
-                  loopEnabled
-                    ? `Bar ${bar.index + 1}.${col.stepInBar + 1} — ${isPlaying ? 'click to jump playback' : 'click to move cursor'}, drag to set loop`
-                    : `Bar ${bar.index + 1}.${col.stepInBar + 1} — ${isPlaying ? 'click to jump playback here' : 'click to move cursor here'}`
+          {(() => {
+            let firstLoopColIdx = -1;
+            let lastLoopColIdx = -1;
+            if (loopStartStep >= 0) {
+              for (let i = 0; i < bar.columns.length; i += 1) {
+                const s = bar.columns[i]!.stepInBar;
+                if (s >= loopStartStep && s <= loopEndStep) {
+                  if (firstLoopColIdx < 0) firstLoopColIdx = i;
+                  lastLoopColIdx = i;
                 }
-                onPointerDown={(e) => {
-                  if (e.button !== 0 || !loopEnabled) return;
-                  e.preventDefault();
-                  onStartNewDrag({ bar: bar.index, step: col.stepInBar }, e.clientX, e.clientY);
-                }}
-                onClick={(e) => {
-                  if (!loopEnabled) {
-                    e.stopPropagation();
-                    onJumpToPos({ bar: bar.index, step: col.stepInBar });
+              }
+            }
+            return bar.columns.map((col, idx) => {
+              const isActiveCol = activeStep === col.stepInBar;
+              const matchChar = barMatchStates[idx];
+              const inLoop = loopStartStep >= 0 && col.stepInBar >= loopStartStep && col.stepInBar <= loopEndStep;
+              const isLoopStart = hasLoopStartHandle && idx === firstLoopColIdx;
+              const isLoopEnd = hasLoopEndHandle && idx === lastLoopColIdx;
+
+              return (
+                <div
+                  key={col.id}
+                  data-col-step={col.stepInBar}
+                  className={[
+                    styles.colLane,
+                    loopEnabled ? styles.colLaneLoopMode : '',
+                    inLoop ? styles.colLaneLooped : '',
+                    isActiveCol ? styles.colLaneActive : '',
+                    matchChar === 'h' ? styles.colLaneHit : '',
+                    matchChar === 'm' ? styles.colLaneMiss : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  title={
+                    loopEnabled
+                      ? `Bar ${bar.index + 1}.${col.stepInBar + 1} — ${isPlaying ? 'click to jump playback' : 'click to move cursor'}, drag to set loop`
+                      : `Bar ${bar.index + 1}.${col.stepInBar + 1} — ${isPlaying ? 'click to jump playback here' : 'click to move cursor here'}`
                   }
-                }}
-              >
-                {isLoopStart && (
-                  <button
-                    type="button"
-                    className={`${styles.loopHandle} ${styles.loopHandleStart}`}
-                    aria-label="Drag to adjust loop start"
-                    title="Drag to adjust loop start"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
+                  onPointerDown={(e) => {
+                    if (e.button !== 0 || !loopEnabled) return;
+                    e.preventDefault();
+                    onStartNewDrag({ bar: bar.index, step: col.stepInBar }, e.clientX, e.clientY);
+                  }}
+                  onClick={(e) => {
+                    if (!loopEnabled) {
                       e.stopPropagation();
-                      onStartResizeDrag('start');
-                    }}
-                  />
-                )}
-                {isLoopEnd && (
-                  <button
-                    type="button"
-                    className={`${styles.loopHandle} ${styles.loopHandleEnd}`}
-                    aria-label="Drag to adjust loop end"
-                    title="Drag to adjust loop end"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onStartResizeDrag('end');
-                    }}
-                  />
-                )}
-              </div>
-            );
-          })}
+                      onJumpToPos({ bar: bar.index, step: col.stepInBar });
+                    }
+                  }}
+                >
+                  {isLoopStart && (
+                    <button
+                      type="button"
+                      className={`${styles.loopHandle} ${styles.loopHandleStart}`}
+                      aria-label="Drag to adjust loop start"
+                      title="Drag to adjust loop start"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onStartResizeDrag('start');
+                      }}
+                    />
+                  )}
+                  {isLoopEnd && (
+                    <button
+                      type="button"
+                      className={`${styles.loopHandle} ${styles.loopHandleEnd}`}
+                      aria-label="Drag to adjust loop end"
+                      title="Drag to adjust loop end"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onStartResizeDrag('end');
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            });
+          })()}
         </div>
 
         {stringLabels.map((strLabel, sIdx) => (
@@ -553,7 +611,12 @@ const TabSystemRow = memo(function TabSystemRow({
       <div className={styles.systemMeasures} style={measuresGridStyle}>
         {sys.bars.map((bar, bPos) => {
           const globalPos = sys.startOffset + bPos;
-          const [loopStartStep, loopEndStep] = getBarLoopSlice(bar.index, bar.columns.length, systemLoop);
+          const maxStepSpan = Math.max(
+            1,
+            bar.stepsPerBar || 0,
+            bar.columns.length > 0 ? bar.columns[bar.columns.length - 1]!.stepInBar + 1 : 0,
+          );
+          const [loopStartStep, loopEndStep] = getBarLoopSlice(bar.index, maxStepSpan, systemLoop);
           const barMatchStates = hasMatchEntries
             ? bar.columns
                 .map((c) => {
@@ -610,6 +673,7 @@ export const TabSheetView = memo(function TabSheetView({
   zoom = 1,
   showTopMeta = true,
   autoScrollMode = 'nearest',
+  onDraftLoopRangeChange,
   onLoopRangeChange,
   onJumpToPos,
 }: TabSheetViewProps) {
@@ -622,6 +686,8 @@ export const TabSheetView = memo(function TabSheetView({
   const pointerDownOriginRef = useRef<{ x: number; y: number } | null>(null);
   const hasDraggedRef = useRef(false);
   const cachedBoxesRef = useRef<CachedMeasureBox[]>([]);
+  const dragScrollerRef = useRef<HTMLElement | null>(null);
+  const dragScrollerStartTopRef = useRef(0);
   const lastHoveredRef = useRef<TabPos | null>(null);
   const latestDraftRef = useRef<TabLoopRange | null>(null);
   const rafIdRef = useRef<number | null>(null);
@@ -841,8 +907,13 @@ export const TabSheetView = memo(function TabSheetView({
     const root = sheetRef.current;
     if (!root) {
       cachedBoxesRef.current = [];
+      dragScrollerRef.current = null;
+      dragScrollerStartTopRef.current = 0;
       return;
     }
+    const scroller = root.closest('[data-tab-scroll-viewport]') as HTMLElement | null;
+    dragScrollerRef.current = scroller;
+    dragScrollerStartTopRef.current = scroller?.scrollTop ?? 0;
     const scrollX = window.scrollX;
     const scrollY = window.scrollY;
     const barByIndex = new Map<number, TabBar>();
@@ -856,15 +927,17 @@ export const TabSheetView = memo(function TabSheetView({
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) continue;
       const barIndex = Number(el.dataset.measureBar);
-      const stepsPerBar = Number(el.dataset.measureSteps) || 8;
       const barObj = barByIndex.get(barIndex);
+      const stepsPerBar = barObj?.stepsPerBar || Number(el.dataset.measureSteps) || 8;
       const normalizedEdges = barObj
         ? computeBarColumnGeometry(barObj.columns, rect.width).normalizedEdges
         : [];
+      const columnSteps = barObj ? barObj.columns.map((c) => c.stepInBar) : [];
       boxes.push({
         barIndex,
         stepsPerBar,
         normalizedEdges,
+        columnSteps,
         left: rect.left + scrollX,
         right: rect.right + scrollX,
         top: rect.top + scrollY,
@@ -882,7 +955,14 @@ export const TabSheetView = memo(function TabSheetView({
       const pt = pendingPointerRef.current;
       const anchor = dragAnchorRef.current;
       if (!pt || !anchor) return;
-      const hovered = resolvePosFromBoxes(cachedBoxesRef.current, pt.x + window.scrollX, pt.y + window.scrollY);
+      const scrollerDeltaY = dragScrollerRef.current
+        ? dragScrollerRef.current.scrollTop - dragScrollerStartTopRef.current
+        : 0;
+      const hovered = resolvePosFromBoxes(
+        cachedBoxesRef.current,
+        pt.x + window.scrollX,
+        pt.y + window.scrollY + scrollerDeltaY,
+      );
       if (!hovered) return;
 
       if (!hasDraggedRef.current) {
@@ -900,6 +980,7 @@ export const TabSheetView = memo(function TabSheetView({
       const nextRange = normalizeLoopRange(anchor, hovered);
       latestDraftRef.current = nextRange;
       setDraftLoop(nextRange);
+      onDraftLoopRangeChange?.(nextRange);
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -913,6 +994,9 @@ export const TabSheetView = memo(function TabSheetView({
       if (rafIdRef.current !== null) {
         window.cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
+        if (e.type === 'pointerup') {
+          flushDragFrame();
+        }
       }
       const wasDrag = hasDraggedRef.current;
       const anchor = dragAnchorRef.current;
@@ -923,9 +1007,12 @@ export const TabSheetView = memo(function TabSheetView({
       lastHoveredRef.current = null;
       pendingPointerRef.current = null;
       cachedBoxesRef.current = [];
+      dragScrollerRef.current = null;
+      dragScrollerStartTopRef.current = 0;
       setIsPointerTracking(false);
       setIsDraggingLoop(false);
       setDraftLoop(null);
+      onDraftLoopRangeChange?.(null);
 
       if (wasDrag) {
         if (committed) {
@@ -948,7 +1035,7 @@ export const TabSheetView = memo(function TabSheetView({
       window.removeEventListener('pointerup', onPointerEnd);
       window.removeEventListener('pointercancel', onPointerEnd);
     };
-  }, [isPointerTracking, onLoopRangeChange, onJumpToPos]);
+  }, [isPointerTracking, onDraftLoopRangeChange, onLoopRangeChange, onJumpToPos]);
 
   const startNewLoopDrag = useCallback(
     (pos: TabPos, clientX: number, clientY: number) => {

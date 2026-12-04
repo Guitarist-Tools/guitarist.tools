@@ -1,5 +1,7 @@
 import { useId, useRef, useState } from 'react';
-import type { ThemePreference } from '../domain/types';
+import type { PracticeData, ThemePreference } from '../domain/types';
+import type { TabLibraryState } from '../domain/tabBuilder';
+import { createDefaultTabLibrary } from '../domain/tabBuilder';
 import { parseBackup, serializeBackup } from '../domain/backup';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
@@ -31,6 +33,11 @@ export default function SettingsPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmResetStatsOpen, setConfirmResetStatsOpen] = useState(false);
   const [confirmResetAllOpen, setConfirmResetAllOpen] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{
+    fileName: string;
+    data: PracticeData;
+    tabLibrary?: TabLibraryState;
+  } | null>(null);
 
   const handleLanguageChange = (nextCode: LocaleCode) => {
     setLocale(nextCode);
@@ -64,27 +71,46 @@ export default function SettingsPage() {
 
   const handleImportFile = async (file: File | undefined) => {
     if (!file) return;
-    const text = await file.text();
-    const result = parseBackup(text, createInitialPracticeData());
-    if (!result.ok) {
-      showAppToast({ tone: 'danger', message: result.error });
-      return;
+    try {
+      const text = await file.text();
+      const result = parseBackup(text, createInitialPracticeData());
+      if (!result.ok) {
+        showAppToast({ tone: 'danger', message: result.error });
+        return;
+      }
+      setPendingImport({
+        fileName: file.name,
+        data: result.data,
+        tabLibrary: result.tabLibrary,
+      });
+    } catch {
+      showAppToast({ tone: 'danger', message: 'Failed to read backup file.' });
     }
-    replaceAllData(result.data);
-    if (result.tabLibrary) {
-      await saveTabLibrary(result.tabLibrary);
+  };
+
+  const handleConfirmImport = async () => {
+    if (!pendingImport) return;
+    const { data: importedData, tabLibrary } = pendingImport;
+    setPendingImport(null);
+    try {
+      replaceAllData(importedData);
+      if (tabLibrary) {
+        await saveTabLibrary(tabLibrary);
+      }
+      showAppToast({
+        tone: 'success',
+        message: tabLibrary
+          ? t('settings.backup.importToastWithTabs', { count: tabLibrary.tabs.length })
+          : t('settings.backup.importToast'),
+      });
+    } catch {
+      showAppToast({ tone: 'danger', message: 'Failed to restore backup.' });
     }
-    showAppToast({
-      tone: 'success',
-      message: result.tabLibrary
-        ? t('settings.backup.importToastWithTabs', { count: result.tabLibrary.tabs.length })
-        : t('settings.backup.importToast'),
-    });
   };
 
   return (
     <div className={styles.page}>
-      <header>
+      <header className={styles.header}>
         <span className={styles.kicker}>{t('settings.kicker')}</span>
         <h1 className={styles.title}>{t('settings.title')}</h1>
       </header>
@@ -254,6 +280,7 @@ export default function SettingsPage() {
               variant="danger"
               onClick={() => {
                 resetAllData();
+                void saveTabLibrary(createDefaultTabLibrary());
                 setConfirmResetAllOpen(false);
                 showAppToast({ tone: 'success', message: t('settings.reset.allToast') });
               }}
@@ -264,6 +291,38 @@ export default function SettingsPage() {
         }
       >
         <p className={styles.sectionSub}>{t('settings.reset.allModalBody')}</p>
+      </ModalDialog>
+
+      <ModalDialog
+        open={pendingImport !== null}
+        title={t('settings.backup.importBtn')}
+        onClose={() => setPendingImport(null)}
+        footer={
+          <>
+            <Button variant="secondary" autoFocus onClick={() => setPendingImport(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button variant="danger" icon="upload" onClick={() => void handleConfirmImport()}>
+              {t('settings.backup.importBtn')}
+            </Button>
+          </>
+        }
+      >
+        {pendingImport && (
+          <div className={styles.section}>
+            <p className={styles.sectionSub}>
+              <strong>{pendingImport.fileName}</strong>
+            </p>
+            <p className={styles.sectionSub}>
+              {pendingImport.data.customWorkouts.length} {t('nav.builder')} ·{' '}
+              {pendingImport.data.practiceActivities.length + pendingImport.data.sessions.length}{' '}
+              {t('stats.practiceRuns')}
+              {pendingImport.tabLibrary
+                ? ` · ${pendingImport.tabLibrary.tabs.length} ${t('nav.tabs')}`
+                : ''}
+            </p>
+          </div>
+        )}
       </ModalDialog>
     </div>
   );

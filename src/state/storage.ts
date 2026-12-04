@@ -20,6 +20,7 @@ import { DEFAULT_GUITAR_TUNING_CONFIG, normalizeGuitarTuning } from '../domain/t
 import { normalizeLocale } from '../i18n/catalog';
 
 const STORAGE_KEY = 'guitarist_tools_v2_data';
+export const MAX_LOG_HISTORY = 2000;
 
 export function createInitialPracticeData(): PracticeData {
   const songProgress: Record<string, SongProgressState> = {};
@@ -75,8 +76,8 @@ export function normalizePracticeData(parsed: Partial<PracticeData> | null | und
     songProgress: { ...defaults.songProgress, ...(parsed.songProgress ?? {}) },
     stageOverrides: parsed.stageOverrides ?? {},
     lastBpmByExercise: parsed.lastBpmByExercise ?? {},
-    bpmLogs: Array.isArray(parsed.bpmLogs) ? parsed.bpmLogs : [],
-    sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+    bpmLogs: Array.isArray(parsed.bpmLogs) ? parsed.bpmLogs.slice(-MAX_LOG_HISTORY) : [],
+    sessions: Array.isArray(parsed.sessions) ? parsed.sessions.slice(-MAX_LOG_HISTORY) : [],
     practiceActivities: normalizePracticeActivities(parsed.practiceActivities),
     customWorkouts: Array.isArray(parsed.customWorkouts) ? parsed.customWorkouts : defaults.customWorkouts,
     activeTodayWorkoutId:

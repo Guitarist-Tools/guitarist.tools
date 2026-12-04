@@ -38,4 +38,28 @@ describe('backup (portable v2/v3 serialization)', () => {
     const bad = parseBackup('{"app":"other","schemaVersion":99}', createInitialPracticeData());
     expect(bad.ok).toBe(false);
   });
+
+  it('normalizes missing or legacy pedalboard.nam fields when restoring backups', () => {
+    const fallback = createInitialPracticeData();
+    const legacyBackup = JSON.stringify({
+      app: 'guitarist.tools',
+      schemaVersion: 2,
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      data: {
+        ...fallback,
+        pedalboard: {
+          pickup: 'humbucker-bridge',
+          pedals: [],
+          nam: { activeProfileId: 'builtin-nam-old', activeProfileName: 'Old' },
+        },
+      },
+    });
+
+    const parsed = parseBackup(legacyBackup, fallback);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.data.pedalboard.nam.activeProfileId).toBe(fallback.pedalboard.nam.activeProfileId);
+    expect(parsed.data.pedalboard.nam.cabEnabled).toBe(true);
+    expect(parsed.data.pedalboard.nam.enabled).toBe(true);
+  });
 });

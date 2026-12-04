@@ -10,6 +10,12 @@
     margin-block-end: var(--space-3);
   }
 
+  .searchWrap:focus-within {
+    border-color: var(--accent-primary);
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
   .searchWrap :global(.material-symbols-outlined) {
     font-size: 1.05rem;
     color: var(--text-muted);

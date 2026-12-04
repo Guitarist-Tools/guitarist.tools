@@ -66,6 +66,8 @@ export interface ScheduledCallResponseTimings {
   readonly responseEndAudio: number;
   readonly responseStartPerfMs: number;
   readonly sixteenthSec: number;
+  /** Immediately silences and disconnects all scheduled clicks and guitar chugs for this cycle. */
+  readonly cancel: () => void;
 }
 
 /**
@@ -97,13 +99,37 @@ export function scheduleCallResponseCycle(opts: {
   const responseEndAudio = responseStartAudio + phraseSec;
 
   const accentSet = new Set(accentSlots);
+  const cycleBus = ctx.createGain();
+  cycleBus.gain.setValueAtTime(1, ctx.currentTime);
+  cycleBus.connect(ctx.destination);
+
+  let cancelled = false;
+  let cleanupTimer: number | null = null;
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    if (cleanupTimer !== null) {
+      window.clearTimeout(cleanupTimer);
+      cleanupTimer = null;
+    }
+    try {
+      const now = ctx.currentTime;
+      cycleBus.gain.cancelScheduledValues(now);
+      cycleBus.gain.setValueAtTime(0, now);
+      cycleBus.disconnect();
+    } catch {
+      // Already disconnected or context closed
+    }
+  };
+  const autoCleanupMs = Math.max(250, Math.ceil((responseEndAudio - ctx.currentTime + 0.5) * 1000));
+  cleanupTimer = window.setTimeout(cancel, autoCleanupMs);
 
   // 1. Count-in clicks (always audible during count-in so player locks onto tempo)
   if (includeCountIn) {
     for (let b = 0; b < 4; b++) {
       triggerMetronomeClick(
         ctx,
-        ctx.destination,
+        cycleBus,
         countInStartAudio + b * beatSec,
         b === 0 ? 0.72 : 0.52,
         clickSound,
@@ -119,7 +145,7 @@ export function scheduleCallResponseCycle(opts: {
     for (let b = 0; b < totalBeats; b++) {
       triggerMetronomeClick(
         ctx,
-        ctx.destination,
+        cycleBus,
         callStartAudio + b * beatSec,
         b % 4 === 0 ? 0.36 : 0.24,
         clickSound,
@@ -132,7 +158,7 @@ export function scheduleCallResponseCycle(opts: {
   for (const slot of slots) {
     triggerCallGuitarChug(
       ctx,
-      ctx.destination,
+      cycleBus,
       callStartAudio + slot * sixteenthSec,
       accentSet.has(slot),
     );
@@ -143,7 +169,7 @@ export function scheduleCallResponseCycle(opts: {
     for (let b = 0; b < totalBeats; b++) {
       triggerMetronomeClick(
         ctx,
-        ctx.destination,
+        cycleBus,
         responseStartAudio + b * beatSec,
         b % 4 === 0 ? 0.48 : 0.32,
         clickSound,
@@ -165,5 +191,6 @@ export function scheduleCallResponseCycle(opts: {
     responseEndAudio,
     responseStartPerfMs,
     sixteenthSec,
+    cancel,
   };
 }

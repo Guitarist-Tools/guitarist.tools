@@ -73,6 +73,8 @@ export class MetronomeEngine {
   public onTick: ((info: MetronomeTickInfo) => void) | null = null;
   /** Fires at lookahead schedule time on the exact Web Audio clock for every grid tick. */
   public onStep: ((info: MetronomeStepInfo) => void) | null = null;
+  /** Fires when playback stops (including externally via `stopAllWebMetronomes()`). */
+  public onStop: (() => void) | null = null;
 
   constructor(options: MetronomeOptions = {}) {
     this.tempo = options.tempo ?? 120;
@@ -104,6 +106,7 @@ export class MetronomeEngine {
   }
 
   public stop(): void {
+    const wasPlaying = this.isPlaying;
     this.isPlaying = false;
     releaseActiveWebMetronome(this);
     if (this.timerId !== null) {
@@ -122,6 +125,9 @@ export class MetronomeEngine {
         // Ignore if AudioContext is already closed
       }
       this.outputBus = null;
+    }
+    if (wasPlaying) {
+      this.onStop?.();
     }
   }
 

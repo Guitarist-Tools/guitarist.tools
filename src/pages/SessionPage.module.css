@@ -184,7 +184,7 @@
     color: var(--text-secondary);
   }
 
-  .cueItem .material-symbols-outlined {
+  .cueItem :global(.material-symbols-outlined) {
     color: var(--accent-primary);
     margin-block-start: 0.1rem;
   }

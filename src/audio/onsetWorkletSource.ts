@@ -11,6 +11,7 @@ class GuitarOnsetProcessor extends AudioWorkletProcessor {
     this.threshold = 0.045;
     this.minDebounceSec = 0.045;
     this.channelMode = 'auto'; // 'auto' | 'ch1' | 'ch2' | 'ch1-2' | 'ch3' | 'ch4' | 'ch3-4'
+    this.disposed = false;
 
     this.hp1PrevX = 0;
     this.hp1PrevY = 0;
@@ -39,6 +40,11 @@ class GuitarOnsetProcessor extends AudioWorkletProcessor {
     this.port.onmessage = (event) => {
       const msg = event.data;
       if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'dispose') {
+        this.disposed = true;
+        this.port.onmessage = null;
+        return;
+      }
       if (typeof msg.threshold === 'number') this.threshold = msg.threshold;
       if (typeof msg.minDebounceSec === 'number') this.minDebounceSec = msg.minDebounceSec;
       if (typeof msg.channelMode === 'string') this.channelMode = msg.channelMode;
@@ -78,6 +84,7 @@ class GuitarOnsetProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs) {
+    if (this.disposed) return false;
     const input = inputs[0];
     if (!input || input.length === 0 || !input[0]) return true;
 

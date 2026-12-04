@@ -258,6 +258,7 @@ export function FolderTreeSidebar({
           className={styles.newFolderSmallBtn}
           onClick={() => onCreateFolder(targetParentId)}
           title={t('tabs.newFolder')}
+          aria-label={t('tabs.newFolder')}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             create_new_folder

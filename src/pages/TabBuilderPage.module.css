@@ -282,6 +282,12 @@
     min-inline-size: min(100%, 15rem);
   }
 
+  .searchWrap:focus-within {
+    border-color: var(--accent-primary);
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
   .searchWrap input {
     border: 0;
     background: transparent;

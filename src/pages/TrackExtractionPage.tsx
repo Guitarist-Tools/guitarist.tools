@@ -128,7 +128,11 @@ function DesktopTrackExtractionStudio() {
     void subscribeTracksSetupLogs((line) => {
       if (active) setSetupLog(line);
     }).then((fn) => {
-      unsubLogs = fn;
+      if (!active) {
+        fn();
+      } else {
+        unsubLogs = fn;
+      }
     });
 
     const init = async () => {

@@ -58,7 +58,8 @@ function paintStaticStemWaveform(
     if (visibleEnd > visibleStart) {
       const startX = ratioToX(visibleStart);
       const spanW = Math.max(2, ratioToX(visibleEnd) - startX);
-      ctx.fillStyle = '#7a85ff';
+      const rawAccent = getComputedStyle(canvas).getPropertyValue('--accent-primary').trim();
+      ctx.fillStyle = rawAccent && !rawAccent.includes('light-dark(') ? rawAccent : '#7a85ff';
       ctx.globalAlpha = isInactive ? 0.08 : 0.16;
       ctx.fillRect(startX, 0, spanW, height);
       ctx.globalAlpha = isInactive ? 0.25 : 0.65;

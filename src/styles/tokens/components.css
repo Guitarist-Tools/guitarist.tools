@@ -50,9 +50,9 @@
     }
 
     --fretboard-root-bg: var(--accent-primary);
-    --fretboard-root-text: #ffffff;
+    --fretboard-root-text: var(--accent-contrast);
     --fretboard-blue-bg: var(--status-info);
-    --fretboard-blue-text: #09090b;
+    --fretboard-blue-text: light-dark(#ffffff, #09090b);
     --fretboard-chord-ring: var(--text-primary);
 
     /* Metronome Telemetry LEDs */

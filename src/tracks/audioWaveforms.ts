@@ -16,6 +16,7 @@ export async function loadAndDecodeStems(
   apiBaseUrl: string,
   jobId: string,
   stems: readonly StemMetadata[],
+  signal?: AbortSignal,
 ): Promise<DecodedStemSet> {
   const buffers: Record<string, AudioBuffer> = {};
   const waveforms: Record<string, Float32Array> = {};
@@ -26,13 +27,16 @@ export async function loadAndDecodeStems(
 
   const worker = async (): Promise<void> => {
     while (nextIdx < stems.length) {
+      if (signal?.aborted) return;
       const stem = stems[nextIdx++]!;
-      const response = await fetch(stemAudioUrl(apiBaseUrl, jobId, stem.id));
+      const response = await fetch(stemAudioUrl(apiBaseUrl, jobId, stem.id), { signal });
       if (!response.ok) {
         throw new Error(`Failed to load ${stem.label} stem`);
       }
       const arrayBuffer = await response.arrayBuffer();
+      if (signal?.aborted) return;
       const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+      if (signal?.aborted) return;
       buffers[stem.id] = audioBuffer;
       waveforms[stem.id] = computeWaveformPeaks(audioBuffer);
       if (audioBuffer.duration > duration) duration = audioBuffer.duration;

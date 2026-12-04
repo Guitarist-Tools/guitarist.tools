@@ -2,7 +2,7 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-5);
   }
 
   .header {
@@ -11,6 +11,8 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--space-3);
+    padding-block-end: var(--space-4);
+    border-block-end: 1px solid var(--border-subtle);
   }
 
   .kicker {
@@ -112,7 +114,7 @@
     cursor: not-allowed;
   }
 
-  .masterVolumeBtn .material-symbols-outlined {
+  .masterVolumeBtn :global(.material-symbols-outlined) {
     font-size: 1.05rem;
   }
 
@@ -1055,7 +1057,7 @@
     inset-block: 0;
     inset-inline-start: 0;
     inline-size: 1.5px;
-    background: #7a85ff;
+    background: var(--accent-primary);
     opacity: 0;
     transform: translate3d(0, 0, 0);
     pointer-events: none;

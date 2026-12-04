@@ -71,7 +71,7 @@
   /* Native tethered Popover menu */
   .popoverPanel {
     box-sizing: border-box;
-    inline-size: min(19.5rem, calc(100vi - 1.5rem));
+    inline-size: min(22rem, calc(100vi - 1.5rem));
     padding: var(--space-3);
     overflow: hidden;
     border-radius: var(--radius-md);
@@ -195,7 +195,7 @@
 
   .presetRow {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: auto repeat(3, minmax(0, 1fr));
     gap: 0.25rem;
   }
 

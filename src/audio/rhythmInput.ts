@@ -105,6 +105,7 @@ export class RhythmInputEngine {
   private rafId: number | null = null;
   private workletLoadedCtx: WeakSet<AudioContext> = new WeakSet();
   private minDebounceSec = 0.045;
+  private connectEpoch = 0;
 
   public getSnapshot = (): RhythmInputSnapshot => this.snapshot;
 
@@ -149,6 +150,7 @@ export class RhythmInputEngine {
 
   public async connect(deviceId = this.snapshot.selectedDeviceId): Promise<void> {
     if (this.snapshot.status === 'connecting') return;
+    const epoch = ++this.connectEpoch;
     const ctx = getSharedAudioContext();
     if (ctx.state === 'suspended') void ctx.resume();
 
@@ -158,6 +160,8 @@ export class RhythmInputEngine {
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
       const targetDeviceId = await resolvePreferredInputDeviceId(deviceId);
+      if (epoch !== this.connectEpoch) return;
+
       const openStream = (id: string) =>
         navigator.mediaDevices.getUserMedia({
           audio: {
@@ -170,9 +174,18 @@ export class RhythmInputEngine {
         });
 
       // Request up to 4 channels so USB interfaces (Focusrite Scarlett, Fractal AM4, etc.) expose all inputs.
-      this.stream = await openStream(targetDeviceId);
+      const acquiredStream = await openStream(targetDeviceId);
+      if (epoch !== this.connectEpoch) {
+        acquiredStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      this.stream = acquiredStream;
 
       const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+      if (epoch !== this.connectEpoch) {
+        this.teardown();
+        return;
+      }
       let trackSettings = this.stream.getAudioTracks()[0]?.getSettings();
       let activeId = trackSettings?.deviceId ?? targetDeviceId;
 
@@ -180,7 +193,12 @@ export class RhythmInputEngine {
         const betterId = findBetterGuitarInterfaceId(devices, activeId);
         if (betterId) {
           this.stream.getTracks().forEach((t) => t.stop());
-          this.stream = await openStream(betterId);
+          const upgradedStream = await openStream(betterId);
+          if (epoch !== this.connectEpoch) {
+            upgradedStream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          this.stream = upgradedStream;
           trackSettings = this.stream.getAudioTracks()[0]?.getSettings();
           activeId = trackSettings?.deviceId ?? betterId;
         }
@@ -190,6 +208,10 @@ export class RhythmInputEngine {
       const detectedChannels = Math.max(1, trackSettings?.channelCount ?? this.source.channelCount ?? 1);
       const hwLatencyMs = Math.round(((ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0)) * 1000);
       const usedWorklet = await this.attachWorklet(ctx, detectedChannels);
+      if (epoch !== this.connectEpoch) {
+        this.teardown();
+        return;
+      }
 
       if (!usedWorklet) {
         this.attachFallbackAnalyser(ctx, detectedChannels);
@@ -205,12 +227,14 @@ export class RhythmInputEngine {
         sampleRate: ctx.sampleRate,
       });
     } catch (err) {
+      if (epoch !== this.connectEpoch) return;
       this.teardown();
       this.update({ status: 'error', error: mapInputError(err), engineMode: 'idle' });
     }
   }
 
   public disconnect(): void {
+    this.connectEpoch += 1;
     this.teardown();
     this.update({ status: 'idle', error: null, engineMode: 'idle' });
   }
@@ -332,9 +356,17 @@ export class RhythmInputEngine {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
-    this.workletNode?.port.close();
-    this.workletNode?.disconnect();
-    this.workletNode = null;
+    if (this.workletNode) {
+      try {
+        this.workletNode.port.postMessage({ type: 'dispose' });
+        this.workletNode.port.onmessage = null;
+        this.workletNode.port.close();
+        this.workletNode.disconnect();
+      } catch {
+        // Ignore teardown errors
+      }
+      this.workletNode = null;
+    }
     this.silentGain?.disconnect();
     this.silentGain = null;
     this.fallbackSplitter?.disconnect();

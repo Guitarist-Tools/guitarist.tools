@@ -1,5 +1,6 @@
 import type { TabLibraryState } from './tabBuilder';
 import { normalizeExercisePreferences, normalizeSubdivision } from './exercisePrefs';
+import { createDefaultNamConfig } from './pedalboard';
 import { normalizePracticeActivities } from './practiceActivity';
 import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
@@ -81,7 +82,30 @@ export function parseBackup(raw: string, fallback: PracticeData): BackupParseRes
         : fallback.activeTodayWorkoutId,
     tabSongs: Array.isArray(payload.tabSongs) ? payload.tabSongs : fallback.tabSongs,
     pedalboard:
-      payload.pedalboard && Array.isArray(payload.pedalboard.pedals) ? payload.pedalboard : fallback.pedalboard,
+      payload.pedalboard && Array.isArray(payload.pedalboard.pedals)
+        ? {
+            pickup: payload.pedalboard.pickup ?? fallback.pedalboard.pickup,
+            pedals: payload.pedalboard.pedals,
+            nam: {
+              ...createDefaultNamConfig(),
+              ...(payload.pedalboard.nam ?? {}),
+              activeProfileId:
+                payload.pedalboard.nam?.activeProfileId &&
+                !payload.pedalboard.nam.activeProfileId.startsWith('builtin-nam-')
+                  ? payload.pedalboard.nam.activeProfileId
+                  : fallback.pedalboard.nam.activeProfileId,
+              activeProfileName:
+                payload.pedalboard.nam?.activeProfileId &&
+                !payload.pedalboard.nam.activeProfileId.startsWith('builtin-nam-')
+                  ? payload.pedalboard.nam.activeProfileName
+                  : fallback.pedalboard.nam.activeProfileName,
+              activeIrId: payload.pedalboard.nam?.activeIrId ?? fallback.pedalboard.nam.activeIrId,
+              activeIrName: payload.pedalboard.nam?.activeIrName ?? fallback.pedalboard.nam.activeIrName,
+              cabEnabled: payload.pedalboard.nam?.cabEnabled ?? true,
+              enabled: payload.pedalboard.nam?.enabled ?? true,
+            },
+          }
+        : fallback.pedalboard,
     savedRigs:
       Array.isArray(payload.savedRigs) && payload.savedRigs.length > 0
         ? payload.savedRigs

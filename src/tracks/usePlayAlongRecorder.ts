@@ -509,12 +509,21 @@ export function usePlayAlongRecorder(
   // or interrupting live song playback when the side panel opens or when only one device changes.
   useEffect(() => {
     if (!isEnabled) {
+      calibrationCleanupRef.current?.();
+      calibrationCleanupRef.current = null;
+      autoBalanceCleanupRef.current?.();
+      autoBalanceCleanupRef.current = null;
       const activeRecorder = mediaRecorderRef.current;
-      if (activeRecorder && activeRecorder.state !== 'inactive') {
-        try {
-          activeRecorder.stop();
-        } catch {
-          // Ignore stop race on unmount/close.
+      if (activeRecorder) {
+        activeRecorder.ondataavailable = null;
+        activeRecorder.onerror = null;
+        activeRecorder.onstop = null;
+        if (activeRecorder.state !== 'inactive') {
+          try {
+            activeRecorder.stop();
+          } catch {
+            // Ignore stop race on unmount/close.
+          }
         }
       }
       mediaRecorderRef.current = null;
@@ -724,6 +733,9 @@ export function usePlayAlongRecorder(
         if (cancelled) return;
         void openStreams().catch((err: unknown) => {
           if (cancelled) return;
+          stopStreamTracks(videoStreamRef.current);
+          videoStreamRef.current = null;
+          openedCameraIdRef.current = null;
           setPreviewStream(null);
           setCameraError(formatMediaError(err));
         });
@@ -888,6 +900,12 @@ export function usePlayAlongRecorder(
 
     const pollId = window.setInterval(() => {
       if (finished) return;
+      if (ctx.state === 'closed') {
+        cleanup();
+        calibrationCleanupRef.current = null;
+        setCalibration(IDLE_CALIBRATION);
+        return;
+      }
       const now = ctx.currentTime;
       const level = graph.readGuitarPeakLevel();
 

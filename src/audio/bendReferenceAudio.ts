@@ -69,13 +69,16 @@ export class TargetPitchDrone {
   private osc: OscillatorNode | null = null;
   private overtone: OscillatorNode | null = null;
   private gain: GainNode | null = null;
+  private startEpoch = 0;
 
   public async start(targetMidiExact: number): Promise<void> {
     this.stop();
+    const epoch = ++this.startEpoch;
     const ctx = getSharedAudioContext();
     if (ctx.state === 'suspended') {
       await ctx.resume();
     }
+    if (epoch !== this.startEpoch) return;
     const freq = midiToFrequencyHz(targetMidiExact);
     const now = ctx.currentTime;
 
@@ -114,6 +117,7 @@ export class TargetPitchDrone {
   }
 
   public stop(): void {
+    this.startEpoch += 1;
     const ctx = this.gain ? getSharedAudioContext() : null;
     const now = ctx?.currentTime ?? 0;
     try {

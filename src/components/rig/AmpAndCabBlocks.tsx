@@ -63,6 +63,7 @@ export function AmpHeadBlock({
       aria-label={`${spec.brand} ${spec.model} NAM Amplifier (${nam.enabled ? 'active' : 'bypassed'}) — click to configure`}
       onClick={onSelect}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onSelect();
@@ -169,6 +170,7 @@ export function SpeakerCabBlock({
       aria-label={`${spec.brand} ${spec.model} Speaker Cabinet (${isActive ? 'active' : 'bypassed'}) — click to configure`}
       onClick={onSelect}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onSelect();

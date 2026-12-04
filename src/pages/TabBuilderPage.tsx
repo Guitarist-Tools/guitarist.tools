@@ -12,6 +12,7 @@ import {
   createUid,
   deleteFolderCascade,
   getFolderBreadcrumbs,
+  isFolderDescendant,
   moveFolderInLibrary,
   moveTabInLibrary,
   SONGS_FOLDER_ID,
@@ -36,7 +37,6 @@ import {
   exportTabDocumentToMusicXml,
 } from '../domain/tabExporters';
 import { formatTuningShortName, normalizeGuitarTuning, type GuitarTuningConfig } from '../domain/tuning';
-import { exportTabDocumentToPdf } from '../domain/pdf/exportTabPdf';
 import { customTabToPdfDocument } from '../domain/pdf/types';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
@@ -266,12 +266,20 @@ export default function TabBuilderPage() {
     setNameModal(null);
   };
 
+  const handleExportPdf = useCallback(async (doc: CustomTabDocument) => {
+    const { exportTabDocumentToPdf } = await import('../domain/pdf/exportTabPdf');
+    await exportTabDocumentToPdf(customTabToPdfDocument(doc));
+  }, []);
+
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
     if (deleteTarget.kind === 'folder') {
       const folder = deleteTarget.item;
+      const shouldStepOut =
+        currentFolderId === folder.id ||
+        (currentFolderId !== null && isFolderDescendant(library.folders, currentFolderId, folder.id));
       commit((prev) => deleteFolderCascade(prev, folder.id));
-      if (currentFolderId === folder.id) {
+      if (shouldStepOut) {
         setActiveView({ kind: 'folder', folderId: folder.parentId });
       }
     } else {
@@ -373,7 +381,7 @@ export default function TabBuilderPage() {
                 icon="arrow_back"
                 onClick={() => guardAction(closeEditor)}
               >
-                My Tabs
+                {t('tabs.myTabs')}
               </Button>
               <input
                 type="text"
@@ -387,8 +395,8 @@ export default function TabBuilderPage() {
                 className={styles.docArtistInput}
                 value={workingTab.artist}
                 onChange={(e) => updateDraftTab((cur) => ({ ...cur, artist: e.target.value }))}
-                placeholder="Artist / Notes"
-                aria-label="Tab artist"
+                placeholder={t('tabs.artistNotes')}
+                aria-label={t('tabs.artistNotes')}
               />
               <Button
                 variant="ghost"
@@ -402,14 +410,14 @@ export default function TabBuilderPage() {
 
             <div className={styles.editorHeaderRight}>
               <TabExportMenu
-                onExportPdf={() => void exportTabDocumentToPdf(customTabToPdfDocument(workingTab))}
+                onExportPdf={() => void handleExportPdf(workingTab)}
                 onExportMusicXml={handleExportMusicXml}
                 onCopyAscii={() => void handleCopyAscii()}
               />
 
               {isDirty ? (
                 <>
-                  <Badge tone="accent">Unsaved</Badge>
+                  <Badge tone="accent">{t('common.unsaved')}</Badge>
                   <Button variant="ghost" size="sm" onClick={handleDiscardDraft}>
                     Discard
                   </Button>
@@ -420,11 +428,11 @@ export default function TabBuilderPage() {
                     onClick={handleSaveDraft}
                     title="Save changes (Cmd/Ctrl+S)"
                   >
-                    Save
+                    {t('common.save')}
                   </Button>
                 </>
               ) : (
-                <Badge tone="success">Saved</Badge>
+                <Badge tone="success">{t('common.saved')}</Badge>
               )}
             </div>
           </div>
@@ -665,6 +673,21 @@ export default function TabBuilderPage() {
                           </span>
                         </div>
                       </button>
+                      <button
+                        type="button"
+                        className={styles.iconBtn}
+                        aria-label={`Actions for folder ${folder.name}`}
+                        aria-haspopup="menu"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          openContextMenuAtCoords({ kind: 'folder', item: folder }, rect.left, rect.bottom + 4);
+                        }}
+                      >
+                        <span className="material-symbols-outlined" aria-hidden="true">
+                          more_vert
+                        </span>
+                      </button>
                     </div>
                   );
                 })}
@@ -730,16 +753,33 @@ export default function TabBuilderPage() {
                               <Badge tone="accent">{formatTuningShortName(normalizeGuitarTuning(doc.tuning))}</Badge>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            className={`${styles.iconBtn} ${doc.starred ? styles.starredIcon : ''}`}
-                            aria-label={doc.starred ? `Unstar ${doc.title}` : `Star ${doc.title}`}
-                            onClick={() => upsertTab({ ...doc, starred: !doc.starred })}
-                          >
-                            <span className="material-symbols-outlined" aria-hidden="true">
-                              {doc.starred ? 'star' : 'star_outline'}
-                            </span>
-                          </button>
+                          <div className={styles.itemIconActions}>
+                            <button
+                              type="button"
+                              className={`${styles.iconBtn} ${doc.starred ? styles.starredIcon : ''}`}
+                              aria-label={doc.starred ? `Unstar ${doc.title}` : `Star ${doc.title}`}
+                              onClick={() => upsertTab({ ...doc, starred: !doc.starred })}
+                            >
+                              <span className="material-symbols-outlined" aria-hidden="true">
+                                {doc.starred ? 'star' : 'star_outline'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.iconBtn}
+                              aria-label={`Actions for ${doc.title}`}
+                              aria-haspopup="menu"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const rect = e.currentTarget.getBoundingClientRect();
+                                openContextMenuAtCoords({ kind: 'tab', item: doc }, rect.left, rect.bottom + 4);
+                              }}
+                            >
+                              <span className="material-symbols-outlined" aria-hidden="true">
+                                more_vert
+                              </span>
+                            </button>
+                          </div>
                         </div>
 
                         <div>
@@ -762,7 +802,7 @@ export default function TabBuilderPage() {
                               size="sm"
                               icon="picture_as_pdf"
                               aria-label={`Export ${doc.title} as PDF`}
-                              onClick={() => void exportTabDocumentToPdf(customTabToPdfDocument(doc))}
+                              onClick={() => void handleExportPdf(doc)}
                             >
                               PDF
                             </Button>
@@ -782,7 +822,7 @@ export default function TabBuilderPage() {
       <DriveContextMenu
         menuState={contextMenu}
         onClose={() => setContextMenu(null)}
-        onExportPdf={(doc) => void exportTabDocumentToPdf(customTabToPdfDocument(doc))}
+        onExportPdf={(doc) => void handleExportPdf(doc)}
         onRename={handleContextRename}
         onDelete={(target) => setDeleteTarget(target)}
       />

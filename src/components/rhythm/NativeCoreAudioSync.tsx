@@ -88,6 +88,13 @@ export function NativeCoreAudioSync({
   const [patternId, setPatternId] = useState<RhythmPatternId>(
     () => initialPatternId ?? savedGallop.patternId,
   );
+  const [prevInitialPatternId, setPrevInitialPatternId] = useState(initialPatternId);
+  if (initialPatternId !== prevInitialPatternId) {
+    setPrevInitialPatternId(initialPatternId);
+    if (initialPatternId) {
+      setPatternId(initialPatternId);
+    }
+  }
   const pattern = getRhythmPattern(patternId);
 
   const [devices, setDevices] = useState<NativeAudioDeviceList | null>(null);
@@ -738,7 +745,11 @@ export function NativeCoreAudioSync({
             </Badge>
           </div>
 
-          {engineError && <div className={styles.errorBox}>{engineError}</div>}
+          {engineError && (
+            <div className={styles.errorBox} role="alert">
+              {engineError}
+            </div>
+          )}
 
           {devices && (
             <>
@@ -880,20 +891,27 @@ export function NativeCoreAudioSync({
 
           <div className={styles.bpmRow}>
             <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm - 5)}>−5</button>
-              <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm - 1)}>−1</button>
+              <button type="button" className={styles.nudgeBtn} aria-label="Decrease tempo by 5 BPM" onClick={() => updateBpm(bpm - 5)}>−5</button>
+              <button type="button" className={styles.nudgeBtn} aria-label="Decrease tempo by 1 BPM" onClick={() => updateBpm(bpm - 1)}>−1</button>
             </div>
             <div className={styles.bpmReadout}>
               <span className={`${styles.bpmDigits} mono-tabular`}>{bpm}</span>
               <span className={styles.bpmUnit}>BPM</span>
             </div>
             <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm + 1)}>+1</button>
-              <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm + 5)}>+5</button>
+              <button type="button" className={styles.nudgeBtn} aria-label="Increase tempo by 1 BPM" onClick={() => updateBpm(bpm + 1)}>+1</button>
+              <button type="button" className={styles.nudgeBtn} aria-label="Increase tempo by 5 BPM" onClick={() => updateBpm(bpm + 5)}>+5</button>
             </div>
           </div>
 
-          <input type="range" min={40} max={240} value={bpm} onChange={(e) => updateBpm(Number(e.target.value))} />
+          <input
+            type="range"
+            min={40}
+            max={240}
+            value={bpm}
+            aria-label="Tempo BPM"
+            onChange={(e) => updateBpm(Number(e.target.value))}
+          />
 
           <div className={styles.calibrateRow}>
             <span className={styles.calHint}>Skill Ladder</span>

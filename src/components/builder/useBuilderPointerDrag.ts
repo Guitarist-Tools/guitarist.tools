@@ -25,15 +25,37 @@ interface UseBuilderPointerDragOptions {
 
 const DRAG_ACTIVATION_PX = 5;
 
-function computeDropTarget(
-  clientX: number,
-  clientY: number,
+interface CachedDragGeometry {
+  readonly zoneRect: DOMRect;
+  readonly itemMidpoints: readonly number[];
+}
+
+function measureDragGeometry(
   dropZone: HTMLDivElement | null,
   listEl: HTMLUListElement | null,
   blockCount: number,
+): CachedDragGeometry | null {
+  if (!dropZone) return null;
+  const zoneRect = dropZone.getBoundingClientRect();
+  const itemMidpoints: number[] = [];
+  if (listEl && blockCount > 0) {
+    const items = Array.from(listEl.children) as HTMLElement[];
+    for (let i = 0; i < items.length; i += 1) {
+      const itemRect = items[i]!.getBoundingClientRect();
+      itemMidpoints.push(itemRect.top + itemRect.height / 2);
+    }
+  }
+  return { zoneRect, itemMidpoints };
+}
+
+function computeDropTargetFromGeometry(
+  clientX: number,
+  clientY: number,
+  geo: CachedDragGeometry | null,
+  blockCount: number,
 ): { isOverCanvas: boolean; insertIndex: number | null } {
-  if (!dropZone) return { isOverCanvas: false, insertIndex: null };
-  const rect = dropZone.getBoundingClientRect();
+  if (!geo) return { isOverCanvas: false, insertIndex: null };
+  const { zoneRect: rect, itemMidpoints } = geo;
   const pad = 16;
   const isOverCanvas =
     clientX >= rect.left - pad &&
@@ -42,17 +64,14 @@ function computeDropTarget(
     clientY <= rect.bottom + pad;
 
   if (!isOverCanvas) return { isOverCanvas: false, insertIndex: null };
-  if (!listEl || blockCount === 0) return { isOverCanvas: true, insertIndex: 0 };
+  if (blockCount === 0 || itemMidpoints.length === 0) return { isOverCanvas: true, insertIndex: 0 };
 
-  const items = Array.from(listEl.children) as HTMLElement[];
-  for (let i = 0; i < items.length; i += 1) {
-    const itemRect = items[i]!.getBoundingClientRect();
-    const midpoint = itemRect.top + itemRect.height / 2;
-    if (clientY < midpoint) {
+  for (let i = 0; i < itemMidpoints.length; i += 1) {
+    if (clientY < itemMidpoints[i]!) {
       return { isOverCanvas: true, insertIndex: i };
     }
   }
-  return { isOverCanvas: true, insertIndex: items.length };
+  return { isOverCanvas: true, insertIndex: itemMidpoints.length };
 }
 
 /**
@@ -81,7 +100,9 @@ export function useBuilderPointerDrag({
     lastY: number;
     isOverCanvas: boolean;
     insertIndex: number | null;
+    geometry: CachedDragGeometry | null;
   } | null>(null);
+  const moveRafRef = useRef<number | null>(null);
 
   const callbacksRef = useRef({
     onDropPreset,
@@ -101,6 +122,10 @@ export function useBuilderPointerDrag({
   });
 
   const endDrag = useCallback((shouldCommit: boolean) => {
+    if (moveRafRef.current !== null) {
+      window.cancelAnimationFrame(moveRafRef.current);
+      moveRafRef.current = null;
+    }
     const session = dragSessionRef.current;
     if (!session) return;
     dragSessionRef.current = null;
@@ -136,6 +161,29 @@ export function useBuilderPointerDrag({
   }, []);
 
   useEffect(() => {
+    const flushMoveFrame = () => {
+      moveRafRef.current = null;
+      const session = dragSessionRef.current;
+      if (!session || !session.started) return;
+
+      const target = computeDropTargetFromGeometry(
+        session.lastX,
+        session.lastY,
+        session.geometry,
+        callbacksRef.current.blockCount,
+      );
+      session.isOverCanvas = target.isOverCanvas;
+      session.insertIndex = target.insertIndex;
+
+      setActiveDrag({
+        payload: session.payload,
+        clientX: session.lastX,
+        clientY: session.lastY,
+        isOverCanvas: target.isOverCanvas,
+        insertIndex: target.insertIndex,
+      });
+    };
+
     const onPointerMove = (e: PointerEvent) => {
       const session = dragSessionRef.current;
       if (!session || e.pointerId !== session.pointerId) return;
@@ -145,29 +193,29 @@ export function useBuilderPointerDrag({
       if (!session.started) {
         if (Math.hypot(dx, dy) < DRAG_ACTIVATION_PX) return;
         session.started = true;
+        session.geometry = measureDragGeometry(
+          dropZoneRef.current,
+          listRef.current,
+          callbacksRef.current.blockCount,
+        );
         document.documentElement.classList.add('gt-builder-dragging');
       }
 
-      const target = computeDropTarget(
-        e.clientX,
-        e.clientY,
+      session.lastX = e.clientX;
+      session.lastY = e.clientY;
+      if (moveRafRef.current === null) {
+        moveRafRef.current = window.requestAnimationFrame(flushMoveFrame);
+      }
+    };
+
+    const onScrollOrResize = () => {
+      const session = dragSessionRef.current;
+      if (!session || !session.started) return;
+      session.geometry = measureDragGeometry(
         dropZoneRef.current,
         listRef.current,
         callbacksRef.current.blockCount,
       );
-
-      session.lastX = e.clientX;
-      session.lastY = e.clientY;
-      session.isOverCanvas = target.isOverCanvas;
-      session.insertIndex = target.insertIndex;
-
-      setActiveDrag({
-        payload: session.payload,
-        clientX: e.clientX,
-        clientY: e.clientY,
-        isOverCanvas: target.isOverCanvas,
-        insertIndex: target.insertIndex,
-      });
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -194,11 +242,19 @@ export function useBuilderPointerDrag({
     document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('pointercancel', onPointerCancel);
     document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
     return () => {
+      if (moveRafRef.current !== null) {
+        window.cancelAnimationFrame(moveRafRef.current);
+        moveRafRef.current = null;
+      }
       document.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerup', onPointerUp);
       document.removeEventListener('pointercancel', onPointerCancel);
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
       document.documentElement.classList.remove('gt-builder-dragging');
     };
   }, [dropZoneRef, endDrag, listRef]);
@@ -227,6 +283,7 @@ export function useBuilderPointerDrag({
         lastY: e.clientY,
         isOverCanvas: false,
         insertIndex: null,
+        geometry: null,
       };
     },
     [],

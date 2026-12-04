@@ -980,7 +980,7 @@ export function StrummingPatternsDrill() {
             aria-hidden="true"
           />
           {pitch.error ? (
-            <span className={styles.errorText}>{pitch.error}</span>
+            <span className={styles.errorText} role="alert">{pitch.error}</span>
           ) : isRunning ? (
             pitch.isConnecting ? (
               `Connecting ${inputShortLabel}…`

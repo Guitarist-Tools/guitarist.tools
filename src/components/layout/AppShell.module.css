@@ -253,8 +253,8 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      inline-size: 2.25rem;
-      block-size: 2.25rem;
+      inline-size: var(--target-size);
+      block-size: var(--target-size);
       border-radius: var(--radius-sm);
       color: var(--text-secondary);
     }

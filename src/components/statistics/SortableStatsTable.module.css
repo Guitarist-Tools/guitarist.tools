@@ -87,6 +87,11 @@
     vertical-align: middle;
   }
 
+  .table tbody tr {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 52px;
+  }
+
   .table tbody tr:last-child td {
     border-block-end: 0;
   }

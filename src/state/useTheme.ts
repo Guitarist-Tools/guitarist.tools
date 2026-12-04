@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { ThemePreference } from '../domain/types';
 
 const THEME_KEY = 'color-scheme';
+const THEME_EVENT = 'gt:theme-changed';
 
 function readStoredTheme(): ThemePreference {
   try {
@@ -43,11 +44,18 @@ export function useTheme() {
         syncMetaColorScheme(next);
       }
     };
+    const onThemeEvent = (e: Event) => {
+      const next = (e as CustomEvent<ThemePreference>).detail ?? readStoredTheme();
+      setPreferenceState(next);
+      syncMetaColorScheme(next);
+    };
     window.addEventListener('storage', onStorage);
+    window.addEventListener(THEME_EVENT, onThemeEvent);
 
     return () => {
       mq.removeEventListener('change', onChange);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener(THEME_EVENT, onThemeEvent);
     };
   }, []);
 
@@ -63,6 +71,7 @@ export function useTheme() {
     } catch {
       // Theme still applies to current session even if storage is blocked.
     }
+    window.dispatchEvent(new CustomEvent<ThemePreference>(THEME_EVENT, { detail: next }));
   }, []);
 
   const resolvedScheme: 'light' | 'dark' =

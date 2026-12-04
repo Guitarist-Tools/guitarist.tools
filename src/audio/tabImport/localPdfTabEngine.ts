@@ -36,9 +36,11 @@ export interface LocalPdfProgressCallback {
 }
 
 async function loadPdfDocument(bytes: Uint8Array) {
-  const isNode = typeof window === 'undefined';
-  const pdfjs = isNode ? await import('pdfjs-dist/legacy/build/pdf.mjs') : await import('pdfjs-dist');
-  if (!isNode && pdfjs.GlobalWorkerOptions) {
+  const isTestNode = import.meta.env.MODE === 'test' && typeof window === 'undefined';
+  const pdfjs = isTestNode
+    ? await import('pdfjs-dist/legacy/build/pdf.mjs')
+    : await import('pdfjs-dist');
+  if (!isTestNode && pdfjs.GlobalWorkerOptions) {
     pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
   }
   const loadingTask = pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: true });

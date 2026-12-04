@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type KeyboardEvent } from 'react';
+import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { PracticeCategoryKey, PracticeSourceKind } from '../domain/practiceActivity';
 import { buildAllRoutineStats, formatLoggedDuration } from '../domain/routineStats';
@@ -19,6 +19,7 @@ import {
 } from '../domain/statisticsAnalytics';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
+import { showAppToast } from '../components/ui/AppToast';
 import { CategoryBreakdownCard } from '../components/statistics/CategoryBreakdownCard';
 import { PracticeHeatmap } from '../components/statistics/PracticeHeatmap';
 import { PracticeItemDrilldown } from '../components/statistics/PracticeItemDrilldown';
@@ -45,8 +46,9 @@ const DASHBOARD_TABS: readonly DashboardTabId[] = [
 
 export default function StatisticsPage() {
   const { locale, t } = useI18n();
-  const { data, setActiveTodayWorkout, deletePracticeActivity } = usePractice();
+  const { data, setActiveTodayWorkout, upsertPracticeActivity, deletePracticeActivity } = usePractice();
   const navigate = useNavigate();
+  const tabButtonRefs = useRef<Partial<Record<DashboardTabId, HTMLButtonElement | null>>>({});
 
   const [timeRange, setTimeRange] = useState<StatsTimeRange>('30d');
   const [activeTab, setActiveTab] = useState<DashboardTabId>('overview');
@@ -54,7 +56,11 @@ export default function StatisticsPage() {
   const [categoryFilter, setCategoryFilter] = useState<PracticeCategoryKey | 'all'>('all');
   const [dayFilterKey, setDayFilterKey] = useState<string | null>(null);
 
-  const allFeed = useMemo(() => buildUnifiedActivityFeed(data), [data]);
+  const feedSource = useMemo(
+    () => ({ practiceActivities: data.practiceActivities, sessions: data.sessions }),
+    [data.practiceActivities, data.sessions],
+  );
+  const allFeed = useMemo(() => buildUnifiedActivityFeed(feedSource), [feedSource]);
   const { current: periodEntries, previous: prevEntries } = useMemo(
     () => filterActivitiesByPeriod(allFeed, timeRange, 'all'),
     [allFeed, timeRange],
@@ -64,7 +70,7 @@ export default function StatisticsPage() {
     () => computeOverviewKpis(allFeed, periodEntries, prevEntries),
     [allFeed, periodEntries, prevEntries],
   );
-  const weeklyMin = useMemo(() => getUnifiedWeeklyMinutes(data), [data]);
+  const weeklyMin = useMemo(() => getUnifiedWeeklyMinutes(feedSource), [feedSource]);
   const heatmapCells = useMemo(() => buildPracticeHeatmap(allFeed, 16), [allFeed]);
   const volumeBuckets = useMemo(
     () => buildPracticeVolumeSeries(periodEntries, timeRange, locale),
@@ -156,10 +162,17 @@ export default function StatisticsPage() {
         });
       }
       if (insight.kind === 'timing-tendency') {
+        const rawDir = String(insight.values.direction ?? '');
+        const localizedDir =
+          rawDir === 'early'
+            ? t('stats.direction.early')
+            : rawDir === 'late'
+              ? t('stats.direction.late')
+              : rawDir;
         return t('stats.insight.timing', {
           title: String(insight.values.title ?? ''),
           ms: insight.values.ms ?? 0,
-          direction: String(insight.values.direction ?? ''),
+          direction: localizedDir,
         });
       }
       const cat = insight.values.category as PracticeCategoryKey;
@@ -195,14 +208,41 @@ export default function StatisticsPage() {
     if (match) setSelectedItemId(match.itemId);
   };
 
+  const handleDeleteEntryWithUndo = useCallback(
+    (entryId: string, clearSelectionIfLast?: boolean) => {
+      const removed = data.practiceActivities.find((entry) => entry.id === entryId);
+      deletePracticeActivity(entryId);
+      if (clearSelectionIfLast) setSelectedItemId(null);
+      if (removed) {
+        showAppToast({
+          tone: 'info',
+          message: t('stats.deletedToast'),
+          action: {
+            label: t('common.undo'),
+            onClick: () => upsertPracticeActivity(removed),
+          },
+        });
+      }
+    },
+    [data.practiceActivities, deletePracticeActivity, t, upsertPracticeActivity],
+  );
+
   const handleTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const idx = DASHBOARD_TABS.indexOf(activeTab);
+    let nextTab: DashboardTabId | null = null;
     if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      setActiveTab(DASHBOARD_TABS[(idx + 1) % DASHBOARD_TABS.length]!);
+      nextTab = DASHBOARD_TABS[(idx + 1) % DASHBOARD_TABS.length]!;
     } else if (e.key === 'ArrowLeft') {
+      nextTab = DASHBOARD_TABS[(idx - 1 + DASHBOARD_TABS.length) % DASHBOARD_TABS.length]!;
+    } else if (e.key === 'Home') {
+      nextTab = DASHBOARD_TABS[0]!;
+    } else if (e.key === 'End') {
+      nextTab = DASHBOARD_TABS[DASHBOARD_TABS.length - 1]!;
+    }
+    if (nextTab) {
       e.preventDefault();
-      setActiveTab(DASHBOARD_TABS[(idx - 1 + DASHBOARD_TABS.length) % DASHBOARD_TABS.length]!);
+      setActiveTab(nextTab);
+      tabButtonRefs.current[nextTab]?.focus();
     }
   };
 
@@ -375,13 +415,30 @@ export default function StatisticsPage() {
             colDetails: t('stats.col.details'),
             colActions: t('stats.col.actions'),
             deleteEntry: t('common.delete'),
+            tagGuitarIn: t('stats.tag.guitarIn'),
+            tagLoop: t('stats.tag.loop'),
+            tagRamp: t('stats.tag.ramp'),
+            perRun: t('stats.kpi.perRun'),
+            cycles: t('stats.kpi.cycles'),
+            goal: t('stats.kpi.goal'),
+            latest: t('stats.kpi.latest'),
+            best: t('stats.kpi.best'),
+            trendMetrics: {
+              accuracy: t('stats.metric.accuracy'),
+              bpm: 'BPM',
+              speed: t('stats.metric.speed'),
+              timing: t('stats.metric.timing'),
+              pitch: t('stats.metric.pitch'),
+              nps: t('stats.peakNps'),
+              duration: t('stats.metric.duration'),
+              minUnit: t('common.min'),
+            },
           }}
           onBack={() => setSelectedItemId(null)}
           onPracticeNow={selectedSummary.route ? () => navigate(selectedSummary.route!) : undefined}
-          onDeleteEntry={(entryId) => {
-            deletePracticeActivity(entryId);
-            if (selectedSummary.entries.length <= 1) setSelectedItemId(null);
-          }}
+          onDeleteEntry={(entryId) =>
+            handleDeleteEntryWithUndo(entryId, selectedSummary.entries.length <= 1)
+          }
         />
       ) : (
         <>
@@ -394,10 +451,14 @@ export default function StatisticsPage() {
             {tabMeta.map((tab) => (
               <button
                 key={tab.id}
+                ref={(el) => {
+                  tabButtonRefs.current[tab.id] = el;
+                }}
                 type="button"
                 role="tab"
                 id={`stats-tab-${tab.id}`}
                 aria-selected={activeTab === tab.id}
+                tabIndex={activeTab === tab.id ? 0 : -1}
                 className={styles.tabBtn}
                 onClick={() => {
                   setActiveTab(tab.id);
@@ -435,6 +496,8 @@ export default function StatisticsPage() {
                   moreLabel={t('stats.more')}
                   inspectDayLabel={t('stats.inspectDay')}
                   noPracticeLabel={t('stats.noPracticeDay')}
+                  runSingularLabel={t('stats.runSingular')}
+                  runPluralLabel={t('stats.runPlural')}
                   onInspectDay={handleInspectDay}
                 />
               </div>
@@ -589,6 +652,9 @@ export default function StatisticsPage() {
                   run: t('today.run'),
                   bpmHistoryTitle: t('stats.bpmHistory'),
                   noBpmLogs: t('stats.noBpmLogs'),
+                  pb: t('stats.kpi.pb'),
+                  latest: t('stats.kpi.latest'),
+                  goal: t('stats.kpi.goal'),
                 }}
                 onSetActiveToday={setActiveTodayWorkout}
                 onEditWorkout={(id) => navigate(`/workouts?id=${encodeURIComponent(id)}`)}
@@ -618,10 +684,12 @@ export default function StatisticsPage() {
                   colMetrics: t('stats.col.details'),
                   colActions: t('stats.col.actions'),
                   deleteEntry: t('common.delete'),
+                  tagGuitarIn: t('stats.tag.guitarIn'),
+                  formatInWorkout: (name) => t('stats.inWorkout', { name }),
                 }}
                 onClearDayFilter={() => setDayFilterKey(null)}
                 onSelectItem={(itemId) => setSelectedItemId(itemId)}
-                onDeleteEntry={deletePracticeActivity}
+                onDeleteEntry={(entryId) => handleDeleteEntryWithUndo(entryId)}
               />
             </div>
           )}

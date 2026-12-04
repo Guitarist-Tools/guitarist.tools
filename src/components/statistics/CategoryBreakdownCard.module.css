@@ -94,7 +94,7 @@
   }
 
   .cat_fretboard {
-    background: #a855f7;
+    background: var(--status-purple);
   }
 
   .cat_tabs {

@@ -104,11 +104,9 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
 
   const chordSequence = useMemo<readonly ChordVoicingSpec[]>(() => {
     if (mode === 'barre') {
-      const prog = getBarreChordProgression(progressionId);
-      return prog.chords.map((id) => BARRE_CHORDS[id]);
+      return getBarreChordProgression(progressionId).chords.map((id) => BARRE_CHORDS[id]);
     }
-    const prog = getOpenChordProgression(progressionId);
-    return prog.chords.map((id) => OPEN_CHORDS[id]);
+    return getOpenChordProgression(progressionId).chords.map((id) => OPEN_CHORDS[id]);
   }, [mode, progressionId]);
 
   const currentVoicing = chordSequence[chordIndex] ?? chordSequence[0]!;
@@ -526,6 +524,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
           <select
             value={progressionId}
             onChange={(e) => handleSelectProgression(e.target.value)}
+            title={`${activeProgression.rank}. ${activeProgression.chords.join(' – ')} · ${activeProgression.roman} (${activeProgression.feel})`}
             aria-label={`${mode === 'barre' ? 'Barre' : 'Open'} chord progression ordered by popularity`}
           >
             {progressions.map((prog) => (
@@ -707,7 +706,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
             aria-hidden="true"
           />
           {pitch.error ? (
-            <span className={styles.errorText}>{pitch.error}</span>
+            <span className={styles.errorText} role="alert">{pitch.error}</span>
           ) : isRunning ? (
             pitch.isConnecting ? (
               `Connecting ${inputShortLabel}…`

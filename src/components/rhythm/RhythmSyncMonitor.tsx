@@ -77,6 +77,13 @@ export function RhythmSyncMonitor({
   const [patternId, setPatternId] = useState<RhythmPatternId>(
     () => initialPatternId ?? savedGallop.patternId,
   );
+  const [prevInitialPatternId, setPrevInitialPatternId] = useState(initialPatternId);
+  if (initialPatternId !== prevInitialPatternId) {
+    setPrevInitialPatternId(initialPatternId);
+    if (initialPatternId) {
+      setPatternId(initialPatternId);
+    }
+  }
   const pattern = getRhythmPattern(patternId);
 
   const [bpm, setBpm] = useState<number>(
@@ -161,9 +168,10 @@ export function RhythmSyncMonitor({
     const engine = new MetronomeEngine({
       tempo: bpm,
       beatsPerBar: 4,
-      subdivision: 1, // Quarter-note click keeps gallop groove super clear without clutter
+      subdivision: clickSubdivision === '1/16' ? 4 : clickSubdivision === '1/8' ? 2 : 1,
       soundType: data.metronomeSound,
     });
+    engine.halfNoteClick = clickSubdivision === '1/2';
 
     engine.onStep = (step: MetronomeStepInfo) => {
       // Every 3 ticks on the 12-ticks/beat grid equals one 16th-note slot (0..15)
@@ -196,6 +204,12 @@ export function RhythmSyncMonitor({
         scheduledTargetsRef.current = scheduledTargetsRef.current.filter(
           (t) => step.audioTime - t.audioTime < 3,
         );
+        if (consumedTargetIdsRef.current.size > 64) {
+          const liveIds = new Set(scheduledTargetsRef.current.map((t) => t.id));
+          for (const id of consumedTargetIdsRef.current) {
+            if (!liveIds.has(id)) consumedTargetIdsRef.current.delete(id);
+          }
+        }
       }
 
       if (isTargetSlot(patternRef.current, slotInBar)) {
@@ -221,6 +235,7 @@ export function RhythmSyncMonitor({
     return () => {
       engine.stop();
       metronomeRef.current = null;
+      rhythmInput.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

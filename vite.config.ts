@@ -27,7 +27,6 @@ export default defineConfig({
       'react-dom',
       'react-dom/client',
       'react-router-dom',
-      'pitchy',
       '@tauri-apps/api/core',
       '@tauri-apps/api/event',
       '@opendaw/nam-wasm',

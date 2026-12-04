@@ -1121,7 +1121,7 @@ export function StemMixer({
     if (!initialSectionQuery || initialAutoLoop === false) return;
     if (sectionAppliedSourceRef.current !== 'none') return;
     if (audio.duration <= 0) return;
-    const leadPeaks = audio.waveforms['guitar_lead'] ?? audio.waveforms['guitar'];
+    const leadPeaks = audio.waveforms['lead_guitar'] ?? audio.waveforms['guitar'];
     if (autoTabMatch && !leadPeaks) return;
     const estimated = estimateSongSectionFallback(
       initialSectionQuery,
@@ -1146,6 +1146,10 @@ export function StemMixer({
     initialAutoLoop,
     initialSectionQuery,
   ]);
+
+  const handleForceResync = useCallback(() => {
+    void tabAlignment.forceResync();
+  }, [tabAlignment]);
 
   const handleSongSeek = useCallback(
     (targetTime: number) => {
@@ -1448,7 +1452,7 @@ export function StemMixer({
           onExpandedChange={handleSyncedTabExpandedChange}
           onUserOffsetSecChange={handleSyncedTabOffsetChange}
           onSelectKey={handleSelectSyncedTabKey}
-          onForceResync={() => void tabAlignment.forceResync()}
+          onForceResync={handleForceResync}
           onClearSyncError={tabAlignment.clearError}
           onSeekSong={handleSyncedTabSeekSong}
           onDraftLoopChange={setDraftLoop}

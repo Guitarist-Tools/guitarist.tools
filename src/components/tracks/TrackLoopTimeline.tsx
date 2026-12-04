@@ -19,12 +19,14 @@ import {
   type TrackLoopRange,
 } from '../../tracks/trackLoopMath';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
+import { useTheme } from '../../state/useTheme';
 import { Badge, Button } from '../ui/Primitives';
 import {
   buildMasterWaveformLayers,
   buildMinimapStaticLayer,
   compositeMasterWaveformFrame,
   compositeMinimapFrame,
+  readTimelinePalette,
   type MasterWaveformCache,
   type MinimapCache,
 } from './timelineCanvasRenderer';
@@ -128,6 +130,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
   onCommitLoopRange,
 }: TrackLoopTimelineProps) {
   const scrubberId = useId();
+  const { resolvedScheme } = useTheme();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const chapterStripRef = useRef<HTMLDivElement | null>(null);
   const lastPlayingChapterIdRef = useRef<string | null>(null);
@@ -335,6 +338,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
       viewWindow,
       effectiveBeats,
       downbeatRatios,
+      readTimelinePalette(canvas),
     );
     masterCacheRef.current = nextCache;
     paintLivePosition(getCurrentTime(), true);
@@ -349,7 +353,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
         nextCache.played.height = 0;
       }
     };
-  }, [masterPeaks, duration, viewWindow, effectiveBeats, downbeatRatios, viewportWidth, getCurrentTime, paintLivePosition]);
+  }, [masterPeaks, duration, viewWindow, effectiveBeats, downbeatRatios, viewportWidth, getCurrentTime, paintLivePosition, resolvedScheme]);
 
   // Rebuild static overview minimap ONLY when peaks, loop overlay, zoom window, or width change
   useEffect(() => {
@@ -366,6 +370,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
       highlightRatios,
       viewWindow,
       chapterDividerRatios,
+      readTimelinePalette(canvas),
     );
     minimapCacheRef.current = nextCache;
     paintLivePosition(getCurrentTime(), true);
@@ -378,7 +383,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
         nextCache.base.height = 0;
       }
     };
-  }, [masterPeaks, highlightRatios, chapterDividerRatios, viewWindow, viewportWidth, getCurrentTime, paintLivePosition]);
+  }, [masterPeaks, highlightRatios, chapterDividerRatios, viewWindow, viewportWidth, getCurrentTime, paintLivePosition, resolvedScheme]);
 
   // Subscribe to 60fps audio clock directly for zero-React-render playhead & canvas updates
   useEffect(() => {

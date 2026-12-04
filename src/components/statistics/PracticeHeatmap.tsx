@@ -13,6 +13,8 @@ interface PracticeHeatmapProps {
   readonly moreLabel: string;
   readonly inspectDayLabel: string;
   readonly noPracticeLabel: string;
+  readonly runSingularLabel: string;
+  readonly runPluralLabel: string;
   readonly onInspectDay: (cell: HeatmapDayCell) => void;
 }
 
@@ -27,6 +29,8 @@ export function PracticeHeatmap({
   moreLabel,
   inspectDayLabel,
   noPracticeLabel,
+  runSingularLabel,
+  runPluralLabel,
   onInspectDay,
 }: PracticeHeatmapProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -109,7 +113,7 @@ export function PracticeHeatmap({
             </span>
             <span className="mono-tabular">
               {activeCell.durationSec > 0
-                ? `${formatLoggedDuration(activeCell.durationSec)} · ${activeCell.runCount} ${activeCell.runCount === 1 ? 'run' : 'runs'}`
+                ? `${formatLoggedDuration(activeCell.durationSec)} · ${activeCell.runCount} ${activeCell.runCount === 1 ? runSingularLabel : runPluralLabel}`
                 : noPracticeLabel}
             </span>
           </div>

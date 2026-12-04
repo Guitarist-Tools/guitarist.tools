@@ -180,6 +180,7 @@ function fadeOutGainSmoothly(param: AudioParam, now: number, fadeSec: number): v
 export class TabPlaybackEngine {
   private ctx: AudioContext | null = null;
   private chain: PedalboardAudioChain | null = null;
+  private clickBus: GainNode | null = null;
   private sampleBank: GuitarDiSampleBank | null = null;
   private pluckCache = new Map<string, AudioBuffer>();
   private activeStringVoices = new Map<number, ActiveVoiceHandle[]>();
@@ -314,6 +315,17 @@ export class TabPlaybackEngine {
       this.loopIteration = 0;
       this.isPlaying = true;
       this.chain?.setOutputGate(true, 0.008);
+      if (this.clickBus) {
+        try {
+          this.clickBus.disconnect();
+        } catch {
+          // Ignore
+        }
+      }
+      const clickBus = this.ctx.createGain();
+      clickBus.gain.setValueAtTime(1, this.ctx.currentTime);
+      clickBus.connect(this.ctx.destination);
+      this.clickBus = clickBus;
       const t0 = this.ctx.currentTime + 0.06;
       const countInTotal =
         !opts?.skipCountIn && this.metronome.enabled ? this.metronome.countInBeats : 0;
@@ -366,6 +378,18 @@ export class TabPlaybackEngine {
     }
     this.uiTimers.forEach((id) => window.clearTimeout(id));
     this.uiTimers.clear();
+    if (this.clickBus) {
+      try {
+        if (this.ctx) {
+          this.clickBus.gain.cancelScheduledValues(this.ctx.currentTime);
+          this.clickBus.gain.setValueAtTime(0, this.ctx.currentTime);
+        }
+        this.clickBus.disconnect();
+      } catch {
+        // Ignore if AudioContext is already closed
+      }
+      this.clickBus = null;
+    }
     // Smoothly fade the pedalboard output gate before choking voices so NAM / reverb tails never pop
     this.chain?.setOutputGate(false, 0.018);
     this.chokeAllStrings();
@@ -384,6 +408,17 @@ export class TabPlaybackEngine {
         } else {
           fadeOutGainSmoothly(voice.env.gain, now, 0.014);
           voice.src.stop(now + 0.02);
+        }
+        if (voice.extraNodes) {
+          for (const node of voice.extraNodes) {
+            if ('stop' in node && typeof (node as OscillatorNode).stop === 'function') {
+              try {
+                (node as OscillatorNode).stop(now + 0.02);
+              } catch {
+                // Already stopped
+              }
+            }
+          }
         }
       } catch {
         // Ignore already-stopped source
@@ -1219,6 +1254,13 @@ export class TabPlaybackEngine {
     this.liveVoices.add(handle);
     src.addEventListener('ended', () => {
       this.liveVoices.delete(handle);
+      try {
+        src.disconnect();
+        env.disconnect();
+        for (const node of extraNodes) node.disconnect();
+      } catch {
+        // Already disconnected
+      }
     });
 
     return handle;
@@ -1251,6 +1293,13 @@ export class TabPlaybackEngine {
     this.liveVoices.add(handle);
     src.addEventListener('ended', () => {
       this.liveVoices.delete(handle);
+      try {
+        src.disconnect();
+        g.disconnect();
+        for (const node of extraNodes) node.disconnect();
+      } catch {
+        // Already disconnected
+      }
     });
     src.start(time);
   }
@@ -1259,7 +1308,7 @@ export class TabPlaybackEngine {
     if (!this.ctx) return;
     triggerMetronomeClick(
       this.ctx,
-      this.ctx.destination,
+      this.clickBus ?? this.ctx.destination,
       time,
       isAccent ? 0.55 : 0.36,
       this.metronomeSound,

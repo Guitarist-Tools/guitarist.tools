@@ -34,6 +34,9 @@ interface WorkoutsStatsTabProps {
     readonly run: string;
     readonly bpmHistoryTitle: string;
     readonly noBpmLogs: string;
+    readonly pb: string;
+    readonly latest: string;
+    readonly goal: string;
   };
   readonly onSetActiveToday: (workoutId: string) => void;
   readonly onEditWorkout: (workoutId: string) => void;
@@ -176,8 +179,8 @@ export function WorkoutsStatsTab({
                 <div>
                   <div className={styles.rowTitle}>{rec.title}</div>
                   <div className={`${styles.rowMeta} mono-tabular`}>
-                    PB {rec.bestBpm} BPM · Latest {rec.latestBpm} BPM · {rec.logCount}×
-                    {rec.targetBpm ? ` · Goal ${rec.targetBpm} BPM` : ''}
+                    {labels.pb} {rec.bestBpm} BPM · {labels.latest} {rec.latestBpm} BPM · {rec.logCount}×
+                    {rec.targetBpm ? ` · ${labels.goal} ${rec.targetBpm} BPM` : ''}
                   </div>
                 </div>
                 <BpmSparkline entries={rec.history} targetBpm={rec.targetBpm} />

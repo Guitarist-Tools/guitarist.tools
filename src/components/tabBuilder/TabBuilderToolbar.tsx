@@ -536,6 +536,7 @@ export function TabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.dotted)}
+                  aria-label="Dotted note duration"
                   onClick={onToggleDotted}
                   title="Dotted note duration (.)"
                 >
@@ -545,6 +546,7 @@ export function TabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={activeNote?.tuplet === 3}
+                  aria-label="Triplet feel"
                   onClick={onToggleTriplet}
                   title="Triplet feel (/)"
                 >

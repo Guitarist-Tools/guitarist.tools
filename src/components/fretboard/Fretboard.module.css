@@ -237,7 +237,7 @@
   /* Scale Heatmap — Outside-Scale Density Ramp (crimson alert scale) */
   .heatOut_1 {
     background: rgb(244 63 94 / 0.45);
-    color: #ffffff;
+    color: light-dark(#881337, #ffffff);
     border: 1px dashed #fb7185;
   }
 

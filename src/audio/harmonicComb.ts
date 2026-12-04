@@ -316,6 +316,24 @@ function fftInPlace(re: Float64Array, im: Float64Array): void {
   }
 }
 
+const hannWindowCache = new Map<number, Float64Array>();
+let fftScratchSize = 0;
+let fftReScratch = new Float64Array(0);
+let fftImScratch = new Float64Array(0);
+
+function getHannWindow(length: number): Float64Array {
+  let cached = hannWindowCache.get(length);
+  if (!cached) {
+    cached = new Float64Array(length);
+    const invDen = length > 1 ? (2 * Math.PI) / (length - 1) : 0;
+    for (let i = 0; i < length; i++) {
+      cached[i] = 0.5 * (1 - Math.cos(invDen * i));
+    }
+    hannWindowCache.set(length, cached);
+  }
+  return cached;
+}
+
 /** Computes Hann-windowed magnitude spectrum zero-padded to <= ~6 Hz bin width. */
 export function computeMagnitudeSpectrum(
   samples: Float32Array,
@@ -324,13 +342,19 @@ export function computeMagnitudeSpectrum(
   const clampedN = Math.min(samples.length, MAX_FFT_SIZE);
   const resFloor = Math.min(nextPow2(Math.ceil(sampleRate / TARGET_FFT_BIN_HZ)), MAX_FFT_SIZE);
   const fftSize = Math.min(MAX_FFT_SIZE, Math.max(nextPow2(clampedN), resFloor));
-  const re = new Float64Array(fftSize);
-  const im = new Float64Array(fftSize);
+  if (fftScratchSize !== fftSize) {
+    fftScratchSize = fftSize;
+    fftReScratch = new Float64Array(fftSize);
+    fftImScratch = new Float64Array(fftSize);
+  }
+  const re = fftReScratch;
+  const im = fftImScratch;
+  re.fill(0);
+  im.fill(0);
 
-  const invDen = clampedN > 1 ? (2 * Math.PI) / (clampedN - 1) : 0;
+  const win = getHannWindow(clampedN);
   for (let i = 0; i < clampedN; i++) {
-    const w = 0.5 * (1 - Math.cos(invDen * i));
-    re[i] = (samples[i] ?? 0) * w;
+    re[i] = (samples[i] ?? 0) * win[i]!;
   }
 
   fftInPlace(re, im);
@@ -411,7 +435,23 @@ export function scoreTargetsWithHarmonicComb(
     };
   }
 
-  const { magnitudes, binHz, totalEnergy } = computeMagnitudeSpectrum(samples, sampleRate);
+  const spectrum = computeMagnitudeSpectrum(samples, sampleRate);
+  return scoreTargetsFromSpectrum(spectrum.magnitudes, spectrum.binHz, spectrum.totalEnergy, targetNotes);
+}
+
+/**
+ * Scores target notes directly against a precomputed magnitude spectrum so callers that also
+ * run chroma analysis (e.g., polyphonic chord evaluators) avoid computing a duplicate FFT.
+ */
+export function scoreTargetsFromSpectrum(
+  magnitudes: Float64Array,
+  binHz: number,
+  totalEnergy: number,
+  targetNotes: readonly TabNote[],
+): HarmonicCombColumnResult {
+  if (magnitudes.length === 0 || binHz <= 0 || targetNotes.length === 0) {
+    return { notes: [], hitCount: 0, totalCount: targetNotes.length, isHit: false };
+  }
   const avgBinEnergy = totalEnergy / Math.max(1, magnitudes.length);
 
   // Precompute sibling note harmonic frequencies so power-chord fifths (1.5*f0) and chord tones

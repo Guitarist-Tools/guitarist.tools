@@ -48,9 +48,12 @@ let songViewState: SongsMockViewState = {
   },
 };
 
+let syncPlayheadRaf: (() => void) | null = null;
+
 function broadcastSongState(next: SongsMockViewState): void {
   songViewState = next;
   songControllers.forEach((ctrl) => ctrl.syncState(next));
+  syncPlayheadRaf?.();
 }
 
 function loadSongAudioOnDemand(): Promise<typeof import('./landingSongAudio')> {
@@ -294,17 +297,38 @@ export function initAppMocks(): void {
     allSongHostMap.forEach((ctrl, el) => visibleSongHosts.set(el, ctrl));
   }
 
-  const loop = () => {
-    if (!document.hidden && songViewState.isPlaying && songAudioModule) {
-      const sec = songAudioModule.getDemoSongCurrentSec();
-      const dur = songViewState.durationSec;
-      visibleSongHosts.forEach((ctrl, host) => {
-        if (host.hidden || host.offsetParent === null) return;
-        ctrl.renderPlayhead(sec, dur);
-      });
+  let playheadRafId: number | null = null;
+
+  const stopPlayheadLoop = () => {
+    if (playheadRafId !== null) {
+      window.cancelAnimationFrame(playheadRafId);
+      playheadRafId = null;
     }
-    requestAnimationFrame(loop);
   };
 
-  requestAnimationFrame(loop);
+  const tickPlayhead = () => {
+    playheadRafId = null;
+    if (document.hidden || !songViewState.isPlaying || !songAudioModule) return;
+    const sec = songAudioModule.getDemoSongCurrentSec();
+    const dur = songViewState.durationSec;
+    visibleSongHosts.forEach((ctrl, host) => {
+      if (host.hidden || host.offsetParent === null) return;
+      ctrl.renderPlayhead(sec, dur);
+    });
+    playheadRafId = window.requestAnimationFrame(tickPlayhead);
+  };
+
+  const ensurePlayheadLoop = () => {
+    if (!document.hidden && songViewState.isPlaying && songAudioModule) {
+      if (playheadRafId === null) {
+        playheadRafId = window.requestAnimationFrame(tickPlayhead);
+      }
+    } else {
+      stopPlayheadLoop();
+    }
+  };
+
+  syncPlayheadRaf = ensurePlayheadLoop;
+  document.addEventListener('visibilitychange', ensurePlayheadLoop);
+  ensurePlayheadLoop();
 }

@@ -20,10 +20,15 @@ function ensureNamWorkletModule(ctx: AudioContext): Promise<void> {
 
 function fetchNamWasmBinary(): Promise<ArrayBuffer> {
   if (!cachedWasmBytesPromise) {
-    cachedWasmBytesPromise = fetch(namWasmUrl).then((res) => {
-      if (!res.ok) throw new Error(`Failed to fetch NAM WASM (${res.status})`);
-      return res.arrayBuffer();
-    });
+    cachedWasmBytesPromise = fetch(namWasmUrl)
+      .then((res) => {
+        if (!res.ok) throw new Error(`Failed to fetch NAM WASM (${res.status})`);
+        return res.arrayBuffer();
+      })
+      .catch((err) => {
+        cachedWasmBytesPromise = null;
+        throw err;
+      });
   }
   return cachedWasmBytesPromise;
 }
@@ -43,7 +48,8 @@ export class NamNodeController {
   private loadingProfileId: string | null = null;
   private activeLoadPromise: Promise<void> | null = null;
   private requestCounter = 0;
-  private pendingResolvers = new Map<number, () => void>();
+  private loadSeq = 0;
+  private pendingResolvers = new Map<number, (success: boolean) => void>();
   private isDisposed = false;
 
   public onStatusChange: ((status: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string }) => void) | null = null;
@@ -93,10 +99,11 @@ export class NamNodeController {
 
       if (namCfg.activeProfileId !== this.loadedProfileId) {
         const targetProfileId = namCfg.activeProfileId;
+        const seq = ++this.loadSeq;
         const loadTask = (async () => {
           this.onStatusChange?.({ state: 'loading', message: 'Loading NAM capture…' });
           const loaded = await loadNamModelJson(targetProfileId);
-          if (this.isDisposed || !this.workletNode) return;
+          if (this.isDisposed || !this.workletNode || seq !== this.loadSeq) return;
 
           if (!loaded) {
             this.loadedProfileId = null;
@@ -106,14 +113,14 @@ export class NamNodeController {
           }
 
           const requestId = ++this.requestCounter;
-          await new Promise<void>((resolve) => {
+          const ok = await new Promise<boolean>((resolve) => {
             const timeout = window.setTimeout(() => {
               this.pendingResolvers.delete(requestId);
-              resolve();
+              resolve(false);
             }, 8000);
-            this.pendingResolvers.set(requestId, () => {
+            this.pendingResolvers.set(requestId, (success) => {
               window.clearTimeout(timeout);
-              resolve();
+              resolve(success);
             });
             this.workletNode?.port.postMessage({
               type: 'loadModel',
@@ -122,8 +129,8 @@ export class NamNodeController {
             });
           });
 
-          if (!this.isDisposed) {
-            this.loadedProfileId = targetProfileId;
+          if (!this.isDisposed && seq === this.loadSeq) {
+            this.loadedProfileId = ok ? targetProfileId : null;
           }
         })().finally(() => {
           if (this.activeLoadPromise === loadTask) {
@@ -137,6 +144,7 @@ export class NamNodeController {
         await loadTask;
       }
     } else if (this.loadedProfileId !== null || this.loadingProfileId !== null) {
+      this.loadSeq += 1;
       this.loadedProfileId = null;
       this.loadingProfileId = null;
       this.activeLoadPromise = null;
@@ -181,7 +189,7 @@ export class NamNodeController {
               const resolver = this.pendingResolvers.get(msg.requestId);
               if (resolver) {
                 this.pendingResolvers.delete(msg.requestId);
-                resolver();
+                resolver(Boolean(msg.success));
               }
             }
             if (msg.success) {
@@ -215,15 +223,23 @@ export class NamNodeController {
 
   public dispose(): void {
     this.isDisposed = true;
-    for (const resolve of this.pendingResolvers.values()) resolve();
+    this.loadSeq += 1;
+    for (const resolve of this.pendingResolvers.values()) resolve(false);
     this.pendingResolvers.clear();
+    const node = this.workletNode;
+    this.workletNode = null;
+    this.onStatusChange = null;
     try {
       this.input.disconnect();
-      this.workletNode?.disconnect();
+      if (node) {
+        node.port.postMessage({ type: 'dispose' });
+        node.port.onmessage = null;
+        node.port.close();
+        node.disconnect();
+      }
       this.output.disconnect();
     } catch {
       // Ignore
     }
-    this.workletNode = null;
   }
 }

@@ -83,14 +83,19 @@
   .danger:hover:not(:disabled) {
     background: var(--status-danger);
     border-color: var(--status-danger);
-    color: #ffffff;
+    color: var(--status-danger-contrast);
   }
 
   @media (pointer: coarse) {
     .sm,
     .md,
     .lg {
-      min-block-size: 2.5rem;
+      min-block-size: var(--target-size);
+    }
+
+    .closeBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
     }
   }
 

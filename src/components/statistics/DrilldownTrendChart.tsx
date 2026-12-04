@@ -2,19 +2,28 @@ import { useMemo, useState } from 'react';
 import type { PracticeActivityEntry } from '../../domain/practiceActivity';
 import styles from './DrilldownTrendChart.module.css';
 
+export interface DrilldownTrendLabels {
+  readonly accuracy: string;
+  readonly bpm: string;
+  readonly speed: string;
+  readonly timing: string;
+  readonly pitch: string;
+  readonly nps: string;
+  readonly duration: string;
+  readonly minUnit: string;
+}
+
 interface TrendMetricDef {
-  readonly id: string;
-  readonly label: string;
+  readonly id: keyof Omit<DrilldownTrendLabels, 'minUnit'>;
   readonly unit: string;
   readonly read: (e: PracticeActivityEntry) => number | null;
   readonly referenceValue?: (entries: readonly PracticeActivityEntry[]) => number | null;
-  readonly formatValue: (v: number) => string;
+  readonly formatValue: (v: number, labels: DrilldownTrendLabels) => string;
 }
 
 const METRIC_DEFS: readonly TrendMetricDef[] = [
   {
     id: 'accuracy',
-    label: 'Accuracy',
     unit: '%',
     read: (e) => e.metrics.accuracyPct ?? null,
     referenceValue: () => 90,
@@ -22,7 +31,6 @@ const METRIC_DEFS: readonly TrendMetricDef[] = [
   },
   {
     id: 'bpm',
-    label: 'BPM',
     unit: 'BPM',
     read: (e) => e.metrics.peakBpm ?? e.metrics.bpm ?? null,
     referenceValue: (entries) => {
@@ -35,7 +43,6 @@ const METRIC_DEFS: readonly TrendMetricDef[] = [
   },
   {
     id: 'speed',
-    label: 'Speed',
     unit: '%',
     read: (e) => e.metrics.speedPct ?? null,
     referenceValue: () => 100,
@@ -43,7 +50,6 @@ const METRIC_DEFS: readonly TrendMetricDef[] = [
   },
   {
     id: 'timing',
-    label: 'Timing Offset',
     unit: 'ms',
     read: (e) => e.metrics.avgTimingOffsetMs ?? null,
     referenceValue: () => 0,
@@ -51,7 +57,6 @@ const METRIC_DEFS: readonly TrendMetricDef[] = [
   },
   {
     id: 'pitch',
-    label: 'Pitch Error',
     unit: '¢',
     read: (e) => e.metrics.avgPitchErrorCents ?? null,
     referenceValue: () => 10,
@@ -59,23 +64,22 @@ const METRIC_DEFS: readonly TrendMetricDef[] = [
   },
   {
     id: 'nps',
-    label: 'Peak NPS',
     unit: 'n/s',
     read: (e) => e.metrics.peakNotesPerSec ?? null,
     formatValue: (v) => `${v.toFixed(1)} n/s`,
   },
   {
     id: 'duration',
-    label: 'Duration',
     unit: 'min',
     read: (e) => Math.round((e.durationSec / 60) * 10) / 10,
-    formatValue: (v) => `${v.toFixed(1)} min`,
+    formatValue: (v, l) => `${v.toFixed(1)} ${l.minUnit}`,
   },
 ];
 
 interface DrilldownTrendChartProps {
   readonly entries: readonly PracticeActivityEntry[];
   readonly locale: string;
+  readonly labels: DrilldownTrendLabels;
 }
 
 const CHART_W = 580;
@@ -87,7 +91,7 @@ const PAD_BOTTOM = 26;
 const PLOT_W = CHART_W - PAD_LEFT - PAD_RIGHT;
 const PLOT_H = CHART_H - PAD_TOP - PAD_BOTTOM;
 
-export function DrilldownTrendChart({ entries, locale }: DrilldownTrendChartProps) {
+export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendChartProps) {
   const availableMetrics = useMemo(
     () =>
       METRIC_DEFS.filter((def) => {
@@ -174,13 +178,16 @@ export function DrilldownTrendChart({ entries, locale }: DrilldownTrendChartProp
                 setHoveredIdx(null);
               }}
             >
-              {m.label}
+              {labels[m.id]}
             </button>
           ))}
         </div>
 
         <div className={`${styles.readout} mono-tabular`} aria-live="polite">
-          {activePoint.label} · <span className={styles.readoutVal}>{activeMetric.formatValue(activePoint.value)}</span>
+          {activePoint.label} ·{' '}
+          <span className={styles.readoutVal}>
+            {activeMetric.formatValue(activePoint.value, labels)}
+          </span>
         </div>
       </div>
 
@@ -188,7 +195,7 @@ export function DrilldownTrendChart({ entries, locale }: DrilldownTrendChartProp
         className={styles.svg}
         viewBox={`0 0 ${CHART_W} ${CHART_H}`}
         role="img"
-        aria-label={`${activeMetric.label} progression`}
+        aria-label={`${labels[activeMetric.id]}`}
       >
         {[0, 0.5, 1].map((ratio) => {
           const val = minVal + (maxVal - minVal) * ratio;
@@ -222,7 +229,7 @@ export function DrilldownTrendChart({ entries, locale }: DrilldownTrendChartProp
                 r={isActive ? 5 : 3.5}
                 className={isActive ? styles.dotActive : styles.dot}
                 tabIndex={0}
-                aria-label={`${pt.label}: ${activeMetric.formatValue(pt.value)}`}
+                aria-label={`${pt.label}: ${activeMetric.formatValue(pt.value, labels)}`}
                 onMouseEnter={() => setHoveredIdx(idx)}
                 onFocus={() => setHoveredIdx(idx)}
               />

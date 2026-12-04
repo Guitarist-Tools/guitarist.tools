@@ -24,6 +24,8 @@ interface PracticeLogTabProps {
     readonly colMetrics: string;
     readonly colActions: string;
     readonly deleteEntry: string;
+    readonly tagGuitarIn: string;
+    readonly formatInWorkout: (name: string) => string;
   };
   readonly onClearDayFilter: () => void;
   readonly onSelectItem: (itemId: string) => void;
@@ -89,10 +91,19 @@ export function PracticeLogTab({
         sortValue: (e) => e.title,
         renderCell: (e) => (
           <div>
-            <div className={styles.rowTitle}>{e.title}</div>
+            <button
+              type="button"
+              className={styles.rowTitleBtn}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                onSelectItem(e.itemId);
+              }}
+            >
+              {e.title}
+            </button>
             {(e.subtitle || e.workoutName) && (
               <div className={styles.rowMeta}>
-                {[e.subtitle, e.workoutName ? `in ${e.workoutName}` : undefined]
+                {[e.subtitle, e.workoutName ? labels.formatInWorkout(e.workoutName) : undefined]
                   .filter(Boolean)
                   .join(' · ')}
               </div>
@@ -136,7 +147,7 @@ export function PracticeLogTab({
             {e.metrics.avgPitchErrorCents !== undefined && (
               <Badge tone="neutral">±{e.metrics.avgPitchErrorCents.toFixed(1)}¢</Badge>
             )}
-            {e.metrics.usedGuitarInput && <Badge tone="info">Guitar In</Badge>}
+            {e.metrics.usedGuitarInput && <Badge tone="info">{labels.tagGuitarIn}</Badge>}
           </div>
         ),
       },
@@ -159,7 +170,7 @@ export function PracticeLogTab({
           ),
       },
     ],
-    [dateTimeFmt, labels, onDeleteEntry, sourceLabels],
+    [dateTimeFmt, labels, onDeleteEntry, onSelectItem, sourceLabels],
   );
 
   return (

@@ -105,18 +105,48 @@ export function SegmentedControl<T extends string>({
   onChange: (next: T) => void;
   ariaLabel: string;
 }) {
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeIndex = Math.max(0, options.findIndex((o) => o.value === value));
+
+  const moveFocus = (nextIdx: number) => {
+    const wrapped = ((nextIdx % options.length) + options.length) % options.length;
+    const target = options[wrapped];
+    if (!target) return;
+    onChange(target.value);
+    buttonRefs.current[wrapped]?.focus();
+  };
+
   return (
     <div className={styles.segmented} role="radiogroup" aria-label={ariaLabel}>
-      {options.map((opt) => {
+      {options.map((opt, idx) => {
         const isActive = opt.value === value;
         return (
           <button
             key={opt.value}
+            ref={(el) => {
+              buttonRefs.current[idx] = el;
+            }}
             type="button"
             role="radio"
             aria-checked={isActive}
+            tabIndex={idx === activeIndex ? 0 : -1}
             className={`${styles.segmentBtn} ${isActive ? styles.segmentActive : ''}`}
             onClick={() => onChange(opt.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                moveFocus(idx + 1);
+              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                moveFocus(idx - 1);
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                moveFocus(0);
+              } else if (e.key === 'End') {
+                e.preventDefault();
+                moveFocus(options.length - 1);
+              }
+            }}
           >
             {opt.label}
           </button>
@@ -128,7 +158,7 @@ export function SegmentedControl<T extends string>({
 
 /**
  * Accessible native modal `<dialog>` using `showModal()`, `closedby="any"` with
- * pointer-bounds light-dismiss fallback for browsers without `closedBy`.
+ * pointer-bounds light-dismiss fallback and focus restoration on close.
  */
 export function ModalDialog({
   open,
@@ -146,17 +176,35 @@ export function ModalDialog({
   size?: 'md' | 'xl';
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
     }
   }, [open]);
+
+  useEffect(() => {
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -189,7 +237,14 @@ export function ModalDialog({
       aria-labelledby={titleId}
       onClose={() => {
         if (dialogRef.current) dialogRef.current.returnValue = '';
+        const prev = previousFocusRef.current;
+        previousFocusRef.current = null;
         onClose();
+        if (prev && prev.isConnected) {
+          queueMicrotask(() => {
+            if (prev.isConnected) prev.focus();
+          });
+        }
       }}
       {...({ closedby: 'any' } as Record<string, string>)}
     >

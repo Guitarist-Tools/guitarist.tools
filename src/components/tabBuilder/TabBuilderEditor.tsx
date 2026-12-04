@@ -284,6 +284,10 @@ export function TabBuilderEditor({
   );
   const [countInStatus, setCountInStatus] = useState<{ beat: number; total: number } | null>(null);
   const [playCursor, setPlayCursor] = useState<{ bar: number; step: number }>({ bar: 0, step: 0 });
+  const playCursorRef = useRef(playCursor);
+  useEffect(() => {
+    playCursorRef.current = playCursor;
+  }, [playCursor]);
   const [pedalboardOpen, setPedalboardOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -364,13 +368,13 @@ export function TabBuilderEditor({
     [allTracks, bars],
   );
 
-  // Global editor shortcuts for GP8 Command Palette (⌘E / ⌘K) and Check Score (F4)
+  // Global editor shortcuts for GP8 Command Palette (⌘E) and Check Score (F4)
   useEffect(() => {
     const onGlobalKey = (e: globalThis.KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const inTextField =
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'e' || e.key.toLowerCase() === 'k')) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
         e.preventDefault();
         setCommandPaletteOpen((v) => !v);
         return;
@@ -496,7 +500,8 @@ export function TabBuilderEditor({
     const engine = engineRef.current;
     if (!engine || !isPlaying || !loopEnabled || !activeLoopRange) return;
     engine.setLoop(true, activeLoopRange);
-    if (playCursor && !isPosInLoopRange(playCursor, activeLoopRange)) {
+    const cur = playCursorRef.current;
+    if (cur && !isPosInLoopRange(cur, activeLoopRange)) {
       matchSessionRef.current.reset();
       window.queueMicrotask(() => {
         setMatchMap({});
@@ -505,7 +510,7 @@ export function TabBuilderEditor({
       const loopStart = { bar: activeLoopRange.startBar, step: activeLoopRange.startStep };
       engine.start(loopStart);
     }
-  }, [activeLoopRange, isPlaying, loopEnabled, playCursor]);
+  }, [activeLoopRange, isPlaying, loopEnabled]);
 
   const commitBars = useCallback(
     (nextBars: TabBar[], announcement?: string) => {

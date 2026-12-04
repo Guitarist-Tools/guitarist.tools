@@ -26,7 +26,6 @@
     "@opendaw/nam-wasm": "^1.2.0",
     "@tauri-apps/api": "^2.13.0",
     "pdfjs-dist": "^6.5.438",
-    "pitchy": "^4.1.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-router-dom": "^7.14.2"

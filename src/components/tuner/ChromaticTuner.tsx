@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { getWebChannelOptions, type WebInputChannelMode } from '../../audio/channelSelection';
 import { NOTES } from '../../domain/music';
@@ -22,8 +22,16 @@ export function ChromaticTuner() {
   const tuningName = formatTuningShortName(tuning);
   const snap = useSyncExternalStore(tunerEngine.subscribe, tunerEngine.getSnapshot);
   const [rawSmoothed, setSmoothed] = useState(IDLE_SMOOTHED);
+  const releaseLeaseRef = useRef<(() => void) | null>(null);
   const isConnected = snap.status === 'connected';
   const smoothed = isConnected ? rawSmoothed : IDLE_SMOOTHED;
+
+  useEffect(() => {
+    return () => {
+      releaseLeaseRef.current?.();
+      releaseLeaseRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isConnected) return;
@@ -67,7 +75,7 @@ export function ChromaticTuner() {
   const tone = !hasNote ? 'idle' : inTune ? 'good' : Math.abs(smoothed.cents) <= 15 ? 'close' : 'off';
 
   const statusText = !isConnected
-    ? t('bend.audioIdle')
+    ? t('tuner.audioIdle')
     : !hasNote
       ? t('bend.waitingGuitar')
       : inTune
@@ -131,13 +139,22 @@ export function ChromaticTuner() {
           <Button
             variant={isConnected ? 'secondary' : 'primary'}
             icon={isConnected ? 'mic_off' : 'mic'}
-            onClick={() => (isConnected ? tunerEngine.disconnect() : void tunerEngine.connect())}
+            onClick={() => {
+              if (isConnected) {
+                releaseLeaseRef.current?.();
+                releaseLeaseRef.current = null;
+                tunerEngine.disconnect();
+              } else {
+                releaseLeaseRef.current?.();
+                releaseLeaseRef.current = tunerEngine.acquire();
+              }
+            }}
           >
             {snap.status === 'connecting'
               ? t('common.loading')
               : isConnected
-                ? t('rhythm.disconnect')
-                : t('rhythm.enableMic')}
+                ? t('tuner.stop')
+                : t('tuner.start')}
           </Button>
         </div>
       </div>

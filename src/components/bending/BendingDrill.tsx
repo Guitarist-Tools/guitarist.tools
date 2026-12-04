@@ -1066,12 +1066,12 @@ export function BendingDrill({
                 </select>
               )}
               {pitch.error && (
-                <>
+                <span role="alert" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                   <Badge tone="danger">{pitch.error}</Badge>
                   <button type="button" className={styles.retryLinkBtn} onClick={pitch.retry}>
                     Retry
                   </button>
-                </>
+                </span>
               )}
             </>
           ) : (

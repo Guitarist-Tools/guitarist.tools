@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Subdivision, Workout, WorkoutBlock } from '../domain/types';
 import { SONG_MAP } from '../data/songs';
@@ -15,14 +15,13 @@ import { usePractice } from '../state/store';
 import { usePracticeActivityTracker, type WorkoutContext } from '../hooks/usePracticeActivityTracker';
 import type { PracticeCategoryKey } from '../domain/practiceActivity';
 import { useWakeLock } from '../state/useWakeLock';
-import { Badge, Button, Card, ProgressBar } from '../components/ui/Primitives';
+import { Badge, Button, Card, ModalDialog, ProgressBar } from '../components/ui/Primitives';
 import { BpmSparkline } from '../components/ui/BpmSparkline';
 import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
 import { SessionWidgetHost } from '../components/session/SessionWidgetHost';
 import { TabPlayer } from '../components/tabs/TabPlayer';
 import { parseAsciiTabToBars, type TabTrack } from '../domain/tabModel';
 import { formatTuningSummary, normalizeGuitarTuning } from '../domain/tuning';
-import { exportTabDocumentToPdf } from '../domain/pdf/exportTabPdf';
 import styles from './SessionPage.module.css';
 
 function formatClock(totalSeconds: number): string {
@@ -39,6 +38,98 @@ function mapBlockCategoryToPracticeCategory(category: WorkoutBlock['category']):
   if (category === 'bends' || category === 'legato') return 'lead';
   if (category === 'scale-caged') return 'fretboard';
   return 'workout';
+}
+
+/** Isolated 1 Hz countdown card so active audio/canvas widgets never re-render every second. */
+function SessionBlockTimer({
+  durationMin,
+  isLastStep,
+  timerRunning,
+  onToggleRunning,
+  onComplete,
+}: {
+  durationMin: number;
+  isLastStep: boolean;
+  timerRunning: boolean;
+  onToggleRunning: (next: boolean) => void;
+  onComplete: () => void;
+}) {
+  const { t } = useI18n();
+  const [secondsLeft, setSecondsLeft] = useState<number>(durationMin * 60);
+
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        const next = prev - 1;
+        if (prev > 0 && next === 0) {
+          playTimerCompleteChime();
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning]);
+
+  const totalBlockSec = Math.max(60, durationMin * 60);
+  const timerPercent = Math.min(100, Math.max(0, ((totalBlockSec - secondsLeft) / totalBlockSec) * 100));
+
+  return (
+    <Card className={styles.timerCard}>
+      <div className={styles.timerRow}>
+        <div className={styles.clockWrap}>
+          <span className={`${styles.clockDigits} mono-tabular ${secondsLeft <= 0 ? styles.clockDone : ''}`}>
+            {formatClock(secondsLeft)}
+          </span>
+          <span className={styles.clockLabel}>
+            {secondsLeft <= 0
+              ? t('session.timeUp')
+              : t('session.targetMin', { min: durationMin })}
+          </span>
+        </div>
+
+        <div className={styles.timerBtns}>
+          <Button
+            variant={timerRunning ? 'secondary' : 'primary'}
+            size="md"
+            icon={timerRunning ? 'pause' : 'timer'}
+            onClick={() => onToggleRunning(!timerRunning)}
+          >
+            {timerRunning ? t('common.pause') : t('session.startTimer')}
+          </Button>
+          <Button variant="secondary" size="md" onClick={() => setSecondsLeft((s) => s + 60)}>
+            +1m
+          </Button>
+          <Button
+            variant="ghost"
+            size="md"
+            icon="replay"
+            onClick={() => {
+              setSecondsLeft(durationMin * 60);
+              onToggleRunning(false);
+            }}
+            aria-label={t('common.reset')}
+          />
+          <Button
+            variant="primary"
+            size="md"
+            icon="check_circle"
+            onClick={() => {
+              onToggleRunning(false);
+              onComplete();
+            }}
+          >
+            {isLastStep ? t('session.finish') : t('session.doneAndNext')}
+          </Button>
+        </div>
+      </div>
+      <ProgressBar
+        percent={timerPercent}
+        tone={secondsLeft <= 0 ? 'success' : 'accent'}
+        label="Exercise timer progress"
+      />
+    </Card>
+  );
 }
 
 interface BlockRunnerProps {
@@ -62,7 +153,6 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
   const [subdivision, setSubdivision] = useState<Subdivision>(
     () => data.lastSubdivisionByExercise[block.exerciseId] ?? data.metronomeSubdivision ?? block.subdivision,
   );
-  const [secondsLeft, setSecondsLeft] = useState<number>(block.durationMin * 60);
   const [timerRunning, setTimerRunning] = useState(true);
   const [isEditingTab, setIsEditingTab] = useState(false);
   const [tabDraft, setTabDraft] = useState(block.tab ?? '');
@@ -86,28 +176,28 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
     };
   }, [block.id, block.tab, block.title, bpm, parsedBlockBars, resolvedTuning]);
 
-  useEffect(() => {
-    if (!timerRunning) return;
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        const next = prev - 1;
-        if (prev > 0 && next === 0) {
-          playTimerCompleteChime();
-        }
-        return next;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [timerRunning]);
-
-  const stats = getExerciseStats(block.exerciseId, data.bpmLogs);
-  const totalBlockSec = Math.max(60, block.durationMin * 60);
-  const timerPercent = Math.min(100, Math.max(0, ((totalBlockSec - secondsLeft) / totalBlockSec) * 100));
+  const stats = useMemo(
+    () => getExerciseStats(block.exerciseId, data.bpmLogs),
+    [block.exerciseId, data.bpmLogs],
+  );
 
   const handleBpmChange = (nextBpm: number) => {
     setBpm(nextBpm);
     rememberExerciseBpm(block.exerciseId, nextBpm);
   };
+
+  const handleExportBlockPdf = useCallback(async () => {
+    const { exportTabDocumentToPdf } = await import('../domain/pdf/exportTabPdf');
+    await exportTabDocumentToPdf({
+      title: block.title,
+      subtitle: block.subtitle,
+      tuning: formatTuningSummary(normalizeGuitarTuning(block.tabTuning ?? data.guitarTuning)),
+      guitarTuning: normalizeGuitarTuning(block.tabTuning ?? data.guitarTuning),
+      bpm,
+      notes: block.cues,
+      tracks: [{ name: block.title, bpm, bars: [], rawAscii: block.tab }],
+    });
+  }, [block.cues, block.subtitle, block.tab, block.tabTuning, block.title, bpm, data.guitarTuning]);
 
   const handleSavePersonalTab = () => {
     if (block.songId && block.songPart) {
@@ -150,60 +240,13 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
 
   return (
     <>
-      <Card className={styles.timerCard}>
-        <div className={styles.timerRow}>
-          <div className={styles.clockWrap}>
-            <span className={`${styles.clockDigits} mono-tabular ${secondsLeft <= 0 ? styles.clockDone : ''}`}>
-              {formatClock(secondsLeft)}
-            </span>
-            <span className={styles.clockLabel}>
-              {secondsLeft <= 0
-                ? t('session.timeUp')
-                : t('session.targetMin', { min: block.durationMin })}
-            </span>
-          </div>
-
-          <div className={styles.timerBtns}>
-            <Button
-              variant={timerRunning ? 'secondary' : 'primary'}
-              size="md"
-              icon={timerRunning ? 'pause' : 'timer'}
-              onClick={() => setTimerRunning((r) => !r)}
-            >
-              {timerRunning ? t('common.pause') : t('session.startTimer')}
-            </Button>
-            <Button variant="secondary" size="md" onClick={() => setSecondsLeft((s) => s + 60)}>
-              +1m
-            </Button>
-            <Button
-              variant="ghost"
-              size="md"
-              icon="replay"
-              onClick={() => {
-                setSecondsLeft(block.durationMin * 60);
-                setTimerRunning(false);
-              }}
-              aria-label={t('common.reset')}
-            />
-            <Button
-              variant="primary"
-              size="md"
-              icon="check_circle"
-              onClick={() => {
-                setTimerRunning(false);
-                onComplete();
-              }}
-            >
-              {isLastStep ? t('session.finish') : t('session.doneAndNext')}
-            </Button>
-          </div>
-        </div>
-        <ProgressBar
-          percent={timerPercent}
-          tone={secondsLeft <= 0 ? 'success' : 'accent'}
-          label="Exercise timer progress"
-        />
-      </Card>
+      <SessionBlockTimer
+        durationMin={block.durationMin}
+        isLastStep={isLastStep}
+        timerRunning={timerRunning}
+        onToggleRunning={setTimerRunning}
+        onComplete={onComplete}
+      />
 
       {usesWidget ? (
         <SessionWidgetHost block={block} workoutContext={workoutContext} />
@@ -216,6 +259,7 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
             subdivision={subdivision}
             beatsPerBar={block.beatsPerBar}
             soundType={data.metronomeSound}
+            enableSpaceShortcut={!playableBlockTrack}
             onBpmChange={handleBpmChange}
             onSubdivisionChange={(nextSub) => {
               setSubdivision(nextSub);
@@ -245,7 +289,7 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
         <Card className={styles.refCard}>
           <div className={styles.refHead}>
             <div>
-              <h2 className={styles.refTitle}>Coaching Cues &amp; Reference Tab</h2>
+              <h2 className={styles.refTitle}>{t('session.cuesTitle')}</h2>
               {block.subtitle && <p className={styles.refSub}>{block.subtitle}</p>}
             </div>
 
@@ -255,24 +299,14 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
                   variant="secondary"
                   size="sm"
                   icon="picture_as_pdf"
-                  onClick={() =>
-                    void exportTabDocumentToPdf({
-                      title: block.title,
-                      subtitle: block.subtitle,
-                      tuning: formatTuningSummary(normalizeGuitarTuning(block.tabTuning ?? data.guitarTuning)),
-                      guitarTuning: normalizeGuitarTuning(block.tabTuning ?? data.guitarTuning),
-                      bpm,
-                      notes: block.cues,
-                      tracks: [{ name: block.title, bpm, bars: [], rawAscii: block.tab }],
-                    })
-                  }
+                  onClick={() => void handleExportBlockPdf()}
                 >
                   Export PDF
                 </Button>
               )}
               {block.songId && (
                 <Button variant="secondary" size="sm" icon="edit_note" onClick={() => setIsEditingTab((v) => !v)}>
-                  {isEditingTab ? 'Cancel' : block.tab ? 'Edit My Tab' : 'Paste UG Tab'}
+                  {isEditingTab ? t('common.cancel') : block.tab ? 'Edit My Tab' : 'Paste UG Tab'}
                 </Button>
               )}
             </div>
@@ -294,6 +328,7 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
               <textarea
                 rows={9}
                 className={styles.tabTextarea}
+                aria-label="Personal ASCII guitar tab"
                 value={tabDraft}
                 onChange={(e) => setTabDraft(e.target.value)}
                 placeholder="Paste your ASCII guitar tab from Ultimate Guitar here (stored privately in your browser)..."
@@ -352,61 +387,41 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
   );
 }
 
-export default function SessionPage() {
+function SessionRunner({
+  workout,
+  initialStep,
+}: {
+  workout: Workout;
+  initialStep: number;
+}) {
   const { t } = useI18n();
-  const { workoutId, songId, part } = useParams();
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { data, recordSession } = usePractice();
+  const { recordSession } = usePractice();
   const wakeLock = useWakeLock();
 
-  const workout: Workout | null = useMemo(() => {
-    if (songId) {
-      const song = SONG_MAP.get(songId);
-      if (!song) return null;
-      const songPart: 'rhythm' | 'solo' = part === 'solo' ? 'solo' : 'rhythm';
-      const block = songToBlock(song, songPart, data.songProgress[song.id], 15);
-      return {
-        id: `song-${song.id}-${songPart}`,
-        name: `${song.title} (${songPart === 'rhythm' ? 'Rhythm' : 'Solo'})`,
-        description: song.artist,
-        blocks: [block],
-        updatedAt: '',
-      };
-    }
-    if (!workoutId || workoutId === 'daily') {
-      return resolveActiveTodayWorkout(data);
-    }
-    return data.customWorkouts.find((w) => w.id === workoutId) ?? null;
-  }, [workoutId, songId, part, data]);
-
-  const initialStep = Math.max(0, Number(searchParams.get('step') ?? 0) || 0);
   const [stepIndex, setStepIndex] = useState(initialStep);
   const [completedIds, setCompletedIds] = useState<Set<string>>(() => new Set());
   const [startedAtMs] = useState<number>(() => Date.now());
   const [finishedSummary, setFinishedSummary] = useState<{ elapsedMin: number; completedCount: number } | null>(null);
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false);
 
-  const safeStepIndex =
-    workout && workout.blocks.length > 0
-      ? Math.max(0, Math.min(workout.blocks.length - 1, stepIndex))
-      : 0;
-  const activeBlock = workout?.blocks[safeStepIndex] ?? null;
+  const safeStepIndex = Math.max(0, Math.min(workout.blocks.length - 1, stepIndex));
+  const activeBlock = workout.blocks[safeStepIndex]!;
 
-  if (!workout || !activeBlock) {
-    return (
-      <Card>
-        <h1>{t('session.notFound')}</h1>
-        <p style={{ marginBlock: 'var(--space-3)', color: 'var(--text-secondary)' }}>
-          {t('today.emptyTitle')}
-        </p>
-        <Button variant="primary" onClick={() => navigate('/')}>
-          {t('session.backToToday')}
-        </Button>
-      </Card>
-    );
-  }
+  const workoutContext = useMemo<WorkoutContext>(
+    () => ({ workoutId: workout.id, workoutName: workout.name }),
+    [workout.id, workout.name],
+  );
 
-  const handleCompleteAndNext = () => {
+  const exitSession = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate('/');
+    }
+  };
+
+  const handleCompleteAndNext = useCallback(() => {
     const nextDone = new Set(completedIds);
     nextDone.add(activeBlock.id);
     setCompletedIds(nextDone);
@@ -427,7 +442,7 @@ export default function SessionPage() {
       elapsedMin: Math.max(1, Math.round(elapsedSec / 60)),
       completedCount: nextDone.size,
     });
-  };
+  }, [activeBlock.id, completedIds, recordSession, safeStepIndex, startedAtMs, workout.blocks.length, workout.id, workout.name]);
 
   if (finishedSummary) {
     return (
@@ -454,7 +469,18 @@ export default function SessionPage() {
     <div className={styles.page}>
       <header className={styles.topBar}>
         <div className={styles.topLeft}>
-          <Button variant="ghost" size="sm" icon="arrow_back" onClick={() => navigate(-1)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="arrow_back"
+            onClick={() => {
+              if (completedIds.size > 0) {
+                setConfirmExitOpen(true);
+              } else {
+                exitSession();
+              }
+            }}
+          >
             {t('session.exit')}
           </Button>
           <div>
@@ -500,10 +526,88 @@ export default function SessionPage() {
       <ActiveBlockRunner
         key={`${safeStepIndex}:${activeBlock.id}`}
         block={activeBlock}
-        workoutContext={{ workoutId: workout.id, workoutName: workout.name }}
+        workoutContext={workoutContext}
         isLastStep={safeStepIndex >= workout.blocks.length - 1}
         onComplete={handleCompleteAndNext}
       />
+
+      <ModalDialog
+        open={confirmExitOpen}
+        title={t('session.exit')}
+        onClose={() => setConfirmExitOpen(false)}
+        footer={
+          <>
+            <Button variant="secondary" autoFocus onClick={() => setConfirmExitOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setConfirmExitOpen(false);
+                exitSession();
+              }}
+            >
+              {t('session.exit')}
+            </Button>
+          </>
+        }
+      >
+        <p className={styles.refSub}>
+          {completedIds.size} / {workout.blocks.length} {t('common.exercises')} — {workout.name}
+        </p>
+      </ModalDialog>
     </div>
+  );
+}
+
+export default function SessionPage() {
+  const { t } = useI18n();
+  const { workoutId, songId, part } = useParams();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { data } = usePractice();
+
+  const workout: Workout | null = useMemo(() => {
+    if (songId) {
+      const song = SONG_MAP.get(songId);
+      if (!song) return null;
+      const songPart: 'rhythm' | 'solo' = part === 'solo' ? 'solo' : 'rhythm';
+      const block = songToBlock(song, songPart, data.songProgress[song.id], 15);
+      return {
+        id: `song-${song.id}-${songPart}`,
+        name: `${song.title} (${songPart === 'rhythm' ? 'Rhythm' : 'Solo'})`,
+        description: song.artist,
+        blocks: [block],
+        updatedAt: '',
+      };
+    }
+    if (!workoutId || workoutId === 'daily') {
+      return resolveActiveTodayWorkout(data);
+    }
+    return data.customWorkouts.find((w) => w.id === workoutId) ?? null;
+  }, [workoutId, songId, part, data]);
+
+  const initialStep = Math.max(0, Number(searchParams.get('step') ?? 0) || 0);
+
+  if (!workout || workout.blocks.length === 0) {
+    return (
+      <Card>
+        <h1>{t('session.notFound')}</h1>
+        <p style={{ marginBlock: 'var(--space-3)', color: 'var(--text-secondary)' }}>
+          {t('today.emptyTitle')}
+        </p>
+        <Button variant="primary" onClick={() => navigate('/')}>
+          {t('session.backToToday')}
+        </Button>
+      </Card>
+    );
+  }
+
+  return (
+    <SessionRunner
+      key={`${workout.id}:${initialStep}`}
+      workout={workout}
+      initialStep={initialStep}
+    />
   );
 }

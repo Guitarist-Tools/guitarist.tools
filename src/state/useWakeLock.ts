@@ -18,6 +18,14 @@ export function useWakeLock() {
     try {
       const nav = navigator as unknown as { wakeLock: { request: (t: 'screen') => Promise<WakeLockSentinelLike> } };
       const sentinel = await nav.wakeLock.request('screen');
+      if (!wantActiveRef.current) {
+        try {
+          await sentinel.release();
+        } catch {
+          // Already released.
+        }
+        return;
+      }
       sentinelRef.current = sentinel;
       setIsActive(true);
       sentinel.addEventListener('release', () => {

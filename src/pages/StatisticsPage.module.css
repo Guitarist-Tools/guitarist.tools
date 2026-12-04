@@ -287,6 +287,23 @@
     font-weight: var(--weight-semibold);
   }
 
+  .rowTitleBtn {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    text-align: start;
+    cursor: pointer;
+    min-block-size: auto;
+  }
+
+  .rowTitleBtn:hover {
+    color: var(--accent-primary);
+    text-decoration: underline;
+  }
+
   .rowMeta {
     font-size: var(--text-xs);
     color: var(--text-secondary);

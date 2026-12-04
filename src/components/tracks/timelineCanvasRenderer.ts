@@ -22,6 +22,55 @@ export interface MinimapCache {
   readonly base: HTMLCanvasElement;
 }
 
+export interface TimelinePalette {
+  readonly isLight: boolean;
+  readonly accent: string;
+  readonly textPrimary: string;
+  readonly textSecondary: string;
+}
+
+const DARK_TIMELINE_PALETTE: TimelinePalette = {
+  isLight: false,
+  accent: '#7a85ff',
+  textPrimary: '#f4f4f5',
+  textSecondary: 'rgba(212, 212, 216, 0.72)',
+};
+
+function resolveCssColorForCanvas(el: HTMLElement, varName: string, fallback: string): string {
+  const host = el.parentElement ?? document.body;
+  if (!host) return fallback;
+  const probe = document.createElement('span');
+  probe.style.position = 'absolute';
+  probe.style.visibility = 'hidden';
+  probe.style.pointerEvents = 'none';
+  probe.style.color = `var(${varName})`;
+  host.appendChild(probe);
+  try {
+    const computed = getComputedStyle(probe).color;
+    return computed && !computed.includes('light-dark(') ? computed : fallback;
+  } finally {
+    probe.remove();
+  }
+}
+
+export function readTimelinePalette(el: HTMLElement | null): TimelinePalette {
+  if (!el || typeof window === 'undefined') return DARK_TIMELINE_PALETTE;
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')?.content ?? 'light dark';
+  const isLight =
+    meta === 'light' ||
+    (meta === 'light dark' && !window.matchMedia('(prefers-color-scheme: dark)').matches);
+  return {
+    isLight,
+    accent: resolveCssColorForCanvas(el, '--accent-primary', isLight ? '#4f5ae8' : '#7a85ff'),
+    textPrimary: resolveCssColorForCanvas(el, '--text-primary', isLight ? '#18181b' : '#f4f4f5'),
+    textSecondary: resolveCssColorForCanvas(
+      el,
+      '--text-secondary',
+      isLight ? '#52525b' : 'rgba(212, 212, 216, 0.72)',
+    ),
+  };
+}
+
 /** Pre-renders the static full-song overview minimap (peaks, loop/chapter shades, chapter dividers, zoom frame). */
 export function buildMinimapStaticLayer(
   width: number,
@@ -31,6 +80,7 @@ export function buildMinimapStaticLayer(
   highlightRatios: readonly (readonly [number, number])[],
   viewWindow: TimelineViewportWindow,
   chapterDividerRatios?: readonly number[],
+  palette: TimelinePalette = DARK_TIMELINE_PALETTE,
 ): MinimapCache | null {
   const pxW = Math.max(1, Math.round(width * dpr));
   const pxH = Math.max(1, Math.round(height * dpr));
@@ -59,20 +109,20 @@ export function buildMinimapStaticLayer(
     const barH = Math.max(2, peak * (height - 6));
     const ratio = i / bars;
     const inView = ratio >= viewWindow.startRatio && ratio <= viewWindow.endRatio;
-    ctx.fillStyle = inView ? '#a5adff' : '#71717a';
+    ctx.fillStyle = inView ? palette.accent : '#71717a';
     ctx.globalAlpha = inView ? 0.85 : 0.35;
     ctx.fillRect(i * slot, midY - barH / 2, Math.max(1, slot - 0.8), barH);
   }
 
   for (const [s, e] of highlightRatios) {
-    ctx.fillStyle = '#7a85ff';
-    ctx.globalAlpha = 0.3;
+    ctx.fillStyle = palette.accent;
+    ctx.globalAlpha = 0.28;
     ctx.fillRect(s * width, 0, Math.max(2, (e - s) * width), height);
   }
 
   if (chapterDividerRatios && chapterDividerRatios.length > 0) {
     ctx.globalAlpha = 1;
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.fillStyle = palette.isLight ? 'rgba(24, 24, 27, 0.2)' : 'rgba(255, 255, 255, 0.22)';
     for (const ratio of chapterDividerRatios) {
       if (ratio <= 0.002 || ratio >= 0.998) continue;
       ctx.fillRect(Math.round(ratio * width), 0, 1, height);
@@ -112,8 +162,9 @@ export function compositeMinimapFrame(
   ctx.drawImage(base, 0, 0);
 
   if (progressRatio > 0 && progressRatio < 1) {
+    const playheadColor = resolveCssColorForCanvas(canvas, '--text-primary', '#f4f4f5');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#f4f4f5';
+    ctx.fillStyle = playheadColor;
     ctx.fillRect(progressRatio * width, 0, 1.5, height);
   }
 }
@@ -127,6 +178,7 @@ function paintMasterBackdrop(
   viewWindow: TimelineViewportWindow,
   effectiveBeats: readonly EffectiveBeat[],
   downbeatRatios?: readonly number[],
+  palette: TimelinePalette = DARK_TIMELINE_PALETTE,
 ): { readonly viewSpan: number; readonly waveTop: number; readonly waveHeight: number; readonly midY: number } {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
@@ -137,9 +189,14 @@ function paintMasterBackdrop(
   const waveHeight = Math.max(24, height - waveTop);
   const midY = waveTop + waveHeight / 2;
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+  const hairline = palette.isLight ? 'rgba(24, 24, 27, 0.09)' : 'rgba(255, 255, 255, 0.08)';
+  const rulerBg = palette.isLight ? 'rgba(24, 24, 27, 0.035)' : 'rgba(255, 255, 255, 0.025)';
+  const tickStrong = palette.isLight ? 'rgba(24, 24, 27, 0.22)' : 'rgba(255, 255, 255, 0.16)';
+  const tickFaint = palette.isLight ? 'rgba(24, 24, 27, 0.06)' : 'rgba(255, 255, 255, 0.045)';
+
+  ctx.fillStyle = rulerBg;
   ctx.fillRect(0, 0, width, waveTop);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.fillStyle = hairline;
   ctx.fillRect(0, waveTop - 1, width, 1);
 
   if (duration > 0) {
@@ -156,23 +213,26 @@ function paintMasterBackdrop(
     for (let t = firstTick; t <= visibleEndSec + 0.001; t += tickStep) {
       const x = ratioToX(t / duration);
       if (x < -10 || x > width + 10) continue;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.fillStyle = tickStrong;
       ctx.fillRect(x, waveTop - 6, 1, 6);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
+      ctx.fillStyle = tickFaint;
       ctx.fillRect(x, waveTop, 1, waveHeight);
       if (x < width - 34) {
-        ctx.fillStyle = 'rgba(212, 212, 216, 0.72)';
+        ctx.fillStyle = palette.textSecondary;
         ctx.fillText(formatTrackTime(t), x + 4, RULER_HEIGHT_PX / 2);
       }
     }
   }
 
   if (downbeatRatios && downbeatRatios.length > 0) {
-    ctx.fillStyle = 'rgba(147, 156, 255, 0.18)';
+    ctx.save();
+    ctx.fillStyle = palette.accent;
+    ctx.globalAlpha = palette.isLight ? 0.22 : 0.18;
     for (const ratio of downbeatRatios) {
       if (ratio < viewWindow.startRatio || ratio > viewWindow.endRatio) continue;
       ctx.fillRect(ratioToX(ratio), waveTop, 1, waveHeight);
     }
+    ctx.restore();
 
     if (duration > 0 && effectiveBeats.length > 0) {
       const visibleDownbeats = effectiveBeats.filter(
@@ -184,8 +244,10 @@ function paintMasterBackdrop(
       const barPxAvg = visibleDownbeats.length > 1 ? width / visibleDownbeats.length : width;
       if (barPxAvg >= 36) {
         const barStep = barPxAvg >= 60 ? 1 : 2;
+        ctx.save();
         ctx.font = '500 9.5px "JetBrains Mono", ui-monospace, monospace';
-        ctx.fillStyle = 'rgba(147, 156, 255, 0.65)';
+        ctx.fillStyle = palette.accent;
+        ctx.globalAlpha = palette.isLight ? 0.85 : 0.72;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         for (const beat of visibleDownbeats) {
@@ -195,11 +257,12 @@ function paintMasterBackdrop(
             ctx.fillText(`B${beat.barIndex + 1}`, x + 3, waveTop + 4);
           }
         }
+        ctx.restore();
       }
     }
   }
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+  ctx.fillStyle = hairline;
   ctx.fillRect(0, midY, width, 1);
 
   return { viewSpan, waveTop, waveHeight, midY };
@@ -215,6 +278,7 @@ export function buildMasterWaveformLayers(
   viewWindow: TimelineViewportWindow,
   effectiveBeats: readonly EffectiveBeat[],
   downbeatRatios?: readonly number[],
+  palette: TimelinePalette = DARK_TIMELINE_PALETTE,
 ): MasterWaveformCache | null {
   const pxW = Math.max(1, Math.round(width * dpr));
   const pxH = Math.max(1, Math.round(height * dpr));
@@ -238,8 +302,19 @@ export function buildMasterWaveformLayers(
     viewWindow,
     effectiveBeats,
     downbeatRatios,
+    palette,
   );
-  paintMasterBackdrop(pCtx, width, height, dpr, duration, viewWindow, effectiveBeats, downbeatRatios);
+  paintMasterBackdrop(
+    pCtx,
+    width,
+    height,
+    dpr,
+    duration,
+    viewWindow,
+    effectiveBeats,
+    downbeatRatios,
+    palette,
+  );
 
   const source = peaks ?? new Float32Array(200).fill(0.14);
   const totalLen = source.length;
@@ -265,23 +340,23 @@ export function buildMasterWaveformLayers(
     const barHeight = Math.max(2.5, peak * maxAmpHeight);
     const y = midY - barHeight / 2;
 
-    uCtx.fillStyle = '#a1a1aa';
-    uCtx.globalAlpha = 0.36;
+    uCtx.fillStyle = palette.isLight ? '#71717a' : '#a1a1aa';
+    uCtx.globalAlpha = palette.isLight ? 0.42 : 0.36;
     uCtx.fillRect(x, y, barWidth, barHeight);
 
-    pCtx.fillStyle = '#7a85ff';
+    pCtx.fillStyle = palette.accent;
     pCtx.globalAlpha = 0.9;
     pCtx.fillRect(x, y, barWidth, barHeight);
 
     if (barHeight > 8) {
       const coreH = barHeight * 0.42;
       const coreY = midY - coreH / 2;
-      uCtx.fillStyle = '#e4e4e7';
+      uCtx.fillStyle = palette.isLight ? '#52525b' : '#e4e4e7';
       uCtx.globalAlpha = 0.22;
       uCtx.fillRect(x, coreY, barWidth, coreH);
 
-      pCtx.fillStyle = '#c7ccff';
-      pCtx.globalAlpha = 0.52;
+      pCtx.fillStyle = palette.isLight ? '#ffffff' : '#c7ccff';
+      pCtx.globalAlpha = 0.45;
       pCtx.fillRect(x, coreY, barWidth, coreH);
     }
   }

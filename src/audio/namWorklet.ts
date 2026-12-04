@@ -26,7 +26,8 @@ type WorkletInMsg =
       enabled: boolean;
       stereoMode: boolean;
     }
-  | { type: 'reset' };
+  | { type: 'reset' }
+  | { type: 'dispose' };
 
 function dbToLinear(db: number): number {
   return Math.pow(10, db / 20);
@@ -41,6 +42,7 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
   private nam: NamWasmModule | null = null;
   private instanceL = -1;
   private instanceR = -1;
+  private disposed = false;
   private pendingModel: { modelJson: string; requestId: number } | null = null;
 
   private enabled = true;
@@ -78,6 +80,10 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
         locateFile: (file: string) => file,
       });
       const nam = NamWasmModule.fromModule(emModule, 128);
+      if (this.disposed) {
+        nam.dispose();
+        return;
+      }
       nam.setSampleRate(sampleRate);
       nam.setMaxBufferSize(128);
       this.nam = nam;
@@ -182,6 +188,29 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
         this.resetFilterState();
         this.triggerSoftFadeIn();
         break;
+      case 'dispose':
+        this.disposed = true;
+        this.pendingModel = null;
+        if (this.nam) {
+          try {
+            if (this.instanceL >= 0) {
+              this.nam.unloadModel(this.instanceL);
+              this.nam.destroyInstance(this.instanceL);
+            }
+            if (this.instanceR >= 0) {
+              this.nam.unloadModel(this.instanceR);
+              this.nam.destroyInstance(this.instanceR);
+            }
+            this.nam.dispose();
+          } catch {
+            // Ignore WASM teardown errors
+          }
+          this.nam = null;
+        }
+        this.instanceL = -1;
+        this.instanceR = -1;
+        this.port.onmessage = null;
+        break;
     }
   }
 
@@ -247,6 +276,7 @@ class NamAudioWorkletProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    if (this.disposed) return false;
     const inBus = inputs[0];
     const outBus = outputs[0];
     const outL = outBus?.[0];

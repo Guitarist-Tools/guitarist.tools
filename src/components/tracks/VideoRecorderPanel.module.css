@@ -98,7 +98,7 @@
     background: var(--accent-soft);
   }
 
-  .iconActionBtn .material-symbols-outlined {
+  .iconActionBtn :global(.material-symbols-outlined) {
     font-size: 1.05rem;
   }
 
@@ -245,7 +245,7 @@
     background: rgba(9, 9, 11, 0.92);
   }
 
-  .overlayIconBtn .material-symbols-outlined {
+  .overlayIconBtn :global(.material-symbols-outlined) {
     font-size: 1rem;
   }
 

@@ -17,8 +17,6 @@ const TONE_ICONS: Record<AppToastTone, string> = {
 export function AppToastHost() {
   const items = useSyncExternalStore(subscribeAppToasts, getAppToastsSnapshot, getAppToastsSnapshot);
 
-  if (items.length === 0) return null;
-
   return (
     <div className={styles.host} aria-live="polite" aria-atomic="false">
       {items.map((item) => (

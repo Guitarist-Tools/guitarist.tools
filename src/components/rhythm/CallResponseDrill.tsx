@@ -123,6 +123,7 @@ export function CallResponseDrill() {
       window.clearTimeout(nextRoundTimerRef.current);
       nextRoundTimerRef.current = null;
     }
+    timingsRef.current?.cancel();
     timingsRef.current = null;
     responseOnsetsRef.current = [];
     phaseRef.current = 'idle';
@@ -247,6 +248,7 @@ export function CallResponseDrill() {
       setLiveOnsetSlots([]);
       setRoundResult(null);
 
+      timingsRef.current?.cancel();
       const timings = scheduleCallResponseCycle({
         ctx,
         bpm: targetBpm,

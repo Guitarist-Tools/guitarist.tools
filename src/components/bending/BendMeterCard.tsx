@@ -1,4 +1,5 @@
 import type { BendEvaluationSnapshot, BendPrompt } from '../../domain/bending';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './BendingDrill.module.css';
 
 interface BendMeterCardProps {
@@ -24,6 +25,7 @@ export function BendMeterCard({
   statusText,
   announcement,
 }: BendMeterCardProps) {
+  const { t } = useI18n();
   const gaugeMinCents = -35;
   const gaugeMaxCents = prompt.targetCents + 75;
   const gaugeSpan = gaugeMaxCents - gaugeMinCents;
@@ -155,8 +157,8 @@ export function BendMeterCard({
             />
           </div>
           <div className={styles.holdMeta}>
-            <span>Hold target steady to lock</span>
-            <span className="mono-tabular">±{toleranceCents}¢ window</span>
+            <span>{t('bend.holdSteady')}</span>
+            <span className="mono-tabular">±{toleranceCents}¢</span>
           </div>
         </div>
       </div>

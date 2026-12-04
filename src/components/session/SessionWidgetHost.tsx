@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { formatBendStringFilterKey } from '../../domain/bending';
 import {
@@ -83,7 +83,7 @@ function CagedSessionWidget({
  * Single reusable widget renderer for `SessionPage`.
  * Delegates directly to the app's canonical widget components with zero duplication.
  */
-export function SessionWidgetHost({ block, workoutContext }: SessionWidgetHostProps) {
+export const SessionWidgetHost = memo(function SessionWidgetHost({ block, workoutContext }: SessionWidgetHostProps) {
   const widget: ExerciseWidgetConfig = resolveBlockWidget(block);
   const { isDesktopApp } = getRuntimeCapabilities();
 
@@ -156,4 +156,4 @@ export function SessionWidgetHost({ block, workoutContext }: SessionWidgetHostPr
     case 'timer':
       return null;
   }
-}
+});

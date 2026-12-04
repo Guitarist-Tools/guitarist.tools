@@ -103,6 +103,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   // pointerup / onContextMenu first before default suppression.
   useEffect(() => {
     const suppressNativeContextMenu = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) {
+        return;
+      }
       event.preventDefault();
     };
     window.addEventListener('contextmenu', suppressNativeContextMenu);
@@ -192,7 +196,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               className={({ isActive }) =>
                 `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
               }
-              aria-label="Rig Builder"
+              aria-label={t('nav.rigBuilder')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 settings_input_component
@@ -204,7 +208,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               className={({ isActive }) =>
                 `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
               }
-              aria-label="Studio tools"
+              aria-label={t('tools.title')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 straighten
@@ -216,7 +220,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               className={({ isActive }) =>
                 `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
               }
-              aria-label="Settings and backup"
+              aria-label={t('nav.settings')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 settings

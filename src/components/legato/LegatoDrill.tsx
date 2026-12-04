@@ -376,7 +376,11 @@ export function LegatoDrill({
                   ? `Live: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
                   : 'Play first note…'}
               </Badge>
-              {pitch.error && <Badge tone="danger">{pitch.error}</Badge>}
+              {pitch.error && (
+                <span role="alert">
+                  <Badge tone="danger">{pitch.error}</Badge>
+                </span>
+              )}
             </div>
           )}
         </div>

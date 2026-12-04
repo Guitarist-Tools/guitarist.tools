@@ -1,4 +1,4 @@
-import { computeMagnitudeSpectrum, scoreTargetsWithHarmonicComb } from '../audio/harmonicComb';
+import { computeMagnitudeSpectrum, scoreTargetsFromSpectrum } from '../audio/harmonicComb';
 import { NOTES } from './music';
 import type { TabNote } from './tabModel';
 import { DEFAULT_GUITAR_TUNING_CONFIG, getStringOpenMidi, type GuitarTuningConfig } from './tuning';
@@ -256,7 +256,9 @@ export function evaluateChordVoicingAudioFrame(
     fret: t.fret,
     midiNote: t.midiNote,
   }));
-  const comb = scoreTargetsWithHarmonicComb(samples, sampleRate, tabNotes);
+  // Compute a single 8192-point magnitude spectrum shared by both harmonic-comb and chroma scoring.
+  const { magnitudes, binHz, totalEnergy } = computeMagnitudeSpectrum(samples, sampleRate);
+  const comb = scoreTargetsFromSpectrum(magnitudes, binHz, totalEnergy, tabNotes);
 
   const matchedStrings: number[] = [];
   targets.forEach((t, idx) => {
@@ -274,7 +276,6 @@ export function evaluateChordVoicingAudioFrame(
   });
 
   // Compute 12-pitch-class harmonic chroma vector spanning open & movable barre fundamentals (MIDI 40..80)
-  const { magnitudes, binHz } = computeMagnitudeSpectrum(samples, sampleRate);
   const chordPcSet = new Set(targets.map((t) => t.pitchClass));
   const targetOvertones: number[] = [];
   for (const t of targets) {

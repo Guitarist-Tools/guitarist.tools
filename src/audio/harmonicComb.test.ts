@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { TabNote } from '../domain/tabModel';
 import {
+  computeMagnitudeSpectrum,
   detectDecimatedGuitarPitch,
+  scoreTargetsFromSpectrum,
   scoreTargetsWithHarmonicComb,
   SpectralFluxOnsetDetector,
 } from './harmonicComb';
@@ -157,6 +159,15 @@ describe('target-guided FFT harmonic-comb chord & note verifier', () => {
     const res = scoreTargetsWithHarmonicComb(emAudio, 48_000, emTarget);
     expect(res.isHit).toBe(true);
     expect(res.hitCount).toBeGreaterThanOrEqual(5);
+  });
+
+  it('produces identical scores when reusing a precomputed magnitude spectrum', () => {
+    const e5Target = [note(40, { stringIndex: 5 }), note(47, { stringIndex: 4 })];
+    const audio = synthGuitarNotes([82.41, 123.47], 48_000, 4096);
+    const direct = scoreTargetsWithHarmonicComb(audio, 48_000, e5Target);
+    const spec = computeMagnitudeSpectrum(audio, 48_000);
+    const reused = scoreTargetsFromSpectrum(spec.magnitudes, spec.binHz, spec.totalEnergy, e5Target);
+    expect(reused).toEqual(direct);
   });
 
   it('rejects an octave-up note via fundamental-presence gating', () => {

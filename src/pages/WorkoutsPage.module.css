@@ -462,7 +462,6 @@
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
     cursor: grab;
-    touch-action: none;
     -webkit-user-select: none;
     user-select: none;
     transition: border-color var(--duration-fast) var(--ease-standard),

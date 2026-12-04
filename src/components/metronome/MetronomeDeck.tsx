@@ -64,8 +64,14 @@ export function MetronomeDeck({
       setActiveBeat(info.beatIndex);
       setPulseTone(info.isAccent ? 'accent' : info.isBeat ? 'beat' : 'sub');
     };
+    engine.onStop = () => {
+      setIsPlaying(false);
+      setActiveBeat(-1);
+      setPulseTone('idle');
+    };
     engineRef.current = engine;
     return () => {
+      engine.onStop = null;
       engine.stop();
       engineRef.current = null;
     };

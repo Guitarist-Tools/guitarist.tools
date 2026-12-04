@@ -86,11 +86,13 @@ describe('MetronomeEngine single-instance exclusivity', () => {
     expect(second.isPlaying).toBe(false);
   });
 
-  it('silences and disconnects its output bus when stopAllWebMetronomes is called', () => {
+  it('silences and disconnects its output bus and fires onStop when stopAllWebMetronomes is called', () => {
     const { mockCtx, buses } = createMockAudioContext();
     vi.mocked(getSharedAudioContext).mockReturnValue(mockCtx as unknown as AudioContext);
 
+    const onStop = vi.fn();
     const engine = new MetronomeEngine({ tempo: 140 });
+    engine.onStop = onStop;
     engine.start();
     expect(engine.isPlaying).toBe(true);
     const masterBus = buses[0];
@@ -98,6 +100,7 @@ describe('MetronomeEngine single-instance exclusivity', () => {
 
     stopAllWebMetronomes();
     expect(engine.isPlaying).toBe(false);
+    expect(onStop).toHaveBeenCalledTimes(1);
     expect(masterBus!.disconnect).toHaveBeenCalledTimes(1);
     expect(masterBus!.gain.setValueAtTime).toHaveBeenCalledWith(0, mockCtx.currentTime);
   });

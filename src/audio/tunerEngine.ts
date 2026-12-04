@@ -116,6 +116,7 @@ export class TunerEngine {
   private analysers: AnalyserNode[] = [];
   private rafId: number | null = null;
   private activeLeases = 0;
+  private connectEpoch = 0;
 
   public getSnapshot = (): TunerSnapshot => this.snapshot;
 
@@ -153,6 +154,7 @@ export class TunerEngine {
 
   public async connect(deviceId = this.snapshot.selectedDeviceId): Promise<void> {
     if (this.snapshot.status === 'connecting') return;
+    const epoch = ++this.connectEpoch;
     const ctx = getSharedAudioContext();
     if (ctx.state === 'suspended') {
       try {
@@ -161,6 +163,7 @@ export class TunerEngine {
         // Continue; getUserMedia grant may still allow resume below.
       }
     }
+    if (epoch !== this.connectEpoch) return;
 
     this.teardown();
     this.update({ status: 'connecting', error: null, inputLevel: 0 });
@@ -168,6 +171,8 @@ export class TunerEngine {
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
       const targetDeviceId = await resolvePreferredInputDeviceId(deviceId);
+      if (epoch !== this.connectEpoch) return;
+
       const openStream = (id: string) =>
         navigator.mediaDevices.getUserMedia({
           audio: {
@@ -179,9 +184,18 @@ export class TunerEngine {
           },
         });
 
-      this.stream = await openStream(targetDeviceId);
+      const acquiredStream = await openStream(targetDeviceId);
+      if (epoch !== this.connectEpoch) {
+        acquiredStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      this.stream = acquiredStream;
 
       const allDevices = await navigator.mediaDevices.enumerateDevices();
+      if (epoch !== this.connectEpoch) {
+        this.teardown();
+        return;
+      }
       const inputs = allDevices.filter((d) => d.kind === 'audioinput');
       let track = this.stream.getAudioTracks()[0];
       let activeId = track?.getSettings().deviceId ?? targetDeviceId;
@@ -190,7 +204,12 @@ export class TunerEngine {
         const betterId = findBetterGuitarInterfaceId(inputs, activeId);
         if (betterId) {
           this.stream.getTracks().forEach((t) => t.stop());
-          this.stream = await openStream(betterId);
+          const upgradedStream = await openStream(betterId);
+          if (epoch !== this.connectEpoch) {
+            upgradedStream.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          this.stream = upgradedStream;
           track = this.stream.getAudioTracks()[0];
           activeId = track?.getSettings().deviceId ?? betterId;
         }
@@ -220,6 +239,7 @@ export class TunerEngine {
       });
       this.startLoop(ctx);
     } catch (err) {
+      if (epoch !== this.connectEpoch) return;
       this.teardown();
       this.update({
         status: 'error',
@@ -233,6 +253,7 @@ export class TunerEngine {
   }
 
   public disconnect(): void {
+    this.connectEpoch += 1;
     this.teardown();
     this.update({
       status: 'idle',

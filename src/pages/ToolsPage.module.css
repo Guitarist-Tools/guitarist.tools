@@ -75,6 +75,16 @@
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
     color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+
+  .shapeBtn:hover:not(.shapeActive) {
+    background: var(--surface-sunken);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
   }
 
   .shapeActive {
@@ -116,6 +126,15 @@
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
     color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+
+  .chip:hover:not(.chipOn) {
+    background: var(--surface-sunken);
+    color: var(--text-primary);
   }
 
   .chipOn {

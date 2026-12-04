@@ -71,8 +71,12 @@
 
     --status-danger-light: var(--palette-crimson-600);
     --status-danger-dark: var(--palette-crimson-400);
+    --status-danger-contrast-light: #ffffff;
+    --status-danger-contrast-dark: #09090b;
     --status-danger-soft-light: rgba(220, 38, 38, 0.09);
     --status-danger-soft-dark: rgba(248, 113, 113, 0.12);
+    --status-purple-light: #9333ea;
+    --status-purple-dark: #a855f7;
 
     --status-info-light: #0369a1;
     --status-info-dark: var(--palette-sky-400);
@@ -109,7 +113,9 @@
     --status-warning: var(--status-warning-light);
     --status-warning-soft: var(--status-warning-soft-light);
     --status-danger: var(--status-danger-light);
+    --status-danger-contrast: var(--status-danger-contrast-light);
     --status-danger-soft: var(--status-danger-soft-light);
+    --status-purple: var(--status-purple-light);
     --status-info: var(--status-info-light);
     --status-info-soft: var(--status-info-soft-light);
     --scrollbar-track: var(--scrollbar-track-light);
@@ -140,7 +146,9 @@
       --status-warning: var(--status-warning-dark);
       --status-warning-soft: var(--status-warning-soft-dark);
       --status-danger: var(--status-danger-dark);
+      --status-danger-contrast: var(--status-danger-contrast-dark);
       --status-danger-soft: var(--status-danger-soft-dark);
+      --status-purple: var(--status-purple-dark);
       --status-info: var(--status-info-dark);
       --status-info-soft: var(--status-info-soft-dark);
       --scrollbar-track: var(--scrollbar-track-dark);
@@ -175,7 +183,15 @@
       --status-warning: light-dark(var(--status-warning-light), var(--status-warning-dark));
       --status-warning-soft: light-dark(var(--status-warning-soft-light), var(--status-warning-soft-dark));
       --status-danger: light-dark(var(--status-danger-light), var(--status-danger-dark));
+      --status-danger-contrast: light-dark(
+        var(--status-danger-contrast-light),
+        var(--status-danger-contrast-dark)
+      );
       --status-danger-soft: light-dark(var(--status-danger-soft-light), var(--status-danger-soft-dark));
+      --status-purple: light-dark(var(--status-purple-light), var(--status-purple-dark));
+      --shadow-sm: 0 1px 2px light-dark(rgba(9, 9, 11, 0.06), rgba(0, 0, 0, 0.28));
+      --shadow-md: 0 4px 14px light-dark(rgba(9, 9, 11, 0.09), rgba(0, 0, 0, 0.36));
+      --shadow-lg: 0 12px 32px light-dark(rgba(9, 9, 11, 0.14), rgba(0, 0, 0, 0.52));
       --status-info: light-dark(var(--status-info-light), var(--status-info-dark));
       --status-info-soft: light-dark(var(--status-info-soft-light), var(--status-info-soft-dark));
       --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));

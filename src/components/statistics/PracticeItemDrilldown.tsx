@@ -3,7 +3,7 @@ import { formatLoggedDuration } from '../../domain/routineStats';
 import type { PracticeActivityEntry } from '../../domain/practiceActivity';
 import type { PracticeItemSummary } from '../../domain/statisticsAnalytics';
 import { Badge, Button, Card } from '../ui/Primitives';
-import { DrilldownTrendChart } from './DrilldownTrendChart';
+import { DrilldownTrendChart, type DrilldownTrendLabels } from './DrilldownTrendChart';
 import { SortableStatsTable, type SortableColumn } from './SortableStatsTable';
 import styles from './PracticeItemDrilldown.module.css';
 
@@ -33,6 +33,15 @@ interface PracticeItemDrilldownProps {
     readonly colDetails: string;
     readonly colActions: string;
     readonly deleteEntry: string;
+    readonly tagGuitarIn: string;
+    readonly tagLoop: string;
+    readonly tagRamp: string;
+    readonly perRun: string;
+    readonly cycles: string;
+    readonly goal: string;
+    readonly latest: string;
+    readonly best: string;
+    readonly trendMetrics: DrilldownTrendLabels;
   };
   readonly onBack: () => void;
   readonly onPracticeNow?: () => void;
@@ -119,9 +128,9 @@ export function PracticeItemDrilldown({
         label: labels.colDetails,
         renderCell: (e) => (
           <div className={styles.tagsWrap}>
-            {e.metrics.usedGuitarInput && <Badge tone="info">Guitar In</Badge>}
-            {e.metrics.usedLoop && <Badge tone="neutral">Loop</Badge>}
-            {e.metrics.usedSpeedRamp && <Badge tone="accent">Ramp</Badge>}
+            {e.metrics.usedGuitarInput && <Badge tone="info">{labels.tagGuitarIn}</Badge>}
+            {e.metrics.usedLoop && <Badge tone="neutral">{labels.tagLoop}</Badge>}
+            {e.metrics.usedSpeedRamp && <Badge tone="accent">{labels.tagRamp}</Badge>}
             {e.metrics.avgTimingOffsetMs !== undefined && (
               <Badge tone="neutral">
                 {e.metrics.avgTimingOffsetMs >= 0 ? '+' : ''}
@@ -194,7 +203,7 @@ export function PracticeItemDrilldown({
             {formatLoggedDuration(summary.totalDurationSec)}
           </span>
           <span className={`${styles.kpiSub} mono-tabular`}>
-            ~{formatLoggedDuration(summary.avgDurationSec)} / run
+            ~{formatLoggedDuration(summary.avgDurationSec)} {labels.perRun}
           </span>
         </div>
 
@@ -202,7 +211,9 @@ export function PracticeItemDrilldown({
           <span className={styles.kpiLabel}>{labels.runs}</span>
           <span className={`${styles.kpiValue} mono-tabular`}>{summary.runCount}</span>
           {summary.totalCycles > 0 && (
-            <span className={`${styles.kpiSub} mono-tabular`}>{summary.totalCycles} cycles</span>
+            <span className={`${styles.kpiSub} mono-tabular`}>
+              {summary.totalCycles} {labels.cycles}
+            </span>
           )}
         </div>
 
@@ -211,7 +222,9 @@ export function PracticeItemDrilldown({
             <span className={styles.kpiLabel}>{labels.bestBpm}</span>
             <span className={`${styles.kpiValue} mono-tabular`}>{summary.bestBpm} BPM</span>
             {summary.targetBpm !== null && (
-              <span className={`${styles.kpiSub} mono-tabular`}>Goal {summary.targetBpm} BPM</span>
+              <span className={`${styles.kpiSub} mono-tabular`}>
+                {labels.goal} {summary.targetBpm} BPM
+              </span>
             )}
           </div>
         )}
@@ -221,7 +234,9 @@ export function PracticeItemDrilldown({
             <span className={styles.kpiLabel}>{labels.maxSpeed}</span>
             <span className={`${styles.kpiValue} mono-tabular`}>{summary.maxSpeedPct}%</span>
             {summary.latestSpeedPct !== null && (
-              <span className={`${styles.kpiSub} mono-tabular`}>Latest {summary.latestSpeedPct}%</span>
+              <span className={`${styles.kpiSub} mono-tabular`}>
+                {labels.latest} {summary.latestSpeedPct}%
+              </span>
             )}
           </div>
         )}
@@ -231,7 +246,9 @@ export function PracticeItemDrilldown({
             <span className={styles.kpiLabel}>{labels.avgAccuracy}</span>
             <span className={`${styles.kpiValue} mono-tabular`}>{Math.round(summary.avgAccuracyPct)}%</span>
             {summary.bestAccuracyPct !== null && (
-              <span className={`${styles.kpiSub} mono-tabular`}>Best {Math.round(summary.bestAccuracyPct)}%</span>
+              <span className={`${styles.kpiSub} mono-tabular`}>
+                {labels.best} {Math.round(summary.bestAccuracyPct)}%
+              </span>
             )}
           </div>
         )}
@@ -274,7 +291,7 @@ export function PracticeItemDrilldown({
 
       <div>
         <h3 className={styles.subHeading}>{labels.trendTitle}</h3>
-        <DrilldownTrendChart entries={summary.entries} locale={locale} />
+        <DrilldownTrendChart entries={summary.entries} locale={locale} labels={labels.trendMetrics} />
       </div>
 
       <div>

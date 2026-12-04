@@ -638,11 +638,14 @@ async function renderAnnotatedPdfChunks(file: File): Promise<ExtractedPdfVisionB
     return null;
   }
 
+  let loadingTask: { destroy: () => Promise<void> } | null = null;
   try {
     const pdfjs = await import('pdfjs-dist');
     pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const doc = await pdfjs.getDocument({ data: bytes }).promise;
+    const task = pdfjs.getDocument({ data: bytes });
+    loadingTask = task;
+    const doc = await task.promise;
     const totalPages = Math.min(doc.numPages, MAX_VISION_PAGES);
     const chunks: VisionStripChunk[] = [];
     let page1Title: string | undefined;
@@ -681,19 +684,31 @@ async function renderAnnotatedPdfChunks(file: File): Promise<ExtractedPdfVisionB
       canvas.width = Math.round(viewport.width);
       canvas.height = Math.round(viewport.height);
       const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
+      if (!ctx) {
+        page.cleanup();
+        return null;
+      }
 
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+      try {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
 
-      chunks.push(...buildAnnotatedChunksFromCanvas(canvas, p, SYSTEMS_PER_CHUNK, `p.${p}`));
-      page.cleanup();
+        chunks.push(...buildAnnotatedChunksFromCanvas(canvas, p, SYSTEMS_PER_CHUNK, `p.${p}`));
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+        page.cleanup();
+      }
     }
 
     return chunks.length > 0 ? { chunks, page1Title, page1Artist, page1Tuning, totalPages } : null;
   } catch {
     return null;
+  } finally {
+    if (loadingTask) {
+      await loadingTask.destroy().catch(() => {});
+    }
   }
 }
 
@@ -1026,29 +1041,38 @@ async function parseLocallyFromPdfText(
   pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
   const data = new Uint8Array(await file.arrayBuffer());
-  const doc = await pdfjs.getDocument({ data }).promise;
+  const loadingTask = pdfjs.getDocument({ data });
   const allLines: string[] = [];
 
-  for (let p = 1; p <= Math.min(doc.numPages, 25); p++) {
-    const page = await doc.getPage(p);
-    const content = await page.getTextContent();
-    const rowMap = new Map<number, Array<{ x: number; str: string }>>();
+  try {
+    const doc = await loadingTask.promise;
+    for (let p = 1; p <= Math.min(doc.numPages, 25); p++) {
+      const page = await doc.getPage(p);
+      try {
+        const content = await page.getTextContent();
+        const rowMap = new Map<number, Array<{ x: number; str: string }>>();
 
-    for (const item of content.items) {
-      if (!('str' in item) || !item.str) continue;
-      const transform = item.transform as number[];
-      const x = transform[4] ?? 0;
-      const y = Math.round((transform[5] ?? 0) / 4) * 4;
-      const row = rowMap.get(y) ?? [];
-      row.push({ x, str: item.str });
-      rowMap.set(y, row);
-    }
+        for (const item of content.items) {
+          if (!('str' in item) || !item.str) continue;
+          const transform = item.transform as number[];
+          const x = transform[4] ?? 0;
+          const y = Math.round((transform[5] ?? 0) / 4) * 4;
+          const row = rowMap.get(y) ?? [];
+          row.push({ x, str: item.str });
+          rowMap.set(y, row);
+        }
 
-    const sortedYs = Array.from(rowMap.keys()).sort((a, b) => b - a);
-    for (const y of sortedYs) {
-      const items = (rowMap.get(y) ?? []).sort((a, b) => a.x - b.x);
-      allLines.push(items.map((it) => it.str).join(''));
+        const sortedYs = Array.from(rowMap.keys()).sort((a, b) => b - a);
+        for (const y of sortedYs) {
+          const items = (rowMap.get(y) ?? []).sort((a, b) => a.x - b.x);
+          allLines.push(items.map((it) => it.str).join(''));
+        }
+      } finally {
+        page.cleanup();
+      }
     }
+  } finally {
+    await loadingTask.destroy().catch(() => {});
   }
 
   const extracted = allLines.join('\n');

@@ -1642,7 +1642,7 @@
   }
 
   .checkScoreError {
-    color: var(--status-error, #ef4444);
+    color: var(--status-danger);
     border-color: color-mix(in oklch, #ef4444 55%, var(--border-subtle));
   }
 
@@ -1741,7 +1741,7 @@
 
   .gpChip:hover:not(:disabled) {
     border-color: var(--border-strong);
-    background: var(--surface-card);
+    background: var(--surface-elevated);
   }
 
   .gpChip:disabled {
@@ -1844,7 +1844,7 @@
 
   .issueIconErr {
     font-size: 1rem;
-    color: var(--status-error, #ef4444);
+    color: var(--status-danger);
     flex-shrink: 0;
     margin-top: 0.05rem;
   }

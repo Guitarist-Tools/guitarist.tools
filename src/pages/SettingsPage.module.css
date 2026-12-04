@@ -5,6 +5,11 @@
     gap: var(--space-5);
   }
 
+  .header {
+    padding-block-end: var(--space-4);
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
   .kicker {
     display: inline-block;
     font-family: var(--font-mono);
@@ -261,7 +266,7 @@
     padding: 0;
     border-radius: var(--radius-full);
     border: 1px solid var(--border-strong);
-    background: var(--surface-sunken);
+    background: light-dark(var(--gray-300), var(--surface-sunken));
     cursor: pointer;
     transition: background-color var(--duration-fast) var(--ease-standard),
       border-color var(--duration-fast) var(--ease-standard);
@@ -280,6 +285,7 @@
     block-size: 1.05rem;
     border-radius: var(--radius-full);
     background: #ffffff;
+    border: 1px solid light-dark(rgb(0 0 0 / 0.12), transparent);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
     transform: translate(0, -50%);
     transition: transform var(--duration-fast) var(--ease-standard);

@@ -76,6 +76,12 @@
     min-block-size: var(--target-size);
   }
 
+  :where(select) {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   :where(
       select,
       input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit'], [type='file']),
@@ -301,7 +307,7 @@
   }
 }
 
-/* Unlayered override so Google Fonts Material Symbols' unlayered `font-size: 24px` does not inflate desktop buttons */
+/* Unlayered override so Google Fonts Material Symbols' unlayered `font-size: 24px` does not inflate desktop buttons, while allowing components to customize via `--icon-size` */
 .material-symbols-outlined {
-  font-size: 1.18em;
+  font-size: var(--icon-size, 1.18em);
 }

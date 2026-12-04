@@ -1,61 +1,63 @@
-.wrap {
-  padding-block: var(--space-8);
-  display: flex;
-  justify-content: center;
-}
+@layer components {
+  .wrap {
+    padding-block: var(--space-8);
+    display: flex;
+    justify-content: center;
+  }
 
-.card {
-  max-inline-size: 620px;
-  inline-size: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  border-color: color-mix(in srgb, var(--status-danger) 40%, var(--border-subtle));
-}
+  .card {
+    max-inline-size: 620px;
+    inline-size: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    border-color: color-mix(in srgb, var(--status-danger) 40%, var(--border-subtle));
+  }
 
-.iconRow {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
+  .iconRow {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
 
-.icon {
-  font-size: 1.75rem;
-  color: var(--status-danger);
-  flex-shrink: 0;
-  margin-block-start: 2px;
-}
+  .icon {
+    --icon-size: 1.75rem;
+    color: var(--status-danger);
+    flex-shrink: 0;
+    margin-block-start: 2px;
+  }
 
-.title {
-  font-size: 1.125rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-}
+  .title {
+    font-size: 1.125rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin: 0;
+  }
 
-.subtitle {
-  margin: var(--space-1) 0 0;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
+  .subtitle {
+    margin: var(--space-1) 0 0;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
 
-.detail {
-  margin: 0;
-  padding: var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
-  border: 1px solid var(--border-subtle);
-  color: var(--status-danger);
-  font-size: 0.78rem;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-block-size: 140px;
-  overflow: auto;
-}
+  .detail {
+    margin: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    color: var(--status-danger);
+    font-size: 0.78rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-block-size: 140px;
+    overflow: auto;
+  }
 
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
 }

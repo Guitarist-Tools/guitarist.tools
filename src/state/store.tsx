@@ -35,10 +35,10 @@ import { normalizeLocale, type LocaleCode } from '../i18n/catalog';
 import { MASTERY_STAGES } from '../data/stages';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
-import { migrateLegacyTabSongsIntoLibrary } from './tabLibraryDb';
 import {
   createInitialPracticeData,
   loadPracticeData,
+  MAX_LOG_HISTORY,
   normalizePracticeData,
   savePracticeData,
 } from './storage';
@@ -133,11 +133,12 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    savePracticeData(data);
-    if (!isTauriRuntime() || !desktopHydratedRef.current) return;
     const timer = window.setTimeout(() => {
-      void writeDesktopDocument('practice', JSON.stringify(data)).catch(() => {});
-    }, 180);
+      savePracticeData(data);
+      if (isTauriRuntime() && desktopHydratedRef.current) {
+        void writeDesktopDocument('practice', JSON.stringify(data)).catch(() => {});
+      }
+    }, 250);
     return () => window.clearTimeout(timer);
   }, [data]);
 
@@ -163,10 +164,12 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     if (!desktopHydratedRef.current || rawData.tabSongs.length === 0) return;
     let active = true;
     const pendingSongs = rawData.tabSongs;
-    void migrateLegacyTabSongsIntoLibrary(pendingSongs).then(() => {
-      if (!active) return;
-      setData((prev) => (prev.tabSongs.length > 0 ? { ...prev, tabSongs: [] } : prev));
-    });
+    void import('./tabLibraryDb')
+      .then(({ migrateLegacyTabSongsIntoLibrary }) => migrateLegacyTabSongsIntoLibrary(pendingSongs))
+      .then(() => {
+        if (!active) return;
+        setData((prev) => (prev.tabSongs.length > 0 ? { ...prev, tabSongs: [] } : prev));
+      });
     return () => {
       active = false;
     };
@@ -358,7 +361,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     setData((prev) => ({
       ...prev,
       lastBpmByExercise: { ...prev.lastBpmByExercise, [exerciseId]: bpm },
-      bpmLogs: [...prev.bpmLogs, entry],
+      bpmLogs: [...prev.bpmLogs, entry].slice(-MAX_LOG_HISTORY),
     }));
     return entry;
   }, []);
@@ -369,7 +372,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       id: makeId('sess'),
       dateIso: new Date().toISOString(),
     };
-    setData((prev) => ({ ...prev, sessions: [entry, ...prev.sessions] }));
+    setData((prev) => ({ ...prev, sessions: [entry, ...prev.sessions].slice(0, MAX_LOG_HISTORY) }));
   }, []);
 
   const upsertPracticeActivity = useCallback((entry: PracticeActivityEntry) => {

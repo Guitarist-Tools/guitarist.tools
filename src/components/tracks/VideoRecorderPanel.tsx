@@ -285,6 +285,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             type="button"
             className={styles.overlayIconBtn}
             aria-pressed={recorder.mirrorPreview}
+            aria-label="Mirror live video preview"
             title="Mirror live preview only (saved video stays unmirrored)"
             onClick={() => recorder.setMirrorPreview(!recorder.mirrorPreview)}
           >
@@ -297,6 +298,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             type="button"
             className={styles.overlayIconBtn}
             aria-pressed={compactFloating}
+            aria-label={compactFloating ? 'Dock video back into right panel' : 'Float as Picture-in-Picture'}
             title={compactFloating ? 'Dock video back into right panel' : 'Float as Picture-in-Picture'}
             onClick={() => setIsFloatingPip((prev) => !prev)}
           >
@@ -309,6 +311,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
             <button
               type="button"
               className={styles.overlayIconBtn}
+              aria-label="Open native OS Picture-in-Picture window"
               title="Open native OS Picture-in-Picture window"
               onClick={() => {
                 if (canUseNativePip(videoRef.current)) {

@@ -40,6 +40,7 @@ const SLOTS_PER_BAR = 16;
 interface CanvasPalette {
   bg: string;
   border: string;
+  textPrimary: string;
   muted: string;
   accent: string;
   success: string;
@@ -53,18 +54,42 @@ function barFractionToX(barFraction: number, width: number): number {
   return shifted * width;
 }
 
+/** Resolves CSS tokens (including `light-dark()` / `color-mix()`) into Canvas-2D-compatible `rgb(...)` strings. */
+function resolveCanvasTokens<K extends string>(
+  el: HTMLElement,
+  spec: Record<K, readonly [string, string]>,
+): Record<K, string> {
+  const probe = document.createElement('span');
+  probe.style.position = 'absolute';
+  probe.style.visibility = 'hidden';
+  probe.style.pointerEvents = 'none';
+  el.appendChild(probe);
+  const out = {} as Record<K, string>;
+  try {
+    for (const key of Object.keys(spec) as K[]) {
+      const [varName, fallback] = spec[key];
+      probe.style.color = '';
+      probe.style.color = `var(${varName})`;
+      const computed = getComputedStyle(probe).color;
+      out[key] = computed && !computed.includes('light-dark(') ? computed : fallback;
+    }
+  } finally {
+    probe.remove();
+  }
+  return out;
+}
+
 function readCanvasPalette(el: HTMLElement): CanvasPalette {
-  const cs = getComputedStyle(el);
-  const read = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
-  return {
-    bg: read('--surface-sunken', '#0a0b0e'),
-    border: read('--border-subtle', '#232733'),
-    muted: read('--text-muted', '#747b8c'),
-    accent: read('--accent-primary', '#f0a500'),
-    success: read('--status-success', '#34d399'),
-    danger: read('--status-danger', '#f87171'),
-    info: read('--status-info', '#38bdf8'),
-  };
+  return resolveCanvasTokens(el, {
+    bg: ['--surface-sunken', '#0a0b0e'],
+    border: ['--border-subtle', '#232733'],
+    textPrimary: ['--text-primary', '#ededf0'],
+    muted: ['--text-muted', '#747b8c'],
+    accent: ['--accent-primary', '#6b77f8'],
+    success: ['--status-success', '#34d399'],
+    danger: ['--status-danger', '#f87171'],
+    info: ['--status-info', '#38bdf8'],
+  });
 }
 
 /** High-DPI 60fps oscilloscope showing live guitar audio envelope overlaid on the metronome beat grid. */
@@ -99,7 +124,7 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      const { bg, border, muted, accent, success, danger, info } = palette;
+      const { bg, border, textPrimary, muted, accent, success, danger, info } = palette;
 
       const padTop = 26;
       const padBottom = 28;
@@ -123,22 +148,28 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
         const isTarget = isTargetSlot(pattern, slot);
 
         if (isTarget && !isRest) {
-          ctx.fillStyle = 'rgba(240, 165, 0, 0.10)';
+          ctx.save();
+          ctx.fillStyle = accent;
+          ctx.globalAlpha = 0.12;
           ctx.fillRect(x - tightBandWidthPx, plotTop, tightBandWidthPx * 2, plotHeight);
+          ctx.restore();
         }
 
+        ctx.save();
         ctx.beginPath();
         ctx.moveTo(x + 0.5, plotTop);
         ctx.lineTo(x + 0.5, plotBottom);
-        ctx.strokeStyle = isBeat
-          ? isRest
-            ? muted
-            : accent
-          : isTarget && !isRest
-            ? 'rgba(240, 165, 0, 0.45)'
-            : border;
+        if (isBeat) {
+          ctx.strokeStyle = isRest ? muted : accent;
+        } else if (isTarget && !isRest) {
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = 0.45;
+        } else {
+          ctx.strokeStyle = border;
+        }
         ctx.lineWidth = isBeat ? 1.5 : 1;
         ctx.stroke();
+        ctx.restore();
 
         // Top beat numbers & bottom pick labels centered directly over each step box
         ctx.font = '600 11px "JetBrains Mono", monospace';
@@ -253,7 +284,7 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
         ctx.beginPath();
         ctx.moveTo(playheadX, plotTop);
         ctx.lineTo(playheadX, plotBottom);
-        ctx.strokeStyle = '#ffffff';
+        ctx.strokeStyle = textPrimary;
         ctx.lineWidth = 2;
         ctx.stroke();
       }
@@ -306,17 +337,25 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
         : null;
     resizeObserver?.observe(canvas);
 
+    const refreshPalette = () => {
+      palette = readCanvasPalette(wrap);
+      if (!isActive && isVisible) drawFrame();
+    };
+
+    const metaScheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
     const themeObserver =
-      typeof MutationObserver !== 'undefined'
-        ? new MutationObserver(() => {
-            palette = readCanvasPalette(wrap);
-            if (!isActive && isVisible) drawFrame();
-          })
+      typeof MutationObserver !== 'undefined' && metaScheme
+        ? new MutationObserver(refreshPalette)
         : null;
-    themeObserver?.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme', 'class', 'style'],
-    });
+    if (themeObserver && metaScheme) {
+      themeObserver.observe(metaScheme, {
+        attributes: true,
+        attributeFilter: ['content'],
+      });
+    }
+    const schemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
+    schemeQuery?.addEventListener('change', refreshPalette);
+    window.addEventListener('gt:theme-changed', refreshPalette);
 
     const onVisibilityState = (event: Event) => {
       const skipped = (event as Event & { skipped?: boolean }).skipped === true;
@@ -346,6 +385,8 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
       stopLoop();
       resizeObserver?.disconnect();
       themeObserver?.disconnect();
+      schemeQuery?.removeEventListener('change', refreshPalette);
+      window.removeEventListener('gt:theme-changed', refreshPalette);
       wrap.removeEventListener('contentvisibilityautostatechange', onVisibilityState);
       observer?.disconnect();
     };

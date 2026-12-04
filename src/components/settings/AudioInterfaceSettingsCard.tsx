@@ -86,7 +86,11 @@ export function AudioInterfaceSettingsCard() {
         </div>
       </div>
 
-      {error && <div className={`${styles.banner} ${styles.banner_danger}`}>{error}</div>}
+      {error && (
+        <div className={`${styles.banner} ${styles.banner_danger}`} role="alert">
+          {error}
+        </div>
+      )}
 
       <div className={styles.audioGrid}>
         <label className={styles.audioField}>

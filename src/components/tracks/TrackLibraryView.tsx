@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/useI18n';
 import { formatTrackFileSize, formatTrackTime } from '../../tracks/audioWaveforms';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
@@ -22,10 +23,10 @@ function pipelineLabel(mode: TrackJobRecord['mode']): string {
   return 'HT-Demucs 6s';
 }
 
-function formatCreatedDate(iso: string): string {
+function formatCreatedDate(iso: string, locale: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat(locale, {
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
@@ -51,6 +52,7 @@ export function TrackLibraryView({
   onContextMenuTrack,
   onRequestDeleteJob,
 }: TrackLibraryViewProps) {
+  const { locale } = useI18n();
   if (jobs.length === 0 && isLoading) {
     return (
       <Card className={styles.emptyCard}>
@@ -198,7 +200,7 @@ export function TrackLibraryView({
 
                 <div className={styles.metaCell}>
                   <span className={`${styles.metaSecondary} mono-tabular`}>
-                    {formatCreatedDate(job.created_at)}
+                    {formatCreatedDate(job.created_at, locale)}
                   </span>
                 </div>
               </button>

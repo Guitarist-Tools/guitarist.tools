@@ -572,44 +572,47 @@ export function useMultiTrackAudio(
   }, []);
 
   useEffect(() => {
-    if (stems.length === 0) return () => stopActiveSources();
-
+    const abortController = new AbortController();
     let isCancelled = false;
-    const { ctx } = ensureAudioOutputBus();
 
-    void loadAndDecodeStems(ctx, apiBaseUrl, jobId, stems)
-      .then((decoded) => {
-        if (isCancelled) return;
-        buffersRef.current = decoded.buffers;
-        durationRef.current = decoded.duration;
-        setWaveforms(decoded.waveforms);
-        setDuration(decoded.duration);
-        setLoadError(null);
-        setIsLoading(false);
+    if (stems.length > 0) {
+      const { ctx } = ensureAudioOutputBus();
 
-        const targetInitialPos =
-          pendingSeekRef.current !== null
-            ? pendingSeekRef.current
-            : offsetSecondsRef.current <= 0.01 &&
-                activeLoopRef.current &&
-                activeLoopRef.current.startTime > 0.05
-              ? activeLoopRef.current.startTime
-              : null;
-        pendingSeekRef.current = null;
-        if (targetInitialPos !== null && decoded.duration > 0) {
-          const clamped = Math.max(0, Math.min(targetInitialPos, decoded.duration));
-          offsetSecondsRef.current = clamped;
-          emitPlaybackTime(clamped, true);
-        }
-      })
-      .catch((error: unknown) => {
-        if (isCancelled) return;
-        setLoadError(error instanceof Error ? error.message : 'Failed to decode audio stems.');
-        setIsLoading(false);
-      });
+      void loadAndDecodeStems(ctx, apiBaseUrl, jobId, stems, abortController.signal)
+        .then((decoded) => {
+          if (isCancelled) return;
+          buffersRef.current = decoded.buffers;
+          durationRef.current = decoded.duration;
+          setWaveforms(decoded.waveforms);
+          setDuration(decoded.duration);
+          setLoadError(null);
+          setIsLoading(false);
+
+          const targetInitialPos =
+            pendingSeekRef.current !== null
+              ? pendingSeekRef.current
+              : offsetSecondsRef.current <= 0.01 &&
+                  activeLoopRef.current &&
+                  activeLoopRef.current.startTime > 0.05
+                ? activeLoopRef.current.startTime
+                : null;
+          pendingSeekRef.current = null;
+          if (targetInitialPos !== null && decoded.duration > 0) {
+            const clamped = Math.max(0, Math.min(targetInitialPos, decoded.duration));
+            offsetSecondsRef.current = clamped;
+            emitPlaybackTime(clamped, true);
+          }
+        })
+        .catch((error: unknown) => {
+          if (isCancelled || abortController.signal.aborted) return;
+          setLoadError(error instanceof Error ? error.message : 'Failed to decode audio stems.');
+          setIsLoading(false);
+        });
+    }
 
     return () => {
       isCancelled = true;
+      abortController.abort();
       playSessionIdRef.current += 1;
       isPlayingRef.current = false;
       stopActiveSources();

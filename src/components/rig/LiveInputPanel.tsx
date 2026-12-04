@@ -119,10 +119,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             />
           </div>
           <label className={styles.trim}>
-            <span>
-              Input trim {snap.trimDb > 0 ? '+' : ''}
-              {snap.trimDb.toFixed(1)} dB
-            </span>
+            <span>Trim</span>
             <input
               type="range"
               min={MONITOR_TRIM_MIN_DB}
@@ -131,6 +128,10 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
               value={snap.trimDb}
               onChange={(e) => rig.setTrimDb(Number(e.target.value))}
             />
+            <span className={styles.trimValue}>
+              {snap.trimDb > 0 ? '+' : ''}
+              {snap.trimDb.toFixed(1)} dB
+            </span>
           </label>
         </div>
         <p className={`${styles.status} ${snap.status === 'error' ? styles.statusError : ''}`} aria-live="polite">

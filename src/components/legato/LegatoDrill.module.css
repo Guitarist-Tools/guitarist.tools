@@ -158,15 +158,20 @@
   }
 
   .stageHeader {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
     gap: var(--space-3);
   }
 
   .stageHeader > div {
     min-inline-size: 0;
+  }
+
+  @media (max-width: 640px) {
+    .stageHeader {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .kicker {

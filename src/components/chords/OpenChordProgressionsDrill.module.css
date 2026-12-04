@@ -532,26 +532,33 @@
   /* ─── Strumming Pattern Lane ─── */
   .strumPickers {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 0.45rem;
     flex: 1 1 100%;
     min-block-size: 2.15rem;
+    min-inline-size: 0;
   }
 
   .patternPicker {
-    flex: 1 1 13rem;
-    min-width: 12rem;
+    flex: 1 1 11rem;
+    min-inline-size: 0;
   }
 
   .progressionPickerCompact {
     flex: 0 1 11rem;
-    min-width: 9rem;
+    min-inline-size: 0;
   }
 
   .singleChordPicker {
-    flex: 0 1 8.5rem;
-    min-width: 7rem;
+    flex: 0 1 7.5rem;
+    min-inline-size: 0;
+  }
+
+  @media (max-width: 720px) {
+    .strumPickers {
+      flex-wrap: wrap;
+    }
   }
 
   .patternPicker select,

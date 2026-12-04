@@ -4,6 +4,7 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
+import { trackWebPageView } from '../../utils/analytics';
 import { AppToastHost } from '../ui/AppToastHost';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
@@ -72,10 +73,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     location.pathname.startsWith('/tabs');
 
   // Keep document.title synchronized with the active SPA route & language (WCAG 2.4.2)
+  // and emit SPA page_view events to Google Analytics / GTM on web deployments.
   useEffect(() => {
     const entry = ROUTE_TITLES.find((r) => r.match(location.pathname));
-    document.title = entry ? t(entry.titleKey) : 'guitarist.tools — Studio Precision Practice';
-  }, [location.pathname, t]);
+    const title = entry ? t(entry.titleKey) : 'guitarist.tools — Studio Precision Practice';
+    document.title = title;
+    trackWebPageView(location.pathname, location.search, title);
+  }, [location.pathname, location.search, t]);
 
   // Global Cmd/Ctrl+K shortcut for Quick Command Palette
   useEffect(() => {

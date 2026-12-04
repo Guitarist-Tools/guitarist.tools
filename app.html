@@ -40,6 +40,26 @@
       href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=block"
     />
     <title>guitarist.tools — Studio Precision Practice</title>
+    <script>
+      (function () {
+        var isDesktop =
+          typeof window !== 'undefined' &&
+          (Boolean(window.__TAURI_INTERNALS__ || window.__TAURI__) ||
+            window.location.protocol === 'tauri:' ||
+            window.location.hostname === 'tauri.localhost');
+        if (isDesktop) return;
+        window.dataLayer = window.dataLayer || [];
+        window.dataLayer.push({ 'gtm.start': new Date().getTime(), event: 'gtm.js' });
+        window.gtag = function () {
+          window.dataLayer.push(arguments);
+        };
+        window.gtag('js', new Date());
+        var script = document.createElement('script');
+        script.async = true;
+        script.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-P8GJ34VT';
+        document.head.appendChild(script);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

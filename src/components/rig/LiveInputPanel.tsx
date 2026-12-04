@@ -1,7 +1,12 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { PedalboardConfig } from '../../domain/pedalboard';
 import { classifyMonitorLatency, MONITOR_TRIM_MAX_DB, MONITOR_TRIM_MIN_DB } from '../../audio/liveMonitorMath';
-import { NativeLiveRig, peakToMeter, type NativeLiveRigSnapshot } from '../../audio/nativeLiveRig';
+import {
+  LIVE_BUFFER_OPTIONS,
+  NativeLiveRig,
+  peakToMeter,
+  type NativeLiveRigSnapshot,
+} from '../../audio/nativeLiveRig';
 import { isTauriRuntime, listNativeAudioDevices, loadNativeAudioPrefs } from '../../audio/nativeRhythmBridge';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
 import styles from './LiveInputPanel.module.css';
@@ -9,7 +14,7 @@ import styles from './LiveInputPanel.module.css';
 const LATENCY_NOTE = {
   tight: 'tight',
   playable: 'playable',
-  noticeable: 'noticeable lag. Try a smaller buffer in your interface settings',
+  noticeable: 'noticeable lag. Try a smaller buffer',
 } as const;
 
 function describeStatus(snap: NativeLiveRigSnapshot): string {
@@ -20,7 +25,9 @@ function describeStatus(snap: NativeLiveRigSnapshot): string {
   const parts = [
     rig.inputDevice === rig.outputDevice ? rig.inputDevice : `${rig.inputDevice} → ${rig.outputDevice}`,
     `${(rig.sampleRate / 1000).toFixed(1)} kHz`,
-    `${rig.bufferFrames} samples`,
+    rig.bufferFrames === snap.bufferFrames
+      ? `${rig.bufferFrames} samples`
+      : `${rig.bufferFrames} samples (the interface doesn't support ${snap.bufferFrames})`,
     `~${rig.latencyMs.toFixed(1)} ms (${LATENCY_NOTE[classifyMonitorLatency(rig.latencyMs)]})`,
   ];
   if (rig.modelSampleRate) parts.push(`amp resampled to ${(rig.modelSampleRate / 1000).toFixed(0)} kHz`);
@@ -33,7 +40,9 @@ function describeNotes(snap: NativeLiveRigSnapshot): string | null {
   if (snap.loadError) notes.push(snap.loadError);
   const unsupported = snap.rig?.unsupportedPedals ?? [];
   if (unsupported.length > 0) notes.push(`Not available live yet, so bypassed: ${unsupported.join(', ')}.`);
-  if (snap.rig && snap.rig.underruns > 0) notes.push(`${snap.rig.underruns} dropouts. Try a larger buffer.`);
+  if (snap.rig && snap.rig.underruns > 0) {
+    notes.push(`${snap.rig.underruns} dropout${snap.rig.underruns === 1 ? '' : 's'}. If you hear clicks, try a larger buffer.`);
+  }
   return notes.length > 0 ? notes.join(' ') : null;
 }
 
@@ -73,6 +82,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const [rig] = useState(() => new NativeLiveRig());
   const snap = useSyncExternalStore(rig.subscribe, rig.getSnapshot);
   const channelCount = useInputChannelCount(snap.rig?.inputChannels);
+  const sampleRate = snap.rig?.sampleRate ?? 48_000;
 
   useEffect(() => () => void rig.stop(), [rig]);
   useEffect(() => {
@@ -105,6 +115,20 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
               {Array.from({ length: channelCount }, (_, i) => (
                 <option key={i} value={i}>
                   Ch {i + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={styles.field}>
+            <span>Buffer</span>
+            <select
+              value={snap.bufferFrames}
+              disabled={snap.status === 'connecting'}
+              onChange={(e) => void rig.setBufferFrames(Number(e.target.value))}
+            >
+              {LIVE_BUFFER_OPTIONS.map((frames) => (
+                <option key={frames} value={frames}>
+                  {frames} ({((frames / sampleRate) * 1000).toFixed(1)} ms)
                 </option>
               ))}
             </select>

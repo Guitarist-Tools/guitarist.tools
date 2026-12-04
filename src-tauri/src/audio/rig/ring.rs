@@ -64,21 +64,32 @@ impl SampleRing {
     }
 }
 
-/// Keeps the FIFO near its target fill when input and output clocks drift apart
-/// (e.g. a USB interface in and MacBook speakers out).
+/// How much audio the FIFO holds back between input and output.
+///
+/// It starts with one buffer. If the output callback still runs dry (the two callbacks run on
+/// separate threads and their timing varies by device), each underrun after warm-up adds one
+/// buffer of cushion, up to `MAX_EXTRA_BUFFERS`, and the stream settles. Above
+/// `ceiling` (clock drift between two devices) the oldest samples are dropped back to `target`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DriftPolicy {
+    buffer: usize,
     /// Fill to wait for before starting, and to return to after an underrun.
     pub target: usize,
-    /// Above this fill the oldest samples are dropped back down to `target`.
     pub ceiling: usize,
 }
 
+const MAX_EXTRA_BUFFERS: usize = 2;
+
 impl DriftPolicy {
-    /// Target one input buffer of cushion; tolerate two more before trimming.
     pub fn for_buffer(buffer_frames: usize) -> Self {
-        let target = buffer_frames.max(16);
-        Self { target, ceiling: target * 3 }
+        let buffer = buffer_frames.max(16);
+        Self { buffer, target: buffer, ceiling: buffer * 3 }
+    }
+
+    /// One more buffer of cushion after an underrun, until the maximum.
+    pub fn grown(self) -> Self {
+        let target = (self.target + self.buffer).min(self.buffer * (1 + MAX_EXTRA_BUFFERS));
+        Self { target, ceiling: target + self.buffer * 2, ..self }
     }
 
     /// Samples to drop given the current fill.
@@ -159,5 +170,17 @@ mod tests {
         assert_eq!(p.excess(64), 0);
         assert_eq!(p.excess(192), 0);
         assert_eq!(p.excess(200), 136);
+    }
+
+    #[test]
+    fn drift_policy_grows_cushion_up_to_three_buffers() {
+        let p = DriftPolicy::for_buffer(128);
+        assert_eq!(p.target, 128);
+        let p = p.grown();
+        assert_eq!((p.target, p.ceiling), (256, 512));
+        let p = p.grown().grown().grown();
+        assert_eq!((p.target, p.ceiling), (384, 640));
+        assert_eq!(p.excess(640), 0);
+        assert_eq!(p.excess(700), 700 - 384);
     }
 }

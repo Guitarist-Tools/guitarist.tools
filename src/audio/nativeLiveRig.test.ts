@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultPedalboard, createPedalInstance } from '../domain/pedalboard';
-import { buildPedalSpecs, buildRigParams, peakToMeter } from './nativeLiveRig';
+import { buildPedalSpecs, buildRigParams, normalizeBufferFrames, peakToMeter } from './nativeLiveRig';
 
 describe('buildRigParams', () => {
   it('copies the amp settings and clamps trim', () => {
@@ -52,5 +52,14 @@ describe('peakToMeter', () => {
     expect(peakToMeter(2)).toBe(1);
     expect(peakToMeter(0.001)).toBeCloseTo(0, 5);
     expect(peakToMeter(10 ** (-30 / 20))).toBeCloseTo(0.5, 5);
+  });
+});
+
+describe('normalizeBufferFrames', () => {
+  it('keeps the offered sizes and falls back to 64', () => {
+    for (const n of [32, 64, 128, 256]) expect(normalizeBufferFrames(n)).toBe(n);
+    expect(normalizeBufferFrames(100)).toBe(64);
+    expect(normalizeBufferFrames(Number.NaN)).toBe(64);
+    expect(normalizeBufferFrames(1024)).toBe(64);
   });
 });

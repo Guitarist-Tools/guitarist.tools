@@ -39,10 +39,14 @@ pub struct LiveRigStatus {
     pub input_is_interface: bool,
     pub sample_rate: u32,
     pub buffer_frames: u32,
-    /// Everything between string and speaker: `hardware_latency_ms` plus resampling, in ms.
+    /// Everything between string and speaker, in ms: interface round trip + cushion + resampling.
     pub latency_ms: f64,
-    /// Interface round trip plus the input→output cushion, in ms.
+    /// The interface's own round trip (buffers, converters, driver), in ms.
     pub hardware_latency_ms: f64,
+    /// Audio held between input and output to ride out callback timing, in ms.
+    pub cushion_ms: f64,
+    /// Added by resampling the amp model to its capture rate, in ms.
+    pub resample_ms: f64,
     /// Peak input level since the last status read, 0–1 of full scale.
     pub input_peak: f32,
     /// Zero-based interface channel the guitar is being read from.
@@ -84,6 +88,8 @@ enum OwnerCommand {
 struct Meters {
     input_peak_bits: AtomicU32,
     input_channel: AtomicU32,
+    /// Current input→output cushion in frames (grows after underruns).
+    cushion_frames: AtomicU32,
     underruns: AtomicU64,
     model_loaded: AtomicBool,
     output_open: AtomicBool,
@@ -201,6 +207,9 @@ impl LiveRigEngine {
         if s.running {
             s.input_peak = f32::from_bits(self.meters.input_peak_bits.swap(0, Ordering::Relaxed));
             s.input_channel = self.meters.input_channel.load(Ordering::Relaxed);
+            let cushion = self.meters.cushion_frames.load(Ordering::Relaxed) as f64;
+            s.cushion_ms = cushion / s.sample_rate.max(1) as f64 * 1000.0;
+            s.latency_ms = ((s.hardware_latency_ms + s.cushion_ms + s.resample_ms) * 10.0).round() / 10.0;
             s.underruns = self.meters.underruns.load(Ordering::Relaxed);
             s.output_open = self.meters.output_open.load(Ordering::Relaxed);
             s.model_loaded = self.meters.model_loaded.load(Ordering::Relaxed);
@@ -233,12 +242,11 @@ impl LiveRigEngine {
         };
         if let Ok(mut st) = self.status.lock() {
             st.model_sample_rate = loaded.as_ref().filter(|m| m.is_resampled()).map(|m| m.expected_sample_rate());
-            let resample_ms = if st.model_sample_rate.is_some() {
+            st.resample_ms = if st.model_sample_rate.is_some() {
                 BRIDGE_LATENCY_SAMPLES as f64 / device_sr as f64 * 1000.0
             } else {
                 0.0
             };
-            st.latency_ms = ((st.hardware_latency_ms + resample_ms) * 10.0).round() / 10.0;
         }
         self.send(RigCommand::Model(loaded));
         Ok(())
@@ -349,6 +357,7 @@ fn open_rig_streams(
     let ring = SampleRing::new((policy.ceiling * 4).max(8192));
 
     meters.underruns.store(0, Ordering::Relaxed);
+    meters.cushion_frames.store(policy.target as u32, Ordering::Relaxed);
     meters.input_peak_bits.store(0, Ordering::Relaxed);
     meters.output_open.store(false, Ordering::Relaxed);
     meters.model_loaded.store(false, Ordering::Relaxed);
@@ -369,6 +378,9 @@ fn open_rig_streams(
             garbage_tx,
             meters: Arc::clone(meters),
             started: false,
+            rendered: 0,
+            // The first callbacks after opening a device often arrive unevenly.
+            warmup_frames: sr as u64 / 2,
             left: vec![0.0; MAX_BLOCK],
             right: vec![0.0; MAX_BLOCK],
         },
@@ -377,7 +389,6 @@ fn open_rig_streams(
     output_stream.play().map_err(|e| format!("Could not start {out_name}: {e}"))?;
 
     let hal = query_hal_latency(&in_name, &out_name, sr, buffer_frames, in_spec.config.channels, out_spec.config.channels);
-    let cushion_ms = policy.target as f64 / sr as f64 * 1000.0;
     let status = LiveRigStatus {
         running: true,
         input_is_interface: is_guitar_interface_or_modeler(&in_name),
@@ -386,8 +397,7 @@ fn open_rig_streams(
         sample_rate: sr,
         buffer_frames,
         input_channels: in_spec.config.channels,
-        hardware_latency_ms: hal.round_trip_hardware_ms + cushion_ms,
-        latency_ms: ((hal.round_trip_hardware_ms + cushion_ms) * 10.0).round() / 10.0,
+        hardware_latency_ms: hal.round_trip_hardware_ms,
         ..LiveRigStatus::default()
     };
     Ok((Running { _input: input_stream, _output: output_stream }, status, rig_tx))
@@ -455,6 +465,9 @@ struct OutputState {
     garbage_tx: Sender<Garbage>,
     meters: Arc<Meters>,
     started: bool,
+    /// Frames rendered since the streams opened; early hiccups don't grow the cushion.
+    rendered: u64,
+    warmup_frames: u64,
     left: Vec<f32>,
     right: Vec<f32>,
 }
@@ -507,9 +520,14 @@ impl OutputState {
                 }
             };
         }
+        self.rendered += n as u64;
         if short {
             self.meters.underruns.fetch_add(1, Ordering::Relaxed);
-            // Re-buffer to the target cushion instead of crackling sample by sample.
+            // Re-buffer instead of crackling sample by sample; after warm-up, with more cushion.
+            if self.rendered > self.warmup_frames {
+                self.policy = self.policy.grown();
+                self.meters.cushion_frames.store(self.policy.target as u32, Ordering::Relaxed);
+            }
             self.started = false;
         }
         self.chain.process_stereo(&mut self.left[..n], &mut self.right[..n]);
@@ -613,5 +631,38 @@ mod tests {
         assert!(after.underruns <= 2, "underruns {}", after.underruns);
         engine.stop();
         assert!(!engine.status().running);
+    }
+
+    /// Restarts at each buffer size while running, as the UI's Buffer setting does; output kept
+    /// closed (silent). `cargo test --release -- --ignored live_rig_buffer_sizes --nocapture`
+    #[test]
+    #[ignore]
+    fn live_rig_buffer_sizes_on_real_devices() {
+        let engine = LiveRigEngine::new();
+        let models = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../public/nam/models/5153.nam");
+        engine.set_params(RigParams::default()).unwrap();
+        engine.load_model(Some(std::fs::read_to_string(models).unwrap())).unwrap();
+        engine
+            .set_pedals(vec![crate::audio::rig::pedals::PedalSpec {
+                kind: "reverb".into(),
+                position: "post".into(),
+                params: Default::default(),
+            }])
+            .unwrap();
+        for frames in [64u32, 32, 128, 256] {
+            let started = engine
+                .start(LiveRigStartConfig { input_device: None, output_device: None, buffer_frames: frames, input_channel: 0 })
+                .expect("start");
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let s = engine.status();
+            println!(
+                "requested {frames:3}: running at {:3} frames, ~{:.1} ms, model {}, underruns {}",
+                s.buffer_frames, s.latency_ms, s.model_loaded, s.underruns
+            );
+            assert!(s.underruns <= 2, "settles after at most a couple of underruns");
+            assert_eq!(started.buffer_frames, s.buffer_frames);
+            assert!(s.running && s.model_loaded, "rig state survives a restart");
+        }
+        engine.stop();
     }
 }

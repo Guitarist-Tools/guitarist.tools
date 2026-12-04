@@ -11,8 +11,11 @@ export interface NativeRigStatus {
   inputIsInterface: boolean;
   sampleRate: number;
   bufferFrames: number;
+  /** Total: interface round trip + cushion + resampling. */
   latencyMs: number;
   hardwareLatencyMs: number;
+  cushionMs: number;
+  resampleMs: number;
   inputPeak: number;
   inputChannel: number;
   inputChannels: number;
@@ -54,15 +57,25 @@ export interface NativeLiveRigSnapshot {
   loadError: string | null;
   trimDb: number;
   inputChannel: number;
+  /** Requested buffer size; the interface may run another (see `rig.bufferFrames`). */
+  bufferFrames: number;
   /** Live but waiting for the user to confirm headphones on a non-interface input. */
   awaitingHeadphones: boolean;
 }
 
 const LIVE_VOLUME = 0.85;
-const BUFFER_FRAMES = 64;
 const POLL_MS = 125;
 const STORAGE_TRIM_DB = 'gt_live_rig_trim_db';
 const STORAGE_CHANNEL = 'gt_live_rig_input_channel';
+const STORAGE_BUFFER = 'gt_live_rig_buffer_frames';
+
+/** Same choices as the rhythm engine's latency bench. */
+export const LIVE_BUFFER_OPTIONS = [32, 64, 128, 256] as const;
+export const DEFAULT_LIVE_BUFFER = 64;
+
+export function normalizeBufferFrames(value: number): number {
+  return (LIVE_BUFFER_OPTIONS as readonly number[]).includes(value) ? value : DEFAULT_LIVE_BUFFER;
+}
 
 export function buildRigParams(board: PedalboardConfig, trimDb: number): NativeRigParams {
   const { nam } = board;
@@ -142,6 +155,7 @@ export class NativeLiveRig {
     loadError: null,
     trimDb: clampTrimDb(readNumber(STORAGE_TRIM_DB, 0)),
     inputChannel: Math.max(0, Math.round(readNumber(STORAGE_CHANNEL, 0))),
+    bufferFrames: normalizeBufferFrames(readNumber(STORAGE_BUFFER, DEFAULT_LIVE_BUFFER)),
     awaitingHeadphones: false,
   };
   private listeners = new Set<() => void>();
@@ -170,14 +184,7 @@ export class NativeLiveRig {
     try {
       const prefs = loadNativeAudioPrefs();
       await invoke('live_rig_set_params', { params: buildRigParams(board, this.snapshot.trimDb) });
-      const rig = await invoke<NativeRigStatus>('live_rig_start', {
-        config: {
-          inputDevice: prefs.inputDevice,
-          outputDevice: prefs.outputDevice,
-          bufferFrames: BUFFER_FRAMES,
-          inputChannel: this.snapshot.inputChannel,
-        },
-      });
+      const rig = await this.openStreams(prefs.inputDevice, prefs.outputDevice);
       if (session !== this.session) return;
       const safe = rig.inputIsInterface || this.micOutputAllowed;
       if (safe) await invoke('live_rig_set_output_open', { open: true });
@@ -199,6 +206,41 @@ export class NativeLiveRig {
     } catch (err) {
       this.update({ status: 'error', error: errorText(err) });
     }
+  }
+
+  /**
+   * Changes the buffer size. While live this reopens only the streams: the engine keeps the rig
+   * (settings, model, IR, pedals) and the output reopens without asking again.
+   */
+  public async setBufferFrames(frames: number): Promise<void> {
+    const bufferFrames = normalizeBufferFrames(frames);
+    writeNumber(STORAGE_BUFFER, bufferFrames);
+    this.update({ bufferFrames });
+    if (this.snapshot.status !== 'live') return;
+    const session = this.session;
+    const wasOpen = !this.snapshot.awaitingHeadphones;
+    try {
+      const prefs = loadNativeAudioPrefs();
+      const rig = await this.openStreams(prefs.inputDevice, prefs.outputDevice);
+      if (session !== this.session) return;
+      if (wasOpen) await invoke('live_rig_set_output_open', { open: true });
+      this.update({ rig });
+    } catch (err) {
+      if (session !== this.session) return;
+      this.stopPolling();
+      this.update({ status: 'error', error: errorText(err), rig: null });
+    }
+  }
+
+  private openStreams(inputDevice: string | null, outputDevice: string | null): Promise<NativeRigStatus> {
+    return invoke<NativeRigStatus>('live_rig_start', {
+      config: {
+        inputDevice,
+        outputDevice,
+        bufferFrames: this.snapshot.bufferFrames,
+        inputChannel: this.snapshot.inputChannel,
+      },
+    });
   }
 
   public confirmHeadphones(): void {

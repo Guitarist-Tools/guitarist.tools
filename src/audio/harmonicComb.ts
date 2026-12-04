@@ -26,7 +26,7 @@ const MIN_FREQ_HZ = 30.0;
 const MAX_FREQ_HZ = 1400.0;
 const MIN_CLARITY = 0.65;
 const YIN_THRESHOLD = 0.25;
-const TARGET_INTERNAL_RATE_HZ = 8000;
+const TARGET_INTERNAL_RATE_HZ = 16000;
 const AA_CUTOFF_HZ = 2200;
 const BUTTERWORTH_Q1 = 0.5411961;
 const BUTTERWORTH_Q2 = 1.30656296;
@@ -264,7 +264,7 @@ export function detectDecimatedGuitarPitch(
 
   const betterTau = finalMin.lag;
   const frequency =
-    decimFactor > 1 && betterTau < 32
+    decimFactor > 1 && betterTau < 64
       ? sampleRate / refineHighFreqLag(samples, mean, betterTau * decimFactor, decimFactor)
       : internalSr / betterTau;
   if (frequency < MIN_FREQ_HZ || frequency > MAX_FREQ_HZ) return null;

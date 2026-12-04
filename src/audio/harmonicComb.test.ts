@@ -79,17 +79,52 @@ describe('decimated YIN pitch detection (6-, 7-, and 8-string)', () => {
       }
     }
 
-    // Regression: Hold e-13 (F5 = 698.46 Hz) + Bend B-16 (D#5 -> F5) unison bend
-    const fTarget = 440 * Math.pow(2, (77 - 69) / 12);
-    const fBase = 440 * Math.pow(2, (75 - 69) / 12);
-    for (const bendCents of [185, 190, 195, 200, 205]) {
-      const fBend = fBase * Math.pow(2, bendCents / 1200);
-      const buf = synthGuitarNotes([fTarget, fBend], 48_000, 4096);
-      const res = detectDecimatedGuitarPitch(buf, 48_000, 0.004);
-      expect(res, `unison bend=${bendCents}c`).not.toBeNull();
-      expect(res!.midiNote, `unison bend=${bendCents}c`).toBe(77);
-      const errFromTarget = Math.abs(1200 * Math.log2(res!.frequency / fTarget));
-      expect(errFromTarget, `unison bend=${bendCents}c`).toBeLessThan(12);
+    // Regression: Hold e-13 (F5 = 698.46 Hz) + Bend B-16 (D#5 -> F5) and
+    // Hold B-14 (C#5 = 554.37 Hz) + Bend G-16 (B4 -> C#5) across bridge-pickup harmonics & all 12 relative phases
+    const bridgeHarmonics = [0.06, 0.14, 0.12, 0.08, 0.05];
+    for (const [label, targetMidi, baseMidi] of [
+      ['F5 (e-13 + B-16)', 77, 75],
+      ['C#5 (B-14 + G-16)', 73, 71],
+    ] as const) {
+      const fTarget = 440 * Math.pow(2, (targetMidi - 69) / 12);
+      const fBase = 440 * Math.pow(2, (baseMidi - 69) / 12);
+
+      for (const bendCents of [185, 190, 195, 200, 205]) {
+        const fBend = fBase * Math.pow(2, bendCents / 1200);
+        const buf = synthGuitarNotes([fTarget, fBend], 48_000, 4096);
+        const res = detectDecimatedGuitarPitch(buf, 48_000, 0.004);
+        expect(res, `${label} bend=${bendCents}c`).not.toBeNull();
+        expect(res!.midiNote, `${label} bend=${bendCents}c`).toBe(targetMidi);
+        const errFromTarget = Math.abs(1200 * Math.log2(res!.frequency / fTarget));
+        expect(errFromTarget, `${label} bend=${bendCents}c`).toBeLessThan(12);
+      }
+
+      // Sweep all 12 relative string phases at exact unison with bright bridge harmonics:
+      // must NEVER drop an octave down (11/12 lock directly on f0; exact pi cancellation is pure 2*f0)
+      let exactLocks = 0;
+      let octaveDrops = 0;
+      for (let p = 0; p < 12; p++) {
+        const phase = (p / 12) * Math.PI * 2;
+        const mix = new Float32Array(4096);
+        for (let i = 0; i < 4096; i++) {
+          const t = i / 48_000;
+          let s = 0;
+          for (let h = 0; h < bridgeHarmonics.length; h++) {
+            const amp = bridgeHarmonics[h]!;
+            s +=
+              amp * Math.sin(2 * Math.PI * fTarget * (h + 1) * t) +
+              amp * Math.sin(2 * Math.PI * fTarget * (h + 1) * t + phase * (h + 1));
+          }
+          mix[i] = s;
+        }
+        const res = detectDecimatedGuitarPitch(mix, 48_000, 0.004);
+        expect(res, `${label} phase=${p}`).not.toBeNull();
+        const errCents = 1200 * Math.log2(res!.frequency / fTarget);
+        if (Math.abs(errCents) < 10) exactLocks++;
+        if (errCents < -600) octaveDrops++;
+      }
+      expect(octaveDrops, `${label} octaveDrops`).toBe(0);
+      expect(exactLocks, `${label} exactLocks`).toBeGreaterThanOrEqual(11);
     }
   });
 });

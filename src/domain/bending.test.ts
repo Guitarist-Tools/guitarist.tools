@@ -108,6 +108,53 @@ describe('bending domain & intonation tracker', () => {
     expect(done.justLocked).toBe(true);
   });
 
+  it('tracks Hold e-13 + Bend B-16 -> F5 and Hold B-14 + Bend G-16 -> C#5 through unison phase nulls', () => {
+    const cases: Array<{ label: string; baseMidi: number; targetMidi: number }> = [
+      { label: 'Hold e-13 + Bend B-16 -> F5', baseMidi: 75, targetMidi: 77 },
+      { label: 'Hold B-14 + Bend G-16 -> C#5', baseMidi: 71, targetMidi: 73 },
+    ];
+
+    for (const c of cases) {
+      const prompt: BendPrompt = {
+        id: `unison-full-${c.targetMidi}`,
+        mode: 'unison',
+        interval: BEND_INTERVALS[2]!,
+        bendStringIndex: c.targetMidi === 77 ? 1 : 2,
+        bendStringLabel: c.targetMidi === 77 ? 'B' : 'G',
+        bendFret: 16,
+        baseMidi: c.baseMidi,
+        baseNoteName: c.targetMidi === 77 ? 'D#5' : 'B4',
+        targetMidiExact: c.targetMidi,
+        targetNoteName: c.targetMidi === 77 ? 'F5' : 'C#5',
+        targetCents: 200,
+        anchorStringIndex: c.targetMidi === 77 ? 0 : 1,
+        anchorStringLabel: c.targetMidi === 77 ? 'e' : 'B',
+        anchorFret: c.targetMidi === 77 ? 13 : 14,
+      };
+      const tracker = new BendIntonationTracker(prompt, 15);
+      const targetHz = midiToFrequencyHz(c.targetMidi);
+
+      // Overshooting +46c must remain sharp and never lock
+      const sharp = tracker.update(targetHz * Math.pow(2, 46 / 1200), 1000);
+      expect(sharp.zone, c.label).toBe('sharp');
+      expect(sharp.justLocked, c.label).toBe(false);
+
+      // Settle into unison, hit a momentary 180-deg phase-cancellation 2*f0 frame + brief glitch, then lock
+      expect(tracker.update(targetHz * Math.pow(2, -3 / 1200), 1100).zone, c.label).toBe('in-tune');
+      // 2nd harmonic (2*f0) from 180-deg unison phase cancellation folds cleanly into in-tune
+      const octaveFolded = tracker.update(targetHz * 2 * Math.pow(2, 2 / 1200), 1220);
+      expect(octaveFolded.zone, c.label).toBe('in-tune');
+      // Brief (< 75ms) out-of-range beat-null dropout does not wipe hold progress
+      const briefNull = tracker.update(targetHz * 0.5, 1260);
+      expect(briefNull.holdProgress, c.label).toBeGreaterThan(0.4);
+      expect(tracker.update(targetHz, 1300).zone, c.label).toBe('in-tune');
+
+      const locked = tracker.update(targetHz * Math.pow(2, 1 / 1200), 1460);
+      expect(locked.zone, c.label).toBe('locked');
+      expect(locked.justLocked, c.label).toBe(true);
+    }
+  });
+
   it('walks sequentially from startMidi to endMidi (ascending and descending) and wraps cleanly', () => {
     const asc = listBendCandidates({
       mode: 'regular',

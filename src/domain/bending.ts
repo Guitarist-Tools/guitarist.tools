@@ -597,6 +597,7 @@ export interface BendEvaluationSnapshot {
 const REGULAR_HOLD_MS = 260;
 const UNISON_HOLD_MS = 340;
 const GAP_RESET_MS = 220;
+const UNISON_GLITCH_GRACE_MS = 75;
 
 /**
  * Real-time intonation state machine for Regular & Unison guitar bends.
@@ -609,6 +610,7 @@ export class BendIntonationTracker {
 
   private sawBendRamp = false;
   private inZoneSinceMs: number | null = null;
+  private lastInZoneMs: number | null = null;
   private lastSampleMs: number | null = null;
   private zoneErrors: number[] = [];
   private locked = false;
@@ -632,6 +634,7 @@ export class BendIntonationTracker {
   public reset(): void {
     this.sawBendRamp = false;
     this.inZoneSinceMs = null;
+    this.lastInZoneMs = null;
     this.lastSampleMs = null;
     this.zoneErrors = [];
     this.locked = false;
@@ -651,9 +654,10 @@ export class BendIntonationTracker {
       };
     }
 
-    if (!Number.isFinite(frequencyHz) || frequencyHz < 65 || frequencyHz > 1600) {
+    if (!Number.isFinite(frequencyHz) || frequencyHz < 65 || frequencyHz > 2400) {
       if (this.lastSampleMs !== null && nowMs - this.lastSampleMs > GAP_RESET_MS) {
         this.inZoneSinceMs = null;
+        this.lastInZoneMs = null;
         this.zoneErrors = [];
       }
       return {
@@ -668,18 +672,40 @@ export class BendIntonationTracker {
     }
 
     const baseHz = midiToFrequencyHz(this.prompt.baseMidi);
-    const centsAboveBase = 1200 * Math.log2(frequencyHz / baseHz);
     const minTrackableCents = -75;
     const maxTrackableCents = this.prompt.targetCents + 140;
 
+    let centsAboveBase = 1200 * Math.log2(frequencyHz / baseHz);
+
+    // In unison double-stop bends, two strings at exact unison in ~180° phase opposition
+    // cancel their fundamental and double the 2nd harmonic (2*f0 = +1200¢). Fold pure
+    // octave-up unison readings back down so acoustic phase nulls never break lock tracking.
+    if (
+      this.prompt.mode === 'unison' &&
+      centsAboveBase >= minTrackableCents + 1200 &&
+      centsAboveBase <= maxTrackableCents + 1200
+    ) {
+      centsAboveBase -= 1200;
+    }
+
     if (centsAboveBase < minTrackableCents || centsAboveBase > maxTrackableCents) {
-      this.inZoneSinceMs = null;
-      this.zoneErrors = [];
+      const withinUnisonGrace =
+        this.prompt.mode === 'unison' &&
+        this.lastInZoneMs !== null &&
+        nowMs - this.lastInZoneMs <= UNISON_GLITCH_GRACE_MS;
+      if (!withinUnisonGrace) {
+        this.inZoneSinceMs = null;
+        this.lastInZoneMs = null;
+        this.zoneErrors = [];
+      }
       return {
         zone: 'idle',
         centsAboveBase: null,
         centsError: null,
-        holdProgress: 0,
+        holdProgress:
+          withinUnisonGrace && this.inZoneSinceMs !== null
+            ? Math.max(0, Math.min(1, (nowMs - this.inZoneSinceMs) / UNISON_HOLD_MS))
+            : 0,
         justLocked: false,
         sawBendRamp: this.sawBendRamp,
         lockedErrorCents: null,
@@ -705,9 +731,9 @@ export class BendIntonationTracker {
         this.inZoneSinceMs = nowMs;
         this.zoneErrors = [];
       }
+      this.lastInZoneMs = nowMs;
       this.zoneErrors.push(centsError);
 
-      // In unison mode, ensure pitch has settled (minimal beat-wobble spread) before locking
       const elapsed = nowMs - this.inZoneSinceMs;
       const holdProgress = Math.max(0, Math.min(1, elapsed / holdRequiredMs));
 
@@ -741,6 +767,7 @@ export class BendIntonationTracker {
 
     // Left the target band before holding long enough
     this.inZoneSinceMs = null;
+    this.lastInZoneMs = null;
     this.zoneErrors = [];
 
     return {

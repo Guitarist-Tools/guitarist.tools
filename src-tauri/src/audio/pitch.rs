@@ -16,7 +16,7 @@ const MIN_FREQ_HZ: f64 = 30.0;
 const MAX_FREQ_HZ: f64 = 1400.0; // High E fret 24 (1318.5 Hz) + full-step bend headroom
 const MIN_CLARITY: f64 = 0.65; // Rejects transient noise while tracking soft legato hammer-ons & pull-offs
 const YIN_THRESHOLD: f64 = 0.25;
-const TARGET_INTERNAL_RATE_HZ: f64 = 8000.0;
+const TARGET_INTERNAL_RATE_HZ: f64 = 16000.0;
 const AA_CUTOFF_HZ: f64 = 2200.0;
 // 4th-order Butterworth cascade section Q factors
 const BUTTERWORTH_Q1: f64 = 0.54119610;
@@ -262,8 +262,8 @@ pub fn detect_guitar_pitch(samples: &[f32], sample_rate: f64, min_rms: f32) -> O
         return None;
     }
 
-    // Refine high-fret lags (< 32 decimated samples) at full sample rate for sub-cent precision.
-    let frequency = if decim_factor > 1 && better_tau < 32.0 {
+    // Refine high-fret lags (< 64 decimated samples, i.e. > ~250 Hz) at full sample rate for sub-cent precision.
+    let frequency = if decim_factor > 1 && better_tau < 64.0 {
         sample_rate / refine_high_freq_lag(samples, mean, better_tau * decim_factor as f64, decim_factor)
     } else {
         internal_sr / better_tau
@@ -372,19 +372,52 @@ mod tests {
             }
         }
 
-        // Regression: Hold e-13 (F5 = 698.46 Hz) + Bend B-16 (D#5 -> F5)
+        // Regression: Hold e-13 (F5 = 698.46 Hz) + Bend B-16 and Hold B-14 (C#5 = 554.37 Hz) + Bend G-16
+        // across both near-unison bends and all 12 relative string phases with bright bridge-humbucker harmonics.
         let sr = 48_000.0_f64;
-        let f_target = 440.0 * 2.0_f64.powf((77 - 69) as f64 / 12.0);
-        let f_base = 440.0 * 2.0_f64.powf((75 - 69) as f64 / 12.0);
-        for bend_cents in [185.0_f64, 190.0, 195.0, 200.0, 205.0] {
-            let f_bend = f_base * 2.0_f64.powf(bend_cents / 1200.0);
-            let a = make_guitar_wave(f_target as f32, sr as f32, 3840);
-            let b = make_guitar_wave(f_bend as f32, sr as f32, 3840);
-            let mix: Vec<f32> = a.iter().zip(b.iter()).map(|(x, y)| x + y).collect();
-            let detected = detect_guitar_pitch(&mix, sr, 0.004)
-                .unwrap_or_else(|| panic!("should detect F5 unison bend at {bend_cents}c"));
-            assert_eq!(detected.midi_note, 77, "octave drop at unison {bend_cents}c");
-            assert!(detected.cents.abs() < 12.0);
+        let bridge_harms = [0.06_f32, 0.14, 0.12, 0.08, 0.05];
+        for (target_midi, base_midi) in [(77_i32, 75_i32), (73_i32, 71_i32)] {
+            let f_target = 440.0 * 2.0_f64.powf((target_midi - 69) as f64 / 12.0);
+            let f_base = 440.0 * 2.0_f64.powf((base_midi - 69) as f64 / 12.0);
+            for bend_cents in [185.0_f64, 190.0, 195.0, 200.0, 205.0] {
+                let f_bend = f_base * 2.0_f64.powf(bend_cents / 1200.0);
+                let a = make_guitar_wave(f_target as f32, sr as f32, 3840);
+                let b = make_guitar_wave(f_bend as f32, sr as f32, 3840);
+                let mix: Vec<f32> = a.iter().zip(b.iter()).map(|(x, y)| x + y).collect();
+                let detected = detect_guitar_pitch(&mix, sr, 0.004)
+                    .unwrap_or_else(|| panic!("should detect unison midi={target_midi} at {bend_cents}c"));
+                assert_eq!(detected.midi_note, target_midi, "octave drop at unison {bend_cents}c");
+                assert!(detected.cents.abs() < 12.0);
+            }
+
+            let mut exact_locks = 0;
+            let mut octave_drops = 0;
+            for p in 0..12 {
+                let phase = (p as f32 / 12.0) * TAU;
+                let mix: Vec<f32> = (0..3840)
+                    .map(|i| {
+                        let t = i as f32 / sr as f32;
+                        let mut s = 0.0_f32;
+                        for (idx, &amp) in bridge_harms.iter().enumerate() {
+                            let h = (idx + 1) as f32;
+                            s += amp * (TAU * f_target as f32 * h * t).sin()
+                                + amp * (TAU * f_target as f32 * h * t + phase * h).sin();
+                        }
+                        s
+                    })
+                    .collect();
+                let detected = detect_guitar_pitch(&mix, sr, 0.004)
+                    .unwrap_or_else(|| panic!("should detect unison midi={target_midi} phase={p}"));
+                let err_cents = 1200.0 * (detected.frequency / f_target).log2();
+                if err_cents.abs() < 10.0 {
+                    exact_locks += 1;
+                }
+                if err_cents < -600.0 {
+                    octave_drops += 1;
+                }
+            }
+            assert_eq!(octave_drops, 0, "octave drops on bright unison midi={target_midi}");
+            assert!(exact_locks >= 11, "expected >=11/12 phase locks on midi={target_midi}, got {exact_locks}");
         }
     }
 

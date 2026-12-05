@@ -9,6 +9,7 @@ mod recording_audio;
 mod runtime_pack;
 mod sidecars;
 mod storage;
+mod tone3000;
 mod tracks;
 mod uv_bootstrap;
 mod webview_debug;
@@ -666,6 +667,7 @@ pub fn run() {
         })
         .manage(Arc::new(CoreAudioEngine::new()))
         .manage(Arc::new(LiveRigEngine::new()))
+        .manage(Arc::new(tone3000::Tone3000Manager::new()))
         .manage(recording_manager)
         .manage(play_along_capture)
         .manage(tracks_manager)
@@ -717,6 +719,16 @@ pub fn run() {
             list_local_models,
             download_local_model,
             delete_local_model,
+            tone3000::t3k_status,
+            tone3000::t3k_update_config,
+            tone3000::t3k_sign_in,
+            tone3000::t3k_cancel_sign_in,
+            tone3000::t3k_sign_out,
+            tone3000::t3k_select_tone,
+            tone3000::t3k_fetch_feed,
+            tone3000::t3k_fetch_models,
+            tone3000::t3k_toggle_favorite,
+            tone3000::t3k_download_model,
         ])
         .build(context)
     {

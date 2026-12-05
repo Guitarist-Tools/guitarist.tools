@@ -6,6 +6,7 @@
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
+use std::time::{Duration, Instant};
 
 #[cfg(not(target_os = "windows"))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -132,6 +133,10 @@ pub struct LiveRigStatus {
     /// The model's capture rate, when it differs from the device rate and is being resampled.
     pub model_sample_rate: Option<f64>,
     pub underruns: u64,
+    /// Smoothed real-time DSP callback load (% of buffer period budget; >=100% risks underruns).
+    pub dsp_cpu_percent: f32,
+    /// Peak real-time DSP callback load (%) since the last status read.
+    pub dsp_cpu_peak_percent: f32,
     /// Pedal types the native rig doesn't implement; they're skipped.
     pub unsupported_pedals: Vec<String>,
     /// Populated when a fatal audio stream error stops the live rig unexpectedly.
@@ -188,6 +193,8 @@ pub(super) struct Meters {
     /// Tripped when a stream terminates fatally or hits an XRUN instability storm.
     pub(super) stream_failed: AtomicBool,
     pub(super) last_stream_error: Mutex<Option<String>>,
+    pub(super) dsp_cpu_bits: AtomicU32,
+    pub(super) dsp_cpu_peak_bits: AtomicU32,
     pub(super) model_loaded: AtomicBool,
     pub(super) output_open: AtomicBool,
     pub(super) input_gate_clamping: AtomicBool,
@@ -217,6 +224,12 @@ impl Default for Meters {
             observed_in_frames: AtomicU32::new(0),
             cushion_frames: AtomicU32::new(0),
             underruns: AtomicU64::new(0),
+            #[cfg(not(target_os = "windows"))]
+            stream_errors: AtomicU64::new(0),
+            stream_failed: AtomicBool::new(false),
+            last_stream_error: Mutex::new(None),
+            dsp_cpu_bits: AtomicU32::new(0),
+            dsp_cpu_peak_bits: AtomicU32::new(0),
             model_loaded: AtomicBool::new(false),
             output_open: AtomicBool::new(false),
             input_gate_clamping: AtomicBool::new(false),
@@ -329,6 +342,30 @@ fn record_stream_error(meters: &Meters, side: &str, err: &cpal::Error) {
     }
 }
 
+impl Meters {
+    /// Records one audio callback's DSP processing time as a percentage of the buffer period.
+    pub(super) fn record_dsp_load(&self, elapsed: Duration, frames: usize, sample_rate: f32) {
+        if frames == 0 {
+            return;
+        }
+        let budget_sec = frames as f32 / sample_rate.max(8_000.0);
+        let pct = (elapsed.as_secs_f32() / budget_sec * 100.0).clamp(0.0, 999.0);
+        let prev = f32::from_bits(self.dsp_cpu_bits.load(Ordering::Relaxed));
+        let smoothed = if prev <= 0.0 || !prev.is_finite() {
+            pct
+        } else {
+            prev * 0.85 + pct * 0.15
+        };
+        self.dsp_cpu_bits
+            .store(smoothed.to_bits(), Ordering::Relaxed);
+        let prev_peak = f32::from_bits(self.dsp_cpu_peak_bits.load(Ordering::Relaxed));
+        if pct > prev_peak {
+            self.dsp_cpu_peak_bits
+                .store(pct.to_bits(), Ordering::Relaxed);
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 #[allow(dead_code)]
 enum Running {
@@ -421,6 +458,8 @@ impl EngineInner {
         self.meters.stream_failed.store(false, Ordering::Relaxed);
         self.meters.tuner_sample_rate.store(0, Ordering::Relaxed);
         self.meters.publish_pitch(None);
+        self.meters.dsp_cpu_bits.store(0, Ordering::Relaxed);
+        self.meters.dsp_cpu_peak_bits.store(0, Ordering::Relaxed);
     }
 
     fn set_output_open(&self, open: bool) {
@@ -443,6 +482,9 @@ impl EngineInner {
             s.latency_ms =
                 ((s.hardware_latency_ms + s.cushion_ms + s.resample_ms) * 10.0).round() / 10.0;
             s.underruns = self.meters.underruns.load(Ordering::Relaxed);
+            s.dsp_cpu_percent = f32::from_bits(self.meters.dsp_cpu_bits.load(Ordering::Relaxed));
+            s.dsp_cpu_peak_percent =
+                f32::from_bits(self.meters.dsp_cpu_peak_bits.swap(0, Ordering::Relaxed));
             s.output_open = self.meters.output_open.load(Ordering::Relaxed);
             s.input_gate_clamping = self.meters.input_gate_clamping.load(Ordering::Relaxed);
             s.model_loaded = self.meters.model_loaded.load(Ordering::Relaxed);
@@ -765,7 +807,7 @@ fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
             meters.pitch_ring.skip(meters.pitch_ring.len());
             meters.publish_pitch(None);
             drop(meters);
-            thread::sleep(std::time::Duration::from_millis(35));
+            thread::sleep(Duration::from_millis(35));
             continue;
         }
 
@@ -794,7 +836,7 @@ fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
         }
 
         drop(meters);
-        thread::sleep(std::time::Duration::from_millis(12));
+        thread::sleep(Duration::from_millis(12));
     }
 }
 
@@ -1218,8 +1260,11 @@ impl OutputState {
             self.started = false;
         }
         self.meters.push_pitch_samples(&self.left[..n]);
+        let t0 = Instant::now();
         self.chain
             .process_stereo(&mut self.left[..n], &mut self.right[..n]);
+        self.meters
+            .record_dsp_load(t0.elapsed(), n, self.chain.sample_rate());
         self.meters
             .input_gate_clamping
             .store(self.chain.is_input_gate_clamping(), Ordering::Relaxed);
@@ -1402,7 +1447,7 @@ mod tests {
             })
             .expect("start");
         println!("started: {status:?}");
-        thread::sleep(std::time::Duration::from_secs(3));
+        thread::sleep(Duration::from_secs(3));
         let after = engine.status();
         println!("after 3 s: {after:?}");
         assert!(after.running && after.model_loaded && !after.output_open);
@@ -1442,7 +1487,7 @@ mod tests {
                     driver: None,
                 })
                 .expect("start");
-            thread::sleep(std::time::Duration::from_secs(2));
+            thread::sleep(Duration::from_secs(2));
             let s = engine.status();
             println!(
                 "requested {frames:3}: running at {:3} frames, ~{:.1} ms, model {}, underruns {}",

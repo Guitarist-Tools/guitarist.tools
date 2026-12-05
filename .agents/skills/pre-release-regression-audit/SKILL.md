@@ -61,7 +61,7 @@ Execute this full-application regression audit **before** running `release-chang
 3. Verify in **both Dark Mode and Light Mode**:
    - Zero uncaught console errors or page exceptions
    - Zero horizontal page overflow (`scrollWidth <= clientWidth`)
-   - Interactive controls respond cleanly (theme toggle, language switch, `Cmd+K` palette, settings toggles, tab/rig previews)
+   - Interactive controls respond cleanly (theme toggle, language switch, platform-appropriate Quick Jump shortcut (`⌘K` on macOS, `Ctrl+K` on Windows/Linux), settings toggles, tab/rig previews)
    - Capture screenshots of any changed or newly added UI surfaces.
 4. Terminate the preview server daemon immediately after the browser sweep finishes.
 

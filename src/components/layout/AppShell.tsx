@@ -49,6 +49,11 @@ const NAV_GROUPS: readonly NavGroup[] = [
 
 const MOBILE_TABS: readonly NavItem[] = [...NAV_GROUPS[0]!.items];
 
+const QUICK_JUMP_SHORTCUT =
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
+    ? { label: '⌘K', accessibleLabel: 'Cmd+K' }
+    : { label: 'Ctrl+K', accessibleLabel: 'Ctrl+K' };
+
 const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: TranslationKey }> = [
   { match: (p) => p === '/' || p === '/today', titleKey: 'route.today' },
   { match: (p) => p.startsWith('/exercises'), titleKey: 'route.exercises' },
@@ -149,15 +154,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           type="button"
           className={styles.quickJumpBtn}
           onClick={() => setPaletteOpen(true)}
-          title={`${t('nav.quickJump')} (Cmd+K)`}
+          title={`${t('nav.quickJump')} (${QUICK_JUMP_SHORTCUT.accessibleLabel})`}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             search
           </span>
           <span className={styles.quickJumpLabel}>{t('nav.quickJump')}</span>
-          <span className="sr-only"> (Cmd+K)</span>
+          <span className="sr-only"> ({QUICK_JUMP_SHORTCUT.accessibleLabel})</span>
           <kbd className={styles.quickJumpKbd} aria-hidden="true">
-            ⌘K
+            {QUICK_JUMP_SHORTCUT.label}
           </kbd>
         </button>
 

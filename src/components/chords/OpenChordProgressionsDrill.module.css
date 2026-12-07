@@ -304,6 +304,12 @@
     align-items: center;
   }
 
+  /* Left-handed mode: RTL flow mirrors the column order (nut & string names move to the right) */
+  .fretboardLeftHanded .fretHeaderRow,
+  .fretboardLeftHanded .stringRow {
+    direction: rtl;
+  }
+
   .fretHeaderRow {
     margin-bottom: 0.4rem;
   }

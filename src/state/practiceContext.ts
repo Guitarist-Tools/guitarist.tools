@@ -68,6 +68,7 @@ export interface PracticeContextValue {
   setGeminiApiKey: (key: string) => void;
   setLanguage: (locale: LocaleCode) => void;
   setCheckForUpdates: (enabled: boolean) => void;
+  setLeftHandedMode: (enabled: boolean) => void;
   replaceAllData: (next: PracticeData) => void;
   resetStatisticsOnly: () => void;
   resetAllData: () => void;

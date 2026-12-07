@@ -45,6 +45,17 @@
     background: var(--surface-sunken);
   }
 
+  /* Left-handed mode: DOM order is mirrored, so fret wires & nut move to the inline-start edge */
+  .leftHanded .fretSlot {
+    border-inline-end: none;
+    border-inline-start: 1.5px solid var(--fretboard-wire);
+  }
+
+  .leftHanded .nutSlot {
+    border-inline-end: none;
+    border-inline-start: 4px solid var(--fretboard-nut);
+  }
+
   .fretInWindow {
     background: color-mix(in oklab, var(--accent-primary) 10%, transparent);
   }

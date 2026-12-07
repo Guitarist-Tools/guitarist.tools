@@ -215,6 +215,8 @@ export interface PracticeData {
   language?: LocaleCode;
   /** Whether to automatically check GitHub Releases for newer versions on launch & every 2 hours; defaults to `true`. */
   checkForUpdates?: boolean;
+  /** Mirror fretboard views (nut on the right, reversed string order) for left-handed players; defaults to `false`. */
+  leftHandedMode?: boolean;
   metronomeSound: MetronomeSound;
   metronomeSubdivision: Subdivision;
   lastSubdivisionByExercise: Record<string, Subdivision>;

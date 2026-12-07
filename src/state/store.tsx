@@ -534,6 +534,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     setData((prev) => (prev.checkForUpdates === enabled ? prev : { ...prev, checkForUpdates: enabled }));
   }, []);
 
+  const setLeftHandedMode = useCallback((enabled: boolean) => {
+    setData((prev) => (prev.leftHandedMode === enabled ? prev : { ...prev, leftHandedMode: enabled }));
+  }, []);
+
   const replaceAllData = useCallback((next: PracticeData) => {
     setData(next);
   }, []);
@@ -591,6 +595,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setGeminiApiKey,
       setLanguage,
       setCheckForUpdates,
+      setLeftHandedMode,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,
@@ -630,6 +635,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setGeminiApiKey,
       setLanguage,
       setCheckForUpdates,
+      setLeftHandedMode,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,

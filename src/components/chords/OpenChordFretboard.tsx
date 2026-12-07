@@ -26,6 +26,8 @@ export interface OpenChordFretboardProps {
   readonly wrongNotes: readonly PlayedWrongNote[];
   /** Compact mode slightly trims row height when stacked under a strumming pattern strip. */
   readonly compact?: boolean;
+  /** Mirror the board (nut on the right, reversed string order) for left-handed players. */
+  readonly leftHanded?: boolean;
 }
 
 const INLAY_FRETS = new Set([3, 5, 7, 9, 12, 15]);
@@ -43,9 +45,16 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
   matchedStrings,
   wrongNotes,
   compact = false,
+  leftHanded = false,
 }: OpenChordFretboardProps) {
   const voicing: ChordVoicingSpec = voicingProp ?? OPEN_CHORDS[chordId ?? 'G'];
   const stringLabels = useMemo(() => getTuningStringLabels(tuning).slice(0, 6), [tuning]);
+  // Left-handed mode mirrors the board: rows render low→high while CSS `direction: rtl` flips columns
+  const stringRows = useMemo(
+    () => stringLabels.map((label, sIdx) => ({ label, sIdx })),
+    [stringLabels],
+  );
+  const displayStringRows = leftHanded ? [...stringRows].reverse() : stringRows;
   const windowInfo = useMemo(() => resolveVoicingFretWindow(voicing), [voicing]);
 
   const targetsByString = useMemo(() => {
@@ -82,6 +91,7 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
         compact ? styles.fretboardCompact : '',
         status === 'correct' ? styles.fretboardCorrect : '',
         status === 'wrong' ? styles.fretboardWrong : '',
+        leftHanded ? styles.fretboardLeftHanded : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -102,8 +112,8 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
           ))}
         </div>
 
-        {/* 6 guitar strings (high e = 0 -> low E = 5) */}
-        {stringLabels.map((label, sIdx) => {
+        {/* 6 guitar strings (high e = 0 -> low E = 5; reversed when left-handed) */}
+        {displayStringRows.map(({ label, sIdx }) => {
           const target = targetsByString.get(sIdx);
           const isMuted = !target;
           const isOpenTarget = target?.fret === 0;
@@ -166,8 +176,9 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
                   barre.fret === fret &&
                   sIdx >= barre.fromString &&
                   sIdx <= barre.toString;
-                const isBarreTop = inBarreSpan && sIdx === barre.fromString;
-                const isBarreBottom = inBarreSpan && sIdx === barre.toString;
+                // Rows are reversed when left-handed, so the visual top/bottom of the barre swap
+                const isBarreTop = inBarreSpan && sIdx === (leftHanded ? barre.toString : barre.fromString);
+                const isBarreBottom = inBarreSpan && sIdx === (leftHanded ? barre.fromString : barre.toString);
                 const showMutedRestBar = isAllMuted && fret === 2;
 
                 return (
@@ -184,8 +195,12 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
                       <span
                         className={[
                           styles.mutedHandStrip,
-                          sIdx === 0 ? styles.barreStripTop : '',
-                          sIdx === stringLabels.length - 1 ? styles.barreStripBottom : '',
+                          (leftHanded ? sIdx === stringLabels.length - 1 : sIdx === 0)
+                            ? styles.barreStripTop
+                            : '',
+                          (leftHanded ? sIdx === 0 : sIdx === stringLabels.length - 1)
+                            ? styles.barreStripBottom
+                            : '',
                           status === 'correct' ? styles.barreStripCorrect : '',
                           status === 'wrong' ? styles.barreStripWrong : '',
                         ]

@@ -1128,6 +1128,7 @@ export function BendingDrill({
                 : evalSnap.zone
             }
             tuning={guitarTuning}
+            leftHanded={data.leftHandedMode === true}
           />
 
           <p className={styles.promptTip}>

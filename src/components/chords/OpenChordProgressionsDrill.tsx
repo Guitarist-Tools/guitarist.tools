@@ -696,6 +696,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
         status={chordStatus}
         matchedStrings={matchedStrings}
         wrongNotes={wrongNotes}
+        leftHanded={data.leftHandedMode === true}
       />
 
       {/* Quiet single-line input footer */}

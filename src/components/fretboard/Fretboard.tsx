@@ -38,6 +38,8 @@ export interface FretboardProps {
   activeFretWindow?: readonly [number, number] | null;
   livePosition?: { stringIndex: number; fret: number } | null;
   ariaLabel?: string;
+  /** Mirror the board (nut on the right, reversed string order) for left-handed players. */
+  leftHanded?: boolean;
 }
 
 function resolveNoteDotClasses(note: FretNote): string {
@@ -83,6 +85,7 @@ export function Fretboard({
   activeFretWindow = null,
   livePosition = null,
   ariaLabel = 'Interactive guitar fretboard',
+  leftHanded = false,
 }: FretboardProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<PopoverCapableDiv | null>(null);
@@ -91,7 +94,11 @@ export function Fretboard({
   const [activeTooltip, setActiveTooltip] = useState<ActiveNoteTooltip | null>(null);
 
   const frets = Array.from({ length: numFrets + 1 }, (_, i) => i);
+  // Left-handed boards render mirrored: frets run high→low and strings low→high (180° rotation).
+  const displayFrets = leftHanded ? [...frets].reverse() : frets;
   const stringLabels = getTuningStringLabels(tuning);
+  const stringRows = stringLabels.map((label, sIdx) => ({ label, sIdx }));
+  const displayStringRows = leftHanded ? [...stringRows].reverse() : stringRows;
   const boardWidth = numFrets * FRET_WIDTH_PX + 48;
 
   const cancelScheduledHide = useCallback(() => {
@@ -175,12 +182,20 @@ export function Fretboard({
     };
   }, [activeTooltip, hideTooltipNow]);
 
+  // Left-handed boards render mirrored, so park the scroller at the nut side (right edge)
+  useEffect(() => {
+    if (!leftHanded) return;
+    const el = scrollerRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [leftHanded]);
+
   useEffect(() => {
     const el = scrollerRef.current;
     if (!el || focusFret === undefined) return;
-    const targetPx = Math.max(0, focusFret * FRET_WIDTH_PX - el.clientWidth / 2 + FRET_WIDTH_PX);
+    const fretOffset = leftHanded ? numFrets - focusFret : focusFret;
+    const targetPx = Math.max(0, fretOffset * FRET_WIDTH_PX - el.clientWidth / 2 + FRET_WIDTH_PX);
     el.scrollTo({ left: targetPx, behavior: 'smooth' });
-  }, [focusFret]);
+  }, [focusFret, leftHanded, numFrets]);
 
   return (
     <div
@@ -192,11 +207,11 @@ export function Fretboard({
     >
       <div className={styles.boardFrame} style={{ minInlineSize: `${boardWidth}px` }}>
         <div
-          className={styles.board}
+          className={[styles.board, leftHanded ? styles.leftHanded : ''].filter(Boolean).join(' ')}
           style={{ '--string-count': tuning.stringCount } as CSSProperties}
         >
           <div className={styles.fretsLayer} aria-hidden="true">
-            {frets.map((fret) => {
+            {displayFrets.map((fret) => {
               const inWindow =
                 activeFretWindow !== null && fret >= activeFretWindow[0] && fret <= activeFretWindow[1];
               return (
@@ -223,10 +238,10 @@ export function Fretboard({
           </div>
 
           <div className={styles.stringsLayer}>
-            {stringLabels.map((strLabel, sIdx) => (
+            {displayStringRows.map(({ label: strLabel, sIdx }) => (
               <div key={`${sIdx}-${strLabel}`} className={styles.stringRow}>
                 <span className={`${styles.stringLine} ${styles[`gauge_${Math.min(7, sIdx)}`]}`} aria-hidden="true" />
-                {frets.map((fret) => {
+                {displayFrets.map((fret) => {
                   const midi = (tuning.midiNotes[sIdx] ?? 40) + fret;
                   const note = getNote(sIdx, fret, midi);
                   const isLive =
@@ -279,7 +294,7 @@ export function Fretboard({
         </div>
 
         <div className={`${styles.fretNumbers} mono-tabular`} aria-hidden="true">
-          {frets.map((fret) => {
+          {displayFrets.map((fret) => {
             const inWindow =
               activeFretWindow !== null && fret >= activeFretWindow[0] && fret <= activeFretWindow[1];
             return (

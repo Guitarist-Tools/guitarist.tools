@@ -537,6 +537,7 @@ export function CagedStepper({
         activeFretWindow={activeFretWindow}
         livePosition={livePosition}
         ariaLabel={`${formatScaleTitle(keyIndex, scaleType)} ${activeScopeShape} fretboard`}
+        leftHanded={data.leftHandedMode === true}
       />
 
       {drillMode === 'heatmap' && (

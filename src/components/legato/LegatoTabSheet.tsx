@@ -164,10 +164,10 @@ export function LegatoTabSheet({
 }: LegatoTabSheetProps) {
   const systems = splitIntoSystems(steps);
   const stringLabels = getTuningStringLabels(tuning);
-  // Left-handed mode mirrors the staff: rows render low→high (top line = low E) while
-  // `sIdx` keeps the original string index so notes still seat on their own string.
+  // Left-handed mode mirrors the staff horizontally (clef right, sequence right→left).
+  // String order stays standard: top line = high e, bottom line = low E (tab is universal).
   const stringRows = stringLabels.map((label, sIdx) => ({ label, sIdx }));
-  const displayStringRows = leftHanded ? [...stringRows].reverse() : stringRows;
+  const displayStringRows = stringRows;
 
   return (
     <div

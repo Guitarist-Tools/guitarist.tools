@@ -47,18 +47,19 @@ export function BendFretboardSvg({
   const viewW = padLeft + boardW + padRight;
   const viewH = padTop + boardH + padBottom;
 
-  // Left-handed mode mirrors the whole diagram (180° rotation): frets run right→left, strings reversed
+  // Left-handed mode mirrors the diagram horizontally: frets run right→left (nut on the right).
+  // String order stays standard (high e at top, low E at bottom) — verified against left-handed guitar references.
   const fretCenterX = (fret: number) => {
     const withinBoard = (fret - startFret + 0.5) * cellW;
     return padLeft + (leftHanded ? boardW - withinBoard : withinBoard);
   };
-  const stringY = (sIdx: number) => padTop + (leftHanded ? stringCount - 1 - sIdx : sIdx) * rowH;
+  const stringY = (sIdx: number) => padTop + sIdx * rowH;
 
   const bendX = fretCenterX(prompt.bendFret);
   const bendY = stringY(prompt.bendStringIndex);
   // Push toward center of neck: high strings bend UP (toward lower Y / thicker strings -> actually visually down toward string 6 or up toward center)
   // On standard tab/fretboard (e at top, E at bottom), bending high e/B/G pushes string toward the middle (downward on diagram if e=top, or upward arrow for pitch rise)
-  const arrowTipY = leftHanded ? Math.min(viewH - 12, bendY + 26) : Math.max(10, bendY - 26);
+  const arrowTipY = Math.max(10, bendY - 26);
 
   const isSuccess = zone === 'in-tune' || zone === 'locked';
   const isSharp = zone === 'sharp';
@@ -186,7 +187,7 @@ export function BendFretboardSvg({
         <path
           d={
             leftHanded
-              ? `M ${bendX - 12} ${bendY + 2} Q ${bendX - 26} ${bendY + 4} ${bendX - 26} ${arrowTipY - 4}`
+              ? `M ${bendX - 12} ${bendY - 2} Q ${bendX - 26} ${bendY - 4} ${bendX - 26} ${arrowTipY + 4}`
               : `M ${bendX + 12} ${bendY - 2} Q ${bendX + 26} ${bendY - 4} ${bendX + 26} ${arrowTipY + 4}`
           }
           fill="none"
@@ -198,7 +199,7 @@ export function BendFretboardSvg({
         <path
           d={
             leftHanded
-              ? `M ${bendX - 22} ${arrowTipY - 9} L ${bendX - 26} ${arrowTipY - 2} L ${bendX - 30} ${arrowTipY - 9}`
+              ? `M ${bendX - 22} ${arrowTipY + 9} L ${bendX - 26} ${arrowTipY + 2} L ${bendX - 30} ${arrowTipY + 9}`
               : `M ${bendX + 22} ${arrowTipY + 9} L ${bendX + 26} ${arrowTipY + 2} L ${bendX + 30} ${arrowTipY + 9}`
           }
           fill="none"
@@ -209,7 +210,7 @@ export function BendFretboardSvg({
         />
         <text
           x={leftHanded ? bendX - 26 : bendX + 26}
-          y={leftHanded ? arrowTipY + 2 : arrowTipY - 2}
+          y={arrowTipY - 2}
           textAnchor="middle"
           className={styles.bendBadgeText}
         >

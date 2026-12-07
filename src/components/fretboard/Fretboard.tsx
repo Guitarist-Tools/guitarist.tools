@@ -94,11 +94,11 @@ export function Fretboard({
   const [activeTooltip, setActiveTooltip] = useState<ActiveNoteTooltip | null>(null);
 
   const frets = Array.from({ length: numFrets + 1 }, (_, i) => i);
-  // Left-handed boards render mirrored: frets run high→low and strings low→high (180° rotation).
+  // Left-handed boards mirror horizontally (nut on the right); string order stays standard (high e top).
   const displayFrets = leftHanded ? [...frets].reverse() : frets;
   const stringLabels = getTuningStringLabels(tuning);
   const stringRows = stringLabels.map((label, sIdx) => ({ label, sIdx }));
-  const displayStringRows = leftHanded ? [...stringRows].reverse() : stringRows;
+  const displayStringRows = stringRows;
   const boardWidth = numFrets * FRET_WIDTH_PX + 48;
 
   const cancelScheduledHide = useCallback(() => {

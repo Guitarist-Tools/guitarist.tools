@@ -54,7 +54,7 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
     () => stringLabels.map((label, sIdx) => ({ label, sIdx })),
     [stringLabels],
   );
-  const displayStringRows = leftHanded ? [...stringRows].reverse() : stringRows;
+  const displayStringRows = stringRows;
   const windowInfo = useMemo(() => resolveVoicingFretWindow(voicing), [voicing]);
 
   const targetsByString = useMemo(() => {

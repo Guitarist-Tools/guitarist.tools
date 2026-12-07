@@ -181,7 +181,12 @@ export function LegatoTabSheet({
         const gridCols = { gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` };
 
         return (
-          <div key={sys.startIndex} className={styles.tabSystem}>
+          <div
+            key={sys.startIndex}
+            className={[styles.tabSystem, leftHanded ? styles.tabSystemLeftHanded : '']
+              .filter(Boolean)
+              .join(' ')}
+          >
             {/* Left TAB Clef & String Tuning Labels */}
             <div className={styles.tabClefCol} aria-hidden="true">
               <div className={styles.clefTopSpacer} />

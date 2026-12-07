@@ -13,6 +13,8 @@ interface LegatoTabSheetProps {
   repickedIndices: ReadonlySet<number>;
   tuning?: GuitarTuningConfig;
   onPreviewStep?: (step: LegatoStep) => void;
+  /** Mirror the staff (string rows reversed, top line = low E) for left-handed players. */
+  readonly leftHanded?: boolean;
 }
 
 interface TabSystemChunk {
@@ -158,9 +160,14 @@ export function LegatoTabSheet({
   repickedIndices,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   onPreviewStep,
+  leftHanded = false,
 }: LegatoTabSheetProps) {
   const systems = splitIntoSystems(steps);
   const stringLabels = getTuningStringLabels(tuning);
+  // Left-handed mode mirrors the staff: rows render low→high (top line = low E) while
+  // `sIdx` keeps the original string index so notes still seat on their own string.
+  const stringRows = stringLabels.map((label, sIdx) => ({ label, sIdx }));
+  const displayStringRows = leftHanded ? [...stringRows].reverse() : stringRows;
 
   return (
     <div
@@ -193,7 +200,7 @@ export function LegatoTabSheet({
                     </div>
                   )}
                   <div className={styles.clefStringStack}>
-                    {stringLabels.map((label, sIdx) => (
+                    {displayStringRows.map(({ label, sIdx }) => (
                       <span key={`${sIdx}-${label}`} className={`${styles.clefStringLabel} mono-tabular`}>
                         {label}
                       </span>
@@ -248,7 +255,7 @@ export function LegatoTabSheet({
                 </div>
 
                 {/* Horizontal String Lines with Seated Fret Numerals */}
-                {stringLabels.map((stringLabel, sIdx) => (
+                {displayStringRows.map(({ label: stringLabel, sIdx }) => (
                   <div key={`${sIdx}-${stringLabel}`} className={styles.stringLineRow}>
                     <div className={styles.stringCellsGrid} style={gridCols}>
                       {sys.steps.map((step, localIdx) => {

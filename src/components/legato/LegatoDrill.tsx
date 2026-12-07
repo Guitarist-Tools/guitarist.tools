@@ -415,6 +415,7 @@ export function LegatoDrill({
           cursor={progress.cursor}
           repickedIndices={repickedSet}
           tuning={guitarTuning}
+          leftHanded={data.leftHandedMode === true}
           onPreviewStep={(step) => void playLegatoStepNote(step)}
         />
 

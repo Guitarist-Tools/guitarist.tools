@@ -179,8 +179,8 @@ jobs:
       - name: Build production web frontend
         run: npm ci && npm run build
 
-      - name: Build Tauri desktop binary (debug profile for WebDriver E2E)
-        run: cargo build --manifest-path src-tauri/Cargo.toml
+      - name: Build Tauri desktop binary (debug profile with embedded dist/ frontend)
+        run: cargo build --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
 
       - name: Run real Desktop Binary E2E suite (Linux Xvfb + WebKitGTK)
         if: matrix.os == 'linux'

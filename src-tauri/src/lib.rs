@@ -699,6 +699,9 @@ pub fn run() {
 }
 
 #[cfg(test)]
+mod ipc_e2e_tests;
+
+#[cfg(test)]
 mod tests {
     use super::validate_release_url;
 

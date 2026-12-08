@@ -1,0 +1,336 @@
+//! End-to-end Tauri v2 IPC integration tests running real `#[tauri::command]` handlers
+//! through `tauri::test::mock_builder()` across macOS, Linux, and Windows.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::json;
+use tauri::ipc::InvokeBody;
+use tauri::test::{MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets};
+use tauri::webview::InvokeRequest;
+use tauri::{App, WebviewWindow, WebviewWindowBuilder};
+
+use crate::audio::engine::CoreAudioEngine;
+use crate::audio::rig::commands as live_rig;
+use crate::audio::rig::engine::LiveRigEngine;
+use crate::storage::{DesktopStorage, DesktopStorageInfo};
+use crate::tracks::TracksEngineManager;
+use crate::{
+    get_audio_status, get_desktop_storage_info, list_audio_devices, open_release_url,
+    read_desktop_document, reveal_desktop_data_dir, set_desktop_data_dir, set_metronome_running,
+    stop_audio_engine, stop_tracks_engine, update_audio_params, write_desktop_document,
+};
+
+struct TempTestDir {
+    path: PathBuf,
+}
+
+impl TempTestDir {
+    fn new(prefix: &str) -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let path = std::env::temp_dir().join(format!(
+            "gt-ipc-e2e-{prefix}-{}-{nanos}",
+            std::process::id()
+        ));
+        let _ = std::fs::create_dir_all(&path);
+        Self { path }
+    }
+}
+
+impl Drop for TempTestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    let config_dir = temp.path.join("config");
+    let data_dir = temp.path.join("data");
+    let storage = Arc::new(
+        DesktopStorage::new(config_dir, data_dir)
+            .expect("test DesktopStorage should initialize in temp dir"),
+    );
+
+    let app = mock_builder()
+        .manage(storage)
+        .manage(Arc::new(CoreAudioEngine::new()))
+        .manage(Arc::new(LiveRigEngine::new()))
+        .manage(Arc::new(TracksEngineManager::new()))
+        .invoke_handler(tauri::generate_handler![
+            list_audio_devices,
+            stop_audio_engine,
+            set_metronome_running,
+            update_audio_params,
+            get_audio_status,
+            live_rig::live_rig_start,
+            live_rig::live_rig_stop,
+            live_rig::live_rig_set_params,
+            live_rig::live_rig_load_model,
+            live_rig::live_rig_set_ir,
+            live_rig::live_rig_set_pedals,
+            live_rig::live_rig_set_input_channel,
+            live_rig::live_rig_set_output_pair,
+            live_rig::live_rig_set_output_open,
+            live_rig::live_rig_status,
+            live_rig::live_rig_list_drivers,
+            get_desktop_storage_info,
+            read_desktop_document,
+            write_desktop_document,
+            set_desktop_data_dir,
+            open_release_url,
+            reveal_desktop_data_dir,
+            stop_tracks_engine,
+        ])
+        .build(mock_context(noop_assets()))
+        .expect("mock Tauri app should build cleanly");
+
+    let webview = WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+        .build()
+        .expect("mock webview window should build");
+
+    (app, webview)
+}
+
+fn invoke_ipc(
+    webview: &WebviewWindow<MockRuntime>,
+    cmd: &str,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, serde_json::Value> {
+    let url = webview
+        .url()
+        .expect("mock webview should have trusted origin URL");
+    let req = InvokeRequest {
+        cmd: cmd.to_string(),
+        callback: tauri::ipc::CallbackFn(0),
+        error: tauri::ipc::CallbackFn(1),
+        url,
+        body: InvokeBody::Json(body),
+        headers: tauri::http::HeaderMap::new(),
+        invoke_key: tauri::test::INVOKE_KEY.to_string(),
+    };
+    let raw = get_ipc_response(webview, req);
+    match raw {
+        Ok(resp) => Ok(resp
+            .deserialize::<serde_json::Value>()
+            .expect("IPC success response should deserialize to JSON")),
+        Err(err) => Err(err),
+    }
+}
+
+#[test]
+fn desktop_storage_ipc_roundtrip_and_directory_migration() {
+    let temp = TempTestDir::new("storage");
+    let (_app, webview) = build_test_app(&temp);
+
+    // 1. Initial read returns null before any document is saved
+    let initial = invoke_ipc(
+        &webview,
+        "read_desktop_document",
+        json!({ "docKey": "tab-library" }),
+    )
+    .expect("read_desktop_document should succeed");
+    assert!(initial.is_null());
+
+    // 2. Write tab-library and practice documents via real IPC commands
+    let tab_doc = r#"{"folders":[],"tabs":[{"id":"tab-1","title":"Rust IPC Riff"}]}"#;
+    invoke_ipc(
+        &webview,
+        "write_desktop_document",
+        json!({ "docKey": "tab-library", "jsonContent": tab_doc }),
+    )
+    .expect("write_desktop_document should succeed");
+
+    let read_back = invoke_ipc(
+        &webview,
+        "read_desktop_document",
+        json!({ "docKey": "tab-library" }),
+    )
+    .expect("read_desktop_document should read saved tab-library");
+    let expected_json: serde_json::Value =
+        serde_json::from_str(tab_doc).expect("fixture JSON should parse");
+    let actual_json: serde_json::Value = serde_json::from_str(
+        read_back
+            .as_str()
+            .expect("read_desktop_document should return a JSON string"),
+    )
+    .expect("returned JSON should parse");
+    assert_eq!(actual_json, expected_json);
+
+    // 3. Storage info reflects non-zero tabLibraryBytes on disk
+    let info_json = invoke_ipc(&webview, "get_desktop_storage_info", json!({}))
+        .expect("get_desktop_storage_info should succeed");
+    let info: DesktopStorageInfo =
+        serde_json::from_value(info_json).expect("DesktopStorageInfo should deserialize");
+    assert!(!info.is_custom_dir);
+    assert!(info.tab_library_bytes > 0);
+
+    // 4. Switch to a custom data directory with migration and verify tab-library migrated cleanly
+    let custom_dir = temp.path.join("migrated-cloud-folder");
+    let migrated_json = invoke_ipc(
+        &webview,
+        "set_desktop_data_dir",
+        json!({
+            "newDir": custom_dir.to_string_lossy(),
+            "migrateExisting": true
+        }),
+    )
+    .expect("set_desktop_data_dir should migrate cleanly");
+    let migrated: DesktopStorageInfo =
+        serde_json::from_value(migrated_json).expect("migrated info should deserialize");
+    assert!(migrated.is_custom_dir);
+    assert!(migrated.tab_library_bytes > 0);
+
+    let migrated_read = invoke_ipc(
+        &webview,
+        "read_desktop_document",
+        json!({ "docKey": "tab-library" }),
+    )
+    .expect("read_desktop_document should work from custom dir");
+    let migrated_actual: serde_json::Value = serde_json::from_str(
+        migrated_read
+            .as_str()
+            .expect("migrated read should return a JSON string"),
+    )
+    .expect("migrated JSON should parse");
+    assert_eq!(migrated_actual, expected_json);
+}
+
+#[test]
+fn security_ipc_rejects_path_traversal_and_untrusted_release_urls() {
+    let temp = TempTestDir::new("security");
+    let (_app, webview) = build_test_app(&temp);
+
+    // Path traversal on document key must be rejected
+    let bad_doc = invoke_ipc(
+        &webview,
+        "read_desktop_document",
+        json!({ "docKey": "../../etc/passwd" }),
+    );
+    assert!(bad_doc.is_err(), "path traversal docKey must be rejected");
+
+    let bad_write = invoke_ipc(
+        &webview,
+        "write_desktop_document",
+        json!({ "docKey": "../escape", "jsonContent": "{}" }),
+    );
+    assert!(bad_write.is_err(), "path traversal write must be rejected");
+
+    // Path traversal on reveal_desktop_data_dir subpath must be rejected
+    let bad_reveal = invoke_ipc(
+        &webview,
+        "reveal_desktop_data_dir",
+        json!({ "subpath": "../../secret" }),
+    );
+    assert!(
+        bad_reveal.is_err(),
+        "path traversal reveal subpath must be rejected"
+    );
+
+    // Untrusted external URL on open_release_url must be rejected
+    let bad_url = invoke_ipc(
+        &webview,
+        "open_release_url",
+        json!({ "url": "https://evil.example/phish" }),
+    );
+    assert!(bad_url.is_err(), "non-GitHub release URL must be rejected");
+}
+
+#[test]
+fn live_rig_and_audio_engine_ipc_commands_handle_state_and_dsp_updates() {
+    let temp = TempTestDir::new("rig");
+    let (_app, webview) = build_test_app(&temp);
+
+    // 1. Audio status & drivers list succeed even on headless CI runners without hardware interfaces
+    let audio_status = invoke_ipc(&webview, "get_audio_status", json!({}))
+        .expect("get_audio_status should succeed");
+    assert_eq!(audio_status["running"], json!(false));
+
+    let drivers = invoke_ipc(&webview, "live_rig_list_drivers", json!({}))
+        .expect("live_rig_list_drivers should succeed");
+    assert!(drivers.is_array());
+
+    // 2. Live rig initial status reports not running with zero underruns
+    let rig_status =
+        invoke_ipc(&webview, "live_rig_status", json!({})).expect("live_rig_status should succeed");
+    assert_eq!(rig_status["running"], json!(false));
+    assert_eq!(rig_status["underruns"], json!(0));
+
+    // 3. Updating rig params, pedals, IR (unload), and amp model (unload) via IPC succeeds cleanly
+    invoke_ipc(
+        &webview,
+        "live_rig_set_params",
+        json!({
+            "params": {
+                "trimDb": 1.5,
+                "inputGateDb": -54.0,
+                "namEnabled": true,
+                "inputDb": 0.0,
+                "outputDb": 0.0,
+                "normalize": true,
+                "gateThresholdDb": -60.0,
+                "eqEnabled": true,
+                "bass": 55.0,
+                "mid": 60.0,
+                "treble": 65.0,
+                "cabEnabled": true,
+                "volume": 0.85
+            }
+        }),
+    )
+    .expect("live_rig_set_params should accept valid RigParams JSON");
+
+    invoke_ipc(
+        &webview,
+        "live_rig_set_pedals",
+        json!({
+            "pedals": [
+                {
+                    "type": "overdrive",
+                    "position": "pre",
+                    "params": { "drive": 60.0, "tone": 55.0, "level": 75.0 }
+                },
+                {
+                    "type": "delay",
+                    "position": "post",
+                    "params": { "timeMs": 320.0, "feedback": 35.0, "mix": 25.0 }
+                }
+            ]
+        }),
+    )
+    .expect("live_rig_set_pedals should build overdrive + delay chain");
+
+    invoke_ipc(
+        &webview,
+        "live_rig_load_model",
+        json!({ "modelJson": null }),
+    )
+    .expect("unloading NAM model should succeed");
+    invoke_ipc(
+        &webview,
+        "live_rig_set_ir",
+        json!({ "samples": null, "sampleRate": 48000.0 }),
+    )
+    .expect("clearing cab IR should succeed");
+    invoke_ipc(
+        &webview,
+        "live_rig_set_input_channel",
+        json!({ "channel": 1 }),
+    )
+    .expect("live_rig_set_input_channel should succeed");
+    invoke_ipc(&webview, "live_rig_set_output_pair", json!({ "pair": 0 }))
+        .expect("live_rig_set_output_pair should succeed");
+    invoke_ipc(
+        &webview,
+        "live_rig_set_output_open",
+        json!({ "open": false }),
+    )
+    .expect("live_rig_set_output_open should succeed");
+    invoke_ipc(&webview, "live_rig_stop", json!({})).expect("live_rig_stop should be idempotent");
+
+    // 4. Stopping tracks engine when not running is cleanly idempotent
+    invoke_ipc(&webview, "stop_tracks_engine", json!({}))
+        .expect("stop_tracks_engine should be idempotent");
+}

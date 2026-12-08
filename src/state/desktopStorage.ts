@@ -6,6 +6,7 @@ export interface DesktopStorageInfo {
   readonly dataDir: string;
   readonly defaultDataDir: string;
   readonly isCustomDir: boolean;
+  readonly isPortable?: boolean;
   readonly tracksDir: string;
   readonly modelsCacheDir: string;
   readonly practiceBytes: number;

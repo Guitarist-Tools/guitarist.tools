@@ -9,11 +9,12 @@ use serde_json::json;
 use tauri::ipc::InvokeBody;
 use tauri::test::{MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets};
 use tauri::webview::InvokeRequest;
-use tauri::{App, WebviewWindow, WebviewWindowBuilder};
+use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
 
 use crate::audio::engine::CoreAudioEngine;
 use crate::audio::rig::commands as live_rig;
 use crate::audio::rig::engine::LiveRigEngine;
+use crate::portable;
 use crate::storage::{DesktopStorage, DesktopStorageInfo};
 use crate::tracks::TracksEngineManager;
 use crate::{
@@ -50,7 +51,7 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
     let config_dir = temp.path.join("config");
     let data_dir = temp.path.join("data");
     let storage = Arc::new(
-        DesktopStorage::new(config_dir, data_dir)
+        DesktopStorage::new(config_dir, data_dir, false)
             .expect("test DesktopStorage should initialize in temp dir"),
     );
 
@@ -333,4 +334,64 @@ fn live_rig_and_audio_engine_ipc_commands_handle_state_and_dsp_updates() {
     // 4. Stopping tracks engine when not running is cleanly idempotent
     invoke_ipc(&webview, "stop_tracks_engine", json!({}))
         .expect("stop_tracks_engine should be idempotent");
+}
+
+#[test]
+fn portable_mode_redirects_tauri_app_directories_and_reports_portable_ipc_flag() {
+    let temp = TempTestDir::new("portable");
+    let portable_data = temp.path.join("portable-data");
+    let storage = Arc::new(
+        DesktopStorage::new(portable_data.clone(), portable_data, true)
+            .expect("portable DesktopStorage should initialize"),
+    );
+
+    let mut context = mock_context(noop_assets());
+    context.config_mut().app.app_directories_override =
+        Some(portable::build_app_directories_override());
+
+    let app = mock_builder()
+        .manage(storage)
+        .invoke_handler(tauri::generate_handler![get_desktop_storage_info])
+        .build(context)
+        .expect("portable mock Tauri app should build cleanly");
+
+    let exe_dir = std::env::current_exe()
+        .expect("test binary path")
+        .parent()
+        .expect("test binary parent")
+        .to_path_buf();
+    let base_dir =
+        portable::resolve_portable_base_dir(&std::env::current_exe().unwrap()).unwrap_or(exe_dir);
+
+    assert_eq!(
+        app.path().app_config_dir().unwrap(),
+        base_dir.join(portable::PORTABLE_DATA_SUBDIR)
+    );
+    assert_eq!(
+        app.path().app_data_dir().unwrap(),
+        base_dir.join(portable::PORTABLE_DATA_SUBDIR)
+    );
+    assert_eq!(
+        app.path().app_local_data_dir().unwrap(),
+        base_dir.join(portable::PORTABLE_WEBVIEW_SUBDIR)
+    );
+    assert_eq!(
+        app.path().app_cache_dir().unwrap(),
+        base_dir.join(portable::PORTABLE_CACHES_SUBDIR)
+    );
+    assert_eq!(
+        app.path().app_log_dir().unwrap(),
+        base_dir.join(portable::PORTABLE_LOGS_SUBDIR)
+    );
+
+    let webview = WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+        .build()
+        .expect("mock webview window should build");
+
+    let info_json = invoke_ipc(&webview, "get_desktop_storage_info", json!({}))
+        .expect("get_desktop_storage_info should succeed in portable mode");
+    let info: DesktopStorageInfo =
+        serde_json::from_value(info_json).expect("DesktopStorageInfo should deserialize");
+    assert!(info.is_portable);
+    assert!(!info.is_custom_dir);
 }

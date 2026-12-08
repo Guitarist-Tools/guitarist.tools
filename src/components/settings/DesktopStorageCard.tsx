@@ -100,7 +100,7 @@ export function DesktopStorageCard() {
         </div>
         <div className={styles.btnGroup}>
           <Badge tone={info?.isCustomDir ? 'accent' : 'success'}>
-            {info?.isCustomDir ? 'Custom Folder' : 'Default OS Folder'}
+            {info?.isCustomDir ? 'Custom Folder' : info?.isPortable ? 'Portable Mode' : 'Default OS Folder'}
           </Badge>
           <Button variant="primary" size="sm" icon="folder_open" onClick={() => void handleReveal()}>
             Open Data Folder

@@ -1,6 +1,7 @@
 mod audio;
 mod audio_decode;
 mod models_manager;
+mod portable;
 mod python_env;
 mod recording;
 mod recording_audio;
@@ -606,6 +607,9 @@ pub fn run() {
     let play_along_capture = Arc::new(PlayAlongAudioCapture::new());
     let play_along_capture_for_exit = Arc::clone(&play_along_capture);
 
+    let mut context = tauri::generate_context!();
+    let is_portable = portable::configure_context(&mut context);
+
     let app = match tauri::Builder::default()
         .setup(move |app| {
             let config_dir = app
@@ -616,7 +620,11 @@ pub fn run() {
                 .path()
                 .app_data_dir()
                 .map_err(|e| format!("Unable to resolve OS data directory: {e}"))?;
-            let storage = Arc::new(DesktopStorage::new(config_dir, default_data_dir)?);
+            let storage = Arc::new(DesktopStorage::new(
+                config_dir,
+                default_data_dir,
+                is_portable,
+            )?);
             app.manage(Arc::clone(&storage));
 
             // Pre-warm the local Songs sidecar in the background at app launch so opening Songs is instant.
@@ -680,7 +688,7 @@ pub fn run() {
             download_local_model,
             delete_local_model,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
     {
         Ok(app) => app,
         Err(err) => {

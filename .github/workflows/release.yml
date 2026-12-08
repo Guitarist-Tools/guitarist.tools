@@ -189,7 +189,7 @@ jobs:
 
             - **macOS (Apple Silicon)**: `*_aarch64.dmg`
             - **macOS (Intel)**: `*_x64.dmg`
-            - **Windows (64-bit)**: `*_x64-setup.exe` or `*_x64_en-US.msi`
+            - **Windows (64-bit)**: `*_x64-setup.exe` (NSIS), `*_x64_en-US.msi` (MSI), or `*_x64-portable.zip` (no-install portable ZIP)
             - **Linux (64-bit)**: `*.AppImage`, `*.deb`, or `*.rpm`
 
             > **Linux `.deb` upgrade note:** If `guitarist-tools` is already installed, Ubuntu's App Center shows a disabled **Installed** button for a newer local `.deb`. Upgrade from a terminal with:
@@ -217,6 +217,25 @@ jobs:
           test -d "$APP_PATH"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           codesign -dv --verbose=2 "$APP_PATH" 2>&1
+
+      - name: Package & upload Windows portable ZIP archive
+        if: matrix.os == 'windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="${{ needs.verify.outputs.tag }}"
+          node scripts/package-windows-portable.mjs --target "${{ matrix.target }}" --out-dir dist-portable
+          ZIP_FILE=$(ls dist-portable/*-portable.zip | head -n 1)
+          test -s "$ZIP_FILE"
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" "$ZIP_FILE" --clobber; then
+              exit 0
+            fi
+            echo "gh release upload attempt ${attempt} failed; retrying in 5s..."
+            sleep 5
+          done
+          exit 1
 
       - name: Install Astral uv
         uses: astral-sh/setup-uv@v5

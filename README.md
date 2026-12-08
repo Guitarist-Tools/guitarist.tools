@@ -15,8 +15,8 @@ Download the latest installer for your OS from **[GitHub Releases](https://githu
 
 - **macOS (Apple Silicon & Intel):** Download the `.dmg`, open it, and drag **Guitarist Tools** into **Applications**.
   *(First launch on macOS Sequoia 15+ if not Apple-notarized: run `xattr -cr "/Applications/Guitarist Tools.app"`, or allow it in **System Settings → Privacy & Security → Open Anyway**.)*
-- **Windows (x64):** Download and run the `.exe` (NSIS) or `.msi` installer.
-  *(First launch on Windows: click **More info → Run anyway** if SmartScreen prompts for an unsigned installer.)*
+- **Windows (x64):** Download and run the `.exe` (NSIS) or `.msi` installer, or download the **`*_x64-portable.zip`** archive to extract and run `Guitarist Tools.exe` without installing (stores all data in a local `data/` folder beside the executable).
+  *(First launch on Windows: click **More info → Run anyway** if SmartScreen prompts for an unsigned binary. Portable ZIP requires the Microsoft Edge WebView2 Runtime, which is pre-installed on Windows 11 and updated Windows 10 systems.)*
 - **Linux (x64):** Download the `.AppImage`, `.deb`, or `.rpm` package.
   *(Upgrading an installed `.deb` on Ubuntu: run `sudo apt install ./Guitarist.Tools_<version>_amd64.deb` from a terminal instead of double-clicking in App Center.)*
 

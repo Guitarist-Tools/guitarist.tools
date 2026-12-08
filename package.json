@@ -24,6 +24,7 @@
     "tauri": "node scripts/run-tauri.mjs",
     "tauri:dev": "node scripts/run-tauri.mjs dev",
     "tauri:build": "node scripts/run-tauri.mjs build",
+    "package:win-portable": "node scripts/package-windows-portable.mjs",
     "install": "node scripts/install-app.mjs",
     "install:app": "node scripts/install-app.mjs",
     "release": "node scripts/release.mjs",

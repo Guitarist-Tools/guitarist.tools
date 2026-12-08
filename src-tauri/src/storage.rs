@@ -20,6 +20,8 @@ pub struct DesktopStorageInfo {
     pub data_dir: String,
     pub default_data_dir: String,
     pub is_custom_dir: bool,
+    #[serde(default)]
+    pub is_portable: bool,
     pub tracks_dir: String,
     pub models_cache_dir: String,
     pub practice_bytes: u64,
@@ -49,18 +51,19 @@ struct DataDirManifest {
 /// - `tracks/` — SQLite job index + extracted WAV/MP3 stems per song
 /// - `models_cache/` — cached open-source ML stem separation weights
 /// - `tracks-venv/` — local Python virtual environment for Track Extraction
-#[expect(
-    clippy::struct_field_names,
-    reason = "All three fields store distinct directory paths; the `_dir` suffix keeps them unambiguous"
-)]
 pub struct DesktopStorage {
     config_dir: PathBuf,
     default_data_dir: PathBuf,
     active_data_dir: RwLock<PathBuf>,
+    is_portable: bool,
 }
 
 impl DesktopStorage {
-    pub fn new(config_dir: PathBuf, default_data_dir: PathBuf) -> Result<Self, String> {
+    pub fn new(
+        config_dir: PathBuf,
+        default_data_dir: PathBuf,
+        is_portable: bool,
+    ) -> Result<Self, String> {
         fs::create_dir_all(&config_dir)
             .map_err(|e| format!("Failed to create config directory: {e}"))?;
 
@@ -76,6 +79,7 @@ impl DesktopStorage {
             config_dir,
             default_data_dir,
             active_data_dir: RwLock::new(initial_dir),
+            is_portable,
         })
     }
 
@@ -136,6 +140,7 @@ impl DesktopStorage {
             data_dir: dir.to_string_lossy().to_string(),
             default_data_dir: self.default_data_dir.to_string_lossy().to_string(),
             is_custom_dir: dir != self.default_data_dir,
+            is_portable: self.is_portable,
             tracks_dir: tracks_dir.to_string_lossy().to_string(),
             models_cache_dir: models_dir.to_string_lossy().to_string(),
             practice_bytes,
@@ -395,7 +400,7 @@ mod tests {
         let default_dir = root.join("default_data");
         let custom_dir = root.join("custom_backup_folder");
 
-        let storage = DesktopStorage::new(config_dir.clone(), default_dir.clone())
+        let storage = DesktopStorage::new(config_dir.clone(), default_dir.clone(), false)
             .expect("storage initializes cleanly");
 
         assert!(storage.read_document("practice").unwrap().is_none());
@@ -426,7 +431,8 @@ mod tests {
         assert!(custom_dir.join("manifest.json").is_file());
 
         // Reloading storage from config remembers the custom data directory
-        let reloaded = DesktopStorage::new(config_dir, default_dir).expect("reloads custom dir");
+        let reloaded =
+            DesktopStorage::new(config_dir, default_dir, false).expect("reloads custom dir");
         assert_eq!(reloaded.data_dir(), custom_dir);
 
         let _ = fs::remove_dir_all(&root);

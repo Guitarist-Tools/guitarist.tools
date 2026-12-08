@@ -26,6 +26,7 @@ import {
   isSupportedTabFileName,
   SUPPORTED_TAB_FILE_ACCEPT,
 } from '../../audio/tabImport';
+import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import { usePractice } from '../../state/store';
 import { Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import { TabTuningControl } from './TabTuningControl';
@@ -37,6 +38,18 @@ interface TrackRoleOption {
   defaultName: string;
   icon: string;
 }
+
+const ACCEPTED_TAB_EXTENSIONS = [
+  '.pdf',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gp',
+  '.gpx',
+  '.xml',
+  '.musicxml',
+] as const;
 
 const TRACK_ROLE_OPTIONS: readonly TrackRoleOption[] = [
   { value: 'rhythm', label: 'Rhythm', defaultName: 'Rhythm Guitar', icon: 'graphic_eq' },
@@ -121,9 +134,22 @@ export function UploadTabModal({
   const handleDropPdf = (e: DragEvent<HTMLButtonElement>) => {
     e.preventDefault();
     setIsDraggingFile(false);
-    const file = e.dataTransfer.files?.[0] ?? null;
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
     acceptTabFile(file);
   };
+
+  useTauriFileDrop({
+    enabled: open && sourceMode === 'pdf' && !isParsing,
+    acceptedExtensions: ACCEPTED_TAB_EXTENSIONS,
+    onFileDrop: (file) => acceptTabFile(file),
+    onRejectedFile: () =>
+      setError(
+        'Please select a .pdf, tab image (.png / .jpg / .webp), Guitar Pro (.gp), or MusicXML (.musicxml / .xml) file.',
+      ),
+    onError: (message) => setError(message),
+    onDragActiveChange: setIsDraggingFile,
+  });
 
   const handleRoleChange = (role: TabTrackRole) => {
     setTrackRole(role);
@@ -388,7 +414,10 @@ export function UploadTabModal({
               e.preventDefault();
               setIsDraggingFile(true);
             }}
-            onDragLeave={() => setIsDraggingFile(false)}
+            onDragLeave={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              setIsDraggingFile(false);
+            }}
             onDrop={handleDropPdf}
           >
             <span

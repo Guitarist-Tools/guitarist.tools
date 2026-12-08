@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
-use tauri::ipc::InvokeBody;
+use tauri::ipc::{InvokeBody, InvokeResponseBody};
 use tauri::test::{MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets};
 use tauri::webview::InvokeRequest;
 use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
@@ -14,13 +14,15 @@ use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
 use crate::audio::engine::CoreAudioEngine;
 use crate::audio::rig::commands as live_rig;
 use crate::audio::rig::engine::LiveRigEngine;
+use crate::dropped_files::DroppedFilesAllowlist;
 use crate::portable;
 use crate::storage::{DesktopStorage, DesktopStorageInfo};
 use crate::tracks::TracksEngineManager;
 use crate::{
     get_audio_status, get_desktop_storage_info, list_audio_devices, open_release_url,
-    read_desktop_document, reveal_desktop_data_dir, set_desktop_data_dir, set_metronome_running,
-    stop_audio_engine, stop_tracks_engine, update_audio_params, write_desktop_document,
+    read_desktop_document, read_dropped_file, reveal_desktop_data_dir, set_desktop_data_dir,
+    set_metronome_running, stop_audio_engine, stop_tracks_engine, update_audio_params,
+    write_desktop_document,
 };
 
 struct TempTestDir {
@@ -60,6 +62,7 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
         .manage(Arc::new(CoreAudioEngine::new()))
         .manage(Arc::new(LiveRigEngine::new()))
         .manage(Arc::new(TracksEngineManager::new()))
+        .manage(Arc::new(DroppedFilesAllowlist::new()))
         .invoke_handler(tauri::generate_handler![
             list_audio_devices,
             stop_audio_engine,
@@ -84,6 +87,7 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
             open_release_url,
             reveal_desktop_data_dir,
             stop_tracks_engine,
+            read_dropped_file,
         ])
         .build(mock_context(noop_assets()))
         .expect("mock Tauri app should build cleanly");
@@ -396,4 +400,45 @@ fn portable_mode_redirects_tauri_app_directories_and_reports_portable_ipc_flag()
         serde_json::from_value(info_json).expect("DesktopStorageInfo should deserialize");
     assert!(info.is_portable);
     assert!(!info.is_custom_dir);
+}
+
+#[test]
+fn dropped_file_ipc_enforces_os_drop_allowlist() {
+    let temp = TempTestDir::new("drop-ipc");
+    let (app, webview) = build_test_app(&temp);
+
+    let song_path = temp.path.join("track.mp3");
+    let secret_path = temp.path.join("unlisted.mp3");
+    std::fs::write(&song_path, b"ID3-audio-bytes").expect("write song");
+    std::fs::write(&secret_path, b"should-not-be-readable").expect("write secret");
+
+    // Non-dropped file must be rejected via IPC
+    let denied = invoke_ipc(
+        &webview,
+        "read_dropped_file",
+        json!({ "path": secret_path.to_string_lossy() }),
+    );
+    assert!(denied.is_err(), "unlisted file read must be rejected");
+
+    // Record OS drop into the allowlist state and verify binary response succeeds
+    let allowlist = app.state::<Arc<DroppedFilesAllowlist>>();
+    allowlist.record_drop(std::slice::from_ref(&song_path));
+
+    let url = webview.url().expect("mock webview url");
+    let req = InvokeRequest {
+        cmd: "read_dropped_file".to_string(),
+        callback: tauri::ipc::CallbackFn(0),
+        error: tauri::ipc::CallbackFn(1),
+        url,
+        body: InvokeBody::Json(json!({ "path": song_path.to_string_lossy() })),
+        headers: tauri::http::HeaderMap::new(),
+        invoke_key: tauri::test::INVOKE_KEY.to_string(),
+    };
+    let resp = get_ipc_response(&webview, req).expect("allowed dropped file should succeed");
+    match resp {
+        InvokeResponseBody::Raw(bytes) => assert_eq!(bytes, b"ID3-audio-bytes"),
+        InvokeResponseBody::Json(other) => {
+            panic!("expected raw binary response from read_dropped_file, got JSON: {other}")
+        }
+    }
 }

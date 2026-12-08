@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { hasAcceptedExtension, useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import { usePractice } from '../../state/store';
 import type { OutputFormat, SeparationMode, TrackUploadOptions } from '../../tracks/types';
 import { Button, Card } from '../ui/Primitives';
@@ -10,6 +11,17 @@ interface TrackUploadDropzoneProps {
   readonly errorMessage: string | null;
   readonly onSubmit: (file: File, options: TrackUploadOptions) => void;
 }
+
+const ACCEPTED_AUDIO_EXTENSIONS = [
+  '.mp3',
+  '.wav',
+  '.flac',
+  '.ogg',
+  '.oga',
+  '.opus',
+  '.m4a',
+  '.mp4',
+] as const;
 
 const ACCEPTED_EXTENSIONS =
   '.mp3,.wav,.flac,.ogg,.oga,.opus,.m4a,.mp4,audio/mpeg,audio/wav,audio/flac,audio/x-flac,audio/ogg,audio/opus,audio/mp4,video/mp4';
@@ -51,13 +63,37 @@ export function TrackUploadDropzone({
   const { data, updateTrackStudioPrefs } = usePractice();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [dropError, setDropError] = useState<string | null>(null);
   const mode = data.trackStudio.defaultSeparationMode;
   const outputFormat = data.trackStudio.defaultOutputFormat;
   const splitGuitar = data.trackStudio.defaultSplitGuitar;
 
+  const acceptAudioFile = (file: File | null) => {
+    if (!file) return;
+    if (!hasAcceptedExtension(file.name, ACCEPTED_AUDIO_EXTENSIONS)) {
+      setDropError(
+        `Unsupported file "${file.name}". Please choose an MP3, WAV, FLAC, OGG, Opus, M4A, or MP4 file.`,
+      );
+      return;
+    }
+    setDropError(null);
+    setSelectedFile(file);
+  };
+
+  useTauriFileDrop({
+    enabled: !isUploading,
+    acceptedExtensions: ACCEPTED_AUDIO_EXTENSIONS,
+    onFileDrop: (file) => acceptAudioFile(file),
+    onRejectedFile: (fileName) =>
+      setDropError(
+        `Unsupported file "${fileName}". Please drop an MP3, WAV, FLAC, OGG, Opus, M4A, or MP4 file.`,
+      ),
+    onError: (message) => setDropError(message),
+    onDragActiveChange: setIsDragOver,
+  });
+
   const handleFileChange = (fileList: FileList | null) => {
-    const file = fileList?.[0];
-    if (file) setSelectedFile(file);
+    acceptAudioFile(fileList?.[0] ?? null);
   };
 
   const handleDrop = (event: React.DragEvent<HTMLDivElement>) => {
@@ -66,11 +102,18 @@ export function TrackUploadDropzone({
     handleFileChange(event.dataTransfer.files);
   };
 
+  const handleDragLeave = (event: React.DragEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setIsDragOver(false);
+  };
+
   const handleFormSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedFile || isUploading || !isEngineReady) return;
     onSubmit(selectedFile, { mode, outputFormat, splitGuitar });
   };
+
+  const visibleError = dropError ?? errorMessage;
 
   return (
     <Card>
@@ -81,7 +124,7 @@ export function TrackUploadDropzone({
             event.preventDefault();
             setIsDragOver(true);
           }}
-          onDragLeave={() => setIsDragOver(false)}
+          onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
           <input
@@ -89,7 +132,10 @@ export function TrackUploadDropzone({
             type="file"
             accept={ACCEPTED_EXTENSIONS}
             className="sr-only"
-            onChange={(event) => handleFileChange(event.target.files)}
+            onChange={(event) => {
+              handleFileChange(event.target.files);
+              event.target.value = '';
+            }}
           />
           <span className={`material-symbols-outlined ${styles.dropIcon}`} aria-hidden="true">
             {selectedFile ? 'audio_file' : 'upload_file'}
@@ -189,12 +235,12 @@ export function TrackUploadDropzone({
           </div>
         </fieldset>
 
-        {errorMessage && (
+        {visibleError && (
           <div role="alert" className={styles.errorBox}>
             <span className="material-symbols-outlined" aria-hidden="true">
               error
             </span>
-            <span>{errorMessage}</span>
+            <span>{visibleError}</span>
           </div>
         )}
 

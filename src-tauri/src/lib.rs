@@ -1,5 +1,6 @@
 mod audio;
 mod audio_decode;
+mod dropped_files;
 mod models_manager;
 mod portable;
 mod python_env;
@@ -22,6 +23,7 @@ use audio::engine::{
 use audio::loopback::LoopbackTestResult;
 use audio::rig::commands as live_rig;
 use audio::rig::engine::LiveRigEngine;
+use dropped_files::DroppedFilesAllowlist;
 use models_manager::{LocalModelStatus, StandaloneEnvironmentSummary};
 use recording::{RecordingSaveResult, RecordingSessionStart, VideoRecordingManager};
 use recording_audio::{PlayAlongAudioCapture, PlayAlongCaptureInfo};
@@ -538,6 +540,22 @@ async fn decode_audio_to_wav(
     Ok(tauri::ipc::Response::new(wav_bytes))
 }
 
+/// Reads a file that was genuinely dropped onto the application window via Tauri's native OS
+/// drag-and-drop event (bypassing WebKitGTK's HTML5 `dataTransfer.files` restrictions on Linux).
+#[tauri::command]
+async fn read_dropped_file(
+    path: String,
+    allowlist: State<'_, Arc<DroppedFilesAllowlist>>,
+) -> Result<tauri::ipc::Response, String> {
+    let allowlist = Arc::clone(allowlist.inner());
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        dropped_files::read_dropped_file_bytes(&allowlist, &path)
+    })
+    .await
+    .map_err(|e| format!("Dropped file read task failed: {e}"))??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 // ---------------------------------------------------------------------------
 // Standalone Local Separation & Beat Models
 // ---------------------------------------------------------------------------
@@ -607,12 +625,20 @@ pub fn run() {
     let recording_manager_for_exit = Arc::clone(&recording_manager);
     let play_along_capture = Arc::new(PlayAlongAudioCapture::new());
     let play_along_capture_for_exit = Arc::clone(&play_along_capture);
+    let dropped_files = Arc::new(DroppedFilesAllowlist::new());
+    let dropped_files_for_window = Arc::clone(&dropped_files);
+    let dropped_files_for_run = Arc::clone(&dropped_files);
 
     let mut context = tauri::generate_context!();
     let is_portable = portable::configure_context(&mut context);
     webview_debug::configure_context(&mut context);
 
     let app = match tauri::Builder::default()
+        .on_window_event(move |_window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                dropped_files_for_window.record_drop(paths);
+            }
+        })
         .setup(move |app| {
             let config_dir = app
                 .path()
@@ -643,6 +669,7 @@ pub fn run() {
         .manage(recording_manager)
         .manage(play_along_capture)
         .manage(tracks_manager)
+        .manage(dropped_files)
         .invoke_handler(tauri::generate_handler![
             list_audio_devices,
             start_audio_engine,
@@ -686,6 +713,7 @@ pub fn run() {
             setup_tracks_engine,
             stop_tracks_engine,
             decode_audio_to_wav,
+            read_dropped_file,
             list_local_models,
             download_local_model,
             delete_local_model,
@@ -700,12 +728,41 @@ pub fn run() {
     };
 
     app.run(move |_app_handle, event| {
-        if matches!(event, RunEvent::Exit) {
-            play_along_capture_for_exit.stop();
-            recording_manager_for_exit.cancel_all();
-            tracks_manager_for_exit.stop();
-        }
+        handle_run_event(
+            event,
+            &dropped_files_for_run,
+            &play_along_capture_for_exit,
+            &recording_manager_for_exit,
+            &tracks_manager_for_exit,
+        );
     });
+}
+
+fn handle_run_event(
+    event: RunEvent,
+    dropped_files: &DroppedFilesAllowlist,
+    play_along_capture: &PlayAlongAudioCapture,
+    recording_manager: &VideoRecordingManager,
+    tracks_manager: &TracksEngineManager,
+) {
+    match event {
+        RunEvent::WindowEvent {
+            event: tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }),
+            ..
+        }
+        | RunEvent::WebviewEvent {
+            event: tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }),
+            ..
+        } => {
+            dropped_files.record_drop(&paths);
+        }
+        RunEvent::Exit => {
+            play_along_capture.stop();
+            recording_manager.cancel_all();
+            tracks_manager.stop();
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]

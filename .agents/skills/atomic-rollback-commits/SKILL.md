@@ -1,17 +1,19 @@
 ---
 name: atomic-rollback-commits
 description: >-
-  Enforces creating clean, self-contained atomic git commits for every
+  Enforces creating clean, self-contained atomic local git commits for every
   independent feature, bug fix, refactor, or CI change in guitarist.tools so
-  any broken change can be cleanly rolled back with git revert. Use whenever
-  completing a discrete, revertible unit of work during multi-step tasks. Don't
-  use for half-finished edits that fail compilation or tests, or when the user
-  explicitly requests keeping changes uncommitted for review first.
+  any broken change can be cleanly rolled back with git revert. Use for
+  local-only unpushed checkpoints or non-main feature branches; when landing
+  atomic changes onto main, use reviewed-atomic-push instead so the pre-push
+  code review gate runs before pushing. Don't use for half-finished edits that
+  fail compilation or tests, or when the user explicitly requests keeping
+  changes uncommitted for review first.
 ---
 
 # Atomic Rollback Commits (`guitarist.tools`)
 
-Follow this procedure whenever completing a discrete, independently revertible change so git history remains bisectable (`git bisect`) and any single regression can be undone cleanly with `git revert <sha>`.
+Follow this procedure when creating **local-only** atomic checkpoints or commits on non-`main` branches so git history remains bisectable (`git bisect`) and any single regression can be undone cleanly with `git revert <sha>`. When landing atomic changes on `main`, defer to `.agents/skills/reviewed-atomic-push/SKILL.md` so every commit undergoes the mandatory Gemini 4 Neon High pre-push code review before pushing.
 
 ## Step 1: Verify Atomicity of the Change
 1. Inspect `git status --short` and `git diff --stat` to confirm that all staged changes belong to **one** logical unit of work (e.g., one feature, one bug fix, one CI fix, or one skill addition).

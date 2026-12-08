@@ -428,7 +428,7 @@ export const zh: TranslationDictionary = {
   'settings.language.loading': '正在加载语言…',
   'settings.language.toast': '语言已切换为 {name}。',
   'settings.leftHanded.title': '左撇子模式',
-  'settings.leftHanded.sub': '为左撇子演奏者镜像指板视图。CAGED 指型、音阶地图、推弦图表和和弦板会按你的乐器翻转琴弦与品丝的顺序。',
+  'settings.leftHanded.sub': '为左撇子演奏者水平镜像指板视图。CAGED 指型、音阶地图、推弦图表和和弦板会将琴枕移至右侧，品位从右向左排列。',
   'settings.leftHanded.enabled': '已启用',
   'settings.leftHanded.disabled': '已禁用',
   'settings.appearance.title': '外观主题',

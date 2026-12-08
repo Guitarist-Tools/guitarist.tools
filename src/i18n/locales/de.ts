@@ -428,7 +428,7 @@ export const de: TranslationDictionary = {
   'settings.language.loading': 'Sprache wird geladen…',
   'settings.language.toast': 'Sprache geändert auf {name}.',
   'settings.leftHanded.title': 'Linkshänder-Modus',
-  'settings.leftHanded.sub': 'Spiegelt Griffbrettansichten für Linkshänder. CAGED-Formen, Tonleitern-Karten, Bend-Diagramme und Akkordboards drehen Saiten und Bünde so, dass sie zu deinem Instrument passen.',
+  'settings.leftHanded.sub': 'Spiegelt Griffbrettansichten horizontal für Linkshänder. CAGED-Formen, Tonleiter-Karten, Bend-Diagramme und Akkordboards setzen den Sattel nach rechts und lassen die Bünde von rechts nach links laufen.',
   'settings.leftHanded.enabled': 'Aktiviert',
   'settings.leftHanded.disabled': 'Deaktiviert',
   'settings.appearance.title': 'Darstellung',

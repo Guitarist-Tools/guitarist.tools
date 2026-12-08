@@ -428,7 +428,7 @@ export const ru: TranslationDictionary = {
   'settings.language.loading': 'Загрузка языка…',
   'settings.language.toast': 'Язык изменён на {name}.',
   'settings.leftHanded.title': 'Режим для левшей',
-  'settings.leftHanded.sub': 'Отражает виды грифа для левшей. Формы CAGED, карты гамм, диаграммы бендов и аккордовые схемы переворачивают порядок струн и ладов в соответствии с вашим инструментом.',
+  'settings.leftHanded.sub': 'Отражает виды грифа по горизонтали для левшей. Формы CAGED, карты гамм, диаграммы бендов и аккордовые схемы переносят верхний порожек вправо, а лады идут справа налево.',
   'settings.leftHanded.enabled': 'Включено',
   'settings.leftHanded.disabled': 'Выключено',
   'settings.appearance.title': 'Оформление',

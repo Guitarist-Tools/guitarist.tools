@@ -56,6 +56,7 @@ export function createInitialPracticeData(): PracticeData {
     metronomeSubdivision: 1,
     lastSubdivisionByExercise: {},
     checkForUpdates: true,
+    leftHandedMode: false,
     guitarTuning: DEFAULT_GUITAR_TUNING_CONFIG,
     trackStudio: {
       ...DEFAULT_TRACK_STUDIO_PREFS,
@@ -101,6 +102,7 @@ export function normalizePracticeData(parsed: Partial<PracticeData> | null | und
     activeRigId: typeof parsed.activeRigId === 'string' ? parsed.activeRigId : defaults.activeRigId,
     language: typeof parsed.language === 'string' ? normalizeLocale(parsed.language) : undefined,
     checkForUpdates: typeof parsed.checkForUpdates === 'boolean' ? parsed.checkForUpdates : true,
+    leftHandedMode: typeof parsed.leftHandedMode === 'boolean' ? parsed.leftHandedMode : false,
     metronomeSubdivision: normalizeSubdivision(parsed.metronomeSubdivision, defaults.metronomeSubdivision),
     lastSubdivisionByExercise: (() => {
       const out: Record<string, 1 | 2 | 3 | 4> = {};

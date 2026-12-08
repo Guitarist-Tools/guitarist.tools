@@ -428,7 +428,7 @@ export const pt: TranslationDictionary = {
   'settings.language.loading': 'Carregando idioma…',
   'settings.language.toast': 'Idioma alterado para {name}.',
   'settings.leftHanded.title': 'Modo canhoto',
-  'settings.leftHanded.sub': 'Espelha as vistas do braço para guitarristas canhotos. As formas CAGED, os mapas de escalas, os diagramas de bend e os quadros de acordes invertem a ordem das cordas e dos trastes para corresponder ao teu instrumento.',
+  'settings.leftHanded.sub': 'Espelha horizontalmente as vistas do braço para guitarristas canhotos. As formas CAGED, os mapas de escalas, os diagramas de bend e os quadros de acordes movem a pestana para a direita e exibem os trastes da direita para a esquerda.',
   'settings.leftHanded.enabled': 'Ativado',
   'settings.leftHanded.disabled': 'Desativado',
   'settings.appearance.title': 'Aparência',

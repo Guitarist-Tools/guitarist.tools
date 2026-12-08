@@ -428,7 +428,7 @@ export const hi: TranslationDictionary = {
   'settings.language.loading': 'भाषा लोड हो रही है…',
   'settings.language.toast': 'भाषा बदलकर {name} की गई।',
   'settings.leftHanded.title': 'लेफ्ट-हैंडेड मोड',
-  'settings.leftHanded.sub': 'लेफ्ट-हैंडेड वादकों के लिए फ्रेटबोर्ड व्यूज़ को मिरर करता है। CAGED शेप्स, स्केल मैप्स, बेंड डायग्राम और कॉर्ड बोर्ड तारों और फ्रेट्स के क्रम को आपके वाद्ययंत्र के अनुसार पलट देते हैं।',
+  'settings.leftHanded.sub': 'लेफ्ट-हैंडेड वादकों के लिए फ्रेटबोर्ड व्यूज़ को क्षैतिज रूप से मिरर करता है। CAGED शेप्स, स्केल मैप्स, बेंड डायग्राम और कॉर्ड बोर्ड में नट दाईं ओर चला जाता है और फ्रेट दाएँ से बाएँ चलते हैं।',
   'settings.leftHanded.enabled': 'सक्रिय',
   'settings.leftHanded.disabled': 'निष्क्रिय',
   'settings.appearance.title': 'दिखावट',

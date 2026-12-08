@@ -428,7 +428,7 @@ export const ko: TranslationDictionary = {
   'settings.language.loading': '언어 불러오는 중…',
   'settings.language.toast': '언어가 {name}(으)로 변경되었습니다.',
   'settings.leftHanded.title': '왼손잡이 모드',
-  'settings.leftHanded.sub': '왼손잡이 연주자를 위해 프렛보드 보기를 반전합니다. CAGED 셰이프, 스케일 맵, 벤드 다이어그램, 코드 보드의 현과 프렛 순서가 악기에 맞게 뒤집힙니다.',
+  'settings.leftHanded.sub': '왼손잡이 연주자를 위해 프렛보드 보기를 좌우로 반전합니다. CAGED 셰이프, 스케일 맵, 벤드 다이어그램, 코드 보드의 너트가 오른쪽으로 이동하고 프렛이 오른쪽에서 왼쪽으로 배열됩니다.',
   'settings.leftHanded.enabled': '켜짐',
   'settings.leftHanded.disabled': '꺼짐',
   'settings.appearance.title': '화면 테마',

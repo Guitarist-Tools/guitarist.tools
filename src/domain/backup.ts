@@ -117,6 +117,10 @@ export function parseBackup(raw: string, fallback: PracticeData): BackupParseRes
       typeof payload.checkForUpdates === 'boolean'
         ? payload.checkForUpdates
         : fallback.checkForUpdates,
+    leftHandedMode:
+      typeof payload.leftHandedMode === 'boolean'
+        ? payload.leftHandedMode
+        : fallback.leftHandedMode,
     metronomeSound:
       payload.metronomeSound === 'synth' || payload.metronomeSound === 'cowbell'
         ? payload.metronomeSound

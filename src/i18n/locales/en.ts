@@ -447,7 +447,7 @@ export const en = {
   'settings.language.loading': 'Loading language…',
   'settings.language.toast': 'Language changed to {name}.',
   'settings.leftHanded.title': 'Left-Handed Mode',
-  'settings.leftHanded.sub': 'Mirror fretboard views for left-handed players. CAGED shapes, scale maps, bend diagrams, and chord boards flip nut side and string order to match your instrument.',
+  'settings.leftHanded.sub': 'Mirror fretboard views horizontally for left-handed players. CAGED shapes, scale maps, bend diagrams, and chord boards move the nut to the right and run frets right-to-left.',
   'settings.leftHanded.enabled': 'Enabled',
   'settings.leftHanded.disabled': 'Disabled',
   'settings.appearance.title': 'Appearance',

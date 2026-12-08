@@ -6,8 +6,8 @@ import settingsStyles from '../../pages/SettingsPage.module.css';
 import styles from './LeftHandedSettingsCard.module.css';
 
 /**
- * Lets left-handed players mirror every fretboard view (CAGED shapes, scale maps,
- * bend diagrams, chord boards) so nut side and string order match their instrument.
+ * Lets left-handed players mirror fretboard views horizontally (CAGED shapes, scale maps,
+ * bend diagrams, chord boards) so the nut is on the right and frets run right-to-left.
  */
 export function LeftHandedSettingsCard() {
   const { t } = useI18n();

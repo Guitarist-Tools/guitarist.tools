@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultTabLibrary } from './tabBuilder';
-import { createInitialPracticeData } from '../state/storage';
+import { createInitialPracticeData, normalizePracticeData } from '../state/storage';
 import { parseBackup, serializeBackup } from './backup';
 
 describe('backup (portable v2/v3 serialization)', () => {
@@ -61,5 +61,31 @@ describe('backup (portable v2/v3 serialization)', () => {
     expect(parsed.data.pedalboard.nam.activeProfileId).toBe(fallback.pedalboard.nam.activeProfileId);
     expect(parsed.data.pedalboard.nam.cabEnabled).toBe(true);
     expect(parsed.data.pedalboard.nam.enabled).toBe(true);
+  });
+
+  it('defaults, normalizes, and round-trips leftHandedMode across storage and backups', () => {
+    const initial = createInitialPracticeData();
+    expect(initial.leftHandedMode).toBe(false);
+
+    const normalizedTrue = normalizePracticeData({ ...initial, leftHandedMode: true });
+    expect(normalizedTrue.leftHandedMode).toBe(true);
+
+    const normalizedCorrupt = normalizePracticeData({
+      ...initial,
+      leftHandedMode: 'yes' as unknown as boolean,
+    });
+    expect(normalizedCorrupt.leftHandedMode).toBe(false);
+
+    const backupJson = serializeBackup(normalizedTrue);
+    const restored = parseBackup(backupJson, createInitialPracticeData());
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.data.leftHandedMode).toBe(true);
+
+    const fallbackEnabled = { ...createInitialPracticeData(), leftHandedMode: true };
+    const restoredFalse = parseBackup(serializeBackup(initial), fallbackEnabled);
+    expect(restoredFalse.ok).toBe(true);
+    if (!restoredFalse.ok) return;
+    expect(restoredFalse.data.leftHandedMode).toBe(false);
   });
 });

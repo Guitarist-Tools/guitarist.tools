@@ -428,7 +428,7 @@ export const es: TranslationDictionary = {
   'settings.language.loading': 'Cargando idioma…',
   'settings.language.toast': 'Idioma cambiado a {name}.',
   'settings.leftHanded.title': 'Modo zurdo',
-  'settings.leftHanded.sub': 'Refleja las vistas del diapasón para guitarristas zurdos. Las formas CAGED, los mapas de escalas, los diagramas de bending y los cuadros de acordes giran el lado del cejuelo y el orden de las cuerdas para coincidir con tu instrumento.',
+  'settings.leftHanded.sub': 'Refleja horizontalmente las vistas del diapasón para guitarristas zurdos. Las formas CAGED, los mapas de escalas, los diagramas de bending y los cuadros de acordes colocan la cejuela a la derecha con los trastes de derecha a izquierda.',
   'settings.leftHanded.enabled': 'Activado',
   'settings.leftHanded.disabled': 'Desactivado',
   'settings.appearance.title': 'Apariencia',

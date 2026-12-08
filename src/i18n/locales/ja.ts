@@ -428,7 +428,7 @@ export const ja: TranslationDictionary = {
   'settings.language.loading': '言語を読み込み中…',
   'settings.language.toast': '言語を {name} に変更しました。',
   'settings.leftHanded.title': 'レフティモード',
-  'settings.leftHanded.sub': 'レフティのプレイヤー向けにフレットボードの表示をミラーリングします。CAGEDシェイプ、スケールマップ、ベンダイアグラム、コードボードの弦とフレットの並びが楽器に合わせて反転します。',
+  'settings.leftHanded.sub': 'レフティのプレイヤー向けにフレットボードの表示を左右反転します。CAGEDシェイプ、スケールマップ、ベンドダイアグラム、コードボードのナットが右側になり、フレットが右から左へ並びます。',
   'settings.leftHanded.enabled': 'オン',
   'settings.leftHanded.disabled': 'オフ',
   'settings.appearance.title': '外観',

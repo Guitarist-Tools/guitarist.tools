@@ -428,7 +428,7 @@ export const fr: TranslationDictionary = {
   'settings.language.loading': 'Chargement de la langue…',
   'settings.language.toast': 'Langue définie sur {name}.',
   'settings.leftHanded.title': 'Mode gaucher',
-  'settings.leftHanded.sub': 'Miroir des vues du manche pour les guitaristes gauchers. Les formes CAGED, les cartes de gammes, les diagrammes de bend et les planches d’accords inversent le côté du sillet et l’ordre des cordes pour correspondre à votre instrument.',
+  'settings.leftHanded.sub': 'Retourne horizontalement les vues du manche pour les guitaristes gauchers. Les formes CAGED, les cartes de gammes, les diagrammes de bend et les grilles d’accords placent le sillet à droite avec les frettes de droite à gauche.',
   'settings.leftHanded.enabled': 'Activé',
   'settings.leftHanded.disabled': 'Désactivé',
   'settings.appearance.title': 'Apparence',

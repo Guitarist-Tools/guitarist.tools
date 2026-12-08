@@ -177,8 +177,6 @@ export default function SettingsPage() {
         </div>
       </Card>
 
-      <LeftHandedSettingsCard />
-
       <AppUpdatesSettingsCard />
 
       {isDesktopApp && <ModelManagerCard />}
@@ -186,6 +184,8 @@ export default function SettingsPage() {
       <GeminiApiSettingsCard />
 
       <GuitarTuningCard />
+
+      <LeftHandedSettingsCard />
 
       {isDesktopApp && <AudioInterfaceSettingsCard />}
       {isDesktopApp && <DesktopStorageCard />}

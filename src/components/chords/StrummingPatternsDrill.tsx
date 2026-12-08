@@ -970,6 +970,7 @@ export function StrummingPatternsDrill() {
         matchedStrings={matchedStrings}
         wrongNotes={wrongNotes}
         compact
+        leftHanded={data.leftHandedMode === true}
       />
 
       {/* Quiet single-line input footer */}

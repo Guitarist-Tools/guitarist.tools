@@ -22,6 +22,7 @@ import { AudioInterfaceSettingsCard } from '../components/settings/AudioInterfac
 import { DesktopStorageCard } from '../components/settings/DesktopStorageCard';
 import { GeminiApiSettingsCard } from '../components/settings/GeminiApiSettingsCard';
 import { GuitarTuningCard } from '../components/settings/GuitarTuningCard';
+import { LeftHandedSettingsCard } from '../components/settings/LeftHandedSettingsCard';
 import { ModelManagerCard } from '../components/settings/ModelManagerCard';
 import styles from './SettingsPage.module.css';
 
@@ -183,6 +184,8 @@ export default function SettingsPage() {
       <GeminiApiSettingsCard />
 
       <GuitarTuningCard />
+
+      <LeftHandedSettingsCard />
 
       {isDesktopApp && <AudioInterfaceSettingsCard />}
       {isDesktopApp && <DesktopStorageCard />}

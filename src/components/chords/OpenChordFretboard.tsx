@@ -26,6 +26,8 @@ export interface OpenChordFretboardProps {
   readonly wrongNotes: readonly PlayedWrongNote[];
   /** Compact mode slightly trims row height when stacked under a strumming pattern strip. */
   readonly compact?: boolean;
+  /** Mirror the board horizontally (nut on the right, frets run right-to-left) for left-handed players. */
+  readonly leftHanded?: boolean;
 }
 
 const INLAY_FRETS = new Set([3, 5, 7, 9, 12, 15]);
@@ -43,6 +45,7 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
   matchedStrings,
   wrongNotes,
   compact = false,
+  leftHanded = false,
 }: OpenChordFretboardProps) {
   const voicing: ChordVoicingSpec = voicingProp ?? OPEN_CHORDS[chordId ?? 'G'];
   const stringLabels = useMemo(() => getTuningStringLabels(tuning).slice(0, 6), [tuning]);
@@ -82,6 +85,7 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
         compact ? styles.fretboardCompact : '',
         status === 'correct' ? styles.fretboardCorrect : '',
         status === 'wrong' ? styles.fretboardWrong : '',
+        leftHanded ? styles.fretboardLeftHanded : '',
       ]
         .filter(Boolean)
         .join(' ')}

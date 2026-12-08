@@ -168,6 +168,7 @@ export default function ToolsPage() {
             tuning={data.guitarTuning}
             focusFret={focusFret}
             ariaLabel={`${formatScaleTitle(keyIndex, scaleType)} ${shape} fretboard`}
+            leftHanded={data.leftHandedMode === true}
           />
 
           <FretboardLegend showPentatonic={showPentatonic} showChord={showChord} showBluesNote={showBluesNote} />

@@ -10,6 +10,8 @@ interface BendFretboardSvgProps {
   prompt: BendPrompt;
   zone: BendLiveZone;
   tuning?: GuitarTuningConfig;
+  /** Mirror the diagram horizontally (frets run right-to-left) for left-handed players. */
+  leftHanded?: boolean;
 }
 
 const FRET_INLAYS = new Set([3, 5, 7, 9, 12, 15, 17, 19]);
@@ -22,6 +24,7 @@ export function BendFretboardSvg({
   prompt,
   zone,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
+  leftHanded = false,
 }: BendFretboardSvgProps) {
   const stringLabels = getTuningStringLabels(tuning);
   const stringCount = stringLabels.length;
@@ -31,8 +34,10 @@ export function BendFretboardSvg({
   const endFret = Math.max(startFret + 5, maxRelevantFret + 2);
   const fretCount = endFret - startFret + 1;
 
-  const padLeft = 34;
-  const padRight = 18;
+  const padLabel = 34; // string-name gutter (left in standard mode, right when mirrored)
+  const padEdge = 18;
+  const padLeft = leftHanded ? padEdge : padLabel;
+  const padRight = leftHanded ? padLabel : padEdge;
   const padTop = 26;
   const padBottom = 26;
   const cellW = 54;
@@ -42,7 +47,12 @@ export function BendFretboardSvg({
   const viewW = padLeft + boardW + padRight;
   const viewH = padTop + boardH + padBottom;
 
-  const fretCenterX = (fret: number) => padLeft + (fret - startFret + 0.5) * cellW;
+  // Left-handed mode mirrors the diagram horizontally: frets run right→left (nut on the right).
+  // String order stays standard (high e at top, low E at bottom) — verified against left-handed guitar references.
+  const fretCenterX = (fret: number) => {
+    const withinBoard = (fret - startFret + 0.5) * cellW;
+    return padLeft + (leftHanded ? boardW - withinBoard : withinBoard);
+  };
   const stringY = (sIdx: number) => padTop + sIdx * rowH;
 
   const bendX = fretCenterX(prompt.bendFret);
@@ -80,8 +90,9 @@ export function BendFretboardSvg({
 
       {/* Fret wires & fret numbers */}
       {Array.from({ length: fretCount + 1 }, (_, i) => {
-        const x = padLeft + i * cellW;
+        const x = padLeft + (leftHanded ? boardW - i * cellW : i * cellW);
         const fretNum = startFret + i;
+        const cellCenterX = leftHanded ? x - cellW / 2 : x + cellW / 2;
         return (
           <g key={i}>
             <line
@@ -96,14 +107,14 @@ export function BendFretboardSvg({
                 {FRET_INLAYS.has(fretNum) &&
                   (fretNum === 12 ? (
                     <>
-                      <circle cx={x + cellW / 2} cy={padTop + 1.5 * rowH} r={3.5} className={styles.fretInlay} />
-                      <circle cx={x + cellW / 2} cy={padTop + 3.5 * rowH} r={3.5} className={styles.fretInlay} />
+                      <circle cx={cellCenterX} cy={padTop + 1.5 * rowH} r={3.5} className={styles.fretInlay} />
+                      <circle cx={cellCenterX} cy={padTop + 3.5 * rowH} r={3.5} className={styles.fretInlay} />
                     </>
                   ) : (
-                    <circle cx={x + cellW / 2} cy={padTop + 2.5 * rowH} r={3.5} className={styles.fretInlay} />
+                    <circle cx={cellCenterX} cy={padTop + 2.5 * rowH} r={3.5} className={styles.fretInlay} />
                   ))}
                 <text
-                  x={x + cellW / 2}
+                  x={cellCenterX}
                   y={padTop + boardH + 22}
                   textAnchor="middle"
                   className={styles.fretNumLabel}
@@ -121,7 +132,12 @@ export function BendFretboardSvg({
         const y = stringY(sIdx);
         return (
           <g key={`${sIdx}-${name}`}>
-            <text x={padLeft - 14} y={y + 4} textAnchor="middle" className={styles.stringLabel}>
+            <text
+              x={leftHanded ? padLeft + boardW + 14 : padLeft - 14}
+              y={y + 4}
+              textAnchor="middle"
+              className={styles.stringLabel}
+            >
               {name}
             </text>
             <line
@@ -166,10 +182,14 @@ export function BendFretboardSvg({
           </g>
         )}
 
-      {/* Bent note dot + curved pitch-rise arrow */}
+      {/* Bent note dot + curved pitch-rise arrow (mirrored around the dot when left-handed) */}
       <g>
         <path
-          d={`M ${bendX + 12} ${bendY - 2} Q ${bendX + 26} ${bendY - 4} ${bendX + 26} ${arrowTipY + 4}`}
+          d={
+            leftHanded
+              ? `M ${bendX - 12} ${bendY - 2} Q ${bendX - 26} ${bendY - 4} ${bendX - 26} ${arrowTipY + 4}`
+              : `M ${bendX + 12} ${bendY - 2} Q ${bendX + 26} ${bendY - 4} ${bendX + 26} ${arrowTipY + 4}`
+          }
           fill="none"
           strokeWidth={2}
           className={
@@ -177,7 +197,11 @@ export function BendFretboardSvg({
           }
         />
         <path
-          d={`M ${bendX + 22} ${arrowTipY + 9} L ${bendX + 26} ${arrowTipY + 2} L ${bendX + 30} ${arrowTipY + 9}`}
+          d={
+            leftHanded
+              ? `M ${bendX - 22} ${arrowTipY + 9} L ${bendX - 26} ${arrowTipY + 2} L ${bendX - 30} ${arrowTipY + 9}`
+              : `M ${bendX + 22} ${arrowTipY + 9} L ${bendX + 26} ${arrowTipY + 2} L ${bendX + 30} ${arrowTipY + 9}`
+          }
           fill="none"
           strokeWidth={2}
           className={
@@ -185,7 +209,7 @@ export function BendFretboardSvg({
           }
         />
         <text
-          x={bendX + 26}
+          x={leftHanded ? bendX - 26 : bendX + 26}
           y={arrowTipY - 2}
           textAnchor="middle"
           className={styles.bendBadgeText}

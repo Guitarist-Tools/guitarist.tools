@@ -13,8 +13,6 @@ interface LegatoTabSheetProps {
   repickedIndices: ReadonlySet<number>;
   tuning?: GuitarTuningConfig;
   onPreviewStep?: (step: LegatoStep) => void;
-  /** Mirror the staff (string rows reversed, top line = low E) for left-handed players. */
-  readonly leftHanded?: boolean;
 }
 
 interface TabSystemChunk {
@@ -160,14 +158,9 @@ export function LegatoTabSheet({
   repickedIndices,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   onPreviewStep,
-  leftHanded = false,
 }: LegatoTabSheetProps) {
   const systems = splitIntoSystems(steps);
   const stringLabels = getTuningStringLabels(tuning);
-  // Left-handed mode mirrors the staff horizontally (clef right, sequence right→left).
-  // String order stays standard: top line = high e, bottom line = low E (tab is universal).
-  const stringRows = stringLabels.map((label, sIdx) => ({ label, sIdx }));
-  const displayStringRows = stringRows;
 
   return (
     <div
@@ -181,12 +174,7 @@ export function LegatoTabSheet({
         const gridCols = { gridTemplateColumns: `repeat(${colCount}, minmax(0, 1fr))` };
 
         return (
-          <div
-            key={sys.startIndex}
-            className={[styles.tabSystem, leftHanded ? styles.tabSystemLeftHanded : '']
-              .filter(Boolean)
-              .join(' ')}
-          >
+          <div key={sys.startIndex} className={styles.tabSystem}>
             {/* Left TAB Clef & String Tuning Labels */}
             <div className={styles.tabClefCol} aria-hidden="true">
               <div className={styles.clefTopSpacer} />
@@ -205,7 +193,7 @@ export function LegatoTabSheet({
                     </div>
                   )}
                   <div className={styles.clefStringStack}>
-                    {displayStringRows.map(({ label, sIdx }) => (
+                    {stringLabels.map((label, sIdx) => (
                       <span key={`${sIdx}-${label}`} className={`${styles.clefStringLabel} mono-tabular`}>
                         {label}
                       </span>
@@ -260,7 +248,7 @@ export function LegatoTabSheet({
                 </div>
 
                 {/* Horizontal String Lines with Seated Fret Numerals */}
-                {displayStringRows.map(({ label: stringLabel, sIdx }) => (
+                {stringLabels.map((stringLabel, sIdx) => (
                   <div key={`${sIdx}-${stringLabel}`} className={styles.stringLineRow}>
                     <div className={styles.stringCellsGrid} style={gridCols}>
                       {sys.steps.map((step, localIdx) => {

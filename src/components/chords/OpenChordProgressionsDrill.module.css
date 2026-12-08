@@ -310,6 +310,15 @@
     direction: rtl;
   }
 
+  /* Isolate text direction so sharp note/string labels (e.g. F#, C#) never flip to #F under RTL flow */
+  .fretboardLeftHanded .nutHead,
+  .fretboardLeftHanded .fretNumHead,
+  .fretboardLeftHanded .stringName,
+  .fretboardLeftHanded .noteDot {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
   .fretHeaderRow {
     margin-bottom: 0.4rem;
   }

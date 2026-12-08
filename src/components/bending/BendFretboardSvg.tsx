@@ -10,7 +10,7 @@ interface BendFretboardSvgProps {
   prompt: BendPrompt;
   zone: BendLiveZone;
   tuning?: GuitarTuningConfig;
-  /** Mirror the diagram (frets run right→left, strings reversed) for left-handed players. */
+  /** Mirror the diagram horizontally (frets run right-to-left) for left-handed players. */
   leftHanded?: boolean;
 }
 
@@ -127,7 +127,7 @@ export function BendFretboardSvg({
         );
       })}
 
-      {/* Horizontal strings (high 1st string at top -> lowest bass string at bottom; reversed when left-handed) */}
+      {/* Horizontal strings (high 1st string at top -> lowest bass string at bottom) */}
       {stringLabels.map((name, sIdx) => {
         const y = stringY(sIdx);
         return (

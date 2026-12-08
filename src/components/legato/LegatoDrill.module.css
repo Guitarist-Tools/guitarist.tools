@@ -237,18 +237,6 @@
     min-inline-size: 32rem;
   }
 
-  /* Left-handed mode: mirror the whole staff — the clef column moves to the right and
-     the note sequence flows right-to-left (grid columns, logical insets and the final
-     barline follow RTL automatically). */
-  .tabSystemLeftHanded {
-    direction: rtl;
-  }
-
-  /* The slur-arc SVG uses absolute coordinates, so flip it to match the mirrored columns. */
-  .tabSystemLeftHanded .slurOverlaySvg {
-    transform: scaleX(-1);
-  }
-
   .tabClefCol {
     display: flex;
     flex-direction: column;

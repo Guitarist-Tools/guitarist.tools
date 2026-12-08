@@ -14,15 +14,22 @@ use tauri::{AppHandle, Manager};
 use crate::python_env;
 use crate::storage::DesktopStorage;
 
-#[cfg(target_os = "windows")]
+#[cfg_attr(
+    not(target_os = "windows"),
+    allow(clippy::missing_const_for_fn, clippy::needless_pass_by_ref_mut)
+)]
 fn apply_no_window(cmd: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = cmd;
+    }
 }
-
-#[cfg(not(target_os = "windows"))]
-const fn apply_no_window(_cmd: &mut Command) {}
 
 /// Returns the platform-appropriate executable filename (appending `.exe` on Windows).
 pub fn binary_filename(base_name: &str) -> String {
@@ -121,17 +128,16 @@ pub fn is_valid_binary(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
     };
-    if !meta.is_file() || meta.len() == 0 {
-        return false;
-    }
+    let non_empty_file = meta.is_file() && meta.len() > 0;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 == 0 {
-            return false;
-        }
+        non_empty_file && (meta.permissions().mode() & 0o111 != 0)
     }
-    true
+    #[cfg(not(unix))]
+    {
+        non_empty_file
+    }
 }
 
 /// Verifies a bundled `ffmpeg`/`ffprobe` binary is executable and exits 0 on `-version`.

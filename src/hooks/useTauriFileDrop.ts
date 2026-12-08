@@ -123,7 +123,7 @@ export function useTauriFileDrop(options: UseTauriFileDropOptions): void {
     if (!options.enabled || !isTauriRuntime()) return;
 
     let cancelled = false;
-    let unlisten: (() => void) | null = null;
+    let unlisten: (() => void | Promise<void>) | null = null;
 
     const attach = async () => {
       const [{ getCurrentWebview }, { invoke }] = await Promise.all([
@@ -179,7 +179,7 @@ export function useTauriFileDrop(options: UseTauriFileDropOptions): void {
       });
 
       if (cancelled) {
-        detach();
+        void Promise.resolve(detach()).catch(() => {});
       } else {
         unlisten = detach;
       }
@@ -192,7 +192,9 @@ export function useTauriFileDrop(options: UseTauriFileDropOptions): void {
     return () => {
       cancelled = true;
       optionsRef.current.onDragActiveChange?.(false);
-      unlisten?.();
+      if (unlisten) {
+        void Promise.resolve(unlisten()).catch(() => {});
+      }
     };
   }, [options.enabled]);
 }

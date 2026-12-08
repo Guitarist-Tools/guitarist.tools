@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
 import type { HalLatencyReport, LoopbackTestResult } from '../../audio/nativeRhythmBridge';
 import { Badge, Button, Card } from '../ui/Primitives';
 import styles from './LatencyTestBench.module.css';
@@ -16,7 +17,7 @@ interface LatencyTestBenchProps {
   onToggleClickVerify: () => void;
 }
 
-const BUFFER_OPTIONS = [32, 64, 128, 256] as const;
+const BUFFER_OPTIONS = RHYTHM_BUFFER_OPTIONS;
 
 function medianOf(values: readonly number[]): number {
   if (values.length === 0) return 0;

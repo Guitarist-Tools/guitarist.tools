@@ -12,8 +12,13 @@ use tauri::{AppHandle, Emitter};
 
 use crate::audio::clock::{now_secs, stream_instant_to_secs};
 use crate::audio::devices::{
-    is_fractal_device, is_guitar_interface_or_modeler, resolve_stream_spec, select_device,
+    buffer_fallback_candidates, is_fractal_device, is_guitar_interface_or_modeler,
+    next_safer_buffer_frames, resolve_stream_spec, select_device,
 };
+
+/// Number of `cpal` stream errors (e.g. ALSA XRUNs) on a single running stream before
+/// automatically stepping up to the next safer buffer size.
+const STREAM_ERROR_RECOVERY_THRESHOLD: u32 = 6;
 use crate::audio::diagnostics::{
     DetectorTracePoint, DiagnosticRecorder, RhythmDiagnosticConfig, RhythmDiagnosticSummary,
 };
@@ -119,6 +124,7 @@ enum AudioEvent {
     LoopbackArrive(f64),
     DiagAudio(Vec<[f32; 4]>),
     DiagTrace(DetectorTracePoint),
+    StreamError { is_fatal: bool, message: String },
 }
 
 struct SharedParams {
@@ -237,6 +243,10 @@ enum StreamCommand {
         cfg: Box<EngineStartConfig>,
         reply: Sender<Result<EngineStatusSnapshot, String>>,
     },
+    Recover {
+        generation: u64,
+        reason: String,
+    },
     Stop {
         reply: Sender<()>,
     },
@@ -271,48 +281,17 @@ impl CoreAudioEngine {
         let thread_meta = Arc::clone(&meta);
         let thread_loopback = Arc::clone(&loopback);
         let thread_diag = Arc::clone(&diagnostics);
+        let thread_cmd_tx = cmd_tx.clone();
 
         thread::spawn(move || {
-            let mut active_streams: Option<RunningStreams> = None;
-            while let Ok(cmd) = cmd_rx.recv() {
-                match cmd {
-                    StreamCommand::Stop { reply } => {
-                        if let Some(running) = active_streams.take() {
-                            running.stop_dispatcher.store(true, Ordering::Relaxed);
-                        }
-                        if let Ok(mut guard) = thread_meta.lock() {
-                            *guard = None;
-                        }
-                        let _ = reply.send(());
-                    }
-                    StreamCommand::Start { app, cfg, reply } => {
-                        if let Some(running) = active_streams.take() {
-                            running.stop_dispatcher.store(true, Ordering::Relaxed);
-                        }
-                        match open_streams(
-                            app,
-                            *cfg,
-                            &thread_params,
-                            &thread_loopback,
-                            &thread_diag,
-                        ) {
-                            Ok((streams, active_meta, snapshot)) => {
-                                active_streams = Some(streams);
-                                if let Ok(mut guard) = thread_meta.lock() {
-                                    *guard = Some(active_meta);
-                                }
-                                let _ = reply.send(Ok(snapshot));
-                            }
-                            Err(err) => {
-                                if let Ok(mut guard) = thread_meta.lock() {
-                                    *guard = None;
-                                }
-                                let _ = reply.send(Err(err));
-                            }
-                        }
-                    }
-                }
-            }
+            run_stream_owner_loop(
+                cmd_rx,
+                thread_cmd_tx,
+                thread_params,
+                thread_meta,
+                thread_loopback,
+                thread_diag,
+            );
         });
 
         Self {
@@ -631,16 +610,184 @@ impl CoreAudioEngine {
     }
 }
 
+fn run_stream_owner_loop(
+    cmd_rx: Receiver<StreamCommand>,
+    cmd_tx: Sender<StreamCommand>,
+    params: Arc<SharedParams>,
+    meta: Arc<Mutex<Option<ActiveMeta>>>,
+    loopback: Arc<Mutex<LoopbackState>>,
+    diagnostics: Arc<Mutex<DiagnosticRecorder>>,
+) {
+    let mut active_streams: Option<RunningStreams> = None;
+    let mut last_start: Option<(AppHandle, EngineStartConfig)> = None;
+    let mut active_gen: u64 = 0;
+    while let Ok(cmd) = cmd_rx.recv() {
+        match cmd {
+            StreamCommand::Stop { reply } => {
+                active_gen = active_gen.wrapping_add(1);
+                if let Some(running) = active_streams.take() {
+                    running.stop_dispatcher.store(true, Ordering::Relaxed);
+                }
+                last_start = None;
+                if let Ok(mut guard) = meta.lock() {
+                    *guard = None;
+                }
+                let _ = reply.send(());
+            }
+            StreamCommand::Start { app, cfg, reply } => {
+                active_gen = active_gen.wrapping_add(1);
+                if let Some(running) = active_streams.take() {
+                    running.stop_dispatcher.store(true, Ordering::Relaxed);
+                }
+                let saved_cfg = *cfg;
+                match open_streams(
+                    app.clone(),
+                    saved_cfg.clone(),
+                    &params,
+                    &loopback,
+                    &diagnostics,
+                    cmd_tx.clone(),
+                    active_gen,
+                ) {
+                    Ok((streams, active_meta, snapshot)) => {
+                        let actual_buf = active_meta.hal.buffer_frames;
+                        active_streams = Some(streams);
+                        last_start = Some((
+                            app,
+                            EngineStartConfig {
+                                buffer_frames: actual_buf,
+                                ..saved_cfg
+                            },
+                        ));
+                        if let Ok(mut guard) = meta.lock() {
+                            *guard = Some(active_meta);
+                        }
+                        let _ = reply.send(Ok(snapshot));
+                    }
+                    Err(err) => {
+                        last_start = None;
+                        if let Ok(mut guard) = meta.lock() {
+                            *guard = None;
+                        }
+                        let _ = reply.send(Err(err));
+                    }
+                }
+            }
+            StreamCommand::Recover { generation, reason } => {
+                if generation != active_gen {
+                    continue;
+                }
+                active_gen = active_gen.wrapping_add(1);
+                recover_unstable_stream(
+                    &reason,
+                    active_gen,
+                    &mut active_streams,
+                    &mut last_start,
+                    &params,
+                    &meta,
+                    &loopback,
+                    &diagnostics,
+                    &cmd_tx,
+                );
+            }
+        }
+    }
+}
+
 #[expect(
-    clippy::too_many_lines,
-    reason = "Sequential audio device discovery, config negotiation, and dual-stream startup"
+    clippy::too_many_arguments,
+    reason = "Coordinates stream ownership, params, diagnostics, and recovery re-open state"
 )]
+fn recover_unstable_stream(
+    reason: &str,
+    generation: u64,
+    active_streams: &mut Option<RunningStreams>,
+    last_start: &mut Option<(AppHandle, EngineStartConfig)>,
+    params: &Arc<SharedParams>,
+    meta: &Arc<Mutex<Option<ActiveMeta>>>,
+    loopback: &Arc<Mutex<LoopbackState>>,
+    diagnostics: &Arc<Mutex<DiagnosticRecorder>>,
+    cmd_tx: &Sender<StreamCommand>,
+) {
+    let Some((app, mut cfg)) = last_start.clone() else {
+        return;
+    };
+    let was_playing = params.metronome_playing.load(Ordering::Relaxed);
+    if let Some(running) = active_streams.take() {
+        running.stop_dispatcher.store(true, Ordering::Relaxed);
+    }
+    if let Some(next_buf) = next_safer_buffer_frames(cfg.buffer_frames) {
+        eprintln!(
+            "Native audio stream unstable at {} frames ({reason}); reopening at {next_buf} frames",
+            cfg.buffer_frames
+        );
+        cfg.buffer_frames = next_buf;
+        match open_streams(
+            app.clone(),
+            cfg.clone(),
+            params,
+            loopback,
+            diagnostics,
+            cmd_tx.clone(),
+            generation,
+        ) {
+            Ok((streams, active_meta, mut snapshot)) => {
+                if was_playing {
+                    params.metronome_playing.store(true, Ordering::Relaxed);
+                    snapshot.metronome_playing = true;
+                }
+                let actual_buf = active_meta.hal.buffer_frames;
+                *active_streams = Some(streams);
+                *last_start = Some((
+                    app.clone(),
+                    EngineStartConfig {
+                        buffer_frames: actual_buf,
+                        ..cfg
+                    },
+                ));
+                if let Ok(mut guard) = meta.lock() {
+                    *guard = Some(active_meta);
+                }
+                let _ = app.emit("rhythm:recovered", snapshot);
+                return;
+            }
+            Err(err) => {
+                *last_start = None;
+                if let Ok(mut guard) = meta.lock() {
+                    *guard = None;
+                }
+                let _ = app.emit(
+                    "rhythm:error",
+                    format!(
+                        "Audio stream became unstable ({reason}) and could not reopen at \
+                         {next_buf} frames: {err}"
+                    ),
+                );
+                return;
+            }
+        }
+    }
+    *last_start = None;
+    if let Ok(mut guard) = meta.lock() {
+        *guard = None;
+    }
+    let _ = app.emit(
+        "rhythm:error",
+        format!(
+            "Audio stream stopped due to instability ({reason}). \
+             Try selecting a larger buffer or a different audio device."
+        ),
+    );
+}
+
 fn open_streams(
     app: AppHandle,
     cfg: EngineStartConfig,
     params: &Arc<SharedParams>,
     loopback: &Arc<Mutex<LoopbackState>>,
     diagnostics: &Arc<Mutex<DiagnosticRecorder>>,
+    cmd_tx: Sender<StreamCommand>,
+    generation: u64,
 ) -> Result<(RunningStreams, ActiveMeta, EngineStatusSnapshot), String> {
     let host = cpal::default_host();
     let input_device = select_device(
@@ -675,9 +822,13 @@ fn open_streams(
     }
 
     let sample_rate = in_spec.config.sample_rate.max(out_spec.config.sample_rate);
-    let buffer_frames = in_spec
+    let initial_frames = in_spec
         .effective_buffer_frames
         .max(out_spec.effective_buffer_frames);
+    let initial_buf_size = match (in_spec.config.buffer_size, out_spec.config.buffer_size) {
+        (BufferSize::Default, _) | (_, BufferSize::Default) => BufferSize::Default,
+        _ => BufferSize::Fixed(initial_frames),
+    };
     let in_channels = in_spec.config.channels;
     let out_channels = out_spec.config.channels;
 
@@ -703,29 +854,17 @@ fn open_streams(
         Ordering::Relaxed,
     );
 
-    let (tx, rx): (Sender<AudioEvent>, Receiver<AudioEvent>) = bounded(2048);
-
-    let input_stream = open_input_stream_with_fallback(
+    let (input_stream, output_stream, buffer_frames, rx) = open_synchronized_stream_pair(
         &input_device,
+        &output_device,
         &in_spec.config,
         in_spec.sample_format,
-        Arc::clone(params),
-        tx.clone(),
-    )?;
-    let output_stream = open_output_stream_with_fallback(
-        &output_device,
         &out_spec.config,
         out_spec.sample_format,
-        Arc::clone(params),
-        tx,
+        initial_buf_size,
+        initial_frames,
+        params,
     )?;
-
-    input_stream
-        .play()
-        .map_err(|e| format!("Failed to start input stream: {e}"))?;
-    output_stream
-        .play()
-        .map_err(|e| format!("Failed to start output stream: {e}"))?;
 
     let hal = query_hal_latency(
         &in_name,
@@ -759,6 +898,8 @@ fn open_streams(
         Arc::clone(&stop_dispatcher),
         Arc::clone(loopback),
         Arc::clone(diagnostics),
+        cmd_tx,
+        generation,
     );
 
     let snapshot = EngineStatusSnapshot {
@@ -783,59 +924,79 @@ fn open_streams(
     ))
 }
 
-fn open_input_stream_with_fallback(
-    device: &cpal::Device,
-    config: &StreamConfig,
-    sample_format: SampleFormat,
-    params: Arc<SharedParams>,
-    tx: Sender<AudioEvent>,
-) -> Result<Stream, String> {
-    match build_input_stream_for_format(
-        device,
-        config,
-        sample_format,
-        Arc::clone(&params),
-        tx.clone(),
-    ) {
-        Ok(stream) => Ok(stream),
-        Err(first_err) if matches!(config.buffer_size, BufferSize::Fixed(_)) => {
-            // Windows WASAPI shared mode & some Linux ALSA backends reject fixed buffer sizes; retry Default
-            let fallback_cfg = StreamConfig {
-                buffer_size: BufferSize::Default,
-                ..*config
-            };
-            build_input_stream_for_format(device, &fallback_cfg, sample_format, params, tx)
-                .map_err(|e| format!("{first_err} (fallback Default buffer also failed: {e})"))
-        }
-        Err(err) => Err(err),
-    }
-}
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Coordinates input/output devices, formats, and shared buffer fallback ladder"
+)]
+fn open_synchronized_stream_pair(
+    input_device: &cpal::Device,
+    output_device: &cpal::Device,
+    in_config: &StreamConfig,
+    in_format: SampleFormat,
+    out_config: &StreamConfig,
+    out_format: SampleFormat,
+    initial_buf_size: BufferSize,
+    initial_frames: u32,
+    params: &Arc<SharedParams>,
+) -> Result<(Stream, Stream, u32, Receiver<AudioEvent>), String> {
+    let candidates = buffer_fallback_candidates(initial_buf_size, initial_frames);
+    let mut last_err = String::from("Failed to open audio streams.");
 
-fn open_output_stream_with_fallback(
-    device: &cpal::Device,
-    config: &StreamConfig,
-    sample_format: SampleFormat,
-    params: Arc<SharedParams>,
-    tx: Sender<AudioEvent>,
-) -> Result<Stream, String> {
-    match build_output_stream_for_format(
-        device,
-        config,
-        sample_format,
-        Arc::clone(&params),
-        tx.clone(),
-    ) {
-        Ok(stream) => Ok(stream),
-        Err(first_err) if matches!(config.buffer_size, BufferSize::Fixed(_)) => {
-            let fallback_cfg = StreamConfig {
-                buffer_size: BufferSize::Default,
-                ..*config
-            };
-            build_output_stream_for_format(device, &fallback_cfg, sample_format, params, tx)
-                .map_err(|e| format!("{first_err} (fallback Default buffer also failed: {e})"))
+    for (buf_size, effective_frames) in candidates {
+        let in_cfg = StreamConfig {
+            buffer_size: buf_size,
+            ..*in_config
+        };
+        let out_cfg = StreamConfig {
+            buffer_size: buf_size,
+            ..*out_config
+        };
+        let (tx, rx): (Sender<AudioEvent>, Receiver<AudioEvent>) = bounded(2048);
+
+        let input_stream = match build_input_stream_for_format(
+            input_device,
+            &in_cfg,
+            in_format,
+            Arc::clone(params),
+            tx.clone(),
+        ) {
+            Ok(s) => s,
+            Err(err) => {
+                eprintln!("Native audio input failed at {buf_size:?}: {err}");
+                last_err = err;
+                continue;
+            }
+        };
+        let output_stream = match build_output_stream_for_format(
+            output_device,
+            &out_cfg,
+            out_format,
+            Arc::clone(params),
+            tx,
+        ) {
+            Ok(s) => s,
+            Err(err) => {
+                eprintln!("Native audio output failed at {buf_size:?}: {err}");
+                last_err = err;
+                continue;
+            }
+        };
+        if let Err(e) = input_stream.play() {
+            let msg = format!("Failed to start input stream: {e}");
+            eprintln!("Native audio input start failed at {buf_size:?}: {msg}");
+            last_err = msg;
+            continue;
         }
-        Err(err) => Err(err),
+        if let Err(e) = output_stream.play() {
+            let msg = format!("Failed to start output stream: {e}");
+            eprintln!("Native audio output start failed at {buf_size:?}: {msg}");
+            last_err = msg;
+            continue;
+        }
+        return Ok((input_stream, output_stream, effective_frames, rx));
     }
+
+    Err(last_err)
 }
 
 fn build_input_stream_for_format(
@@ -905,17 +1066,25 @@ where
     let pitch_ch_eval_interval = ((sr / 40.0).round() as u32).max(1);
     let mut sticky_pitch_ch: usize = 0;
     let (pitch_tx, pitch_rx) = bounded::<Vec<f32>>(4);
+    let (pitch_recycle_tx, pitch_recycle_rx) = bounded::<Vec<f32>>(4);
+    for _ in 0..4 {
+        let _ = pitch_recycle_tx.try_send(Vec::with_capacity(pitch_win));
+    }
     let pitch_event_tx = tx.clone();
     thread::spawn(move || {
         let mut last_had_pitch = false;
-        while let Ok(buf) = pitch_rx.recv() {
+        while let Ok(mut buf) = pitch_rx.recv() {
             let detected = detect_guitar_pitch(&buf, sr, 0.0025);
             if detected.is_some() || last_had_pitch {
                 last_had_pitch = detected.is_some();
                 let _ = pitch_event_tx.try_send(AudioEvent::Pitch(detected));
             }
+            buf.clear();
+            let _ = pitch_recycle_tx.try_send(buf);
         }
     });
+
+    let err_tx = tx.clone();
 
     let mut frame_f32 = vec![0.0_f32; channels];
     let mut diag_audio_buf: Vec<[f32; 4]> = Vec::with_capacity(256);
@@ -1008,8 +1177,8 @@ where
                     pitch_hop += 1;
                     if pitch_hop >= pitch_hop_size {
                         pitch_hop = 0;
-                        if !pitch_tx.is_full() {
-                            let mut linear = Vec::with_capacity(pitch_win);
+                        if let Ok(mut linear) = pitch_recycle_rx.try_recv() {
+                            linear.clear();
                             linear.extend_from_slice(&pitch_ring[pitch_pos..]);
                             linear.extend_from_slice(&pitch_ring[..pitch_pos]);
                             let _ = pitch_tx.try_send(linear);
@@ -1098,7 +1267,25 @@ where
                     }
                 }
             },
-            |err| eprintln!("Native audio input stream error: {err}"),
+            move |err| {
+                eprintln!("Native audio input stream error: {err}");
+                let kind = err.kind();
+                if matches!(
+                    kind,
+                    cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
+                ) {
+                    return;
+                }
+                let _ = err_tx.try_send(AudioEvent::StreamError {
+                    is_fatal: matches!(
+                        kind,
+                        cpal::ErrorKind::DeviceNotAvailable
+                            | cpal::ErrorKind::StreamInvalidated
+                            | cpal::ErrorKind::HostUnavailable
+                    ),
+                    message: format!("Input stream error: {err}"),
+                });
+            },
             None,
         )
         .map_err(|e| format!("Failed to open input stream: {e}"))
@@ -1125,6 +1312,7 @@ where
     let mut bar_start_time: f64 = 0.0;
     let mut last_bpm: f64 = 0.0;
     let mut last_ping_seq: u32 = params.loopback_trigger_seq.load(Ordering::Relaxed);
+    let err_tx = tx.clone();
 
     device
         .build_output_stream(
@@ -1205,7 +1393,25 @@ where
                     write_stereo_monitor_frame(frame, out, silence);
                 }
             },
-            |err| eprintln!("Native audio output stream error: {err}"),
+            move |err| {
+                eprintln!("Native audio output stream error: {err}");
+                let kind = err.kind();
+                if matches!(
+                    kind,
+                    cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
+                ) {
+                    return;
+                }
+                let _ = err_tx.try_send(AudioEvent::StreamError {
+                    is_fatal: matches!(
+                        kind,
+                        cpal::ErrorKind::DeviceNotAvailable
+                            | cpal::ErrorKind::StreamInvalidated
+                            | cpal::ErrorKind::HostUnavailable
+                    ),
+                    message: format!("Output stream error: {err}"),
+                });
+            },
             None,
         )
         .map_err(|e| format!("Failed to open output stream: {e}"))
@@ -1217,8 +1423,12 @@ fn spawn_event_dispatcher(
     stop_flag: Arc<AtomicBool>,
     loopback: Arc<Mutex<LoopbackState>>,
     diagnostics: Arc<Mutex<DiagnosticRecorder>>,
+    cmd_tx: Sender<StreamCommand>,
+    generation: u64,
 ) {
     thread::spawn(move || {
+        let mut stream_error_count: u32 = 0;
+        let mut recovery_requested = false;
         while !stop_flag.load(Ordering::Relaxed) {
             match rx.recv_timeout(Duration::from_millis(25)) {
                 Ok(AudioEvent::Frame(payload)) => {
@@ -1257,6 +1467,18 @@ fn spawn_event_dispatcher(
                 Ok(AudioEvent::DiagTrace(point)) => {
                     if let Ok(mut rec) = diagnostics.lock() {
                         rec.push_trace(point);
+                    }
+                }
+                Ok(AudioEvent::StreamError { is_fatal, message }) => {
+                    stream_error_count = stream_error_count.saturating_add(1);
+                    if !recovery_requested
+                        && (is_fatal || stream_error_count >= STREAM_ERROR_RECOVERY_THRESHOLD)
+                    {
+                        recovery_requested = true;
+                        let _ = cmd_tx.try_send(StreamCommand::Recover {
+                            generation,
+                            reason: message,
+                        });
                     }
                 }
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}

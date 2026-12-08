@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_NATIVE_BUFFER_FRAMES,
+  getDefaultNativeBufferFrames,
+  isLinuxDesktopPlatform,
+  LINUX_DEFAULT_NATIVE_BUFFER_FRAMES,
+} from './nativeBufferDefaults';
+
+describe('nativeBufferDefaults', () => {
+  it('detects Linux desktop platforms and excludes macOS, Windows, and Android', () => {
+    expect(isLinuxDesktopPlatform('Linux x86_64', 'Mozilla/5.0 (X11; Ubuntu; Linux x86_64)')).toBe(true);
+    expect(isLinuxDesktopPlatform('', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15')).toBe(true);
+    expect(isLinuxDesktopPlatform('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe(false);
+    expect(isLinuxDesktopPlatform('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe(false);
+    expect(isLinuxDesktopPlatform('Linux armv8l', 'Mozilla/5.0 (Linux; Android 14; Pixel 8)')).toBe(false);
+  });
+
+  it('defaults to 256 frames on Linux desktop and 64 frames elsewhere', () => {
+    expect(getDefaultNativeBufferFrames('Linux x86_64', 'Ubuntu Linux')).toBe(
+      LINUX_DEFAULT_NATIVE_BUFFER_FRAMES,
+    );
+    expect(getDefaultNativeBufferFrames('MacIntel', 'Macintosh')).toBe(DEFAULT_NATIVE_BUFFER_FRAMES);
+    expect(getDefaultNativeBufferFrames('Win32', 'Windows NT 10.0')).toBe(DEFAULT_NATIVE_BUFFER_FRAMES);
+  });
+});

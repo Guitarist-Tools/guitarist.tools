@@ -247,6 +247,8 @@ export async function subscribeNativeAudioEvents(handlers: {
   onAttack?: (e: NativeAttackEvent) => void;
   onStep?: (e: NativeStepEvent) => void;
   onPitch?: (e: NativePitchEvent | null) => void;
+  onRecovered?: (status: NativeEngineStatus) => void;
+  onError?: (message: string) => void;
 }): Promise<() => void> {
   const { listen } = await import('@tauri-apps/api/event');
   const promises: Promise<() => void>[] = [];
@@ -261,6 +263,14 @@ export async function subscribeNativeAudioEvents(handlers: {
   }
   if (handlers.onPitch) {
     promises.push(listen<NativePitchEvent | null>('rhythm:pitch', (ev) => handlers.onPitch?.(ev.payload)));
+  }
+  if (handlers.onRecovered) {
+    promises.push(
+      listen<NativeEngineStatus>('rhythm:recovered', (ev) => handlers.onRecovered?.(ev.payload)),
+    );
+  }
+  if (handlers.onError) {
+    promises.push(listen<string>('rhythm:error', (ev) => handlers.onError?.(ev.payload)));
   }
   const unsubs = await Promise.all(promises);
   return () => {

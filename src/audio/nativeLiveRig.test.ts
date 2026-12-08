@@ -60,10 +60,10 @@ describe('peakToMeter', () => {
 });
 
 describe('normalizeBufferFrames', () => {
-  it('keeps the offered sizes and falls back to 64', () => {
-    for (const n of [8, 16, 32, 64, 128, 256]) expect(normalizeBufferFrames(n)).toBe(n);
-    expect(normalizeBufferFrames(100)).toBe(64);
-    expect(normalizeBufferFrames(Number.NaN)).toBe(64);
-    expect(normalizeBufferFrames(1024)).toBe(64);
+  it('keeps the offered sizes (including 512 and 1024) and falls back for unknown values', () => {
+    for (const n of [8, 16, 32, 64, 128, 256, 512, 1024]) expect(normalizeBufferFrames(n)).toBe(n);
+    expect(normalizeBufferFrames(100, 64)).toBe(64);
+    expect(normalizeBufferFrames(Number.NaN, 256)).toBe(256);
+    expect(normalizeBufferFrames(2048, 64)).toBe(64);
   });
 });

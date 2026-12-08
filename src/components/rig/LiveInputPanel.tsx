@@ -39,6 +39,21 @@ function describeAlert(snap: NativeLiveRigSnapshot, t: TranslateFn): { text: str
   if (snap.loadError) warnings.push(snap.loadError);
   const unsupported = snap.rig.unsupportedPedals ?? [];
   if (unsupported.length > 0) warnings.push(t('rig.live.unsupportedPedals', { pedals: unsupported.join(', ') }));
+  if (snap.rig.bufferFrames > 0 && snap.rig.bufferFrames !== snap.bufferFrames) {
+    warnings.push(
+      t('rig.live.samplesUnsupported', {
+        actual: snap.rig.bufferFrames,
+        requested: snap.bufferFrames,
+      }),
+    );
+  }
+  if (snap.rig.underruns > 0) {
+    warnings.push(
+      snap.rig.underruns === 1
+        ? t('rig.live.dropoutOne')
+        : t('rig.live.dropoutMany', { count: snap.rig.underruns }),
+    );
+  }
 
   const level = assessInputLevel(snap.heldPeak, snap.trimDb);
   if (level.status === 'clipping') {

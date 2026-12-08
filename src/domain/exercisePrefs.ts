@@ -1,3 +1,4 @@
+import { getDefaultNativeBufferFrames, RHYTHM_BUFFER_OPTIONS } from '../audio/nativeBufferDefaults';
 import {
   normalizeBendStringFilter,
   type BendIntervalId,
@@ -175,7 +176,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     restBars: 1,
     threshold: 0.015,
     fineTrimMs: 0,
-    bufferFrames: 64,
+    bufferFrames: getDefaultNativeBufferFrames(),
     speedRamp: createDefaultBpmRampConfig(135, GALLOP_BPM_RAMP_BOUNDS),
   },
   callResponse: {
@@ -420,7 +421,7 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
       restBars: Math.round(clampFinite(g.restBars, 0, 8, DEFAULT_EXERCISE_PREFS.gallop.restBars)),
       threshold: Math.round(clampFinite(g.threshold, 0.003, 0.25, DEFAULT_EXERCISE_PREFS.gallop.threshold) * 1000) / 1000,
       fineTrimMs: Math.round(clampFinite(g.fineTrimMs, -100, 100, DEFAULT_EXERCISE_PREFS.gallop.fineTrimMs) * 10) / 10,
-      bufferFrames: [32, 64, 128, 256, 512].includes(Number(g.bufferFrames))
+      bufferFrames: (RHYTHM_BUFFER_OPTIONS as readonly number[]).includes(Number(g.bufferFrames))
         ? Number(g.bufferFrames)
         : DEFAULT_EXERCISE_PREFS.gallop.bufferFrames,
       speedRamp: normalizeSpeedRampPrefs(

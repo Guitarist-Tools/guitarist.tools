@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSharedAudioContext } from '../audio/audioContext';
 import { getWebChannelOptions, type WebInputChannelMode } from '../audio/channelSelection';
+import { getDefaultNativeBufferFrames } from '../audio/nativeBufferDefaults';
 import { NOTES } from '../domain/music';
 import {
   hydrateNativeAudioPrefsFromDesktop,
@@ -282,6 +283,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           let liveInputLatencyMs = 4.0;
           let livePitchCompMs = 20.0;
           let liveDriverLabel = recIn ?? list.driverBackend ?? 'Native Audio';
+          const defaultBufferFrames = getDefaultNativeBufferFrames();
 
           // Subscribe BEFORE starting streams so no initial pitch/frame events are missed
           const unsub = await subscribeNativeAudioEvents({
@@ -328,6 +330,32 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
                 error: null,
               }));
             },
+            onRecovered: (recovered) => {
+              if (cancelled) return;
+              liveInputLatencyMs = recovered.hal?.inputTotalMs ?? liveInputLatencyMs;
+              livePitchCompMs = liveInputLatencyMs + 16;
+              const rawRecoveredDev =
+                recovered.hal?.inputDeviceName ?? recIn ?? (recovered.hal?.driverBackend ?? 'Native Audio');
+              const shortRecoveredDev =
+                rawRecoveredDev.length > 26 ? `${rawRecoveredDev.slice(0, 25)}…` : rawRecoveredDev;
+              const recoveredBuf = recovered.hal?.bufferFrames ?? defaultBufferFrames;
+              const chTag = chMode === 'auto' ? 'Auto' : chMode.toUpperCase();
+              liveDriverLabel = `${shortRecoveredDev} (${chTag}) · ${recoveredBuf}f · ${liveInputLatencyMs.toFixed(1)}ms`;
+              setState((prev) => ({
+                ...prev,
+                driverLabel: liveDriverLabel,
+                inputLatencyMs: liveInputLatencyMs,
+                error: null,
+              }));
+            },
+            onError: (message) => {
+              if (cancelled) return;
+              setState((prev) => ({
+                ...prev,
+                isListening: false,
+                error: message,
+              }));
+            },
           });
           if (cancelled) {
             unsub();
@@ -338,7 +366,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           const status = await startNativeAudioEngine({
             inputDevice: recIn,
             outputDevice: recOut,
-            bufferFrames: 64,
+            bufferFrames: defaultBufferFrames,
             channelMode: chMode,
             bpm: 120,
             threshold: 0.014,
@@ -355,7 +383,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           livePitchCompMs = liveInputLatencyMs + 16;
           const rawDev = status.hal?.inputDeviceName ?? recIn ?? (status.hal?.driverBackend ?? 'Native Audio');
           const shortDev = rawDev.length > 26 ? `${rawDev.slice(0, 25)}…` : rawDev;
-          const bufFrames = status.hal?.bufferFrames ?? 64;
+          const bufFrames = status.hal?.bufferFrames ?? defaultBufferFrames;
           const chTag = chMode === 'auto' ? 'Auto' : chMode.toUpperCase();
           liveDriverLabel = `${shortDev} (${chTag}) · ${bufFrames}f · ${liveInputLatencyMs.toFixed(1)}ms`;
 

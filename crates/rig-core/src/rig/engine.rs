@@ -25,10 +25,18 @@ use super::resampler::BRIDGE_LATENCY_SAMPLES;
 use super::ring::{DriftPolicy, SampleRing};
 #[cfg(target_os = "windows")]
 use super::wasapi::{WasapiStreams, open_wasapi_rig_streams};
+use crate::devices::next_safer_buffer_frames;
 #[cfg(not(target_os = "windows"))]
-use crate::devices::{is_guitar_interface_or_modeler, resolve_stream_spec, select_device};
+use crate::devices::{
+    buffer_fallback_candidates, is_guitar_interface_or_modeler, resolve_stream_spec, select_device,
+};
 #[cfg(not(target_os = "windows"))]
 use crate::hal::{device_nominal_sample_rate, native_driver_name, query_hal_latency};
+
+/// Number of `cpal` stream errors (e.g. ALSA XRUNs) on a single running stream before
+/// triggering automatic recovery at the next safer buffer size.
+#[cfg(not(target_os = "windows"))]
+const INSTABILITY_ERROR_THRESHOLD: u64 = 6;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,13 +51,6 @@ pub struct LiveRigStartConfig {
     pub output_pair: u32,
     /// Optional driver override: `"auto"` (default), `"wasapi"`, or `"asio:<DriverName>"`.
     #[serde(default)]
-    #[cfg_attr(
-        not(target_os = "windows"),
-        expect(
-            dead_code,
-            reason = "Driver selection is only consulted on Windows where ASIO and WASAPI coexist"
-        )
-    )]
     pub driver: Option<String>,
 }
 
@@ -131,6 +132,8 @@ pub struct LiveRigStatus {
     pub underruns: u64,
     /// Pedal types the native rig doesn't implement; they're skipped.
     pub unsupported_pedals: Vec<String>,
+    /// Populated when a fatal audio stream error stops the live rig unexpectedly.
+    pub stream_error: Option<String>,
 }
 
 pub(super) enum RigCommand {
@@ -173,9 +176,41 @@ pub(super) struct Meters {
     /// Current input→output cushion in frames (grows after underruns).
     pub(super) cushion_frames: AtomicU32,
     pub(super) underruns: AtomicU64,
+    /// Cumulative `cpal` stream errors (including ALSA XRUNs) on the active stream pair.
+    #[cfg(not(target_os = "windows"))]
+    pub(super) stream_errors: AtomicU64,
+    /// Tripped when a stream terminates fatally or hits an XRUN instability storm.
+    pub(super) stream_failed: AtomicBool,
+    pub(super) last_stream_error: Mutex<Option<String>>,
     pub(super) model_loaded: AtomicBool,
     pub(super) output_open: AtomicBool,
     pub(super) input_gate_clamping: AtomicBool,
+}
+
+#[cfg(not(target_os = "windows"))]
+fn record_stream_error(meters: &Meters, side: &str, err: &cpal::Error) {
+    eprintln!("live rig {side} stream error: {err}");
+    let kind = err.kind();
+    if matches!(
+        kind,
+        cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
+    ) {
+        return;
+    }
+    meters.underruns.fetch_add(1, Ordering::Relaxed);
+    let count = meters.stream_errors.fetch_add(1, Ordering::Relaxed) + 1;
+    let is_fatal = matches!(
+        kind,
+        cpal::ErrorKind::DeviceNotAvailable
+            | cpal::ErrorKind::StreamInvalidated
+            | cpal::ErrorKind::HostUnavailable
+    );
+    if is_fatal || count >= INSTABILITY_ERROR_THRESHOLD {
+        if let Ok(mut slot) = meters.last_stream_error.lock() {
+            *slot = Some(format!("Audio {side} stream error: {err}"));
+        }
+        meters.stream_failed.store(true, Ordering::Release);
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -200,36 +235,26 @@ struct RigState {
     pedals: Vec<PedalSpec>,
 }
 
-pub struct LiveRigEngine {
+struct EngineInner {
     owner_tx: Sender<OwnerCommand>,
     rig_tx: Mutex<Option<Sender<RigCommand>>>,
     status: Arc<Mutex<LiveRigStatus>>,
     meters: Arc<Meters>,
     state: Mutex<RigState>,
+    last_start_cfg: Mutex<Option<LiveRigStartConfig>>,
+    /// Serializes `start`, `stop`, and background recovery so a stale recovery can never resurrect
+    /// streams after a newer `stop()` or `start()`.
+    lifecycle_lock: Mutex<()>,
+    lifecycle_gen: AtomicU64,
+    recovery_in_progress: AtomicBool,
 }
 
-impl LiveRigEngine {
-    pub fn new() -> Self {
-        let (owner_tx, owner_rx) = bounded::<OwnerCommand>(8);
-        let engine = Self {
-            owner_tx,
-            rig_tx: Mutex::new(None),
-            status: Arc::new(Mutex::new(LiveRigStatus::default())),
-            meters: Arc::new(Meters::default()),
-            state: Mutex::new(RigState::default()),
-        };
-        let meters = Arc::clone(&engine.meters);
-        let (garbage_tx, garbage_rx) = bounded::<Garbage>(64);
-        thread::spawn(move || while garbage_rx.recv().is_ok() {});
-        thread::spawn(move || owner_loop(owner_rx, meters, garbage_tx));
-        engine
-    }
-
-    pub fn start(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
+impl EngineInner {
+    fn start_locked(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
         let (reply_tx, reply_rx) = bounded(1);
         self.owner_tx
             .send(OwnerCommand::Start {
-                cfg,
+                cfg: cfg.clone(),
                 reply: reply_tx,
             })
             .map_err(|_| "Live rig audio thread is unavailable.".to_string())?;
@@ -238,13 +263,22 @@ impl LiveRigEngine {
             Ok(Err(e)) => return Err(e),
             Err(_) => return Err("Live rig audio thread did not reply.".into()),
         };
+        if let Ok(mut saved) = self.last_start_cfg.lock() {
+            *saved = Some(LiveRigStartConfig {
+                buffer_frames: status.buffer_frames,
+                ..cfg
+            });
+        }
         *self.rig_tx.lock().map_err(|_| "lock poisoned")? = Some(rig_tx);
         *self.status.lock().map_err(|_| "lock poisoned")? = status;
         self.replay_state()?;
-        Ok(self.status())
+        Ok(self.snapshot_status())
     }
 
-    pub fn stop(&self) {
+    fn stop_locked(&self, error: Option<String>) {
+        if let Ok(mut saved) = self.last_start_cfg.lock() {
+            *saved = None;
+        }
         if let Ok(mut slot) = self.rig_tx.lock() {
             *slot = None;
         }
@@ -257,67 +291,22 @@ impl LiveRigEngine {
             let _ = reply_rx.recv();
         }
         if let Ok(mut status) = self.status.lock() {
-            *status = LiveRigStatus::default();
+            *status = LiveRigStatus {
+                stream_error: error,
+                ..LiveRigStatus::default()
+            };
         }
         self.meters.output_open.store(false, Ordering::Relaxed);
         self.meters.model_loaded.store(false, Ordering::Relaxed);
+        self.meters.stream_failed.store(false, Ordering::Relaxed);
     }
 
-    pub fn set_params(&self, params: RigParams) -> Result<(), String> {
-        self.state.lock().map_err(|_| "lock poisoned")?.params = Some(params);
-        self.send(RigCommand::Params(params));
-        Ok(())
-    }
-
-    /// Parses and builds the model on the calling (command) thread, then hands it to audio.
-    pub fn load_model(&self, json: Option<String>) -> Result<(), String> {
-        let json = json.map(Arc::new);
-        self.state
-            .lock()
-            .map_err(|_| "lock poisoned")?
-            .model_json
-            .clone_from(&json);
-        let sr = self.status().sample_rate;
-        self.install_model(json.as_deref().map(String::as_str), sr)
-    }
-
-    pub fn set_ir(&self, samples: Option<Vec<f32>>, sample_rate: f64) -> Result<(), String> {
-        let ir = samples.map(|s| (Arc::new(s), sample_rate));
-        self.state
-            .lock()
-            .map_err(|_| "lock poisoned")?
-            .ir
-            .clone_from(&ir);
-        self.install_ir(ir.as_ref().map(|(s, sr)| (s.as_slice(), *sr)))
-    }
-
-    /// Switches the input channel without restarting the streams.
-    pub fn set_input_channel(&self, channel: u32) {
-        self.meters.input_channel.store(channel, Ordering::Relaxed);
-    }
-
-    /// Switches the stereo output pair (`0` = Out 1–2, `1` = Out 3–4, ...) without restarting.
-    pub fn set_output_pair(&self, pair: u32) {
-        self.meters.output_pair.store(pair, Ordering::Relaxed);
-    }
-
-    /// Builds the pedal chain on the calling (command) thread, then hands it to audio.
-    pub fn set_pedals(&self, specs: Vec<PedalSpec>) -> Result<(), String> {
-        self.state
-            .lock()
-            .map_err(|_| "lock poisoned")?
-            .pedals
-            .clone_from(&specs);
-        self.install_pedals(&specs);
-        Ok(())
-    }
-
-    pub fn set_output_open(&self, open: bool) {
+    fn set_output_open(&self, open: bool) {
         self.send(RigCommand::OutputOpen(open));
         self.meters.output_open.store(open, Ordering::Relaxed);
     }
 
-    pub fn status(&self) -> LiveRigStatus {
+    fn snapshot_status(&self) -> LiveRigStatus {
         let mut s = self.status.lock().map_or_default(|g| g.clone());
         if s.running {
             s.input_peak = f32::from_bits(self.meters.input_peak_bits.swap(0, Ordering::Relaxed));
@@ -353,7 +342,7 @@ impl LiveRigEngine {
             self.send(RigCommand::Params(p));
         }
         self.install_pedals(&pedals);
-        let sr = self.status().sample_rate;
+        let sr = self.snapshot_status().sample_rate;
         self.install_model(model.as_deref().map(String::as_str), sr)?;
         self.install_ir(ir.as_ref().map(|(s, sr)| (s.as_slice(), *sr)))
     }
@@ -383,7 +372,7 @@ impl LiveRigEngine {
     }
 
     fn install_pedals(&self, specs: &[PedalSpec]) {
-        let sr = self.status().sample_rate;
+        let sr = self.snapshot_status().sample_rate;
         if sr == 0 {
             return;
         }
@@ -395,7 +384,7 @@ impl LiveRigEngine {
     }
 
     fn install_ir(&self, ir: Option<(&[f32], f64)>) -> Result<(), String> {
-        let device_sr = f64::from(self.status().sample_rate);
+        let device_sr = f64::from(self.snapshot_status().sample_rate);
         let conv = match ir {
             Some((samples, sr)) => {
                 if device_sr > 0.0 && (sr - device_sr).abs() > 1.0 {
@@ -418,6 +407,192 @@ impl LiveRigEngine {
         {
             let _ = tx.try_send(cmd);
         }
+    }
+}
+
+pub struct LiveRigEngine {
+    inner: Arc<EngineInner>,
+}
+
+impl LiveRigEngine {
+    pub fn new() -> Self {
+        let (owner_tx, owner_rx) = bounded::<OwnerCommand>(8);
+        let meters = Arc::new(Meters::default());
+        let inner = Arc::new(EngineInner {
+            owner_tx,
+            rig_tx: Mutex::new(None),
+            status: Arc::new(Mutex::new(LiveRigStatus::default())),
+            meters: Arc::clone(&meters),
+            state: Mutex::new(RigState::default()),
+            last_start_cfg: Mutex::new(None),
+            lifecycle_lock: Mutex::new(()),
+            lifecycle_gen: AtomicU64::new(0),
+            recovery_in_progress: AtomicBool::new(false),
+        });
+        let (garbage_tx, garbage_rx) = bounded::<Garbage>(64);
+        thread::spawn(move || while garbage_rx.recv().is_ok() {});
+        thread::spawn(move || owner_loop(owner_rx, meters, garbage_tx));
+        Self { inner }
+    }
+
+    pub fn start(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
+        self.inner.lifecycle_gen.fetch_add(1, Ordering::AcqRel);
+        let _lifecycle = self
+            .inner
+            .lifecycle_lock
+            .lock()
+            .map_err(|_| "lock poisoned")?;
+        self.inner.start_locked(cfg)
+    }
+
+    pub fn stop(&self) {
+        self.inner.lifecycle_gen.fetch_add(1, Ordering::AcqRel);
+        let _lifecycle = self
+            .inner
+            .lifecycle_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.inner.stop_locked(None);
+    }
+
+    pub fn set_params(&self, params: RigParams) -> Result<(), String> {
+        self.inner.state.lock().map_err(|_| "lock poisoned")?.params = Some(params);
+        self.inner.send(RigCommand::Params(params));
+        Ok(())
+    }
+
+    /// Parses and builds the model on the calling (command) thread, then hands it to audio.
+    pub fn load_model(&self, json: Option<String>) -> Result<(), String> {
+        let json = json.map(Arc::new);
+        self.inner
+            .state
+            .lock()
+            .map_err(|_| "lock poisoned")?
+            .model_json
+            .clone_from(&json);
+        let sr = self.inner.snapshot_status().sample_rate;
+        self.inner
+            .install_model(json.as_deref().map(String::as_str), sr)
+    }
+
+    pub fn set_ir(&self, samples: Option<Vec<f32>>, sample_rate: f64) -> Result<(), String> {
+        let ir = samples.map(|s| (Arc::new(s), sample_rate));
+        self.inner
+            .state
+            .lock()
+            .map_err(|_| "lock poisoned")?
+            .ir
+            .clone_from(&ir);
+        self.inner
+            .install_ir(ir.as_ref().map(|(s, sr)| (s.as_slice(), *sr)))
+    }
+
+    /// Switches the input channel without restarting the streams.
+    pub fn set_input_channel(&self, channel: u32) {
+        self.inner
+            .meters
+            .input_channel
+            .store(channel, Ordering::Relaxed);
+    }
+
+    /// Switches the stereo output pair (`0` = Out 1–2, `1` = Out 3–4, ...) without restarting.
+    pub fn set_output_pair(&self, pair: u32) {
+        self.inner.meters.output_pair.store(pair, Ordering::Relaxed);
+    }
+
+    /// Builds the pedal chain on the calling (command) thread, then hands it to audio.
+    pub fn set_pedals(&self, specs: Vec<PedalSpec>) -> Result<(), String> {
+        self.inner
+            .state
+            .lock()
+            .map_err(|_| "lock poisoned")?
+            .pedals
+            .clone_from(&specs);
+        self.inner.install_pedals(&specs);
+        Ok(())
+    }
+
+    pub fn set_output_open(&self, open: bool) {
+        self.inner.set_output_open(open);
+    }
+
+    pub fn status(&self) -> LiveRigStatus {
+        let s = self.inner.snapshot_status();
+        if s.running
+            && self
+                .inner
+                .meters
+                .stream_failed
+                .swap(false, Ordering::AcqRel)
+        {
+            self.spawn_stream_recovery(s.buffer_frames);
+        }
+        s
+    }
+
+    fn spawn_stream_recovery(&self, current_buffer_frames: u32) {
+        if self
+            .inner
+            .recovery_in_progress
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return;
+        }
+        let inner = Arc::clone(&self.inner);
+        let expected_gen = inner.lifecycle_gen.load(Ordering::Acquire);
+
+        thread::spawn(move || {
+            let _lifecycle = inner
+                .lifecycle_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if inner.lifecycle_gen.load(Ordering::Acquire) != expected_gen {
+                inner.recovery_in_progress.store(false, Ordering::Release);
+                return;
+            }
+            let was_output_open = inner.meters.output_open.load(Ordering::Relaxed);
+            let err_detail = inner
+                .meters
+                .last_stream_error
+                .lock()
+                .ok()
+                .and_then(|mut g| g.take());
+            let saved_cfg = inner.last_start_cfg.lock().ok().and_then(|g| g.clone());
+
+            if let (Some(mut cfg), Some(next_buf)) =
+                (saved_cfg, next_safer_buffer_frames(current_buffer_frames))
+            {
+                eprintln!(
+                    "live rig stream unstable at {current_buffer_frames} frames; \
+                     reopening at {next_buf} frames"
+                );
+                cfg.buffer_frames = next_buf;
+                match inner.start_locked(cfg) {
+                    Ok(_) => {
+                        if was_output_open
+                            && inner.lifecycle_gen.load(Ordering::Acquire) == expected_gen
+                        {
+                            inner.set_output_open(true);
+                        }
+                    }
+                    Err(err) => {
+                        inner.stop_locked(Some(format!(
+                            "Audio stream became unstable at {current_buffer_frames} frames and \
+                             could not reopen at {next_buf} frames: {err}"
+                        )));
+                    }
+                }
+            } else {
+                let msg = err_detail.unwrap_or_else(|| {
+                    "Audio stream became unstable and stopped. Try selecting a larger buffer or \
+                     different audio device."
+                        .to_string()
+                });
+                inner.stop_locked(Some(msg));
+            }
+            inner.recovery_in_progress.store(false, Ordering::Release);
+        });
     }
 }
 
@@ -518,53 +693,103 @@ fn open_rig_streams(
     }
     let sr = in_spec.config.sample_rate;
     if out_spec.config.sample_rate != sr {
+        #[cfg(target_os = "macos")]
+        let hint = " (Audio MIDI Setup on macOS)";
+        #[cfg(not(target_os = "macos"))]
+        let hint = "";
         return Err(format!(
-            "{in_name} runs at {:.1} kHz but {out_name} runs at {:.1} kHz. Set both to the same rate \
-             (Audio MIDI Setup on macOS), or use the same device for input and output.",
+            "{in_name} runs at {:.1} kHz but {out_name} runs at {:.1} kHz. Set both to the same \
+             rate{hint}, or use the same device for input and output.",
             f64::from(sr) / 1000.0,
             f64::from(out_spec.config.sample_rate) / 1000.0
         ));
     }
-    let buffer_frames = in_spec
+
+    let initial_frames = in_spec
         .effective_buffer_frames
         .max(out_spec.effective_buffer_frames);
-    let policy = DriftPolicy::for_buffer(buffer_frames as usize);
-    let ring = SampleRing::new((policy.ceiling * 4).max(8192));
+    let initial_buf_size = match (in_spec.config.buffer_size, out_spec.config.buffer_size) {
+        (cpal::BufferSize::Default, _) | (_, cpal::BufferSize::Default) => {
+            cpal::BufferSize::Default
+        }
+        _ => cpal::BufferSize::Fixed(initial_frames),
+    };
+    let candidates = buffer_fallback_candidates(initial_buf_size, initial_frames);
 
-    meters.underruns.store(0, Ordering::Relaxed);
-    meters.buffer_frames.store(buffer_frames, Ordering::Relaxed);
-    meters
-        .observed_in_frames
-        .store(buffer_frames, Ordering::Relaxed);
-    meters
-        .cushion_frames
-        .store(policy.target as u32, Ordering::Relaxed);
-    meters.input_peak_bits.store(0, Ordering::Relaxed);
-    meters.output_open.store(false, Ordering::Relaxed);
-    meters.input_gate_clamping.store(false, Ordering::Relaxed);
-    meters.model_loaded.store(false, Ordering::Relaxed);
+    let mut last_err = String::from("Could not open audio streams.");
+    for (buf_size, buffer_frames) in candidates {
+        match try_open_stream_pair(
+            &input,
+            &output,
+            &in_name,
+            &out_name,
+            &in_spec,
+            &out_spec,
+            buf_size,
+            buffer_frames,
+            cfg,
+            meters,
+            garbage_tx.clone(),
+        ) {
+            Ok(result) => return Ok(result),
+            Err(err) => {
+                eprintln!("live rig failed at {buf_size:?}: {err}");
+                last_err = err;
+            }
+        }
+    }
+
+    Err(last_err)
+}
+
+#[cfg(not(target_os = "windows"))]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Coordinates input/output device specs, buffer candidate, and shared meters during stream startup"
+)]
+fn try_open_stream_pair(
+    input: &cpal::Device,
+    output: &cpal::Device,
+    in_name: &str,
+    out_name: &str,
+    in_spec: &crate::devices::ResolvedStreamSpec,
+    out_spec: &crate::devices::ResolvedStreamSpec,
+    buf_size: cpal::BufferSize,
+    buffer_frames: u32,
+    cfg: &LiveRigStartConfig,
+    meters: &Arc<Meters>,
+    garbage_tx: Sender<Garbage>,
+) -> Result<(Running, LiveRigStatus, Sender<RigCommand>), String> {
+    let sr = in_spec.config.sample_rate;
+    let in_cfg = StreamConfig {
+        buffer_size: buf_size,
+        ..in_spec.config
+    };
+    let out_cfg = StreamConfig {
+        buffer_size: buf_size,
+        ..out_spec.config
+    };
+    let policy = DriftPolicy::for_buffer(buffer_frames as usize);
+    let ring = SampleRing::new((policy.ceiling * 4).max(16_384));
+
+    reset_meters_for_start(meters, buffer_frames, policy.target as u32, cfg);
 
     let (rig_tx, rig_rx) = bounded::<RigCommand>(32);
-    meters
-        .input_channel
-        .store(cfg.input_channel, Ordering::Relaxed);
-    meters.output_pair.store(cfg.output_pair, Ordering::Relaxed);
     let input_stream = build_input(
-        &input,
-        &in_spec.config,
+        input,
+        &in_cfg,
         in_spec.sample_format,
         Arc::clone(&ring),
         Arc::clone(meters),
     )?;
-    let chain = RigChain::new(sr as f32);
     let output_stream = build_output(
-        &output,
-        &out_spec.config,
+        output,
+        &out_cfg,
         out_spec.sample_format,
         OutputState {
             ring,
             policy,
-            chain,
+            chain: RigChain::new(sr as f32),
             rig_rx,
             garbage_tx,
             meters: Arc::clone(meters),
@@ -584,23 +809,23 @@ fn open_rig_streams(
         .map_err(|e| format!("Could not start {out_name}: {e}"))?;
 
     let hal = query_hal_latency(
-        &in_name,
-        &out_name,
+        in_name,
+        out_name,
         sr,
         buffer_frames,
-        in_spec.config.channels,
-        out_spec.config.channels,
+        in_cfg.channels,
+        out_cfg.channels,
     );
     let status = LiveRigStatus {
         running: true,
         driver_id: "native".into(),
-        input_is_interface: is_guitar_interface_or_modeler(&in_name),
-        input_device: Some(in_name),
-        output_device: Some(out_name),
+        input_is_interface: is_guitar_interface_or_modeler(in_name),
+        input_device: Some(in_name.to_string()),
+        output_device: Some(out_name.to_string()),
         sample_rate: sr,
         buffer_frames,
-        input_channels: in_spec.config.channels,
-        output_channels: out_spec.config.channels,
+        input_channels: in_cfg.channels,
+        output_channels: out_cfg.channels,
         hardware_latency_ms: hal.round_trip_hardware_ms,
         ..LiveRigStatus::default()
     };
@@ -615,6 +840,36 @@ fn open_rig_streams(
 }
 
 #[cfg(not(target_os = "windows"))]
+fn reset_meters_for_start(
+    meters: &Meters,
+    buffer_frames: u32,
+    cushion_target: u32,
+    cfg: &LiveRigStartConfig,
+) {
+    meters.underruns.store(0, Ordering::Relaxed);
+    meters.stream_errors.store(0, Ordering::Relaxed);
+    meters.stream_failed.store(false, Ordering::Relaxed);
+    if let Ok(mut slot) = meters.last_stream_error.lock() {
+        *slot = None;
+    }
+    meters.buffer_frames.store(buffer_frames, Ordering::Relaxed);
+    meters
+        .observed_in_frames
+        .store(buffer_frames, Ordering::Relaxed);
+    meters
+        .cushion_frames
+        .store(cushion_target, Ordering::Relaxed);
+    meters.input_peak_bits.store(0, Ordering::Relaxed);
+    meters.output_open.store(false, Ordering::Relaxed);
+    meters.input_gate_clamping.store(false, Ordering::Relaxed);
+    meters.model_loaded.store(false, Ordering::Relaxed);
+    meters
+        .input_channel
+        .store(cfg.input_channel, Ordering::Relaxed);
+    meters.output_pair.store(cfg.output_pair, Ordering::Relaxed);
+}
+
+#[cfg(not(target_os = "windows"))]
 fn build_input(
     device: &cpal::Device,
     config: &StreamConfig,
@@ -623,27 +878,16 @@ fn build_input(
     meters: Arc<Meters>,
 ) -> Result<Stream, String> {
     macro_rules! typed {
-        ($t:ty, $cfg:expr) => {
-            build_input_typed::<$t>(device, $cfg, Arc::clone(&ring), Arc::clone(&meters))
+        ($t:ty) => {
+            build_input_typed::<$t>(device, config, ring, meters)
         };
     }
-    let open = |cfg: &StreamConfig| match format {
-        SampleFormat::F32 => typed!(f32, cfg),
-        SampleFormat::I32 => typed!(i32, cfg),
-        SampleFormat::I16 => typed!(i16, cfg),
-        SampleFormat::U16 => typed!(u16, cfg),
+    match format {
+        SampleFormat::F32 => typed!(f32),
+        SampleFormat::I32 => typed!(i32),
+        SampleFormat::I16 => typed!(i16),
+        SampleFormat::U16 => typed!(u16),
         other => Err(format!("Unsupported input sample format: {other:?}")),
-    };
-    match open(config) {
-        Ok(stream) => Ok(stream),
-        Err(_) if matches!(config.buffer_size, cpal::BufferSize::Fixed(_)) => {
-            let fallback = StreamConfig {
-                buffer_size: cpal::BufferSize::Default,
-                ..*config
-            };
-            open(&fallback)
-        }
-        Err(e) => Err(e),
     }
 }
 
@@ -659,6 +903,7 @@ where
     f32: cpal::FromSample<T>,
 {
     let channels = config.channels.max(1) as usize;
+    let err_meters = Arc::clone(&meters);
     device
         .build_input_stream(
             *config,
@@ -681,7 +926,7 @@ where
                         .store(peak.to_bits(), Ordering::Relaxed);
                 }
             },
-            |err| eprintln!("live rig input stream error: {err}"),
+            move |err| record_stream_error(&err_meters, "input", &err),
             None,
         )
         .map_err(|e| format!("Could not open the audio input: {e}"))
@@ -825,6 +1070,7 @@ where
     T: cpal::SizedSample + cpal::FromSample<f32>,
 {
     let channels = config.channels.max(1) as usize;
+    let err_meters = Arc::clone(&state.meters);
     device
         .build_output_stream(
             *config,
@@ -852,7 +1098,7 @@ where
                     }
                 }
             },
-            |err| eprintln!("live rig output stream error: {err}"),
+            move |err| record_stream_error(&err_meters, "output", &err),
             None,
         )
         .map_err(|e| format!("Could not open the audio output: {e}"))
@@ -861,6 +1107,61 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn record_stream_error_flags_fatal_and_xrun_storms() {
+        let meters = Meters::default();
+        let xrun_err = cpal::Error::with_message(cpal::ErrorKind::Xrun, "ALSA XRUN");
+        for _ in 0..(INSTABILITY_ERROR_THRESHOLD - 1) {
+            record_stream_error(&meters, "output", &xrun_err);
+            assert!(!meters.stream_failed.load(Ordering::Acquire));
+        }
+        record_stream_error(&meters, "output", &xrun_err);
+        assert!(meters.stream_failed.load(Ordering::Acquire));
+        assert_eq!(
+            meters.underruns.load(Ordering::Relaxed),
+            INSTABILITY_ERROR_THRESHOLD
+        );
+
+        let fatal_meters = Meters::default();
+        let fatal_err =
+            cpal::Error::with_message(cpal::ErrorKind::DeviceNotAvailable, "disconnected");
+        record_stream_error(&fatal_meters, "input", &fatal_err);
+        assert!(fatal_meters.stream_failed.load(Ordering::Acquire));
+        assert!(
+            fatal_meters
+                .last_stream_error
+                .lock()
+                .expect("lock")
+                .as_deref()
+                .is_some_and(|m| m.contains("input"))
+        );
+
+        let info_meters = Meters::default();
+        let info_err =
+            cpal::Error::with_message(cpal::ErrorKind::RealtimeDenied, "RT priority unavailable");
+        record_stream_error(&info_meters, "output", &info_err);
+        assert!(!info_meters.stream_failed.load(Ordering::Acquire));
+        assert_eq!(info_meters.underruns.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn stop_advances_lifecycle_generation_and_clears_last_start_config() {
+        let engine = LiveRigEngine::new();
+        let gen0 = engine.inner.lifecycle_gen.load(Ordering::Acquire);
+        *engine.inner.last_start_cfg.lock().expect("lock") = Some(LiveRigStartConfig {
+            input_device: None,
+            output_device: None,
+            buffer_frames: 128,
+            input_channel: 0,
+            output_pair: 0,
+            driver: None,
+        });
+        engine.stop();
+        assert!(engine.inner.lifecycle_gen.load(Ordering::Acquire) > gen0);
+        assert!(engine.inner.last_start_cfg.lock().expect("lock").is_none());
+    }
 
     /// Opens this machine's real devices with the output kept closed (silent).
     /// Run with `cargo test --release -- --ignored live_rig_smoke --nocapture`.

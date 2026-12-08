@@ -8,7 +8,7 @@ use crossbeam_channel::{Receiver, Sender, bounded};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-use crate::audio::devices::{resolve_stream_spec, select_device};
+use crate::audio::devices::{buffer_fallback_candidates, resolve_stream_spec, select_device};
 use crate::audio::hal::device_nominal_sample_rate;
 
 /// Binary packet header layout (16 bytes, little-endian):
@@ -376,17 +376,49 @@ fn open_input_only_stream(
         }
     });
 
-    let stream =
-        build_typed_input_stream(&device, &spec.config, spec.sample_format, shared, pkt_tx)?;
-    stream
-        .play()
-        .map_err(|e| format!("Failed starting native audio input stream: {e}"))?;
+    let candidates =
+        buffer_fallback_candidates(spec.config.buffer_size, spec.effective_buffer_frames);
+    let mut opened: Option<(Stream, u32)> = None;
+    let mut last_err = String::from("Failed opening native audio input stream.");
+    for (buf_size, effective_frames) in candidates {
+        let candidate_cfg = StreamConfig {
+            buffer_size: buf_size,
+            ..spec.config
+        };
+        let stream = match build_typed_input_stream(
+            &device,
+            &candidate_cfg,
+            spec.sample_format,
+            Arc::clone(&shared),
+            pkt_tx.clone(),
+        ) {
+            Ok(s) => s,
+            Err(err) => {
+                eprintln!("[play-along-audio] input failed at {buf_size:?}: {err}");
+                last_err = err;
+                continue;
+            }
+        };
+        if let Err(err) = stream.play() {
+            let msg = format!("Failed starting native audio input stream: {err}");
+            eprintln!("[play-along-audio] input start failed at {buf_size:?}: {msg}");
+            last_err = msg;
+            continue;
+        }
+        opened = Some((stream, effective_frames));
+        break;
+    }
+
+    let Some((stream, effective_buffer_frames)) = opened else {
+        stop_forwarder.store(true, Ordering::Relaxed);
+        return Err(last_err);
+    };
 
     let info = PlayAlongCaptureInfo {
         device_name: actual_name,
         channels: spec.config.channels,
         sample_rate,
-        buffer_frames: spec.effective_buffer_frames,
+        buffer_frames: effective_buffer_frames,
     };
     Ok((
         RunningCapture {

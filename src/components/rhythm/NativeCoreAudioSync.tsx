@@ -15,6 +15,7 @@ import {
   type RhythmPatternId,
   type ScheduledTarget,
 } from '../../domain/rhythm';
+import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
 import {
   hydrateNativeAudioPrefsFromDesktop,
   listNativeAudioDevices,
@@ -233,6 +234,14 @@ export function NativeCoreAudioSync({
           setActiveSlot(-1);
         }
         setHal(status.hal);
+        const actualBuf = status.hal?.bufferFrames ?? opts.buf;
+        if ((RHYTHM_BUFFER_OPTIONS as readonly number[]).includes(actualBuf)) {
+          setBufferFrames(actualBuf);
+          updateExercisePrefs('gallop', { bufferFrames: actualBuf });
+        } else if ((RHYTHM_BUFFER_OPTIONS as readonly number[]).includes(opts.buf)) {
+          setBufferFrames(opts.buf);
+          updateExercisePrefs('gallop', { bufferFrames: opts.buf });
+        }
       } catch (err) {
         if (!mountedRef.current) return;
         setEngineRunning(false);
@@ -246,7 +255,7 @@ export function NativeCoreAudioSync({
         }
       }
     },
-    [],
+    [updateExercisePrefs],
   );
 
   // Discover native audio devices & auto-connect to saved preference or any connected guitar interface/modeler
@@ -457,6 +466,27 @@ export function NativeCoreAudioSync({
           cs.markers.push({ barFraction: barFrac, barIndex: cs.barIndex, grade: 'off', deltaMs: null });
         }
       },
+      onRecovered: (status) => {
+        if (!mountedRef.current) return;
+        setEngineError(null);
+        setEngineRunning(status.running);
+        setIsPlaying(status.metronomePlaying);
+        canvasStateRef.current.isPlaying = status.metronomePlaying;
+        setHal(status.hal);
+        const actualBuf = status.hal?.bufferFrames;
+        if (actualBuf && (RHYTHM_BUFFER_OPTIONS as readonly number[]).includes(actualBuf)) {
+          setBufferFrames(actualBuf);
+          updateExercisePrefs('gallop', { bufferFrames: actualBuf });
+        }
+      },
+      onError: (message) => {
+        if (!mountedRef.current) return;
+        setEngineRunning(false);
+        setIsPlaying(false);
+        canvasStateRef.current.isPlaying = false;
+        setActiveSlot(-1);
+        setEngineError(message);
+      },
     })
       .then((fn) => {
         if (cancelled) {
@@ -473,7 +503,7 @@ export function NativeCoreAudioSync({
       cancelled = true;
       cleanup?.();
     };
-  }, []);
+  }, [updateExercisePrefs]);
 
   const togglePlay = useCallback(() => {
     if (isConnecting || !engineRunning) return;
@@ -1123,7 +1153,6 @@ export function NativeCoreAudioSync({
         isClickVerifying={isClickVerifying}
         clickSamplesMs={clickSamplesMs}
         onChangeBufferFrames={(frames) => {
-          updateExercisePrefs('gallop', { bufferFrames: frames });
           handleRestartWith({ buf: frames });
         }}
         onChangeFineTrimMs={(ms) => {

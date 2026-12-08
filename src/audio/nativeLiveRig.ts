@@ -1,7 +1,10 @@
 import type { PedalboardConfig } from '../domain/pedalboard';
 import { clampInputGateDb, clampTrimDb, DEFAULT_INPUT_GATE_DB } from './liveMonitorMath';
 import { loadCabinetIrBytes, loadNamModelJson } from './namLibraryDb';
+import { getDefaultNativeBufferFrames, LIVE_BUFFER_OPTIONS } from './nativeBufferDefaults';
 import { loadNativeAudioPrefs } from './nativeRhythmBridge';
+
+export { LIVE_BUFFER_OPTIONS };
 
 /** Mirrors `LiveRigStatus` in `src-tauri/src/audio/rig/engine.rs`. */
 export interface NativeRigStatus {
@@ -31,6 +34,7 @@ export interface NativeRigStatus {
   modelSampleRate: number | null;
   underruns: number;
   unsupportedPedals: string[];
+  streamError?: string | null;
 }
 
 /** Mirrors `PedalSpec` in `src-tauri/src/audio/rig/pedals.rs`. */
@@ -98,12 +102,10 @@ const STORAGE_OUTPUT_DEVICE = 'gt_live_rig_output_device';
 /** Polls the level hint looks back over (~4 s at POLL_MS). */
 const PEAK_HOLD_POLLS = 32;
 
-/** Ultra-low-latency (8–16 for ASIO interfaces) up to safe 256-sample buffers. */
-export const LIVE_BUFFER_OPTIONS = [8, 16, 32, 64, 128, 256] as const;
-export const DEFAULT_LIVE_BUFFER = 64;
+export const DEFAULT_LIVE_BUFFER = getDefaultNativeBufferFrames();
 
-export function normalizeBufferFrames(value: number): number {
-  return (LIVE_BUFFER_OPTIONS as readonly number[]).includes(value) ? value : DEFAULT_LIVE_BUFFER;
+export function normalizeBufferFrames(value: number, fallback: number = DEFAULT_LIVE_BUFFER): number {
+  return (LIVE_BUFFER_OPTIONS as readonly number[]).includes(value) ? value : fallback;
 }
 
 export function buildRigParams(
@@ -317,16 +319,28 @@ export class NativeLiveRig {
   /**
    * Changes the buffer size. While live this reopens only the streams: the engine keeps the rig
    * (settings, model, IR, pedals) and the output reopens without asking again.
+   * Persists to storage only after the streams open cleanly so an unstable buffer never traps startup.
    */
   public async setBufferFrames(frames: number): Promise<void> {
     const bufferFrames = normalizeBufferFrames(frames);
-    writeNumber(STORAGE_BUFFER, bufferFrames);
+    if (this.snapshot.status !== 'live') {
+      writeNumber(STORAGE_BUFFER, bufferFrames);
+      this.update({ bufferFrames });
+      return;
+    }
     this.update({ bufferFrames });
-    if (this.snapshot.status !== 'live') return;
-    await this.reopenStreamsLive();
+    const reopened = await this.reopenStreamsLive();
+    if (reopened) {
+      const actual = this.snapshot.rig?.bufferFrames ?? bufferFrames;
+      const persisted = (LIVE_BUFFER_OPTIONS as readonly number[]).includes(actual) ? actual : bufferFrames;
+      writeNumber(STORAGE_BUFFER, persisted);
+      if (persisted !== this.snapshot.bufferFrames) {
+        this.update({ bufferFrames: persisted });
+      }
+    }
   }
 
-  private async reopenStreamsLive(): Promise<void> {
+  private async reopenStreamsLive(): Promise<boolean> {
     const session = this.session;
     const wasOpen = !this.snapshot.awaitingHeadphones;
     try {
@@ -335,13 +349,15 @@ export class NativeLiveRig {
         this.snapshot.inputDevice ?? prefs.inputDevice,
         this.snapshot.outputDevice ?? prefs.outputDevice,
       );
-      if (session !== this.session) return;
+      if (session !== this.session) return false;
       if (wasOpen) await invoke('live_rig_set_output_open', { open: true });
       this.update({ rig, driver: rig.driverId || this.snapshot.driver, error: null });
+      return true;
     } catch (err) {
-      if (session !== this.session) return;
+      if (session !== this.session) return false;
       this.stopPolling();
       this.update({ status: 'error', error: errorText(err), rig: null });
+      return false;
     }
   }
 
@@ -445,10 +461,27 @@ export class NativeLiveRig {
     this.pollId = window.setInterval(() => {
       void invoke<NativeRigStatus>('live_rig_status')
         .then((rig) => {
-          if (session !== this.session || !rig.running) return;
+          if (session !== this.session) return;
+          if (!rig.running) {
+            this.stopPolling();
+            this.update({
+              status: 'error',
+              error: rig.streamError ?? 'Audio stream stopped unexpectedly. Try selecting a larger buffer size.',
+              rig: null,
+            });
+            return;
+          }
           this.recentPeaks.push(rig.inputPeak);
           if (this.recentPeaks.length > PEAK_HOLD_POLLS) this.recentPeaks.shift();
-          this.update({ rig, heldPeak: Math.max(...this.recentPeaks) });
+          const patch: Partial<NativeLiveRigSnapshot> = { rig, heldPeak: Math.max(...this.recentPeaks) };
+          if (
+            rig.bufferFrames > this.snapshot.bufferFrames &&
+            (LIVE_BUFFER_OPTIONS as readonly number[]).includes(rig.bufferFrames)
+          ) {
+            writeNumber(STORAGE_BUFFER, rig.bufferFrames);
+            patch.bufferFrames = rig.bufferFrames;
+          }
+          this.update(patch);
         })
         .catch(() => {
           // A missed poll only delays the meter.

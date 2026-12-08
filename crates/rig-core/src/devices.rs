@@ -119,6 +119,55 @@ pub struct ResolvedStreamSpec {
     pub effective_buffer_frames: u32,
 }
 
+/// Default audio buffer size in frames.
+///
+/// Linux desktop audio typically runs through `pipewire-alsa` on non-RT threads where 64–128
+/// frame periods cause XRUN storms; 256 frames (~5.3 ms at 48 kHz) is stable out of the box.
+#[cfg(target_os = "linux")]
+pub const DEFAULT_BUFFER_FRAMES: u32 = 256;
+
+/// Default audio buffer size in frames on CoreAudio (macOS) and ASIO/WASAPI (Windows).
+#[cfg(not(target_os = "linux"))]
+pub const DEFAULT_BUFFER_FRAMES: u32 = 64;
+
+/// Highest fixed buffer size the app explicitly requests before falling back to driver default.
+pub const MAX_REQUESTED_BUFFER_FRAMES: u32 = 1024;
+
+const SAFE_BUFFER_STEPS: &[u32] = &[64, 128, 256, 512, 1024];
+
+/// Returns the next larger power-of-two buffer step above `current`, or `None` once at max.
+pub fn next_safer_buffer_frames(current: u32) -> Option<u32> {
+    SAFE_BUFFER_STEPS
+        .iter()
+        .copied()
+        .find(|&step| step > current)
+}
+
+/// Builds an ordered list of `(BufferSize, effective_frames)` fallback candidates.
+///
+/// Starts with the negotiated size, steps up through safer power-of-two sizes up to `1024`,
+/// and finishes with `BufferSize::Default`.
+pub fn buffer_fallback_candidates(
+    initial: BufferSize,
+    effective_frames: u32,
+) -> Vec<(BufferSize, u32)> {
+    let base_frames = effective_frames.max(16);
+    match initial {
+        BufferSize::Default => vec![(BufferSize::Default, base_frames)],
+        BufferSize::Fixed(req) => {
+            let mut candidates = Vec::with_capacity(SAFE_BUFFER_STEPS.len() + 2);
+            candidates.push((BufferSize::Fixed(req), req));
+            for &step in SAFE_BUFFER_STEPS {
+                if step > req {
+                    candidates.push((BufferSize::Fixed(step), step));
+                }
+            }
+            candidates.push((BufferSize::Default, base_frames.max(512)));
+            candidates
+        }
+    }
+}
+
 fn pick_best_buffer(supported: &SupportedBufferSize, requested: u32) -> (BufferSize, u32) {
     match *supported {
         SupportedBufferSize::Range { min, max } => {
@@ -127,7 +176,10 @@ fn pick_best_buffer(supported: &SupportedBufferSize, requested: u32) -> (BufferS
             let clamped = requested.clamp(lo, hi);
             (BufferSize::Fixed(clamped), clamped)
         }
-        SupportedBufferSize::Unknown => (BufferSize::Default, requested.clamp(64, 512)),
+        SupportedBufferSize::Unknown => (
+            BufferSize::Default,
+            requested.clamp(64, MAX_REQUESTED_BUFFER_FRAMES),
+        ),
     }
 }
 
@@ -163,7 +215,12 @@ pub fn resolve_stream_spec(
     is_input: bool,
     requested_buffer_frames: u32,
 ) -> Result<ResolvedStreamSpec, String> {
-    let clamped_req = requested_buffer_frames.clamp(32, 512);
+    let raw_req = if requested_buffer_frames == 0 {
+        DEFAULT_BUFFER_FRAMES
+    } else {
+        requested_buffer_frames
+    };
+    let clamped_req = raw_req.clamp(16, MAX_REQUESTED_BUFFER_FRAMES);
     let default_cfg = if is_input {
         device.default_input_config()
     } else {
@@ -308,5 +365,55 @@ mod tests {
         assert!(format_priority(SampleFormat::F32) < format_priority(SampleFormat::I32));
         assert!(format_priority(SampleFormat::I32) < format_priority(SampleFormat::I16));
         assert!(format_priority(SampleFormat::I16) < format_priority(SampleFormat::U16));
+    }
+
+    #[test]
+    fn steps_up_to_next_safer_buffer_size() {
+        assert_eq!(next_safer_buffer_frames(16), Some(64));
+        assert_eq!(next_safer_buffer_frames(64), Some(128));
+        assert_eq!(next_safer_buffer_frames(128), Some(256));
+        assert_eq!(next_safer_buffer_frames(256), Some(512));
+        assert_eq!(next_safer_buffer_frames(512), Some(1024));
+        assert_eq!(next_safer_buffer_frames(1024), None);
+    }
+
+    #[test]
+    fn builds_monotonic_buffer_fallback_candidates_ending_in_default() {
+        let candidates = buffer_fallback_candidates(BufferSize::Fixed(128), 128);
+        assert_eq!(
+            candidates,
+            vec![
+                (BufferSize::Fixed(128), 128),
+                (BufferSize::Fixed(256), 256),
+                (BufferSize::Fixed(512), 512),
+                (BufferSize::Fixed(1024), 1024),
+                (BufferSize::Default, 512),
+            ]
+        );
+        assert_eq!(
+            buffer_fallback_candidates(BufferSize::Default, 256),
+            vec![(BufferSize::Default, 256)]
+        );
+    }
+
+    #[test]
+    fn pick_best_buffer_respects_range_and_allows_up_to_1024() {
+        let (size, eff) = pick_best_buffer(&SupportedBufferSize::Range { min: 1, max: 4096 }, 1024);
+        assert_eq!(size, BufferSize::Fixed(1024));
+        assert_eq!(eff, 1024);
+
+        let (size_lo, eff_lo) = pick_best_buffer(
+            &SupportedBufferSize::Range {
+                min: 256,
+                max: 2048,
+            },
+            64,
+        );
+        assert_eq!(size_lo, BufferSize::Fixed(256));
+        assert_eq!(eff_lo, 256);
+
+        let (size_unk, eff_unk) = pick_best_buffer(&SupportedBufferSize::Unknown, 1024);
+        assert_eq!(size_unk, BufferSize::Default);
+        assert_eq!(eff_unk, 1024);
     }
 }

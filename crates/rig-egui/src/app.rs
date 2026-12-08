@@ -30,7 +30,7 @@ use crate::widgets::{
 };
 use crate::worker::{RigController, WorkerEvent};
 
-const BUFFER_SIZES: &[u32] = &[8, 16, 32, 64, 128, 256];
+const BUFFER_SIZES: &[u32] = &[8, 16, 32, 64, 128, 256, 512, 1024];
 const GATE_NODE_ID: u64 = 1;
 const AMP_NODE_ID: u64 = 2;
 const CAB_NODE_ID: u64 = 3;
@@ -173,7 +173,7 @@ impl RigApp {
             output_devices,
             selected_input_device: None,
             selected_output_device: None,
-            buffer_frames: 64,
+            buffer_frames: rig_core::devices::DEFAULT_BUFFER_FRAMES,
             input_channel: 0,
             output_pair: 0,
             bundled_models,

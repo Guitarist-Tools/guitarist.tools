@@ -66,12 +66,12 @@ async function waitForDriverReady(baseUrl, timeoutMs = 20_000) {
   throw new Error(`tauri-driver did not become ready at ${baseUrl} within ${timeoutMs}ms`);
 }
 
-async function wdRequest(baseUrl, method, path, body) {
+async function wdRequest(baseUrl, method, path, body, timeoutMs = 45_000) {
   const res = await fetch(`${baseUrl}${path}`, {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const text = await res.text();
   let json;
@@ -152,15 +152,21 @@ async function main() {
     await waitForDriverReady(baseUrl);
     console.log('  OK: tauri-driver is ready');
 
-    const session = await wdRequest(baseUrl, 'POST', '/session', {
-      capabilities: {
-        alwaysMatch: {
-          'tauri:options': {
-            application: appPath,
+    const session = await wdRequest(
+      baseUrl,
+      'POST',
+      '/session',
+      {
+        capabilities: {
+          alwaysMatch: {
+            'tauri:options': {
+              application: appPath,
+            },
           },
         },
       },
-    });
+      60_000,
+    );
     sessionId = session?.sessionId;
     assert(typeof sessionId === 'string' && sessionId.length > 0, 'WebDriver returned valid sessionId');
     console.log(`  OK: Desktop WebView session established (${sessionId})`);

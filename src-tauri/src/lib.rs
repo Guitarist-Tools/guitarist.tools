@@ -10,6 +10,7 @@ mod sidecars;
 mod storage;
 mod tracks;
 mod uv_bootstrap;
+mod webview_debug;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -609,6 +610,7 @@ pub fn run() {
 
     let mut context = tauri::generate_context!();
     let is_portable = portable::configure_context(&mut context);
+    webview_debug::configure_context(&mut context);
 
     let app = match tauri::Builder::default()
         .setup(move |app| {

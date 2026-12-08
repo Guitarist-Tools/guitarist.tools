@@ -7,10 +7,22 @@
 //!   4. System `PATH` fallback
 
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use tauri::{AppHandle, Manager};
 
+use crate::python_env;
 use crate::storage::DesktopStorage;
+
+#[cfg(target_os = "windows")]
+fn apply_no_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(target_os = "windows"))]
+const fn apply_no_window(_cmd: &mut Command) {}
 
 /// Returns the platform-appropriate executable filename (appending `.exe` on Windows).
 pub fn binary_filename(base_name: &str) -> String {
@@ -82,9 +94,58 @@ pub fn prepend_sidecar_dirs_to_path(base_path: &str, dirs: &[PathBuf]) -> String
     parts.join(&sep.to_string())
 }
 
+/// Returns candidate sidecar directories whose bundled `ffmpeg`/`ffprobe` binaries (if present)
+/// actually execute.
+///
+/// Skipping directories containing non-executable or incompatible static binaries prevents them
+/// from shadowing a working system `/usr/bin/ffmpeg` or `/usr/bin/ffprobe` when prepended to `PATH`.
+pub fn runnable_sidecar_search_dirs(app: &AppHandle, storage: &DesktopStorage) -> Vec<PathBuf> {
+    let ffmpeg_name = binary_filename("ffmpeg");
+    let ffprobe_name = binary_filename("ffprobe");
+    sidecar_search_dirs(app, storage)
+        .into_iter()
+        .filter(|dir| {
+            for bin_name in [&ffmpeg_name, &ffprobe_name] {
+                let bundled = dir.join(bin_name);
+                if bundled.exists() && !is_runnable_sidecar(&bundled) {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect()
+}
+
 /// Returns true when the given path points to a readable, non-empty executable file.
 pub fn is_valid_binary(path: &Path) -> bool {
-    path.is_file() && std::fs::metadata(path).is_ok_and(|m| m.len() > 0)
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Verifies a bundled `ffmpeg`/`ffprobe` binary is executable and exits 0 on `-version`.
+pub fn is_runnable_sidecar(path: &Path) -> bool {
+    if !is_valid_binary(path) {
+        return false;
+    }
+    let mut cmd = Command::new(path);
+    python_env::sanitize(&mut cmd);
+    cmd.arg("-version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    apply_no_window(&mut cmd);
+    cmd.status().is_ok_and(|s| s.success())
 }
 
 #[cfg(test)]
@@ -113,5 +174,30 @@ mod tests {
         assert_eq!(name, "ffmpeg.exe");
         #[cfg(not(target_os = "windows"))]
         assert_eq!(name, "ffmpeg");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn is_valid_binary_requires_executable_bit_on_unix() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!(
+            "guitarist-sidecar-perm-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let bin = dir.join("ffmpeg");
+        std::fs::write(&bin, b"#!/bin/sh\nexit 0\n").expect("write stub");
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o644)).expect("chmod 644");
+        assert!(
+            !is_valid_binary(&bin),
+            "non-executable file must be rejected"
+        );
+
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod 755");
+        assert!(is_valid_binary(&bin), "executable file must be accepted");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

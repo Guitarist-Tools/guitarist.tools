@@ -256,6 +256,7 @@ class OpenSourceEnsembleSeparator:
                 model_file_dir=str(self._models_cache_dir),
                 output_dir=str(output_dir),
                 output_format="WAV",
+                use_soundfile=True,
                 use_autocast=use_autocast,
                 demucs_params=dict(TUNED_DEMUCS_PARAMS),
                 mdx_params=dict(TUNED_MDX_PARAMS),

@@ -13,12 +13,21 @@ use symphonia::core::meta::MetadataOptions;
 
 /// Encodes interleaved signed 16-bit PCM samples into a canonical RIFF WAV byte buffer.
 pub fn encode_pcm16_wav(samples: &[i16], sample_rate: u32, channels: u16) -> Vec<u8> {
-    let data_bytes = (samples.len() * 2) as u32;
+    let max_samples = usize::try_from((u32::MAX - 36) / 2).unwrap_or(usize::MAX);
+    let safe_samples = if samples.len() > max_samples {
+        &samples[..max_samples]
+    } else {
+        samples
+    };
+    let data_bytes_usize = safe_samples.len().saturating_mul(2);
+    let data_bytes = u32::try_from(data_bytes_usize).unwrap_or(u32::MAX - 36);
     let riff_size = 36u32.saturating_add(data_bytes);
-    let byte_rate = sample_rate * u32::from(channels) * 2;
-    let block_align = channels * 2;
+    let byte_rate = sample_rate
+        .saturating_mul(u32::from(channels))
+        .saturating_mul(2);
+    let block_align = channels.saturating_mul(2);
 
-    let mut out = Vec::with_capacity(44 + samples.len() * 2);
+    let mut out = Vec::with_capacity(44usize.saturating_add(data_bytes_usize));
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&riff_size.to_le_bytes());
     out.extend_from_slice(b"WAVE");
@@ -32,7 +41,7 @@ pub fn encode_pcm16_wav(samples: &[i16], sample_rate: u32, channels: u16) -> Vec
     out.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
     out.extend_from_slice(b"data");
     out.extend_from_slice(&data_bytes.to_le_bytes());
-    for &sample in samples {
+    for &sample in safe_samples {
         out.extend_from_slice(&sample.to_le_bytes());
     }
     out

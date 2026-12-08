@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
@@ -17,6 +18,8 @@ from app.errors import TracksError
 from app.routes.jobs import build_jobs_router
 from app.services.store import JobStore
 from app.services.worker import EventBroker, JobWorker
+
+LOGGER = logging.getLogger("tracks.api")
 
 
 def create_app(
@@ -61,7 +64,25 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    allowed_origins = set(resolved_settings.cors_origins)
+
+    async def _handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        LOGGER.exception("Unhandled error in Tracks API")
+        detail = f"{exc.__class__.__name__}: {exc}" if str(exc) else exc.__class__.__name__
+        headers: dict[str, str] = {}
+        origin = request.headers.get("origin")
+        if origin and origin in allowed_origins:
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Access-Control-Allow-Credentials"] = "true"
+            headers["Vary"] = "Origin"
+        return JSONResponse(
+            status_code=500,
+            content={"detail": f"Tracks engine error: {detail}"},
+            headers=headers,
+        )
+
     app.add_exception_handler(TracksError, _handle_tracks_error)
+    app.add_exception_handler(Exception, _handle_unexpected_error)
     app.include_router(
         build_jobs_router(resolved_settings, store, worker, broker, resolved_beat_tracker)
     )

@@ -45,7 +45,11 @@ pub fn sanitize(cmd: &mut Command) {
         }
 
         let fallback_dir = app_dir.join(APPIMAGE_RUNTIME_LIBS_SUBDIR);
-        let fallback = fallback_dir.is_dir().then_some(fallback_dir.as_path());
+        // Only expose the AppImage's bundled libzstd fallback when the host lacks a native
+        // system copy (e.g. NixOS). On Ubuntu 24.04, overriding LD_LIBRARY_PATH with Ubuntu
+        // 22.04's libzstd.so.1 can break system tools and Python wheels.
+        let fallback =
+            (fallback_dir.is_dir() && !host_has_system_libzstd()).then_some(fallback_dir.as_path());
         let library_path = std::env::var_os("LD_LIBRARY_PATH");
         let library_path = library_path.as_deref().map(|value| value.to_string_lossy());
         let filtered = sanitize_library_path(app_dir, library_path.as_deref(), fallback);
@@ -116,6 +120,20 @@ pub fn ca_bundle_for_python(python: &Path) -> Option<PathBuf> {
         .into_iter()
         .map(|site_packages| site_packages.join("certifi").join("cacert.pem"))
         .find(|bundle| bundle.is_file())
+}
+
+/// Returns true when the Linux host already provides `libzstd.so.1` in a standard system path.
+#[cfg(target_os = "linux")]
+fn host_has_system_libzstd() -> bool {
+    const CANDIDATES: &[&str] = &[
+        "/usr/lib/x86_64-linux-gnu/libzstd.so.1",
+        "/lib/x86_64-linux-gnu/libzstd.so.1",
+        "/usr/lib/aarch64-linux-gnu/libzstd.so.1",
+        "/lib/aarch64-linux-gnu/libzstd.so.1",
+        "/usr/lib64/libzstd.so.1",
+        "/usr/lib/libzstd.so.1",
+    ];
+    CANDIDATES.iter().any(|path| Path::new(path).exists())
 }
 
 /// True when `LD_PRELOAD` names a library inside the AppImage mount.

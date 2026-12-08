@@ -158,3 +158,37 @@ def test_should_map_audio_separator_filenames_to_canonical_stems(tmp_path: Path)
 
     assert set(mapped.keys()) == {"vocals", "instrumental", "guitar", "drums"}
     assert mapped["guitar"] == tmp_path / "song_(Instrumental)_bs_roformer_(Guitar)_htdemucs_6s.wav"
+
+
+def test_should_probe_and_normalize_flac_natively_without_ffmpeg(tmp_path: Path) -> None:
+    import soundfile as sf
+
+    flac_path = tmp_path / "riff.flac"
+    sample_rate = 48000
+    t = np.linspace(0.0, 0.5, sample_rate // 2, endpoint=False, dtype=np.float32)
+    stereo = np.stack([0.25 * np.sin(2.0 * np.pi * 440.0 * t), 0.25 * np.cos(2.0 * np.pi * 440.0 * t)], axis=1)
+    sf.write(str(flac_path), stereo, sample_rate)
+
+    probe = probe_media(flac_path)
+    assert probe.has_audio is True
+    assert probe.sample_rate == 48000
+    assert probe.channels == 2
+    assert 0.45 <= probe.duration_seconds <= 0.55
+
+    normalized = extract_normalized_wav(flac_path, tmp_path / "normalized.wav", sample_rate=44100)
+    out_probe = probe_media(normalized)
+    assert out_probe.sample_rate == 44100
+    assert out_probe.channels == 2
+
+
+def test_should_preserve_soundfile_error_when_fallback_fails(tmp_path: Path) -> None:
+    from app.errors import MediaProcessingError
+
+    corrupt_flac = tmp_path / "corrupt.flac"
+    corrupt_flac.write_bytes(b"not a real flac file")
+
+    with pytest.raises(MediaProcessingError, match="native soundfile probe also failed"):
+        probe_media(corrupt_flac)
+
+    with pytest.raises(MediaProcessingError, match="native soundfile decode also failed"):
+        extract_normalized_wav(corrupt_flac, tmp_path / "out.wav")

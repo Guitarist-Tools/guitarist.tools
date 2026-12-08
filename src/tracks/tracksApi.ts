@@ -96,6 +96,20 @@ export async function getTrackJob(apiBaseUrl: string, jobId: string): Promise<Tr
 // MP3/MP4/M4A/AAC benefit from pure-Rust Symphonia decoding when FFmpeg isn't installed;
 // FLAC/OGG/Opus are decoded natively by Python's soundfile/libsndfile without 200 MB WAV inflation.
 const RUST_DECODABLE_EXTS = new Set(['mp3', 'm4a', 'mp4', 'aac']);
+const MIN_VALID_WAV_BYTES = 45;
+const MAX_NATIVE_WAV_UPLOAD_BYTES = 200 * 1024 * 1024;
+
+/** Validates a raw WAV ArrayBuffer returned from Rust native audio decoding. */
+export function isValidNativeWavBuffer(buffer: unknown): buffer is ArrayBuffer {
+  if (!(buffer instanceof ArrayBuffer)) return false;
+  if (buffer.byteLength < MIN_VALID_WAV_BYTES || buffer.byteLength > MAX_NATIVE_WAV_UPLOAD_BYTES) {
+    return false;
+  }
+  const header = new Uint8Array(buffer, 0, 12);
+  const riff = String.fromCharCode(header[0]!, header[1]!, header[2]!, header[3]!);
+  const wave = String.fromCharCode(header[8]!, header[9]!, header[10]!, header[11]!);
+  return riff === 'RIFF' && wave === 'WAVE';
+}
 
 async function maybeDecodeAudioNativelyToWav(file: File): Promise<File> {
   if (!isTauriRuntime()) return file;
@@ -109,10 +123,13 @@ async function maybeDecodeAudioNativelyToWav(file: File): Promise<File> {
     const wavBuf = await invoke<ArrayBuffer>('decode_audio_to_wav', raw, {
       headers: { 'x-audio-ext': ext },
     });
+    if (!isValidNativeWavBuffer(wavBuf)) {
+      return file;
+    }
     const baseName = dotIdx >= 0 ? file.name.slice(0, dotIdx) : file.name;
     return new File([wavBuf], `${baseName}.wav`, { type: 'audio/wav' });
   } catch {
-    // Gracefully fall back to uploading the original container (handled by optional FFmpeg if installed)
+    // Gracefully fall back to uploading the original container (handled by soundfile or FFmpeg)
     return file;
   }
 }

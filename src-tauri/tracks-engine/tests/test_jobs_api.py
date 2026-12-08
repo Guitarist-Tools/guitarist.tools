@@ -188,3 +188,28 @@ def test_health_endpoint_returns_ok_with_tauri_cors_headers(tmp_path: Path) -> N
             assert resp.status_code == 200
             assert resp.json()["status"] == "ok"
             assert resp.headers.get("access-control-allow-origin") == origin
+
+
+def test_unexpected_server_error_returns_json_with_cors_headers(tmp_path: Path) -> None:
+    from app.engines.beat_tracker import DspFallbackTracker
+
+    settings = AppSettings(
+        storage_dir=tmp_path / "storage",
+        models_cache_dir=tmp_path / "models",
+        database_path=tmp_path / "storage" / "jobs.sqlite3",
+    )
+    app = create_app(
+        settings=settings,
+        separator=FakeStemSeparator(),
+        beat_tracker=DspFallbackTracker(),
+    )
+
+    @app.get("/api/_test_boom")
+    async def _boom() -> dict[str, str]:
+        raise RuntimeError("simulated decode failure")
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        resp = client.get("/api/_test_boom", headers={"Origin": "http://tauri.localhost"})
+        assert resp.status_code == 500
+        assert "simulated decode failure" in resp.json()["detail"]
+        assert resp.headers.get("access-control-allow-origin") == "http://tauri.localhost"

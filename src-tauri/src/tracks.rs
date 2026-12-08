@@ -151,7 +151,7 @@ impl TracksEngineManager {
             }
         }
 
-        let sidecar_dirs = sidecars::sidecar_search_dirs(app, storage);
+        let sidecar_dirs = sidecars::runnable_sidecar_search_dirs(app, storage);
         let path_env = sidecars::prepend_sidecar_dirs_to_path(&augmented_path_env(), &sidecar_dirs);
         let ffmpeg_ready = has_ffmpeg_in_path(&path_env);
         let uv_ready = uv_bootstrap::find_existing_uv(storage, &path_env).is_some();
@@ -236,7 +236,7 @@ impl TracksEngineManager {
             })?;
 
         let caps = probe_python_capabilities(&python_path);
-        let sidecar_dirs = sidecars::sidecar_search_dirs(app, storage);
+        let sidecar_dirs = sidecars::runnable_sidecar_search_dirs(app, storage);
         let path_env = sidecars::prepend_sidecar_dirs_to_path(&augmented_path_env(), &sidecar_dirs);
         let ffmpeg_ready = has_ffmpeg_in_path(&path_env);
         let uv_ready = uv_bootstrap::find_existing_uv(storage, &path_env).is_some();
@@ -736,7 +736,11 @@ fn augmented_path_env() -> String {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let mut extras = vec!["/usr/local/bin".to_string()];
+        let mut extras = vec![
+            "/usr/local/bin".to_string(),
+            "/usr/bin".to_string(),
+            "/bin".to_string(),
+        ];
         if let Ok(home) = std::env::var("HOME") {
             extras.push(format!("{home}/.local/bin"));
         }
@@ -1069,9 +1073,13 @@ fn run_venv_setup(
                 return Ok(());
             }
             Ok(_) => {
+                let broken_runtime_dir = storage.data_dir().join("runtime");
+                if broken_runtime_dir.exists() {
+                    let _ = std::fs::remove_dir_all(&broken_runtime_dir);
+                }
                 let _ = app.emit(
                     "tracks:setup-log",
-                    "Runtime pack incomplete; falling back to local uv provisioning...",
+                    "Runtime pack incomplete; removed broken runtime directory and falling back to local uv provisioning...",
                 );
             }
             Err(pack_err) => {

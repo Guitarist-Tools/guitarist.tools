@@ -103,7 +103,12 @@ function DesktopTrackExtractionStudio() {
     async (status: TracksEngineStatus) => {
       setEngineStatus(status);
       writeSongsEngineSnapshot(status, null);
-      if (!status.running || !status.apiUrl) return;
+      if (!status.running || !status.apiUrl) {
+        if (status.error) {
+          setEngineError(status.error);
+        }
+        return;
+      }
       try {
         const [nextHealth, initialJobs] = await Promise.all([
           fetchTracksHealth(status.apiUrl),
@@ -115,7 +120,13 @@ function DesktopTrackExtractionStudio() {
         setHasLoadedJobs(true);
         setEngineError(null);
       } catch (err) {
-        setEngineError(err instanceof Error ? err.message : String(err));
+        const fallbackMessage = err instanceof Error ? err.message : String(err);
+        const refreshed = await getTracksEngineStatus().catch(() => null);
+        if (refreshed) {
+          setEngineStatus(refreshed);
+          writeSongsEngineSnapshot(refreshed, null);
+        }
+        setEngineError(refreshed?.error ?? fallbackMessage);
       }
     },
     [updateJobs],
@@ -145,6 +156,8 @@ function DesktopTrackExtractionStudio() {
         } else if (current.pythonReady) {
           const started = await startTracksEngine();
           if (active) await hydrateFromEngine(started);
+        } else if (current.error) {
+          setEngineError(current.error);
         }
       } catch (err) {
         if (active) setEngineError(err instanceof Error ? err.message : String(err));
@@ -185,24 +198,34 @@ function DesktopTrackExtractionStudio() {
     );
   }, [apiBaseUrl, selectedJobId, isSelectedJobActive, updateJobs]);
 
-  const handleStartOrSetup = async () => {
-    setBooting(true);
-    setEngineError(null);
-    setSetupLog(null);
-    try {
-      const next = engineStatus?.pythonReady
-        ? await startTracksEngine()
-        : await setupTracksEngine();
-      await hydrateFromEngine(next);
-    } catch (err) {
-      setEngineError(err instanceof Error ? err.message : String(err));
-      const refreshed = await getTracksEngineStatus().catch(() => null);
-      if (refreshed) setEngineStatus(refreshed);
-    } finally {
-      setBooting(false);
+  const runEngineAction = useCallback(
+    async (action: () => Promise<TracksEngineStatus>) => {
+      setBooting(true);
+      setEngineError(null);
       setSetupLog(null);
-    }
-  };
+      try {
+        const next = await action();
+        await hydrateFromEngine(next);
+      } catch (err) {
+        const fallbackMessage = err instanceof Error ? err.message : String(err);
+        const refreshed = await getTracksEngineStatus().catch(() => null);
+        if (refreshed) {
+          setEngineStatus(refreshed);
+          writeSongsEngineSnapshot(refreshed, null);
+        }
+        setEngineError(refreshed?.error ?? fallbackMessage);
+      } finally {
+        setBooting(false);
+        setSetupLog(null);
+      }
+    },
+    [hydrateFromEngine],
+  );
+
+  const handleStartOrSetup = () =>
+    runEngineAction(() => (engineStatus?.pythonReady ? startTracksEngine() : setupTracksEngine()));
+
+  const handleReinstallEngine = () => runEngineAction(() => setupTracksEngine());
 
   const handleUpload = useCallback(
     async (file: File, options: TrackUploadOptions) => {
@@ -242,22 +265,7 @@ function DesktopTrackExtractionStudio() {
     }
   };
 
-  const handleUpgradeBeatTracker = async () => {
-    setBooting(true);
-    setEngineError(null);
-    setSetupLog(null);
-    try {
-      const next = await setupTracksEngine();
-      await hydrateFromEngine(next);
-    } catch (err) {
-      setEngineError(err instanceof Error ? err.message : String(err));
-      const refreshed = await getTracksEngineStatus().catch(() => null);
-      if (refreshed) setEngineStatus(refreshed);
-    } finally {
-      setBooting(false);
-      setSetupLog(null);
-    }
-  };
+  const handleUpgradeBeatTracker = () => runEngineAction(() => setupTracksEngine());
 
   const handleBeatMapDetected = useCallback(
     (jobId: string, beatMap: BeatMap) => {
@@ -319,7 +327,7 @@ function DesktopTrackExtractionStudio() {
   );
 
   const hasAudioDecoder = Boolean(engineStatus?.nativeDecoderReady || engineStatus?.ffmpegReady);
-  const isEngineReady = Boolean(apiBaseUrl) && hasAudioDecoder;
+  const isEngineReady = Boolean(apiBaseUrl) && hasAudioDecoder && !engineError;
 
   return (
     <div className={styles.page}>
@@ -409,7 +417,11 @@ function DesktopTrackExtractionStudio() {
             <div className={styles.engineBannerTitle}>
               <span
                 className={`${styles.statusDot} ${
-                  apiBaseUrl ? '' : booting ? styles.statusDotLive : styles.statusDotErr
+                  booting
+                    ? styles.statusDotLive
+                    : engineError || !apiBaseUrl || !hasAudioDecoder
+                      ? styles.statusDotErr
+                      : ''
                 }`}
                 aria-hidden="true"
               />
@@ -417,10 +429,14 @@ function DesktopTrackExtractionStudio() {
                 {booting
                   ? 'Starting Local Track Extraction Engine…'
                   : !engineStatus?.pythonReady
-                    ? 'Local AI Extraction Runtime Not Installed Yet'
+                    ? engineError
+                      ? 'Local AI Extraction Runtime Needs Repair'
+                      : 'Local AI Extraction Runtime Not Installed Yet'
                     : !hasAudioDecoder
                       ? 'Audio Decoder Required for Song Imports'
-                      : 'Local Track Extraction Engine Offline'}
+                      : engineError
+                        ? 'Local Track Extraction Engine Error'
+                        : 'Local Track Extraction Engine Offline'}
               </span>
             </div>
             <p className={styles.engineBannerSub}>
@@ -429,23 +445,38 @@ function DesktopTrackExtractionStudio() {
                   ? 'Automatically downloads a self-contained Python 3.12 runtime and open-source stem models into your Desktop data folder (no pre-installed Python or FFmpeg required).'
                   : !hasAudioDecoder
                     ? 'Install FFmpeg or restart the Desktop app so audio files can be decoded natively.'
-                    : 'Start the local FastAPI + HT-Demucs / BS-RoFormer worker to extract stems.' )}
+                    : 'Start the local FastAPI + HT-Demucs / BS-RoFormer worker to extract stems.')}
             </p>
           </div>
 
-          <Button
-            variant="primary"
-            size="sm"
-            icon={engineStatus?.pythonReady ? 'play_arrow' : 'download'}
-            disabled={booting}
-            onClick={() => void handleStartOrSetup()}
-          >
-            {booting
-              ? 'Working…'
-              : engineStatus?.pythonReady
-                ? 'Start Engine'
-                : 'Install Extraction Engine'}
-          </Button>
+          <div className={styles.engineBannerActions}>
+            {engineStatus?.pythonReady && engineError && !booting && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="refresh"
+                disabled={booting}
+                onClick={() => void handleReinstallEngine()}
+              >
+                Reinstall Engine
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              size="sm"
+              icon={engineStatus?.pythonReady ? 'play_arrow' : 'download'}
+              disabled={booting}
+              onClick={() => void handleStartOrSetup()}
+            >
+              {booting
+                ? 'Working…'
+                : engineStatus?.pythonReady
+                  ? 'Start Engine'
+                  : engineError
+                    ? 'Repair Extraction Engine'
+                    : 'Install Extraction Engine'}
+            </Button>
+          </div>
         </section>
       )}
 

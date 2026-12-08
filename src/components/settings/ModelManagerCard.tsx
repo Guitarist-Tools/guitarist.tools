@@ -228,17 +228,19 @@ export function ModelManagerCard() {
         </div>
 
         <div className={settingsStyles.btnGroup}>
-          {!engineStatus?.pythonReady && (
-            <Button
-              variant="primary"
-              size="sm"
-              icon="download"
-              disabled={busyId !== null}
-              onClick={() => void handleInstallRuntimePack()}
-            >
-              {isInstallingRuntime ? 'Installing Runtime…' : 'Install Studio Runtime Pack'}
-            </Button>
-          )}
+          <Button
+            variant={engineStatus?.pythonReady ? 'secondary' : 'primary'}
+            size="sm"
+            icon={engineStatus?.pythonReady ? 'refresh' : 'download'}
+            disabled={busyId !== null}
+            onClick={() => void handleInstallRuntimePack()}
+          >
+            {isInstallingRuntime
+              ? 'Installing Runtime…'
+              : engineStatus?.pythonReady
+                ? 'Reinstall Runtime'
+                : 'Install Studio Runtime Pack'}
+          </Button>
           <Button variant="ghost" size="sm" icon="refresh" onClick={() => void refresh()}>
             Refresh
           </Button>

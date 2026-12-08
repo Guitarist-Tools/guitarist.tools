@@ -32,11 +32,58 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const REQUIREMENTS_FILE = resolve(ROOT_DIR, 'src-tauri/tracks-engine/requirements.txt');
+const ENGINE_DIR = resolve(ROOT_DIR, 'src-tauri/tracks-engine');
+const REQUIREMENTS_FILE = resolve(ENGINE_DIR, 'requirements.txt');
 const MANAGED_PYTHON_VERSION = '3.12';
 const MAX_RELEASE_ASSET_BYTES = 2 * 1024 * 1024 * 1024;
-const SMOKE_IMPORTS =
-  'import torch; assert torch.zeros(1).item() == 0.0; import fastapi, uvicorn, multipart, audio_separator, demucs, beat_this, soundfile, scipy, librosa, onnxruntime; print("Relocated runtime pack smoke test passed!")';
+const FASTAPI_SPEC = 'fastapi>=0.115.0,<0.136';
+const SMOKE_IMPORTS = [
+  'import asyncio, json, sys, tempfile',
+  'from pathlib import Path',
+  'import torch',
+  'assert torch.zeros(1).item() == 0.0',
+  'import fastapi, uvicorn, multipart, audio_separator, demucs, beat_this, soundfile, scipy, librosa, onnxruntime, certifi',
+  'sys.path.insert(0, sys.argv[1])',
+  'from app.config import AppSettings',
+  'from app.main import create_app',
+  'async def _probe(app):',
+  '    st, hdrs, chunks = [], {}, []',
+  "    async def recv(): return {'type': 'http.request', 'body': b'', 'more_body': False}",
+  '    async def send(m):',
+  "        if m['type'] == 'http.response.start':",
+  "            st.append(m['status'])",
+  "            hdrs.update({k.decode().lower(): v.decode() for k, v in m.get('headers', [])})",
+  "        elif m['type'] == 'http.response.body':",
+  "            chunks.append(m.get('body', b''))",
+  "    scope = {'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1', 'method': 'GET', 'scheme': 'http', 'path': '/api/health', 'raw_path': b'/api/health', 'query_string': b'', 'headers': [(b'origin', b'http://tauri.localhost')], 'client': ('127.0.0.1', 0), 'server': ('127.0.0.1', 0)}",
+  '    await app(scope, recv, send)',
+  "    assert st == [200], f'Expected HTTP 200 from /api/health, got {st}'",
+  "    assert hdrs.get('access-control-allow-origin') == 'http://tauri.localhost', f'Missing CORS header: {hdrs}'",
+  "    payload = json.loads(b''.join(chunks))",
+  "    assert payload.get('status') == 'ok', f'Unexpected /api/health payload: {payload}'",
+  'with tempfile.TemporaryDirectory() as tmp:',
+  '    root = Path(tmp)',
+  "    app = create_app(AppSettings(storage_dir=root / 'storage', models_cache_dir=root / 'models', database_path=root / 'storage' / 'jobs.sqlite3'))",
+  '    asyncio.run(_probe(app))',
+  'print("Relocated runtime pack smoke test passed!")',
+].join('\n');
+const SMOKE_ONLY_CHECK = [
+  'import asyncio, sys',
+  'from fastapi import FastAPI',
+  'import uvicorn',
+  'app = FastAPI()',
+  "app.add_api_route('/health', lambda: {'status': 'ok'}, methods=['GET'])",
+  'async def _probe():',
+  '    st = []',
+  "    async def recv(): return {'type': 'http.request', 'body': b'', 'more_body': False}",
+  '    async def send(m):',
+  "        if m['type'] == 'http.response.start': st.append(m['status'])",
+  "    scope = {'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1', 'method': 'GET', 'scheme': 'http', 'path': '/health', 'raw_path': b'/health', 'query_string': b'', 'headers': [], 'client': ('127.0.0.1', 0), 'server': ('127.0.0.1', 0)}",
+  '    await app(scope, recv, send)',
+  "    assert st == [200], f'Expected HTTP 200, got {st}'",
+  'asyncio.run(_probe())',
+  'print("Relocated smoke test ok:", sys.executable)',
+].join('\n');
 
 function detectOs() {
   if (process.platform === 'darwin') return 'macos';
@@ -114,7 +161,7 @@ function resolvePackPython(rootDir, osName) {
   return join(rootDir, 'python', 'bin', 'python');
 }
 
-function verifyRelocatedArchive(archivePath, osName, smokeExpr) {
+function verifyRelocatedArchive(archivePath, osName, smokeExpr, extraArgs = []) {
   const verifyDir = join(tmpdir(), `gt-runtime-reloc-verify-${Date.now()}`);
   rmSync(verifyDir, { recursive: true, force: true });
   mkdirSync(verifyDir, { recursive: true });
@@ -127,7 +174,7 @@ function verifyRelocatedArchive(archivePath, osName, smokeExpr) {
     }
     run(
       relocatedPython,
-      ['-c', smokeExpr],
+      ['-c', smokeExpr, ...extraArgs],
       { PYTHONNOUSERSITE: '1' },
       ['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV'],
     );
@@ -166,7 +213,7 @@ function main() {
   // 2. Install dependencies directly into the standalone Python's site-packages (zero pyvenv.cfg paths!)
   const pipBaseArgs = ['pip', 'install', '--python', standalonePython, '--system', '--break-system-packages'];
   if (smokeOnly) {
-    run('uv', [...pipBaseArgs, 'fastapi', 'uvicorn'], uvEnv, ['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV']);
+    run('uv', [...pipBaseArgs, FASTAPI_SPEC, 'uvicorn'], uvEnv, ['PYTHONHOME', 'PYTHONPATH', 'VIRTUAL_ENV']);
   } else {
     const platformArgs = [];
     if (osName === 'linux') {
@@ -218,10 +265,9 @@ function main() {
   }
 
   // 5. True post-relocation smoke test in an unrelated temp directory
-  const smokeExpr = smokeOnly
-    ? 'import sys, fastapi, uvicorn; print("Relocated smoke test ok:", sys.executable)'
-    : SMOKE_IMPORTS;
-  verifyRelocatedArchive(archivePath, osName, smokeExpr);
+  const smokeExpr = smokeOnly ? SMOKE_ONLY_CHECK : SMOKE_IMPORTS;
+  const smokeArgs = smokeOnly ? [] : [ENGINE_DIR];
+  verifyRelocatedArchive(archivePath, osName, smokeExpr, smokeArgs);
 
   // 6. Write SHA-256 digest manifest
   const digest = sha256File(archivePath);

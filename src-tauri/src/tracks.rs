@@ -1,4 +1,5 @@
 use std::fs::OpenOptions;
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -16,6 +17,29 @@ use crate::uv_bootstrap;
 
 const STARTUP_TIMEOUT_SECS: u64 = 30;
 const STARTUP_POLL_MS: u64 = 150;
+const HEALTH_PROBE_CONNECT_TIMEOUT_MS: u64 = 200;
+const HEALTH_PROBE_IO_TIMEOUT_SECS: u64 = 2;
+const ENGINE_LOG_ERROR_MAX_CHARS: usize = 320;
+const ENGINE_LOG_FLUSH_DELAY_MS: u64 = 100;
+
+const FASTAPI_RUNTIME_SELF_CHECK: &str = concat!(
+    "import asyncio, torch\n",
+    "assert torch.zeros(1).item() == 0.0\n",
+    "from fastapi import FastAPI\n",
+    "_a = FastAPI()\n",
+    "_a.add_api_route('/_p', lambda: {'ok': True}, methods=['GET'])\n",
+    "async def _check():\n",
+    "    st = []\n",
+    "    async def _r(): return {'type': 'http.request', 'body': b'', 'more_body': False}\n",
+    "    async def _s(m):\n",
+    "        if m['type'] == 'http.response.start': st.append(m['status'])\n",
+    "    scope = {'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1', ",
+    "'method': 'GET', 'scheme': 'http', 'path': '/_p', 'raw_path': b'/_p', ",
+    "'query_string': b'', 'headers': [], 'client': ('127.0.0.1', 0), 'server': ('127.0.0.1', 0)}\n",
+    "    await _a(scope, _r, _s)\n",
+    "    assert st == [200], f'FastAPI ASGI self-check returned {st}'\n",
+    "asyncio.run(_check())\n",
+);
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,30 +106,48 @@ impl TracksEngineManager {
         let storage_dir = storage.tracks_dir();
         let models_dir = storage.models_cache_dir();
 
-        {
+        let running_snapshot = {
             let mut guard = self
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             prune_exited_process(&mut guard);
 
-            if let Some(proc) = &guard.process {
-                return TracksEngineStatus {
-                    running: true,
-                    api_url: Some(format!("http://127.0.0.1:{}/api", proc.port)),
-                    python_ready: proc.python_ready,
-                    beat_tracker_ready: proc.beat_tracker_ready,
-                    stt_ready: proc.stt_ready,
-                    ffmpeg_ready: proc.ffmpeg_ready,
-                    native_decoder_ready: true,
-                    uv_ready: proc.uv_ready,
-                    python_path: Some(proc.python_path.to_string_lossy().to_string()),
-                    engine_dir: engine_dir.map(|p| p.to_string_lossy().to_string()),
-                    storage_dir: storage_dir.to_string_lossy().to_string(),
-                    models_cache_dir: models_dir.to_string_lossy().to_string(),
-                    is_setting_up: guard.is_setting_up,
-                    error: guard.last_error.clone(),
-                };
+            guard.process.as_ref().map(|proc| {
+                (
+                    proc.port,
+                    proc.storage_dir.clone(),
+                    TracksEngineStatus {
+                        running: true,
+                        api_url: Some(format!("http://127.0.0.1:{}/api", proc.port)),
+                        python_ready: proc.python_ready,
+                        beat_tracker_ready: proc.beat_tracker_ready,
+                        stt_ready: proc.stt_ready,
+                        ffmpeg_ready: proc.ffmpeg_ready,
+                        native_decoder_ready: true,
+                        uv_ready: proc.uv_ready,
+                        python_path: Some(proc.python_path.to_string_lossy().to_string()),
+                        engine_dir: engine_dir.as_ref().map(|p| p.to_string_lossy().to_string()),
+                        storage_dir: storage_dir.to_string_lossy().to_string(),
+                        models_cache_dir: models_dir.to_string_lossy().to_string(),
+                        is_setting_up: guard.is_setting_up,
+                        error: guard.last_error.clone(),
+                    },
+                )
+            })
+        };
+
+        if let Some((port, proc_storage_dir, status)) = running_snapshot {
+            if let HealthProbeResult::ServerError(code) = probe_health_http(port) {
+                std::thread::sleep(Duration::from_millis(ENGINE_LOG_FLUSH_DELAY_MS));
+                let log_path = proc_storage_dir.join("engine.log");
+                let err = format_http_health_error(code, &log_path);
+                self.stop();
+                if let Ok(mut guard) = self.state.lock() {
+                    guard.last_error = Some(err);
+                }
+            } else {
+                return status;
             }
         }
 
@@ -120,15 +162,23 @@ impl TracksEngineManager {
         let caps = detected_stt
             .as_deref()
             .map_or_default(probe_python_capabilities);
+        let python_ready = detected_tracks.is_some() || caps.tracks_ready;
+        let broken_managed_runtime = !python_ready && has_managed_python_binary(storage);
 
         let guard = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let error = guard.last_error.clone().or_else(|| {
+            broken_managed_runtime.then(|| {
+                "Existing local Python runtime failed its startup self-check (incompatible or incomplete packages). Click 'Install Extraction Engine' to repair it."
+                    .to_string()
+            })
+        });
         TracksEngineStatus {
             running: false,
             api_url: None,
-            python_ready: detected_tracks.is_some() || caps.tracks_ready,
+            python_ready,
             beat_tracker_ready: caps.beat_tracker_ready,
             stt_ready: caps.stt_ready,
             ffmpeg_ready,
@@ -139,7 +189,7 @@ impl TracksEngineManager {
             storage_dir: storage_dir.to_string_lossy().to_string(),
             models_cache_dir: models_dir.to_string_lossy().to_string(),
             is_setting_up: guard.is_setting_up,
-            error: guard.last_error.clone(),
+            error,
         }
     }
 
@@ -158,18 +208,23 @@ impl TracksEngineManager {
         let storage_dir = storage.tracks_dir();
         let models_dir = storage.models_cache_dir();
 
-        {
+        let existing_port = {
             let mut guard = self
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             prune_exited_process(&mut guard);
-            if let Some(proc) = &guard.process
-                && proc.storage_dir == storage_dir
-            {
-                drop(guard);
-                return Ok(self.status(app, storage));
-            }
+            guard
+                .process
+                .as_ref()
+                .filter(|proc| proc.storage_dir == storage_dir)
+                .map(|proc| proc.port)
+        };
+
+        if let Some(port) = existing_port
+            && probe_health_http(port) == HealthProbeResult::Healthy
+        {
+            return Ok(self.status(app, storage));
         }
 
         self.stop();
@@ -303,14 +358,26 @@ fn apply_no_window(cmd: &mut Command) {
 }
 
 fn prune_exited_process(state: &mut ManagerState) {
-    let exited = state
+    let exited_status = state
         .process
         .as_mut()
-        .and_then(|proc| proc.child.try_wait().ok().flatten())
-        .is_some();
-    if exited {
-        state.process = None;
+        .and_then(|proc| proc.child.try_wait().ok().flatten());
+    if let Some(exit) = exited_status
+        && let Some(proc) = state.process.take()
+        && state.last_error.is_none()
+    {
+        let log_path = proc.storage_dir.join("engine.log");
+        let detail =
+            extract_engine_log_error(&log_path).map_or_default(|line| format!(" — {line}"));
+        state.last_error = Some(format!(
+            "Local Python engine stopped unexpectedly (status: {exit}){detail}"
+        ));
     }
+}
+
+fn has_managed_python_binary(storage: &DesktopStorage) -> bool {
+    runtime_pack::runtime_pack_python_path(storage).is_file()
+        || venv_python_path(&storage.tracks_venv_dir()).is_file()
 }
 
 fn resolve_engine_dir(app: &AppHandle) -> Option<PathBuf> {
@@ -532,13 +599,38 @@ fn probe_python_capabilities(python: &Path) -> PythonCapabilities {
         return PythonCapabilities::default();
     }
     let expr = concat!(
-        "import importlib.util as u; ",
-        "has = lambda m: u.find_spec(m) is not None; ",
-        "t = all(has(m) for m in ('fastapi','uvicorn','multipart','torch','audio_separator','demucs','soundfile','scipy','librosa','onnxruntime')); ",
-        "exec(\"if t:\\n try:\\n  import torch\\n  assert hasattr(torch, 'Tensor')\\n except Exception:\\n  t = False\\n\"); ",
-        "b = has('beat_this') and t; ",
-        "s = all(has(m) for m in ('fastapi','uvicorn','multipart','soundfile','scipy','faster_whisper')); ",
-        "print(f'{int(t)}{int(b)}{int(s)}')"
+        "import asyncio, importlib.util as u\n",
+        "has = lambda m: u.find_spec(m) is not None\n",
+        "t = all(has(m) for m in ('fastapi','uvicorn','multipart','torch','audio_separator','demucs','soundfile','scipy','librosa','onnxruntime'))\n",
+        "if t:\n",
+        "    try:\n",
+        "        import torch\n",
+        "        assert hasattr(torch, 'Tensor')\n",
+        "    except Exception:\n",
+        "        t = False\n",
+        "b = has('beat_this') and t\n",
+        "s = all(has(m) for m in ('fastapi','uvicorn','multipart','soundfile','scipy','faster_whisper'))\n",
+        "if t or s:\n",
+        "    try:\n",
+        "        from fastapi import FastAPI\n",
+        "        _a = FastAPI()\n",
+        "        _a.add_api_route('/_p', lambda: {'ok': True}, methods=['GET'])\n",
+        "        async def _check():\n",
+        "            st = []\n",
+        "            async def _r(): return {'type': 'http.request', 'body': b'', 'more_body': False}\n",
+        "            async def _s(m):\n",
+        "                if m['type'] == 'http.response.start': st.append(m['status'])\n",
+        "            scope = {'type': 'http', 'asgi': {'version': '3.0'}, 'http_version': '1.1', ",
+        "'method': 'GET', 'scheme': 'http', 'path': '/_p', 'raw_path': b'/_p', ",
+        "'query_string': b'', 'headers': [], 'client': ('127.0.0.1', 0), 'server': ('127.0.0.1', 0)}\n",
+        "            await _a(scope, _r, _s)\n",
+        "            assert st == [200]\n",
+        "        asyncio.run(_check())\n",
+        "    except Exception:\n",
+        "        t = False\n",
+        "        b = False\n",
+        "        s = False\n",
+        "print(f'{int(t)}{int(b)}{int(s)}')\n"
     );
     let mut cmd = python_env::python_command(python);
     cmd.args(["-c", expr])
@@ -723,37 +815,130 @@ fn spawn_uvicorn(
         .map_err(|e| format!("Failed to launch local Python engine: {e}"))
 }
 
-fn read_last_log_line(log_path: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(log_path).ok()?;
-    text.lines()
-        .rev()
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HealthProbeResult {
+    Healthy,
+    NotReady,
+    ServerError(u16),
+}
+
+fn parse_http_status_code(response: &str) -> Option<u16> {
+    let first_line = response.lines().next()?;
+    let mut parts = first_line.split_whitespace();
+    let version = parts.next()?;
+    if !version.starts_with("HTTP/") {
+        return None;
+    }
+    parts.next()?.parse::<u16>().ok()
+}
+
+fn probe_health_http(port: u16) -> HealthProbeResult {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(
+        &addr,
+        Duration::from_millis(HEALTH_PROBE_CONNECT_TIMEOUT_MS),
+    ) else {
+        return HealthProbeResult::NotReady;
+    };
+    let io_timeout = Some(Duration::from_secs(HEALTH_PROBE_IO_TIMEOUT_SECS));
+    let _ = stream.set_read_timeout(io_timeout);
+    let _ = stream.set_write_timeout(io_timeout);
+
+    let req = b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+    if stream.write_all(req).is_err() {
+        return HealthProbeResult::NotReady;
+    }
+
+    let mut buf = [0u8; 2048];
+    let Ok(bytes_read) = stream.read(&mut buf) else {
+        return HealthProbeResult::NotReady;
+    };
+    if bytes_read == 0 {
+        return HealthProbeResult::NotReady;
+    }
+    let response = String::from_utf8_lossy(&buf[..bytes_read]);
+    match parse_http_status_code(&response) {
+        Some(200..=299) => HealthProbeResult::Healthy,
+        Some(code) if code >= 500 => HealthProbeResult::ServerError(code),
+        _ => HealthProbeResult::NotReady,
+    }
+}
+
+fn is_python_exception_line(line: &str) -> bool {
+    if line.contains("Fatal Python error") {
+        return true;
+    }
+    let Some((prefix, _)) = line.split_once(':') else {
+        return false;
+    };
+    let name = prefix.trim();
+    !name.is_empty()
+        && !name.contains(' ')
+        && (name.ends_with("Error") || name.ends_with("Exception"))
+}
+
+fn extract_engine_log_error_from_text(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text
+        .lines()
         .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(str::to_string)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let chosen = lines
+        .iter()
+        .rev()
+        .copied()
+        .find(|line| is_python_exception_line(line))
+        .or_else(|| {
+            lines
+                .iter()
+                .rev()
+                .copied()
+                .find(|line| line.starts_with("ERROR:") || line.contains("CRITICAL:"))
+        })
+        .or_else(|| lines.last().copied())?;
+
+    if chosen.chars().count() > ENGINE_LOG_ERROR_MAX_CHARS {
+        let truncated: String = chosen.chars().take(ENGINE_LOG_ERROR_MAX_CHARS).collect();
+        Some(format!("{truncated}…"))
+    } else {
+        Some(chosen.to_string())
+    }
+}
+
+fn extract_engine_log_error(log_path: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(log_path).ok()?;
+    extract_engine_log_error_from_text(&text)
+}
+
+fn format_http_health_error(status_code: u16, log_path: &Path) -> String {
+    let detail = extract_engine_log_error(log_path).map_or_default(|line| format!(" — {line}"));
+    format!("Local Python engine returned HTTP {status_code} on /api/health{detail}")
 }
 
 fn wait_for_port_ready(child: &mut Child, port: u16, log_path: &Path) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(STARTUP_TIMEOUT_SECS);
     while Instant::now() < deadline {
         if let Ok(Some(exit)) = child.try_wait() {
-            let detail = read_last_log_line(log_path).map_or_default(|line| format!(" — {line}"));
+            let detail =
+                extract_engine_log_error(log_path).map_or_default(|line| format!(" — {line}"));
             return Err(format!(
                 "Local Python engine exited during startup (status: {exit}){detail}"
             ));
         }
-        if TcpStream::connect_timeout(
-            &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-            Duration::from_millis(120),
-        )
-        .is_ok()
-        {
-            return Ok(());
+        match probe_health_http(port) {
+            HealthProbeResult::Healthy => return Ok(()),
+            HealthProbeResult::ServerError(status_code) => {
+                std::thread::sleep(Duration::from_millis(ENGINE_LOG_FLUSH_DELAY_MS));
+                return Err(format_http_health_error(status_code, log_path));
+            }
+            HealthProbeResult::NotReady => {
+                std::thread::sleep(Duration::from_millis(STARTUP_POLL_MS));
+            }
         }
-        std::thread::sleep(Duration::from_millis(STARTUP_POLL_MS));
     }
-    let detail = read_last_log_line(log_path).map_or_default(|line| format!(" ({line})"));
+    let detail = extract_engine_log_error(log_path).map_or_default(|line| format!(" ({line})"));
     Err(format!(
-        "Local Python engine timed out waiting to listen on localhost{detail}."
+        "Local Python engine timed out waiting to pass /api/health on localhost{detail}."
     ))
 }
 
@@ -802,12 +987,12 @@ fn build_uv_tracks_install_args(
     args
 }
 
-fn verify_torch_import(python: &Path, cwd: &Path) -> Result<(), String> {
+fn verify_runtime_self_check(python: &Path, cwd: &Path) -> Result<(), String> {
     run_checked_step(
         python,
-        &["-c", "import torch; assert torch.zeros(1).item() == 0.0"],
+        &["-c", FASTAPI_RUNTIME_SELF_CHECK],
         cwd,
-        "PyTorch failed runtime self-check after installation",
+        "Python runtime failed PyTorch/FastAPI self-check after installation",
     )
 }
 
@@ -985,7 +1170,7 @@ fn run_venv_setup(
         }
     }
 
-    verify_torch_import(&venv_python, &venv_dir)?;
+    verify_runtime_self_check(&venv_python, &venv_dir)?;
     let _ = app.emit(
         "tracks:setup-log",
         "Extraction engine ready — starting service...",
@@ -1067,6 +1252,10 @@ mod tests {
         );
         for (label, content) in [("requirements.txt", &reqs), ("pyproject.toml", &pyproject)] {
             assert!(
+                content.contains("fastapi>=0.115.0,<0.136"),
+                "{label} must pin fastapi>=0.115.0,<0.136 to avoid opentelemetry-api 1.46 ASGI crash"
+            );
+            assert!(
                 content.contains("audio-separator[cpu]==0.24.1; sys_platform == \"darwin\" and platform_machine == \"x86_64\""),
                 "{label} must pin audio-separator[cpu]==0.24.1 on macOS Intel x86_64 (torch<=2.2.2)"
             );
@@ -1122,5 +1311,94 @@ mod tests {
 
         let default_args = build_uv_tracks_install_args("requirements.txt", true, false, false);
         assert_eq!(default_args, vec!["-r", "requirements.txt"]);
+    }
+
+    #[test]
+    fn runtime_pack_builder_pins_fastapi_and_probes_health() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let script = std::fs::read_to_string(
+            manifest_dir
+                .parent()
+                .expect("repo root")
+                .join("scripts/build-runtime-pack.mjs"),
+        )
+        .expect("reads scripts/build-runtime-pack.mjs");
+
+        assert!(
+            script.contains("fastapi>=0.115.0,<0.136"),
+            "build-runtime-pack.mjs must pin fastapi<0.136 for smoke-only builds too"
+        );
+        assert!(
+            script.contains("/api/health"),
+            "build-runtime-pack.mjs must exercise an ASGI /api/health request during relocation verification"
+        );
+    }
+
+    #[test]
+    fn parses_http_status_codes_from_health_responses() {
+        assert_eq!(
+            parse_http_status_code("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{}"),
+            Some(200)
+        );
+        assert_eq!(
+            parse_http_status_code(
+                "HTTP/1.1 500 Internal Server Error\r\n\r\nInternal Server Error"
+            ),
+            Some(500)
+        );
+        assert_eq!(
+            parse_http_status_code("HTTP/1.0 503 Service Unavailable"),
+            Some(503)
+        );
+        assert_eq!(parse_http_status_code("not-http"), None);
+        assert_eq!(parse_http_status_code(""), None);
+    }
+
+    #[test]
+    fn probe_health_http_distinguishes_200_500_and_closed_port() {
+        let spawn_once = |reply: &'static [u8]| -> (u16, std::thread::JoinHandle<()>) {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("binds test listener");
+            let port = listener.local_addr().expect("reads addr").port();
+            let handle = std::thread::spawn(move || {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut req_buf = [0u8; 512];
+                    let _ = stream.read(&mut req_buf);
+                    let _ = stream.write_all(reply);
+                }
+            });
+            (port, handle)
+        };
+
+        let (ok_port, ok_handle) =
+            spawn_once(b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\n\r\n{\"status\":\"ok\"}");
+        assert_eq!(probe_health_http(ok_port), HealthProbeResult::Healthy);
+        ok_handle.join().expect("ok server thread finishes");
+
+        let (err_port, err_handle) = spawn_once(
+            b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 21\r\n\r\nInternal Server Error",
+        );
+        assert_eq!(
+            probe_health_http(err_port),
+            HealthProbeResult::ServerError(500)
+        );
+        err_handle.join().expect("500 server thread finishes");
+
+        let closed_port = pick_ephemeral_port().expect("allocates ephemeral port");
+        assert_eq!(probe_health_http(closed_port), HealthProbeResult::NotReady);
+    }
+
+    #[test]
+    fn extracts_python_exception_root_cause_from_engine_log() {
+        let traceback = "\
+ERROR:    Exception in ASGI application
+Traceback (most recent call last):
+  File \".../site-packages/uvicorn/protocols/http/httptools_impl.py\", line 420, in run_asgi
+  File \".../site-packages/fastapi/telemetry/_asgi.py\", line 332, in __call__
+    logger=_logs.get_logger(
+TypeError: get_logger() takes 1 positional argument but 3 positional arguments (and 1 keyword-only argument) were given
+INFO:     127.0.0.1:51234 - \"GET /api/health HTTP/1.1\" 500 Internal Server Error";
+        let extracted =
+            extract_engine_log_error_from_text(traceback).expect("extracts Python exception line");
+        assert!(extracted.starts_with("TypeError: get_logger() takes 1 positional argument"));
     }
 }

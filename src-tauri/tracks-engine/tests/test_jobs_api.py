@@ -166,3 +166,25 @@ def test_should_reject_unsupported_file_extension_immediately(tmp_path: Path) ->
         )
         assert resp.status_code == 400
         assert "Unsupported file format" in resp.json()["detail"]
+
+
+def test_health_endpoint_returns_ok_with_tauri_cors_headers(tmp_path: Path) -> None:
+    from app.engines.beat_tracker import DspFallbackTracker
+
+    settings = AppSettings(
+        storage_dir=tmp_path / "storage",
+        models_cache_dir=tmp_path / "models",
+        database_path=tmp_path / "storage" / "jobs.sqlite3",
+    )
+    app = create_app(
+        settings=settings,
+        separator=FakeStemSeparator(),
+        beat_tracker=DspFallbackTracker(),
+    )
+
+    with TestClient(app) as client:
+        for origin in ("http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"):
+            resp = client.get("/api/health", headers={"Origin": origin})
+            assert resp.status_code == 200
+            assert resp.json()["status"] == "ok"
+            assert resp.headers.get("access-control-allow-origin") == origin

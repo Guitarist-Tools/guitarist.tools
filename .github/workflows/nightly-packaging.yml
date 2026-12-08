@@ -9,6 +9,7 @@ on:
       - 'scripts/fetch-sidecars.mjs'
       - 'scripts/build-runtime-pack.mjs'
       - 'src-tauri/tracks-engine/pyproject.toml'
+      - 'src-tauri/tracks-engine/requirements.txt'
       - '.github/workflows/nightly-packaging.yml'
 
 concurrency:

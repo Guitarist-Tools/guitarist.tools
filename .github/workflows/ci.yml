@@ -121,6 +121,83 @@ jobs:
       - name: Verify release-profile Rust compilation
         run: cargo check --release --manifest-path src-tauri/Cargo.toml
 
+  desktop-e2e:
+    name: Desktop Binary E2E (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux (x64 WebKitGTK)
+            platform: ubuntu-22.04
+            os: linux
+            binary: src-tauri/target/debug/guitarist-tools-desktop
+          - label: Windows (x64 WebView2)
+            platform: windows-latest
+            os: windows
+            binary: src-tauri/target/debug/guitarist-tools-desktop.exe
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install pinned Rust toolchain
+        run: rustup show active-toolchain
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Cache tauri-driver binary
+        uses: actions/cache@v4
+        id: tauri-driver-cache
+        with:
+          path: ~/.cargo/bin/tauri-driver*
+          key: tauri-driver-${{ runner.os }}-v2
+
+      - name: Install Linux Tauri, WebKitGTK WebDriver & Xvfb dependencies
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libasound2-dev \
+            libssl-dev \
+            pkg-config \
+            webkit2gtk-driver \
+            xvfb
+
+      - name: Install tauri-driver
+        if: steps.tauri-driver-cache.outputs.cache-hit != 'true'
+        run: cargo install tauri-driver --locked
+
+      - name: Build production web frontend
+        run: npm ci && npm run build
+
+      - name: Build Tauri desktop binary (debug profile for WebDriver E2E)
+        run: cargo build --manifest-path src-tauri/Cargo.toml
+
+      - name: Run real Desktop Binary E2E suite (Linux Xvfb + WebKitGTK)
+        if: matrix.os == 'linux'
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+        run: xvfb-run -a node e2e-desktop/desktop-binary.e2e.mjs --app ${{ matrix.binary }}
+
+      - name: Run real Desktop Binary E2E suite (Windows WebView2)
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          $edgeDriver = Join-Path $env:EDGEWEBDRIVER "msedgedriver.exe"
+          if (Test-Path $edgeDriver) {
+            $env:TAURI_NATIVE_DRIVER = $edgeDriver
+          }
+          node e2e-desktop/desktop-binary.e2e.mjs --app ${{ matrix.binary }}
+
   tracks-engine:
     name: Python Tracks Engine Tests
     runs-on: ubuntu-latest

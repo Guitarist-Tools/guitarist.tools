@@ -355,33 +355,35 @@ fn portable_mode_redirects_tauri_app_directories_and_reports_portable_ipc_flag()
         .build(context)
         .expect("portable mock Tauri app should build cleanly");
 
-    let exe_dir = std::env::current_exe()
-        .expect("test binary path")
+    let current_bin = tauri::process::current_binary(&app.env())
+        .or_else(|_| std::env::current_exe())
+        .expect("test binary path");
+    let exe_dir = current_bin
         .parent()
         .expect("test binary parent")
         .to_path_buf();
-    let base_dir =
-        portable::resolve_portable_base_dir(&std::env::current_exe().unwrap()).unwrap_or(exe_dir);
+    let base_dir = portable::resolve_portable_base_dir(&current_bin).unwrap_or(exe_dir);
+    let expected_sub = |sub: &str| -> PathBuf { base_dir.join(sub).components().collect() };
 
     assert_eq!(
         app.path().app_config_dir().unwrap(),
-        base_dir.join(portable::PORTABLE_DATA_SUBDIR)
+        expected_sub(portable::PORTABLE_DATA_SUBDIR)
     );
     assert_eq!(
         app.path().app_data_dir().unwrap(),
-        base_dir.join(portable::PORTABLE_DATA_SUBDIR)
+        expected_sub(portable::PORTABLE_DATA_SUBDIR)
     );
     assert_eq!(
         app.path().app_local_data_dir().unwrap(),
-        base_dir.join(portable::PORTABLE_WEBVIEW_SUBDIR)
+        expected_sub(portable::PORTABLE_WEBVIEW_SUBDIR)
     );
     assert_eq!(
         app.path().app_cache_dir().unwrap(),
-        base_dir.join(portable::PORTABLE_CACHES_SUBDIR)
+        expected_sub(portable::PORTABLE_CACHES_SUBDIR)
     );
     assert_eq!(
         app.path().app_log_dir().unwrap(),
-        base_dir.join(portable::PORTABLE_LOGS_SUBDIR)
+        expected_sub(portable::PORTABLE_LOGS_SUBDIR)
     );
 
     let webview = WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())

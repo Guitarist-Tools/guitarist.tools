@@ -192,9 +192,38 @@ jobs:
         if: matrix.os == 'windows'
         shell: pwsh
         run: |
-          $edgeDriver = Join-Path $env:EDGEWEBDRIVER "msedgedriver.exe"
-          if (Test-Path $edgeDriver) {
-            $env:TAURI_NATIVE_DRIVER = $edgeDriver
+          $wv2Reg = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          $wv2Ver = (Get-ItemProperty -Path $wv2Reg -ErrorAction SilentlyContinue).pv
+          $driverPath = $null
+          if ($wv2Ver) {
+            Write-Host "Installed WebView2 Runtime version: $wv2Ver"
+            $driverDir = Join-Path $env:RUNNER_TEMP "msedgedriver-$wv2Ver"
+            $zipPath = Join-Path $env:RUNNER_TEMP "edgedriver.zip"
+            $urls = @(
+              "https://msedgedriver.microsoft.com/$wv2Ver/edgedriver_win64.zip",
+              "https://msedgedriver.azureedge.net/$wv2Ver/edgedriver_win64.zip"
+            )
+            foreach ($u in $urls) {
+              try {
+                Invoke-WebRequest -Uri $u -OutFile $zipPath -UseBasicParsing -TimeoutSec 30
+                Expand-Archive -Path $zipPath -DestinationPath $driverDir -Force
+                $candidate = Join-Path $driverDir "msedgedriver.exe"
+                if (Test-Path $candidate) {
+                  $driverPath = $candidate
+                  Write-Host "Using WebView2-matched msedgedriver: $driverPath"
+                  break
+                }
+              } catch {
+                Write-Host "Could not fetch $u ($($_.Exception.Message))"
+              }
+            }
+          }
+          if (-not $driverPath -and $env:EDGEWEBDRIVER) {
+            $fallback = Join-Path $env:EDGEWEBDRIVER "msedgedriver.exe"
+            if (Test-Path $fallback) { $driverPath = $fallback }
+          }
+          if ($driverPath) {
+            $env:TAURI_NATIVE_DRIVER = $driverPath
           }
           node e2e-desktop/desktop-binary.e2e.mjs --app ${{ matrix.binary }}
 

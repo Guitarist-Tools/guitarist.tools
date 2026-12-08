@@ -71,6 +71,7 @@ async function wdRequest(baseUrl, method, path, body) {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(45_000),
   });
   const text = await res.text();
   let json;

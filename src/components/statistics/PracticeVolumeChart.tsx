@@ -68,7 +68,7 @@ export function PracticeVolumeChart({
         <svg
           className={styles.svg}
           viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-          role="img"
+          role="group"
           aria-label={title}
         >
           {[0, 0.5, 1].map((ratio) => {

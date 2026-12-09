@@ -20,13 +20,14 @@ interface SkillRadarCardProps {
   readonly onSelectPillar?: (category: ExerciseCategoryId, recommendedRoute: string) => void;
 }
 
-const SIZE = 240;
-const CX = SIZE / 2;
-const CY = SIZE / 2;
-const RADIUS = 82;
+const SVG_W = 410;
+const SVG_H = 244;
+const CX = SVG_W / 2;
+const CY = SVG_H / 2;
+const RADIUS = 68;
 const RINGS = [0.25, 0.5, 0.75, 1] as const;
 
-// 4 cardinal axes starting at top (-90 deg) clockwise: Rhythm, Chords, Lead, Fretboard
+// 4 cardinal axes starting at top (-90 deg) clockwise matching EXERCISE_CATEGORIES: Chords, Rhythm, Lead, Fretboard
 const ANGLES_RAD = [-Math.PI / 2, 0, Math.PI / 2, Math.PI] as const;
 
 function polarPoint(angleRad: number, ratio: number): { x: number; y: number } {
@@ -69,7 +70,7 @@ export function SkillRadarCard({ pillars, labels, onSelectPillar }: SkillRadarCa
         <figure className={styles.figure}>
           <svg
             className={styles.svg}
-            viewBox={`0 0 ${SIZE} ${SIZE}`}
+            viewBox={`0 0 ${SVG_W} ${SVG_H}`}
             role="group"
             aria-label={`${labels.title}: ${ordered
               .map((p) => `${labels.categoryLabels[p.category]} ${p.score} of 100`)
@@ -103,10 +104,10 @@ export function SkillRadarCard({ pillars, labels, onSelectPillar }: SkillRadarCa
               const angle = ANGLES_RAD[i] ?? 0;
               const ratio = totalRuns > 0 ? Math.max(0.06, Math.min(1, pillar.score / 100)) : 0;
               const pt = polarPoint(angle, ratio);
-              const labelPt = polarPoint(angle, 1.24);
+              const labelPt = polarPoint(angle, i === 1 || i === 3 ? 1.18 : 1.24);
               const isFocused = activeIdx === i;
               const anchor = i === 1 ? 'start' : i === 3 ? 'end' : 'middle';
-              const dy = i === 0 ? -2 : i === 2 ? 10 : 4;
+              const dy = i === 0 ? -4 : i === 2 ? 12 : 4;
               return (
                 <g key={pillar.category}>
                   <text

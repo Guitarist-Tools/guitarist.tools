@@ -64,8 +64,13 @@
 
   .sortIcon {
     font-size: 0.95rem;
-    opacity: 0.35;
+    opacity: 0;
     transition: opacity 0.12s ease, transform 0.12s ease;
+  }
+
+  .sortBtn:hover .sortIcon,
+  .sortBtn:focus-visible .sortIcon {
+    opacity: 1;
   }
 
   .table th[aria-sort] .sortBtn {

@@ -11,6 +11,7 @@ export interface ExerciseMasteryLabels {
   readonly cleanCeiling: string;
   readonly avgAccuracy: string;
   readonly bestBpm: string;
+  readonly runSingularLabel: string;
   readonly runsLabel: string;
   readonly startDrill: string;
   readonly inspectDrill: string;
@@ -49,6 +50,10 @@ function renderTrendBadge(
   return <Badge tone="info">→ {labels.trendSteady}</Badge>;
 }
 
+function formatRunCount(count: number, labels: ExerciseMasteryLabels): string {
+  return `${count} ${count === 1 ? labels.runSingularLabel : labels.runsLabel}`;
+}
+
 function renderSignatureStat(card: ExerciseMasteryCard, labels: ExerciseMasteryLabels): string {
   if (card.runCount === 0) return labels.unexplored;
   const parts: string[] = [];
@@ -71,7 +76,7 @@ function renderSignatureStat(card: ExerciseMasteryCard, labels: ExerciseMasteryL
   } else if (card.bestCoveragePct !== null) {
     parts.push(`${card.bestCoveragePct}% neck`);
   }
-  return parts.join(' · ') || `${card.runCount} ${labels.runsLabel}`;
+  return parts.join(' · ') || formatRunCount(card.runCount, labels);
 }
 
 export function ExerciseMasteryGrid({
@@ -145,7 +150,7 @@ export function ExerciseMasteryGrid({
               <div className={styles.tileFooter}>
                 <span className={`${styles.durationText} mono-tabular`}>
                   {isPracticed
-                    ? `${ex.runCount} ${labels.runsLabel} · ${formatLoggedDuration(ex.totalDurationSec)}`
+                    ? `${formatRunCount(ex.runCount, labels)} · ${formatLoggedDuration(ex.totalDurationSec)}`
                     : '—'}
                 </span>
                 <div className={styles.tileActions}>

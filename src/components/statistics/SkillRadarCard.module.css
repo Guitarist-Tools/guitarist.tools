@@ -35,7 +35,7 @@
 
   .body {
     display: grid;
-    grid-template-columns: minmax(12rem, 15.5rem) minmax(0, 1fr);
+    grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
     gap: var(--space-4);
     align-items: center;
   }
@@ -52,9 +52,8 @@
   .svg {
     display: block;
     inline-size: 100%;
-    max-inline-size: 15rem;
+    max-inline-size: 22rem;
     block-size: auto;
-    overflow: visible;
   }
 
   .gridRing {
@@ -204,7 +203,7 @@
     color: var(--text-secondary);
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 860px) {
     .body {
       grid-template-columns: 1fr;
     }

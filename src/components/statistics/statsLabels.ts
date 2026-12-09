@@ -178,6 +178,7 @@ export function buildExerciseAnalyticsLabelSets(
       cleanCeiling: t('stats.mastery.cleanCeiling'),
       avgAccuracy: t('stats.avgAccuracy'),
       bestBpm: t('stats.col.bestBpm'),
+      runSingularLabel: t('stats.runSingular'),
       runsLabel: t('stats.runPlural'),
       startDrill: t('stats.practiceNow'),
       inspectDrill: t('stats.drillIn'),

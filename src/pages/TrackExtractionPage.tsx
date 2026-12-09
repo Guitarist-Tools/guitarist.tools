@@ -4,6 +4,7 @@ import { useI18n } from '../i18n/useI18n';
 import { revealDesktopDataDir } from '../state/desktopStorage';
 import {
   deleteTrackJob,
+  deleteTrackJobArtwork,
   fetchTracksHealth,
   getTrackJob,
   getTracksEngineStatus,
@@ -14,6 +15,7 @@ import {
   subscribeTracksSetupLogs,
   updateTrackJobMetadata,
   uploadTrackForExtraction,
+  uploadTrackJobArtwork,
 } from '../tracks/tracksApi';
 import {
   readSongsLibraryCache,
@@ -29,7 +31,10 @@ import type {
   TracksHealthInfo,
   TrackUploadOptions,
 } from '../tracks/types';
-import { EditTrackMetadataModal } from '../components/tracks/EditTrackMetadataModal';
+import {
+  EditTrackMetadataModal,
+  type TrackArtworkChange,
+} from '../components/tracks/EditTrackMetadataModal';
 import { StemMixer } from '../components/tracks/StemMixer';
 import { TrackExtractionWebGate } from '../components/tracks/TrackExtractionWebGate';
 import {
@@ -78,7 +83,7 @@ function DesktopTrackExtractionStudio() {
   const [view, setView] = useState<TrackStudioView>('library');
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TrackJobRecord | null>(null);
-  const [editingMetadataJob, setEditingMetadataJob] = useState<TrackJobRecord | null>(null);
+  const [editingMetadataJobId, setEditingMetadataJobId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<TrackJobContextMenuState | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -86,6 +91,7 @@ function DesktopTrackExtractionStudio() {
 
   const apiBaseUrl = engineStatus?.running ? engineStatus.apiUrl : null;
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
+  const editingMetadataJob = jobs.find((job) => job.id === editingMetadataJobId) ?? null;
   const activeView: TrackStudioView = view === 'song' && !selectedJob ? 'library' : view;
 
   const updateJobs = useCallback(
@@ -320,12 +326,30 @@ function DesktopTrackExtractionStudio() {
   );
 
   const handleSaveMetadata = useCallback(
-    async (jobId: string, patch: TrackJobMetadataPatch) => {
+    async (
+      jobId: string,
+      patch: TrackJobMetadataPatch,
+      artworkChange: TrackArtworkChange,
+    ) => {
       if (!apiBaseUrl) {
         throw new Error('Track Extraction engine is offline.');
       }
-      const updated = await updateTrackJobMetadata(apiBaseUrl, jobId, patch);
-      updateJobs((prev) => upsertJob(prev, updated));
+      let latest = await updateTrackJobMetadata(apiBaseUrl, jobId, patch);
+      updateJobs((prev) => upsertJob(prev, latest));
+      try {
+        if (artworkChange.kind === 'upload') {
+          latest = await uploadTrackJobArtwork(apiBaseUrl, jobId, artworkChange.file);
+          updateJobs((prev) => upsertJob(prev, latest));
+        } else if (artworkChange.kind === 'remove') {
+          latest = await deleteTrackJobArtwork(apiBaseUrl, jobId);
+          updateJobs((prev) => upsertJob(prev, latest));
+        }
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : 'Artwork update failed.';
+        throw new Error(`Song details were saved, but updating cover artwork failed: ${detail}`, {
+          cause: err,
+        });
+      }
     },
     [apiBaseUrl, updateJobs],
   );
@@ -498,6 +522,7 @@ function DesktopTrackExtractionStudio() {
           isLoading={booting && !hasLoadedJobs}
           onAddNewTrack={handleOpenUpload}
           onOpenTrack={handleOpenTrack}
+          onEditMetadata={(job) => setEditingMetadataJobId(job.id)}
           onContextMenuTrack={(job, x, y) => handleOpenContextMenu(job, x, y, true)}
           onRequestDeleteJob={setPendingDelete}
         />
@@ -522,7 +547,7 @@ function DesktopTrackExtractionStudio() {
               apiBaseUrl={apiBaseUrl}
               job={selectedJob}
               onBackToLibrary={handleBackToLibrary}
-              onEditMetadata={setEditingMetadataJob}
+              onEditMetadata={(job) => setEditingMetadataJobId(job.id)}
               onContextMenuTrack={(job, x, y) => handleOpenContextMenu(job, x, y, false)}
               onBeatMapDetected={handleBeatMapDetected}
             />
@@ -533,7 +558,7 @@ function DesktopTrackExtractionStudio() {
               lastHeartbeatAt={lastHeartbeatAt}
               onReset={handleOpenUpload}
               onBackToLibrary={handleBackToLibrary}
-              onEditMetadata={setEditingMetadataJob}
+              onEditMetadata={(job) => setEditingMetadataJobId(job.id)}
               onRequestDeleteJob={setPendingDelete}
             />
           )}
@@ -544,14 +569,15 @@ function DesktopTrackExtractionStudio() {
         menuState={contextMenu}
         onClose={() => setContextMenu(null)}
         onOpenTrack={(job) => handleOpenTrack(job.id)}
-        onEditMetadata={setEditingMetadataJob}
+        onEditMetadata={(job) => setEditingMetadataJobId(job.id)}
         onRevealFolder={(job) => void revealDesktopDataDir(job.id)}
         onDeleteTrack={setPendingDelete}
       />
 
       <EditTrackMetadataModal
+        apiBaseUrl={apiBaseUrl}
         job={editingMetadataJob}
-        onClose={() => setEditingMetadataJob(null)}
+        onClose={() => setEditingMetadataJobId(null)}
         onSave={handleSaveMetadata}
       />
 

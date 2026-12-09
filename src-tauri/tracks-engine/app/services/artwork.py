@@ -6,6 +6,7 @@ import json
 import logging
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,8 +31,31 @@ class _VisualStreamInfo:
 MAX_UPLOADED_ARTWORK_BYTES = 10 * 1024 * 1024  # 10 MiB
 
 
-def save_uploaded_artwork(raw_bytes: bytes, output_jpg_path: Path) -> Path | None:
-    """Persist client-extracted embedded cover art to artwork.jpg (normalizing to JPEG when FFmpeg is available)."""
+def detect_artwork_media_type(artwork_path: Path) -> str:
+    """Sniff the image MIME type from file magic bytes (defaults to image/jpeg)."""
+    try:
+        with artwork_path.open("rb") as handle:
+            header = handle.read(12)
+    except OSError:
+        return "image/jpeg"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/jpeg"
+
+
+def _create_temp_path(directory: Path, suffix: str) -> Path:
+    """Create a unique temporary file path inside `directory` to prevent concurrent collisions."""
+    directory.mkdir(parents=True, exist_ok=True)
+    handle = tempfile.NamedTemporaryFile(dir=directory, suffix=suffix, delete=False)
+    path = Path(handle.name)
+    handle.close()
+    return path
+
+
+def prepare_uploaded_artwork_temp(raw_bytes: bytes, target_dir: Path) -> Path | None:
+    """Validate and normalize uploaded cover art into a unique temp file inside `target_dir`."""
     if not raw_bytes or len(raw_bytes) > MAX_UPLOADED_ARTWORK_BYTES:
         return None
     is_jpeg = raw_bytes.startswith(b"\xff\xd8\xff")
@@ -40,9 +64,8 @@ def save_uploaded_artwork(raw_bytes: bytes, output_jpg_path: Path) -> Path | Non
     if not (is_jpeg or is_png or is_webp):
         return None
 
-    output_jpg_path.parent.mkdir(parents=True, exist_ok=True)
-    raw_tmp = output_jpg_path.with_suffix(".upload.tmp")
-    jpg_tmp = output_jpg_path.with_suffix(".tmp.jpg")
+    raw_tmp = _create_temp_path(target_dir, ".upload.tmp")
+    jpg_tmp = _create_temp_path(target_dir, ".tmp.jpg")
     raw_tmp.write_bytes(raw_bytes)
     try:
         scale_filter = (
@@ -67,31 +90,39 @@ def save_uploaded_artwork(raw_bytes: bytes, output_jpg_path: Path) -> Path | Non
             ]
         )
         if result.returncode == 0 and jpg_tmp.is_file() and jpg_tmp.stat().st_size > 0:
-            jpg_tmp.replace(output_jpg_path)
-            return output_jpg_path
+            raw_tmp.unlink(missing_ok=True)
+            return jpg_tmp
         jpg_tmp.unlink(missing_ok=True)
-        raw_tmp.replace(output_jpg_path)
-        return output_jpg_path
-    finally:
+        return raw_tmp
+    except Exception:
         raw_tmp.unlink(missing_ok=True)
         jpg_tmp.unlink(missing_ok=True)
+        raise
 
 
-def extract_artwork(
+def save_uploaded_artwork(raw_bytes: bytes, output_jpg_path: Path) -> Path | None:
+    """Persist client-extracted embedded cover art to artwork.jpg (normalizing to JPEG when FFmpeg is available)."""
+    prepared = prepare_uploaded_artwork_temp(raw_bytes, output_jpg_path.parent)
+    if prepared is None:
+        return None
+    try:
+        prepared.replace(output_jpg_path)
+        return output_jpg_path
+    finally:
+        prepared.unlink(missing_ok=True)
+
+
+def extract_artwork_to_temp(
     input_path: Path,
-    output_jpg_path: Path,
+    target_dir: Path,
     duration_seconds: float | None = None,
 ) -> Path | None:
-    """Extract embedded cover art or a smart-cropped representative video frame to JPEG.
-
-    Returns the written JPEG path, or None if the media contains no visual stream.
-    """
+    """Extract embedded cover art or a smart-cropped video frame into a unique temp JPEG file."""
     stream = _probe_visual_stream(input_path)
     if stream is None:
         return None
 
-    output_jpg_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = output_jpg_path.with_suffix(".tmp.jpg")
+    tmp_path = _create_temp_path(target_dir, ".extract.jpg")
     seek_sec = _pick_seek_seconds(duration_seconds, stream.is_attached_pic)
     crop_filter = _detect_letterbox_crop(input_path, stream, seek_sec)
     vf_parts = _build_filter_chain(stream.is_attached_pic, crop_filter)
@@ -109,8 +140,26 @@ def extract_artwork(
             logger.debug("No extractable artwork frame found in %s", input_path.name)
             return None
 
-    tmp_path.replace(output_jpg_path)
-    return output_jpg_path
+    return tmp_path
+
+
+def extract_artwork(
+    input_path: Path,
+    output_jpg_path: Path,
+    duration_seconds: float | None = None,
+) -> Path | None:
+    """Extract embedded cover art or a smart-cropped representative video frame to JPEG.
+
+    Returns the written JPEG path, or None if the media contains no visual stream.
+    """
+    extracted = extract_artwork_to_temp(input_path, output_jpg_path.parent, duration_seconds)
+    if extracted is None:
+        return None
+    try:
+        extracted.replace(output_jpg_path)
+        return output_jpg_path
+    finally:
+        extracted.unlink(missing_ok=True)
 
 
 def _probe_visual_stream(input_path: Path) -> _VisualStreamInfo | None:

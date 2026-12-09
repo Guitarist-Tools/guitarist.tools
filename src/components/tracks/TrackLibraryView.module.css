@@ -78,7 +78,7 @@
 
   .columnHeader {
     display: grid;
-    grid-template-columns: minmax(20rem, 2.6fr) minmax(13rem, 1.3fr) minmax(9.5rem, 0.9fr) minmax(8rem, 0.8fr) 7.75rem;
+    grid-template-columns: minmax(20rem, 2.6fr) minmax(13rem, 1.3fr) minmax(9.5rem, 0.9fr) minmax(8rem, 0.8fr) 10.25rem;
     gap: var(--space-4);
     align-items: center;
     padding: var(--space-2) var(--space-4);
@@ -104,7 +104,7 @@
 
   .trackRow {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 7.75rem;
+    grid-template-columns: minmax(0, 1fr) 10.25rem;
     gap: var(--space-4);
     align-items: center;
     padding-inline-end: var(--space-4);
@@ -202,6 +202,28 @@
     align-items: center;
     justify-content: flex-end;
     gap: var(--space-2);
+  }
+
+  .editBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 1.85rem;
+    block-size: 1.85rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: color var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .editBtn:hover,
+  .editBtn:focus-visible {
+    color: var(--text-primary);
+    background: var(--surface-elevated);
+    border-color: var(--border-strong);
   }
 
   .deleteBtn {

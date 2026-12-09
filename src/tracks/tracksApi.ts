@@ -200,6 +200,38 @@ export async function updateTrackJobMetadata(
   return (await response.json()) as TrackJobRecord;
 }
 
+/** Uploads or replaces cover artwork (JPEG, PNG, or WebP) on an extracted track job. */
+export async function uploadTrackJobArtwork(
+  apiBaseUrl: string,
+  jobId: string,
+  file: File,
+): Promise<TrackJobRecord> {
+  const formData = new FormData();
+  formData.append('artwork', file, file.name || 'cover.jpg');
+  const response = await fetch(`${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/artwork`, {
+    method: 'PUT',
+    body: formData,
+  });
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response));
+  }
+  return (await response.json()) as TrackJobRecord;
+}
+
+/** Removes cover artwork from an extracted track job. */
+export async function deleteTrackJobArtwork(
+  apiBaseUrl: string,
+  jobId: string,
+): Promise<TrackJobRecord> {
+  const response = await fetch(`${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/artwork`, {
+    method: 'DELETE',
+  });
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response));
+  }
+  return (await response.json()) as TrackJobRecord;
+}
+
 export function subscribeToTrackJob(
   apiBaseUrl: string,
   jobId: string,
@@ -257,8 +289,13 @@ export function downloadAllStemsUrl(apiBaseUrl: string, jobId: string): string {
   return `${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/download`;
 }
 
-export function trackArtworkUrl(apiBaseUrl: string, jobId: string): string {
-  return `${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/artwork`;
+export function trackArtworkUrl(
+  apiBaseUrl: string,
+  jobId: string,
+  cacheKey?: string | null,
+): string {
+  const base = `${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/artwork`;
+  return cacheKey ? `${base}?v=${encodeURIComponent(cacheKey)}` : base;
 }
 
 /** Fetches the persisted BeatMap for a track, returning null if it has not been analyzed yet. */

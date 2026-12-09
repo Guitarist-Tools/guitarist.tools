@@ -13,8 +13,10 @@ from pathlib import Path
 from app.errors import (
     ArtworkNotFoundError,
     BeatMapNotFoundError,
+    FileTooLargeError,
     JobNotFoundError,
     StemNotFoundError,
+    UnsupportedMediaError,
 )
 from app.models import (
     BeatMap,
@@ -27,7 +29,11 @@ from app.models import (
     SeparationMode,
     StemMetadata,
 )
-from app.services.artwork import extract_artwork
+from app.services.artwork import (
+    MAX_UPLOADED_ARTWORK_BYTES,
+    extract_artwork_to_temp,
+    prepare_uploaded_artwork_temp,
+)
 
 CREATE_JOBS_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -101,7 +107,7 @@ class JobStore:
     def __init__(self, database_path: Path, storage_dir: Path) -> None:
         self._database_path = database_path
         self._storage_dir = storage_dir
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._storage_dir.mkdir(parents=True, exist_ok=True)
         self._database_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
@@ -157,19 +163,20 @@ class JobStore:
         return [self._row_to_record(row) for row in rows]
 
     def update_job(self, job_id: str, **updates: object) -> JobRecord:
-        """Apply immutable field updates to an existing job record."""
-        current = self.get_job(job_id)
-        now = utc_now_iso()
-        merged: dict[str, object] = dict(updates)
-        next_status = merged.get("status")
-        if next_status is not None and next_status != current.status:
-            merged.setdefault("stage_started_at", now)
-            for field in SUB_STAGE_FIELDS:
-                merged.setdefault(field, None)
-        merged["updated_at"] = now
-        updated = current.model_copy(update=merged)
-        self._save_record(updated)
-        return updated
+        """Apply immutable field updates atomically to an existing job record."""
+        with self._lock:
+            current = self.get_job(job_id)
+            now = utc_now_iso()
+            merged: dict[str, object] = dict(updates)
+            next_status = merged.get("status")
+            if next_status is not None and next_status != current.status:
+                merged.setdefault("stage_started_at", now)
+                for field in SUB_STAGE_FIELDS:
+                    merged.setdefault(field, None)
+            merged["updated_at"] = now
+            updated = current.model_copy(update=merged)
+            self._save_record(updated)
+            return updated
 
     def update_job_metadata(self, job_id: str, patch: JobMetadataPatch) -> JobRecord:
         """Persist user-edited song title, artist, and album metadata for a track."""
@@ -185,12 +192,13 @@ class JobStore:
         return self.update_job(job_id, **normalized)
 
     def delete_job(self, job_id: str) -> None:
-        """Delete a job record and its stored media files from disk."""
-        self.get_job(job_id)
-        with self._lock, self._connect() as conn:
-            conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
-            conn.commit()
-        shutil.rmtree(self.job_dir(job_id), ignore_errors=True)
+        """Delete a job record and its stored media files from disk atomically."""
+        with self._lock:
+            self.get_job(job_id)
+            with self._connect() as conn:
+                conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+                conn.commit()
+            shutil.rmtree(self.job_dir(job_id), ignore_errors=True)
 
     def job_dir(self, job_id: str) -> Path:
         """Return the root storage directory for a given job."""
@@ -208,21 +216,88 @@ class JobStore:
         """Return the cached JPEG artwork path for a given job."""
         return self.job_dir(job_id) / "artwork.jpg"
 
+    def _artwork_removed_marker(self, job_id: str) -> Path:
+        """Marker file indicating the user explicitly removed cover artwork."""
+        return self.job_dir(job_id) / ".artwork_removed"
+
+    def is_artwork_removed(self, job_id: str) -> bool:
+        """Return True if the user explicitly removed cover artwork for this job."""
+        return self._artwork_removed_marker(job_id).exists()
+
+    def set_job_artwork(self, job_id: str, raw_bytes: bytes) -> JobRecord:
+        """Validate and persist user-uploaded JPEG/PNG/WebP cover artwork for a job."""
+        self.get_job(job_id)
+        if not raw_bytes:
+            raise UnsupportedMediaError("Artwork image file is empty.")
+        if len(raw_bytes) > MAX_UPLOADED_ARTWORK_BYTES:
+            max_mb = MAX_UPLOADED_ARTWORK_BYTES // (1024 * 1024)
+            raise FileTooLargeError(f"Artwork exceeds the maximum allowed size of {max_mb} MB.")
+
+        prepared = prepare_uploaded_artwork_temp(raw_bytes, self._storage_dir)
+        if prepared is None:
+            raise UnsupportedMediaError(
+                "Artwork must be a valid JPEG, PNG, or WebP image (up to 10 MB)."
+            )
+        try:
+            with self._lock:
+                self.get_job(job_id)
+                dest = self.artwork_path(job_id)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                prepared.replace(dest)
+                self._artwork_removed_marker(job_id).unlink(missing_ok=True)
+                return self.update_job(job_id, has_artwork=True)
+        finally:
+            prepared.unlink(missing_ok=True)
+
+    def delete_job_artwork(self, job_id: str) -> JobRecord:
+        """Remove cover artwork for a job and suppress automatic re-extraction from source.*."""
+        with self._lock:
+            self.get_job(job_id)
+            self.artwork_path(job_id).unlink(missing_ok=True)
+            marker = self._artwork_removed_marker(job_id)
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("1", encoding="utf-8")
+            return self.update_job(job_id, has_artwork=False)
+
+    def commit_extracted_artwork(self, job_id: str, temp_art_path: Path) -> bool:
+        """Commit worker-extracted artwork only if the job exists and user didn't set or remove art."""
+        try:
+            with self._lock:
+                if not self.job_exists(job_id):
+                    return False
+                dest = self.artwork_path(job_id)
+                if dest.is_file() and dest.stat().st_size > 0:
+                    return True
+                if self.is_artwork_removed(job_id):
+                    return False
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                temp_art_path.replace(dest)
+                self.update_job(job_id, has_artwork=True)
+                return True
+        finally:
+            temp_art_path.unlink(missing_ok=True)
+
     def resolve_artwork_path(self, job_id: str) -> Path:
         """Return the artwork JPEG path, lazily extracting from source.* for legacy jobs."""
         job = self.get_job(job_id)
         art_path = self.artwork_path(job_id)
-        if art_path.is_file():
-            if not job.has_artwork:
-                self.update_job(job_id, has_artwork=True)
-            return art_path
+        with self._lock:
+            if art_path.is_file():
+                if not job.has_artwork:
+                    self.update_job(job_id, has_artwork=True)
+                return art_path
+            if self.is_artwork_removed(job_id):
+                raise ArtworkNotFoundError(f"Artwork was removed for job '{job_id}'.")
 
         for candidate in sorted(self.job_dir(job_id).glob("source.*")):
             if candidate.is_file():
-                extracted = extract_artwork(candidate, art_path, job.duration_seconds)
-                if extracted is not None:
-                    self.update_job(job_id, has_artwork=True)
-                    return extracted
+                extracted_tmp = extract_artwork_to_temp(
+                    candidate, self._storage_dir, job.duration_seconds
+                )
+                if extracted_tmp is not None:
+                    committed = self.commit_extracted_artwork(job_id, extracted_tmp)
+                    if committed and art_path.is_file():
+                        return art_path
         raise ArtworkNotFoundError(f"No embedded artwork available for job '{job_id}'.")
 
     def backfill_existing_artwork(self) -> None:

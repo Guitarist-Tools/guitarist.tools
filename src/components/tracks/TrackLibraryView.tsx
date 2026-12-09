@@ -13,6 +13,7 @@ interface TrackLibraryViewProps {
   readonly isLoading?: boolean;
   readonly onAddNewTrack: () => void;
   readonly onOpenTrack: (jobId: string) => void;
+  readonly onEditMetadata?: (job: TrackJobRecord) => void;
   readonly onContextMenuTrack: (job: TrackJobRecord, x: number, y: number) => void;
   readonly onRequestDeleteJob: (job: TrackJobRecord) => void;
 }
@@ -49,6 +50,7 @@ export function TrackLibraryView({
   isLoading = false,
   onAddNewTrack,
   onOpenTrack,
+  onEditMetadata,
   onContextMenuTrack,
   onRequestDeleteJob,
 }: TrackLibraryViewProps) {
@@ -159,6 +161,7 @@ export function TrackLibraryView({
                     apiBaseUrl={apiBaseUrl}
                     jobId={job.id}
                     hasArtwork={job.has_artwork}
+                    cacheKey={job.updated_at}
                     size="lg"
                   />
                   <div className={styles.trackTitleCol}>
@@ -214,6 +217,19 @@ export function TrackLibraryView({
                 >
                   Open
                 </Button>
+                {onEditMetadata && (
+                  <button
+                    type="button"
+                    className={styles.editBtn}
+                    aria-label={`Edit metadata for ${meta.title}`}
+                    title="Edit Song Metadata & Artwork"
+                    onClick={() => onEditMetadata(job)}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      edit
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className={styles.deleteBtn}

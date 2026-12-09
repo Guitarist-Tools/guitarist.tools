@@ -27,7 +27,11 @@ from app.models import (
     OutputFormat,
     SeparationMode,
 )
-from app.services.artwork import MAX_UPLOADED_ARTWORK_BYTES, save_uploaded_artwork
+from app.services.artwork import (
+    MAX_UPLOADED_ARTWORK_BYTES,
+    detect_artwork_media_type,
+    save_uploaded_artwork,
+)
 from app.services.media import validate_filename
 from app.services.store import JobStore, utc_now_iso
 from app.services.worker import EventBroker, JobWorker
@@ -155,13 +159,29 @@ def build_jobs_router(
 
     @router.get("/jobs/{job_id}/artwork")
     def get_job_artwork(job_id: str) -> FileResponse:
-        """Serve the extracted album cover or representative video thumbnail as JPEG."""
+        """Serve the extracted or user-uploaded album cover image."""
         artwork_path = store.resolve_artwork_path(job_id)
         return FileResponse(
             path=artwork_path,
-            media_type="image/jpeg",
-            headers={"Cache-Control": "public, max-age=86400"},
+            media_type=detect_artwork_media_type(artwork_path),
+            headers={
+                "Cache-Control": "private, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+            },
         )
+
+    @router.put("/jobs/{job_id}/artwork", response_model=JobRecord)
+    async def upload_job_artwork(
+        job_id: str, artwork: UploadFile = File(...)
+    ) -> JobRecord:
+        """Upload or replace cover artwork (JPEG, PNG, or WebP, up to 10 MB) for a song."""
+        raw_bytes = await artwork.read(MAX_UPLOADED_ARTWORK_BYTES + 1)
+        return await asyncio.to_thread(store.set_job_artwork, job_id, raw_bytes)
+
+    @router.delete("/jobs/{job_id}/artwork", response_model=JobRecord)
+    def delete_job_artwork(job_id: str) -> JobRecord:
+        """Remove custom or extracted cover artwork from a song."""
+        return store.delete_job_artwork(job_id)
 
     @router.get("/jobs/{job_id}/beat-map", response_model=BeatMap)
     def get_beat_map(job_id: str) -> BeatMap:

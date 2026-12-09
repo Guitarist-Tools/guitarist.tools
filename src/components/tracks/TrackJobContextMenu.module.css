@@ -98,6 +98,86 @@
     gap: var(--space-3);
   }
 
+  .artworkRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px dashed var(--border-strong);
+    background: var(--surface-sunken);
+    transition: border-color var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .artworkRowDragging {
+    border-color: var(--accent-primary);
+    background: var(--accent-soft);
+  }
+
+  .artworkPreviewBtn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    inline-size: 5.5rem;
+    block-size: 5.5rem;
+    padding: 0;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-elevated);
+    overflow: hidden;
+    cursor: pointer;
+    color: var(--text-muted);
+  }
+
+  .artworkPreviewBtn:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+
+  .artworkPreviewImg {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+
+  .artworkFallbackIcon {
+    font-size: 2rem;
+    opacity: 0.65;
+  }
+
+  .artworkControls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-inline-size: 0;
+    flex: 1;
+  }
+
+  .artworkButtons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .artworkHint {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  .artworkPendingBadge {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   .metaField {
     display: flex;
     flex-direction: column;

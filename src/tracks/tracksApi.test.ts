@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isValidNativeWavBuffer, syncTrackTab } from './tracksApi';
+import {
+  deleteTrackJobArtwork,
+  isValidNativeWavBuffer,
+  syncTrackTab,
+  trackArtworkUrl,
+  uploadTrackJobArtwork,
+} from './tracksApi';
 
 function makeWavBuffer(byteLength: number, header = 'RIFF', format = 'WAVE'): ArrayBuffer {
   const buf = new ArrayBuffer(byteLength);
@@ -80,5 +86,52 @@ describe('syncTrackTab', () => {
     });
     const [, init2] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(JSON.parse(String(init2.body)).instrument).toBe('guitar');
+  });
+});
+
+describe('track artwork API helpers', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('builds cache-busted artwork URLs when cacheKey is provided', () => {
+    expect(trackArtworkUrl('http://127.0.0.1:8765/api', 'job-1')).toBe(
+      'http://127.0.0.1:8765/api/jobs/job-1/artwork',
+    );
+    expect(trackArtworkUrl('http://127.0.0.1:8765/api', 'job-1', '2026-12-09T10:00:00Z')).toBe(
+      'http://127.0.0.1:8765/api/jobs/job-1/artwork?v=2026-12-09T10%3A00%3A00Z',
+    );
+  });
+
+  it('uploads and deletes cover artwork via PUT and DELETE /jobs/{id}/artwork', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'job-1', has_artwork: true }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ id: 'job-1', has_artwork: false }),
+      });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'cover.png', {
+      type: 'image/png',
+    });
+    const uploaded = await uploadTrackJobArtwork('http://127.0.0.1:8765/api', 'job-1', file);
+    expect(uploaded.has_artwork).toBe(true);
+
+    const [putUrl, putInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(putUrl).toBe('http://127.0.0.1:8765/api/jobs/job-1/artwork');
+    expect(putInit.method).toBe('PUT');
+    expect(putInit.body).toBeInstanceOf(FormData);
+    expect((putInit.body as FormData).get('artwork')).toBeInstanceOf(File);
+
+    const removed = await deleteTrackJobArtwork('http://127.0.0.1:8765/api', 'job-1');
+    expect(removed.has_artwork).toBe(false);
+    const [delUrl, delInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(delUrl).toBe('http://127.0.0.1:8765/api/jobs/job-1/artwork');
+    expect(delInit.method).toBe('DELETE');
   });
 });

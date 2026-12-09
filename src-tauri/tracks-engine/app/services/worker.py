@@ -29,7 +29,7 @@ from app.models import (
     SeparationRequest,
     StemMetadata,
 )
-from app.services.artwork import extract_artwork
+from app.services.artwork import extract_artwork_to_temp
 from app.services.media import (
     encode_stem_output,
     extract_normalized_wav,
@@ -302,15 +302,16 @@ class JobWorker:
         )
         probe = probe_media(uploaded_path)
         artwork_dest = self._store.artwork_path(job_id)
-        if artwork_dest.is_file() and artwork_dest.stat().st_size > 0:
-            artwork: Path | None = artwork_dest
-        else:
-            artwork = extract_artwork(uploaded_path, artwork_dest, probe.duration_seconds)
+        if not (artwork_dest.is_file() and artwork_dest.stat().st_size > 0) and not self._store.is_artwork_removed(job_id):
+            extracted_tmp = extract_artwork_to_temp(
+                uploaded_path, self._settings.storage_dir, probe.duration_seconds
+            )
+            if extracted_tmp is not None:
+                self._store.commit_extracted_artwork(job_id, extracted_tmp)
 
         self._emit_update(
             job_id,
             duration_seconds=probe.duration_seconds,
-            has_artwork=artwork is not None,
             progress=12,
             stage_progress=55,
             stage_detail="Normalizing to 44.1 kHz stereo 16-bit WAV...",
@@ -320,7 +321,6 @@ class JobWorker:
         self._emit_update(
             job_id,
             duration_seconds=probe.duration_seconds,
-            has_artwork=artwork is not None,
             progress=18,
             stage_progress=100,
             stage_detail="Normalized audio ready for separation",

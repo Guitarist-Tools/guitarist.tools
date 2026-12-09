@@ -137,6 +137,7 @@ function TrackJobHeader({
           apiBaseUrl={apiBaseUrl}
           jobId={job.id}
           hasArtwork={job.has_artwork}
+          cacheKey={job.updated_at}
           size="lg"
         />
         <div>

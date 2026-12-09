@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { installDesktopHarness, MOCK_SONG_JOB_ID } from './desktop-harness';
 import {
@@ -229,6 +230,85 @@ test.describe('P0: Tab Player & Songs Stem Mixer Player — Functional & Visual 
     await expect(page.getByRole('button', { name: /Verse 1/i }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /Chorus/i }).first()).toBeVisible();
 
+    errors.assertClean();
+  });
+
+  test('Songs Studio Edit Song Metadata modal adds, previews, persists, and removes cover artwork (WCAG AA)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+
+    await gotoAppRoute(page, '#/track-extraction');
+    await assertLayoutAndControlGeometry(page, 'Songs Library (with edit metadata action)');
+    const editBtn = page.getByRole('button', { name: /Edit metadata for Neon Riff/i });
+    await expect(editBtn).toBeVisible();
+    await editBtn.click();
+
+    const dialog = page.locator('dialog[open], [role="dialog"]').first();
+    await expect(dialog).toBeVisible();
+
+    // 1. Invalid SVG file is rejected inline with role="alert"
+    const fileInput = dialog.locator('input[type="file"]');
+    await fileInput.setInputFiles({
+      name: 'bad.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg></svg>'),
+    });
+    await expect(dialog.getByRole('alert')).toContainText(/JPG, PNG, or WebP/i);
+
+    // 2. Valid PNG shows live blob preview and updates title/artist/album on Save
+    await fileInput.setInputFiles({
+      name: 'neon-cover.png',
+      mimeType: 'image/png',
+      buffer: pngBytes,
+    });
+    await expect(dialog.getByAltText('Song cover artwork preview')).toBeVisible();
+    await expect(dialog.getByText(/Ready to upload: neon-cover\.png/i)).toBeVisible();
+
+    // Verify WCAG 2.1 AA inside the open metadata modal
+    const axe = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual(
+      [],
+    );
+
+    await dialog.getByLabel('Song Title').fill('Neon Riff Deluxe');
+    await dialog.getByLabel('Artist').fill('Studio Band');
+    await dialog.getByLabel('Album (optional)').fill('Midnight Sessions');
+    await dialog.getByRole('button', { name: 'Save Metadata' }).click();
+    await expect(dialog).toBeHidden();
+
+    // 3. Library row displays updated metadata and live cache-busted artwork <img>
+    await expect(page.getByText('Neon Riff Deluxe')).toBeVisible();
+    const libImg = page.locator('main img[src*="/artwork?v="]').first();
+    await expect(libImg).toBeVisible();
+    await expect.poll(() => libImg.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+
+    // 4. Open StemMixer, verify artwork renders, then remove artwork via Edit Metadata
+    await page.getByText('Neon Riff Deluxe').first().click();
+    await expect(page.getByRole('button', { name: 'Mute Lead Guitar' })).toBeVisible();
+    const mixerImg = page.locator('main img[src*="/artwork?v="]').first();
+    await expect(mixerImg).toBeVisible();
+
+    await page.getByRole('button', { name: 'Edit Metadata' }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByAltText('Song cover artwork preview')).toBeVisible();
+    await dialog.getByRole('button', { name: /^Remove$/i }).click();
+    await expect(dialog.getByText(/Artwork will be removed on save/i)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Save Metadata' }).click();
+    await expect(dialog).toBeHidden();
+
+    await expect(page.locator('main img[src*="/artwork"]')).toHaveCount(0);
     errors.assertClean();
   });
 

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { getInitialMetadataFormValues, getTrackDisplayMetadata } from './trackMetadata';
+import {
+  getInitialMetadataFormValues,
+  getTrackDisplayMetadata,
+  MAX_ARTWORK_FILE_BYTES,
+  validateArtworkImageFile,
+} from './trackMetadata';
 import type { TrackJobRecord } from './types';
 
 function makeJob(overrides: Partial<TrackJobRecord> = {}): TrackJobRecord {
@@ -73,5 +78,28 @@ describe('trackMetadata', () => {
         album: '',
       });
     }
+  });
+
+  it('validates user-selected cover artwork files cleanly', () => {
+    expect(validateArtworkImageFile({ name: 'cover.jpg', type: 'image/jpeg', size: 1024 })).toBeNull();
+    expect(validateArtworkImageFile({ name: 'cover.png', type: 'image/png', size: 2048 })).toBeNull();
+    expect(validateArtworkImageFile({ name: 'cover.webp', type: 'image/webp', size: 4096 })).toBeNull();
+    // Extension fallback when OS picker omits MIME type
+    expect(validateArtworkImageFile({ name: 'cover.PNG', type: '', size: 1024 })).toBeNull();
+
+    expect(validateArtworkImageFile({ name: 'empty.jpg', type: 'image/jpeg', size: 0 })).toMatch(/empty/i);
+    expect(
+      validateArtworkImageFile({
+        name: 'huge.png',
+        type: 'image/png',
+        size: MAX_ARTWORK_FILE_BYTES + 1,
+      }),
+    ).toMatch(/10 MB/i);
+    expect(
+      validateArtworkImageFile({ name: 'vector.svg', type: 'image/svg+xml', size: 512 }),
+    ).toMatch(/JPG, PNG, or WebP/i);
+    expect(
+      validateArtworkImageFile({ name: 'anim.gif', type: 'image/gif', size: 512 }),
+    ).toMatch(/JPG, PNG, or WebP/i);
   });
 });

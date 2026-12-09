@@ -145,6 +145,8 @@ export async function installDesktopHarness(page: Page): Promise<void> {
     },
   ];
   let beatMap = createMockBeatMap();
+  const artworkByJobId = new Map<string, { body: Buffer; contentType: string }>();
+  let artworkSeq = 0;
 
   await page.route(`${MOCK_TRACKS_API_URL}/**`, async (route) => {
     const url = new URL(route.request().url());
@@ -238,7 +240,61 @@ export async function installDesktopHarness(page: Page): Promise<void> {
       return;
     }
 
-    if (/^\/jobs\/[^/]+\/artwork$/.test(path)) {
+    const artworkMatch = /^\/jobs\/([^/]+)\/artwork$/.exec(path);
+    if (artworkMatch) {
+      const jobId = decodeURIComponent(artworkMatch[1]!);
+      const found = jobs.find((j) => j.id === jobId);
+      if (!found) {
+        await route.fulfill({
+          status: 404,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Job not found' }),
+        });
+        return;
+      }
+      if (method === 'PUT') {
+        const tinyPng = Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          'base64',
+        );
+        artworkSeq += 1;
+        artworkByJobId.set(jobId, { body: tinyPng, contentType: 'image/png' });
+        const nextUpdatedAt = `2026-12-09T12:00:0${artworkSeq}Z`;
+        jobs = jobs.map((j) =>
+          j.id === jobId ? { ...j, has_artwork: true, updated_at: nextUpdatedAt } : j,
+        );
+        const updated = jobs.find((j) => j.id === jobId)!;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(updated),
+        });
+        return;
+      }
+      if (method === 'DELETE') {
+        artworkSeq += 1;
+        artworkByJobId.delete(jobId);
+        const nextUpdatedAt = `2026-12-09T12:00:0${artworkSeq}Z`;
+        jobs = jobs.map((j) =>
+          j.id === jobId ? { ...j, has_artwork: false, updated_at: nextUpdatedAt } : j,
+        );
+        const updated = jobs.find((j) => j.id === jobId)!;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(updated),
+        });
+        return;
+      }
+      const stored = artworkByJobId.get(jobId);
+      if (stored) {
+        await route.fulfill({
+          status: 200,
+          contentType: stored.contentType,
+          body: stored.body,
+        });
+        return;
+      }
       await route.fulfill({ status: 404, body: '' });
       return;
     }

@@ -1,3 +1,7 @@
+import {
+  normalizeSongPracticeMap,
+  type SongPracticeMap,
+} from '../tracks/songMarkersMath';
 import type { OutputFormat, SeparationMode } from '../tracks/types';
 import {
   createDefaultPercentRampConfig,
@@ -67,6 +71,8 @@ export interface TrackStudioPreferences {
   readonly syncedTabOffsetByJobId: Readonly<Record<string, number>>;
   /** Per-song manually selected tab source key. */
   readonly syncedTabKeyByJobId: Readonly<Record<string, string>>;
+  /** Per-song user-defined named markers and saved practice sections. */
+  readonly songPracticeByJobId: Readonly<Record<string, SongPracticeMap>>;
   readonly trackMixByJobId: Readonly<Record<string, TrackMixPreset>>;
 }
 
@@ -90,6 +96,7 @@ export const DEFAULT_TRACK_STUDIO_PREFS: TrackStudioPreferences = {
   songSpeedRamp: createDefaultPercentRampConfig(SONG_SPEED_RAMP_BOUNDS),
   syncedTabOffsetByJobId: {},
   syncedTabKeyByJobId: {},
+  songPracticeByJobId: {},
   trackMixByJobId: {},
 };
 
@@ -151,6 +158,7 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
       ...DEFAULT_TRACK_STUDIO_PREFS,
       syncedTabOffsetByJobId: {},
       syncedTabKeyByJobId: {},
+      songPracticeByJobId: {},
       trackMixByJobId: {},
     };
   }
@@ -161,6 +169,15 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
       const normalized = normalizeTrackMixPreset(preset);
       if (normalized) {
         trackMixByJobId[jobId] = normalized;
+      }
+    }
+  }
+  const songPracticeByJobId: Record<string, SongPracticeMap> = {};
+  if (candidate.songPracticeByJobId && typeof candidate.songPracticeByJobId === 'object') {
+    for (const [jobId, map] of Object.entries(candidate.songPracticeByJobId)) {
+      const normalized = normalizeSongPracticeMap(map);
+      if (normalized) {
+        songPracticeByJobId[jobId] = normalized;
       }
     }
   }
@@ -289,6 +306,7 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
         : DEFAULT_TRACK_STUDIO_PREFS.songSpeedRamp,
     syncedTabOffsetByJobId,
     syncedTabKeyByJobId,
+    songPracticeByJobId,
     trackMixByJobId,
   };
 }

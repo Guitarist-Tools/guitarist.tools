@@ -2,6 +2,10 @@ import { memo, startTransition, useCallback, useEffect, useId, useMemo, useRef, 
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import type { EffectiveBeat } from '../../tracks/beatMapMath';
 import {
+  formatNumberedMarkerLabel,
+  type NumberedSongMarker,
+} from '../../tracks/songMarkersMath';
+import {
   findActiveChapterIdAtTime,
   type SongChapter,
 } from '../../tracks/songSectionMath';
@@ -71,6 +75,11 @@ export interface TrackLoopTimelineProps {
   readonly onSeek: (timeSeconds: number) => void;
   readonly onDraftLoopChange: (draft: TrackLoopRange | null) => void;
   readonly onCommitLoopRange: (range: TrackLoopRange) => void;
+  readonly markers?: readonly NumberedSongMarker[];
+  readonly markersLocked?: boolean;
+  readonly onMarkerJump?: (markerId: string) => void;
+  readonly onMarkerMove?: (markerId: string, nextTimeSec: number) => void;
+  readonly onMarkerNudge?: (markerId: string, deltaBars: number) => void;
 }
 
 export interface SongLoopBarProps {
@@ -128,6 +137,11 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
   onSeek,
   onDraftLoopChange,
   onCommitLoopRange,
+  markers = [],
+  markersLocked = false,
+  onMarkerJump,
+  onMarkerMove,
+  onMarkerNudge,
 }: TrackLoopTimelineProps) {
   const scrubberId = useId();
   const { resolvedScheme } = useTheme();
@@ -504,6 +518,17 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
     setIsTracking(true);
   };
 
+  const [draggingMarkerPos, setDraggingMarkerPos] = useState<{
+    readonly markerId: string;
+    readonly time: number;
+  } | null>(null);
+  const markerDragRef = useRef<{
+    markerId: string;
+    startX: number;
+    moved: boolean;
+    latestTime: number;
+  } | null>(null);
+
   const handleTrackPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || disabled || duration <= 0) return;
     const targetTime = clientXToTime(event.clientX);
@@ -849,6 +874,102 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                 />
               </>
             ) : null}
+
+            {duration > 0 &&
+              markers.map((marker) => {
+                const isDraggingThis = draggingMarkerPos?.markerId === marker.id;
+                const displayTime = isDraggingThis ? draggingMarkerPos.time : marker.time;
+                const leftPct = Math.max(0, Math.min(100, (displayTime / duration) * 100));
+                const flipLeft = leftPct > 86;
+                const fullLabel = formatNumberedMarkerLabel(marker);
+                return (
+                  <div
+                    key={marker.id}
+                    className={`${styles.markerAnchor} ${styles[`markerColor_${marker.color}`]} ${isDraggingThis ? styles.markerAnchorDragging : ''}`}
+                    style={{ insetInlineStart: `${leftPct}%` }}
+                  >
+                    <span className={styles.markerLine} aria-hidden="true" />
+                    <button
+                      type="button"
+                      className={`${styles.markerPin} ${flipLeft ? styles.markerPinFlipLeft : ''}`}
+                      disabled={disabled}
+                      aria-label={`${fullLabel} at ${formatTrackTime(displayTime)}`}
+                      title={`${fullLabel} (${formatTrackTime(displayTime)}) — Click to jump${markersLocked ? ' · Locked' : ' · Drag or Arrow keys to move'}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        // Handle synthetic keyboard/screen-reader clicks (pointer clicks already handled on pointerup)
+                        if (event.detail === 0) {
+                          onMarkerJump?.(marker.id);
+                        }
+                      }}
+                      onPointerDown={(event) => {
+                        event.stopPropagation();
+                        if (event.button !== 0 || disabled) return;
+                        markerDragRef.current = {
+                          markerId: marker.id,
+                          startX: event.clientX,
+                          moved: false,
+                          latestTime: marker.time,
+                        };
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                      }}
+                      onPointerMove={(event) => {
+                        const drag = markerDragRef.current;
+                        if (!drag || drag.markerId !== marker.id || markersLocked || !onMarkerMove) {
+                          return;
+                        }
+                        if (!drag.moved && Math.abs(event.clientX - drag.startX) < DRAG_THRESHOLD_PX) {
+                          return;
+                        }
+                        drag.moved = true;
+                        const nextTime = clientXToTime(event.clientX);
+                        drag.latestTime = nextTime;
+                        setDraggingMarkerPos({ markerId: marker.id, time: nextTime });
+                      }}
+                      onPointerUp={(event) => {
+                        event.stopPropagation();
+                        const drag = markerDragRef.current;
+                        markerDragRef.current = null;
+                        setDraggingMarkerPos(null);
+                        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                          event.currentTarget.releasePointerCapture(event.pointerId);
+                        }
+                        if (!drag) return;
+                        if (drag.moved) {
+                          onMarkerMove?.(marker.id, drag.latestTime);
+                        } else {
+                          onMarkerJump?.(marker.id);
+                        }
+                      }}
+                      onPointerCancel={() => {
+                        markerDragRef.current = null;
+                        setDraggingMarkerPos(null);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onMarkerJump?.(marker.id);
+                        } else if (
+                          !event.altKey &&
+                          !markersLocked &&
+                          onMarkerNudge &&
+                          (event.key === 'ArrowLeft' || event.key === 'ArrowRight')
+                        ) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          onMarkerNudge(marker.id, event.key === 'ArrowLeft' ? -1 : 1);
+                        }
+                      }}
+                    >
+                      <span className="mono-tabular">{marker.number}</span>
+                      {marker.label.trim() && (
+                        <span className={styles.markerPinLabel}>{marker.label.trim()}</span>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
 
             <span
               ref={playheadRef}

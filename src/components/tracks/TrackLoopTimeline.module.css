@@ -543,4 +543,97 @@
     font-size: var(--text-xs);
     color: var(--text-secondary);
   }
+
+  /* User-placed numbered song markers on the waveform timeline */
+  .markerAnchor {
+    --marker-color: var(--accent-primary);
+    position: absolute;
+    inset-block: 0;
+    inline-size: 0;
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  .markerAnchorDragging {
+    z-index: 5;
+  }
+
+  .markerColor_accent {
+    --marker-color: var(--accent-primary);
+  }
+
+  .markerColor_success {
+    --marker-color: var(--status-success);
+  }
+
+  .markerColor_info {
+    --marker-color: var(--status-info);
+  }
+
+  .markerColor_warning {
+    --marker-color: var(--status-warning);
+  }
+
+  .markerColor_danger {
+    --marker-color: var(--status-danger);
+  }
+
+  .markerLine {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: -0.75px;
+    inline-size: 1.5px;
+    background: color-mix(in oklab, var(--marker-color) 78%, transparent);
+    pointer-events: none;
+  }
+
+  .markerPin {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-start: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-block-size: 1.15rem;
+    max-inline-size: 7.5rem;
+    padding: 0 0.35rem;
+    border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+    border: 1px solid var(--marker-color);
+    background: color-mix(in oklab, var(--marker-color) 20%, var(--surface-panel));
+    color: var(--text-primary);
+    font-size: 0.65rem;
+    font-weight: var(--weight-semibold);
+    line-height: 1.1;
+    cursor: grab;
+    pointer-events: auto;
+    white-space: nowrap;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  }
+
+  .markerPinFlipLeft {
+    transform: translateX(-100%);
+    border-radius: var(--radius-xs) 0 0 var(--radius-xs);
+  }
+
+  .markerAnchorDragging .markerPin {
+    cursor: grabbing;
+    filter: brightness(1.12);
+  }
+
+  .markerPin:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--marker-color) 32%, var(--surface-panel));
+  }
+
+  .markerPin:focus-visible {
+    outline: 2px solid var(--marker-color);
+    outline-offset: 1px;
+  }
+
+  .markerPinLabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: var(--weight-medium);
+    color: var(--text-secondary);
+  }
 }

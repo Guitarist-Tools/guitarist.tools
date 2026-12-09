@@ -20,6 +20,7 @@ import type {
 } from '../domain/trackStudioPrefs';
 import type { GuitarTuningConfig } from '../domain/tuning';
 import type { LocaleCode } from '../i18n/catalog';
+import type { SongPracticeMap } from '../tracks/songMarkersMath';
 
 export interface TrackMixPresetPatch {
   readonly masterVolume?: number;
@@ -45,8 +46,14 @@ export interface PracticeContextValue {
   ) => void;
   setGuitarTuning: (tuning: GuitarTuningConfig) => void;
   setCountInEnabled: (enabled: boolean) => void;
-  updateTrackStudioPrefs: (patch: Partial<Omit<TrackStudioPreferences, 'trackMixByJobId'>>) => void;
+  updateTrackStudioPrefs: (
+    patch: Partial<Omit<TrackStudioPreferences, 'trackMixByJobId' | 'songPracticeByJobId'>>,
+  ) => void;
   saveTrackMixPreset: (jobId: string, patch: TrackMixPresetPatch) => void;
+  saveSongPracticeMap: (
+    jobId: string,
+    updater: (prev: SongPracticeMap) => SongPracticeMap,
+  ) => void;
   clearTrackMixPresets: () => void;
   setStageBlockOverride: (exerciseId: string, patch: StageBlockOverride) => void;
   rememberExerciseBpm: (exerciseId: string, bpm: number) => void;

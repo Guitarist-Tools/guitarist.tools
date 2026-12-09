@@ -26,6 +26,11 @@ import {
   type PracticeActivityEntry,
 } from '../domain/practiceActivity';
 import {
+  EMPTY_SONG_PRACTICE_MAP,
+  normalizeSongPracticeMap,
+  type SongPracticeMap,
+} from '../tracks/songMarkersMath';
+import {
   clampSongPlaybackRate,
   normalizeTrackStudioPreferences,
   type TrackStudioPreferences,
@@ -67,6 +72,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !Number.isFinite(rawData.trackStudio.syncedTabZoom) ||
       !rawData.trackStudio.syncedTabOffsetByJobId ||
       !rawData.trackStudio.syncedTabKeyByJobId ||
+      !rawData.trackStudio.songPracticeByJobId ||
       !rawData.trackStudio.defaultSeparationMode ||
       !rawData.trackStudio.songSpeedRamp;
     const needsExerciseNorm =
@@ -271,15 +277,41 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const updateTrackStudioPrefs = useCallback(
-    (patch: Partial<Omit<TrackStudioPreferences, 'trackMixByJobId'>>) => {
+    (patch: Partial<Omit<TrackStudioPreferences, 'trackMixByJobId' | 'songPracticeByJobId'>>) => {
       setData((prev) => ({
         ...prev,
         trackStudio: normalizeTrackStudioPreferences({
           ...prev.trackStudio,
           ...patch,
+          songPracticeByJobId: prev.trackStudio.songPracticeByJobId,
           trackMixByJobId: prev.trackStudio.trackMixByJobId,
         }),
       }));
+    },
+    [],
+  );
+
+  const saveSongPracticeMap = useCallback(
+    (jobId: string, updater: (prev: SongPracticeMap) => SongPracticeMap) => {
+      if (!jobId) return;
+      setData((prev) => {
+        const current = prev.trackStudio.songPracticeByJobId[jobId] ?? EMPTY_SONG_PRACTICE_MAP;
+        const nextRaw = updater(current);
+        const normalized = normalizeSongPracticeMap(nextRaw);
+        const nextMap = { ...prev.trackStudio.songPracticeByJobId };
+        if (normalized) {
+          nextMap[jobId] = normalized;
+        } else {
+          delete nextMap[jobId];
+        }
+        return {
+          ...prev,
+          trackStudio: {
+            ...prev.trackStudio,
+            songPracticeByJobId: nextMap,
+          },
+        };
+      });
     },
     [],
   );
@@ -574,6 +606,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setCountInEnabled,
       updateTrackStudioPrefs,
       saveTrackMixPreset,
+      saveSongPracticeMap,
       clearTrackMixPresets,
       setStageBlockOverride,
       rememberExerciseBpm,
@@ -614,6 +647,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setCountInEnabled,
       updateTrackStudioPrefs,
       saveTrackMixPreset,
+      saveSongPracticeMap,
       clearTrackMixPresets,
       setStageBlockOverride,
       rememberExerciseBpm,

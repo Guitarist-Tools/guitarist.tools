@@ -139,6 +139,99 @@ test.describe('P0: Tab Player & Songs Stem Mixer Player — Functional & Visual 
     errors.assertClean();
   });
 
+  test('Songs Studio multiple named markers and saved sections persist across reload', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/track-extraction');
+    await page.getByText('Neon Riff (Studio Session)').first().click();
+    await expect(page.getByRole('button', { name: 'Mute Lead Guitar' })).toBeVisible();
+    await page.waitForTimeout(450);
+
+    // Turn off Snap Bars via Loop bar so we can place 3 distinct markers within the 1.5s synthetic WAV
+    await page.keyboard.press('l');
+    const snapBtn = page.getByRole('button', { name: 'Snap Bars' });
+    if (await snapBtn.isVisible()) {
+      await snapBtn.click();
+    }
+    await page.keyboard.press('l');
+
+    // Drop marker 1 at 0.1s and name it "Verse 1"
+    const scrubber = page.getByLabel('Song playback position');
+    await scrubber.fill('0.1');
+    await page.getByRole('button', { name: /^Marker$/ }).click();
+    await page.getByRole('button', { name: 'Edit Marker 1' }).click();
+    const nameInput = page.getByLabel('Marker name');
+    await nameInput.fill('Verse 1');
+    await nameInput.press('Enter');
+
+    // Drop marker 2 at 0.7s via keyboard shortcut M while a button still has focus (no manual blur needed)
+    await scrubber.fill('0.7');
+    await page.getByRole('button', { name: /Play/i }).first().focus();
+    await page.keyboard.press('m');
+    await page.getByRole('button', { name: 'Edit Marker 2' }).click();
+    const nameInput2 = page.getByLabel('Marker name');
+    await nameInput2.fill('Chorus');
+    await nameInput2.press('Enter');
+
+    // Pick Active Section From 1 -> To 2 and save it as "Verse"
+    const fromSelect = page.getByLabel('Active section start marker');
+    const toSelect = page.getByLabel('Active section end marker');
+    await fromSelect.selectOption({ index: 1 });
+    await toSelect.selectOption({ index: 2 });
+
+    await expect(page.getByRole('switch', { name: /Loop On/i })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: /Save Section/i }).click();
+    const sectionInput = page.getByLabel('New saved section name');
+    await sectionInput.fill('Verse');
+    await sectionInput.press('Enter');
+
+    const savedChip = page.getByRole('button', { name: /Verse.*1 → 2/i });
+    await expect(savedChip).toBeVisible();
+
+    // Drop marker 3 at 1.3s and save a second section "Chorus" (2 -> 3), then test Alt+Arrow stepping & Shift+Click chaining
+    await scrubber.fill('1.3');
+    await page.getByRole('button', { name: /^Marker$/ }).focus();
+    await page.keyboard.press('m');
+    await fromSelect.selectOption({ index: 2 });
+    await toSelect.selectOption({ index: 3 });
+    await page.getByRole('button', { name: /Save Section/i }).click();
+    const sectionInput2 = page.getByLabel('New saved section name');
+    await sectionInput2.fill('Chorus');
+    await sectionInput2.press('Enter');
+
+    const chorusChip = page.getByRole('button', { name: /Chorus.*2 → 3/i });
+    await expect(chorusChip).toBeVisible();
+
+    // Alt+ArrowLeft steps back to Verse, and Shift+Click on Chorus chains 1 -> 3
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(savedChip).toHaveAttribute('aria-pressed', 'true');
+    await chorusChip.click({ modifiers: ['Shift'] });
+    await expect(savedChip).toHaveAttribute('aria-pressed', 'true');
+    await expect(chorusChip).toHaveAttribute('aria-pressed', 'true');
+    await expect(fromSelect).toHaveValue('m-1');
+    await expect(toSelect).toHaveValue('m-3');
+
+    // Number shortcut '1' jumps to marker 1 without errors
+    await page.keyboard.press('1');
+
+    await assertLayoutAndControlGeometry(page, 'Songs Studio Markers & Saved Sections');
+
+    // Reload page and confirm markers and saved section persisted across sessions
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByText('Neon Riff (Studio Session)').first().click();
+    await expect(page.getByRole('button', { name: 'Mute Lead Guitar' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Verse.*1 → 2/i })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Verse 1/i }).first()).toBeVisible();
+    await expect(page.getByRole('button', { name: /Chorus/i }).first()).toBeVisible();
+
+    errors.assertClean();
+  });
+
   for (const theme of THEMES) {
     test(`Songs Stem Mixer visual regression baseline in ${theme} mode`, async ({ page }) => {
       await stubExternalNetwork(page);

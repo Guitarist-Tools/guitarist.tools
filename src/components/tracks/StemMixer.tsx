@@ -32,6 +32,27 @@ import {
   type TabSyncResult,
 } from '../../tracks/tabSyncMath';
 import {
+  addSongMarkerAtTime,
+  buildPracticeMapFromChapters,
+  deleteSongMarker,
+  deleteSongSection,
+  EMPTY_SONG_PRACTICE_MAP,
+  extendLoopStartOneBarEarlier,
+  formatSavedSectionDisplay,
+  moveSongMarker,
+  nudgeSongMarkerByBars,
+  numberSongMarkers,
+  renameSongSection,
+  resolveChainedSectionEndpoints,
+  resolveChainedSectionsRange,
+  resolveMarkerPairRange,
+  resolveSavedSectionRange,
+  saveSongSection,
+  scaleLoopLengthByFactor,
+  updateSongMarkerMeta,
+  type SongMarkerColor,
+} from '../../tracks/songMarkersMath';
+import {
   estimateBarTimingsFromBeatMap,
   estimateSongSectionFallback,
   extractSongChaptersFromTab,
@@ -76,6 +97,7 @@ import {
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { SmartMetronomeBar } from './SmartMetronomeBar';
+import { SongMarkersPanel } from './SongMarkersPanel';
 import { StemTrackRow } from './StemTrackRow';
 import { SyncedTabPreview } from './SyncedTabPreview';
 import { TrackArtwork } from './TrackArtwork';
@@ -133,8 +155,14 @@ export function StemMixer({
     setMetronomeSubdivision,
     updateTrackStudioPrefs,
     saveTrackMixPreset,
+    saveSongPracticeMap,
   } = usePractice();
   const trackPrefs = practiceData.trackStudio;
+  const songPracticeMap = trackPrefs.songPracticeByJobId[job.id] ?? EMPTY_SONG_PRACTICE_MAP;
+  const numberedMarkers = useMemo(
+    () => numberSongMarkers(songPracticeMap.markers),
+    [songPracticeMap.markers],
+  );
   const savedMixPreset = useMemo(() => {
     const base = trackPrefs.trackMixByJobId[job.id];
     if (initialPlaybackRate === undefined) return base;
@@ -180,7 +208,21 @@ export function StemMixer({
     readonly ids: readonly string[];
     readonly anchorId: string | null;
   }>({ contextKey: '', ids: [], anchorId: null });
+  const [markerSelectionState, setMarkerSelectionState] = useState<{
+    readonly jobId: string;
+    readonly fromMarkerId: string | null;
+    readonly toMarkerId: string | null;
+    readonly sectionIds: readonly string[];
+  }>({ jobId: '', fromMarkerId: null, toMarkerId: null, sectionIds: [] });
+  const markerSelection = useMemo(
+    () =>
+      markerSelectionState.jobId === job.id
+        ? markerSelectionState
+        : { jobId: job.id, fromMarkerId: null, toMarkerId: null, sectionIds: [] },
+    [job.id, markerSelectionState],
+  );
   const lastDisjointJumpAtRef = useRef(0);
+  const lastPointARef = useRef<{ jobId: string; time: number } | null>(null);
   const masterVolumeId = useId();
   const speedSliderId = useId();
   const { library: tabLibrary } = useTabLibrary();
@@ -335,7 +377,73 @@ export function StemMixer({
         ? chapterSelection.boundingRange
         : (chapterSelection.segments[0] ?? null)
       : null;
-  const effectiveLoopRange = chapterDrivenLoopRange ?? loopRange;
+
+  const markerDrivenLoopRange = useMemo(() => {
+    const boundDuration =
+      durationHint > 0
+        ? durationHint
+        : Math.max(0, ...songPracticeMap.markers.map((m) => m.time));
+    if (boundDuration <= 0) return null;
+    if (markerSelection.sectionIds.length > 1) {
+      return resolveChainedSectionsRange(
+        songPracticeMap.markers,
+        songPracticeMap.sections,
+        markerSelection.sectionIds,
+        boundDuration,
+      );
+    }
+    if (markerSelection.sectionIds.length === 1) {
+      const sec = songPracticeMap.sections.find((s) => s.id === markerSelection.sectionIds[0]);
+      if (sec) {
+        return resolveSavedSectionRange(songPracticeMap.markers, sec, boundDuration);
+      }
+    }
+    return resolveMarkerPairRange(
+      songPracticeMap.markers,
+      markerSelection.fromMarkerId,
+      markerSelection.toMarkerId,
+      boundDuration,
+    );
+  }, [
+    durationHint,
+    markerSelection.fromMarkerId,
+    markerSelection.sectionIds,
+    markerSelection.toMarkerId,
+    songPracticeMap.markers,
+    songPracticeMap.sections,
+  ]);
+
+  const activeSavedSectionSummary = useMemo(() => {
+    if (markerSelection.sectionIds.length > 0) {
+      const names = markerSelection.sectionIds
+        .map((id) => songPracticeMap.sections.find((s) => s.id === id))
+        .filter((s): s is NonNullable<typeof s> => Boolean(s))
+        .map((s) => {
+          const { title, markerSpan } = formatSavedSectionDisplay(numberedMarkers, s);
+          return markerSpan ? `${title} (${markerSpan})` : title;
+        });
+      if (names.length > 0) return names.join(' + ');
+    }
+    if (markerSelection.fromMarkerId && markerSelection.toMarkerId) {
+      const fromM = numberedMarkers.find((m) => m.id === markerSelection.fromMarkerId);
+      const toM = numberedMarkers.find((m) => m.id === markerSelection.toMarkerId);
+      if (fromM && toM) {
+        const lo = Math.min(fromM.number, toM.number);
+        const hi = Math.max(fromM.number, toM.number);
+        return `Markers ${lo} → ${hi}`;
+      }
+    }
+    return '';
+  }, [
+    markerSelection.fromMarkerId,
+    markerSelection.sectionIds,
+    markerSelection.toMarkerId,
+    numberedMarkers,
+    songPracticeMap.sections,
+  ]);
+
+  const hasTempMarkerAdjustment = Boolean(markerDrivenLoopRange && loopRange);
+  const effectiveLoopRange = loopRange ?? chapterDrivenLoopRange ?? markerDrivenLoopRange;
   const activeLoopRange = loopEnabled ? effectiveLoopRange : null;
 
   const audio = useMultiTrackAudio(
@@ -831,12 +939,18 @@ export function StemMixer({
     updateTrackStudioPrefs({ snapToBars: !snapToBars });
   }, [snapToBars, updateTrackStudioPrefs]);
 
+  const clearMarkerSelection = useCallback(() => {
+    setMarkerSelectionState({ jobId: job.id, fromMarkerId: null, toMarkerId: null, sectionIds: [] });
+  }, [job.id]);
+
   const handleClearLoopRange = useCallback(() => {
+    lastPointARef.current = null;
     setLoopRange(null);
     setDraftLoop(null);
     setResolvedSection(null);
     clearChapterSelection();
-  }, [clearChapterSelection]);
+    clearMarkerSelection();
+  }, [clearChapterSelection, clearMarkerSelection]);
 
   // Apply deferred scrollLeft right after React updates the inner zoomed track width
   useEffect(() => {
@@ -956,18 +1070,21 @@ export function StemMixer({
   const handleToggleLoop = useCallback(() => {
     setLoopEnabled((prev) => {
       if (prev) {
-        setLoopRange(null);
         setDraftLoop(null);
-        clearChapterSelection();
+        if (!markerDrivenLoopRange) {
+          setLoopRange(null);
+          clearChapterSelection();
+        }
         return false;
       }
       return true;
     });
-  }, [clearChapterSelection]);
+  }, [clearChapterSelection, markerDrivenLoopRange]);
 
   const handleCommitLoopRange = useCallback(
     (next: TrackLoopRange) => {
       clearChapterSelection();
+      clearMarkerSelection();
       setResolvedSection(null);
       setLoopEnabled(true);
       setLoopRange(next);
@@ -979,7 +1096,7 @@ export function StemMixer({
         }
       }
     },
-    [audio.isPlaying, clearChapterSelection, getAudioCurrentTime, seekAudio],
+    [audio.isPlaying, clearChapterSelection, clearMarkerSelection, getAudioCurrentTime, seekAudio],
   );
 
   const handleChapterClick = useCallback(
@@ -997,6 +1114,7 @@ export function StemMixer({
         ids: nextSelection.selectedIds,
         anchorId: nextSelection.anchorId,
       });
+      clearMarkerSelection();
       setDraftLoop(null);
       setResolvedSection(null);
 
@@ -1036,6 +1154,7 @@ export function StemMixer({
     },
     [
       chapterContextKey,
+      clearMarkerSelection,
       effectiveTimelineDuration,
       songChapters,
       selectedChapterIds,
@@ -1200,9 +1319,353 @@ export function StemMixer({
     [handleSongSeek, zoom, audio.duration, viewWindow.startRatio, viewWindow.endRatio, handleJumpToRatio],
   );
 
+  const handleAddMarkerAtPlayhead = useCallback(() => {
+    if (effectiveTimelineDuration <= 0) return;
+    const nowTime = getAudioCurrentTime();
+    const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
+    saveSongPracticeMap(job.id, (prev) => ({
+      ...prev,
+      markers: addSongMarkerAtTime(prev.markers, nowTime, effectiveTimelineDuration, {
+        snapBeats,
+      }).markers,
+    }));
+  }, [
+    beatState.effectiveBeats,
+    effectiveTimelineDuration,
+    getAudioCurrentTime,
+    job.id,
+    saveSongPracticeMap,
+    snapToBars,
+  ]);
+
+  const handleJumpToMarker = useCallback(
+    (markerId: string) => {
+      const target = songPracticeMap.markers.find((m) => m.id === markerId);
+      if (!target) return;
+      if (
+        loopEnabled &&
+        effectiveLoopRange &&
+        (target.time < effectiveLoopRange.startTime - 0.05 ||
+          target.time > effectiveLoopRange.endTime - 0.05)
+      ) {
+        setLoopEnabled(false);
+        setDraftLoop(null);
+      }
+      seekAudio(target.time);
+    },
+    [effectiveLoopRange, loopEnabled, seekAudio, songPracticeMap.markers],
+  );
+
+  const handleMoveMarker = useCallback(
+    (markerId: string, nextTimeSec: number) => {
+      if (effectiveTimelineDuration <= 0 || songPracticeMap.markersLocked) return;
+      const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
+      saveSongPracticeMap(job.id, (prev) => ({
+        ...prev,
+        markers: moveSongMarker(
+          prev.markers,
+          markerId,
+          nextTimeSec,
+          effectiveTimelineDuration,
+          snapBeats,
+        ),
+      }));
+    },
+    [
+      beatState.effectiveBeats,
+      effectiveTimelineDuration,
+      job.id,
+      saveSongPracticeMap,
+      snapToBars,
+      songPracticeMap.markersLocked,
+    ],
+  );
+
+  const handleNudgeMarker = useCallback(
+    (markerId: string, deltaBars: number) => {
+      if (effectiveTimelineDuration <= 0 || songPracticeMap.markersLocked) return;
+      saveSongPracticeMap(job.id, (prev) => ({
+        ...prev,
+        markers: nudgeSongMarkerByBars(
+          prev.markers,
+          markerId,
+          deltaBars,
+          effectiveTimelineDuration,
+          beatState.effectiveBeats,
+        ),
+      }));
+    },
+    [
+      beatState.effectiveBeats,
+      effectiveTimelineDuration,
+      job.id,
+      saveSongPracticeMap,
+      songPracticeMap.markersLocked,
+    ],
+  );
+
+  const handleUpdateMarker = useCallback(
+    (markerId: string, patch: { readonly label?: string; readonly color?: SongMarkerColor }) => {
+      saveSongPracticeMap(job.id, (prev) => ({
+        ...prev,
+        markers: updateSongMarkerMeta(prev.markers, markerId, patch),
+      }));
+    },
+    [job.id, saveSongPracticeMap],
+  );
+
+  const handleDeleteMarker = useCallback(
+    (markerId: string) => {
+      saveSongPracticeMap(job.id, (prev) => deleteSongMarker(prev, markerId));
+      setMarkerSelectionState((prev) => {
+        if (prev.jobId !== job.id) return prev;
+        const removedSections = new Set(
+          songPracticeMap.sections
+            .filter((s) => s.startMarkerId === markerId || s.endMarkerId === markerId)
+            .map((s) => s.id),
+        );
+        const nextSectionIds = prev.sectionIds.filter((id) => !removedSections.has(id));
+        const touchesPair = prev.fromMarkerId === markerId || prev.toMarkerId === markerId;
+        if (!touchesPair && nextSectionIds.length === prev.sectionIds.length) return prev;
+        return {
+          jobId: job.id,
+          fromMarkerId: touchesPair ? null : prev.fromMarkerId,
+          toMarkerId: touchesPair ? null : prev.toMarkerId,
+          sectionIds: nextSectionIds,
+        };
+      });
+    },
+    [job.id, saveSongPracticeMap, songPracticeMap.sections],
+  );
+
+  const handleToggleMarkersLocked = useCallback(() => {
+    saveSongPracticeMap(job.id, (prev) => ({
+      ...prev,
+      markersLocked: !prev.markersLocked,
+    }));
+  }, [job.id, saveSongPracticeMap]);
+
+  const handleSelectMarkerRange = useCallback(
+    (fromMarkerId: string | null, toMarkerId: string | null) => {
+      clearChapterSelection();
+      setResolvedSection(null);
+      setLoopRange(null);
+      setDraftLoop(null);
+      setMarkerSelectionState({
+        jobId: job.id,
+        fromMarkerId,
+        toMarkerId,
+        sectionIds: [],
+      });
+      const resolved = resolveMarkerPairRange(
+        songPracticeMap.markers,
+        fromMarkerId,
+        toMarkerId,
+        effectiveTimelineDuration,
+      );
+      if (resolved) {
+        setLoopEnabled(true);
+        const nowTime = getAudioCurrentTime();
+        if (nowTime < resolved.startTime - 0.05 || nowTime > resolved.endTime - 0.05) {
+          seekAudio(resolved.startTime);
+        }
+      }
+    },
+    [
+      clearChapterSelection,
+      effectiveTimelineDuration,
+      getAudioCurrentTime,
+      job.id,
+      seekAudio,
+      songPracticeMap.markers,
+    ],
+  );
+
+  const handleSaveSection = useCallback(
+    (name: string) => {
+      const fromId = markerSelection.fromMarkerId;
+      const toId = markerSelection.toMarkerId;
+      if (!fromId || !toId || fromId === toId) return;
+      const preview = saveSongSection(
+        songPracticeMap.sections,
+        songPracticeMap.markers,
+        fromId,
+        toId,
+        name,
+      );
+      if (!preview) return;
+      const nextId = preview.created.id;
+      saveSongPracticeMap(job.id, (prev) => {
+        const result = saveSongSection(prev.sections, prev.markers, fromId, toId, name, nextId);
+        return result ? { ...prev, sections: result.sections } : prev;
+      });
+      setMarkerSelectionState({
+        jobId: job.id,
+        fromMarkerId: preview.created.startMarkerId,
+        toMarkerId: preview.created.endMarkerId,
+        sectionIds: [nextId],
+      });
+      setLoopRange(null);
+      setLoopEnabled(true);
+    },
+    [
+      job.id,
+      markerSelection.fromMarkerId,
+      markerSelection.toMarkerId,
+      saveSongPracticeMap,
+      songPracticeMap.markers,
+      songPracticeMap.sections,
+    ],
+  );
+
+  const handleActivateSection = useCallback(
+    (sectionId: string, options?: { readonly chain?: boolean }) => {
+      const target = songPracticeMap.sections.find((s) => s.id === sectionId);
+      if (!target || effectiveTimelineDuration <= 0) return;
+
+      clearChapterSelection();
+      setResolvedSection(null);
+      setLoopRange(null);
+      setDraftLoop(null);
+
+      let nextSectionIds: string[];
+      if (options?.chain && markerSelection.sectionIds.length > 0) {
+        const already = markerSelection.sectionIds.includes(sectionId);
+        nextSectionIds = already
+          ? markerSelection.sectionIds.filter((id) => id !== sectionId)
+          : [...markerSelection.sectionIds, sectionId];
+        if (nextSectionIds.length === 0) nextSectionIds = [sectionId];
+      } else {
+        nextSectionIds = [sectionId];
+      }
+
+      const chained = resolveChainedSectionEndpoints(
+        songPracticeMap.markers,
+        songPracticeMap.sections,
+        nextSectionIds,
+        effectiveTimelineDuration,
+      );
+
+      setMarkerSelectionState({
+        jobId: job.id,
+        fromMarkerId: chained?.startMarkerId ?? target.startMarkerId,
+        toMarkerId: chained?.endMarkerId ?? target.endMarkerId,
+        sectionIds: nextSectionIds,
+      });
+
+      if (chained) {
+        setLoopEnabled(true);
+        const nowTime = getAudioCurrentTime();
+        if (nowTime < chained.range.startTime - 0.05 || nowTime > chained.range.endTime - 0.05) {
+          seekAudio(chained.range.startTime);
+        }
+      }
+    },
+    [
+      clearChapterSelection,
+      effectiveTimelineDuration,
+      getAudioCurrentTime,
+      job.id,
+      markerSelection.sectionIds,
+      seekAudio,
+      songPracticeMap.markers,
+      songPracticeMap.sections,
+    ],
+  );
+
+  const handleStepSection = useCallback(
+    (direction: -1 | 1) => {
+      const secs = songPracticeMap.sections;
+      if (secs.length === 0) return;
+      const currentId = markerSelection.sectionIds[0];
+      const currentIdx = currentId ? secs.findIndex((s) => s.id === currentId) : -1;
+      const nextIdx =
+        currentIdx < 0
+          ? direction > 0
+            ? 0
+            : secs.length - 1
+          : (currentIdx + direction + secs.length) % secs.length;
+      const next = secs[nextIdx];
+      if (next) handleActivateSection(next.id);
+    },
+    [handleActivateSection, markerSelection.sectionIds, songPracticeMap.sections],
+  );
+
+  const handleRenameSection = useCallback(
+    (sectionId: string, name: string) => {
+      saveSongPracticeMap(job.id, (prev) => ({
+        ...prev,
+        sections: renameSongSection(prev.sections, sectionId, name),
+      }));
+    },
+    [job.id, saveSongPracticeMap],
+  );
+
+  const handleDeleteSection = useCallback(
+    (sectionId: string) => {
+      saveSongPracticeMap(job.id, (prev) => ({
+        ...prev,
+        sections: deleteSongSection(prev.sections, sectionId),
+      }));
+      setMarkerSelectionState((prev) => {
+        if (prev.jobId !== job.id || !prev.sectionIds.includes(sectionId)) return prev;
+        return {
+          ...prev,
+          sectionIds: prev.sectionIds.filter((id) => id !== sectionId),
+        };
+      });
+    },
+    [job.id, saveSongPracticeMap],
+  );
+
+  const handleExtendLeadInBar = useCallback(() => {
+    const base = effectiveLoopRange;
+    if (!base || effectiveTimelineDuration <= 0) return;
+    const extended = extendLoopStartOneBarEarlier(
+      base,
+      effectiveTimelineDuration,
+      beatState.effectiveBeats,
+    );
+    if (extended) {
+      setLoopEnabled(true);
+      setLoopRange(extended);
+    }
+  }, [beatState.effectiveBeats, effectiveLoopRange, effectiveTimelineDuration]);
+
+  const handleScaleLoopLength = useCallback(
+    (factor: 0.5 | 2) => {
+      const base = effectiveLoopRange;
+      if (!base || effectiveTimelineDuration <= 0) return;
+      const scaled = scaleLoopLengthByFactor(
+        base,
+        factor,
+        effectiveTimelineDuration,
+        beatState.effectiveBeats,
+      );
+      if (scaled) {
+        setLoopEnabled(true);
+        setLoopRange(scaled);
+      }
+    },
+    [beatState.effectiveBeats, effectiveLoopRange, effectiveTimelineDuration],
+  );
+
+  const handleResetTempAdjustment = useCallback(() => {
+    setLoopRange(null);
+    setDraftLoop(null);
+  }, []);
+
+  const handleImportMarkersFromTab = useCallback(() => {
+    if (songChapters.length === 0 || effectiveTimelineDuration <= 0) return;
+    const built = buildPracticeMapFromChapters(songChapters, effectiveTimelineDuration);
+    if (built.markers.length === 0) return;
+    saveSongPracticeMap(job.id, () => built);
+  }, [effectiveTimelineDuration, job.id, saveSongPracticeMap, songChapters]);
+
   const handleSetLoopStart = useCallback(() => {
     if (audio.duration <= 0) return;
     const nowTime = getAudioCurrentTime();
+    lastPointARef.current = { jobId: job.id, time: nowTime };
     const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
     const endTarget =
       effectiveLoopRange && nowTime < effectiveLoopRange.endTime - 0.3
@@ -1210,19 +1673,41 @@ export function StemMixer({
         : Math.min(audio.duration, nowTime + QUICK_LOOP_SPAN_SEC);
     const next = normalizeTrackLoopRange(nowTime, endTarget, audio.duration, snapBeats);
     if (next) handleCommitLoopRange(next);
-  }, [getAudioCurrentTime, audio.duration, beatState.effectiveBeats, handleCommitLoopRange, effectiveLoopRange, snapToBars]);
+  }, [
+    getAudioCurrentTime,
+    audio.duration,
+    beatState.effectiveBeats,
+    handleCommitLoopRange,
+    effectiveLoopRange,
+    job.id,
+    snapToBars,
+  ]);
 
   const handleSetLoopEnd = useCallback(() => {
     if (audio.duration <= 0) return;
     const nowTime = getAudioCurrentTime();
     const snapBeats = snapToBars ? beatState.effectiveBeats : undefined;
+    const rememberedA =
+      lastPointARef.current && lastPointARef.current.jobId === job.id
+        ? lastPointARef.current.time
+        : null;
     const startTarget =
       effectiveLoopRange && nowTime > effectiveLoopRange.startTime + 0.3
         ? effectiveLoopRange.startTime
-        : Math.max(0, nowTime - QUICK_LOOP_SPAN_SEC);
+        : rememberedA !== null && nowTime > rememberedA + 0.3
+          ? rememberedA
+          : Math.max(0, nowTime - QUICK_LOOP_SPAN_SEC);
     const next = normalizeTrackLoopRange(startTarget, nowTime, audio.duration, snapBeats);
     if (next) handleCommitLoopRange(next);
-  }, [getAudioCurrentTime, audio.duration, beatState.effectiveBeats, handleCommitLoopRange, effectiveLoopRange, snapToBars]);
+  }, [
+    getAudioCurrentTime,
+    audio.duration,
+    beatState.effectiveBeats,
+    handleCommitLoopRange,
+    effectiveLoopRange,
+    job.id,
+    snapToBars,
+  ]);
 
   const handleMetronomeSettingsChange = useCallback(
     (patch: Partial<SmartMetronomeSettings>) => {
@@ -1275,14 +1760,39 @@ export function StemMixer({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const tag = (event.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      const targetEl = event.target as HTMLElement | null;
+      const tag = targetEl?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) {
+        return;
+      }
       if (event.code === 'Space') {
+        if (tag === 'BUTTON') return;
         event.preventDefault();
         togglePlayAudio();
       } else if (event.key.toLowerCase() === 'l' && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         handleToggleLoop();
+      } else if (event.key.toLowerCase() === 'm' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        handleAddMarkerAtPlayhead();
+      } else if (
+        /^[1-9]$/.test(event.key) &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        numberedMarkers.length > 0
+      ) {
+        const targetMarker = numberedMarkers[Number(event.key) - 1];
+        if (targetMarker) {
+          event.preventDefault();
+          handleJumpToMarker(targetMarker.id);
+        }
+      } else if (event.altKey && event.key === 'ArrowRight' && songPracticeMap.sections.length > 0) {
+        event.preventDefault();
+        handleStepSection(1);
+      } else if (event.altKey && event.key === 'ArrowLeft' && songPracticeMap.sections.length > 0) {
+        event.preventDefault();
+        handleStepSection(-1);
       } else if ((event.key === '+' || event.key === '=') && !event.metaKey && !event.ctrlKey) {
         event.preventDefault();
         handleStepZoom('in');
@@ -1306,6 +1816,11 @@ export function StemMixer({
     togglePlayAudio,
     audio.playbackRate,
     handleToggleLoop,
+    handleAddMarkerAtPlayhead,
+    handleJumpToMarker,
+    handleStepSection,
+    numberedMarkers,
+    songPracticeMap.sections.length,
     handleStepZoom,
     handleZoomChange,
     handlePlaybackRateChange,
@@ -1625,6 +2140,11 @@ export function StemMixer({
           onSeek={handleSongSeek}
           onDraftLoopChange={setDraftLoop}
           onCommitLoopRange={handleCommitLoopRange}
+          markers={numberedMarkers}
+          markersLocked={songPracticeMap.markersLocked}
+          onMarkerJump={handleJumpToMarker}
+          onMarkerMove={handleMoveMarker}
+          onMarkerNudge={handleNudgeMarker}
         />
 
         {loopEnabled && (
@@ -1634,7 +2154,9 @@ export function StemMixer({
             isPlaying={audio.isPlaying}
             loopPass={audio.loopPass}
             snapToBars={snapToBars}
-            selectedChaptersSummary={chapterSelection.summaryLabel || undefined}
+            selectedChaptersSummary={
+              chapterSelection.summaryLabel || activeSavedSectionSummary || undefined
+            }
             selectedSegmentCount={chapterSelection.segments.length}
             onToggleSnapToBars={handleToggleSnapToBars}
             onSetLoopStart={handleSetLoopStart}
@@ -1643,6 +2165,38 @@ export function StemMixer({
             onClearLoopRange={handleClearLoopRange}
           />
         )}
+
+        <SongMarkersPanel
+          markers={numberedMarkers}
+          sections={songPracticeMap.sections}
+          markersLocked={songPracticeMap.markersLocked}
+          duration={effectiveTimelineDuration}
+          effectiveBeats={beatState.effectiveBeats}
+          loopEnabled={loopEnabled}
+          activeFromMarkerId={markerSelection.fromMarkerId}
+          activeToMarkerId={markerSelection.toMarkerId}
+          selectedSectionIds={markerSelection.sectionIds}
+          hasTempAdjustment={hasTempMarkerAdjustment}
+          canImportFromTab={songChapters.length >= 2}
+          disabled={audio.isLoading}
+          onAddMarkerAtPlayhead={handleAddMarkerAtPlayhead}
+          onJumpToMarker={handleJumpToMarker}
+          onUpdateMarker={handleUpdateMarker}
+          onNudgeMarker={handleNudgeMarker}
+          onDeleteMarker={handleDeleteMarker}
+          onToggleMarkersLocked={handleToggleMarkersLocked}
+          onSelectMarkerRange={handleSelectMarkerRange}
+          onToggleLoop={handleToggleLoop}
+          onSaveSection={handleSaveSection}
+          onActivateSection={handleActivateSection}
+          onStepSection={handleStepSection}
+          onRenameSection={handleRenameSection}
+          onDeleteSection={handleDeleteSection}
+          onExtendLeadInBar={handleExtendLeadInBar}
+          onScaleLoopLength={handleScaleLoopLength}
+          onResetTempAdjustment={handleResetTempAdjustment}
+          onImportFromTab={handleImportMarkersFromTab}
+        />
       </Card>
 
       <SmartMetronomeBar

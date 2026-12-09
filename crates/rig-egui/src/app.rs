@@ -291,7 +291,7 @@ impl RigApp {
                     if !st.driver_id.is_empty() {
                         self.selected_driver.clone_from(&st.driver_id);
                     }
-                    self.status = st;
+                    self.status = *st;
                     self.last_error = None;
                     self.set_toast("Live rig audio started");
                 }
@@ -323,7 +323,11 @@ impl RigApp {
             }
         }
 
+        let was_running = self.status.running;
         self.status = self.controller.status();
+        if let Some(err) = detect_unexpected_stream_error(was_running, &self.status) {
+            self.last_error = Some(err);
+        }
         let peak = self.status.input_peak;
         if peak >= self.peak_smoothed {
             self.peak_smoothed = peak;
@@ -1951,6 +1955,14 @@ impl RigApp {
     }
 }
 
+fn detect_unexpected_stream_error(was_running: bool, status: &LiveRigStatus) -> Option<String> {
+    if was_running && !status.running {
+        status.stream_error.clone()
+    } else {
+        None
+    }
+}
+
 fn find_asset_by_stem(assets: &[DiscoveredAsset], stem: &str) -> Option<PathBuf> {
     assets
         .iter()
@@ -1961,4 +1973,32 @@ fn find_asset_by_stem(assets: &[DiscoveredAsset], stem: &str) -> Option<PathBuf>
                 .is_some_and(|s| s == stem)
         })
         .map(|a| a.path.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn surfaces_stream_error_only_when_running_stream_drops_unexpectedly() {
+        let dropped_with_error = LiveRigStatus {
+            running: false,
+            stream_error: Some("ALSA XRUN storm".to_string()),
+            ..LiveRigStatus::default()
+        };
+        assert_eq!(
+            detect_unexpected_stream_error(true, &dropped_with_error),
+            Some("ALSA XRUN storm".to_string())
+        );
+
+        // Once stopped (or after user dismisses the error banner), do not re-trigger.
+        assert_eq!(
+            detect_unexpected_stream_error(false, &dropped_with_error),
+            None
+        );
+
+        // Clean stop with no stream error should not surface an error.
+        let clean_stop = LiveRigStatus::default();
+        assert_eq!(detect_unexpected_stream_error(true, &clean_stop), None);
+    }
 }

@@ -21,7 +21,7 @@ pub enum WorkerTask {
 }
 
 pub enum WorkerEvent {
-    Started(Result<LiveRigStatus, String>),
+    Started(Result<Box<LiveRigStatus>, String>),
     Stopped,
     ModelLoaded {
         path: Option<PathBuf>,
@@ -128,7 +128,7 @@ fn worker_loop(
                         let _ = engine.set_ir(Some(resampled), f64::from(target_sr));
                     }
                 }
-                let _ = event_tx.send(WorkerEvent::Started(res));
+                let _ = event_tx.send(WorkerEvent::Started(res.map(Box::new)));
             }
             WorkerTask::Stop => {
                 engine.stop();

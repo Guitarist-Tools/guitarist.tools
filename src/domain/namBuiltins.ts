@@ -1,10 +1,12 @@
 import { NamModel } from '@opendaw/nam-wasm';
+import type { InstrumentFamily } from './modes/types';
 
 export interface NamProfileMetadata {
   id: string;
   name: string;
   shortName: string;
   brand: 'Clean' | 'British' | 'Marshall' | 'High-Gain' | 'Custom';
+  voicing?: InstrumentFamily;
   fileName: string;
   assetPath?: string;
   defaultIrId?: string;
@@ -24,6 +26,7 @@ export interface BuiltInCabinetIr {
   id: string;
   name: string;
   shortName: string;
+  voicing?: InstrumentFamily;
   fileName: string;
   assetPath: string;
   character: string;

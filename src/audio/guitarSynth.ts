@@ -16,7 +16,21 @@ import { createDefaultPedalboard, type PedalboardConfig } from '../domain/pedalb
 import { getSharedAudioContext } from './audioContext';
 import { triggerMetronomeClick } from './clickSynth';
 import { getGuitarDiSampleBank, type GuitarDiSampleBank } from './guitarSampleBank';
+import type { InstrumentFamily } from '../domain/modes/types';
+import { synthesizeBassPluckBuffer } from './bassSynth';
 import { PedalboardAudioChain, synthesizeGuitarPluckBuffer } from './pedalboardGraph';
+
+/**
+ * Determines whether note synthesis should route through `synthesizeBassPluckBuffer` rather than
+ * guitar DI samples/Karplus-Strong. Strictly follows rig voicing or an explicit bass-track override
+ * so Drop D / 7-string / 8-string guitar riffs (`MIDI < 40`) keep authentic guitar DI timbre.
+ */
+export function shouldUseBassPluckSynth(
+  voicing: InstrumentFamily | undefined,
+  forceBass = false,
+): boolean {
+  return forceBass || voicing === 'bass';
+}
 
 export interface TabPos {
   bar: number;
@@ -495,6 +509,44 @@ export class TabPlaybackEngine {
     })();
   }
 
+  /** Plays a syncopated E-minor fingerstyle bass groove (E1–E2) to audition bass rigs & cab low-end. */
+  public auditionBassGroove(): void {
+    this.stop();
+    const session = ++this.startSessionId;
+    this.ensureAudioGraph();
+    if (!this.ctx || !this.chain) return;
+    void (async () => {
+      if (this.ctx?.state === 'suspended') await this.ctx.resume();
+      await this.chain?.waitUntilReady();
+      if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
+      this.chain.setOutputGate(true, 0.008);
+      const t0 = this.ctx.currentTime + 0.06;
+      const step = 0.16;
+      const groove: Array<{ at: number; midi: number; str: number; dur: number; pm?: boolean }> = [
+        { at: 0, midi: 28, str: 3, dur: 0.30 }, // E1
+        { at: step * 2, midi: 28, str: 3, dur: 0.14, pm: true }, // muted E1
+        { at: step * 3, midi: 31, str: 3, dur: 0.24 }, // G1
+        { at: step * 5, midi: 33, str: 2, dur: 0.26 }, // A1
+        { at: step * 7, midi: 35, str: 2, dur: 0.28 }, // B1
+        { at: step * 9, midi: 40, str: 1, dur: 0.32 }, // E2 octave
+        { at: step * 11, midi: 35, str: 2, dur: 0.18 }, // B1
+        { at: step * 12, midi: 28, str: 3, dur: 0.95 }, // E1 root ring
+      ];
+      for (const ev of groove) {
+        this.pluckMidi(
+          ev.midi,
+          t0 + ev.at,
+          ev.dur,
+          ev.pm ? 'pm' : undefined,
+          ev.str,
+          1.0,
+          undefined,
+          true,
+        );
+      }
+    })();
+  }
+
   /**
    * Ensures the shared AudioContext is running and—on a cold startup—has actually started
    * advancing its hardware audio clock before scheduling note 1, preventing the first notes
@@ -544,19 +596,28 @@ export class TabPlaybackEngine {
     midiNote: number,
     technique?: TabNote['technique'],
     minDurSec = 1.8,
+    forceBass = false,
   ): AudioBuffer | null {
     if (!this.ctx) return null;
     const palmMuted = technique === 'pm';
     const legato = technique === 'h' || technique === 'p';
+    const isBass = shouldUseBassPluckSynth(this.pedalboard.voicing, forceBass);
     const variant = palmMuted ? 'pm' : legato ? 'leg' : minDurSec > 2.2 ? 'long' : 'open';
-    const key = `${this.pedalboard.pickup}:${midiNote}:${variant}`;
+    const key = `${isBass ? 'bass' : 'guitar'}:${this.pedalboard.pickup}:${midiNote}:${variant}`;
     let buf = this.pluckCache.get(key);
     if (!buf) {
-      buf = synthesizeGuitarPluckBuffer(this.ctx, midiNote, this.pedalboard.pickup, {
-        durationSec: palmMuted ? 0.35 : variant === 'long' ? 4.2 : 1.9,
-        palmMuted,
-        legato,
-      });
+      buf = isBass
+        ? synthesizeBassPluckBuffer(this.ctx, midiNote, {
+            durationSec: palmMuted ? 0.42 : variant === 'long' ? 4.2 : 2.1,
+            palmMuted,
+            legato,
+            pickup: this.pedalboard.pickup,
+          })
+        : synthesizeGuitarPluckBuffer(this.ctx, midiNote, this.pedalboard.pickup, {
+            durationSec: palmMuted ? 0.35 : variant === 'long' ? 4.2 : 1.9,
+            palmMuted,
+            legato,
+          });
       if (this.pluckCache.size > 160) {
         const oldest = this.pluckCache.keys().next().value;
         if (oldest) this.pluckCache.delete(oldest);
@@ -959,6 +1020,7 @@ export class TabPlaybackEngine {
       fade?: TabNote['fade'];
       trillSemitones?: number;
     },
+    forceBass = false,
   ): void {
     if (!this.ctx || !this.chain) return;
 
@@ -978,17 +1040,27 @@ export class TabPlaybackEngine {
     }
 
     const strokeIdx = this.pickStrokeCount++;
-    const isDoubleTracked = Boolean(this.pedalboard.nam.doubleTrack && this.pedalboard.nam.enabled);
+    const isDoubleTracked =
+      !forceBass && Boolean(this.pedalboard.nam.doubleTrack && this.pedalboard.nam.enabled);
     const createdVoices: ActiveVoiceHandle[] = [];
 
     if (isDoubleTracked) {
       // Genuine studio double-tracking: two independent recorded round-robin DI takes panned L/R
-      const left = this.scheduleVoiceTake(midiNote, time, durSec, technique, velocity, {
-        strokeIndex: strokeIdx,
-        preferNeighborShift: false,
-        pan: -0.82,
-        detuneCents: -2.5,
-      }, extras);
+      const left = this.scheduleVoiceTake(
+        midiNote,
+        time,
+        durSec,
+        technique,
+        velocity,
+        {
+          strokeIndex: strokeIdx,
+          preferNeighborShift: false,
+          pan: -0.82,
+          detuneCents: -2.5,
+        },
+        extras,
+        forceBass,
+      );
       const rightOffsetSec = 0.011 + ((strokeIdx % 4) * 0.0012);
       const right = this.scheduleVoiceTake(
         midiNote,
@@ -1003,16 +1075,26 @@ export class TabPlaybackEngine {
           detuneCents: 2.5,
         },
         extras,
+        forceBass,
       );
       if (left) createdVoices.push(left);
       if (right) createdVoices.push(right);
     } else {
-      const single = this.scheduleVoiceTake(midiNote, time, durSec, technique, velocity, {
-        strokeIndex: strokeIdx,
-        preferNeighborShift: strokeIdx % 4 >= 2,
-        pan: 0,
-        detuneCents: 0,
-      }, extras);
+      const single = this.scheduleVoiceTake(
+        midiNote,
+        time,
+        durSec,
+        technique,
+        velocity,
+        {
+          strokeIndex: strokeIdx,
+          preferNeighborShift: strokeIdx % 4 >= 2,
+          pan: 0,
+          detuneCents: 0,
+        },
+        extras,
+        forceBass,
+      );
       if (single) createdVoices.push(single);
     }
 
@@ -1046,6 +1128,7 @@ export class TabPlaybackEngine {
       fade?: TabNote['fade'];
       trillSemitones?: number;
     },
+    forceBass = false,
   ): ActiveVoiceHandle | null {
     if (!this.ctx || !this.chain) return null;
 
@@ -1056,12 +1139,17 @@ export class TabPlaybackEngine {
           ? 7
           : 0;
     const effectiveMidi = midiNote + harmonicShift;
-    const realSample = this.sampleBank?.getNoteSample(
-      effectiveMidi,
-      take.strokeIndex,
-      take.preferNeighborShift,
-    );
-    const buffer = realSample?.buffer ?? this.getPluckBuffer(effectiveMidi, extras?.dead ? 'pm' : technique, durSec);
+    const useBassSynth = shouldUseBassPluckSynth(this.pedalboard.voicing, forceBass);
+    const realSample = useBassSynth
+      ? null
+      : this.sampleBank?.getNoteSample(
+          effectiveMidi,
+          take.strokeIndex,
+          take.preferNeighborShift,
+        );
+    const buffer =
+      realSample?.buffer ??
+      this.getPluckBuffer(effectiveMidi, extras?.dead ? 'pm' : technique, durSec, forceBass);
     if (!buffer) return null;
 
     const isRealSample = realSample !== null && realSample !== undefined;

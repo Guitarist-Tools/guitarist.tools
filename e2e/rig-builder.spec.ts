@@ -79,6 +79,15 @@ test.describe('P0: Rig Builder — Functional & Visual Regression Suite', () => 
     await expect(confirmDialog).toBeHidden();
 
     await assertLayoutAndControlGeometry(page, 'Rig Builder (after custom rig delete)');
+
+    // 6. Select a factory Bass Rig from the grouped dropdown and verify Bass Groove audition + Bass pickups
+    const presetSelect = page.locator('label', { hasText: /Saved Rig Presets/i }).locator('select');
+    await presetSelect.selectOption('bass-p-clean');
+    await expect(page.getByRole('button', { name: /Audition Bass Groove/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'P-Bass' })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('radio', { name: 'Bass', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await assertLayoutAndControlGeometry(page, 'Rig Builder (bass preset)');
+
     errors.assertClean();
   });
 

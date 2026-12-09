@@ -3,6 +3,7 @@ import {
   getMetronomeClicksForStep,
   resolvePlayStartPos,
   resolveSeekWithLoop,
+  shouldUseBassPluckSynth,
   type TabLoopRange,
 } from './guitarSynth';
 
@@ -123,5 +124,16 @@ describe('getMetronomeClicksForStep', () => {
     // Dense clicks (e.g. 16 clicks on an 8-step bar) emit multiple sub-step clicks per step cleanly
     const sixteenOn8 = collectBarClicks(8, 16);
     expect(sixteenOn8).toHaveLength(16);
+  });
+});
+
+describe('shouldUseBassPluckSynth', () => {
+  it('keeps Drop D / 7-string / 8-string guitar rigs on guitar synthesis and routes bass rigs or explicit bass tracks to bassSynth', () => {
+    expect(shouldUseBassPluckSynth(undefined)).toBe(false);
+    expect(shouldUseBassPluckSynth('guitar')).toBe(false);
+    expect(shouldUseBassPluckSynth('guitar', false)).toBe(false);
+    expect(shouldUseBassPluckSynth('bass')).toBe(true);
+    expect(shouldUseBassPluckSynth('guitar', true)).toBe(true);
+    expect(shouldUseBassPluckSynth(undefined, true)).toBe(true);
   });
 });

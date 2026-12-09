@@ -368,8 +368,10 @@ export const RIG_PRESETS: readonly RigPreset[] = [
     id: 'clean-deluxe',
     name: 'Pure Clean (Deluxe NAM)',
     tagline: 'Dyna Comp → Fender Deluxe Reverb NAM + Eminence Cab IR → Reverb',
+    voicing: 'guitar',
     build: () => ({
       pickup: 'single-coil',
+      voicing: 'guitar',
       nam: makeNamConfigForBundled('nam-deluxe', 'ir-eminence', {
         inputDb: -2,
         gateThresholdDb: -80,
@@ -385,8 +387,10 @@ export const RIG_PRESETS: readonly RigPreset[] = [
     id: 'clean-jc120',
     name: 'Clean Intro (JC-120 NAM)',
     tagline: 'Roland JC-120 NAM + Eminence Cab IR → CE-2 Chorus → Reverb',
+    voicing: 'guitar',
     build: () => ({
       pickup: 'humbucker-neck',
+      voicing: 'guitar',
       nam: makeNamConfigForBundled('nam-jc120', 'ir-eminence', {
         inputDb: 0,
         gateThresholdDb: -80,
@@ -402,8 +406,10 @@ export const RIG_PRESETS: readonly RigPreset[] = [
     id: 'blues-dumble',
     name: 'Blues Lead (Dumble NAM)',
     tagline: 'Centaur OD → Dumble Overdrive NAM + Celestion Cab IR → Reverb',
+    voicing: 'guitar',
     build: () => ({
       pickup: 'single-coil',
+      voicing: 'guitar',
       nam: makeNamConfigForBundled('nam-dumble', 'ir-celestion', {
         inputDb: 0,
         gateThresholdDb: -76,
@@ -419,8 +425,10 @@ export const RIG_PRESETS: readonly RigPreset[] = [
     id: 'british-ac10',
     name: 'British Crunch (AC10 NAM)',
     tagline: 'Centaur OD → Vox AC10 NAM + Celestion Cab IR → Reverb',
+    voicing: 'guitar',
     build: () => ({
       pickup: 'single-coil',
+      voicing: 'guitar',
       nam: makeNamConfigForBundled('nam-ac10', 'ir-celestion', {
         inputDb: 1,
         gateThresholdDb: -76,
@@ -436,8 +444,10 @@ export const RIG_PRESETS: readonly RigPreset[] = [
     id: 'marshall-jcm800',
     name: '80s Heavy (JCM800 NAM)',
     tagline: 'TS808 → Marshall JCM800 NAM + Celestion Cab IR → Analog Delay',
+    voicing: 'guitar',
     build: () => ({
       pickup: 'humbucker-bridge',
+      voicing: 'guitar',
       nam: makeNamConfigForBundled('nam-jcm800', 'ir-celestion', {
         inputDb: 1,
         gateThresholdDb: -64,
@@ -452,8 +462,10 @@ export const RIG_PRESETS: readonly RigPreset[] = [
     id: 'metal-5153',
     name: 'Modern Metal (5150 III + Mesa)',
     tagline: 'TS808 → EVH 5150 III NAM + Mesa 4×12 Cab IR (Tight Dry Chug)',
+    voicing: 'guitar',
     build: () => ({
       pickup: 'humbucker-bridge',
+      voicing: 'guitar',
       nam: makeNamConfigForBundled('nam-5153', 'ir-mesa', {
         inputDb: 0,
         gateThresholdDb: -60,
@@ -468,8 +480,10 @@ export const RIG_PRESETS: readonly RigPreset[] = [
     id: 'blues-tremolo-deluxe',
     name: 'Texas Blues (BD-2 + Deluxe NAM)',
     tagline: 'Blues Driver → Fender Deluxe Reverb NAM + Eminence Cab IR → Tremolo → Reverb',
+    voicing: 'guitar',
     build: () => ({
       pickup: 'single-coil',
+      voicing: 'guitar',
       nam: makeNamConfigForBundled('nam-deluxe', 'ir-eminence', {
         inputDb: 1,
         gateThresholdDb: -78,
@@ -486,8 +500,10 @@ export const RIG_PRESETS: readonly RigPreset[] = [
     id: 'classic-fuzz-jcm800',
     name: '70s Fuzz & Phase (Big Muff + JCM800)',
     tagline: 'Phase 90 → Big Muff Pi → Marshall JCM800 NAM + Celestion Cab IR → Analog Delay',
+    voicing: 'guitar',
     build: () => ({
       pickup: 'humbucker-bridge',
+      voicing: 'guitar',
       nam: makeNamConfigForBundled('nam-jcm800', 'ir-celestion', {
         inputDb: -1,
         gateThresholdDb: -68,
@@ -500,10 +516,106 @@ export const RIG_PRESETS: readonly RigPreset[] = [
       ],
     }),
   },
+  {
+    id: 'bass-p-clean',
+    name: 'Classic P-Bass Clean (JC-120 NAM)',
+    tagline: 'Dyna Comp → 7-Band EQ → JC-120 NAM (Bass Voicing, 25 Hz Cab HPF)',
+    voicing: 'bass',
+    build: () => ({
+      pickup: 'p-bass',
+      voicing: 'bass',
+      nam: makeNamConfigForBundled('nam-jc120', 'ir-eminence', {
+        inputDb: 1,
+        outputDb: 1,
+        gateThresholdDb: -80,
+        eqEnabled: true,
+        bass: 68,
+        mid: 56,
+        treble: 46,
+        doubleTrack: false,
+      }),
+      pedals: [
+        createPedalInstance('comp', { id: 'preset-bcomp', params: { sustain: 46, level: 68 } }),
+        createPedalInstance('eq7', { id: 'preset-beq', params: { bass: 66, mid: 55, treble: 48 } }),
+      ],
+    }),
+  },
+  {
+    id: 'bass-modern-active',
+    name: 'Modern Active Bass Punch (Deluxe NAM)',
+    tagline: 'Dyna Comp → 7-Band EQ → Deluxe NAM (Bass Voicing) → Chorus (bypassed)',
+    voicing: 'bass',
+    build: () => ({
+      pickup: 'bass-active-hb',
+      voicing: 'bass',
+      nam: makeNamConfigForBundled('nam-deluxe', 'ir-eminence', {
+        inputDb: 0,
+        outputDb: 1,
+        gateThresholdDb: -76,
+        eqEnabled: true,
+        bass: 64,
+        mid: 42,
+        treble: 64,
+        doubleTrack: false,
+      }),
+      pedals: [
+        createPedalInstance('comp', { id: 'preset-bcomp2', params: { sustain: 55, level: 70 } }),
+        createPedalInstance('eq7', { id: 'preset-beq2', params: { bass: 64, mid: 42, treble: 64 } }),
+        createPedalInstance('chorus', {
+          id: 'preset-bcho',
+          enabled: false,
+          params: { rate: 28, depth: 40, mix: 30 },
+        }),
+      ],
+    }),
+  },
+  {
+    id: 'bass-rock-drive',
+    name: 'Overdriven Rock Bass (Dumble NAM)',
+    tagline: 'Dyna Comp → Blues Driver (24 Hz Bass HPF) → Dumble NAM + Mesa Cab (Bass Voicing)',
+    voicing: 'bass',
+    build: () => ({
+      pickup: 'j-bass',
+      voicing: 'bass',
+      nam: makeNamConfigForBundled('nam-dumble', 'ir-mesa', {
+        inputDb: 1,
+        outputDb: 0,
+        gateThresholdDb: -70,
+        eqEnabled: true,
+        bass: 72,
+        mid: 58,
+        treble: 56,
+        doubleTrack: false,
+      }),
+      pedals: [
+        createPedalInstance('comp', { id: 'preset-bcomp3', params: { sustain: 42, level: 68 } }),
+        createPedalInstance('blues-driver', {
+          id: 'preset-bbd',
+          params: { gain: 38, tone: 54, level: 70 },
+        }),
+        createPedalInstance('eq7', { id: 'preset-beq3', params: { bass: 68, mid: 56, treble: 54 } }),
+      ],
+    }),
+  },
 ];
+
+export function getRigVoicing(target: SavedRigPreset | PedalboardConfig): InstrumentFamily {
+  if ('board' in target) {
+    return target.voicing ?? target.board.voicing ?? 'guitar';
+  }
+  return target.voicing ?? 'guitar';
+}
 
 export function createDefaultPedalboard(): PedalboardConfig {
   return RIG_PRESETS[5]!.build();
+}
+
+export function createDefaultPedalboardForInstrument(instrument: InstrumentFamily): PedalboardConfig {
+  if (instrument === 'bass') {
+    const bassPreset = RIG_PRESETS.find((p) => p.voicing === 'bass');
+    if (bassPreset) return bassPreset.build();
+  }
+  return createDefaultPedalboard();
 }
 
 /** Deep-clones a PedalboardConfig so editing an active rig never mutates saved snapshots. */
@@ -522,14 +634,19 @@ export function clonePedalboardConfig(board: PedalboardConfig): PedalboardConfig
 /** Seeds the initial saved rigs collection from the curated factory NAM + Pedalboard presets. */
 export function createDefaultSavedRigs(): SavedRigPreset[] {
   const now = new Date().toISOString();
-  return RIG_PRESETS.map((preset) => ({
-    id: preset.id,
-    name: preset.name,
-    tagline: preset.tagline,
-    isFactory: true,
-    board: preset.build(),
-    updatedAt: now,
-  }));
+  return RIG_PRESETS.map((preset) => {
+    const board = preset.build();
+    const voicing: InstrumentFamily = preset.voicing ?? board.voicing ?? 'guitar';
+    return {
+      id: preset.id,
+      name: preset.name,
+      tagline: preset.tagline,
+      isFactory: true,
+      voicing,
+      board: { ...board, voicing },
+      updatedAt: now,
+    };
+  });
 }
 
 export function addPedalToBoard(

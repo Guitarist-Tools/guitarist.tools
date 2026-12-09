@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   clonePedalboardConfig,
   formatChainSummary,
+  getRigVoicing,
   type SavedRigPreset,
 } from '../domain/pedalboard';
 import { TabPlaybackEngine } from '../audio/guitarSynth';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
+import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { RigBoardView } from '../components/rig/RigBoardView';
 import { LiveInputPanel } from '../components/rig/LiveInputPanel';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
@@ -16,14 +18,47 @@ import styles from '../components/rig/RigBuilder.module.css';
 export default function RigBuilderPage() {
   const { t } = useI18n();
   const { data, setPedalboard, selectRigPreset, saveRigPreset, deleteRigPreset } = usePractice();
+  const mode = useWorkspaceMode();
   const engineRef = useRef<TabPlaybackEngine | null>(null);
   const [namStatus, setNamStatus] = useState<{
     state: 'idle' | 'loading' | 'ready' | 'error';
     message?: string;
   }>({ state: 'idle' });
 
+  const activeInstrument = mode.state.instrument;
+  const boardVoicing = getRigVoicing(data.pedalboard);
+  const isBassBoard = boardVoicing === 'bass';
+
+  const { guitarRigs, bassRigs } = useMemo(() => {
+    const guitar: SavedRigPreset[] = [];
+    const bass: SavedRigPreset[] = [];
+    for (const rig of data.savedRigs) {
+      if (getRigVoicing(rig) === 'bass') bass.push(rig);
+      else guitar.push(rig);
+    }
+    return { guitarRigs: guitar, bassRigs: bass };
+  }, [data.savedRigs]);
+
+  const orderedRigGroups = useMemo(
+    () =>
+      activeInstrument === 'bass'
+        ? [
+            { key: 'bass', label: t('rig.bassRigs'), rigs: bassRigs },
+            { key: 'guitar', label: t('rig.guitarRigs'), rigs: guitarRigs },
+          ]
+        : [
+            { key: 'guitar', label: t('rig.guitarRigs'), rigs: guitarRigs },
+            { key: 'bass', label: t('rig.bassRigs'), rigs: bassRigs },
+          ],
+    [activeInstrument, bassRigs, guitarRigs, t],
+  );
+
   const activeSavedRig = data.savedRigs.find((r) => r.id === data.activeRigId) ?? data.savedRigs[0] ?? null;
   const activeSavedRigId = activeSavedRig?.id ?? null;
+  const activeRigVoicing = activeSavedRig ? getRigVoicing(activeSavedRig) : activeInstrument;
+  const canDeleteActiveRig =
+    Boolean(activeSavedRig) &&
+    (activeRigVoicing === 'bass' ? bassRigs.length > 1 : guitarRigs.length > 1);
   const [trackedRigId, setTrackedRigId] = useState<string | null>(activeSavedRigId);
   const [rigNameDraft, setRigNameDraft] = useState(activeSavedRig?.name ?? 'My Custom Rig');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -64,12 +99,14 @@ export default function RigBuilderPage() {
   const handleSaveCurrent = () => {
     const trimmed = rigNameDraft.trim() || 'Untitled Rig';
     const targetId = activeSavedRig?.id ?? `rig-${Date.now().toString(36)}`;
+    const voicing = getRigVoicing(data.pedalboard);
     const next: SavedRigPreset = {
       id: targetId,
       name: trimmed,
       tagline: formatChainSummary(data.pedalboard),
       isFactory: activeSavedRig?.isFactory,
-      board: clonePedalboardConfig(data.pedalboard),
+      voicing,
+      board: { ...clonePedalboardConfig(data.pedalboard), voicing },
       updatedAt: new Date().toISOString(),
     };
     saveRigPreset(next);
@@ -92,12 +129,14 @@ export default function RigBuilderPage() {
         suffix += 1;
       }
     }
+    const voicing = getRigVoicing(data.pedalboard);
     const next: SavedRigPreset = {
       id: `rig-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       name: uniqueName,
       tagline: formatChainSummary(data.pedalboard),
       isFactory: false,
-      board: clonePedalboardConfig(data.pedalboard),
+      voicing,
+      board: { ...clonePedalboardConfig(data.pedalboard), voicing },
       updatedAt: new Date().toISOString(),
     };
     saveRigPreset(next);
@@ -106,13 +145,15 @@ export default function RigBuilderPage() {
   };
 
   const handleConfirmDelete = () => {
-    if (!activeSavedRig || data.savedRigs.length <= 1) return;
+    if (!activeSavedRig || !canDeleteActiveRig) return;
     const deletedName = activeSavedRig.name;
-    const remaining = data.savedRigs.filter((r) => r.id !== activeSavedRig.id);
+    const sameVoicingRemaining = data.savedRigs.filter(
+      (r) => r.id !== activeSavedRig.id && getRigVoicing(r) === activeRigVoicing,
+    );
     deleteRigPreset(activeSavedRig.id);
-    if (remaining[0]) {
-      selectRigPreset(remaining[0].id);
-      setRigNameDraft(remaining[0].name);
+    if (sameVoicingRemaining[0]) {
+      selectRigPreset(sameVoicingRemaining[0].id);
+      setRigNameDraft(sameVoicingRemaining[0].name);
     }
     setConfirmDeleteOpen(false);
     showAppToast({ tone: 'info', message: `Deleted rig "${deletedName}".` });
@@ -149,22 +190,35 @@ export default function RigBuilderPage() {
                   ? 'NAM Error'
                   : t('rig.namReady')}
           </Badge>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon="music_note"
-            onClick={() => engineRef.current?.auditionCleanChord()}
-          >
-            {t('rig.auditionChord')}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            icon="electric_bolt"
-            onClick={() => engineRef.current?.auditionMetalRiff()}
-          >
-            {t('rig.auditionRiff')}
-          </Button>
+          {isBassBoard ? (
+            <Button
+              variant="primary"
+              size="sm"
+              icon="graphic_eq"
+              onClick={() => engineRef.current?.auditionBassGroove()}
+            >
+              {t('rig.auditionBass')}
+            </Button>
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="music_note"
+                onClick={() => engineRef.current?.auditionCleanChord()}
+              >
+                {t('rig.auditionChord')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon="electric_bolt"
+                onClick={() => engineRef.current?.auditionMetalRiff()}
+              >
+                {t('rig.auditionRiff')}
+              </Button>
+            </>
+          )}
         </div>
       </header>
 
@@ -179,11 +233,17 @@ export default function RigBuilderPage() {
                 value={activeSavedRig?.id ?? ''}
                 onChange={(e) => handleSelectRig(e.target.value)}
               >
-                {data.savedRigs.map((rig) => (
-                  <option key={rig.id} value={rig.id}>
-                    {rig.name}
-                  </option>
-                ))}
+                {orderedRigGroups.map((group) =>
+                  group.rigs.length > 0 ? (
+                    <optgroup key={group.key} label={group.label}>
+                      {group.rigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ) : null,
+                )}
               </select>
             </label>
 
@@ -215,7 +275,7 @@ export default function RigBuilderPage() {
               variant="danger"
               size="sm"
               icon="delete"
-              disabled={!activeSavedRig || data.savedRigs.length <= 1}
+              disabled={!canDeleteActiveRig}
               onClick={() => setConfirmDeleteOpen(true)}
             >
               {t('common.delete')}

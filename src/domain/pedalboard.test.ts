@@ -3,8 +3,10 @@ import {
   addPedalToBoard,
   clonePedalboardConfig,
   createDefaultPedalboard,
+  createDefaultPedalboardForInstrument,
   createDefaultSavedRigs,
   formatChainSummary,
+  getRigVoicing,
   movePedalInSlot,
   movePedalToSlotIndex,
   PEDAL_CATALOG,
@@ -101,5 +103,22 @@ describe('NAM-powered pedalboard domain model', () => {
       'ts808',
     ]);
     expect(board.pedals.filter((p) => p.position === 'post')[0]?.type).toBe('phaser');
+  });
+
+  it('ships curated bass-voiced factory rigs with bass pickups and preserves default guitar preset index', () => {
+    expect(RIG_PRESETS[5]?.id).toBe('metal-5153');
+    const defaultGuitar = createDefaultPedalboard();
+    expect(defaultGuitar.nam.activeProfileId).toBe('nam-5153');
+    expect(defaultGuitar.voicing).toBe('guitar');
+
+    const saved = createDefaultSavedRigs();
+    const bassRigs = saved.filter((r) => getRigVoicing(r) === 'bass');
+    expect(bassRigs.length).toBeGreaterThanOrEqual(3);
+    expect(bassRigs.map((r) => r.board.pickup)).toEqual(
+      expect.arrayContaining(['p-bass', 'j-bass', 'bass-active-hb']),
+    );
+    const defaultBass = createDefaultPedalboardForInstrument('bass');
+    expect(defaultBass.voicing).toBe('bass');
+    expect(clonePedalboardConfig(defaultBass).voicing).toBe('bass');
   });
 });

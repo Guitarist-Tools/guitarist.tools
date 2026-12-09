@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   getPedalCatalogItem,
   movePedalInSlot,
@@ -9,6 +10,7 @@ import {
   type GuitarPickupId,
   type PedalboardConfig,
 } from '../../domain/pedalboard';
+import { useI18n } from '../../i18n/useI18n';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
 import { NamAmpPanel } from '../tabs/NamAmpPanel';
 import {
@@ -34,15 +36,48 @@ interface RigBlockInspectorProps {
  * Contextual parameter inspector for whichever pedal, NAM Amp Head, or Speaker Cabinet block
  * is currently selected. Deleting blocks is performed via right-click contextual menu on the board.
  */
+const GUITAR_PICKUP_OPTIONS: readonly { value: GuitarPickupId; label: string }[] = [
+  { value: 'humbucker-bridge', label: 'Bridge HB' },
+  { value: 'humbucker-neck', label: 'Neck HB' },
+  { value: 'single-coil', label: 'Single Coil' },
+];
+
+const BASS_PICKUP_OPTIONS: readonly { value: GuitarPickupId; label: string }[] = [
+  { value: 'p-bass', label: 'P-Bass' },
+  { value: 'j-bass', label: 'J-Bass' },
+  { value: 'bass-active-hb', label: 'Active HB' },
+];
+
 export function RigBlockInspector({
   board,
   selectedBlock,
   namStatus,
   onChangeBoard,
 }: RigBlockInspectorProps) {
+  const { t } = useI18n();
+
   if (selectedBlock.kind === 'nam-amp' || selectedBlock.kind === 'cab-ir') {
     const isAmp = selectedBlock.kind === 'nam-amp';
     const ampSpec = getAmpHeadHardwareSpec(board.nam.activeProfileId);
+    const voicing: InstrumentFamily = board.voicing ?? 'guitar';
+    const pickupOptions = voicing === 'bass' ? BASS_PICKUP_OPTIONS : GUITAR_PICKUP_OPTIONS;
+    const activePickup = pickupOptions.some((o) => o.value === board.pickup)
+      ? board.pickup
+      : pickupOptions[0]!.value;
+
+    const handleVoicingChange = (nextVoicing: InstrumentFamily) => {
+      const nextOpts = nextVoicing === 'bass' ? BASS_PICKUP_OPTIONS : GUITAR_PICKUP_OPTIONS;
+      const nextPickup = nextOpts.some((o) => o.value === board.pickup)
+        ? board.pickup
+        : nextOpts[0]!.value;
+      onChangeBoard({
+        ...board,
+        voicing: nextVoicing,
+        pickup: nextPickup,
+        nam: nextVoicing === 'bass' ? { ...board.nam, doubleTrack: false } : board.nam,
+      });
+    };
+
     return (
       <Card className={styles.inspectorCard}>
         <div className={styles.inspectorHeader}>
@@ -66,16 +101,23 @@ export function RigBlockInspector({
             </div>
           </div>
 
-          <SegmentedControl<GuitarPickupId>
-            ariaLabel="Guitar pickup voicing"
-            value={board.pickup}
-            onChange={(pickup) => onChangeBoard({ ...board, pickup })}
-            options={[
-              { value: 'humbucker-bridge', label: 'Bridge HB' },
-              { value: 'humbucker-neck', label: 'Neck HB' },
-              { value: 'single-coil', label: 'Single Coil' },
-            ]}
-          />
+          <div className={styles.inspectorActions}>
+            <SegmentedControl<InstrumentFamily>
+              ariaLabel={t('rig.voicing')}
+              value={voicing}
+              onChange={handleVoicingChange}
+              options={[
+                { value: 'guitar', label: t('settings.workspace.guitar') },
+                { value: 'bass', label: t('settings.workspace.bass') },
+              ]}
+            />
+            <SegmentedControl<GuitarPickupId>
+              ariaLabel={t('rig.pickupLabel')}
+              value={activePickup}
+              onChange={(pickup) => onChangeBoard({ ...board, pickup })}
+              options={[...pickupOptions]}
+            />
+          </div>
         </div>
 
         <NamAmpPanel board={board} engineStatus={namStatus} onChangeBoard={onChangeBoard} />

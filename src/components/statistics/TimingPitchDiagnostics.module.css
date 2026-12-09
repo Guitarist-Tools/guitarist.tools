@@ -1,0 +1,273 @@
+@layer components {
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+    gap: var(--space-4);
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .title {
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+  }
+
+  .subTitle {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
+
+  .subtitle {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .emptyHint {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  .diagStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .gaugeBlock {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-panel);
+  }
+
+  .gaugeTop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .gaugeTitle {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+  }
+
+  .gaugeBadges {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-wrap: wrap;
+  }
+
+  .biTrack {
+    position: relative;
+    inline-size: 100%;
+    block-size: 0.7rem;
+    border-radius: 999px;
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    overflow: hidden;
+  }
+
+  .centerZone {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 42%;
+    inline-size: 16%;
+    background: var(--status-success-soft);
+  }
+
+  .centerTick {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 50%;
+    inline-size: 1px;
+    background: var(--border-strong);
+  }
+
+  .spreadBar {
+    position: absolute;
+    inset-block: 0.14rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-primary);
+  }
+
+  .marker {
+    position: absolute;
+    inset-block-start: 50%;
+    inline-size: 0.65rem;
+    block-size: 0.65rem;
+    border-radius: 999px;
+    transform: translate(-50%, -50%);
+    border: 2px solid var(--surface-panel);
+  }
+
+  .markerGood {
+    background: var(--status-success);
+  }
+
+  .markerWarn {
+    background: var(--accent-primary);
+  }
+
+  .axisScale {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  .microStats {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .purityTrack {
+    inline-size: 100%;
+    block-size: 0.45rem;
+    border-radius: 999px;
+    background: var(--surface-sunken);
+    overflow: hidden;
+  }
+
+  .purityFill {
+    block-size: 100%;
+    border-radius: 999px;
+    background: var(--status-success);
+  }
+
+  .hotspotList,
+  .insightList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .hotspotBtn {
+    inline-size: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+    text-align: start;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+  }
+
+  .hotspotBtn:hover,
+  .hotspotBtn:focus-visible {
+    border-color: var(--border-strong);
+    background: var(--surface-raised);
+    outline: none;
+  }
+
+  .hotspotBtn:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+
+  .hotspotMeta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .hotspotTarget {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .hotspotCount {
+    font-size: var(--text-xs);
+    color: var(--status-danger);
+    font-weight: var(--weight-medium);
+  }
+
+  .hotspotBarRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .hotspotTrack {
+    flex: 1;
+    block-size: 0.32rem;
+    border-radius: 999px;
+    background: var(--surface-sunken);
+    overflow: hidden;
+  }
+
+  .hotspotFill {
+    block-size: 100%;
+    border-radius: 999px;
+    background: var(--status-danger);
+  }
+
+  .hotspotExercise {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .divider {
+    block-size: 1px;
+    background: var(--border-subtle);
+    margin: var(--space-1) 0;
+  }
+
+  .insightItem {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    border-inline-start-width: 3px;
+    background: var(--surface-elevated);
+  }
+
+  .tone_success {
+    border-inline-start-color: var(--status-success);
+  }
+
+  .tone_accent {
+    border-inline-start-color: var(--accent-primary);
+  }
+
+  .tone_info {
+    border-inline-start-color: var(--status-info);
+  }
+
+  .insightCopy {
+    font-size: var(--text-xs);
+    color: var(--text-primary);
+    line-height: 1.45;
+    margin: 0;
+  }
+}

@@ -1,9 +1,12 @@
 import { useMemo } from 'react';
+import { buildSpeedAccuracyFrontier } from '../../domain/exerciseAnalytics';
+import { buildWeakSpotHotspots } from '../../domain/exerciseDiagnostics';
 import { formatLoggedDuration } from '../../domain/routineStats';
 import type { PracticeActivityEntry } from '../../domain/practiceActivity';
 import type { PracticeItemSummary } from '../../domain/statisticsAnalytics';
 import { Badge, Button, Card } from '../ui/Primitives';
 import { DrilldownTrendChart, type DrilldownTrendLabels } from './DrilldownTrendChart';
+import { SpeedAccuracyChart, type SpeedAccuracyLabels } from './SpeedAccuracyChart';
 import { SortableStatsTable, type SortableColumn } from './SortableStatsTable';
 import styles from './PracticeItemDrilldown.module.css';
 
@@ -22,8 +25,14 @@ interface PracticeItemDrilldownProps {
     readonly avgAccuracy: string;
     readonly bestStreak: string;
     readonly avgTiming: string;
+    readonly timingSpread: string;
+    readonly tightHits: string;
     readonly avgPitch: string;
+    readonly legatoPurity: string;
+    readonly bestCoverage: string;
     readonly peakNps: string;
+    readonly hotspotsTitle: string;
+    readonly missesUnit: string;
     readonly trendTitle: string;
     readonly runHistory: string;
     readonly colDate: string;
@@ -42,6 +51,7 @@ interface PracticeItemDrilldownProps {
     readonly latest: string;
     readonly best: string;
     readonly trendMetrics: DrilldownTrendLabels;
+    readonly speedAccuracyLabels: SpeedAccuracyLabels;
   };
   readonly onBack: () => void;
   readonly onPracticeNow?: () => void;
@@ -71,6 +81,14 @@ export function PracticeItemDrilldown({
 
   const newestFirstEntries = useMemo(
     () => [...summary.entries].reverse(),
+    [summary.entries],
+  );
+  const itemFrontier = useMemo(
+    () => buildSpeedAccuracyFrontier(summary.entries),
+    [summary.entries],
+  );
+  const itemHotspots = useMemo(
+    () => buildWeakSpotHotspots(summary.entries, 6),
     [summary.entries],
   );
 
@@ -267,6 +285,20 @@ export function PracticeItemDrilldown({
               {summary.avgTimingOffsetMs >= 0 ? '+' : ''}
               {summary.avgTimingOffsetMs.toFixed(1)} ms
             </span>
+            {summary.avgTimingStdDevMs !== null && (
+              <span className={`${styles.kpiSub} mono-tabular`}>
+                {labels.timingSpread} ±{summary.avgTimingStdDevMs.toFixed(1)} ms
+              </span>
+            )}
+          </div>
+        )}
+
+        {summary.avgTightHitPct !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.tightHits}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>
+              {Math.round(summary.avgTightHitPct)}%
+            </span>
           </div>
         )}
 
@@ -275,6 +307,21 @@ export function PracticeItemDrilldown({
             <span className={styles.kpiLabel}>{labels.avgPitch}</span>
             <span className={`${styles.kpiValue} mono-tabular`}>
               ±{summary.avgPitchErrorCents.toFixed(1)}¢
+            </span>
+            {summary.avgSignedPitchErrorCents !== null && (
+              <span className={`${styles.kpiSub} mono-tabular`}>
+                {summary.avgSignedPitchErrorCents >= 0 ? '+' : ''}
+                {summary.avgSignedPitchErrorCents.toFixed(1)}¢
+              </span>
+            )}
+          </div>
+        )}
+
+        {summary.avgLegatoPurityPct !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.legatoPurity}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>
+              {Math.round(summary.avgLegatoPurityPct)}%
             </span>
           </div>
         )}
@@ -287,12 +334,44 @@ export function PracticeItemDrilldown({
             </span>
           </div>
         )}
+
+        {summary.bestCoveragePct !== null && (
+          <div className={styles.kpiCard}>
+            <span className={styles.kpiLabel}>{labels.bestCoverage}</span>
+            <span className={`${styles.kpiValue} mono-tabular`}>{summary.bestCoveragePct}%</span>
+          </div>
+        )}
       </div>
+
+      {itemHotspots.length > 0 && (
+        <div className={styles.hotspotSection}>
+          <h3 className={styles.subHeading}>{labels.hotspotsTitle}</h3>
+          <div className={styles.hotspotChips}>
+            {itemHotspots.map((spot) => (
+              <span key={spot.target} className={`${styles.hotspotChip} mono-tabular`}>
+                <span>{spot.target}</span>
+                <span className={styles.hotspotChipCount}>
+                  {spot.count} {labels.missesUnit}
+                </span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div>
         <h3 className={styles.subHeading}>{labels.trendTitle}</h3>
         <DrilldownTrendChart entries={summary.entries} locale={locale} labels={labels.trendMetrics} />
       </div>
+
+      {itemFrontier.points.length >= 2 && (
+        <SpeedAccuracyChart
+          frontier={itemFrontier}
+          locale={locale}
+          labels={labels.speedAccuracyLabels}
+          embedded
+        />
+      )}
 
       <div>
         <h3 className={styles.subHeading}>

@@ -7,8 +7,12 @@ export interface DrilldownTrendLabels {
   readonly bpm: string;
   readonly speed: string;
   readonly timing: string;
+  readonly timingSpread: string;
+  readonly tightHits: string;
   readonly pitch: string;
+  readonly legatoPurity: string;
   readonly nps: string;
+  readonly coverage: string;
   readonly duration: string;
   readonly minUnit: string;
 }
@@ -56,6 +60,20 @@ const METRIC_DEFS: readonly TrendMetricDef[] = [
     formatValue: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)} ms`,
   },
   {
+    id: 'timingSpread',
+    unit: 'ms',
+    read: (e) => e.metrics.timingStdDevMs ?? null,
+    referenceValue: () => 15,
+    formatValue: (v) => `±${v.toFixed(1)} ms`,
+  },
+  {
+    id: 'tightHits',
+    unit: '%',
+    read: (e) => e.metrics.tightHitPct ?? null,
+    referenceValue: () => 80,
+    formatValue: (v) => `${Math.round(v)}%`,
+  },
+  {
     id: 'pitch',
     unit: '¢',
     read: (e) => e.metrics.avgPitchErrorCents ?? null,
@@ -63,10 +81,27 @@ const METRIC_DEFS: readonly TrendMetricDef[] = [
     formatValue: (v) => `±${v.toFixed(1)}¢`,
   },
   {
+    id: 'legatoPurity',
+    unit: '%',
+    read: (e) => e.metrics.legatoPurityPct ?? null,
+    referenceValue: () => 90,
+    formatValue: (v) => `${Math.round(v)}%`,
+  },
+  {
     id: 'nps',
     unit: 'n/s',
     read: (e) => e.metrics.peakNotesPerSec ?? null,
     formatValue: (v) => `${v.toFixed(1)} n/s`,
+  },
+  {
+    id: 'coverage',
+    unit: '%',
+    read: (e) =>
+      e.metrics.coverageCompleted !== undefined && (e.metrics.coverageTotal ?? 0) > 0
+        ? Math.min(100, Math.round((e.metrics.coverageCompleted / e.metrics.coverageTotal!) * 100))
+        : null,
+    referenceValue: () => 100,
+    formatValue: (v) => `${Math.round(v)}%`,
   },
   {
     id: 'duration',
@@ -135,7 +170,12 @@ export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendC
 
   let minVal = Math.min(...rawValues);
   let maxVal = Math.max(...rawValues);
-  if (activeMetric.id === 'accuracy') {
+  if (
+    activeMetric.id === 'accuracy' ||
+    activeMetric.id === 'tightHits' ||
+    activeMetric.id === 'legatoPurity' ||
+    activeMetric.id === 'coverage'
+  ) {
     minVal = Math.min(minVal, 40);
     maxVal = 100;
   } else if (minVal === maxVal) {
@@ -194,7 +234,7 @@ export function DrilldownTrendChart({ entries, locale, labels }: DrilldownTrendC
       <svg
         className={styles.svg}
         viewBox={`0 0 ${CHART_W} ${CHART_H}`}
-        role="img"
+        role="group"
         aria-label={`${labels[activeMetric.id]}`}
       >
         {[0, 0.5, 1].map((ratio) => {

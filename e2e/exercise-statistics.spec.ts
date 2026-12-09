@@ -1,0 +1,313 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import {
+  assertLayoutAndControlGeometry,
+  attachErrorWatchers,
+  gotoAppRoute,
+  initTheme,
+  stubExternalNetwork,
+  type ThemeMode,
+} from './helpers';
+
+const STORAGE_KEY = 'guitarist_tools_v2_data';
+
+function buildSeedActivities(): unknown[] {
+  const now = Date.now();
+  const daysAgo = (d: number) => new Date(now - d * 24 * 60 * 60 * 1000).toISOString();
+
+  return [
+    {
+      id: 'seed-gallop-1',
+      source: 'exercise',
+      category: 'rhythm',
+      itemId: 'exercise:gallop-sync:gallop',
+      title: 'Gallop 16ths',
+      subtitle: 'Gallop & Rhythm Sync',
+      exerciseType: 'gallop-sync',
+      route: '/exercises?tab=gallop-sync&pattern=gallop',
+      startedAtIso: daysAgo(6),
+      endedAtIso: daysAgo(6),
+      durationSec: 360,
+      metrics: {
+        bpm: 120,
+        peakBpm: 125,
+        targetBpm: 165,
+        accuracyPct: 88,
+        hits: 88,
+        misses: 12,
+        attempts: 100,
+        bestStreak: 22,
+        avgTimingOffsetMs: -16,
+        timingStdDevMs: 21,
+        tightHitPct: 68,
+        earlyHitPct: 72,
+        missedTargets: { 'Beat 2&': 4, 'Beat 4a': 2 },
+        usedGuitarInput: true,
+      },
+    },
+    {
+      id: 'seed-gallop-2',
+      source: 'exercise',
+      category: 'rhythm',
+      itemId: 'exercise:gallop-sync:gallop',
+      title: 'Gallop 16ths',
+      subtitle: 'Gallop & Rhythm Sync',
+      exerciseType: 'gallop-sync',
+      route: '/exercises?tab=gallop-sync&pattern=gallop',
+      startedAtIso: daysAgo(4),
+      endedAtIso: daysAgo(4),
+      durationSec: 420,
+      metrics: {
+        bpm: 140,
+        peakBpm: 140,
+        targetBpm: 165,
+        accuracyPct: 91,
+        hits: 91,
+        misses: 9,
+        attempts: 100,
+        bestStreak: 30,
+        avgTimingOffsetMs: -12,
+        timingStdDevMs: 16,
+        tightHitPct: 77,
+        earlyHitPct: 64,
+        missedTargets: { 'Beat 2&': 3 },
+        usedGuitarInput: true,
+      },
+    },
+    {
+      id: 'seed-gallop-3',
+      source: 'exercise',
+      category: 'rhythm',
+      itemId: 'exercise:gallop-sync:gallop',
+      title: 'Gallop 16ths',
+      subtitle: 'Gallop & Rhythm Sync',
+      exerciseType: 'gallop-sync',
+      route: '/exercises?tab=gallop-sync&pattern=gallop',
+      startedAtIso: daysAgo(2),
+      endedAtIso: daysAgo(2),
+      durationSec: 300,
+      metrics: {
+        bpm: 162,
+        peakBpm: 162,
+        targetBpm: 165,
+        accuracyPct: 67,
+        hits: 67,
+        misses: 33,
+        attempts: 100,
+        bestStreak: 14,
+        avgTimingOffsetMs: -9,
+        timingStdDevMs: 14,
+        tightHitPct: 79,
+        earlyHitPct: 60,
+        missedTargets: { 'Beat 2&': 5 },
+        usedGuitarInput: true,
+        usedSpeedRamp: true,
+      },
+    },
+    {
+      id: 'seed-gallop-4',
+      source: 'exercise',
+      category: 'rhythm',
+      itemId: 'exercise:gallop-sync:gallop',
+      title: 'Gallop 16ths',
+      subtitle: 'Gallop & Rhythm Sync',
+      exerciseType: 'gallop-sync',
+      route: '/exercises?tab=gallop-sync&pattern=gallop',
+      startedAtIso: daysAgo(1),
+      endedAtIso: daysAgo(1),
+      durationSec: 380,
+      metrics: {
+        bpm: 138,
+        peakBpm: 142,
+        targetBpm: 165,
+        accuracyPct: 94,
+        hits: 94,
+        misses: 6,
+        attempts: 100,
+        bestStreak: 38,
+        avgTimingOffsetMs: -7,
+        timingStdDevMs: 11,
+        tightHitPct: 86,
+        earlyHitPct: 55,
+        usedGuitarInput: true,
+      },
+    },
+    {
+      id: 'seed-chords-1',
+      source: 'exercise',
+      category: 'chords',
+      itemId: 'exercise:open-chords:pop-4',
+      title: 'Open Chord Progressions',
+      subtitle: 'G – D – Em – C',
+      exerciseType: 'open-chords',
+      route: '/exercises?tab=open-chords',
+      startedAtIso: daysAgo(3),
+      endedAtIso: daysAgo(3),
+      durationSec: 300,
+      metrics: {
+        bpm: 86,
+        peakBpm: 92,
+        accuracyPct: 85,
+        hits: 34,
+        misses: 6,
+        attempts: 40,
+        completedCycles: 8,
+        missedTargets: { F: 4, Bm: 2 },
+        usedGuitarInput: true,
+      },
+    },
+    {
+      id: 'seed-bend-1',
+      source: 'exercise',
+      category: 'lead',
+      itemId: 'exercise:bending:regular',
+      title: 'Bending Studio',
+      subtitle: 'Regular Bend',
+      exerciseType: 'bending',
+      route: '/exercises?tab=bending',
+      startedAtIso: daysAgo(2),
+      endedAtIso: daysAgo(2),
+      durationSec: 260,
+      metrics: {
+        accuracyPct: 82,
+        hits: 18,
+        misses: 4,
+        attempts: 22,
+        avgPitchErrorCents: 14.5,
+        avgSignedPitchErrorCents: -11.5,
+        missedTargets: { 'Full (+200¢) (G)': 4 },
+        usedGuitarInput: true,
+      },
+    },
+    {
+      id: 'seed-legato-1',
+      source: 'exercise',
+      category: 'lead',
+      itemId: 'exercise:legato:hammer-climb',
+      title: 'Legato Practice Lab',
+      subtitle: '3NPS Hammer-On Climb',
+      exerciseType: 'legato',
+      route: '/exercises?tab=legato',
+      startedAtIso: daysAgo(1),
+      endedAtIso: daysAgo(1),
+      durationSec: 240,
+      metrics: {
+        bpm: 120,
+        peakBpm: 132,
+        accuracyPct: 89,
+        legatoPurityPct: 89,
+        peakNotesPerSec: 8.8,
+        hits: 40,
+        misses: 5,
+        attempts: 45,
+        completedCycles: 6,
+        missedTargets: { 'Pull-off B7': 3 },
+        usedGuitarInput: true,
+      },
+    },
+  ];
+}
+
+async function seedExerciseStatistics(page: Page): Promise<void> {
+  const activities = buildSeedActivities();
+  await page.addInitScript(
+    ({ key, practiceActivities }: { key: string; practiceActivities: unknown[] }) => {
+      window.localStorage.setItem(
+        key,
+        JSON.stringify({
+          version: 2,
+          sessions: [],
+          bpmLogs: [],
+          customWorkouts: [],
+          practiceActivities,
+        }),
+      );
+    },
+    { key: STORAGE_KEY, practiceActivities: activities },
+  );
+}
+
+const THEMES: readonly ThemeMode[] = ['dark', 'light'];
+
+test.describe('Exercise Progression Statistics & Pattern Insights', () => {
+  for (const theme of THEMES) {
+    test(`Overview Radar, Exercises Mastery/Frontier/Diagnostics, and Drilldown pass WCAG AA (${theme})`, async ({
+      page,
+    }) => {
+      await stubExternalNetwork(page);
+      await initTheme(page, theme);
+      await seedExerciseStatistics(page);
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/statistics');
+
+      // 1. Overview tab renders Skill Balance Radar
+      await expect(page.getByRole('heading', { name: 'Skill Balance Radar' })).toBeVisible();
+      await assertLayoutAndControlGeometry(page, `Statistics Overview (${theme})`);
+
+      // 2. Switch to Exercises tab and verify all analytics visualizations
+      await page.getByRole('tab', { name: /Exercises/i }).click();
+      await expect(page.getByRole('heading', { name: 'All 9 Exercises Mastery' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Speed vs. Accuracy Frontier' })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Timing, Intonation & Legato Diagnostics' }),
+      ).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Weak-Spot Hotspots' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Actionable Pattern Coaching' })).toBeVisible();
+
+      // Verify clean ceiling & breakdown badges and weak-spot hotspots from seeded data
+      await expect(page.getByText('Clean ceiling: 140 BPM').first()).toBeVisible();
+      await expect(page.getByText('Breakdown: 162 BPM').first()).toBeVisible();
+      await expect(page.getByRole('button', { name: /Beat 2&/i })).toBeVisible();
+
+      await assertLayoutAndControlGeometry(page, `Statistics Exercises (${theme})`);
+
+      const exercisesAxe = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      const exercisesSevere = exercisesAxe.violations.filter(
+        (v) => v.impact === 'critical' || v.impact === 'serious',
+      );
+      expect(exercisesSevere, `WCAG AA issues on Exercises tab (${theme})`).toEqual([]);
+
+      // 3. Drill into Gallop 16ths and check enhanced KPIs, hotspots, trend metrics, and embedded frontier
+      const firstDetailsBtn = page.getByRole('button', { name: 'Details' }).first();
+      await firstDetailsBtn.click();
+      await expect(page.getByRole('heading', { name: 'Gallop 16ths' })).toBeVisible();
+      await expect(page.getByText('Tight Hits').first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Timing Jitter' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Speed vs. Accuracy Frontier' })).toBeVisible();
+
+      await assertLayoutAndControlGeometry(page, `Statistics Drilldown (${theme})`);
+
+      const drilldownAxe = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      const drilldownSevere = drilldownAxe.violations.filter(
+        (v) => v.impact === 'critical' || v.impact === 'serious',
+      );
+      expect(drilldownSevere, `WCAG AA issues on Drilldown (${theme})`).toEqual([]);
+
+      errors.assertClean();
+    });
+  }
+
+  test('Statistics Exercises analytics stay overflow-free on mobile viewport (390x844)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    await seedExerciseStatistics(page);
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/statistics');
+    await assertLayoutAndControlGeometry(page, 'Mobile Statistics Overview');
+
+    await page.getByRole('tab', { name: /Exercises/i }).click();
+    await expect(page.getByRole('heading', { name: 'All 9 Exercises Mastery' })).toBeVisible();
+    await assertLayoutAndControlGeometry(page, 'Mobile Statistics Exercises');
+
+    errors.assertClean();
+  });
+});

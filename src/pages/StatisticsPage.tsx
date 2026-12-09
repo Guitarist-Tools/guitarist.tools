@@ -1,5 +1,15 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  buildExerciseMasteryOverview,
+  buildSpeedAccuracyFrontier,
+} from '../domain/exerciseAnalytics';
+import {
+  buildExercisePatternInsights,
+  buildTimingPitchDiagnostics,
+  buildWeakSpotHotspots,
+  type ExercisePatternInsight,
+} from '../domain/exerciseDiagnostics';
 import type { PracticeCategoryKey, PracticeSourceKind } from '../domain/practiceActivity';
 import { buildAllRoutineStats, formatLoggedDuration } from '../domain/routineStats';
 import {
@@ -21,11 +31,20 @@ import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { showAppToast } from '../components/ui/AppToast';
 import { CategoryBreakdownCard } from '../components/statistics/CategoryBreakdownCard';
+import { ExerciseAnalyticsTab } from '../components/statistics/ExerciseAnalyticsTab';
 import { PracticeHeatmap } from '../components/statistics/PracticeHeatmap';
 import { PracticeItemDrilldown } from '../components/statistics/PracticeItemDrilldown';
 import { PracticeLogTab } from '../components/statistics/PracticeLogTab';
 import { PracticeVolumeChart } from '../components/statistics/PracticeVolumeChart';
+import { SkillRadarCard } from '../components/statistics/SkillRadarCard';
 import { SortableStatsTable } from '../components/statistics/SortableStatsTable';
+import {
+  buildExerciseAnalyticsLabelSets,
+  buildExerciseCategoryLabels,
+  buildExerciseTabLabels,
+  formatExercisePatternInsight,
+  formatOverviewInsight,
+} from '../components/statistics/statsLabels';
 import {
   buildExerciseColumns,
   buildRepertoireColumns,
@@ -96,6 +115,42 @@ export default function StatisticsPage() {
     () => buildPracticeInsights(kpis, categories, allItems),
     [kpis, categories, allItems],
   );
+  const periodExerciseEntries = useMemo(
+    () =>
+      periodEntries.filter(
+        (e) =>
+          e.source === 'exercise' &&
+          (categoryFilter === 'all' || e.category === categoryFilter),
+      ),
+    [periodEntries, categoryFilter],
+  );
+  const { exercises: masteryExercises, pillars: skillPillars } = useMemo(
+    () => buildExerciseMasteryOverview(periodEntries, allFeed),
+    [periodEntries, allFeed],
+  );
+  const speedFrontier = useMemo(
+    () => buildSpeedAccuracyFrontier(periodExerciseEntries),
+    [periodExerciseEntries],
+  );
+  const exerciseDiagnostics = useMemo(
+    () => buildTimingPitchDiagnostics(periodExerciseEntries),
+    [periodExerciseEntries],
+  );
+  const weakSpotHotspots = useMemo(
+    () => buildWeakSpotHotspots(periodExerciseEntries, 8),
+    [periodExerciseEntries],
+  );
+  const patternInsights = useMemo(
+    () =>
+      buildExercisePatternInsights(
+        masteryExercises,
+        skillPillars,
+        speedFrontier,
+        exerciseDiagnostics,
+        weakSpotHotspots,
+      ),
+    [masteryExercises, skillPillars, speedFrontier, exerciseDiagnostics, weakSpotHotspots],
+  );
   const routineStats = useMemo(
     () => buildAllRoutineStats(data.customWorkouts, data.sessions),
     [data.customWorkouts, data.sessions],
@@ -140,45 +195,22 @@ export default function StatisticsPage() {
     [t],
   );
 
+  const exerciseTabLabels = useMemo(() => buildExerciseTabLabels(t), [t]);
+  const pillarLabels = useMemo(() => buildExerciseCategoryLabels(t), [t]);
+  const analyticsLabels = useMemo(
+    () => buildExerciseAnalyticsLabelSets(t, exerciseTabLabels, pillarLabels),
+    [t, exerciseTabLabels, pillarLabels],
+  );
+
   const renderInsightText = useCallback(
-    (insight: PracticeInsight): string => {
-      if (insight.kind === 'streak-momentum') {
-        return t('stats.insight.streak', {
-          days: insight.values.days ?? 0,
-          best: insight.values.best ?? 0,
-        });
-      }
-      if (insight.kind === 'top-focus') {
-        const cat = insight.values.category as PracticeCategoryKey;
-        return t('stats.insight.topFocus', {
-          category: categoryLabels[cat] ?? cat,
-          pct: insight.values.pct ?? 0,
-        });
-      }
-      if (insight.kind === 'accuracy-strong') {
-        return t('stats.insight.accuracy', {
-          pct: insight.values.pct ?? 0,
-          runs: insight.values.runs ?? 0,
-        });
-      }
-      if (insight.kind === 'timing-tendency') {
-        const rawDir = String(insight.values.direction ?? '');
-        const localizedDir =
-          rawDir === 'early'
-            ? t('stats.direction.early')
-            : rawDir === 'late'
-              ? t('stats.direction.late')
-              : rawDir;
-        return t('stats.insight.timing', {
-          title: String(insight.values.title ?? ''),
-          ms: insight.values.ms ?? 0,
-          direction: localizedDir,
-        });
-      }
-      const cat = insight.values.category as PracticeCategoryKey;
-      return t('stats.insight.neglected', { category: categoryLabels[cat] ?? cat });
-    },
+    (insight: PracticeInsight): string => formatOverviewInsight(insight, categoryLabels, t),
     [categoryLabels, t],
+  );
+
+  const renderPatternInsight = useCallback(
+    (insight: ExercisePatternInsight): string =>
+      formatExercisePatternInsight(insight, exerciseTabLabels, pillarLabels, t),
+    [exerciseTabLabels, pillarLabels, t],
   );
 
   const handleSelectCategory = (cat: PracticeCategoryKey) => {
@@ -404,8 +436,14 @@ export default function StatisticsPage() {
             avgAccuracy: t('stats.avgAccuracy'),
             bestStreak: t('stats.bestStreak'),
             avgTiming: t('stats.avgTiming'),
+            timingSpread: t('stats.metric.timingSpread'),
+            tightHits: t('stats.metric.tightHits'),
             avgPitch: t('stats.avgPitch'),
+            legatoPurity: t('stats.metric.legatoPurity'),
+            bestCoverage: t('stats.metric.coverage'),
             peakNps: t('stats.peakNps'),
+            hotspotsTitle: t('stats.hotspots.title'),
+            missesUnit: t('stats.hotspots.misses'),
             trendTitle: t('stats.progressionTitle'),
             runHistory: t('stats.runHistory'),
             colDate: t('stats.col.date'),
@@ -428,11 +466,16 @@ export default function StatisticsPage() {
               bpm: 'BPM',
               speed: t('stats.metric.speed'),
               timing: t('stats.metric.timing'),
+              timingSpread: t('stats.metric.timingSpread'),
+              tightHits: t('stats.metric.tightHits'),
               pitch: t('stats.metric.pitch'),
+              legatoPurity: t('stats.metric.legatoPurity'),
               nps: t('stats.peakNps'),
+              coverage: t('stats.metric.coverage'),
               duration: t('stats.metric.duration'),
               minUnit: t('common.min'),
             },
+            speedAccuracyLabels: analyticsLabels.frontier,
           }}
           onBack={() => setSelectedItemId(null)}
           onPracticeNow={selectedSummary.route ? () => navigate(selectedSummary.route!) : undefined}
@@ -502,6 +545,15 @@ export default function StatisticsPage() {
                 />
               </div>
 
+              <SkillRadarCard
+                pillars={skillPillars}
+                labels={analyticsLabels.radar}
+                onSelectPillar={(cat) => {
+                  setCategoryFilter(cat);
+                  setActiveTab('exercises');
+                }}
+              />
+
               <CategoryBreakdownCard
                 categories={categories}
                 insights={insights}
@@ -555,43 +607,28 @@ export default function StatisticsPage() {
           )}
 
           {activeTab === 'exercises' && (
-            <div role="tabpanel" aria-labelledby="stats-tab-exercises" className={styles.tabStack}>
-              <Card className={styles.section}>
-                <div className={styles.filterToolbar}>
-                  <div>
-                    <h2 className={styles.sectionTitle}>
-                      {t('stats.tab.exercises')} ({exerciseItems.length})
-                    </h2>
-                    <p className={styles.sectionSub}>{t('stats.exercisesSub')}</p>
-                  </div>
-                  {categoryFilter !== 'all' && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      icon="close"
-                      onClick={() => setCategoryFilter('all')}
-                    >
-                      {categoryLabels[categoryFilter]}
-                    </Button>
-                  )}
-                </div>
-
-                {exerciseItems.length === 0 ? (
-                  <p className={styles.sectionSub}>{t('stats.noExercises')}</p>
-                ) : (
-                  <SortableStatsTable
-                    caption={t('stats.tab.exercises')}
-                    rows={exerciseItems}
-                    getRowKey={(r) => r.itemId}
-                    columns={exerciseColumns}
-                    defaultSortId="last"
-                    defaultSortDir="descending"
-                    locale={locale}
-                    onRowClick={(r) => setSelectedItemId(r.itemId)}
-                  />
-                )}
-              </Card>
-            </div>
+            <ExerciseAnalyticsTab
+              exercises={masteryExercises}
+              frontier={speedFrontier}
+              diagnostics={exerciseDiagnostics}
+              hotspots={weakSpotHotspots}
+              patternInsights={patternInsights}
+              exerciseItems={exerciseItems}
+              exerciseColumns={exerciseColumns}
+              categoryFilter={categoryFilter}
+              categoryLabels={categoryLabels}
+              locale={locale}
+              tableHeading={t('stats.tab.exercises')}
+              tableSubtitle={t('stats.exercisesSub')}
+              emptyTableLabel={t('stats.noExercises')}
+              masteryLabels={analyticsLabels.mastery}
+              speedAccuracyLabels={analyticsLabels.frontier}
+              diagnosticsLabels={analyticsLabels.diagnostics}
+              renderPatternInsight={renderPatternInsight}
+              onClearCategoryFilter={() => setCategoryFilter('all')}
+              onInspectItem={(itemId) => setSelectedItemId(itemId)}
+              onNavigateRoute={(route) => navigate(route)}
+            />
           )}
 
           {activeTab === 'repertoire' && (

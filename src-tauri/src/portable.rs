@@ -204,4 +204,38 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn windows_portable_packager_uses_valid_powershell_zip_invocation() {
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let script = fs::read_to_string(
+            manifest_dir
+                .parent()
+                .expect("repo root")
+                .join("scripts/package-windows-portable.mjs"),
+        )
+        .expect("reads scripts/package-windows-portable.mjs");
+
+        assert!(
+            script.contains("System.IO.Compression.FileSystem")
+                && script.contains("System.IO.Compression,"),
+            "package-windows-portable.mjs must load both System.IO.Compression and System.IO.Compression.FileSystem"
+        );
+        let call_start = script
+            .find("CreateFromDirectory(")
+            .expect("finds CreateFromDirectory invocation");
+        let after_start = script.get(call_start..).expect("valid UTF-8 slice");
+        let call_end = after_start
+            .find(')')
+            .expect("finds closing paren for CreateFromDirectory");
+        let call_expr = after_start.get(..=call_end).expect("valid UTF-8 slice");
+        assert!(
+            !call_expr.contains(';'),
+            "CreateFromDirectory arguments must not contain semicolons: {call_expr}"
+        );
+        assert!(call_expr.contains("$env:PORTABLE_STAGE_ROOT"));
+        assert!(call_expr.contains("$env:PORTABLE_ZIP_OUT"));
+        assert!(call_expr.contains("[System.IO.Compression.CompressionLevel]::Optimal"));
+        assert!(call_expr.contains("$false"));
+    }
 }

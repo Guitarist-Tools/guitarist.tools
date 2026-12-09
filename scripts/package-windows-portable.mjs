@@ -32,6 +32,7 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -199,19 +200,18 @@ function stagePortableFolder(stageFolder, { binaryPath, sidecarsDir, productName
   }
 }
 
+export function buildWindowsZipCommand() {
+  return [
+    'Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem',
+    '[System.IO.Compression.ZipFile]::CreateFromDirectory($env:PORTABLE_STAGE_ROOT, $env:PORTABLE_ZIP_OUT, [System.IO.Compression.CompressionLevel]::Optimal, $false)',
+  ].join('; ');
+}
+
 function createZipArchive(stageRoot, folderName, zipPath) {
   rmSync(zipPath, { force: true });
 
   if (process.platform === 'win32') {
-    const psScript = [
-      'Add-Type -AssemblyName System.IO.Compression.FileSystem',
-      '[System.IO.Compression.ZipFile]::CreateFromDirectory(',
-      '  $env:PORTABLE_STAGE_ROOT,',
-      '  $env:PORTABLE_ZIP_OUT,',
-      '  [System.IO.Compression.CompressionLevel]::Optimal,',
-      '  $false',
-      ')',
-    ].join('; ');
+    const psScript = buildWindowsZipCommand();
     const shellCmd = hasPowerShellCommand('pwsh') ? 'pwsh' : 'powershell';
     execFileSync(shellCmd, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', psScript], {
       env: {
@@ -289,4 +289,20 @@ function main() {
   }
 }
 
-main();
+function isDirectRun(argvEntry, moduleUrl) {
+  if (!argvEntry) return false;
+  const canonicalize = realpathSync.native ?? realpathSync;
+  try {
+    const entryPath = canonicalize(resolve(argvEntry));
+    const modulePath = canonicalize(fileURLToPath(moduleUrl));
+    return process.platform === 'win32'
+      ? entryPath.toLowerCase() === modulePath.toLowerCase()
+      : entryPath === modulePath;
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun(process.argv[1], import.meta.url)) {
+  main();
+}

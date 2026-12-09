@@ -3,32 +3,58 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+    container-type: inline-size;
   }
 
   .header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-2);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'title legend'
+      'subtitle subtitle';
+    align-items: center;
+    column-gap: var(--space-3);
+    row-gap: var(--space-1);
   }
 
   .title {
+    grid-area: title;
+    min-inline-size: 0;
     font-size: var(--text-base);
     font-weight: var(--weight-semibold);
   }
 
   .subtitle {
+    grid-area: subtitle;
+    min-inline-size: 0;
     font-size: var(--text-xs);
     color: var(--text-secondary);
   }
 
   .legend {
+    grid-area: legend;
     display: flex;
     align-items: center;
     gap: 0.3rem;
     font-size: var(--text-2xs);
     color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  @container (width < 380px) {
+    .header {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        'title'
+        'subtitle'
+        'legend';
+      row-gap: var(--space-1);
+    }
+
+    .legend {
+      justify-self: start;
+      margin-block-start: var(--space-1);
+    }
   }
 
   .gridScroller {
@@ -73,11 +99,15 @@
     transition: filter 0.12s ease, border-color 0.12s ease;
   }
 
-  .cell:hover,
-  .cell:focus-visible {
+  .cell:hover {
     filter: brightness(1.18);
     border-color: var(--accent-primary);
-    outline: none;
+  }
+
+  .cell:focus-visible {
+    filter: brightness(1.18);
+    outline: 2px solid var(--text-primary);
+    outline-offset: 1px;
   }
 
   .cellSelected {

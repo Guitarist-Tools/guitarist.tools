@@ -250,7 +250,7 @@ export function LegatoDrill({
   usePracticeActivityTracker({
     isActive: listenEnabled,
     spec: legatoSpec,
-    sessionKey: `${legatoSpec.itemId}:${baseFret}:${safeStringIdx}:${workoutContext?.workoutId ?? 'standalone'}`,
+    sessionKey: `${legatoSpec.itemId}:${baseFret}:${safeStringIdx}:${guitarTuning.presetId}:${guitarTuning.stringCount}:${workoutContext?.workoutId ?? 'standalone'}`,
     onSessionReset: handleReset,
     getMetrics: () => {
       const peakEquivBpm =
@@ -310,7 +310,6 @@ export function LegatoDrill({
               onClick={() => {
                 primeLivePitchAudioContext();
                 setListenEnabled((v) => !v);
-                handleReset();
               }}
             >
               <span className="material-symbols-outlined" aria-hidden="true">

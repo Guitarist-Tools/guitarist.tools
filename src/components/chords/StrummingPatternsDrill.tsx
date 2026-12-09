@@ -182,6 +182,7 @@ export function StrummingPatternsDrill() {
   const passAccuraciesRef = useRef<number[]>([]);
   const sessionBarAccuraciesRef = useRef<number[]>([]);
   const telemetryRef = useRef<RhythmTelemetryAccumulator>(new RhythmTelemetryAccumulator());
+  const sawGuitarInputRef = useRef(false);
   const hasAudioFramesRef = useRef(false);
   const lastAudioEvalMsRef = useRef(0);
   const chordSoundValidRef = useRef(false);
@@ -436,6 +437,7 @@ export function StrummingPatternsDrill() {
 
   const pitch = useLivePitch(isRunning, {
     onPickOnset: (onsetMs) => {
+      sawGuitarInputRef.current = true;
       const slotTimes = barSlotTimesMsRef.current;
       if (slotTimes.length !== 8) return;
       const eighthMs = (30 / Math.max(MIN_BPM, bpmRef.current)) * 1000;
@@ -483,6 +485,7 @@ export function StrummingPatternsDrill() {
     },
     onAudioFrame: (samples, sampleRate, nowMs) => {
       hasAudioFramesRef.current = true;
+      sawGuitarInputRef.current = true;
       if (practiceModeRef.current === 'muted') return;
       if (nowMs - lastAudioEvalMsRef.current < 65) return;
       lastAudioEvalMsRef.current = nowMs;
@@ -527,6 +530,7 @@ export function StrummingPatternsDrill() {
       setChordStatus('wrong');
     },
     onPitchSample: (midiNote) => {
+      sawGuitarInputRef.current = true;
       if (hasAudioFramesRef.current || practiceModeRef.current === 'muted') return;
       const activeVoicing = chordSequenceRef.current[chordIndexRef.current];
       if (!activeVoicing) return;
@@ -574,7 +578,6 @@ export function StrummingPatternsDrill() {
     telemetryRef.current.noteBpm(bpmRef.current);
     setChordIndex(0);
     chordIndexRef.current = 0;
-    setCompletedCycles(0);
     setLastBarAccuracy(null);
     resetBarGrading();
     if (speedRampConfig.enabled) {
@@ -666,7 +669,9 @@ export function StrummingPatternsDrill() {
     sessionKey: `${strumSpec.itemId}:${practiceMode}`,
     onSessionReset: () => {
       sessionBarAccuraciesRef.current = [];
-      telemetryRef.current.reset(bpmRef.current);
+      telemetryRef.current.reset(0);
+      sawGuitarInputRef.current = false;
+      setCompletedCycles(0);
     },
     getMetrics: () => {
       const hitMetrics = telemetryRef.current.toMetrics(bpm);
@@ -679,7 +684,7 @@ export function StrummingPatternsDrill() {
         ...hitMetrics,
         accuracyPct: meanBarAcc,
         completedCycles: completedCycles > 0 ? completedCycles : undefined,
-        usedGuitarInput: hasAudioFramesRef.current,
+        usedGuitarInput: sawGuitarInputRef.current || hasAudioFramesRef.current,
         usedSpeedRamp: speedRampConfig.enabled,
         detail: `${pattern.name} · ${practiceMode}`,
       };

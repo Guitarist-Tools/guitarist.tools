@@ -241,13 +241,44 @@ test.describe('Exercise Progression Statistics & Pattern Insights', () => {
 
       await gotoAppRoute(page, '#/statistics');
 
-      // 1. Overview tab renders Skill Balance Radar
+      // 1. Overview tab renders Skill Balance Radar (all 4 SVG axis labels unclipped) and single-line chart subtitles
       await expect(page.getByRole('heading', { name: 'Skill Balance Radar' })).toBeVisible();
+      const radarClipIssues = await page.evaluate(() => {
+        const svg = document.querySelector('svg[aria-label^="Skill Balance Radar"]');
+        if (!svg) return ['Missing Skill Balance Radar SVG'];
+        const svgRect = svg.getBoundingClientRect();
+        const issues: string[] = [];
+        for (const textEl of svg.querySelectorAll('text')) {
+          const r = textEl.getBoundingClientRect();
+          if (
+            r.left < svgRect.left - 1 ||
+            r.right > svgRect.right + 1 ||
+            r.top < svgRect.top - 1 ||
+            r.bottom > svgRect.bottom + 1
+          ) {
+            issues.push(`Axis label "${textEl.textContent}" overflows SkillRadar SVG bounds`);
+          }
+        }
+        return issues;
+      });
+      expect(radarClipIssues, `SkillRadar SVG label clipping (${theme})`).toEqual([]);
+      for (const subtitleText of [
+        'Stacked practice time across workouts, exercises, tabs, and songs.',
+        'Last 16 weeks of daily guitar practice — click any day to inspect.',
+      ]) {
+        const lineCount = await page.getByText(subtitleText).evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return new Set(Array.from(range.getClientRects()).map((r) => Math.round(r.top))).size;
+        });
+        expect(lineCount, `Subtitle "${subtitleText}" should stay on one line on desktop`).toBe(1);
+      }
       await assertLayoutAndControlGeometry(page, `Statistics Overview (${theme})`);
 
       // 2. Switch to Exercises tab and verify all analytics visualizations
       await page.getByRole('tab', { name: /Exercises/i }).click();
       await expect(page.getByRole('heading', { name: 'All 9 Exercises Mastery' })).toBeVisible();
+      await expect(page.getByText(/^1 run ·/).first()).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Speed vs. Accuracy Frontier' })).toBeVisible();
       await expect(
         page.getByRole('heading', { name: 'Timing, Intonation & Legato Diagnostics' }),

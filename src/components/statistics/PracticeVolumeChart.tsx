@@ -50,10 +50,8 @@ export function PracticeVolumeChart({
   return (
     <Card className={styles.card}>
       <div className={styles.header}>
-        <div>
-          <h2 className={styles.title}>{title}</h2>
-          <p className={styles.subtitle}>{subtitle}</p>
-        </div>
+        <h2 className={styles.title}>{title}</h2>
+        <p className={styles.subtitle}>{subtitle}</p>
 
         {activeBucket && (
           <div className={`${styles.readout} mono-tabular`} aria-live="polite">

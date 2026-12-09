@@ -25,7 +25,7 @@ interface SpeedAccuracyChartProps {
 const CHART_W = 580;
 const CHART_H = 215;
 const PAD_LEFT = 44;
-const PAD_RIGHT = 18;
+const PAD_RIGHT = 28;
 const PAD_TOP = 18;
 const PAD_BOTTOM = 30;
 const PLOT_W = CHART_W - PAD_LEFT - PAD_RIGHT;

@@ -62,10 +62,8 @@ export function PracticeHeatmap({
   return (
     <Card className={styles.card}>
       <div className={styles.header}>
-        <div>
-          <h2 className={styles.title}>{title}</h2>
-          <p className={styles.subtitle}>{subtitle}</p>
-        </div>
+        <h2 className={styles.title}>{title}</h2>
+        <p className={styles.subtitle}>{subtitle}</p>
         <div className={styles.legend} aria-hidden="true">
           <span>{lessLabel}</span>
           {LEVEL_CLASSES.map((cls, idx) => (

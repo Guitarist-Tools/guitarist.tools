@@ -473,7 +473,7 @@ export function RhythmSyncMonitor({
     isActive: isPlaying,
     spec: rhythmSpec,
     sessionKey: `${rhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
-    onSessionReset: () => telemetryRef.current.reset(bpm),
+    onSessionReset: () => telemetryRef.current.reset(0),
     getMetrics: () => ({
       ...telemetryRef.current.toMetrics(bpm),
       targetBpm: pattern.graduationBpm,

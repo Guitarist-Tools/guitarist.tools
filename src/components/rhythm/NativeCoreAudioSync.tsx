@@ -602,10 +602,12 @@ export function NativeCoreAudioSync({
   }, []);
 
   const updateBpm = useCallback(
-    (next: number) => {
+    (next: number, trackTelemetry = true) => {
       const clamped = Math.max(40, Math.min(240, Math.round(next)));
       setBpm(clamped);
-      telemetryRef.current.noteBpm(clamped);
+      if (trackTelemetry) {
+        telemetryRef.current.noteBpm(clamped);
+      }
       setSpeedRampState((prev) => {
         const nextState = {
           ...prev,
@@ -681,7 +683,7 @@ export function NativeCoreAudioSync({
     setPatternId(nextId);
     updateExercisePrefs('gallop', { patternId: nextId });
     const nextBpm = data.lastBpmByExercise[nextPat.linkedExerciseId] ?? nextPat.defaultBpm;
-    updateBpm(nextBpm);
+    updateBpm(nextBpm, false);
     setJudgments([]);
     setLastJudgment(null);
     setSlotGrades({});
@@ -728,7 +730,7 @@ export function NativeCoreAudioSync({
     isActive: isPlaying,
     spec: nativeRhythmSpec,
     sessionKey: `${nativeRhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
-    onSessionReset: () => telemetryRef.current.reset(bpm),
+    onSessionReset: () => telemetryRef.current.reset(0),
     getMetrics: () => ({
       ...telemetryRef.current.toMetrics(bpm),
       targetBpm: pattern.graduationBpm,

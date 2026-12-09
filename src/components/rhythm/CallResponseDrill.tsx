@@ -500,7 +500,7 @@ export function CallResponseDrill() {
     spec: callResponseSpec,
     sessionKey: `${callResponseSpec.itemId}:${bars}`,
     onSessionReset: () => {
-      telemetryRef.current.reset(bpm);
+      telemetryRef.current.reset(0);
       setStats(EMPTY_STATS);
     },
     getMetrics: () => {

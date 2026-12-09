@@ -254,6 +254,13 @@ export function CagedStepper({
     sessionKey: `${fretboardSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
     onSessionReset: () => {
       resetShapeTelemetry();
+      setCompleted(new Set());
+      notifiedAllDoneRef.current = false;
+      setShapeIdx(0);
+      playedCanonicalSetRef.current.clear();
+      setPlayedMidi(new Set());
+      setPlayedCanonical(new Set());
+      stablePitchRef.current = { midi: null, streak: 0 };
       heatmapSessionRef.current.reset();
       setHeatmapCounts({});
     },

@@ -161,12 +161,13 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     misses: 0,
     streak: 0,
     bestStreak: 0,
-    peakBpm: bpm,
+    peakBpm: 0,
     seenFirstBeat: false,
+    sawGuitarInput: false,
     missedChords: new Map<string, number>(),
   });
 
-  const resetChordTelemetry = useCallback((initialBpm: number) => {
+  const resetChordTelemetry = useCallback((initialBpm = 0) => {
     chordTelemetryRef.current = {
       hits: 0,
       misses: 0,
@@ -174,6 +175,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
       bestStreak: 0,
       peakBpm: initialBpm,
       seenFirstBeat: false,
+      sawGuitarInput: false,
       missedChords: new Map<string, number>(),
     };
   }, []);
@@ -374,6 +376,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
   const pitch = useLivePitch(isRunning, {
     onAudioFrame: (samples, sampleRate, nowMs) => {
       hasAudioFramesRef.current = true;
+      chordTelemetryRef.current.sawGuitarInput = true;
       if (nowMs - lastAudioEvalMsRef.current < 55) return;
       lastAudioEvalMsRef.current = nowMs;
       if (chordMatchedRef.current) return;
@@ -427,6 +430,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
       setChordStatus('wrong');
     },
     onPitchSample: (midiNote, nowMs) => {
+      chordTelemetryRef.current.sawGuitarInput = true;
       const pc = ((Math.round(midiNote) % 12) + 12) % 12;
       setDetectedNoteLabel(NOTES[pc] ?? null);
       if (chordMatchedRef.current) return;
@@ -502,7 +506,6 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     hasAudioFramesRef.current = false;
     setChordIndex(0);
     chordIndexRef.current = 0;
-    setCompletedCycles(0);
     resetChordAttempt();
     chordTelemetryRef.current.seenFirstBeat = false;
     if (speedRampConfig.enabled) {
@@ -550,7 +553,10 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     isActive: isRunning,
     spec: chordSpec,
     sessionKey: chordSpec.itemId,
-    onSessionReset: () => resetChordTelemetry(bpmRef.current),
+    onSessionReset: () => {
+      resetChordTelemetry(0);
+      setCompletedCycles(0);
+    },
     getMetrics: () => {
       const tel = chordTelemetryRef.current;
       const attempts = tel.hits + tel.misses;
@@ -564,7 +570,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
         bestStreak: tel.bestStreak > 0 ? tel.bestStreak : undefined,
         missedTargets: buildTopMissedTargets(tel.missedChords),
         completedCycles: completedCycles > 0 ? completedCycles : undefined,
-        usedGuitarInput: hasAudioFramesRef.current || desktopGoodStreakRef.current > 0,
+        usedGuitarInput: tel.sawGuitarInput || hasAudioFramesRef.current,
         usedSpeedRamp: speedRampConfig.enabled,
         detail: `${activeProgression.roman} · ${beatsPerChord}b/chord`,
       };

@@ -1,7 +1,7 @@
 @layer components {
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
     gap: var(--space-4);
   }
 
@@ -232,6 +232,9 @@
     font-size: var(--text-xs);
     color: var(--text-muted);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-inline-size: 11rem;
   }
 
   .divider {

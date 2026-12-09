@@ -70,7 +70,7 @@
   .doubleDot {
     display: flex;
     flex-direction: column;
-    gap: 3.5rem;
+    gap: calc(var(--string-count, 6) * 0.52rem);
   }
 
   .stringsLayer {
@@ -294,6 +294,26 @@
   .var_blue {
     background: var(--fretboard-blue-bg);
     color: var(--fretboard-blue-text);
+  }
+
+  /* Semantic tiers for unified Scale Explorer & Bass Pattern overlays */
+  .tier_highlight {
+    background: var(--accent-primary);
+    color: var(--accent-contrast);
+    border: 1.5px solid var(--fretboard-chord-ring);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+
+  .tier_accent {
+    background: var(--fretboard-blue-bg);
+    color: var(--fretboard-blue-text);
+    border: 1px solid var(--border-strong);
+  }
+
+  .tier_dimmed {
+    background: var(--surface-sunken);
+    color: var(--text-secondary);
+    border: 1px dashed var(--border-strong);
   }
 
   .pentatonic {

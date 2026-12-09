@@ -7,6 +7,10 @@ import {
   type CagedWidgetConfig,
   type ExerciseWidgetConfig,
 } from '../../domain/routineWidgets';
+import {
+  normalizeHarmonicSelection,
+  resolveHarmonicCollection,
+} from '../../domain/scaleCatalog';
 import type { Subdivision, WorkoutBlock } from '../../domain/types';
 import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { usePractice } from '../../state/store';
@@ -149,6 +153,25 @@ export const SessionWidgetHost = memo(function SessionWidgetHost({ block, workou
 
     case 'caged':
       return <CagedSessionWidget key={block.id} block={block} widget={widget} workoutContext={workoutContext} />;
+
+    case 'scale-heatmap': {
+      const derivedKey = widget.harmonic
+        ? resolveHarmonicCollection(normalizeHarmonicSelection(widget.harmonic)).rootPc
+        : (widget.keyIndex ?? 4);
+      return (
+        <CagedSessionWidget
+          key={block.id}
+          block={block}
+          widget={{
+            type: 'caged',
+            drillMode: 'heatmap',
+            keyIndex: derivedKey,
+            scaleType: widget.scaleType ?? 'minor-pentatonic',
+          }}
+          workoutContext={workoutContext}
+        />
+      );
+    }
 
     case 'song':
       return <SessionSongWidget key={block.id} widget={widget} workoutContext={workoutContext} />;

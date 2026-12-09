@@ -43,15 +43,6 @@ interface WidgetConfigFieldsProps {
   readonly onChange: (next: ExerciseWidgetConfig) => void;
 }
 
-const STRING_OPTIONS = [
-  { value: 0, label: 'String 1 (high e)' },
-  { value: 1, label: 'String 2 (B)' },
-  { value: 2, label: 'String 3 (G)' },
-  { value: 3, label: 'String 4 (D)' },
-  { value: 4, label: 'String 5 (A)' },
-  { value: 5, label: 'String 6 (low E)' },
-] as const;
-
 const EMPTY_TAB_CANDIDATES: readonly SyncedTabCandidate[] = [];
 
 /** Renders widget-specific configuration controls inside `BlockEditorModal`. */
@@ -64,6 +55,14 @@ export function WidgetConfigFields({
   const { data } = usePractice();
   const guitarTuning = data.guitarTuning;
   const tuningStringLabels = useMemo(() => getTuningStringLabels(guitarTuning), [guitarTuning]);
+  const legatoStringOptions = useMemo(
+    () =>
+      tuningStringLabels.map((label, idx) => ({
+        value: idx,
+        label: `String ${idx + 1} (${label})`,
+      })),
+    [tuningStringLabels],
+  );
   const selectedSongTitle = widget.type === 'song' ? widget.songTitle ?? '' : '';
   const selectedSongArtist = widget.type === 'song' ? widget.artist ?? '' : '';
   const selectedJob =
@@ -457,10 +456,10 @@ export function WidgetConfigFields({
           <label className={styles.cagedInlineField}>
             <span>String</span>
             <select
-              value={widget.stringIndex ?? 2}
+              value={Math.min(widget.stringIndex ?? 2, Math.max(0, legatoStringOptions.length - 1))}
               onChange={(e) => onChange({ ...widget, stringIndex: Number(e.target.value) })}
             >
-              {STRING_OPTIONS.map((opt) => (
+              {legatoStringOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -470,6 +469,55 @@ export function WidgetConfigFields({
         </div>
       </fieldset>
     );
+  }
+
+  if (widget.type === 'scale-heatmap') {
+    return (
+      <fieldset className={styles.cagedBox}>
+        <legend className={styles.cagedHeading}>Scale Heatmap Widget</legend>
+        <div className={styles.cagedCompactRow}>
+          <label className={styles.cagedInlineField}>
+            <span>Key</span>
+            <select
+              value={widget.keyIndex ?? 4}
+              onChange={(e) =>
+                onChange({ ...widget, keyIndex: Number(e.target.value), harmonic: undefined })
+              }
+            >
+              {NOTES.map((note, idx) => (
+                <option key={note} value={idx}>
+                  {note}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={styles.cagedInlineField}>
+            <span>Scale</span>
+            <select
+              value={widget.scaleType ?? 'minor-pentatonic'}
+              onChange={(e) =>
+                onChange({
+                  ...widget,
+                  scaleType: e.target.value as ScaleType,
+                  harmonic: undefined,
+                })
+              }
+            >
+              {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
+                <option key={key} value={key}>
+                  {SCALE_DEFINITIONS[key].label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </fieldset>
+    );
+  }
+
+  if (widget.type !== 'song') {
+    const _exhaustive: never = widget;
+    return _exhaustive;
   }
 
   const rate = clampSongPlaybackRate(widget.playbackRate ?? DEFAULT_SONG_PLAYBACK_RATE);

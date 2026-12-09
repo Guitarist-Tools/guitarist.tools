@@ -35,6 +35,8 @@ export interface FretboardProps {
   getNote: FretNoteGetter;
   tuning?: GuitarTuningConfig;
   numFrets?: number;
+  /** Optional string-gauge visual offset (e.g. `+2` for bass strings). */
+  gaugeOffset?: number;
   focusFret?: number;
   activeFretWindow?: readonly [number, number] | null;
   livePosition?: { stringIndex: number; fret: number } | null;
@@ -50,6 +52,10 @@ function resolveNoteDotClasses(note: FretNote): string {
     const prefix = note.heatTone === 'outside' ? 'heatOut_' : 'heatIn_';
     classes.push(styles[`${prefix}${note.heatLevel}`] ?? '');
     if (note.variant === 'root') classes.push(styles.heatRootRing);
+  } else if (note.tier && note.tier !== 'scale' && note.tier !== 'root') {
+    classes.push(styles[`tier_${note.tier}`] ?? styles[`var_${note.variant}`] ?? '');
+    if (note.status === 'hit') classes.push(styles.noteHit);
+    if (note.status === 'wrong') classes.push(styles.noteWrong);
   } else {
     classes.push(styles[`var_${note.variant}`] ?? '');
     if (note.isPentatonic) classes.push(styles.pentatonic);
@@ -100,11 +106,12 @@ function computeFretScrollLeft(
   return Math.max(0, Math.min(maxScroll, centerX - clientWidth / 2));
 }
 
-/** Keyboard-scrollable 22-fret 6-, 7-, or 8-string guitar fretboard synchronized to Studio Precision tokens. */
+/** Keyboard-scrollable 22- or 24-fret 4- to 8-string fretboard synchronized to Studio Precision tokens. */
 export function Fretboard({
   getNote,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   numFrets = NUM_FRETS,
+  gaugeOffset = 0,
   focusFret,
   activeFretWindow = null,
   livePosition = null,
@@ -244,7 +251,7 @@ export function Fretboard({
                     .join(' ')}
                 >
                   {SINGLE_DOTS.has(fret) && <span className={styles.inlayDot} />}
-                  {fret === 12 && (
+                  {(fret === 12 || fret === 24) && (
                     <span className={styles.doubleDot}>
                       <span className={styles.inlayDot} />
                       <span className={styles.inlayDot} />
@@ -258,7 +265,10 @@ export function Fretboard({
           <div className={styles.stringsLayer}>
             {stringLabels.map((strLabel, sIdx) => (
               <div key={`${sIdx}-${strLabel}`} className={styles.stringRow}>
-                <span className={`${styles.stringLine} ${styles[`gauge_${Math.min(7, sIdx)}`]}`} aria-hidden="true" />
+                <span
+                  className={`${styles.stringLine} ${styles[`gauge_${Math.min(7, Math.max(0, sIdx + gaugeOffset))}`]}`}
+                  aria-hidden="true"
+                />
                 {displayFrets.map((fret) => {
                   const midi = (tuning.midiNotes[sIdx] ?? 40) + fret;
                   const note = getNote(sIdx, fret, midi);

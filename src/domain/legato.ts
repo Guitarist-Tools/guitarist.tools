@@ -108,7 +108,7 @@ function makeStep(
   stringLabels: readonly string[],
 ): LegatoStep {
   const clampedStr = Math.max(0, Math.min(tuning.stringCount - 1, stringIndex));
-  const clampedFret = Math.max(0, Math.min(22, fret));
+  const clampedFret = Math.max(0, Math.min(24, fret));
   const midiNote = (tuning.midiNotes[clampedStr] ?? 55) + clampedFret;
   const noteName = `${NOTES[((midiNote % 12) + 12) % 12] ?? ''}${Math.floor(midiNote / 12) - 1}`;
   return {
@@ -123,9 +123,58 @@ function makeStep(
   };
 }
 
+const NATURAL_MINOR_INTERVALS: ReadonlySet<number> = new Set([0, 2, 3, 5, 7, 8, 10]);
+
+/** Derives a natural-minor 3NPS sequence across `stringIndices` (low-to-high) from tuning intervals. */
+function buildNaturalMinor3NpsRaw(
+  stringIndices: readonly number[],
+  baseFret: number,
+  tuning: GuitarTuningConfig,
+  descending: boolean,
+): Array<[number, number, LegatoArticulation, 1 | 2 | 3 | 4]> {
+  const firstString = stringIndices[0];
+  if (firstString === undefined) return [];
+  const rootMidi = (tuning.midiNotes[firstString] ?? 40) + baseFret;
+  const rootPc = ((rootMidi % 12) + 12) % 12;
+
+  const perString: Array<{ str: number; frets: [number, number, number] }> = [];
+  let cursorMidi = rootMidi;
+
+  for (const s of stringIndices) {
+    const openMidi = tuning.midiNotes[s] ?? 40;
+    const frets: number[] = [];
+    let searchMidi = Math.max(openMidi, cursorMidi);
+    const maxMidi = openMidi + 24;
+    while (frets.length < 3 && searchMidi <= maxMidi) {
+      const rel = (((searchMidi % 12) + 12) % 12 - rootPc + 12) % 12;
+      if (NATURAL_MINOR_INTERVALS.has(rel)) {
+        frets.push(searchMidi - openMidi);
+        cursorMidi = searchMidi + 1;
+      }
+      searchMidi++;
+    }
+    if (frets.length === 3) {
+      perString.push({ str: s, frets: [frets[0]!, frets[1]!, frets[2]!] });
+    }
+  }
+
+  const out: Array<[number, number, LegatoArticulation, 1 | 2 | 3 | 4]> = [];
+  const ordered = descending ? [...perString].reverse() : perString;
+  for (const { str, frets } of ordered) {
+    const [f0, f1, f2] = frets;
+    const midFinger: 2 | 3 = f1 - f0 === 1 ? 2 : 3;
+    if (descending) {
+      out.push([str, f2, 'pick', 4], [str, f1, 'p', midFinger], [str, f0, 'p', 1]);
+    } else {
+      out.push([str, f0, 'pick', 1], [str, f1, 'h', midFinger], [str, f2, 'h', 4]);
+    }
+  }
+  return out;
+}
+
 /**
  * Generates the exact fret/string/articulation sequence for a legato drill at a chosen
- * base fret position (`baseFret`, e.g. 5, 7, 9, 12), single-string index, and guitar tuning.
+ * base fret position (`baseFret`, e.g. 5, 7, 9, 12), single-string index, and tuning (4–8 strings).
  */
 export function buildLegatoSteps(
   drillId: LegatoDrillId,
@@ -137,24 +186,19 @@ export function buildLegatoSteps(
   const stringLabels = getTuningStringLabels(tuning);
   const clampedSingle = Math.max(0, Math.min(tuning.stringCount - 1, singleStringIndex));
   const raw: Array<[number, number, LegatoArticulation, 1 | 2 | 3 | 4]> = [];
+  const topThreeStrings = [Math.min(2, tuning.stringCount - 1), Math.min(1, tuning.stringCount - 1), 0];
+  const allStringsLowToHigh = Array.from(
+    { length: tuning.stringCount },
+    (_, i) => tuning.stringCount - 1 - i,
+  );
 
   switch (drillId) {
     case 'hammer-climb':
-      // Minor 3NPS top 3 strings: G(f, f+2, f+3), B(f, f+1, f+3), e(f, f+1, f+3)
-      raw.push(
-        [2, f, 'pick', 1], [2, f + 2, 'h', 3], [2, f + 3, 'h', 4],
-        [1, f, 'pick', 1], [1, f + 1, 'h', 2], [1, f + 3, 'h', 4],
-        [0, f, 'pick', 1], [0, f + 1, 'h', 2], [0, f + 3, 'h', 4],
-      );
+      raw.push(...buildNaturalMinor3NpsRaw(topThreeStrings, f, tuning, false));
       break;
 
     case 'pull-cascade':
-      // Descending 3NPS top 3 strings: e(f+3, f+1, f), B(f+3, f+1, f), G(f+3, f+2, f)
-      raw.push(
-        [0, f + 3, 'pick', 4], [0, f + 1, 'p', 2], [0, f, 'p', 1],
-        [1, f + 3, 'pick', 4], [1, f + 1, 'p', 2], [1, f, 'p', 1],
-        [2, f + 3, 'pick', 4], [2, f + 2, 'p', 3], [2, f, 'p', 1],
-      );
+      raw.push(...buildNaturalMinor3NpsRaw(topThreeStrings, f, tuning, true));
       break;
 
     case 'hp-roll':
@@ -198,21 +242,8 @@ export function buildLegatoSteps(
       break;
 
     case 'scale-3nps':
-      // Natural minor 3NPS across all strings (starts on lowest bass string up to high string)
-      if (tuning.stringCount >= 8) {
-        raw.push([7, f, 'pick', 1], [7, f + 2, 'h', 3], [7, f + 3, 'h', 4]);
-      }
-      if (tuning.stringCount >= 7) {
-        raw.push([6, f, 'pick', 1], [6, f + 2, 'h', 3], [6, f + 3, 'h', 4]);
-      }
-      raw.push(
-        [5, f, 'pick', 1], [5, f + 2, 'h', 3], [5, f + 3, 'h', 4],
-        [4, f, 'pick', 1], [4, f + 2, 'h', 3], [4, f + 3, 'h', 4],
-        [3, f, 'pick', 1], [3, f + 2, 'h', 3], [3, f + 4, 'h', 4],
-        [2, f, 'pick', 1], [2, f + 2, 'h', 3], [2, f + 4, 'h', 4],
-        [1, f + 1, 'pick', 1], [1, f + 3, 'h', 3], [1, f + 5, 'h', 4],
-        [0, f + 1, 'pick', 1], [0, f + 3, 'h', 3], [0, f + 5, 'h', 4],
-      );
+      // Natural minor 3NPS across all strings (4–8 strings, derived from tuning intervals)
+      raw.push(...buildNaturalMinor3NpsRaw(allStringsLowToHigh, f, tuning, false));
       break;
   }
 

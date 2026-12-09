@@ -18,11 +18,13 @@ import {
 } from './tuning';
 
 export type FretNoteVariant = 'root' | 'scale' | 'blue';
+export type FretNoteTier = 'root' | 'highlight' | 'scale' | 'dimmed' | 'accent';
 export type FretHeatLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface FretNote {
   label: string;
   variant: FretNoteVariant;
+  tier?: FretNoteTier;
   isPentatonic: boolean;
   isChordTone: boolean;
   status?: 'hit' | 'wrong';

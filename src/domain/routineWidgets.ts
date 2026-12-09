@@ -10,12 +10,27 @@ import {
 } from './bending';
 import type { BendCurveShapeId } from './bendCurve';
 import { getLegatoDrillSpec, type LegatoDrillId } from './legato';
+import { isCapabilityVisibleInMode } from './modes/specs';
+import type { CapabilityRequirement, ResolvedWorkspaceMode } from './modes/types';
 import { NOTES, SCALE_DEFINITIONS, SHAPES } from './music';
 import { getRhythmPattern, type RhythmPatternId } from './rhythm';
+import {
+  legacyScaleToHarmonicSelection,
+  normalizeHarmonicSelection,
+  resolveHarmonicCollection,
+  type HarmonicSelection,
+} from './scaleCatalog';
 import { clampSongPlaybackRate, DEFAULT_SONG_PLAYBACK_RATE } from './trackStudioPrefs';
 import type { CagedConfig, ExerciseCategory, ScaleType, WorkoutBlock } from './types';
 
-export type ExerciseWidgetType = 'gallop' | 'bending' | 'legato' | 'caged' | 'song' | 'timer';
+export type ExerciseWidgetType =
+  | 'gallop'
+  | 'bending'
+  | 'legato'
+  | 'caged'
+  | 'scale-heatmap'
+  | 'song'
+  | 'timer';
 
 export interface GallopWidgetConfig {
   readonly type: 'gallop';
@@ -54,6 +69,13 @@ export interface CagedWidgetConfig {
   readonly showBluesNote?: boolean;
 }
 
+export interface ScaleHeatmapWidgetConfig {
+  readonly type: 'scale-heatmap';
+  readonly keyIndex?: number;
+  readonly scaleType?: ScaleType;
+  readonly harmonic?: HarmonicSelection;
+}
+
 export interface SongWidgetConfig {
   readonly type: 'song';
   readonly trackJobId?: string;
@@ -77,6 +99,7 @@ export type ExerciseWidgetConfig =
   | BendingWidgetConfig
   | LegatoWidgetConfig
   | CagedWidgetConfig
+  | ScaleHeatmapWidgetConfig
   | SongWidgetConfig
   | TimerWidgetConfig;
 
@@ -90,6 +113,7 @@ export interface WidgetTypeMeta {
   readonly defaultDurationMin: number;
   readonly defaultBpm: number;
   readonly description: string;
+  readonly requirement?: CapabilityRequirement;
 }
 
 export const WIDGET_TYPE_LIST: readonly WidgetTypeMeta[] = [
@@ -103,6 +127,19 @@ export const WIDGET_TYPE_LIST: readonly WidgetTypeMeta[] = [
     defaultDurationMin: 10,
     defaultBpm: 90,
     description: 'Interactive 5-shape CAGED fretboard stepper and live pitch Scale Heatmap.',
+    requirement: { instruments: ['guitar'], pedagogyTag: 'caged' },
+  },
+  {
+    type: 'scale-heatmap',
+    label: 'Scale Heatmap',
+    shortLabel: 'Heatmap',
+    icon: 'local_fire_department',
+    defaultCategory: 'scale-caged',
+    defaultTitle: 'Scale Heatmap Practice',
+    defaultDurationMin: 10,
+    defaultBpm: 90,
+    description: 'Free-play live pitch density heatmap across the full neck for any scale or mode.',
+    requirement: { instruments: ['guitar', 'bass'] },
   },
   {
     type: 'gallop',
@@ -114,6 +151,7 @@ export const WIDGET_TYPE_LIST: readonly WidgetTypeMeta[] = [
     defaultDurationMin: 10,
     defaultBpm: 130,
     description: 'Real-time onset detection for gallops, reverse gallops, downpicking, and 16ths.',
+    requirement: { instruments: ['guitar', 'bass'] },
   },
   {
     type: 'bending',
@@ -125,6 +163,7 @@ export const WIDGET_TYPE_LIST: readonly WidgetTypeMeta[] = [
     defaultDurationMin: 10,
     defaultBpm: 80,
     description: 'Live cent-accurate pitch tracker for regular and unison guitar bends.',
+    requirement: { instruments: ['guitar'] },
   },
   {
     type: 'legato',
@@ -136,6 +175,7 @@ export const WIDGET_TYPE_LIST: readonly WidgetTypeMeta[] = [
     defaultDurationMin: 10,
     defaultBpm: 95,
     description: 'Hammer-on, pull-off, trill, and 3NPS legato purity & speed trainer.',
+    requirement: { instruments: ['guitar', 'bass'] },
   },
   {
     type: 'song',
@@ -147,6 +187,7 @@ export const WIDGET_TYPE_LIST: readonly WidgetTypeMeta[] = [
     defaultDurationMin: 15,
     defaultBpm: 120,
     description: 'Full multi-track Songs stem mixer with speed control, loop bar, and count-in.',
+    requirement: { instruments: ['guitar', 'bass'] },
   },
   {
     type: 'timer',
@@ -158,17 +199,13 @@ export const WIDGET_TYPE_LIST: readonly WidgetTypeMeta[] = [
     defaultDurationMin: 10,
     defaultBpm: 110,
     description: 'Countdown timer with metronome deck, coaching cues, and optional Tab Builder.',
+    requirement: { instruments: ['guitar', 'bass'] },
   },
 ];
 
-export const WIDGET_META_MAP: Readonly<Record<ExerciseWidgetType, WidgetTypeMeta>> = {
-  caged: WIDGET_TYPE_LIST[0]!,
-  gallop: WIDGET_TYPE_LIST[1]!,
-  bending: WIDGET_TYPE_LIST[2]!,
-  legato: WIDGET_TYPE_LIST[3]!,
-  song: WIDGET_TYPE_LIST[4]!,
-  timer: WIDGET_TYPE_LIST[5]!,
-};
+export const WIDGET_META_MAP: Readonly<Record<ExerciseWidgetType, WidgetTypeMeta>> = Object.fromEntries(
+  WIDGET_TYPE_LIST.map((meta) => [meta.type, meta]),
+) as Readonly<Record<ExerciseWidgetType, WidgetTypeMeta>>;
 
 export interface HighLevelExercisePreset {
   readonly id: string;
@@ -176,8 +213,23 @@ export interface HighLevelExercisePreset {
   readonly subtitle: string;
   readonly icon: string;
   readonly defaultDurationMin: number;
+  readonly requirement?: CapabilityRequirement;
   readonly buildWidget: () => ExerciseWidgetConfig;
 }
+
+export const SCALE_HEATMAP_EXERCISE_PRESET: HighLevelExercisePreset = {
+  id: 'scale-heatmap',
+  label: 'Scale Heatmap',
+  subtitle: 'Live pitch free-play note density heatmap across any scale',
+  icon: 'local_fire_department',
+  defaultDurationMin: 10,
+  requirement: { instruments: ['guitar', 'bass'] },
+  buildWidget: () => ({
+    type: 'scale-heatmap',
+    keyIndex: 4,
+    scaleType: 'minor-pentatonic',
+  }),
+};
 
 /** High-level Builder Exercise Library items (replaces granular built-in drills). */
 export const HIGH_LEVEL_EXERCISE_PRESETS: readonly HighLevelExercisePreset[] = [
@@ -187,6 +239,7 @@ export const HIGH_LEVEL_EXERCISE_PRESETS: readonly HighLevelExercisePreset[] = [
     subtitle: 'Fretboard shapes & scale mastery',
     icon: 'grid_on',
     defaultDurationMin: 10,
+    requirement: { instruments: ['guitar'], pedagogyTag: 'caged' },
     buildWidget: () => ({
       type: 'caged',
       drillMode: 'shapes',
@@ -203,6 +256,7 @@ export const HIGH_LEVEL_EXERCISE_PRESETS: readonly HighLevelExercisePreset[] = [
     subtitle: '5-shape C → A → G → E → D stepper',
     icon: 'view_module',
     defaultDurationMin: 10,
+    requirement: { instruments: ['guitar'], pedagogyTag: 'caged' },
     buildWidget: () => ({
       type: 'caged',
       drillMode: 'shapes',
@@ -219,6 +273,7 @@ export const HIGH_LEVEL_EXERCISE_PRESETS: readonly HighLevelExercisePreset[] = [
     subtitle: 'Live pitch free-play note density heatmap',
     icon: 'local_fire_department',
     defaultDurationMin: 10,
+    requirement: { instruments: ['guitar'], pedagogyTag: 'caged' },
     buildWidget: () => ({
       type: 'caged',
       drillMode: 'heatmap',
@@ -235,6 +290,7 @@ export const HIGH_LEVEL_EXERCISE_PRESETS: readonly HighLevelExercisePreset[] = [
     subtitle: 'Gallop, reverse gallop & picking sync',
     icon: 'graphic_eq',
     defaultDurationMin: 10,
+    requirement: { instruments: ['guitar', 'bass'] },
     buildWidget: () => ({ type: 'gallop', patternId: 'gallop', bpm: 130 }),
   },
   {
@@ -243,6 +299,7 @@ export const HIGH_LEVEL_EXERCISE_PRESETS: readonly HighLevelExercisePreset[] = [
     subtitle: 'Hammer-ons, pull-offs, trills & 3NPS',
     icon: 'waves',
     defaultDurationMin: 10,
+    requirement: { instruments: ['guitar', 'bass'] },
     buildWidget: () => ({ type: 'legato', drillId: 'hammer-climb', baseFret: 7, stringIndex: 2 }),
   },
   {
@@ -251,6 +308,7 @@ export const HIGH_LEVEL_EXERCISE_PRESETS: readonly HighLevelExercisePreset[] = [
     subtitle: 'Regular & unison bend pitch intonation',
     icon: 'show_chart',
     defaultDurationMin: 10,
+    requirement: { instruments: ['guitar'] },
     buildWidget: () => ({ type: 'bending', mode: 'regular', intervalId: 'full', precision: 'standard' }),
   },
   {
@@ -259,13 +317,28 @@ export const HIGH_LEVEL_EXERCISE_PRESETS: readonly HighLevelExercisePreset[] = [
     subtitle: 'Multi-track Songs player & speed control',
     icon: 'album',
     defaultDurationMin: 15,
+    requirement: { instruments: ['guitar', 'bass'] },
     buildWidget: () => ({ type: 'song', playbackRate: DEFAULT_SONG_PLAYBACK_RATE }),
   },
 ];
 
-/** Builds a configured `WorkoutBlock` from one of the 7 high-level Exercise Library presets. */
+/** Returns Routine Builder presets visible in the active workspace mode (hiding CAGED in Advanced/Bass). */
+export function getVisibleExercisePresets(
+  mode: ResolvedWorkspaceMode,
+): readonly HighLevelExercisePreset[] {
+  const filtered = HIGH_LEVEL_EXERCISE_PRESETS.filter((preset) =>
+    isCapabilityVisibleInMode(preset.requirement, mode),
+  );
+  const includesCagedHeatmap = filtered.some((p) => p.id === 'caged-heatmap');
+  return includesCagedHeatmap ? filtered : [SCALE_HEATMAP_EXERCISE_PRESET, ...filtered];
+}
+
+/** Builds a configured `WorkoutBlock` from a high-level Exercise Library preset ID. */
 export function createBlockFromPresetId(presetId: string): WorkoutBlock | null {
-  const preset = HIGH_LEVEL_EXERCISE_PRESETS.find((p) => p.id === presetId);
+  const preset =
+    presetId === SCALE_HEATMAP_EXERCISE_PRESET.id
+      ? SCALE_HEATMAP_EXERCISE_PRESET
+      : HIGH_LEVEL_EXERCISE_PRESETS.find((p) => p.id === presetId);
   if (!preset) return null;
   return createWidgetBlock(preset.buildWidget(), {
     title: preset.label === 'Song' ? 'Song Practice' : preset.label,
@@ -288,6 +361,11 @@ export function createDefaultWidgetConfig(type: ExerciseWidgetType): ExerciseWid
       showPentatonic: true,
       showChord: false,
       showBluesNote: false,
+    }),
+    'scale-heatmap': () => ({
+      type: 'scale-heatmap',
+      keyIndex: 4,
+      scaleType: 'minor-pentatonic',
     }),
     song: () => ({ type: 'song', playbackRate: DEFAULT_SONG_PLAYBACK_RATE }),
     timer: () => ({ type: 'timer' }),
@@ -346,6 +424,12 @@ export function formatWidgetSummary(block: WorkoutBlock): string {
       const scale = SCALE_DEFINITIONS[widget.scaleType ?? block.caged?.scaleType ?? 'minor-pentatonic'].label;
       const modeLabel = widget.drillMode === 'heatmap' ? 'Heatmap' : '5-Shape';
       return `${key} ${scale} · ${modeLabel}`;
+    }
+    case 'scale-heatmap': {
+      const selection = widget.harmonic
+        ? normalizeHarmonicSelection(widget.harmonic)
+        : legacyScaleToHarmonicSelection(widget.keyIndex ?? 4, widget.scaleType ?? 'minor-pentatonic');
+      return `${resolveHarmonicCollection(selection).displayTitle} · Heatmap`;
     }
     case 'gallop': {
       const pattern = getRhythmPattern(widget.patternId);

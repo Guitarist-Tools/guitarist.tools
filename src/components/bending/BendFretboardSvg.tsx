@@ -14,7 +14,7 @@ interface BendFretboardSvgProps {
   leftHanded?: boolean;
 }
 
-const FRET_INLAYS = new Set([3, 5, 7, 9, 12, 15, 17, 19]);
+const FRET_INLAYS = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
 
 /**
  * Crisp 6-, 7-, or 8-string fretboard window showing the exact starting fret, bend arrow,
@@ -105,13 +105,13 @@ export function BendFretboardSvg({
             {i < fretCount && (
               <>
                 {FRET_INLAYS.has(fretNum) &&
-                  (fretNum === 12 ? (
+                  (fretNum === 12 || fretNum === 24 ? (
                     <>
-                      <circle cx={cellCenterX} cy={padTop + 1.5 * rowH} r={3.5} className={styles.fretInlay} />
-                      <circle cx={cellCenterX} cy={padTop + 3.5 * rowH} r={3.5} className={styles.fretInlay} />
+                      <circle cx={cellCenterX} cy={padTop + boardH * 0.25} r={3.5} className={styles.fretInlay} />
+                      <circle cx={cellCenterX} cy={padTop + boardH * 0.75} r={3.5} className={styles.fretInlay} />
                     </>
                   ) : (
-                    <circle cx={cellCenterX} cy={padTop + 2.5 * rowH} r={3.5} className={styles.fretInlay} />
+                    <circle cx={cellCenterX} cy={padTop + boardH * 0.5} r={3.5} className={styles.fretInlay} />
                   ))}
                 <text
                   x={cellCenterX}

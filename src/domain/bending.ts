@@ -758,7 +758,8 @@ export class BendIntonationTracker {
       };
     }
 
-    if (!Number.isFinite(frequencyHz) || frequencyHz < 65 || frequencyHz > 2400) {
+    const minTrackableHz = Math.min(65, Math.max(20, midiToFrequencyHz(this.prompt.baseMidi) * 0.72));
+    if (!Number.isFinite(frequencyHz) || frequencyHz < minTrackableHz || frequencyHz > 2400) {
       if (this.lastSampleMs !== null && nowMs - this.lastSampleMs > GAP_RESET_MS) {
         this.inZoneSinceMs = null;
         this.lastInZoneMs = null;

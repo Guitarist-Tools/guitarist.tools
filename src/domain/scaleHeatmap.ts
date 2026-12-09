@@ -14,6 +14,16 @@ import {
   type GuitarTuningConfig,
 } from './tuning';
 import { formatMidiNoteName, type FretHeatLevel, type FretNoteGetter, type FretNoteVariant } from './caged';
+import {
+  build3NpsPositionCells,
+  isCellInPositionMask,
+  type NeckPositionMask,
+} from './fretboardModel';
+import {
+  formatPitchClassName,
+  type ResolvedHarmonicCollection,
+} from './scaleCatalog';
+import type { AccidentalStyle } from './exercisePrefs';
 
 export { ScaleHeatmapSession } from './scaleHeatmapSession';
 
@@ -213,6 +223,141 @@ export function createScaleHeatmapNoteGetter(options: ScaleHeatmapRenderOptions)
       playCount,
       tooltipDetail: `${fullName} (${interval}) · ${countLabel} · ${scaleTag}`,
       title: `${fullName} (${interval}) · fret ${fret} · ${countLabel} · ${scaleTag}`,
+    };
+  };
+}
+
+export interface UnifiedHeatmapRenderOptions {
+  readonly collection: ResolvedHarmonicCollection;
+  readonly mask: NeckPositionMask;
+  readonly labelMode: 'notes' | 'intervals';
+  readonly accidentalStyle?: AccidentalStyle;
+  readonly tuning?: GuitarTuningConfig;
+  readonly numFrets?: number;
+  readonly snapshot: ScaleHeatmapSnapshot;
+}
+
+/** Builds a statistical heatmap snapshot against any `ResolvedHarmonicCollection` (modal, symmetric, bebop, etc.). */
+export function buildUnifiedHeatmapSnapshot(
+  countsByMidi: Readonly<Record<number, number>>,
+  collection: ResolvedHarmonicCollection,
+  accidentalStyle: AccidentalStyle = 'auto',
+): ScaleHeatmapSnapshot {
+  const countsByPitchClass: Record<number, number> = {};
+  let totalPlayed = 0;
+  let inScaleCount = 0;
+  let outsideScaleCount = 0;
+  let maxMidiCount = 0;
+
+  for (const [midiKey, count] of Object.entries(countsByMidi)) {
+    if (count <= 0) continue;
+    const midi = Number(midiKey);
+    const pc = ((midi % 12) + 12) % 12;
+    totalPlayed += count;
+    if (count > maxMidiCount) maxMidiCount = count;
+    countsByPitchClass[pc] = (countsByPitchClass[pc] ?? 0) + count;
+    if (collection.pitchClassSet.has(pc)) inScaleCount += count;
+    else outsideScaleCount += count;
+  }
+
+  let maxPitchClassCount = 0;
+  for (const count of Object.values(countsByPitchClass)) {
+    if (count > maxPitchClassCount) maxPitchClassCount = count;
+  }
+
+  let scaleDegreesHit = 0;
+  for (const pc of collection.pitchClassSet) {
+    if ((countsByPitchClass[pc] ?? 0) > 0) scaleDegreesHit++;
+  }
+
+  const pitchClassStats: NotePitchClassStat[] = [];
+  for (let offset = 0; offset < 12; offset++) {
+    const pc = (collection.rootPc + offset) % 12;
+    const count = countsByPitchClass[pc] ?? 0;
+    const inScale = collection.pitchClassSet.has(pc);
+    if (!inScale && count === 0) continue;
+    pitchClassStats.push({
+      pitchClass: pc,
+      noteName: collection.noteNameByPc.get(pc) ?? formatPitchClassName(pc, accidentalStyle),
+      interval: collection.degreeLabelByPc.get(pc) ?? getIntervalName(pc, collection.rootPc),
+      count,
+      percent: totalPlayed > 0 ? Math.round((count / totalPlayed) * 100) : 0,
+      inScale,
+      isRoot: pc === collection.rootPc,
+      heatLevel: computeHeatLevel(count, maxPitchClassCount),
+    });
+  }
+
+  pitchClassStats.sort((a, b) => {
+    if (b.count !== a.count) return b.count - a.count;
+    if (a.inScale !== b.inScale) return a.inScale ? -1 : 1;
+    return ((a.pitchClass - collection.rootPc + 12) % 12) - ((b.pitchClass - collection.rootPc + 12) % 12);
+  });
+
+  return {
+    totalPlayed,
+    inScaleCount,
+    outsideScaleCount,
+    inScaleAccuracyPct: totalPlayed > 0 ? Math.round((inScaleCount / totalPlayed) * 100) : 0,
+    scaleDegreesHit,
+    scaleDegreesTotal: collection.pitchClassSet.size,
+    countsByMidi: { ...countsByMidi },
+    countsByPitchClass,
+    maxMidiCount,
+    maxPitchClassCount,
+    pitchClassStats,
+  };
+}
+
+/** Creates a `<Fretboard>` heatmap resolver for any scale family, mode, or neck position mask (4–8 strings, 22–24 frets). */
+export function createUnifiedHeatmapNoteGetter(options: UnifiedHeatmapRenderOptions): FretNoteGetter {
+  const {
+    collection,
+    mask,
+    labelMode,
+    accidentalStyle = 'auto',
+    tuning = DEFAULT_GUITAR_TUNING_CONFIG,
+    numFrets = 24,
+    snapshot,
+  } = options;
+  const stringRoots = getTuningPitchClasses(tuning);
+  const precomputed3Nps =
+    mask.kind === '3nps' ? build3NpsPositionCells(collection, mask.positionIndex, tuning, numFrets) : undefined;
+
+  return (stringIndex, fret, midiNote) => {
+    const stringRoot = stringRoots[stringIndex];
+    if (stringRoot === undefined) return null;
+    if (!isCellInPositionMask(stringIndex, fret, collection, mask, tuning, numFrets, precomputed3Nps)) {
+      return null;
+    }
+
+    const pc = (stringRoot + fret) % 12;
+    const isInScale = collection.pitchClassSet.has(pc);
+    const playCount = snapshot.countsByMidi[midiNote] ?? 0;
+    if (!isInScale && playCount === 0) return null;
+
+    const noteName = collection.noteNameByPc.get(pc) ?? formatPitchClassName(pc, accidentalStyle);
+    const octave = Math.floor(midiNote / 12) - 1;
+    const interval = collection.degreeLabelByPc.get(pc) ?? getIntervalName(pc, collection.rootPc);
+    const heatLevel = computeHeatLevel(playCount, snapshot.maxMidiCount);
+    const heatTone = isInScale ? 'in-scale' : 'outside';
+    const pct = snapshot.totalPlayed > 0 ? Math.round((playCount / snapshot.totalPlayed) * 100) : 0;
+    const countLabel =
+      playCount === 0
+        ? 'Not played yet'
+        : `Played ${playCount} ${playCount === 1 ? 'time' : 'times'} (${pct}%)`;
+    const scaleTag = isInScale ? 'In scale' : 'Outside scale';
+
+    return {
+      label: labelMode === 'intervals' ? interval : noteName,
+      variant: pc === collection.rootPc ? 'root' : 'scale',
+      isPentatonic: false,
+      isChordTone: false,
+      heatLevel,
+      heatTone,
+      playCount,
+      tooltipDetail: `${noteName}${octave} (${interval}) · ${countLabel} · ${scaleTag}`,
+      title: `${noteName}${octave} (${interval}) · fret ${fret} · ${countLabel} · ${scaleTag}`,
     };
   };
 }

@@ -77,7 +77,12 @@ export interface PracticeItemSummary {
   latestAccuracyPct: number | null;
   bestStreak: number | null;
   avgTimingOffsetMs: number | null;
+  avgTimingStdDevMs: number | null;
+  avgTightHitPct: number | null;
   avgPitchErrorCents: number | null;
+  avgSignedPitchErrorCents: number | null;
+  avgLegatoPurityPct: number | null;
+  bestCoveragePct: number | null;
   peakNotesPerSec: number | null;
   totalCycles: number;
   totalHits: number;
@@ -559,8 +564,17 @@ function summarizeItemGroup(
   let bestStreak: number | null = null;
   let timingSum = 0;
   let timingCount = 0;
+  let stdDevSum = 0;
+  let stdDevCount = 0;
+  let tightSum = 0;
+  let tightCount = 0;
   let pitchSum = 0;
   let pitchCount = 0;
+  let signedPitchSum = 0;
+  let signedPitchCount = 0;
+  let legatoSum = 0;
+  let legatoCount = 0;
+  let bestCoveragePct: number | null = null;
   let peakNotesPerSec: number | null = null;
   let totalCycles = 0;
   let totalHits = 0;
@@ -592,9 +606,29 @@ function summarizeItemGroup(
       timingSum += m.avgTimingOffsetMs;
       timingCount += 1;
     }
+    if (m.timingStdDevMs !== undefined) {
+      stdDevSum += m.timingStdDevMs;
+      stdDevCount += 1;
+    }
+    if (m.tightHitPct !== undefined) {
+      tightSum += m.tightHitPct;
+      tightCount += 1;
+    }
     if (m.avgPitchErrorCents !== undefined) {
       pitchSum += m.avgPitchErrorCents;
       pitchCount += 1;
+    }
+    if (m.avgSignedPitchErrorCents !== undefined) {
+      signedPitchSum += m.avgSignedPitchErrorCents;
+      signedPitchCount += 1;
+    }
+    if (m.legatoPurityPct !== undefined) {
+      legatoSum += m.legatoPurityPct;
+      legatoCount += 1;
+    }
+    if (m.coverageCompleted !== undefined && m.coverageTotal !== undefined && m.coverageTotal > 0) {
+      const pct = Math.min(100, Math.round((m.coverageCompleted / m.coverageTotal) * 100));
+      bestCoveragePct = bestCoveragePct === null ? pct : Math.max(bestCoveragePct, pct);
     }
     if (m.peakNotesPerSec !== undefined) {
       peakNotesPerSec =
@@ -628,8 +662,17 @@ function summarizeItemGroup(
     bestStreak,
     avgTimingOffsetMs:
       timingCount > 0 ? Math.round((timingSum / timingCount) * 10) / 10 : null,
+    avgTimingStdDevMs:
+      stdDevCount > 0 ? Math.round((stdDevSum / stdDevCount) * 10) / 10 : null,
+    avgTightHitPct:
+      tightCount > 0 ? Math.round((tightSum / tightCount) * 10) / 10 : null,
     avgPitchErrorCents:
       pitchCount > 0 ? Math.round((pitchSum / pitchCount) * 10) / 10 : null,
+    avgSignedPitchErrorCents:
+      signedPitchCount > 0 ? Math.round((signedPitchSum / signedPitchCount) * 10) / 10 : null,
+    avgLegatoPurityPct:
+      legatoCount > 0 ? Math.round((legatoSum / legatoCount) * 10) / 10 : null,
+    bestCoveragePct,
     peakNotesPerSec,
     totalCycles,
     totalHits,
@@ -762,6 +805,23 @@ export function buildPracticeInsights(
         title: timingItem.title,
         ms: Math.abs(Math.round(timingItem.avgTimingOffsetMs)),
         direction: timingItem.avgTimingOffsetMs < 0 ? 'early' : 'late',
+      },
+    });
+  }
+
+  const pitchItem = items.find(
+    (it) =>
+      it.avgSignedPitchErrorCents !== null && Math.abs(it.avgSignedPitchErrorCents) >= 8,
+  );
+  if (pitchItem && pitchItem.avgSignedPitchErrorCents !== null) {
+    insights.push({
+      id: 'pitch',
+      tone: 'info',
+      kind: 'pitch-tendency',
+      values: {
+        title: pitchItem.title,
+        cents: Math.abs(Math.round(pitchItem.avgSignedPitchErrorCents)),
+        direction: pitchItem.avgSignedPitchErrorCents < 0 ? 'flat' : 'sharp',
       },
     });
   }

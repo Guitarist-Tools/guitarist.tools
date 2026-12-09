@@ -35,6 +35,12 @@ export interface PracticeActivityMetrics {
   bestStreak?: number;
   /** Average signed timing offset in ms (negative = early, positive = late). */
   avgTimingOffsetMs?: number;
+  /** Standard deviation of timing offsets in ms (lower = tighter consistency / less jitter). */
+  timingStdDevMs?: number;
+  /** Share of graded hits inside the tight studio pocket (0..100). */
+  tightHitPct?: number;
+  /** Share of off-center hits that rushed early rather than dragging late (0..100). */
+  earlyHitPct?: number;
   /** Average absolute pitch/bend error in cents. */
   avgPitchErrorCents?: number;
   /** Average signed pitch/bend error in cents (negative = flat, positive = sharp). */
@@ -55,6 +61,8 @@ export interface PracticeActivityMetrics {
   usedLoop?: boolean;
   /** Whether automatic speed ramping was enabled. */
   usedSpeedRamp?: boolean;
+  /** Top weak/missed specific targets in this run (e.g., chord name, beat slot, bend interval). */
+  missedTargets?: Record<string, number>;
   /** Human-readable contextual note (pattern, interval, section, tuning, etc.). */
   detail?: string;
 }
@@ -119,6 +127,68 @@ function cleanOptionalString(value: unknown, maxLen = 180): string | undefined {
   return trimmed.length > maxLen ? trimmed.slice(0, maxLen) : trimmed;
 }
 
+const MAX_MISSED_TARGETS_PER_ENTRY = 12;
+
+function sanitizeMissedTargets(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const pairs: Array<[string, number]> = [];
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const label = cleanOptionalString(k, 36);
+    const count = cleanFinite(v, 1, 10_000);
+    if (label && count !== undefined) {
+      pairs.push([label, Math.round(count)]);
+    }
+  }
+  if (pairs.length === 0) return undefined;
+  pairs.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const out: Record<string, number> = {};
+  for (const [label, count] of pairs.slice(0, MAX_MISSED_TARGETS_PER_ENTRY)) {
+    out[label] = count;
+  }
+  return out;
+}
+
+const SIXTEENTH_SUB_LABELS = ['', 'e', '&', 'a'] as const;
+
+/** Formats a 0-based 16th-note bar slot (0..15) as musical count notation ("1", "1e", "1&", "1a", ...). */
+export function formatSixteenthSlotLabel(slotInBar: number): string {
+  const normalized = ((Math.floor(slotInBar) % 16) + 16) % 16;
+  const beat = Math.floor(normalized / 4) + 1;
+  const sub = SIXTEENTH_SUB_LABELS[normalized % 4] ?? '';
+  return `${beat}${sub}`;
+}
+
+/** Formats a 0-based 8th-note bar slot (0..7) as musical count notation ("1", "1&", ..., "4&"). */
+export function formatEighthSlotLabel(slotIndex: number): string {
+  const normalized = ((Math.floor(slotIndex) % 8) + 8) % 8;
+  const beat = Math.floor(normalized / 2) + 1;
+  return normalized % 2 === 0 ? `${beat}` : `${beat}&`;
+}
+
+/** Computes population standard deviation of finite numeric samples (returns undefined when < 2). */
+export function computeSampleStdDev(values: readonly number[]): number | undefined {
+  const finite = values.filter((v) => Number.isFinite(v));
+  if (finite.length < 2) return undefined;
+  const mean = finite.reduce((sum, v) => sum + v, 0) / finite.length;
+  const variance = finite.reduce((sum, v) => sum + (v - mean) ** 2, 0) / finite.length;
+  return Math.round(Math.sqrt(variance) * 10) / 10;
+}
+
+/** Builds a compact top-N missed-targets map from an accumulator Map or plain object. */
+export function buildTopMissedTargets(
+  counts: ReadonlyMap<string, number> | Readonly<Record<string, number>>,
+  limit = MAX_MISSED_TARGETS_PER_ENTRY,
+): Record<string, number> | undefined {
+  const entries = counts instanceof Map ? [...counts.entries()] : Object.entries(counts);
+  const valid = entries
+    .filter(([label, count]) => label.trim().length > 0 && Number.isFinite(count) && count > 0)
+    .map(([label, count]): [string, number] => [label.trim().slice(0, 36), Math.round(count)])
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, Math.min(limit, MAX_MISSED_TARGETS_PER_ENTRY));
+  if (valid.length === 0) return undefined;
+  return Object.fromEntries(valid);
+}
+
 /** Sanitizes a single metrics payload, dropping non-finite values and clamping percentages. */
 export function sanitizePracticeMetrics(raw: unknown): PracticeActivityMetrics {
   if (!raw || typeof raw !== 'object') return {};
@@ -155,6 +225,15 @@ export function sanitizePracticeMetrics(raw: unknown): PracticeActivityMetrics {
   const avgTimingOffsetMs = cleanFinite(m.avgTimingOffsetMs, -500, 500);
   if (avgTimingOffsetMs !== undefined) out.avgTimingOffsetMs = Math.round(avgTimingOffsetMs * 10) / 10;
 
+  const timingStdDevMs = cleanFinite(m.timingStdDevMs, 0, 300);
+  if (timingStdDevMs !== undefined) out.timingStdDevMs = Math.round(timingStdDevMs * 10) / 10;
+
+  const tightHitPct = cleanFinite(m.tightHitPct, 0, 100);
+  if (tightHitPct !== undefined) out.tightHitPct = Math.round(tightHitPct * 10) / 10;
+
+  const earlyHitPct = cleanFinite(m.earlyHitPct, 0, 100);
+  if (earlyHitPct !== undefined) out.earlyHitPct = Math.round(earlyHitPct * 10) / 10;
+
   const avgPitchErrorCents = cleanFinite(m.avgPitchErrorCents, 0, 300);
   if (avgPitchErrorCents !== undefined) out.avgPitchErrorCents = Math.round(avgPitchErrorCents * 10) / 10;
 
@@ -181,6 +260,9 @@ export function sanitizePracticeMetrics(raw: unknown): PracticeActivityMetrics {
   if (m.usedGuitarInput === true) out.usedGuitarInput = true;
   if (m.usedLoop === true) out.usedLoop = true;
   if (m.usedSpeedRamp === true) out.usedSpeedRamp = true;
+
+  const missedTargets = sanitizeMissedTargets(m.missedTargets);
+  if (missedTargets) out.missedTargets = missedTargets;
 
   const detail = cleanOptionalString(m.detail, 140);
   if (detail) out.detail = detail;

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import type { CagedConfig, CagedShape, ScaleType } from '../../domain/types';
 import {
   NOTES,
@@ -36,6 +37,8 @@ export interface CagedStepperProps {
   initialDrillMode?: CagedDrillMode;
   /** Hide the internal Shape Drill / Scale Heatmap toggle when controlled by outer tabs. */
   hideModeSwitch?: boolean;
+  /** Optional metronome BPM from parent deck so fretboard drills record speed progression. */
+  bpm?: number;
   onAllShapesCompleted?: () => void;
   workoutContext?: WorkoutContext;
 }
@@ -55,6 +58,7 @@ export function CagedStepper({
   autoListen = false,
   initialDrillMode = 'shapes',
   hideModeSwitch = false,
+  bpm,
   onAllShapesCompleted,
   workoutContext,
 }: CagedStepperProps) {
@@ -118,6 +122,13 @@ export function CagedStepper({
     onAllShapesCompletedRef.current = onAllShapesCompleted;
   });
 
+  const shapeTelemetryRef = useRef({
+    hits: 0,
+    misses: 0,
+    lastWrongMidi: null as number | null,
+    missedShapes: new Map<string, number>(),
+  });
+
   const handleShapePitchSample = useCallback((midi: number) => {
     const prev = stablePitchRef.current;
     const streak = prev.midi === midi ? prev.streak + 1 : 1;
@@ -125,7 +136,17 @@ export function CagedStepper({
     if (streak < 2) return;
 
     const canonical = matchPlayedMidiToShape(midi, targetMidiRef.current);
-    if (canonical === null) return;
+    if (canonical === null) {
+      const tel = shapeTelemetryRef.current;
+      if (tel.lastWrongMidi !== midi) {
+        tel.lastWrongMidi = midi;
+        tel.misses += 1;
+        const label = `${activeShapeRef.current} Shape`;
+        tel.missedShapes.set(label, (tel.missedShapes.get(label) ?? 0) + 1);
+      }
+      return;
+    }
+    shapeTelemetryRef.current.lastWrongMidi = null;
 
     setPlayedMidi((current) => {
       if (current.has(midi) && current.has(canonical)) return current;
@@ -136,6 +157,7 @@ export function CagedStepper({
     });
     setPlayedCanonical((current) => {
       if (current.has(canonical)) return current;
+      shapeTelemetryRef.current.hits += 1;
       const next = new Set(current);
       next.add(canonical);
       if (next.size >= targetMidiRef.current.size) {
@@ -215,29 +237,51 @@ export function CagedStepper({
     isActive: listenEnabled,
     spec: fretboardSpec,
     sessionKey: `${fretboardSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
-    getMetrics: () =>
-      drillMode === 'heatmap'
-        ? {
-            accuracyPct: heatmapSnapshot.totalPlayed > 0 ? heatmapSnapshot.inScaleAccuracyPct : undefined,
-            hits: heatmapSnapshot.inScaleCount > 0 ? heatmapSnapshot.inScaleCount : undefined,
-            misses: heatmapSnapshot.outsideScaleCount > 0 ? heatmapSnapshot.outsideScaleCount : undefined,
-            attempts: heatmapSnapshot.totalPlayed > 0 ? heatmapSnapshot.totalPlayed : undefined,
-            coverageCompleted: heatmapSnapshot.scaleDegreesHit,
-            coverageTotal: heatmapSnapshot.scaleDegreesTotal,
-            usedGuitarInput: true,
-            detail: `${scaleTitle} · ${heatmapScope === 'ALL' ? 'All Neck' : `${heatmapScope} Shape`}`,
+    getMetrics: () => {
+      if (drillMode === 'heatmap') {
+        const outsideCounts: Record<string, number> = {};
+        for (const stat of heatmapSnapshot.pitchClassStats) {
+          if (!stat.inScale && stat.count > 0) {
+            outsideCounts[`${stat.noteName} (${stat.interval})`] = stat.count;
           }
-        : {
-            hits: playedCanonical.size > 0 ? playedCanonical.size : undefined,
-            coverageCompleted: completed.size,
-            coverageTotal: shapes.length,
-            accuracyPct:
-              shapes.length > 0 && completed.size > 0
-                ? Math.round((completed.size / shapes.length) * 100)
-                : undefined,
-            usedGuitarInput: true,
-            detail: `${scaleTitle} · ${activeShape} Shape`,
-          },
+        }
+        return {
+          bpm,
+          peakBpm: bpm,
+          accuracyPct: heatmapSnapshot.totalPlayed > 0 ? heatmapSnapshot.inScaleAccuracyPct : undefined,
+          hits: heatmapSnapshot.inScaleCount > 0 ? heatmapSnapshot.inScaleCount : undefined,
+          misses: heatmapSnapshot.outsideScaleCount > 0 ? heatmapSnapshot.outsideScaleCount : undefined,
+          attempts: heatmapSnapshot.totalPlayed > 0 ? heatmapSnapshot.totalPlayed : undefined,
+          coverageCompleted: heatmapSnapshot.scaleDegreesHit,
+          coverageTotal: heatmapSnapshot.scaleDegreesTotal,
+          missedTargets: buildTopMissedTargets(outsideCounts),
+          usedGuitarInput: true,
+          detail: `${scaleTitle} · ${heatmapScope === 'ALL' ? 'All Neck' : `${heatmapScope} Shape`}`,
+        };
+      }
+      const tel = shapeTelemetryRef.current;
+      const totalHits = Math.max(playedCanonical.size, tel.hits);
+      const attempts = totalHits + tel.misses;
+      const noteAccuracy =
+        attempts > 0 ? Math.round((totalHits / attempts) * 100) : undefined;
+      const shapeCompletionAcc =
+        shapes.length > 0 && completed.size > 0
+          ? Math.round((completed.size / shapes.length) * 100)
+          : undefined;
+      return {
+        bpm,
+        peakBpm: bpm,
+        hits: totalHits > 0 ? totalHits : undefined,
+        misses: tel.misses > 0 ? tel.misses : undefined,
+        attempts: attempts > 0 ? attempts : undefined,
+        coverageCompleted: completed.size,
+        coverageTotal: shapes.length,
+        accuracyPct: noteAccuracy ?? shapeCompletionAcc,
+        missedTargets: buildTopMissedTargets(tel.missedShapes),
+        usedGuitarInput: true,
+        detail: `${scaleTitle} · ${activeShape} Shape`,
+      };
+    },
   });
 
   const activeScopeShape: CagedShape | 'ALL' = drillMode === 'shapes' ? activeShape : heatmapScope;

@@ -120,6 +120,7 @@ function CagedExercisePanel({ drillMode }: CagedExercisePanelProps) {
             config={mergedCagedConfig}
             initialDrillMode={drillMode}
             hideModeSwitch
+            bpm={bpm}
             autoListen
           />
         </Card>

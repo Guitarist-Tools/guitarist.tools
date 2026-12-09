@@ -234,6 +234,12 @@ export interface LegatoProgressSnapshot {
   /** Percentage of `h`/`p` notes executed smoothly without an extra heavy pick transient. */
   legatoPurityPct: number;
   repickedStepIndices: number[];
+  /** Total hammer-on/pull-off transitions evaluated across this session. */
+  legatoAttempts: number;
+  /** Hammer-on/pull-off transitions executed cleanly without extra picking. */
+  legatoClean: number;
+  /** Accumulated repick counts keyed by articulation & step label for weak-spot tracking. */
+  repickedCountsByStep: Record<string, number>;
 }
 
 const REPICK_WINDOW_BEFORE_MS = 38;
@@ -261,6 +267,7 @@ export class LegatoSessionTracker {
   private legatoAttempts = 0;
   private legatoClean = 0;
   private repickedInCurrentRep = new Set<number>();
+  private repickedCounts = new Map<string, number>();
 
   private lastPickAtMs = -Infinity;
   private lastPickStrength = 0;
@@ -285,6 +292,7 @@ export class LegatoSessionTracker {
     this.legatoAttempts = 0;
     this.legatoClean = 0;
     this.repickedInCurrentRep.clear();
+    this.repickedCounts.clear();
     this.lastPickAtMs = -Infinity;
     this.lastPickStrength = 0;
     this.lastMatchedMidi = null;
@@ -328,6 +336,9 @@ export class LegatoSessionTracker {
       this.legatoAttempts++;
       if (hadRecentStrongOnset) {
         this.repickedInCurrentRep.add(this.cursor);
+        const artLabel = target.articulation === 'h' ? 'Hammer-on' : 'Pull-off';
+        const stepKey = `${artLabel} ${target.stringLabel}${target.fret}`;
+        this.repickedCounts.set(stepKey, (this.repickedCounts.get(stepKey) ?? 0) + 1);
       } else {
         this.legatoClean++;
       }
@@ -376,6 +387,9 @@ export class LegatoSessionTracker {
       equivalent16thBpm: Math.round(notesPerSec * 15),
       legatoPurityPct,
       repickedStepIndices: Array.from(this.repickedInCurrentRep),
+      legatoAttempts: this.legatoAttempts,
+      legatoClean: this.legatoClean,
+      repickedCountsByStep: Object.fromEntries(this.repickedCounts),
     };
   }
 }

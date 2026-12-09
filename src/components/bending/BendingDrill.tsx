@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getTuningStringLabels } from '../../domain/tuning';
 import {
   BEND_INTERVALS,
@@ -333,6 +334,13 @@ export function BendingDrill({
     }
   }, []);
 
+  const bendTelemetryRef = useRef({
+    attempts: 0,
+    misses: 0,
+    curveAccuracies: [] as number[],
+    missedBends: new Map<string, number>(),
+  });
+
   const loadNewPrompt = useCallback(
     (opts: {
       nextMode: BendMode;
@@ -565,6 +573,12 @@ export function BendingDrill({
   const handleCurveCompletion = useCallback(
     (snap: BendCurveSnapshot) => {
       const err = snap.avgSignedErrorCents ?? 0;
+      const tel = bendTelemetryRef.current;
+      tel.attempts += 1;
+      if (snap.accuracyPct > 0) {
+        tel.curveAccuracies.push(snap.accuracyPct);
+        if (tel.curveAccuracies.length > 120) tel.curveAccuracies.shift();
+      }
       if (snap.passed) {
         setStats((prev) => {
           const nextStreak = prev.streak + 1;
@@ -586,13 +600,28 @@ export function BendingDrill({
           }, 1350);
         }
       } else {
-        setStats((prev) => ({ ...prev, streak: 0 }));
+        tel.misses += 1;
+        const label = `${prompt.interval.label} (${prompt.bendStringLabel})`;
+        tel.missedBends.set(label, (tel.missedBends.get(label) ?? 0) + 1);
+        setStats((prev) => ({
+          ...prev,
+          streak: 0,
+          errors: snap.avgSignedErrorCents !== null ? [...prev.errors.slice(-29), err] : prev.errors,
+        }));
         setAnnouncement(
           `Curve sweep finished at ${snap.accuracyPct}% in corridor. Try again to lock the contour.`,
         );
       }
     },
-    [autoAdvance, clearAutoNext, curveShape, handleNextPrompt, prompt.targetNoteName],
+    [
+      autoAdvance,
+      clearAutoNext,
+      curveShape,
+      handleNextPrompt,
+      prompt.interval.label,
+      prompt.bendStringLabel,
+      prompt.targetNoteName,
+    ],
   );
 
   // Keep the curve sweep playhead moving smoothly even during silence/note fade-out
@@ -637,6 +666,12 @@ export function BendingDrill({
 
       if (snap.justLocked) {
         const err = snap.lockedErrorCents ?? 0;
+        const tel = bendTelemetryRef.current;
+        tel.attempts += 1;
+        if (Math.abs(err) >= Math.max(12, toleranceCents * 0.85)) {
+          const label = `${prompt.interval.label} (${prompt.bendStringLabel})`;
+          tel.missedBends.set(label, (tel.missedBends.get(label) ?? 0) + 1);
+        }
         setStats((prev) => {
           const nextStreak = prev.streak + 1;
           return {
@@ -688,21 +723,38 @@ export function BendingDrill({
     isActive: listenEnabled,
     spec: bendSpec,
     sessionKey: `${bendSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
-    getMetrics: () => ({
-      hits: stats.completed > 0 ? stats.completed : undefined,
-      attempts: stats.completed > 0 ? stats.completed : undefined,
-      bestStreak: stats.bestStreak > 0 ? stats.bestStreak : undefined,
-      avgPitchErrorCents: avgAbsError ?? undefined,
-      avgSignedPitchErrorCents: stats.errors.length > 0 ? avgSignedError : undefined,
-      accuracyPct:
-        mode === 'curve' && curveSnap.accuracyPct > 0
-          ? curveSnap.accuracyPct
-          : avgAbsError !== null
-            ? Math.max(0, Math.min(100, Math.round((1 - avgAbsError / Math.max(25, toleranceCents * 2)) * 100)))
-            : undefined,
-      usedGuitarInput: true,
-      detail: `${intervalId === 'mix' ? 'Random Mix' : prompt.interval.label} · ${precision}`,
-    }),
+    getMetrics: () => {
+      const tel = bendTelemetryRef.current;
+      const totalAttempts = Math.max(stats.completed, tel.attempts);
+      const meanCurveAcc =
+        tel.curveAccuracies.length > 0
+          ? Math.round(
+              (tel.curveAccuracies.reduce((s, v) => s + v, 0) / tel.curveAccuracies.length) * 10,
+            ) / 10
+          : curveSnap.accuracyPct > 0
+            ? curveSnap.accuracyPct
+            : undefined;
+      return {
+        hits: stats.completed > 0 ? stats.completed : undefined,
+        misses: tel.misses > 0 ? tel.misses : undefined,
+        attempts: totalAttempts > 0 ? totalAttempts : undefined,
+        bestStreak: stats.bestStreak > 0 ? stats.bestStreak : undefined,
+        avgPitchErrorCents: avgAbsError ?? undefined,
+        avgSignedPitchErrorCents: stats.errors.length > 0 ? avgSignedError : undefined,
+        accuracyPct:
+          mode === 'curve' && meanCurveAcc !== undefined
+            ? meanCurveAcc
+            : avgAbsError !== null
+              ? Math.max(
+                  0,
+                  Math.min(100, Math.round((1 - avgAbsError / Math.max(25, toleranceCents * 2)) * 100)),
+                )
+              : undefined,
+        missedTargets: buildTopMissedTargets(tel.missedBends),
+        usedGuitarInput: true,
+        detail: `${intervalId === 'mix' ? 'Random Mix' : prompt.interval.label} · ${precision}`,
+      };
+    },
   });
   const tendencyLabel =
     stats.errors.length === 0

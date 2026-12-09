@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
+import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import type { MetronomeSound } from '../../domain/types';
 import {
   computeDebounceSec,
@@ -112,6 +114,7 @@ export function RhythmSyncMonitor({
   const [calibrationCount, setCalibrationCount] = useState(0);
   const calibrationOffsetsRef = useRef<number[]>([]);
   const calibratingRef = useRef(false);
+  const telemetryRef = useRef<RhythmTelemetryAccumulator>(new RhythmTelemetryAccumulator());
 
   const levelBarRef = useRef<HTMLDivElement | null>(null);
   const metronomeRef = useRef<MetronomeEngine | null>(null);
@@ -313,6 +316,12 @@ export function RhythmSyncMonitor({
         setLastJudgment(judgment);
         setSlotGrades((prev) => ({ ...prev, [judgment.slotInBar]: judgment.grade }));
         setJudgments((prev) => [...prev.slice(-(MAX_JUDGMENTS - 1)), judgment]);
+        telemetryRef.current.recordHit({
+          grade: judgment.grade,
+          deltaMs: judgment.deltaMs,
+          slotLabel:
+            judgment.grade === 'off' ? `Beat ${formatSixteenthSlotLabel(judgment.slotInBar)}` : undefined,
+        });
       } else {
         cs.markers.push({
           barFraction: barFrac,
@@ -338,6 +347,7 @@ export function RhythmSyncMonitor({
     setJudgments([]);
     setLastJudgment(null);
     setSlotGrades({});
+    telemetryRef.current.reset(nextBpm);
     scheduledTargetsRef.current = [];
     consumedTargetIdsRef.current.clear();
     canvasStateRef.current.markers = [];
@@ -364,6 +374,7 @@ export function RhythmSyncMonitor({
       canvasStateRef.current.samples = [];
       canvasStateRef.current.markers = [];
       const startAt = engine.start();
+      telemetryRef.current.noteBpm(engine.tempo);
       lastRampBarRef.current = 0;
       canvasStateRef.current.barIndex = 0;
       canvasStateRef.current.barStartAudioTime = startAt;
@@ -389,6 +400,7 @@ export function RhythmSyncMonitor({
     (next: number) => {
       const clamped = Math.max(40, Math.min(240, Math.round(next)));
       setBpm(clamped);
+      telemetryRef.current.noteBpm(clamped);
       setSpeedRampState((prev) => {
         const nextState = {
           ...prev,
@@ -463,15 +475,8 @@ export function RhythmSyncMonitor({
     spec: rhythmSpec,
     sessionKey: `${rhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
     getMetrics: () => ({
-      bpm,
-      peakBpm: bpm,
+      ...telemetryRef.current.toMetrics(bpm),
       targetBpm: pattern.graduationBpm,
-      accuracyPct: stats.totalHits > 0 ? stats.onGridPercent : undefined,
-      hits: stats.totalHits > 0 ? stats.tightCount + stats.closeCount : undefined,
-      misses: stats.totalHits > 0 ? stats.offCount : undefined,
-      attempts: stats.totalHits > 0 ? stats.totalHits : undefined,
-      bestStreak: stats.bestStreak > 0 ? stats.bestStreak : undefined,
-      avgTimingOffsetMs: stats.totalHits > 0 ? stats.avgOffsetMs : undefined,
       usedGuitarInput: inputSnap.status === 'connected',
       usedSpeedRamp: speedRampConfig.enabled,
       detail: `${bpm} BPM · ${clickSubdivision} click`,

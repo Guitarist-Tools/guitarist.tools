@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
+import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import type { MetronomeSound } from '../../domain/types';
 import {
   BAR_CYCLE_PRESETS,
@@ -126,6 +128,7 @@ export function NativeCoreAudioSync({
   const lastRampBarRef = useRef(0);
   const recentAccuracyRef = useRef<number | null>(null);
   const updateBpmRef = useRef<(next: number) => void>(() => {});
+  const telemetryRef = useRef<RhythmTelemetryAccumulator>(new RhythmTelemetryAccumulator());
   const playBars = savedGallop.playBars;
   const restBars = savedGallop.restBars;
   const [barPhase, setBarPhase] = useState<BarPhaseInfo>({
@@ -461,6 +464,12 @@ export function NativeCoreAudioSync({
             setSlotGrades(nextBarGrades);
           }
           setJudgments((prev) => [...prev.slice(-(MAX_JUDGMENTS - 1)), judgment]);
+          telemetryRef.current.recordHit({
+            grade: judgment.grade,
+            deltaMs: judgment.deltaMs,
+            slotLabel:
+              judgment.grade === 'off' ? `Beat ${formatSixteenthSlotLabel(judgment.slotInBar)}` : undefined,
+          });
         } else if (!cs.isRestBar) {
           // Ignore stray noise or string muting during REST bars so accuracy & streaks stay pure
           cs.markers.push({ barFraction: barFrac, barIndex: cs.barIndex, grade: 'off', deltaMs: null });
@@ -596,6 +605,7 @@ export function NativeCoreAudioSync({
     (next: number) => {
       const clamped = Math.max(40, Math.min(240, Math.round(next)));
       setBpm(clamped);
+      telemetryRef.current.noteBpm(clamped);
       setSpeedRampState((prev) => {
         const nextState = {
           ...prev,
@@ -675,6 +685,7 @@ export function NativeCoreAudioSync({
     setJudgments([]);
     setLastJudgment(null);
     setSlotGrades({});
+    telemetryRef.current.reset(nextBpm);
     targetsRef.current = [];
     scheduledBarsRef.current.clear();
     consumedRef.current.clear();
@@ -719,15 +730,8 @@ export function NativeCoreAudioSync({
     spec: nativeRhythmSpec,
     sessionKey: `${nativeRhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
     getMetrics: () => ({
-      bpm,
-      peakBpm: bpm,
+      ...telemetryRef.current.toMetrics(bpm),
       targetBpm: pattern.graduationBpm,
-      accuracyPct: stats.totalHits > 0 ? stats.onGridPercent : undefined,
-      hits: stats.totalHits > 0 ? stats.tightCount + stats.closeCount : undefined,
-      misses: stats.totalHits > 0 ? stats.offCount : undefined,
-      attempts: stats.totalHits > 0 ? stats.totalHits : undefined,
-      bestStreak: stats.bestStreak > 0 ? stats.bestStreak : undefined,
-      avgTimingOffsetMs: stats.totalHits > 0 ? stats.avgOffsetMs : undefined,
       usedGuitarInput: engineRunning,
       usedSpeedRamp: speedRampConfig.enabled,
       detail: `${bpm} BPM · ${clickSubdivision} click`,

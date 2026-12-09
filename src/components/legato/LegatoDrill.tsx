@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getTuningStringLabels } from '../../domain/tuning';
 import {
   buildLegatoSteps,
@@ -32,6 +33,9 @@ const INITIAL_PROGRESS: LegatoProgressSnapshot = {
   equivalent16thBpm: 0,
   legatoPurityPct: 100,
   repickedStepIndices: [],
+  legatoAttempts: 0,
+  legatoClean: 0,
+  repickedCountsByStep: {},
 };
 
 /** Plays a single legato note preview using real 48 kHz dry DI guitar samples (with synth fallback). */
@@ -254,16 +258,31 @@ export function LegatoDrill({
     isActive: listenEnabled,
     spec: legatoSpec,
     sessionKey: `${legatoSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
-    getMetrics: () => ({
-      completedCycles: progress.repsCompleted > 0 ? progress.repsCompleted : undefined,
-      peakNotesPerSec: progress.peakNotesPerSec > 0 ? progress.peakNotesPerSec : undefined,
-      peakBpm: progress.equivalent16thBpm > 0 ? progress.equivalent16thBpm : undefined,
-      bpm: progress.equivalent16thBpm > 0 ? progress.equivalent16thBpm : undefined,
-      legatoPurityPct: progress.repsCompleted > 0 ? progress.legatoPurityPct : undefined,
-      accuracyPct: progress.repsCompleted > 0 ? progress.legatoPurityPct : undefined,
-      usedGuitarInput: true,
-      detail: `${spec.name} · Fret ${baseFret}`,
-    }),
+    getMetrics: () => {
+      const peakEquivBpm =
+        progress.peakNotesPerSec > 0 ? Math.round(progress.peakNotesPerSec * 15) : undefined;
+      const misses = Math.max(0, progress.legatoAttempts - progress.legatoClean);
+      return {
+        completedCycles: progress.repsCompleted > 0 ? progress.repsCompleted : undefined,
+        peakNotesPerSec: progress.peakNotesPerSec > 0 ? progress.peakNotesPerSec : undefined,
+        peakBpm: peakEquivBpm ?? (progress.equivalent16thBpm > 0 ? progress.equivalent16thBpm : undefined),
+        bpm: progress.equivalent16thBpm > 0 ? progress.equivalent16thBpm : peakEquivBpm,
+        legatoPurityPct:
+          progress.legatoAttempts > 0 || progress.repsCompleted > 0
+            ? progress.legatoPurityPct
+            : undefined,
+        accuracyPct:
+          progress.legatoAttempts > 0 || progress.repsCompleted > 0
+            ? progress.legatoPurityPct
+            : undefined,
+        hits: progress.legatoClean > 0 ? progress.legatoClean : undefined,
+        misses: misses > 0 ? misses : undefined,
+        attempts: progress.legatoAttempts > 0 ? progress.legatoAttempts : undefined,
+        missedTargets: buildTopMissedTargets(progress.repickedCountsByStep),
+        usedGuitarInput: true,
+        detail: `${spec.name} · Fret ${baseFret}`,
+      };
+    },
   });
 
   return (

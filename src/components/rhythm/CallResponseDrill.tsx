@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
+import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import {
   scheduleCallResponseCycle,
@@ -110,6 +112,7 @@ export function CallResponseDrill() {
   const nextRoundTimerRef = useRef<number | null>(null);
   const runIdRef = useRef<number>(0);
   const isRunningRef = useRef<boolean>(false);
+  const telemetryRef = useRef<RhythmTelemetryAccumulator>(new RhythmTelemetryAccumulator());
   const startRoundRef = useRef<(targetPattern: CallResponsePattern, targetBpm: number, includeCountIn: boolean) => void>(() => {});
 
   const stopSession = useCallback(() => {
@@ -312,6 +315,22 @@ export function CallResponseDrill() {
           });
           setRoundResult(result);
 
+          telemetryRef.current.noteBpm(targetBpm);
+          for (const slotRes of result.slotResults) {
+            const mappedGrade =
+              slotRes.grade === 'perfect'
+                ? 'tight'
+                : slotRes.grade === 'good'
+                  ? 'close'
+                  : 'off';
+            telemetryRef.current.recordHit({
+              grade: mappedGrade,
+              deltaMs: slotRes.deltaMs,
+              slotLabel:
+                mappedGrade === 'off' ? `Beat ${formatSixteenthSlotLabel(slotRes.slot)}` : undefined,
+            });
+          }
+
           setStats((prev) => {
             const nextStreak = result.passed ? prev.streak + 1 : 0;
             return {
@@ -403,6 +422,7 @@ export function CallResponseDrill() {
 
   const handleDifficultyChange = (nextDiff: CallResponseDifficulty) => {
     stopSession();
+    telemetryRef.current.reset(bpm);
     updateExercisePrefs('callResponse', { difficulty: nextDiff });
     const nextPat = pickNextCallResponsePattern(nextDiff, bars, pattern.id);
     setPattern(nextPat);
@@ -411,6 +431,7 @@ export function CallResponseDrill() {
 
   const handleBarsChange = (nextBars: CallResponseBars) => {
     stopSession();
+    telemetryRef.current.reset(bpm);
     updateExercisePrefs('callResponse', { bars: nextBars });
     const nextPat = pickNextCallResponsePattern(difficulty, nextBars, pattern.id);
     setPattern(nextPat);
@@ -480,20 +501,19 @@ export function CallResponseDrill() {
     isActive: phase !== 'idle',
     spec: callResponseSpec,
     sessionKey: `${callResponseSpec.itemId}:${bars}`,
-    getMetrics: () => ({
-      bpm,
-      peakBpm: bpm,
-      accuracyPct: avgAccuracy ?? undefined,
-      hits: stats.passed > 0 ? stats.passed : undefined,
-      misses: stats.rounds > stats.passed ? stats.rounds - stats.passed : undefined,
-      attempts: stats.rounds > 0 ? stats.rounds : undefined,
-      completedCycles: stats.rounds > 0 ? stats.rounds : undefined,
-      bestStreak: stats.bestStreak > 0 ? stats.bestStreak : undefined,
-      avgTimingOffsetMs: avgOffset ?? undefined,
-      usedGuitarInput: isConnected,
-      usedSpeedRamp: speedRampConfig.enabled,
-      detail: `${difficulty} · ${bars} bar${bars === 2 ? 's' : ''}${earMode ? ' · Ear Mode' : ''}`,
-    }),
+    getMetrics: () => {
+      const hitMetrics = telemetryRef.current.toMetrics(bpm);
+      return {
+        ...hitMetrics,
+        accuracyPct: avgAccuracy ?? hitMetrics.accuracyPct,
+        completedCycles: stats.rounds > 0 ? stats.rounds : undefined,
+        bestStreak: stats.bestStreak > 0 ? stats.bestStreak : hitMetrics.bestStreak,
+        avgTimingOffsetMs: hitMetrics.avgTimingOffsetMs ?? avgOffset ?? undefined,
+        usedGuitarInput: isConnected,
+        usedSpeedRamp: speedRampConfig.enabled,
+        detail: `${difficulty} · ${bars} bar${bars === 2 ? 's' : ''}${earMode ? ' · Ear Mode' : ''}`,
+      };
+    },
   });
 
   return (

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -155,11 +156,36 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     setWrongNotes([]);
   }, []);
 
+  const chordTelemetryRef = useRef({
+    hits: 0,
+    misses: 0,
+    streak: 0,
+    bestStreak: 0,
+    peakBpm: bpm,
+    seenFirstBeat: false,
+    missedChords: new Map<string, number>(),
+  });
+
+  const resetChordTelemetry = useCallback((initialBpm: number) => {
+    chordTelemetryRef.current = {
+      hits: 0,
+      misses: 0,
+      streak: 0,
+      bestStreak: 0,
+      peakBpm: initialBpm,
+      seenFirstBeat: false,
+      missedChords: new Map<string, number>(),
+    };
+  }, []);
+
   const updateBpm = useCallback(
     (nextRaw: number) => {
       const clamped = Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(nextRaw)));
       setBpm(clamped);
       bpmRef.current = clamped;
+      if (clamped > chordTelemetryRef.current.peakBpm) {
+        chordTelemetryRef.current.peakBpm = clamped;
+      }
       updateExercisePrefs(prefsKey, { bpm: clamped });
       setSpeedRampState((prev) => {
         const nextState: SpeedRampState = {
@@ -234,7 +260,13 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     (beatInChord: number) => {
       setActiveBeat(beatInChord);
       if (beatInChord === 1) {
+        const tel = chordTelemetryRef.current;
+        if (bpmRef.current > tel.peakBpm) tel.peakBpm = bpmRef.current;
         if (chordMatchedRef.current) {
+          tel.seenFirstBeat = true;
+          tel.hits += 1;
+          tel.streak += 1;
+          if (tel.streak > tel.bestStreak) tel.bestStreak = tel.streak;
           const seq = chordSequenceRef.current;
           const { nextIndex, completedCycle } = advanceOpenChordCycle(
             chordIndexRef.current,
@@ -260,8 +292,22 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
               }
             }
           }
-        } else if (chordWrongSeenRef.current) {
-          chordWrongSeenRef.current = false;
+        } else if (tel.seenFirstBeat) {
+          tel.misses += 1;
+          tel.streak = 0;
+          const activeChord = chordSequenceRef.current[chordIndexRef.current];
+          if (activeChord) {
+            const label = activeChord.id;
+            tel.missedChords.set(label, (tel.missedChords.get(label) ?? 0) + 1);
+          }
+          if (chordWrongSeenRef.current) {
+            chordWrongSeenRef.current = false;
+          }
+        } else {
+          tel.seenFirstBeat = true;
+          if (chordWrongSeenRef.current) {
+            chordWrongSeenRef.current = false;
+          }
         }
       }
     },
@@ -458,6 +504,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     chordIndexRef.current = 0;
     setCompletedCycles(0);
     resetChordAttempt();
+    resetChordTelemetry(bpmRef.current);
     if (speedRampConfig.enabled) {
       const fresh = createInitialSpeedRampState(speedRampConfig, GALLOP_BPM_RAMP_BOUNDS);
       setSpeedRampState(fresh);
@@ -473,6 +520,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     chordIndexRef.current = 0;
     setCompletedCycles(0);
     resetChordAttempt();
+    resetChordTelemetry(bpmRef.current);
   };
 
   const handleChangeBeatsPerChord = (nextBeats: 1 | 2 | 4) => {
@@ -502,14 +550,24 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     isActive: isRunning,
     spec: chordSpec,
     sessionKey: chordSpec.itemId,
-    getMetrics: () => ({
-      bpm,
-      peakBpm: bpm,
-      completedCycles: completedCycles > 0 ? completedCycles : undefined,
-      usedGuitarInput: hasAudioFramesRef.current || desktopGoodStreakRef.current > 0,
-      usedSpeedRamp: speedRampConfig.enabled,
-      detail: `${activeProgression.roman} · ${beatsPerChord}b/chord`,
-    }),
+    getMetrics: () => {
+      const tel = chordTelemetryRef.current;
+      const attempts = tel.hits + tel.misses;
+      return {
+        bpm,
+        peakBpm: Math.max(tel.peakBpm, bpm),
+        accuracyPct: attempts > 0 ? Math.round((tel.hits / attempts) * 100) : undefined,
+        hits: tel.hits > 0 ? tel.hits : undefined,
+        misses: tel.misses > 0 ? tel.misses : undefined,
+        attempts: attempts > 0 ? attempts : undefined,
+        bestStreak: tel.bestStreak > 0 ? tel.bestStreak : undefined,
+        missedTargets: buildTopMissedTargets(tel.missedChords),
+        completedCycles: completedCycles > 0 ? completedCycles : undefined,
+        usedGuitarInput: hasAudioFramesRef.current || desktopGoodStreakRef.current > 0,
+        usedSpeedRamp: speedRampConfig.enabled,
+        detail: `${activeProgression.roman} · ${beatsPerChord}b/chord`,
+      };
+    },
   });
 
   return (

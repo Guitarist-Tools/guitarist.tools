@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { formatEighthSlotLabel } from '../../domain/practiceActivity';
+import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -178,6 +180,8 @@ export function StrummingPatternsDrill() {
   const missedSlotsRef = useRef<Set<number>>(new Set());
   const extraSlotsRef = useRef<Set<number>>(new Set());
   const passAccuraciesRef = useRef<number[]>([]);
+  const sessionBarAccuraciesRef = useRef<number[]>([]);
+  const telemetryRef = useRef<RhythmTelemetryAccumulator>(new RhythmTelemetryAccumulator());
   const hasAudioFramesRef = useRef(false);
   const lastAudioEvalMsRef = useRef(0);
   const chordSoundValidRef = useRef(false);
@@ -213,6 +217,7 @@ export function StrummingPatternsDrill() {
       const clamped = Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(nextRaw)));
       setBpm(clamped);
       bpmRef.current = clamped;
+      telemetryRef.current.noteBpm(clamped);
       updateExercisePrefs('strumming', { bpm: clamped });
       setSpeedRampState((prev) => {
         const nextState: SpeedRampState = {
@@ -296,6 +301,10 @@ export function StrummingPatternsDrill() {
           );
           setLastBarAccuracy(acc);
           passAccuraciesRef.current.push(acc);
+          sessionBarAccuraciesRef.current.push(acc);
+          if (sessionBarAccuraciesRef.current.length > 400) {
+            sessionBarAccuraciesRef.current.shift();
+          }
 
           const { nextIndex, completedCycle } = advanceOpenChordCycle(
             chordIndexRef.current,
@@ -347,6 +356,10 @@ export function StrummingPatternsDrill() {
           nextMissed.add(prevSlot);
           missedSlotsRef.current = nextMissed;
           setMissedSlots(nextMissed);
+          telemetryRef.current.recordHit({
+            grade: 'off',
+            slotLabel: `Strum ${formatEighthSlotLabel(prevSlot)}`,
+          });
           if (practiceModeRef.current === 'muted') {
             setChordStatus('wrong');
           }
@@ -434,11 +447,16 @@ export function StrummingPatternsDrill() {
       );
       if (!match) return;
 
+      const deltaMs = onsetMs - (slotTimes[match.slotIndex] ?? onsetMs);
       if (match.kind === 'hit') {
         const nextHits = new Set(hitSlotsRef.current);
         nextHits.add(match.slotIndex);
         hitSlotsRef.current = nextHits;
         setHitSlots(nextHits);
+        telemetryRef.current.recordHit({
+          grade: Math.abs(deltaMs) <= 28 ? 'tight' : 'close',
+          deltaMs,
+        });
         if (missedSlotsRef.current.has(match.slotIndex)) {
           const nextMissed = new Set(missedSlotsRef.current);
           nextMissed.delete(match.slotIndex);
@@ -453,6 +471,11 @@ export function StrummingPatternsDrill() {
         nextExtras.add(match.slotIndex);
         extraSlotsRef.current = nextExtras;
         setExtraSlots(nextExtras);
+        telemetryRef.current.recordHit({
+          grade: 'off',
+          deltaMs,
+          slotLabel: `Rest ${formatEighthSlotLabel(match.slotIndex)}`,
+        });
         if (practiceModeRef.current === 'muted') {
           setChordStatus('wrong');
         }
@@ -548,6 +571,8 @@ export function StrummingPatternsDrill() {
     primeLivePitchAudioContext();
     hasAudioFramesRef.current = false;
     passAccuraciesRef.current = [];
+    sessionBarAccuraciesRef.current = [];
+    telemetryRef.current.reset(bpmRef.current);
     setChordIndex(0);
     chordIndexRef.current = 0;
     setCompletedCycles(0);
@@ -641,15 +666,15 @@ export function StrummingPatternsDrill() {
     spec: strumSpec,
     sessionKey: `${strumSpec.itemId}:${practiceMode}`,
     getMetrics: () => {
-      const accs = passAccuraciesRef.current;
-      const meanAcc =
-        accs.length > 0
-          ? Math.round((accs.reduce((s, a) => s + a, 0) / accs.length) * 10) / 10
-          : lastBarAccuracy ?? undefined;
+      const hitMetrics = telemetryRef.current.toMetrics(bpm);
+      const barAccs = sessionBarAccuraciesRef.current;
+      const meanBarAcc =
+        barAccs.length > 0
+          ? Math.round((barAccs.reduce((s, a) => s + a, 0) / barAccs.length) * 10) / 10
+          : lastBarAccuracy ?? hitMetrics.accuracyPct;
       return {
-        bpm,
-        peakBpm: bpm,
-        accuracyPct: meanAcc,
+        ...hitMetrics,
+        accuracyPct: meanBarAcc,
         completedCycles: completedCycles > 0 ? completedCycles : undefined,
         usedGuitarInput: hasAudioFramesRef.current,
         usedSpeedRamp: speedRampConfig.enabled,

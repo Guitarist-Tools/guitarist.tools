@@ -1,7 +1,8 @@
 import type { LocaleCode } from '../i18n/catalog';
 import type { LandingTranslationKey } from '../i18n/landing/en';
 
-export type MockKind = 'songs' | 'tabs' | 'rigs';
+export type MockKind = 'songs' | 'tabs' | 'rigs' | 'tools' | 'analytics' | 'scales-compact';
+export type LandingInstrument = 'guitar' | 'bass';
 export type TextResolver = (key: LandingTranslationKey, fallback: string) => string;
 
 interface SidebarNavItem {

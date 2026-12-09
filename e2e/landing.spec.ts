@@ -1,0 +1,168 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+
+test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () => {
+  test('Hero tabs, Guitar/Bass mode switcher, and authentic mocks work end-to-end', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem('color-scheme', 'dark');
+    });
+    await page.goto('/');
+
+    // 1. Songs Studio active by default with named markers
+    const heroSongs = page.locator('[data-hero-mock="songs"]');
+    await expect(heroSongs).toBeVisible();
+    const introMarker = heroSongs.locator('[data-song-marker="0"]');
+    await introMarker.click();
+    await expect(introMarker).toHaveAttribute('aria-pressed', 'true');
+
+    // 2. Tabs Editor: 6-string Guitar -> 4-string Bass + clickable note cell
+    await page.click('[data-showcase-tab="tabs"]');
+    const heroTabs = page.locator('[data-hero-mock="tabs"]');
+    await expect(heroTabs).toBeVisible();
+    await expect(heroTabs.locator('[data-tabs-strings]')).toContainText('6-Str');
+
+    const secondNote = heroTabs.locator('[data-tab-cell="0:1"]');
+    await secondNote.click();
+    await expect(secondNote).toHaveClass(/is-selected-cell/);
+
+    await page.click('[data-hero-instrument="bass"]');
+    await expect(heroTabs.locator('[data-tabs-strings]')).toContainText('4-Str');
+    await expect(heroTabs.locator('[data-tabs-rig-name]')).toContainText('Classic P-Bass Clean');
+
+    // 3. NAM Rigs: Bass rig -> Guitar rig + pedal bypass & pickup toggle
+    await page.click('[data-showcase-tab="rigs"]');
+    const heroRigs = page.locator('[data-hero-mock="rigs"]');
+    await expect(heroRigs).toBeVisible();
+    await expect(heroRigs.locator('[data-rig-chain-text]')).toContainText('JC-120 NAM');
+
+    const firstBassPedal = heroRigs.locator('[data-rig-pedal]').first();
+    await expect(firstBassPedal).toHaveAttribute('aria-pressed', 'true');
+    await firstBassPedal.click();
+    await expect(firstBassPedal).toHaveAttribute('aria-pressed', 'false');
+
+    await page.click('[data-hero-instrument="guitar"]');
+    await expect(heroRigs.locator('[data-rig-chain-text]')).toContainText('5150 III NAM');
+    const neckPickup = heroRigs.locator('[data-rig-pickup]').nth(1);
+    await neckPickup.click();
+    await expect(neckPickup).toHaveAttribute('aria-pressed', 'true');
+
+    // 4. Scale Explorer: 24-fret neck, scale switch, chord tone & left-handed toggle
+    await page.click('[data-showcase-tab="scales"]');
+    const heroScales = page.locator('[data-hero-mock="scales"]');
+    await expect(heroScales).toBeVisible();
+    await heroScales.locator('[data-sc-scale="harmMin"]').click();
+    await expect(heroScales.locator('.gmsc-title')).toHaveText('E Harmonic Minor');
+    await heroScales.locator('[data-sc-lefty]').click();
+    await expect(heroScales.locator('.gmsc-meta')).toContainText('Left-Handed');
+
+    // 5. Spotlight Cards: Frontier telemetry click & compact Scale Explorer instrument switch
+    const analytics = page.locator('[data-app-mock="analytics"]');
+    await analytics.locator('[data-frontier-idx="9"]').click();
+    await expect(analytics).toContainText('162 BPM · 72%');
+
+    const compactScales = page.locator('[data-app-mock="scales-compact"]');
+    await expect(compactScales.locator('.gmsc-meta')).toContainText('4-String Bass');
+    await compactScales.locator('[data-sc-inst="guitar"]').click();
+    await expect(compactScales.locator('.gmsc-meta')).toContainText('Standard E (E A D G B E)');
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('preserves non-English localization and keyboard focus across interactive mock updates', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('color-scheme', 'dark');
+    });
+    await page.goto('/');
+
+    // Switch landing page language to German (de)
+    await page.selectOption('#lang-select', 'de');
+    await expect(page.locator('[data-showcase-tab="scales"]')).toHaveText('Skalen-Explorer');
+
+    // Keyboard arrow navigation on Hero tablist -> Tabs -> Rigs -> Scale Explorer
+    const songsTab = page.locator('[data-showcase-tab="songs"]');
+    await songsTab.focus();
+    await page.keyboard.press('End');
+    await expect(page.locator('[data-showcase-tab="scales"]')).toBeFocused();
+    await expect(page.locator('[data-hero-mock="scales"]')).toBeVisible();
+
+    // Scale Explorer retains German labels and keyboard focus after interacting
+    const heroScales = page.locator('[data-hero-mock="scales"]');
+    const leftyBtn = heroScales.locator('[data-sc-lefty]');
+    await expect(leftyBtn).toContainText('Linkshänder');
+    await leftyBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(leftyBtn).toBeFocused();
+    await expect(leftyBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(leftyBtn).toContainText('Linkshänder');
+    await expect(heroScales.locator('.gmsc-legend')).toContainText('Grundton (1)');
+
+    // Analytics Frontier retains German labels and keyboard focus on dot Enter activation
+    const analytics = page.locator('[data-app-mock="analytics"]');
+    await expect(analytics.locator('.gma-title')).toHaveText('Tempo-vs.-Genauigkeit-Grenze');
+    const breakdownDot = analytics.locator('[data-frontier-idx="9"]');
+    await breakdownDot.focus();
+    await page.keyboard.press('Enter');
+    await expect(breakdownDot).toBeFocused();
+    await expect(breakdownDot).toHaveAttribute('aria-pressed', 'true');
+    await expect(analytics.locator('.gma-title')).toHaveText('Tempo-vs.-Genauigkeit-Grenze');
+    await expect(analytics).toContainText('162 BPM · 72%');
+
+    // Rig Builder preserves German preset & rail labels across Guitar -> Bass -> Guitar toggles
+    await page.click('[data-showcase-tab="rigs"]');
+    const heroRigs = page.locator('[data-hero-mock="rigs"]');
+    await expect(heroRigs.locator('[data-rig-preset-count]')).toHaveText('Gespeicherte Rigs (8)');
+    await page.click('[data-hero-instrument="bass"]');
+    await expect(heroRigs.locator('[data-rig-preset-count]')).toHaveText('Gespeicherte Rigs (3)');
+    await expect(heroRigs.locator('[data-i18n="mock.rig.addPedal"]')).toHaveText('Pedal hinzufügen');
+    await page.click('[data-hero-instrument="guitar"]');
+    await expect(heroRigs.locator('[data-i18n="mock.rig.addFx"]')).toHaveText('FX hinzufügen');
+
+    // Tabs Editor preserves German doc title when switching back to Guitar
+    await page.click('[data-showcase-tab="tabs"]');
+    await expect(page.locator('[data-hero-mock="tabs"] [data-tabs-doc-title]')).toHaveText(
+      'E-Moll-Pentatonik Bend & Legato',
+    );
+  });
+
+  test('passes WCAG 2.1 AA with zero horizontal overflow on desktop and mobile in dark & light themes', async ({
+    page,
+  }) => {
+    for (const theme of ['dark', 'light'] as const) {
+      await page.setViewportSize({ width: 1280, height: 820 });
+      await page.addInitScript((t) => {
+        window.localStorage.setItem('color-scheme', t);
+      }, theme);
+      await page.goto('/');
+
+      const desktopOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(desktopOverflow, `desktop ${theme} horizontal overflow`).toBe(0);
+
+      const axe = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+        .analyze();
+      const severe = axe.violations.filter(
+        (v) => v.impact === 'critical' || v.impact === 'serious',
+      );
+      expect(severe, `WCAG AA violations (${theme})`).toEqual([]);
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    for (const tab of ['songs', 'tabs', 'rigs', 'scales'] as const) {
+      await page.click(`[data-showcase-tab="${tab}"]`);
+      const mobileOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(mobileOverflow, `mobile 390px overflow on ${tab}`).toBe(0);
+    }
+  });
+});

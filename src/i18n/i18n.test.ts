@@ -1,8 +1,10 @@
 import indexHtml from '../../index.html?raw';
+import landingAnalyticsMockSource from '../landing/landingAnalyticsMock.ts?raw';
 import landingMockShellSource from '../landing/landingMockShell.ts?raw';
+import landingRigFacadeSource from '../landing/landingRigFacade.ts?raw';
+import landingScaleExplorerMockSource from '../landing/landingScaleExplorerMock.ts?raw';
 import landingSongsMockSource from '../landing/landingSongsMock.ts?raw';
 import landingTabsMockSource from '../landing/landingTabsMock.ts?raw';
-import landingRigFacadeSource from '../landing/landingRigFacade.ts?raw';
 import { describe, expect, it } from 'vitest';
 import { parseBackup, serializeBackup } from '../domain/backup';
 import { createInitialPracticeData, normalizePracticeData } from '../state/storage';
@@ -86,6 +88,8 @@ describe('i18n catalog & zero-overhead loader', () => {
       landingSongsMockSource,
       landingTabsMockSource,
       landingRigFacadeSource,
+      landingScaleExplorerMockSource,
+      landingAnalyticsMockSource,
     ].join('\n');
     const mockKeys = [...allMockSources.matchAll(/data-i18n="(mock\.[^"]+)"/g)].map(
       (m) => m[1]!,

@@ -5,12 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
-      content="guitarist.tools is a free, open source practice studio I use for my own daily practice. Separate songs into stems with a smart metronome, write tabs, and play them back with NAM rigs."
+      content="guitarist.tools is a free, open source practice studio for guitar and bass. Separate songs into stems with a smart metronome, write 4–8 string tabs, explore 24-fret theory, and jam through NAM rigs."
     />
-    <meta property="og:title" content="guitarist.tools — Practice guitar and author tabs" />
+    <meta property="og:title" content="guitarist.tools — Practice guitar, bass, and author tabs" />
     <meta
       property="og:description"
-      content="Free, open-source guitar practice studio with local song track extraction, smart metronome, Guitar Pro-style tab authoring, and Neural Amp Modeling rigs."
+      content="Free, open-source guitar and bass practice studio with local stem extraction, smart metronome, 4–8 string tab authoring, 24-fret Scale Explorer, and Neural Amp Modeling rigs."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://guitarist.tools/" />
@@ -201,15 +201,15 @@
             <div class="hero-copy">
               <div class="eyebrow-pill">
                 <span class="eyebrow-dot" aria-hidden="true"></span>
-                <span data-i18n="hero.eyebrow">Free &amp; Open Source · 11 Languages</span>
+                <span data-i18n="hero.eyebrow">Free &amp; Open Source · Guitar &amp; Bass · 11 Languages</span>
               </div>
 
-              <h1 class="hero-title" data-i18n="hero.title">Practice guitar and author tabs</h1>
+              <h1 class="hero-title" data-i18n="hero.title">Practice guitar, bass, and author tabs</h1>
 
               <p class="hero-subtitle" data-i18n="hero.subtitle">
-                <strong>guitarist.tools</strong> is a free, open source practice studio I use for my
-                own daily practice. Separate songs into stems with a smart metronome, write tabs,
-                and play them back with NAM rigs.
+                <strong>guitarist.tools</strong> is a free, open source practice studio I use every
+                day. Separate songs into stems, write 4–8 string tabs, explore 24-fret theory, and
+                jam through NAM rigs.
               </p>
 
               <div class="cta-group">
@@ -237,37 +237,82 @@
             </div>
 
             <div class="hero-showcase">
-              <div class="showcase-tabs" role="tablist" aria-label="Preview application screens">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected="true"
-                  data-showcase-tab="songs"
-                  data-i18n="showcase.tabSongs"
-                  class="showcase-tab showcase-tab-active"
+              <div class="showcase-controls-bar">
+                <div class="showcase-tabs" role="tablist" aria-label="Preview application screens">
+                  <button
+                    type="button"
+                    role="tab"
+                    tabindex="0"
+                    aria-selected="true"
+                    data-showcase-tab="songs"
+                    data-i18n="showcase.tabSongs"
+                    class="showcase-tab showcase-tab-active"
+                  >
+                    Songs Studio
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    tabindex="-1"
+                    aria-selected="false"
+                    data-showcase-tab="tabs"
+                    data-i18n="showcase.tabTabs"
+                    class="showcase-tab"
+                  >
+                    Tabs Editor
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    tabindex="-1"
+                    aria-selected="false"
+                    data-showcase-tab="rigs"
+                    data-i18n="showcase.tabRigs"
+                    class="showcase-tab"
+                  >
+                    NAM Rigs
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    tabindex="-1"
+                    aria-selected="false"
+                    data-showcase-tab="scales"
+                    data-i18n="showcase.tabScales"
+                    class="showcase-tab"
+                  >
+                    Scale Explorer
+                  </button>
+                </div>
+
+                <div
+                  class="showcase-instrument-switch"
+                  role="radiogroup"
+                  aria-label="Preview instrument workspace"
                 >
-                  Track Extraction &amp; Smart Metronome
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected="false"
-                  data-showcase-tab="tabs"
-                  data-i18n="showcase.tabTabs"
-                  class="showcase-tab"
-                >
-                  Tab Authoring &amp; Playback
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected="false"
-                  data-showcase-tab="rigs"
-                  data-i18n="showcase.tabRigs"
-                  class="showcase-tab"
-                >
-                  Neural Amp Rigs
-                </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    tabindex="0"
+                    aria-checked="true"
+                    data-hero-instrument="guitar"
+                    class="showcase-inst-btn showcase-inst-active"
+                  >
+                    <span class="showcase-inst-dot" aria-hidden="true"></span>
+                    <span data-i18n="showcase.instGuitar">Guitar</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    tabindex="-1"
+                    aria-checked="false"
+                    data-hero-instrument="bass"
+                    class="showcase-inst-btn"
+                  >
+                    <span class="showcase-inst-dot" aria-hidden="true"></span>
+                    <span data-i18n="showcase.instBass">Bass</span>
+                  </button>
+                </div>
               </div>
 
               <figure class="shot-frame">
@@ -300,6 +345,14 @@
                     data-app-mock="rigs"
                     role="region"
                     aria-label="Interactive preview of Rig Builder"
+                    hidden
+                  ></div>
+                  <div
+                    class="app-mock-host"
+                    data-hero-mock="scales"
+                    data-app-mock="tools"
+                    role="region"
+                    aria-label="Interactive preview of 24-fret Scale Explorer"
                     hidden
                   ></div>
                 </div>
@@ -347,7 +400,7 @@
                     </li>
                     <li>
                       <span class="material-symbols-outlined" aria-hidden="true">check</span>
-                      <span data-i18n="feat1.b3">Variable speed, section looping, synced tabs, and play-along video recording</span>
+                      <span data-i18n="feat1.b3">Named markers, saved loop sections, custom cover artwork, synced tabs &amp; video</span>
                     </li>
                   </ul>
                 </div>
@@ -387,7 +440,7 @@
                   <ul class="feature-bullets">
                     <li>
                       <span class="material-symbols-outlined" aria-hidden="true">check</span>
-                      <span data-i18n="feat2.b1">Multi-track tab editor with full articulations, timing, and folder organization</span>
+                      <span data-i18n="feat2.b1">Multi-track 4–8 string guitar &amp; bass tabs with full articulations and folders</span>
                     </li>
                     <li>
                       <span class="material-symbols-outlined" aria-hidden="true">check</span>
@@ -443,7 +496,7 @@
                     </li>
                     <li>
                       <span class="material-symbols-outlined" aria-hidden="true">check</span>
-                      <span data-i18n="feat3.b3">Built-in presets ready out of the box plus custom .nam file import</span>
+                      <span data-i18n="feat3.b3">Guitar &amp; bass presets, custom .nam import, plus a standalone native GPU rig</span>
                     </li>
                   </ul>
                 </div>
@@ -467,38 +520,73 @@
               </article>
             </div>
 
-            <div class="pills-grid">
-              <div class="pill-card">
-                <span class="material-symbols-outlined pill-icon" aria-hidden="true">play_circle</span>
-                <h3 class="pill-title" data-i18n="pill1.title">Daily Practice Routines</h3>
-                <p class="pill-copy" data-i18n="pill1.copy">
-                  Build structured routines, run timed sessions, and track streaks and BPM personal
-                  bests.
-                </p>
+            <!-- 2-Up Visual Spotlight (04 Practice Analytics + 05 Guitar/Bass & Theory) -->
+            <div class="spotlight-grid">
+              <article class="spotlight-card">
+                <div
+                  class="spotlight-media"
+                  data-app-mock="analytics"
+                  role="region"
+                  aria-label="Interactive Speed vs. Accuracy Frontier preview"
+                ></div>
+                <div class="spotlight-body">
+                  <span class="spotlight-kicker" data-i18n="spot1.kicker">04 · Practice Analytics &amp; Drills</span>
+                  <h3 class="spotlight-title" data-i18n="spot1.title">Measure mastery, clean BPM ceilings, and timing drift</h3>
+                  <p class="spotlight-copy" data-i18n="spot1.copy">
+                    Live pitch and rhythm telemetry feeds a Skill Balance Radar, 9-drill mastery
+                    grid, and Speed-vs-Accuracy Frontier so you know exactly where tempo breaks
+                    down.
+                  </p>
+                </div>
+              </article>
+
+              <article class="spotlight-card">
+                <div
+                  class="spotlight-media"
+                  data-app-mock="scales-compact"
+                  role="region"
+                  aria-label="Interactive Guitar and Bass Scale Explorer preview"
+                ></div>
+                <div class="spotlight-body">
+                  <span class="spotlight-kicker" data-i18n="spot2.kicker">05 · Guitar &amp; Bass · Classic to Advanced</span>
+                  <h3 class="spotlight-title" data-i18n="spot2.title">Two orthogonal modes—never lose your place</h3>
+                  <p class="spotlight-copy" data-i18n="spot2.copy">
+                    Flip between Guitar &amp; Bass (4–8 strings, 20 Hz DSP, bass NAM rigs) and
+                    Classic CAGED vs. Advanced 24-fret modal theory with park-on-switch workspace
+                    state.
+                  </p>
+                </div>
+              </article>
+            </div>
+
+            <div class="spec-bar">
+              <div class="spec-item">
+                <span class="material-symbols-outlined spec-icon" aria-hidden="true">bookmark</span>
+                <div class="spec-text">
+                  <strong data-i18n="pill1.title">Song Markers &amp; Artwork</strong>
+                  <span data-i18n="pill1.copy">Named loop sections &amp; custom covers</span>
+                </div>
               </div>
-              <div class="pill-card">
-                <span class="material-symbols-outlined pill-icon" aria-hidden="true">graphic_eq</span>
-                <h3 class="pill-title" data-i18n="pill2.title">Technique Drills</h3>
-                <p class="pill-copy" data-i18n="pill2.copy">
-                  Live pitch &amp; rhythm feedback for gallops, bend intonation, legato, and scale
-                  heatmaps.
-                </p>
+              <div class="spec-item">
+                <span class="material-symbols-outlined spec-icon" aria-hidden="true">flip</span>
+                <div class="spec-text">
+                  <strong data-i18n="pill2.title">Left-Handed Mode</strong>
+                  <span data-i18n="pill2.copy">Mirrored fretboards app-wide</span>
+                </div>
               </div>
-              <div class="pill-card">
-                <span class="material-symbols-outlined pill-icon" aria-hidden="true">straighten</span>
-                <h3 class="pill-title" data-i18n="pill3.title">Tuner &amp; CAGED Fretboard</h3>
-                <p class="pill-copy" data-i18n="pill3.copy">
-                  Chromatic tuner, standalone metronome, and interactive CAGED shapes for 6, 7, or 8
-                  strings.
-                </p>
+              <div class="spec-item">
+                <span class="material-symbols-outlined spec-icon" aria-hidden="true">electric_bolt</span>
+                <div class="spec-text">
+                  <strong data-i18n="pill3.title">Standalone GPU Rig</strong>
+                  <span data-i18n="pill3.copy">Native low-latency NAM app</span>
+                </div>
               </div>
-              <div class="pill-card">
-                <span class="material-symbols-outlined pill-icon" aria-hidden="true">lock_open</span>
-                <h3 class="pill-title" data-i18n="pill4.title">Local-First &amp; Free Forever</h3>
-                <p class="pill-copy" data-i18n="pill4.copy">
-                  No accounts, no cloud lock-in, no subscriptions. Everything lives locally on your
-                  device.
-                </p>
+              <div class="spec-item">
+                <span class="material-symbols-outlined spec-icon" aria-hidden="true">lock_open</span>
+                <div class="spec-text">
+                  <strong data-i18n="pill4.title">Local-First &amp; Portable</strong>
+                  <span data-i18n="pill4.copy">Zero accounts · Windows ZIP</span>
+                </div>
               </div>
             </div>
           </div>

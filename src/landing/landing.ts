@@ -10,10 +10,12 @@ import { loadLandingDictionary } from '../i18n/landing/loader';
 import {
   activateLiveRigMock,
   initAppMocks,
+  setHeroLandingInstrument,
   stopLandingSongPlayback,
   stopLandingTabPlayback,
   syncMockDynamicTranslations,
 } from './landingMocks';
+import type { LandingInstrument } from './landingMockShell';
 
 const THEME_KEY = 'color-scheme';
 const YOUTUBE_ID = 'UYn9fmuRc7U';
@@ -44,9 +46,16 @@ const SHOWCASE_SCREENS: Record<string, ShowcaseMeta> = {
     defaultTitle: 'guitarist.tools — Rig Builder',
     defaultBadge: 'Web & Desktop',
   },
+  scales: {
+    titleKey: 'showcase.titleScales',
+    badgeKey: 'showcase.badgeWebDesktop',
+    defaultTitle: 'guitarist.tools — Scale Explorer',
+    defaultBadge: 'Web & Desktop',
+  },
 };
 
 let activeShowcaseId = 'songs';
+let activeHeroInstrument: LandingInstrument = 'guitar';
 let activeLandingDict: LandingDictionary | null = null;
 let englishHtmlSnapshot: Map<HTMLElement, string> | null = null;
 let englishDocTitle: string | null = null;
@@ -89,7 +98,12 @@ function syncActiveShowcaseHeader(): void {
   const titleEl = document.getElementById('hero-shot-title');
   const badgeEl = document.getElementById('hero-shot-badge');
   if (titleEl) {
-    titleEl.textContent = resolveLandingText(meta.titleKey, meta.defaultTitle);
+    const baseTitle = resolveLandingText(meta.titleKey, meta.defaultTitle);
+    const instSuffix =
+      activeHeroInstrument === 'bass'
+        ? ` · ${resolveLandingText('showcase.instBass', 'Bass')}`
+        : '';
+    titleEl.textContent = `${baseTitle}${instSuffix}`;
   }
   if (badgeEl) {
     badgeEl.textContent = resolveLandingText(meta.badgeKey, meta.defaultBadge);
@@ -203,39 +217,104 @@ function initShowcaseTabs(): void {
   const panels = Array.from(document.querySelectorAll<HTMLElement>('[data-hero-mock]'));
   if (tabs.length === 0 || panels.length === 0) return;
 
+  const activateTab = (tab: HTMLButtonElement) => {
+    const id = tab.dataset.showcaseTab;
+    if (!id || !(id in SHOWCASE_SCREENS)) return;
+    activeShowcaseId = id;
+
+    for (const candidate of tabs) {
+      const isActive = candidate === tab;
+      candidate.setAttribute('aria-selected', String(isActive));
+      candidate.tabIndex = isActive ? 0 : -1;
+      candidate.classList.toggle('showcase-tab-active', isActive);
+    }
+
+    if (id !== 'tabs') {
+      stopLandingTabPlayback();
+    }
+    if (id !== 'songs') {
+      stopLandingSongPlayback();
+    }
+
+    for (const panel of panels) {
+      const isTarget = panel.dataset.heroMock === id;
+      panel.hidden = !isTarget;
+      if (isTarget) {
+        panel.dispatchEvent(new Event('gm:sync-stage'));
+      }
+      // Strictly lazy-load the NAM audio engine ONLY when user opens the Tabs or Rigs showcase tab
+      if (isTarget && (id === 'rigs' || id === 'tabs')) {
+        activateLiveRigMock(panel);
+      }
+    }
+
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    window.dispatchEvent(new Event('resize'));
+    syncActiveShowcaseHeader();
+  };
+
   for (const tab of tabs) {
-    tab.addEventListener('click', () => {
-      const id = tab.dataset.showcaseTab;
-      if (!id || !(id in SHOWCASE_SCREENS)) return;
-      activeShowcaseId = id;
-
-      for (const candidate of tabs) {
-        const isActive = candidate === tab;
-        candidate.setAttribute('aria-selected', String(isActive));
-        candidate.classList.toggle('showcase-tab-active', isActive);
-      }
-
-      if (id !== 'tabs') {
-        stopLandingTabPlayback();
-      }
-      if (id !== 'songs') {
-        stopLandingSongPlayback();
-      }
-
-      for (const panel of panels) {
-        const isTarget = panel.dataset.heroMock === id;
-        panel.hidden = !isTarget;
-        if (isTarget) {
-          panel.dispatchEvent(new Event('gm:sync-stage'));
-        }
-        // Strictly lazy-load the NAM audio engine ONLY when user opens the Tabs or Rigs showcase tab
-        if (isTarget && (id === 'rigs' || id === 'tabs')) {
-          activateLiveRigMock(panel);
+    tab.addEventListener('click', () => activateTab(tab));
+    tab.addEventListener('keydown', (e) => {
+      const idx = tabs.indexOf(tab);
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx >= 0) {
+        e.preventDefault();
+        const nextTab = tabs[nextIdx];
+        if (nextTab) {
+          activateTab(nextTab);
+          nextTab.focus();
         }
       }
+    });
+  }
 
-      window.dispatchEvent(new Event('resize'));
-      syncActiveShowcaseHeader();
+  // Hero Guitar | Bass mode toggle (radiogroup with roving tabindex + arrow keys)
+  const instBtns = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-hero-instrument]'),
+  );
+  const activateInstrument = (btn: HTMLButtonElement) => {
+    const next = btn.dataset.heroInstrument as LandingInstrument | undefined;
+    if (next !== 'guitar' && next !== 'bass') return;
+    activeHeroInstrument = next;
+    for (const candidate of instBtns) {
+      const isActive = candidate === btn;
+      candidate.setAttribute('aria-checked', String(isActive));
+      candidate.tabIndex = isActive ? 0 : -1;
+      candidate.classList.toggle('showcase-inst-active', isActive);
+    }
+    setHeroLandingInstrument(next);
+    syncActiveShowcaseHeader();
+    // Sync proportional stage height if Bass/Guitar tab staff height changed
+    for (const panel of panels) {
+      if (!panel.hidden) {
+        panel.dispatchEvent(new Event('gm:sync-stage'));
+      }
+    }
+  };
+
+  for (const btn of instBtns) {
+    btn.addEventListener('click', () => activateInstrument(btn));
+    btn.addEventListener('keydown', (e) => {
+      if (
+        e.key === 'ArrowRight' ||
+        e.key === 'ArrowLeft' ||
+        e.key === 'ArrowDown' ||
+        e.key === 'ArrowUp'
+      ) {
+        e.preventDefault();
+        const idx = instBtns.indexOf(btn);
+        const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+        const nextBtn = instBtns[(idx + step + instBtns.length) % instBtns.length];
+        if (nextBtn) {
+          activateInstrument(nextBtn);
+          nextBtn.focus();
+        }
+      }
     });
   }
 }

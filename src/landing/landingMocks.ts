@@ -1,13 +1,19 @@
 import type { LocaleCode } from '../i18n/catalog';
+import { mountAnalyticsMock } from './landingAnalyticsMock';
 import {
   notifyMockLocaleChanged,
   resolveMockText,
   subscribeMockLocale,
+  type LandingInstrument,
   type MockKind,
   type TextResolver,
 } from './landingMockShell';
 import type { NamEngineStatus } from './landingRigAudio';
-import { mountRigFacadeMock } from './landingRigFacade';
+import { mountRigFacadeMock, type RigFacadeController } from './landingRigFacade';
+import {
+  mountScaleExplorerMock,
+  type ScaleExplorerMockController,
+} from './landingScaleExplorerMock';
 import { DEMO_SONG_META, type DemoStemId } from './landingSongData';
 import {
   mountSongsStudioMock,
@@ -15,6 +21,7 @@ import {
   type SongsMockViewState,
 } from './landingSongsMock';
 import {
+  DEMO_BASS_TAB_BARS,
   DEMO_TAB_BARS,
   DEMO_TAB_BPM,
   mountTabsEditorMock,
@@ -31,6 +38,15 @@ let songAudioSubscribed = false;
 
 const tabControllers: TabsMockController[] = [];
 const songControllers: SongsMockController[] = [];
+const heroInstrumentListeners: Array<(inst: LandingInstrument) => void> = [];
+let heroInstrument: LandingInstrument = 'guitar';
+
+export function setHeroLandingInstrument(inst: LandingInstrument): void {
+  if (heroInstrument === inst) return;
+  stopLandingTabPlayback();
+  heroInstrument = inst;
+  heroInstrumentListeners.forEach((fn) => fn(inst));
+}
 
 let songViewState: SongsMockViewState = {
   isPlaying: false,
@@ -189,17 +205,20 @@ function triggerDistortionRiff(): void {
   void loadRigAudioOnDemand().then((mod) => mod.playDistortionRiff());
 }
 
-function triggerDemoTabPlay(): void {
+function triggerDemoTabPlay(host: HTMLElement, targetCtrl: TabsMockController): void {
   stopLandingSongPlayback();
+  tabControllers.forEach((ctrl) => ctrl.resetCursor());
+  const isHeroBass = host.hasAttribute('data-hero-mock') && heroInstrument === 'bass';
+  const bars = isHeroBass ? DEMO_BASS_TAB_BARS : DEMO_TAB_BARS;
   void loadRigAudioOnDemand().then((mod) => {
     mod.playDemoTab(
-      DEMO_TAB_BARS,
+      bars,
       DEMO_TAB_BPM,
       (barIndex, stepInBar) => {
-        tabControllers.forEach((ctrl) => ctrl.setCursor(barIndex, stepInBar));
+        targetCtrl.setCursor(barIndex, stepInBar);
       },
       () => {
-        tabControllers.forEach((ctrl) => ctrl.resetCursor());
+        targetCtrl.resetCursor();
       },
     );
   });
@@ -228,6 +247,7 @@ export function initAppMocks(): void {
 
   for (const host of hosts) {
     const kind = host.dataset.appMock as MockKind | undefined;
+    const isHero = host.hasAttribute('data-hero-mock');
     if (kind === 'songs') {
       const ctrl = mountSongsStudioMock(
         host,
@@ -242,23 +262,41 @@ export function initAppMocks(): void {
       );
       songControllers.push(ctrl);
       allSongHostMap.set(host, ctrl);
+      if (isHero) {
+        heroInstrumentListeners.push((inst) => ctrl.setInstrument(inst));
+      }
     } else if (kind === 'tabs') {
-      tabControllers.push(
-        mountTabsEditorMock(host, {
-          onPlay: triggerDemoTabPlay,
-          onStop: stopLandingTabPlayback,
-        }),
-      );
-      if (!host.hasAttribute('data-hero-mock')) {
+      const ctrl = mountTabsEditorMock(host, {
+        onPlay: () => triggerDemoTabPlay(host, ctrl),
+        onStop: stopLandingTabPlayback,
+      });
+      tabControllers.push(ctrl);
+      if (isHero) {
+        heroInstrumentListeners.push((inst) => ctrl.setInstrument(inst));
+      } else {
         scrollPreloadHosts.push(host);
       }
     } else if (kind === 'rigs') {
-      mountRigFacadeMock(host, () => {
+      const ctrl: RigFacadeController = mountRigFacadeMock(host, () => {
         triggerDistortionRiff();
       });
-      if (!host.hasAttribute('data-hero-mock')) {
+      if (isHero) {
+        heroInstrumentListeners.push((inst) => ctrl.setInstrument(inst));
+      } else {
         scrollPreloadHosts.push(host);
       }
+    } else if (kind === 'tools') {
+      const ctrl: ScaleExplorerMockController = mountScaleExplorerMock(host, {
+        compact: false,
+        initialInstrument: heroInstrument,
+      });
+      if (isHero) {
+        heroInstrumentListeners.push((inst) => ctrl.setInstrument(inst));
+      }
+    } else if (kind === 'scales-compact') {
+      mountScaleExplorerMock(host, { compact: true, initialInstrument: 'bass' });
+    } else if (kind === 'analytics') {
+      mountAnalyticsMock(host);
     }
   }
 

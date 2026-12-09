@@ -13,6 +13,7 @@ import {
   renderAppSidebarHtml,
   resolveMockText,
   subscribeMockLocale,
+  type LandingInstrument,
 } from './landingMockShell';
 import {
   DEMO_SONG_BEATS,
@@ -77,6 +78,7 @@ export interface SongsMockHandlers {
 export interface SongsMockController {
   readonly syncState: (state: SongsMockViewState) => void;
   readonly renderPlayhead: (currentSec: number, durationSec: number) => void;
+  readonly setInstrument: (inst: LandingInstrument) => void;
 }
 
 function paintStemCanvas(
@@ -150,7 +152,7 @@ export function mountSongsStudioMock(
 ): SongsMockController {
   const stemsHtml = STEM_DEFS.map(
     (stem) => `
-      <li class="gms-stem-row">
+      <li class="gms-stem-row" data-stem-row="${stem.id}">
         <div class="gms-stem-id">
           <span class="gms-stem-bar" style="background:${stem.color}" aria-hidden="true"></span>
           <div class="gms-stem-titles">
@@ -202,8 +204,12 @@ export function mountSongsStudioMock(
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
                 <span data-i18n="mock.songs.backToSongs">Back to Songs</span>
               </span>
-              <div class="gms-artwork" aria-hidden="true">
-                <span class="material-symbols-outlined">album</span>
+              <div class="gms-artwork gms-artwork-cover" aria-hidden="true">
+                <svg viewBox="0 0 48 48" width="100%" height="100%" focusable="false">
+                  <circle cx="24" cy="24" r="14" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1" />
+                  <circle cx="24" cy="24" r="8" fill="none" stroke="rgba(255,255,255,0.48)" stroke-width="1.2" />
+                  <circle cx="24" cy="24" r="2.4" fill="#f4f4f5" />
+                </svg>
               </div>
               <div class="gms-song-info">
                 <div class="gms-song-title">${DEMO_SONG_META.title}</div>
@@ -314,6 +320,14 @@ export function mountSongsStudioMock(
             <!-- Master Beat-Grid Waveform Canvas -->
             <div class="gms-master-wave-wrap gms-wave-static">
               <canvas class="gms-master-canvas" data-songs-master></canvas>
+            </div>
+
+            <!-- Named Song Markers Strip (interactive highlight) -->
+            <div class="gms-markers-bar gm-desktop-only" role="group" aria-label="Saved song section markers">
+              <span class="gms-markers-label" data-i18n="mock.songs.markers">Markers</span>
+              <button type="button" class="gms-marker-chip" data-song-marker="0" aria-pressed="false">0:00 Intro</button>
+              <button type="button" class="gms-marker-chip is-active" data-song-marker="1" aria-pressed="true">0:12 Chorus Loop</button>
+              <button type="button" class="gms-marker-chip" data-song-marker="2" data-marker-solo aria-pressed="false">0:24 Guitar Solo</button>
             </div>
           </div>
 
@@ -554,6 +568,27 @@ export function mountSongsStudioMock(
     });
   });
 
+  const markerBtns = Array.from(host.querySelectorAll<HTMLButtonElement>('[data-song-marker]'));
+  markerBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      markerBtns.forEach((candidate) => {
+        const isActive = candidate === btn;
+        candidate.classList.toggle('is-active', isActive);
+        candidate.setAttribute('aria-pressed', String(isActive));
+      });
+    });
+  });
+
+  const soloMarkerBtn = host.querySelector<HTMLButtonElement>('[data-marker-solo]');
+  const bassRow = host.querySelector<HTMLElement>('[data-stem-row="bass"]');
+
+  const setInstrument = (inst: LandingInstrument) => {
+    bassRow?.classList.toggle('is-instrument-focus', inst === 'bass');
+    if (soloMarkerBtn) {
+      soloMarkerBtn.textContent = inst === 'bass' ? '0:24 Bass Break' : '0:24 Guitar Solo';
+    }
+  };
+
   const ro =
     typeof ResizeObserver !== 'undefined'
       ? new ResizeObserver(() => requestAnimationFrame(rebuildCanvases))
@@ -565,5 +600,6 @@ export function mountSongsStudioMock(
   return {
     syncState,
     renderPlayhead,
+    setInstrument,
   };
 }

@@ -347,7 +347,6 @@ export function RhythmSyncMonitor({
     setJudgments([]);
     setLastJudgment(null);
     setSlotGrades({});
-    telemetryRef.current.reset(nextBpm);
     scheduledTargetsRef.current = [];
     consumedTargetIdsRef.current.clear();
     canvasStateRef.current.markers = [];
@@ -474,6 +473,7 @@ export function RhythmSyncMonitor({
     isActive: isPlaying,
     spec: rhythmSpec,
     sessionKey: `${rhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    onSessionReset: () => telemetryRef.current.reset(bpm),
     getMetrics: () => ({
       ...telemetryRef.current.toMetrics(bpm),
       targetBpm: pattern.graduationBpm,

@@ -422,7 +422,6 @@ export function CallResponseDrill() {
 
   const handleDifficultyChange = (nextDiff: CallResponseDifficulty) => {
     stopSession();
-    telemetryRef.current.reset(bpm);
     updateExercisePrefs('callResponse', { difficulty: nextDiff });
     const nextPat = pickNextCallResponsePattern(nextDiff, bars, pattern.id);
     setPattern(nextPat);
@@ -431,7 +430,6 @@ export function CallResponseDrill() {
 
   const handleBarsChange = (nextBars: CallResponseBars) => {
     stopSession();
-    telemetryRef.current.reset(bpm);
     updateExercisePrefs('callResponse', { bars: nextBars });
     const nextPat = pickNextCallResponsePattern(difficulty, nextBars, pattern.id);
     setPattern(nextPat);
@@ -501,6 +499,10 @@ export function CallResponseDrill() {
     isActive: phase !== 'idle',
     spec: callResponseSpec,
     sessionKey: `${callResponseSpec.itemId}:${bars}`,
+    onSessionReset: () => {
+      telemetryRef.current.reset(bpm);
+      setStats(EMPTY_STATS);
+    },
     getMetrics: () => {
       const hitMetrics = telemetryRef.current.toMetrics(bpm);
       return {

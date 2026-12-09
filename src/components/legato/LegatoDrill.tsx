@@ -182,10 +182,6 @@ export function LegatoDrill({
   const fretSelectId = useId();
   const stringSelectId = useId();
 
-  useEffect(() => {
-    trackerRef.current.setSteps(steps);
-  }, [steps]);
-
   const handleReset = useCallback(() => {
     trackerRef.current.reset();
     setProgress(INITIAL_PROGRESS);
@@ -197,7 +193,6 @@ export function LegatoDrill({
     } else {
       updateExercisePrefs('legato', { drillId: nextId });
     }
-    setProgress(INITIAL_PROGRESS);
   };
 
   const handleChangeFret = (nextFret: number) => {
@@ -206,7 +201,6 @@ export function LegatoDrill({
     } else {
       updateExercisePrefs('legato', { baseFret: nextFret });
     }
-    setProgress(INITIAL_PROGRESS);
   };
 
   const handleChangeString = (nextStr: number) => {
@@ -215,7 +209,6 @@ export function LegatoDrill({
     } else {
       updateExercisePrefs('legato', { stringIndex: nextStr });
     }
-    setProgress(INITIAL_PROGRESS);
   };
 
   const pitch = useLivePitch(listenEnabled, {
@@ -257,7 +250,8 @@ export function LegatoDrill({
   usePracticeActivityTracker({
     isActive: listenEnabled,
     spec: legatoSpec,
-    sessionKey: `${legatoSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    sessionKey: `${legatoSpec.itemId}:${baseFret}:${safeStringIdx}:${workoutContext?.workoutId ?? 'standalone'}`,
+    onSessionReset: handleReset,
     getMetrics: () => {
       const peakEquivBpm =
         progress.peakNotesPerSec > 0 ? Math.round(progress.peakNotesPerSec * 15) : undefined;
@@ -284,6 +278,11 @@ export function LegatoDrill({
       };
     },
   });
+
+  // Update sequence tracker AFTER usePracticeActivityTracker flushes any outgoing drill/fret/string session
+  useEffect(() => {
+    trackerRef.current.setSteps(steps);
+  }, [steps]);
 
   return (
     <div className={styles.drill}>

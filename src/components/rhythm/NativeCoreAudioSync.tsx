@@ -685,7 +685,6 @@ export function NativeCoreAudioSync({
     setJudgments([]);
     setLastJudgment(null);
     setSlotGrades({});
-    telemetryRef.current.reset(nextBpm);
     targetsRef.current = [];
     scheduledBarsRef.current.clear();
     consumedRef.current.clear();
@@ -729,6 +728,7 @@ export function NativeCoreAudioSync({
     isActive: isPlaying,
     spec: nativeRhythmSpec,
     sessionKey: `${nativeRhythmSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    onSessionReset: () => telemetryRef.current.reset(bpm),
     getMetrics: () => ({
       ...telemetryRef.current.toMetrics(bpm),
       targetBpm: pattern.graduationBpm,

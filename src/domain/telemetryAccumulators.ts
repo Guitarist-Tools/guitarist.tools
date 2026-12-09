@@ -82,13 +82,15 @@ export class RhythmTelemetryAccumulator {
   public toMetrics(currentBpm: number): Partial<PracticeActivityMetrics> {
     const attempts = this.tightCount + this.closeCount + this.offCount;
     const hits = this.tightCount + this.closeCount;
-    const peakBpm = Math.max(this.peakBpm, Math.round(currentBpm));
+    const safeBpm = Number.isFinite(currentBpm) && currentBpm > 0 ? Math.round(currentBpm) : undefined;
+    const peakCandidate = Math.max(this.peakBpm, safeBpm ?? 0);
+    const peakBpm = peakCandidate > 0 ? peakCandidate : undefined;
     if (attempts === 0) {
-      return { bpm: currentBpm, peakBpm };
+      return { bpm: safeBpm, peakBpm };
     }
 
     return {
-      bpm: currentBpm,
+      bpm: safeBpm,
       peakBpm,
       accuracyPct: Math.round((hits / attempts) * 100),
       hits,

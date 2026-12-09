@@ -34,6 +34,11 @@ export interface PracticeActivityTrackerOptions {
   getMetrics: () => PracticeActivityMetrics;
   /** Optional explicit boundary key; changing it flushes the previous run and starts a new entry. */
   sessionKey?: string;
+  /**
+   * Optional callback fired right after an outgoing session is flushed on `sessionKey` change
+   * or when a long pause (`>= SESSION_GAP_RESET_MS`) starts a brand-new activity entry.
+   */
+  onSessionReset?: () => void;
 }
 
 /** Pause gap longer than 5 minutes starts a fresh activity entry upon resuming. */
@@ -117,6 +122,7 @@ export function usePracticeActivityTracker({
   spec,
   getMetrics,
   sessionKey,
+  onSessionReset,
 }: PracticeActivityTrackerOptions): void {
   const { upsertPracticeActivity } = usePractice();
 
@@ -124,16 +130,11 @@ export function usePracticeActivityTracker({
   const specRef = useRef<PracticeActivitySpec | null>(spec);
   const getMetricsRef = useRef(getMetrics);
   const upsertRef = useRef(upsertPracticeActivity);
+  const onSessionResetRef = useRef(onSessionReset);
   const isActiveRef = useRef(isActive);
   const lastTickMsRef = useRef<number | null>(null);
 
   const effectiveKey = spec ? (sessionKey ?? spec.itemId) : null;
-
-  // Keep latest callbacks fresh without restarting timers
-  useEffect(() => {
-    getMetricsRef.current = getMetrics;
-    upsertRef.current = upsertPracticeActivity;
-  }, [getMetrics, upsertPracticeActivity]);
 
   const flushCurrent = (nowMs = Date.now()) => {
     const entry = buildTrackedActivityEntry(
@@ -148,17 +149,26 @@ export function usePracticeActivityTracker({
     }
   };
 
-  // Detect item / sessionKey switches: flush previous item, reset for next
+  // Detect item / sessionKey switches FIRST using the previous render's getMetricsRef,
+  // flush the outgoing session intact, then notify caller to reset accumulators for the new session.
   useEffect(() => {
     const prevKey = stateRef.current.sessionKey;
     if (prevKey !== null && prevKey !== effectiveKey) {
       flushCurrent();
       stateRef.current = createTrackerState();
       lastTickMsRef.current = null;
+      onSessionResetRef.current?.();
     }
     specRef.current = spec;
     stateRef.current.sessionKey = effectiveKey;
   }, [effectiveKey, spec]);
+
+  // Keep latest callbacks fresh AFTER any sessionKey-switch flush above
+  useEffect(() => {
+    getMetricsRef.current = getMetrics;
+    upsertRef.current = upsertPracticeActivity;
+    onSessionResetRef.current = onSessionReset;
+  }, [getMetrics, upsertPracticeActivity, onSessionReset]);
 
   // Handle active/paused transitions and 1-second active accumulation loop
   useEffect(() => {
@@ -184,6 +194,9 @@ export function usePracticeActivityTracker({
     const gapExceeded =
       st.lastPausedAtMs !== null && nowMs - st.lastPausedAtMs >= SESSION_GAP_RESET_MS;
     if (!st.entryId || gapExceeded) {
+      if (gapExceeded) {
+        onSessionResetRef.current?.();
+      }
       st.entryId = makeActivityId();
       st.startedAtIso = new Date(nowMs).toISOString();
       st.activeSec = 0;

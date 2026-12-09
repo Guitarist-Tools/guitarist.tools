@@ -140,17 +140,30 @@ export default function StatisticsPage() {
     () => buildWeakSpotHotspots(periodExerciseEntries, 8),
     [periodExerciseEntries],
   );
-  const patternInsights = useMemo(
-    () =>
-      buildExercisePatternInsights(
-        masteryExercises,
-        skillPillars,
-        speedFrontier,
-        exerciseDiagnostics,
-        weakSpotHotspots,
-      ),
-    [masteryExercises, skillPillars, speedFrontier, exerciseDiagnostics, weakSpotHotspots],
-  );
+  const patternInsights = useMemo(() => {
+    const scopedExercises =
+      categoryFilter === 'all'
+        ? masteryExercises
+        : masteryExercises.filter((ex) => ex.category === categoryFilter);
+    const scopedPillars =
+      categoryFilter === 'all'
+        ? skillPillars
+        : skillPillars.filter((p) => p.category === categoryFilter);
+    return buildExercisePatternInsights(
+      scopedExercises,
+      scopedPillars,
+      speedFrontier,
+      exerciseDiagnostics,
+      weakSpotHotspots,
+    );
+  }, [
+    categoryFilter,
+    masteryExercises,
+    skillPillars,
+    speedFrontier,
+    exerciseDiagnostics,
+    weakSpotHotspots,
+  ]);
   const routineStats = useMemo(
     () => buildAllRoutineStats(data.customWorkouts, data.sessions),
     [data.customWorkouts, data.sessions],

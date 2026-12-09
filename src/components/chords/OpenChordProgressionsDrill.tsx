@@ -504,7 +504,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     chordIndexRef.current = 0;
     setCompletedCycles(0);
     resetChordAttempt();
-    resetChordTelemetry(bpmRef.current);
+    chordTelemetryRef.current.seenFirstBeat = false;
     if (speedRampConfig.enabled) {
       const fresh = createInitialSpeedRampState(speedRampConfig, GALLOP_BPM_RAMP_BOUNDS);
       setSpeedRampState(fresh);
@@ -520,7 +520,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     chordIndexRef.current = 0;
     setCompletedCycles(0);
     resetChordAttempt();
-    resetChordTelemetry(bpmRef.current);
+    chordTelemetryRef.current.seenFirstBeat = false;
   };
 
   const handleChangeBeatsPerChord = (nextBeats: 1 | 2 | 4) => {
@@ -550,6 +550,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
     isActive: isRunning,
     spec: chordSpec,
     sessionKey: chordSpec.itemId,
+    onSessionReset: () => resetChordTelemetry(bpmRef.current),
     getMetrics: () => {
       const tel = chordTelemetryRef.current;
       const attempts = tel.hits + tel.misses;

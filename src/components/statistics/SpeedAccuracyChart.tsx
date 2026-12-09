@@ -51,8 +51,8 @@ export function SpeedAccuracyChart({
     const rawMax = pts.length > 0 ? frontier.maxBpm : 160;
     const span = Math.max(20, rawMax - rawMin);
     const pad = Math.round(span * 0.12);
-    const lo = Math.max(30, rawMin - pad);
-    const hi = rawMax + pad;
+    const lo = Math.max(0, rawMin - pad);
+    const hi = Math.max(lo + 10, rawMax + pad);
 
     const toX = (bpm: number) => PAD_LEFT + ((bpm - lo) / Math.max(1, hi - lo)) * PLOT_W;
     const toY = (acc: number) => PAD_TOP + PLOT_H - (Math.max(0, Math.min(100, acc)) / 100) * PLOT_H;

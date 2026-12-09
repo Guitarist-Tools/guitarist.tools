@@ -122,12 +122,22 @@ export function CagedStepper({
     onAllShapesCompletedRef.current = onAllShapesCompleted;
   });
 
+  const playedCanonicalSetRef = useRef<Set<number>>(new Set());
   const shapeTelemetryRef = useRef({
     hits: 0,
     misses: 0,
     lastWrongMidi: null as number | null,
     missedShapes: new Map<string, number>(),
   });
+
+  const resetShapeTelemetry = useCallback(() => {
+    shapeTelemetryRef.current = {
+      hits: 0,
+      misses: 0,
+      lastWrongMidi: null,
+      missedShapes: new Map<string, number>(),
+    };
+  }, []);
 
   const handleShapePitchSample = useCallback((midi: number) => {
     const prev = stablePitchRef.current;
@@ -148,6 +158,11 @@ export function CagedStepper({
     }
     shapeTelemetryRef.current.lastWrongMidi = null;
 
+    if (!playedCanonicalSetRef.current.has(canonical)) {
+      playedCanonicalSetRef.current.add(canonical);
+      shapeTelemetryRef.current.hits += 1;
+    }
+
     setPlayedMidi((current) => {
       if (current.has(midi) && current.has(canonical)) return current;
       const next = new Set(current);
@@ -157,7 +172,6 @@ export function CagedStepper({
     });
     setPlayedCanonical((current) => {
       if (current.has(canonical)) return current;
-      shapeTelemetryRef.current.hits += 1;
       const next = new Set(current);
       next.add(canonical);
       if (next.size >= targetMidiRef.current.size) {
@@ -201,6 +215,7 @@ export function CagedStepper({
   useEffect(() => {
     if (!autoAdvance || !isCurrentShapeHitComplete || shapeIdx >= shapes.length - 1) return;
     const timerId = window.setTimeout(() => {
+      playedCanonicalSetRef.current.clear();
       setPlayedMidi(new Set());
       setPlayedCanonical(new Set());
       stablePitchRef.current = { midi: null, streak: 0 };
@@ -237,6 +252,11 @@ export function CagedStepper({
     isActive: listenEnabled,
     spec: fretboardSpec,
     sessionKey: `${fretboardSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    onSessionReset: () => {
+      resetShapeTelemetry();
+      heatmapSessionRef.current.reset();
+      setHeatmapCounts({});
+    },
     getMetrics: () => {
       if (drillMode === 'heatmap') {
         const outsideCounts: Record<string, number> = {};
@@ -360,6 +380,7 @@ export function CagedStepper({
   );
 
   const resetPlayed = useCallback(() => {
+    playedCanonicalSetRef.current.clear();
     setPlayedMidi(new Set());
     setPlayedCanonical(new Set());
     stablePitchRef.current = { midi: null, streak: 0 };
@@ -380,6 +401,7 @@ export function CagedStepper({
     notifiedAllDoneRef.current = false;
     setShapeIdx(0);
     resetPlayed();
+    resetShapeTelemetry();
   };
 
   const handleCompleteShape = () => {

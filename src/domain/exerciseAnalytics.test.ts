@@ -13,9 +13,12 @@ import {
 import {
   buildTopMissedTargets,
   computeSampleStdDev,
+  formatEighthSlotLabel,
+  formatSixteenthSlotLabel,
   sanitizePracticeActivity,
   type PracticeActivityEntry,
 } from './practiceActivity';
+import { RhythmTelemetryAccumulator } from './telemetryAccumulators';
 import {
   buildCategoryBreakdown,
   buildPracticeInsights,
@@ -57,6 +60,65 @@ describe('practiceActivity extended telemetry sanitization & helpers', () => {
     const top = buildTopMissedTargets({ F: 7, Bm: 12, C: 0, G: -2, D: 3 }, 2);
     expect(top).toEqual({ Bm: 12, F: 7 });
     expect(buildTopMissedTargets({ C: 0, G: -1 })).toBeUndefined();
+  });
+
+  it('formats 16th-note and 8th-note slot labels with wrapping for negative or multi-bar indices', () => {
+    expect(formatSixteenthSlotLabel(0)).toBe('1');
+    expect(formatSixteenthSlotLabel(1)).toBe('1e');
+    expect(formatSixteenthSlotLabel(2)).toBe('1&');
+    expect(formatSixteenthSlotLabel(3)).toBe('1a');
+    expect(formatSixteenthSlotLabel(15)).toBe('4a');
+    expect(formatSixteenthSlotLabel(18)).toBe('1&');
+    expect(formatSixteenthSlotLabel(-1)).toBe('4a');
+
+    expect(formatEighthSlotLabel(0)).toBe('1');
+    expect(formatEighthSlotLabel(3)).toBe('2&');
+    expect(formatEighthSlotLabel(7)).toBe('4&');
+    expect(formatEighthSlotLabel(9)).toBe('1&');
+    expect(formatEighthSlotLabel(-1)).toBe('4&');
+  });
+
+  it('accumulates rhythm telemetry accurately across bounded offset eviction, streaks, BPM ramps, and resets', () => {
+    const acc = new RhythmTelemetryAccumulator();
+    expect(acc.toMetrics(Number.NaN)).toEqual({ bpm: undefined, peakBpm: undefined });
+    expect(acc.toMetrics(120)).toEqual({ bpm: 120, peakBpm: 120 });
+
+    acc.noteBpm(145);
+    acc.noteBpm(130);
+    acc.recordHit({ grade: 'tight', deltaMs: -10 });
+    acc.recordHit({ grade: 'close', deltaMs: -4 });
+    acc.recordHit({ grade: 'off', deltaMs: 26, slotLabel: 'Beat 2&' });
+    acc.recordHit({ grade: 'tight', deltaMs: -6 });
+    acc.recordHit({ grade: 'tight', deltaMs: -6 });
+    acc.recordHit({ grade: 'tight', deltaMs: 0 });
+
+    const snap = acc.toMetrics(130);
+    expect(snap.bpm).toBe(130);
+    expect(snap.peakBpm).toBe(145);
+    expect(snap.attempts).toBe(6);
+    expect(snap.hits).toBe(5);
+    expect(snap.misses).toBe(1);
+    expect(snap.accuracyPct).toBe(83);
+    expect(snap.bestStreak).toBe(3);
+    expect(snap.avgTimingOffsetMs).toBe(0);
+    expect(snap.tightHitPct).toBe(66.7);
+    expect(snap.earlyHitPct).toBe(66.7);
+    expect(snap.timingStdDevMs).toBeGreaterThan(0);
+    expect(snap.missedTargets).toEqual({ 'Beat 2&': 1 });
+
+    // Exceed MAX_OFFSET_SAMPLES (600) and verify full-session mean/earlyHitPct stay exact
+    acc.reset(100);
+    for (let i = 0; i < 650; i += 1) {
+      acc.recordHit({ grade: 'tight', deltaMs: i < 325 ? -20 : 10 });
+    }
+    const longSnap = acc.toMetrics(100);
+    expect(longSnap.attempts).toBe(650);
+    expect(longSnap.avgTimingOffsetMs).toBe(-5);
+    expect(longSnap.earlyHitPct).toBe(50);
+    expect(longSnap.timingStdDevMs).toBeGreaterThan(0);
+
+    acc.reset(90);
+    expect(acc.toMetrics(90)).toEqual({ bpm: 90, peakBpm: 90 });
   });
 
   it('sanitizes new metrics and preserves them through JSON backup round-trip', () => {

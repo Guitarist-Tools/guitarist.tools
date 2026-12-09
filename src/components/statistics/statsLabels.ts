@@ -225,6 +225,7 @@ export function buildExerciseAnalyticsLabelSets(
       noCoachingHint: t('stats.coaching.empty'),
       practiceAction: t('stats.practiceNow'),
       missesUnit: t('stats.hotspots.misses'),
+      exerciseLabels,
     },
   };
 }

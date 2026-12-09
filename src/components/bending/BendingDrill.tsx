@@ -723,6 +723,15 @@ export function BendingDrill({
     isActive: listenEnabled,
     spec: bendSpec,
     sessionKey: `${bendSpec.itemId}:${workoutContext?.workoutId ?? 'standalone'}`,
+    onSessionReset: () => {
+      bendTelemetryRef.current = {
+        attempts: 0,
+        misses: 0,
+        curveAccuracies: [],
+        missedBends: new Map<string, number>(),
+      };
+      setStats(EMPTY_STATS);
+    },
     getMetrics: () => {
       const tel = bendTelemetryRef.current;
       const totalAttempts = Math.max(stats.completed, tel.attempts);
@@ -742,7 +751,7 @@ export function BendingDrill({
         avgPitchErrorCents: avgAbsError ?? undefined,
         avgSignedPitchErrorCents: stats.errors.length > 0 ? avgSignedError : undefined,
         accuracyPct:
-          mode === 'curve' && meanCurveAcc !== undefined
+          mode === 'curve'
             ? meanCurveAcc
             : avgAbsError !== null
               ? Math.max(

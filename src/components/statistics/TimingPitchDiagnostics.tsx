@@ -1,3 +1,4 @@
+import type { ExerciseTabId } from '../../domain/exercisesCatalog';
 import type {
   ExercisePatternInsight,
   TimingPitchDiagnostics,
@@ -33,6 +34,7 @@ export interface DiagnosticsPanelLabels {
   readonly noCoachingHint: string;
   readonly practiceAction: string;
   readonly missesUnit: string;
+  readonly exerciseLabels: Record<ExerciseTabId, string>;
 }
 
 interface TimingPitchDiagnosticsProps {
@@ -233,8 +235,8 @@ export function TimingPitchDiagnosticsPanel({
           <p className={styles.emptyHint}>{labels.noHotspotsHint}</p>
         ) : (
           <ul className={styles.hotspotList}>
-            {hotspots.map((spot) => (
-              <li key={`${spot.exerciseId ?? 'ex'}-${spot.target}`}>
+            {hotspots.map((spot, idx) => (
+              <li key={`${spot.exerciseId ?? spot.exerciseLabel}-${spot.target}-${idx}`}>
                 <button
                   type="button"
                   className={styles.hotspotBtn}
@@ -253,7 +255,9 @@ export function TimingPitchDiagnosticsPanel({
                         style={{ inlineSize: `${Math.max(8, spot.sharePct)}%` }}
                       />
                     </div>
-                    <span className={styles.hotspotExercise}>{spot.exerciseLabel}</span>
+                    <span className={styles.hotspotExercise}>
+                      {spot.exerciseId ? labels.exerciseLabels[spot.exerciseId] : spot.exerciseLabel}
+                    </span>
                   </div>
                 </button>
               </li>

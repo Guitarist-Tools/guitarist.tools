@@ -571,8 +571,7 @@ export function StrummingPatternsDrill() {
     primeLivePitchAudioContext();
     hasAudioFramesRef.current = false;
     passAccuraciesRef.current = [];
-    sessionBarAccuraciesRef.current = [];
-    telemetryRef.current.reset(bpmRef.current);
+    telemetryRef.current.noteBpm(bpmRef.current);
     setChordIndex(0);
     chordIndexRef.current = 0;
     setCompletedCycles(0);
@@ -665,6 +664,10 @@ export function StrummingPatternsDrill() {
     isActive: isRunning,
     spec: strumSpec,
     sessionKey: `${strumSpec.itemId}:${practiceMode}`,
+    onSessionReset: () => {
+      sessionBarAccuraciesRef.current = [];
+      telemetryRef.current.reset(bpmRef.current);
+    },
     getMetrics: () => {
       const hitMetrics = telemetryRef.current.toMetrics(bpm);
       const barAccs = sessionBarAccuraciesRef.current;

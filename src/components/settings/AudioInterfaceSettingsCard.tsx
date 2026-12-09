@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  findRecommendedDeviceLabel,
+  hasAdvancedAudioDevices,
+  resolveMatchingDeviceValue,
+} from '../../audio/audioDeviceFormatting';
+import {
   hydrateNativeAudioPrefsFromDesktop,
   listNativeAudioDevices,
   loadNativeAudioPrefs,
@@ -7,6 +12,7 @@ import {
   type NativeAudioDeviceList,
   type NativeAudioPreferences,
 } from '../../audio/nativeRhythmBridge';
+import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
 import { Badge, Button, Card } from '../ui/Primitives';
 import styles from '../../pages/SettingsPage.module.css';
 
@@ -17,6 +23,7 @@ import styles from '../../pages/SettingsPage.module.css';
 export function AudioInterfaceSettingsCard() {
   const [devices, setDevices] = useState<NativeAudioDeviceList | null>(null);
   const [prefs, setPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
+  const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,34 +103,44 @@ export function AudioInterfaceSettingsCard() {
         <label className={styles.audioField}>
           <span>Input Device</span>
           <select
-            value={prefs.inputDevice ?? ''}
+            value={resolveMatchingDeviceValue(devices?.inputs, prefs.inputDevice) ?? ''}
             onChange={(e) => updatePref({ inputDevice: e.target.value || null })}
           >
             <option value="">
-              Auto-Detect{devices?.recommendedInput ? ` (${devices.recommendedInput})` : ''}
+              Auto-Detect
+              {devices?.recommendedInput
+                ? ` (${findRecommendedDeviceLabel(devices.inputs, devices.recommendedInput)})`
+                : ''}
             </option>
-            {devices?.inputs.map((d) => (
-              <option key={d.name} value={d.name}>
-                {d.name} ({d.channels}ch){d.isAudioInterface || d.isFractal ? ' ★' : ''}
-              </option>
-            ))}
+            {devices && (
+              <AudioDeviceSelectOptions
+                devices={devices.inputs}
+                selectedValue={resolveMatchingDeviceValue(devices.inputs, prefs.inputDevice)}
+                showAdvanced={showAdvancedEndpoints}
+              />
+            )}
           </select>
         </label>
 
         <label className={styles.audioField}>
           <span>Output Device</span>
           <select
-            value={prefs.outputDevice ?? ''}
+            value={resolveMatchingDeviceValue(devices?.outputs, prefs.outputDevice) ?? ''}
             onChange={(e) => updatePref({ outputDevice: e.target.value || null })}
           >
             <option value="">
-              Auto-Detect{devices?.recommendedOutput ? ` (${devices.recommendedOutput})` : ''}
+              Auto-Detect
+              {devices?.recommendedOutput
+                ? ` (${findRecommendedDeviceLabel(devices.outputs, devices.recommendedOutput)})`
+                : ''}
             </option>
-            {devices?.outputs.map((d) => (
-              <option key={d.name} value={d.name}>
-                {d.name} ({d.channels}ch){d.isAudioInterface || d.isFractal ? ' ★' : ''}
-              </option>
-            ))}
+            {devices && (
+              <AudioDeviceSelectOptions
+                devices={devices.outputs}
+                selectedValue={resolveMatchingDeviceValue(devices.outputs, prefs.outputDevice)}
+                showAdvanced={showAdvancedEndpoints}
+              />
+            )}
           </select>
         </label>
 
@@ -145,6 +162,17 @@ export function AudioInterfaceSettingsCard() {
           </select>
         </label>
       </div>
+
+      {hasAdvancedAudioDevices(devices) && (
+        <label className={styles.inlineCheck}>
+          <input
+            type="checkbox"
+            checked={showAdvancedEndpoints}
+            onChange={(e) => setShowAdvancedEndpoints(e.target.checked)}
+          />
+          <span>Show all audio endpoints &amp; ALSA PCM aliases (advanced)</span>
+        </label>
+      )}
     </Card>
   );
 }

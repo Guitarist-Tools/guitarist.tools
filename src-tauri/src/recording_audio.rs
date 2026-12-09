@@ -348,12 +348,14 @@ fn open_input_only_stream(
         .map_err(|e| format!("Could not enumerate audio inputs: {e}"))?;
     let device = select_device(inputs, device_name, host.default_input_device())
         .ok_or_else(|| "No audio input device found.".to_string())?;
-    let actual_name = device
+    let hal_name = device
         .description()
         .map_or_else(|_| "Audio Input".to_string(), |d| d.name().to_string());
+    let selection_id =
+        rig_core::device_catalog::device_selection_id(&device).unwrap_or_else(|| hal_name.clone());
     let mut spec = resolve_stream_spec(&device, true, INPUT_BUFFER_FRAMES)?;
     // Open at the interface's current clock so CoreAudio never re-clocks the device system-wide.
-    if let Some(rate) = device_nominal_sample_rate(&actual_name) {
+    if let Some(rate) = device_nominal_sample_rate(&hal_name) {
         spec.config.sample_rate = rate;
     }
 
@@ -415,7 +417,7 @@ fn open_input_only_stream(
     };
 
     let info = PlayAlongCaptureInfo {
-        device_name: actual_name,
+        device_name: selection_id,
         channels: spec.config.channels,
         sample_rate,
         buffer_frames: effective_buffer_frames,

@@ -119,6 +119,20 @@
     color: var(--text-secondary);
   }
 
+  .inlineCheck {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    cursor: pointer;
+    inline-size: fit-content;
+  }
+
+  .inlineCheck input {
+    accent-color: var(--accent-primary);
+  }
+
   .audioField select,
   .audioField input[type='text'] {
     inline-size: 100%;

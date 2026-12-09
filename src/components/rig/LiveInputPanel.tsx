@@ -20,12 +20,18 @@ import {
   type NativeLiveRigSnapshot,
 } from '../../audio/nativeLiveRig';
 import {
+  getAudioDeviceDisplayName,
+  hasAdvancedAudioDevices,
+  resolveMatchingDeviceValue,
+} from '../../audio/audioDeviceFormatting';
+import {
   isTauriRuntime,
   listNativeAudioDevices,
   loadNativeAudioPrefs,
   type NativeAudioDeviceList,
 } from '../../audio/nativeRhythmBridge';
 import { useI18n, type TranslateFn } from '../../i18n/useI18n';
+import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
 import styles from './LiveInputPanel.module.css';
 
@@ -147,6 +153,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const { t } = useI18n();
   const [rig] = useState(() => new NativeLiveRig());
   const [audioOpen, setAudioOpen] = useState(false);
+  const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
   const snap = useSyncExternalStore(rig.subscribe, rig.getSnapshot);
   const { asioDrivers, hasWasapi, osDevices, defaultAsioId } = useAudioInventory();
 
@@ -175,10 +182,20 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
     snap.driver && asioDrivers.some((d) => d.id === snap.driver) ? snap.driver : defaultAsioId;
 
   const prefs = loadNativeAudioPrefs();
-  const selectedInDevice =
+  const rawSelectedIn =
     snap.inputDevice ?? snap.rig?.inputDevice ?? prefs.inputDevice ?? osDevices?.recommendedInput ?? osDevices?.inputs[0]?.name ?? '';
-  const selectedOutDevice =
+  const rawSelectedOut =
     snap.outputDevice ?? snap.rig?.outputDevice ?? prefs.outputDevice ?? osDevices?.recommendedOutput ?? osDevices?.outputs[0]?.name ?? '';
+  const selectedInDevice =
+    resolveMatchingDeviceValue(osDevices?.inputs, rawSelectedIn) ??
+    osDevices?.recommendedInput ??
+    osDevices?.inputs[0]?.name ??
+    rawSelectedIn;
+  const selectedOutDevice =
+    resolveMatchingDeviceValue(osDevices?.outputs, rawSelectedOut) ??
+    osDevices?.recommendedOutput ??
+    osDevices?.outputs[0]?.name ??
+    rawSelectedOut;
 
   const osInObj = osDevices?.inputs.find((d) => d.name === selectedInDevice);
   const osOutObj = osDevices?.outputs.find((d) => d.name === selectedOutDevice);
@@ -338,11 +355,12 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                       disabled={snap.status === 'connecting'}
                       onChange={(e) => void rig.setInputDevice(e.target.value)}
                     >
-                      {osDevices.inputs.map((d) => (
-                        <option key={d.name} value={d.name}>
-                          {d.name}
-                        </option>
-                      ))}
+                      <AudioDeviceSelectOptions
+                        devices={osDevices.inputs}
+                        selectedValue={selectedInDevice}
+                        showAdvanced={showAdvancedEndpoints}
+                        showChannels={false}
+                      />
                     </select>
                   </label>
                 )}
@@ -354,12 +372,26 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                       disabled={snap.status === 'connecting'}
                       onChange={(e) => void rig.setOutputDevice(e.target.value)}
                     >
-                      {osDevices.outputs.map((d) => (
-                        <option key={d.name} value={d.name}>
-                          {d.name}
-                        </option>
-                      ))}
+                      <AudioDeviceSelectOptions
+                        devices={osDevices.outputs}
+                        selectedValue={selectedOutDevice}
+                        showAdvanced={showAdvancedEndpoints}
+                        showChannels={false}
+                      />
                     </select>
+                  </label>
+                )}
+                {hasAdvancedAudioDevices(osDevices) && (
+                  <label className={styles.field}>
+                    <span>Endpoints</span>
+                    <Button
+                      variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
+                      size="sm"
+                      aria-pressed={showAdvancedEndpoints}
+                      onClick={() => setShowAdvancedEndpoints((v) => !v)}
+                    >
+                      {showAdvancedEndpoints ? 'All ALSA' : 'Clean'}
+                    </Button>
                   </label>
                 )}
               </>
@@ -438,7 +470,11 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
         }
       >
         <p className={styles.alert}>
-          {t('rig.live.headphonesBody', { device: snap.rig?.inputDevice ?? t('rig.live.headphonesUnknownDevice') })}
+          {t('rig.live.headphonesBody', {
+            device: osInObj
+              ? getAudioDeviceDisplayName(osInObj)
+              : snap.rig?.inputDevice ?? t('rig.live.headphonesUnknownDevice'),
+          })}
         </p>
       </ModalDialog>
     </Card>

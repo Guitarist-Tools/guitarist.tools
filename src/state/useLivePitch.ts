@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getSharedAudioContext } from '../audio/audioContext';
 import { getWebChannelOptions, type WebInputChannelMode } from '../audio/channelSelection';
+import {
+  filterVisibleAudioDevices,
+  formatAudioDeviceOptionLabel,
+  getAudioDeviceDisplayName,
+} from '../audio/audioDeviceFormatting';
 import { getDefaultNativeBufferFrames } from '../audio/nativeBufferDefaults';
 import { NOTES } from '../domain/music';
 import {
@@ -274,15 +279,19 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
                 ? 'ch3-4'
                 : 'auto';
 
-          const deviceOptions: LivePitchDeviceOption[] = list.inputs.map((d) => ({
+          const visibleInputs = filterVisibleAudioDevices(list.inputs, false, recIn);
+          const deviceOptions: LivePitchDeviceOption[] = visibleInputs.map((d) => ({
             id: d.name,
-            label: `${d.name} (${d.channels}ch)${d.isAudioInterface || d.isFractal ? ' ★' : ''}`,
+            label: formatAudioDeviceOptionLabel(d),
           }));
           const channelOptions = getNativeChannelOptions(inMeta?.channels ?? 2);
 
           let liveInputLatencyMs = 4.0;
           let livePitchCompMs = 20.0;
-          let liveDriverLabel = recIn ?? list.driverBackend ?? 'Native Audio';
+          let liveDriverLabel =
+            (inMeta ? getAudioDeviceDisplayName(inMeta) : recIn) ??
+            list.driverBackend ??
+            'Native Audio';
           const defaultBufferFrames = getDefaultNativeBufferFrames();
 
           // Subscribe BEFORE starting streams so no initial pitch/frame events are missed

@@ -27,6 +27,8 @@ export interface ParsedNativeAudioPacket {
 
 interface NativeAudioDeviceRow {
   readonly name: string;
+  readonly displayName?: string;
+  readonly isAdvanced?: boolean;
   readonly channels: number;
   readonly isDefault: boolean;
   readonly isAudioInterface: boolean;
@@ -82,10 +84,15 @@ export async function listNativeAudioInputDevices(): Promise<{
     const { invoke } = await import('@tauri-apps/api/core');
     const list = await invoke<NativeAudioDeviceListPayload>('list_audio_devices');
     if (!list || !Array.isArray(list.inputs)) return null;
-    const devices: SimpleMediaDevice[] = list.inputs.map((dev) => ({
-      deviceId: dev.name,
-      label: dev.channels > 2 ? `${dev.name} (${dev.channels}ch)` : dev.name,
-    }));
+    const primaryInputs = list.inputs.filter((dev) => !dev.isAdvanced);
+    const sourceInputs = primaryInputs.length > 0 ? primaryInputs : list.inputs;
+    const devices: SimpleMediaDevice[] = sourceInputs.map((dev) => {
+      const displayName = dev.displayName?.trim() || dev.name;
+      return {
+        deviceId: dev.name,
+        label: dev.channels > 2 ? `${displayName} (${dev.channels}ch)` : displayName,
+      };
+    });
     return {
       devices,
       recommendedDeviceId: list.recommendedInput ?? devices[0]?.deviceId ?? '',

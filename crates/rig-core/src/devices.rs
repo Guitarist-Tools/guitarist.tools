@@ -1,5 +1,9 @@
-use cpal::traits::{DeviceTrait, HostTrait};
+use cpal::traits::DeviceTrait;
 use cpal::{BufferSize, SampleFormat, StreamConfig, SupportedBufferSize};
+
+use crate::device_catalog::{
+    alsa_pcm_rank, device_selection_id, enumerate_audio_devices, is_alsa_advanced_only_pcm,
+};
 
 const FRACTAL_KEYWORDS: &[&str] = &["FRACTAL", "AXE-FX", "AM4", "FM3", "FM9"];
 
@@ -88,26 +92,124 @@ pub fn is_guitar_interface_or_modeler(name: &str) -> bool {
     AUDIO_INTERFACE_KEYWORDS.iter().any(|kw| upper.contains(kw))
 }
 
+#[derive(Debug, Clone, Copy)]
+struct SelectableDevice<'a> {
+    desc_name: &'a str,
+    driver_id: Option<&'a str>,
+}
+
+fn candidate_pcm_rank(candidate: &SelectableDevice<'_>, use_linux_alsa_rules: bool) -> u8 {
+    if !use_linux_alsa_rules {
+        return 0;
+    }
+    candidate.driver_id.map_or(40, alsa_pcm_rank)
+}
+
+fn candidate_is_advanced_only(
+    candidate: &SelectableDevice<'_>,
+    use_linux_alsa_rules: bool,
+) -> bool {
+    use_linux_alsa_rules && candidate.driver_id.is_some_and(is_alsa_advanced_only_pcm)
+}
+
+fn select_device_index(
+    candidates: &[SelectableDevice<'_>],
+    requested_name: Option<&str>,
+    fallback_idx: Option<usize>,
+    use_linux_alsa_rules: bool,
+) -> Option<usize> {
+    if let Some(raw_req) = requested_name {
+        let req = raw_req.trim();
+        if !req.is_empty() {
+            // 1. On Linux ALSA, match by exact unique PCM ID (`desc.driver()` / `dev.id()`) first.
+            if use_linux_alsa_rules
+                && let Some(idx) = candidates.iter().position(|c| c.driver_id == Some(req))
+            {
+                return Some(idx);
+            }
+            // 2. Match by OS display name (`desc.name()`). On Linux ALSA where multiple PCM aliases
+            //    share an identical line-1 description, break ties by preferring the cleanest PCM rank.
+            if let Some(idx) = candidates
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.desc_name == req)
+                .min_by_key(|(_, c)| candidate_pcm_rank(c, use_linux_alsa_rules))
+                .map(|(i, _)| i)
+            {
+                return Some(idx);
+            }
+        }
+    }
+
+    // Prefer any connected guitar amp modeler or dedicated USB audio interface over built-in I/O,
+    // skipping advanced-only ALSA aliases (`surround*`, `usbstream`, `null`) on Linux.
+    if let Some(idx) = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| !candidate_is_advanced_only(c, use_linux_alsa_rules))
+        .filter(|(_, c)| is_guitar_interface_or_modeler(c.desc_name))
+        .min_by_key(|(_, c)| candidate_pcm_rank(c, use_linux_alsa_rules))
+        .map(|(i, _)| i)
+    {
+        return Some(idx);
+    }
+
+    if let Some(fb) = fallback_idx
+        && candidates
+            .get(fb)
+            .is_some_and(|c| !candidate_is_advanced_only(c, use_linux_alsa_rules))
+    {
+        return Some(fb);
+    }
+
+    candidates
+        .iter()
+        .position(|c| !candidate_is_advanced_only(c, use_linux_alsa_rules))
+        .or_else(|| (!candidates.is_empty()).then_some(0))
+}
+
 pub fn select_device<I: Iterator<Item = cpal::Device>>(
     devices: I,
     requested_name: Option<&str>,
     fallback: Option<cpal::Device>,
 ) -> Option<cpal::Device> {
     let all: Vec<cpal::Device> = devices.collect();
-    if let Some(name) = requested_name
-        && !name.trim().is_empty()
-        && let Some(found) = all
-            .iter()
-            .find(|d| d.description().is_ok_and(|desc| desc.name() == name))
+    let owned_meta: Vec<(String, Option<String>)> = all
+        .iter()
+        .map(|dev| {
+            let desc = dev.description().ok();
+            let desc_name = desc
+                .as_ref()
+                .map_or_else(String::new, |d| d.name().to_string());
+            let driver_id = desc
+                .as_ref()
+                .and_then(|d| d.driver().map(ToString::to_string))
+                .or_else(|| dev.id().ok().map(|id| id.id().to_string()));
+            (desc_name, driver_id)
+        })
+        .collect();
+    let selectable: Vec<SelectableDevice<'_>> = owned_meta
+        .iter()
+        .map(|(desc_name, driver_id)| SelectableDevice {
+            desc_name: desc_name.as_str(),
+            driver_id: driver_id.as_deref(),
+        })
+        .collect();
+
+    let fallback_key = fallback.as_ref().and_then(device_selection_id);
+    let fallback_idx = fallback_key.as_deref().and_then(|key| {
+        all.iter()
+            .position(|d| device_selection_id(d).as_deref() == Some(key))
+    });
+
+    if let Some(idx) = select_device_index(
+        &selectable,
+        requested_name,
+        fallback_idx,
+        cfg!(target_os = "linux"),
+    ) && let Some(dev) = all.get(idx)
     {
-        return Some(found.clone());
-    }
-    // Prefer any connected guitar amp modeler or dedicated USB audio interface over built-in laptop I/O
-    if let Some(iface) = all.iter().find(|d| {
-        d.description()
-            .is_ok_and(|desc| is_guitar_interface_or_modeler(desc.name()))
-    }) {
-        return Some(iface.clone());
+        return Some(dev.clone());
     }
     fallback.or_else(|| all.into_iter().next())
 }
@@ -292,26 +394,22 @@ pub fn resolve_stream_spec(
     })
 }
 
-/// Enumerates available OS audio input and output device names (sorted with guitar interfaces first).
+/// Enumerates available OS audio input and output device identifiers (deduplicated, guitar interfaces first).
 pub fn list_audio_devices() -> (Vec<String>, Vec<String>) {
-    fn collect<I: Iterator<Item = cpal::Device>, E>(iter: Result<I, E>) -> Vec<String> {
-        let mut names: Vec<String> = iter.map_or_default(|devs| {
-            devs.filter_map(|d| d.description().ok().map(|desc| desc.name().to_string()))
-                .collect()
-        });
-        names.sort_by(|a, b| {
-            let a_iface = is_guitar_interface_or_modeler(a);
-            let b_iface = is_guitar_interface_or_modeler(b);
-            b_iface.cmp(&a_iface).then_with(|| a.cmp(b))
-        });
-        names.dedup();
-        names
-    }
-    let host = cpal::default_host();
-    (
-        collect(host.input_devices()),
-        collect(host.output_devices()),
-    )
+    let catalog = enumerate_audio_devices();
+    let inputs = catalog
+        .inputs
+        .into_iter()
+        .filter(|d| !d.is_advanced)
+        .map(|d| d.name)
+        .collect();
+    let outputs = catalog
+        .outputs
+        .into_iter()
+        .filter(|d| !d.is_advanced)
+        .map(|d| d.name)
+        .collect();
+    (inputs, outputs)
 }
 
 #[cfg(test)]
@@ -415,5 +513,82 @@ mod tests {
         let (size_unk, eff_unk) = pick_best_buffer(&SupportedBufferSize::Unknown, 1024);
         assert_eq!(size_unk, BufferSize::Default);
         assert_eq!(eff_unk, 1024);
+    }
+
+    #[test]
+    fn linux_select_device_matches_pcm_id_and_ranks_legacy_names_cleanly() {
+        let candidates = [
+            SelectableDevice {
+                desc_name: "USB Composite Device, USB Audio",
+                driver_id: Some("usbstream:CARD=Device"),
+            },
+            SelectableDevice {
+                desc_name: "USB Composite Device, USB Audio",
+                driver_id: Some("surround51:CARD=Device,DEV=0"),
+            },
+            SelectableDevice {
+                desc_name: "USB Composite Device, USB Audio",
+                driver_id: Some("sysdefault:CARD=Device"),
+            },
+            SelectableDevice {
+                desc_name: "Focusrite Scarlett 2i2 USB",
+                driver_id: Some("surround40:CARD=USB,DEV=0"),
+            },
+            SelectableDevice {
+                desc_name: "Focusrite Scarlett 2i2 USB",
+                driver_id: Some("sysdefault:CARD=USB"),
+            },
+        ];
+
+        // Exact PCM ID selection wins even for an advanced alias
+        assert_eq!(
+            select_device_index(
+                &candidates,
+                Some("surround51:CARD=Device,DEV=0"),
+                None,
+                true
+            ),
+            Some(1)
+        );
+        // Legacy saved desc_name tie-breaks to `sysdefault` over `usbstream`/`surround51`
+        assert_eq!(
+            select_device_index(
+                &candidates,
+                Some("USB Composite Device, USB Audio"),
+                None,
+                true
+            ),
+            Some(2)
+        );
+        // Auto-detect picks Scarlett's `sysdefault` and skips `surround40`
+        assert_eq!(
+            select_device_index(&candidates, None, Some(0), true),
+            Some(4)
+        );
+    }
+
+    #[test]
+    fn non_linux_select_device_ignores_shared_driver_names_and_alsa_ranking() {
+        let wasapi_candidates = [
+            SelectableDevice {
+                desc_name: "Speakers (Focusrite Usb Audio)",
+                driver_id: Some("Focusrite Usb Audio"),
+            },
+            SelectableDevice {
+                desc_name: "Focusrite Usb Audio",
+                driver_id: Some("Focusrite Usb Audio"),
+            },
+        ];
+
+        // Must match exact `desc_name` (index 1), NOT index 0 via shared `driver_id`
+        assert_eq!(
+            select_device_index(
+                &wasapi_candidates,
+                Some("Focusrite Usb Audio"),
+                Some(0),
+                false
+            ),
+            Some(1)
+        );
     }
 }

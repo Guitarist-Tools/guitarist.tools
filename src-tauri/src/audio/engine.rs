@@ -12,9 +12,9 @@ use tauri::{AppHandle, Emitter};
 
 use crate::audio::clock::{now_secs, stream_instant_to_secs};
 use crate::audio::devices::{
-    buffer_fallback_candidates, is_fractal_device, is_guitar_interface_or_modeler,
-    next_safer_buffer_frames, resolve_stream_spec, select_device,
+    buffer_fallback_candidates, next_safer_buffer_frames, resolve_stream_spec, select_device,
 };
+pub use rig_core::device_catalog::AudioDeviceCatalog as AudioDeviceList;
 
 /// Number of `cpal` stream errors (e.g. ALSA XRUNs) on a single running stream before
 /// automatically stepping up to the next safer buffer size.
@@ -31,26 +31,6 @@ use crate::audio::hal::{
 };
 use crate::audio::loopback::LoopbackTestResult;
 use crate::audio::pitch::{NativePitchEvent, detect_guitar_pitch};
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioDeviceInfo {
-    pub name: String,
-    pub channels: u16,
-    pub is_default: bool,
-    pub is_audio_interface: bool,
-    pub is_fractal: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioDeviceList {
-    pub driver_backend: String,
-    pub inputs: Vec<AudioDeviceInfo>,
-    pub outputs: Vec<AudioDeviceInfo>,
-    pub recommended_input: Option<String>,
-    pub recommended_output: Option<String>,
-}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -304,73 +284,7 @@ impl CoreAudioEngine {
     }
 
     pub fn list_devices() -> AudioDeviceList {
-        let host = cpal::default_host();
-        let default_in = host
-            .default_input_device()
-            .and_then(|d| d.description().ok().map(|desc| desc.name().to_string()));
-        let default_out = host
-            .default_output_device()
-            .and_then(|d| d.description().ok().map(|desc| desc.name().to_string()));
-
-        let mut inputs = Vec::new();
-        if let Ok(devs) = host.input_devices() {
-            for dev in devs {
-                if let Ok(desc) = dev.description() {
-                    let name = desc.name().to_string();
-                    let channels = dev.default_input_config().map_or(1, |c| c.channels());
-                    let is_fractal = is_fractal_device(&name);
-                    let is_audio_interface = is_guitar_interface_or_modeler(&name);
-                    inputs.push(AudioDeviceInfo {
-                        is_default: default_in.as_deref() == Some(name.as_str()),
-                        is_audio_interface,
-                        is_fractal,
-                        name,
-                        channels,
-                    });
-                }
-            }
-        }
-
-        let mut outputs = Vec::new();
-        if let Ok(devs) = host.output_devices() {
-            for dev in devs {
-                if let Ok(desc) = dev.description() {
-                    let name = desc.name().to_string();
-                    let channels = dev.default_output_config().map_or(2, |c| c.channels());
-                    let is_fractal = is_fractal_device(&name);
-                    let is_audio_interface = is_guitar_interface_or_modeler(&name);
-                    outputs.push(AudioDeviceInfo {
-                        is_default: default_out.as_deref() == Some(name.as_str()),
-                        is_audio_interface,
-                        is_fractal,
-                        name,
-                        channels,
-                    });
-                }
-            }
-        }
-
-        let recommended_input = inputs
-            .iter()
-            .find(|d| d.is_audio_interface)
-            .or_else(|| inputs.iter().find(|d| d.is_default))
-            .or_else(|| inputs.first())
-            .map(|d| d.name.clone());
-
-        let recommended_output = outputs
-            .iter()
-            .find(|d| d.is_audio_interface)
-            .or_else(|| outputs.iter().find(|d| d.is_default))
-            .or_else(|| outputs.first())
-            .map(|d| d.name.clone());
-
-        AudioDeviceList {
-            driver_backend: native_driver_name().to_string(),
-            inputs,
-            outputs,
-            recommended_input,
-            recommended_output,
-        }
+        rig_core::device_catalog::enumerate_audio_devices()
     }
 
     pub fn start(

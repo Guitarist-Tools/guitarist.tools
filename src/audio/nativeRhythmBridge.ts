@@ -1,5 +1,13 @@
+export type NativeAudioDeviceDirection = 'input' | 'output' | 'duplex';
+
 export interface NativeAudioDeviceInfo {
   name: string;
+  displayName?: string;
+  backend?: string;
+  direction?: NativeAudioDeviceDirection;
+  isVirtual?: boolean;
+  isAdvanced?: boolean;
+  rawId?: string | null;
   channels: number;
   isDefault: boolean;
   isAudioInterface?: boolean;

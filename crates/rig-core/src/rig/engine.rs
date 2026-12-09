@@ -816,12 +816,16 @@ fn try_open_stream_pair(
         in_cfg.channels,
         out_cfg.channels,
     );
+    let in_selection =
+        crate::device_catalog::device_selection_id(input).unwrap_or_else(|| in_name.to_string());
+    let out_selection =
+        crate::device_catalog::device_selection_id(output).unwrap_or_else(|| out_name.to_string());
     let status = LiveRigStatus {
         running: true,
         driver_id: "native".into(),
         input_is_interface: is_guitar_interface_or_modeler(in_name),
-        input_device: Some(in_name.to_string()),
-        output_device: Some(out_name.to_string()),
+        input_device: Some(in_selection),
+        output_device: Some(out_selection),
         sample_rate: sr,
         buffer_frames,
         input_channels: in_cfg.channels,

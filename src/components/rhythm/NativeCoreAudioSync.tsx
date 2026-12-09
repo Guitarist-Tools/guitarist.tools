@@ -17,7 +17,9 @@ import {
   type RhythmPatternId,
   type ScheduledTarget,
 } from '../../domain/rhythm';
+import { hasAdvancedAudioDevices } from '../../audio/audioDeviceFormatting';
 import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
+import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
 import {
   hydrateNativeAudioPrefsFromDesktop,
   listNativeAudioDevices,
@@ -101,6 +103,7 @@ export function NativeCoreAudioSync({
   const pattern = getRhythmPattern(patternId);
 
   const [devices, setDevices] = useState<NativeAudioDeviceList | null>(null);
+  const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
   const [inputDevice, setInputDevice] = useState<string>('');
   const [outputDevice, setOutputDevice] = useState<string>('');
   const [bufferFrames, setBufferFrames] = useState<number>(savedGallop.bufferFrames);
@@ -798,11 +801,11 @@ export function NativeCoreAudioSync({
                     handleRestartWith({ inDev: e.target.value });
                   }}
                 >
-                  {devices.inputs.map((d) => (
-                    <option key={d.name} value={d.name}>
-                      {d.name} ({d.channels}ch){d.isAudioInterface || d.isFractal ? ' ★' : ''}
-                    </option>
-                  ))}
+                  <AudioDeviceSelectOptions
+                    devices={devices.inputs}
+                    selectedValue={inputDevice}
+                    showAdvanced={showAdvancedEndpoints}
+                  />
                 </select>
               </label>
 
@@ -815,13 +818,27 @@ export function NativeCoreAudioSync({
                     handleRestartWith({ outDev: e.target.value });
                   }}
                 >
-                  {devices.outputs.map((d) => (
-                    <option key={d.name} value={d.name}>
-                      {d.name} ({d.channels}ch){d.isAudioInterface || d.isFractal ? ' ★' : ''}
-                    </option>
-                  ))}
+                  <AudioDeviceSelectOptions
+                    devices={devices.outputs}
+                    selectedValue={outputDevice}
+                    showAdvanced={showAdvancedEndpoints}
+                  />
                 </select>
               </label>
+
+              {hasAdvancedAudioDevices(devices) && (
+                <label className={styles.inlineField}>
+                  <span>Endpoints</span>
+                  <Button
+                    variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
+                    size="sm"
+                    aria-pressed={showAdvancedEndpoints}
+                    onClick={() => setShowAdvancedEndpoints((v) => !v)}
+                  >
+                    {showAdvancedEndpoints ? 'All ALSA' : 'Clean'}
+                  </Button>
+                </label>
+              )}
             </>
           )}
 

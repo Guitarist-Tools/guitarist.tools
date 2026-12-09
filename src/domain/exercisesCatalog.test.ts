@@ -12,7 +12,7 @@ import {
 import { resolveWorkspaceMode } from './modes/specs';
 
 describe('exercisesCatalog', () => {
-  it('should expose all nine standalone interactive exercises with unique ids', () => {
+  it('should expose all eleven standalone interactive exercises with unique ids', () => {
     const ids = INTERACTIVE_EXERCISES.map((ex) => ex.id);
 
     expect(ids).toEqual([
@@ -25,6 +25,8 @@ describe('exercisesCatalog', () => {
       'legato',
       'caged-shapes',
       'scale-heatmap',
+      'bass-patterns',
+      'bass-arpeggios',
     ]);
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -54,6 +56,9 @@ describe('exercisesCatalog', () => {
     expect(parseExerciseTabParam('scale-heatmap')).toBe('scale-heatmap');
     expect(parseExerciseTabParam('caged-scales')).toBe('caged-shapes');
     expect(parseExerciseTabParam('heatmap')).toBe('scale-heatmap');
+    expect(parseExerciseTabParam('bass-patterns')).toBe('bass-patterns');
+    expect(parseExerciseTabParam('bass-arpeggios')).toBe('bass-arpeggios');
+    expect(parseExerciseTabParam('walking-bass')).toBe('bass-arpeggios');
   });
 
   it('should fall back to the default exercise tab when param is missing or unknown', () => {
@@ -93,5 +98,14 @@ describe('exercisesCatalog', () => {
     const bassMode = resolveWorkspaceMode({ instrument: 'bass', profile: 'classic' });
     const bassGroups = getGroupedInteractiveExercisesForMode(bassMode);
     expect(bassGroups.map((g) => g.category.id)).not.toContain('chords');
+    const bassIds = bassGroups.flatMap((g) => g.exercises.map((e) => e.id));
+    expect(bassIds).toEqual([
+      'gallop-sync',
+      'call-response',
+      'legato',
+      'scale-heatmap',
+      'bass-patterns',
+      'bass-arpeggios',
+    ]);
   });
 });

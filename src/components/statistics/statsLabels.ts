@@ -1,4 +1,8 @@
-import type { ExerciseCategoryId, ExerciseTabId } from '../../domain/exercisesCatalog';
+import {
+  INTERACTIVE_EXERCISES,
+  type ExerciseCategoryId,
+  type ExerciseTabId,
+} from '../../domain/exercisesCatalog';
 import type { ExercisePatternInsight } from '../../domain/exerciseDiagnostics';
 import type { PracticeCategoryKey } from '../../domain/practiceActivity';
 import type { PracticeInsight } from '../../domain/statisticsAnalytics';
@@ -24,6 +28,8 @@ export function buildExerciseTabLabels(t: TranslateFn): Record<ExerciseTabId, st
     legato: t('exercises.tab.legato'),
     'caged-shapes': t('exercises.tab.cagedShapes'),
     'scale-heatmap': t('exercises.tab.scaleHeatmap'),
+    'bass-patterns': t('exercises.tab.bassPatterns'),
+    'bass-arpeggios': t('exercises.tab.bassArpeggios'),
   };
 }
 
@@ -156,6 +162,7 @@ export function buildExerciseAnalyticsLabelSets(
   t: TranslateFn,
   exerciseLabels: Record<ExerciseTabId, string>,
   pillarLabels: Record<ExerciseCategoryId, string>,
+  exerciseCount?: number,
 ): {
   radar: SkillRadarLabels;
   mastery: ExerciseMasteryLabels;
@@ -172,7 +179,7 @@ export function buildExerciseAnalyticsLabelSets(
       categoryLabels: pillarLabels,
     },
     mastery: {
-      title: t('stats.mastery.title'),
+      title: t('stats.mastery.title', { count: exerciseCount ?? INTERACTIVE_EXERCISES.length }),
       subtitle: t('stats.mastery.subtitle'),
       masteryLabel: t('stats.mastery.score'),
       cleanCeiling: t('stats.mastery.cleanCeiling'),

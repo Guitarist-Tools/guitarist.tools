@@ -6,23 +6,30 @@ import {
   computeUnifiedStreaks,
   getUnifiedWeeklyMinutes,
 } from '../domain/statisticsAnalytics';
+import { createStarterBassRoutine } from '../domain/bassCatalog';
 import {
   formatWidgetSummary,
   getWidgetBadgeLabel,
   resolveBlockWidget,
 } from '../domain/routineWidgets';
-import { resolveActiveTodayWorkout } from '../domain/todayWorkout';
+import { filterWorkoutsByInstrument, resolveActiveTodayWorkout } from '../domain/todayWorkout';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
+import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { Badge, Button, Card } from '../components/ui/Primitives';
 import styles from './TodayPage.module.css';
 
 export default function TodayPage() {
   const { t } = useI18n();
-  const { data, setActiveTodayWorkout } = usePractice();
+  const { data, setActiveTodayWorkout, upsertCustomWorkout } = usePractice();
+  const mode = useWorkspaceMode();
+  const activeInstrument = mode.instrument.id;
   const navigate = useNavigate();
 
-  const todayWorkout = useMemo(() => resolveActiveTodayWorkout(data), [data]);
+  const todayWorkout = useMemo(
+    () => resolveActiveTodayWorkout(data, activeInstrument),
+    [data, activeInstrument],
+  );
 
   const exactMinutes = todayWorkout ? getWorkoutExactDurationMin(todayWorkout) : 0;
   const todayStats = useMemo(
@@ -35,9 +42,17 @@ export default function TodayPage() {
 
   const savedHistory = useMemo(
     () =>
-      [...data.customWorkouts].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')),
-    [data.customWorkouts],
+      [...filterWorkoutsByInstrument(data.customWorkouts, activeInstrument)].sort((a, b) =>
+        (b.updatedAt || '').localeCompare(a.updatedAt || ''),
+      ),
+    [data.customWorkouts, activeInstrument],
   );
+
+  const handleCreateBassStarter = () => {
+    const starter = createStarterBassRoutine();
+    upsertCustomWorkout(starter);
+    setActiveTodayWorkout(starter.id);
+  };
 
   return (
     <div className={styles.page}>
@@ -151,8 +166,18 @@ export default function TodayPage() {
             </div>
 
             <div className={styles.heroActions}>
+              {activeInstrument === 'bass' && (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  icon="auto_awesome"
+                  onClick={handleCreateBassStarter}
+                >
+                  {t('today.createBassStarter')}
+                </Button>
+              )}
               <Button
-                variant="primary"
+                variant={activeInstrument === 'bass' ? 'secondary' : 'primary'}
                 size="lg"
                 icon="add"
                 onClick={() => navigate('/workouts?new=1')}

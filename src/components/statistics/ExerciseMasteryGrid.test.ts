@@ -30,6 +30,8 @@ const MASTERY_LABELS: ExerciseMasteryLabels = {
     legato: 'Legato Practice',
     'caged-shapes': 'CAGED Shapes',
     'scale-heatmap': 'Scale Heatmap',
+    'bass-patterns': 'Bass Patterns',
+    'bass-arpeggios': 'Bass Arpeggios',
   },
   categoryLabels: {
     rhythm: 'Rhythm & Picking',
@@ -114,5 +116,27 @@ describe('ExerciseMasteryGrid & SkillRadarCard visual regressions', () => {
     expect(html).toContain('Fretboard &amp; Scales');
     expect(html).toContain('Rhythm &amp; Picking');
     expect(html).toContain('role="group"');
+  });
+
+  it('renders dynamic 3-pillar equilateral triangle radar geometry in Bass mode', () => {
+    const bassPillars: SkillPillarScore[] = [
+      { category: 'rhythm', label: 'Rhythm', icon: 'graphic_eq', score: 82, runCount: 2, totalDurationSec: 400, avgAccuracyPct: 89, practicedExercises: 1, totalExercises: 2, recommendedRoute: '/exercises?tab=call-response' },
+      { category: 'lead', label: 'Lead', icon: 'show_chart', score: 65, runCount: 1, totalDurationSec: 200, avgAccuracyPct: 80, practicedExercises: 1, totalExercises: 1, recommendedRoute: '/exercises?tab=legato' },
+      { category: 'fretboard', label: 'Fretboard', icon: 'grid_on', score: 74, runCount: 2, totalDurationSec: 500, avgAccuracyPct: 91, practicedExercises: 2, totalExercises: 3, recommendedRoute: '/exercises?tab=bass-patterns' },
+    ];
+    const html = renderToStaticMarkup(
+      createElement(SkillRadarCard, { pillars: bassPillars, labels: RADAR_LABELS }),
+    );
+
+    expect(html).not.toContain('Chords &amp; Strumming');
+    expect(html).toContain('Rhythm &amp; Picking');
+    expect(html).toContain('Fretboard &amp; Scales');
+    // 4 concentric triangular rings + 1 radar area polygon = 5 polygons, each with 3 coordinate pairs
+    const polygons = html.match(/points="([^"]+)"/g) ?? [];
+    expect(polygons).toHaveLength(5);
+    for (const poly of polygons) {
+      const coords = poly.replace(/^points="/, '').replace(/"$/, '').trim().split(/\s+/);
+      expect(coords).toHaveLength(3);
+    }
   });
 });

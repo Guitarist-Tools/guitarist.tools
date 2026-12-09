@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import type { InstrumentFamily } from '../domain/modes/types';
 import type { Workout, WorkoutBlock } from '../domain/types';
 import { getRoutinePlayStats, getWorkoutExactDurationMin } from '../domain/routineStats';
 import {
@@ -12,7 +13,9 @@ import {
   type HighLevelExercisePreset,
   type SongWidgetConfig,
 } from '../domain/routineWidgets';
+import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
 import { usePractice } from '../state/store';
+import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { useI18n } from '../i18n/useI18n';
 import { useTabLibrary } from '../state/tabLibraryDb';
 import { STANDARD_SONG_SECTION_OPTIONS } from '../tracks/songSectionMath';
@@ -31,12 +34,13 @@ import styles from './WorkoutsPage.module.css';
 
 const DEFAULT_NEW_ROUTINE_NAME = 'New Practice Routine';
 
-function createBlankRoutine(): Workout {
+function createBlankRoutine(instrument: InstrumentFamily): Workout {
   return {
     id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
     name: DEFAULT_NEW_ROUTINE_NAME,
     description: 'Custom widget practice routine',
     source: 'custom',
+    instrument,
     isPinned: true,
     blocks: [],
     updatedAt: new Date().toISOString(),
@@ -51,6 +55,12 @@ export default function WorkoutsPage() {
     deleteCustomWorkout,
     setActiveTodayWorkout,
   } = usePractice();
+  const mode = useWorkspaceMode();
+  const activeInstrument = mode.instrument.id;
+  const visibleWorkouts = useMemo(
+    () => filterWorkoutsByInstrument(data.customWorkouts, activeInstrument),
+    [data.customWorkouts, activeInstrument],
+  );
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { extractedJobs, isLoading: isLoadingSongs } = useAvailableSongs(true);
@@ -79,7 +89,7 @@ export default function WorkoutsPage() {
   const requestedId = searchParams.get('id');
   const [trackedRequestedId, setTrackedRequestedId] = useState<string | null>(requestedId);
   const [selectedId, setSelectedId] = useState<string>(
-    () => requestedId || data.activeTodayWorkoutId || data.customWorkouts[0]?.id || '',
+    () => requestedId || data.activeTodayWorkoutId || visibleWorkouts[0]?.id || '',
   );
   if (trackedRequestedId !== requestedId) {
     setTrackedRequestedId(requestedId);
@@ -95,12 +105,20 @@ export default function WorkoutsPage() {
   const listRef = useRef<HTMLUListElement | null>(null);
   const handledNewParamRef = useRef(false);
 
+  const clearIdParamIfPresent = useCallback(() => {
+    if (!searchParams.has('id')) return;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('id');
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
   const handleCreateNewRoutine = useCallback(() => {
-    const fresh = createBlankRoutine();
+    const fresh = createBlankRoutine(activeInstrument);
     upsertCustomWorkout(fresh);
     setSelectedId(fresh.id);
+    clearIdParamIfPresent();
     setLiveAnnouncement('Created new practice routine.');
-  }, [upsertCustomWorkout]);
+  }, [activeInstrument, clearIdParamIfPresent, upsertCustomWorkout]);
 
   // Honor /workouts?new=1 from Today by immediately creating a fresh routine on canvas
   useEffect(() => {
@@ -112,6 +130,7 @@ export default function WorkoutsPage() {
     handledNewParamRef.current = true;
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('new');
+    nextParams.delete('id');
     setSearchParams(nextParams, { replace: true });
     window.queueMicrotask(() => {
       handleCreateNewRoutine();
@@ -119,7 +138,12 @@ export default function WorkoutsPage() {
   }, [handleCreateNewRoutine, searchParams, setSearchParams]);
 
   const selectedWorkout =
-    data.customWorkouts.find((w) => w.id === selectedId) ?? data.customWorkouts[0] ?? null;
+    visibleWorkouts.find((w) => w.id === selectedId) ??
+    (requestedId && selectedId === requestedId
+      ? data.customWorkouts.find((w) => w.id === requestedId)
+      : undefined) ??
+    visibleWorkouts[0] ??
+    null;
 
   const persistDraft = (next: Workout) => {
     upsertCustomWorkout(next);
@@ -128,8 +152,9 @@ export default function WorkoutsPage() {
   const handleConfirmDeleteWorkout = () => {
     if (!selectedWorkout) return;
     deleteCustomWorkout(selectedWorkout.id);
-    const remaining = data.customWorkouts.filter((w) => w.id !== selectedWorkout.id);
+    const remaining = visibleWorkouts.filter((w) => w.id !== selectedWorkout.id);
     setSelectedId(remaining[0]?.id ?? '');
+    clearIdParamIfPresent();
     setConfirmDeleteOpen(false);
   };
 
@@ -239,7 +264,7 @@ export default function WorkoutsPage() {
       </header>
 
       <div className={styles.savedStrip} role="tablist" aria-label={t('today.savedRoutines')}>
-        {data.customWorkouts.map((w) => {
+        {visibleWorkouts.map((w) => {
           const isCurrent = selectedWorkout?.id === w.id;
           const isToday = data.activeTodayWorkoutId === w.id;
           const stats = getRoutinePlayStats(w.id, data.sessions);
@@ -251,7 +276,10 @@ export default function WorkoutsPage() {
               role="tab"
               aria-selected={isCurrent}
               className={`${styles.savedTab} ${isCurrent ? styles.savedTabActive : ''}`}
-              onClick={() => setSelectedId(w.id)}
+              onClick={() => {
+                setSelectedId(w.id);
+                clearIdParamIfPresent();
+              }}
             >
               <span className={styles.savedNameRow}>
                 {isToday && <span className={styles.todayDot} title={t('today.activeToday')} aria-hidden="true" />}

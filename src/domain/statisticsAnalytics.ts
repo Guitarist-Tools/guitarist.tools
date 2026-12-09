@@ -155,6 +155,15 @@ export function filterActivitiesByInstrument(
   return entries.filter((entry) => (entry.instrument ?? 'guitar') === filter);
 }
 
+/** Filters BPM logs by instrument family (legacy untagged logs default to `'guitar'`). */
+export function filterBpmLogsByInstrument(
+  logs: readonly BpmLogEntry[],
+  filter: StatsInstrumentFilter,
+): BpmLogEntry[] {
+  if (filter === 'all') return [...logs];
+  return logs.filter((entry) => (entry.instrument ?? 'guitar') === filter);
+}
+
 /**
  * Merges persisted `practiceActivities` with legacy `SessionRecord` entries that do not already
  * have detailed child activity rows recorded in the same workout run window.
@@ -275,8 +284,9 @@ export function computeUnifiedStreaks(
 export function getUnifiedWeeklyMinutes(
   data: Pick<PracticeData, 'sessions' | 'practiceActivities'>,
   now = new Date(),
+  instrumentFilter: StatsInstrumentFilter = 'all',
 ): number {
-  const feed = buildUnifiedActivityFeed(data);
+  const feed = filterActivitiesByInstrument(buildUnifiedActivityFeed(data), instrumentFilter);
   const cutoffMs = now.getTime() - 7 * DAY_MS;
   let totalSec = 0;
   for (const entry of feed) {

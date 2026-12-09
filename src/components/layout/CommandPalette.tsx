@@ -29,7 +29,7 @@ interface CommandPaletteProps {
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { data, setPracticeProfile } = usePractice();
+  const { data, setPracticeProfile, setWorkspaceInstrument } = usePractice();
   const mode = useWorkspaceMode();
   const { preference, setPreference } = useTheme();
   const { guardAction } = useNavigationGuard();
@@ -49,7 +49,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       guardAction(() => navigate(to));
     };
 
-    const activeToday = resolveActiveTodayWorkout(data);
+    const activeToday = resolveActiveTodayWorkout(data, mode.instrument.id);
     const navGroup = t('palette.group.navigate');
     const actionGroup = t('palette.group.action');
     const appearanceGroup = t('palette.group.appearance');
@@ -83,6 +83,17 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         keywords: 'classic advanced scale explorer mode theory profile',
         run: () => {
           setPracticeProfile(mode.state.profile === 'advanced' ? 'classic' : 'advanced');
+          onClose();
+        },
+      },
+      {
+        id: 'act-toggle-instrument',
+        label: mode.state.instrument === 'bass' ? t('palette.switchGuitar') : t('palette.switchBass'),
+        group: actionGroup,
+        icon: 'music_note',
+        keywords: 'guitar bass instrument mode switch workspace',
+        run: () => {
+          setWorkspaceInstrument(mode.state.instrument === 'bass' ? 'guitar' : 'bass');
           onClose();
         },
       },
@@ -122,13 +133,16 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   }, [
     data,
     guardAction,
+    mode.instrument.id,
     mode.profile.exposeScaleExplorerInSidebar,
+    mode.state.instrument,
     mode.state.profile,
     navigate,
     onClose,
     preference,
     setPracticeProfile,
     setPreference,
+    setWorkspaceInstrument,
     t,
   ]);
 

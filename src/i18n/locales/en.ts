@@ -680,7 +680,7 @@ export const en = {
   'stats.radar.practicedOf': '{practiced}/{total} drills',
   'stats.radar.practiceNext': 'Try a drill',
   'stats.radar.empty': 'Complete any interactive exercise to map your skill balance.',
-  'stats.mastery.title': 'All 9 Exercises Mastery',
+  'stats.mastery.title': 'All {count} Exercises Mastery',
   'stats.mastery.subtitle': 'Track progression trends, clean tempo ceilings, and unexplored drills.',
   'stats.mastery.score': 'Mastery',
   'stats.mastery.cleanCeiling': 'Clean ceiling',
@@ -765,6 +765,18 @@ export const en = {
   'palette.goScaleExplorer': 'Open Scale Explorer',
   'palette.switchAdvanced': 'Switch to Advanced Theory Mode',
   'palette.switchClassic': 'Switch to Classic Theory Mode',
+  'palette.switchBass': 'Switch to Bass Workspace',
+  'palette.switchGuitar': 'Switch to Guitar Workspace',
+  'exercises.tab.bassPatterns': 'Bass Patterns',
+  'exercises.desc.bassPatterns': 'Pocket root–fifth–octave boxes, pentatonic grooves, and blues walks on 4, 5, or 6 strings.',
+  'exercises.tab.bassArpeggios': 'Bass Arpeggios',
+  'exercises.desc.bassArpeggios': 'Chord-tone 7th arpeggios and ii–V–I / 12-bar walking bass guide-tone lines.',
+  'settings.tuning.titleBass': 'Bass Setup & Tuning',
+  'settings.tuning.subBass': 'Sets your global bass string count (4, 5, or 6 strings) and tuning across the Chromatic Tuner, Bass Fretboard, Exercises, new Tabs, and PDF exports.',
+  'tuner.waitingBass': 'Pluck a bass string…',
+  'stats.instrument.label': 'Instrument filter',
+  'stats.instrument.all': 'All',
+  'today.createBassStarter': 'Create Starter Bass Routine',
 } as const;
 
 export type TranslationKey = keyof typeof en;

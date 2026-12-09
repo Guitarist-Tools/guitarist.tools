@@ -13,7 +13,9 @@ export type ExerciseTabId =
   | 'bending'
   | 'legato'
   | 'caged-shapes'
-  | 'scale-heatmap';
+  | 'scale-heatmap'
+  | 'bass-patterns'
+  | 'bass-arpeggios';
 
 export interface ExerciseCategorySpec {
   readonly id: ExerciseCategoryId;
@@ -116,6 +118,22 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     description: 'Free-play live pitch density heatmap across the full neck or any CAGED box.',
     requirement: { instruments: ['guitar', 'bass'] },
   },
+  {
+    id: 'bass-patterns',
+    category: 'fretboard',
+    label: 'Bass Scale Patterns',
+    icon: 'grid_4x4',
+    description: 'Interactive 4/5/6-string bass groove boxes, root-fifth-octave cells, and modal neck positions with live pitch tracking.',
+    requirement: { instruments: ['bass'] },
+  },
+  {
+    id: 'bass-arpeggios',
+    category: 'fretboard',
+    label: 'Bass Arpeggios & Walking',
+    icon: 'stairs',
+    description: 'Outline Maj7, Min7, Dom7, m7b5 arpeggios and ii–V–I walking guide-tone lines across the bass neck.',
+    requirement: { instruments: ['bass'] },
+  },
 ];
 
 /** Returns exercises grouped under each category in canonical display order. */
@@ -189,6 +207,11 @@ const EXERCISE_TAB_ALIASES: Readonly<Record<string, ExerciseTabId>> = {
   caged: 'caged-shapes',
   'scale-heatmap': 'scale-heatmap',
   heatmap: 'scale-heatmap',
+  'bass-patterns': 'bass-patterns',
+  'bass-scales': 'bass-patterns',
+  'bass-arpeggios': 'bass-arpeggios',
+  'bass-walking': 'bass-arpeggios',
+  'walking-bass': 'bass-arpeggios',
 };
 
 const VALID_RHYTHM_PATTERNS: ReadonlySet<RhythmPatternId> = new Set([

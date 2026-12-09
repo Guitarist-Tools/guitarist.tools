@@ -27,8 +27,10 @@ const CY = SVG_H / 2;
 const RADIUS = 68;
 const RINGS = [0.25, 0.5, 0.75, 1] as const;
 
-// 4 cardinal axes starting at top (-90 deg) clockwise matching EXERCISE_CATEGORIES: Chords, Rhythm, Lead, Fretboard
-const ANGLES_RAD = [-Math.PI / 2, 0, Math.PI / 2, Math.PI] as const;
+function buildAxisAngles(count: number): readonly number[] {
+  const safeCount = Math.max(3, count);
+  return Array.from({ length: safeCount }, (_, i) => -Math.PI / 2 + (2 * Math.PI * i) / safeCount);
+}
 
 function polarPoint(angleRad: number, ratio: number): { x: number; y: number } {
   return {
@@ -39,13 +41,14 @@ function polarPoint(angleRad: number, ratio: number): { x: number; y: number } {
 
 export function SkillRadarCard({ pillars, labels, onSelectPillar }: SkillRadarCardProps) {
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
-  const ordered = pillars.slice(0, 4);
+  const ordered = pillars.slice(0, Math.max(3, pillars.length));
+  const anglesRad = buildAxisAngles(ordered.length);
   const totalRuns = ordered.reduce((sum, p) => sum + p.runCount, 0);
 
   const polygonPoints = ordered
     .map((pillar, i) => {
       const ratio = Math.max(0.06, Math.min(1, pillar.score / 100));
-      const pt = polarPoint(ANGLES_RAD[i] ?? 0, ratio);
+      const pt = polarPoint(anglesRad[i] ?? 0, ratio);
       return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
     })
     .join(' ');
@@ -77,14 +80,16 @@ export function SkillRadarCard({ pillars, labels, onSelectPillar }: SkillRadarCa
               .join(', ')}`}
           >
             {RINGS.map((ring) => {
-              const pts = ANGLES_RAD.map((a) => {
-                const pt = polarPoint(a, ring);
-                return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
-              }).join(' ');
+              const pts = anglesRad
+                .map((a) => {
+                  const pt = polarPoint(a, ring);
+                  return `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`;
+                })
+                .join(' ');
               return <polygon key={ring} points={pts} className={styles.gridRing} />;
             })}
 
-            {ANGLES_RAD.map((angle, i) => {
+            {anglesRad.map((angle, i) => {
               const end = polarPoint(angle, 1);
               return (
                 <line
@@ -98,16 +103,20 @@ export function SkillRadarCard({ pillars, labels, onSelectPillar }: SkillRadarCa
               );
             })}
 
-            {totalRuns > 0 && <polygon points={polygonPoints} className={styles.radarArea} />}
+            {totalRuns > 0 && ordered.length >= 3 && (
+              <polygon points={polygonPoints} className={styles.radarArea} />
+            )}
 
             {ordered.map((pillar, i) => {
-              const angle = ANGLES_RAD[i] ?? 0;
+              const angle = anglesRad[i] ?? 0;
+              const cos = Math.cos(angle);
+              const sin = Math.sin(angle);
               const ratio = totalRuns > 0 ? Math.max(0.06, Math.min(1, pillar.score / 100)) : 0;
               const pt = polarPoint(angle, ratio);
-              const labelPt = polarPoint(angle, i === 1 || i === 3 ? 1.18 : 1.24);
+              const labelPt = polarPoint(angle, Math.abs(cos) > 0.6 ? 1.18 : 1.24);
               const isFocused = activeIdx === i;
-              const anchor = i === 1 ? 'start' : i === 3 ? 'end' : 'middle';
-              const dy = i === 0 ? -4 : i === 2 ? 12 : 4;
+              const anchor = cos > 0.25 ? 'start' : cos < -0.25 ? 'end' : 'middle';
+              const dy = sin < -0.5 ? -4 : sin > 0.5 ? 12 : sin > 0.25 ? 8 : 4;
               return (
                 <g key={pillar.category}>
                   <text

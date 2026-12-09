@@ -184,7 +184,7 @@ export default function SettingsPage() {
 
       <GeminiApiSettingsCard />
 
-      <WorkspaceModeCard />
+      <WorkspaceModeCard showInstrumentSelector />
 
       <GuitarTuningCard />
 

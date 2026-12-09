@@ -396,7 +396,7 @@ function SessionRunner({
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { recordSession } = usePractice();
+  const { data, recordSession } = usePractice();
   const wakeLock = useWakeLock();
 
   const [stepIndex, setStepIndex] = useState(initialStep);
@@ -437,12 +437,24 @@ function SessionRunner({
       workoutName: workout.name,
       durationSec: elapsedSec,
       completedBlockIds: Array.from(nextDone),
+      instrument: workout.instrument ?? data.workspaceMode?.instrument ?? 'guitar',
     });
     setFinishedSummary({
       elapsedMin: Math.max(1, Math.round(elapsedSec / 60)),
       completedCount: nextDone.size,
     });
-  }, [activeBlock.id, completedIds, recordSession, safeStepIndex, startedAtMs, workout.blocks.length, workout.id, workout.name]);
+  }, [
+    activeBlock.id,
+    completedIds,
+    data.workspaceMode?.instrument,
+    recordSession,
+    safeStepIndex,
+    startedAtMs,
+    workout.blocks.length,
+    workout.id,
+    workout.instrument,
+    workout.name,
+  ]);
 
   if (finishedSummary) {
     return (

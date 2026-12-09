@@ -5,6 +5,10 @@ import {
   buildSpeedAccuracyFrontier,
 } from '../domain/exerciseAnalytics';
 import {
+  INTERACTIVE_EXERCISES,
+  type ExerciseTabId,
+} from '../domain/exercisesCatalog';
+import {
   buildExercisePatternInsights,
   buildTimingPitchDiagnostics,
   buildWeakSpotHotspots,
@@ -21,14 +25,19 @@ import {
   buildUnifiedActivityFeed,
   buildUnifiedBpmRecords,
   computeOverviewKpis,
+  filterActivitiesByInstrument,
   filterActivitiesByPeriod,
+  filterBpmLogsByInstrument,
   getUnifiedWeeklyMinutes,
   type HeatmapDayCell,
   type PracticeInsight,
+  type StatsInstrumentFilter,
   type StatsTimeRange,
 } from '../domain/statisticsAnalytics';
+import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
+import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { showAppToast } from '../components/ui/AppToast';
 import { CategoryBreakdownCard } from '../components/statistics/CategoryBreakdownCard';
 import { ExerciseAnalyticsTab } from '../components/statistics/ExerciseAnalyticsTab';
@@ -66,6 +75,7 @@ const DASHBOARD_TABS: readonly DashboardTabId[] = [
 export default function StatisticsPage() {
   const { locale, t } = useI18n();
   const { data, setActiveTodayWorkout, upsertPracticeActivity, deletePracticeActivity } = usePractice();
+  const mode = useWorkspaceMode();
   const navigate = useNavigate();
   const tabButtonRefs = useRef<Partial<Record<DashboardTabId, HTMLButtonElement | null>>>({});
 
@@ -75,11 +85,26 @@ export default function StatisticsPage() {
   const [categoryFilter, setCategoryFilter] = useState<PracticeCategoryKey | 'all'>('all');
   const [dayFilterKey, setDayFilterKey] = useState<string | null>(null);
 
+  const workspaceInstrument = mode.instrument.id;
+  const [prevWorkspaceInstrument, setPrevWorkspaceInstrument] = useState(workspaceInstrument);
+  const [instrumentFilter, setInstrumentFilter] =
+    useState<StatsInstrumentFilter>(workspaceInstrument);
+  if (workspaceInstrument !== prevWorkspaceInstrument) {
+    setPrevWorkspaceInstrument(workspaceInstrument);
+    setInstrumentFilter(workspaceInstrument);
+    setCategoryFilter('all');
+    setSelectedItemId(null);
+  }
+
   const feedSource = useMemo(
     () => ({ practiceActivities: data.practiceActivities, sessions: data.sessions }),
     [data.practiceActivities, data.sessions],
   );
-  const allFeed = useMemo(() => buildUnifiedActivityFeed(feedSource), [feedSource]);
+  const rawFeed = useMemo(() => buildUnifiedActivityFeed(feedSource), [feedSource]);
+  const allFeed = useMemo(
+    () => filterActivitiesByInstrument(rawFeed, instrumentFilter),
+    [rawFeed, instrumentFilter],
+  );
   const { current: periodEntries, previous: prevEntries } = useMemo(
     () => filterActivitiesByPeriod(allFeed, timeRange, 'all'),
     [allFeed, timeRange],
@@ -89,7 +114,10 @@ export default function StatisticsPage() {
     () => computeOverviewKpis(allFeed, periodEntries, prevEntries),
     [allFeed, periodEntries, prevEntries],
   );
-  const weeklyMin = useMemo(() => getUnifiedWeeklyMinutes(feedSource), [feedSource]);
+  const weeklyMin = useMemo(
+    () => getUnifiedWeeklyMinutes(feedSource, undefined, instrumentFilter),
+    [feedSource, instrumentFilter],
+  );
   const heatmapCells = useMemo(() => buildPracticeHeatmap(allFeed, 16), [allFeed]);
   const volumeBuckets = useMemo(
     () => buildPracticeVolumeSeries(periodEntries, timeRange, locale),
@@ -124,9 +152,18 @@ export default function StatisticsPage() {
       ),
     [periodEntries, categoryFilter],
   );
+  const allowedExerciseIds = useMemo<ReadonlySet<ExerciseTabId> | undefined>(() => {
+    if (instrumentFilter === 'all') return undefined;
+    return new Set(
+      INTERACTIVE_EXERCISES.filter((ex) => {
+        const allowed = ex.requirement?.instruments;
+        return !allowed || allowed.includes(instrumentFilter);
+      }).map((ex) => ex.id),
+    );
+  }, [instrumentFilter]);
   const { exercises: masteryExercises, pillars: skillPillars } = useMemo(
-    () => buildExerciseMasteryOverview(periodEntries, allFeed),
-    [periodEntries, allFeed],
+    () => buildExerciseMasteryOverview(periodEntries, allFeed, undefined, allowedExerciseIds),
+    [periodEntries, allFeed, allowedExerciseIds],
   );
   const speedFrontier = useMemo(
     () => buildSpeedAccuracyFrontier(periodExerciseEntries),
@@ -164,13 +201,31 @@ export default function StatisticsPage() {
     exerciseDiagnostics,
     weakSpotHotspots,
   ]);
+  const scopedWorkouts = useMemo(
+    () =>
+      instrumentFilter === 'all'
+        ? data.customWorkouts
+        : filterWorkoutsByInstrument(data.customWorkouts, instrumentFilter),
+    [data.customWorkouts, instrumentFilter],
+  );
+  const scopedSessions = useMemo(
+    () =>
+      instrumentFilter === 'all'
+        ? data.sessions
+        : data.sessions.filter((s) => (s.instrument ?? 'guitar') === instrumentFilter),
+    [data.sessions, instrumentFilter],
+  );
   const routineStats = useMemo(
-    () => buildAllRoutineStats(data.customWorkouts, data.sessions),
-    [data.customWorkouts, data.sessions],
+    () => buildAllRoutineStats(scopedWorkouts, scopedSessions),
+    [scopedWorkouts, scopedSessions],
+  );
+  const scopedBpmLogs = useMemo(
+    () => filterBpmLogsByInstrument(data.bpmLogs, instrumentFilter),
+    [data.bpmLogs, instrumentFilter],
   );
   const bpmRecords = useMemo(
-    () => buildUnifiedBpmRecords(data.bpmLogs, allFeed),
-    [data.bpmLogs, allFeed],
+    () => buildUnifiedBpmRecords(scopedBpmLogs, allFeed),
+    [scopedBpmLogs, allFeed],
   );
   const customIds = useMemo(
     () => new Set(data.customWorkouts.map((w) => w.id)),
@@ -211,8 +266,9 @@ export default function StatisticsPage() {
   const exerciseTabLabels = useMemo(() => buildExerciseTabLabels(t), [t]);
   const pillarLabels = useMemo(() => buildExerciseCategoryLabels(t), [t]);
   const analyticsLabels = useMemo(
-    () => buildExerciseAnalyticsLabelSets(t, exerciseTabLabels, pillarLabels),
-    [t, exerciseTabLabels, pillarLabels],
+    () =>
+      buildExerciseAnalyticsLabelSets(t, exerciseTabLabels, pillarLabels, masteryExercises.length),
+    [t, exerciseTabLabels, pillarLabels, masteryExercises.length],
   );
 
   const renderInsightText = useCallback(
@@ -338,6 +394,20 @@ export default function StatisticsPage() {
           <p className={styles.subtitle}>{t('stats.subtitle')}</p>
         </div>
         <div className={styles.headerActions}>
+          <SegmentedControl<StatsInstrumentFilter>
+            ariaLabel={t('stats.instrument.label')}
+            value={instrumentFilter}
+            onChange={(next) => {
+              setInstrumentFilter(next);
+              setCategoryFilter('all');
+              setSelectedItemId(null);
+            }}
+            options={[
+              { value: 'guitar', label: t('settings.workspace.guitar') },
+              { value: 'bass', label: t('settings.workspace.bass') },
+              { value: 'all', label: t('stats.instrument.all') },
+            ]}
+          />
           <SegmentedControl<StatsTimeRange>
             ariaLabel={t('stats.rangeLabel')}
             value={timeRange}

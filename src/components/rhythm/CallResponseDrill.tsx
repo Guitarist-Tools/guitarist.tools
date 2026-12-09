@@ -32,6 +32,7 @@ import {
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Badge, Card, SegmentedControl } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import styles from './CallResponseDrill.module.css';
@@ -63,6 +64,8 @@ const EMPTY_STATS: SessionStats = {
 export function CallResponseDrill() {
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
+  const mode = useWorkspaceMode();
+  const activeInstrument = mode.instrument.id;
   const { inputShortLabel } = getRuntimeCapabilities();
   const saved = data.exercisePrefs.callResponse;
 
@@ -261,6 +264,7 @@ export function CallResponseDrill() {
         includeCountIn,
         clickEnabled,
         clickSound: data.metronomeSound,
+        instrument: activeInstrument,
       });
       timingsRef.current = timings;
 
@@ -388,7 +392,7 @@ export function CallResponseDrill() {
 
       rafRef.current = window.requestAnimationFrame(tick);
     },
-    [autoLoop, bars, clickEnabled, data.metronomeSound, difficulty, updateBpm],
+    [activeInstrument, autoLoop, bars, clickEnabled, data.metronomeSound, difficulty, updateBpm],
   );
 
   useEffect(() => {
@@ -416,7 +420,13 @@ export function CallResponseDrill() {
     const startAt = ctx.currentTime + 0.06;
     const accentSet = new Set(pattern.accentSlots);
     for (const slot of pattern.slots) {
-      triggerCallGuitarChug(ctx, ctx.destination, startAt + slot * sixteenthSec, accentSet.has(slot));
+      triggerCallGuitarChug(
+        ctx,
+        ctx.destination,
+        startAt + slot * sixteenthSec,
+        accentSet.has(slot),
+        activeInstrument,
+      );
     }
   };
 

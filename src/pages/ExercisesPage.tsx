@@ -1,6 +1,7 @@
 import { Suspense, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
+import { BassDrillPanel } from '../components/bass/BassDrillPanel';
 import { BendingDrill } from '../components/bending/BendingDrill';
 import { OpenChordProgressionsDrill } from '../components/chords/OpenChordProgressionsDrill';
 import { StrummingPatternsDrill } from '../components/chords/StrummingPatternsDrill';
@@ -45,6 +46,8 @@ const EXERCISE_LABEL_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
   legato: 'exercises.tab.legato',
   'caged-shapes': 'exercises.tab.cagedShapes',
   'scale-heatmap': 'exercises.tab.scaleHeatmap',
+  'bass-patterns': 'exercises.tab.bassPatterns',
+  'bass-arpeggios': 'exercises.tab.bassArpeggios',
 };
 
 const EXERCISE_DESC_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
@@ -57,6 +60,8 @@ const EXERCISE_DESC_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
   legato: 'exercises.desc.legato',
   'caged-shapes': 'exercises.desc.cagedShapes',
   'scale-heatmap': 'exercises.desc.scaleHeatmap',
+  'bass-patterns': 'exercises.desc.bassPatterns',
+  'bass-arpeggios': 'exercises.desc.bassArpeggios',
 };
 
 interface CagedExercisePanelProps {
@@ -189,6 +194,8 @@ export default function ExercisesPage() {
     legato: () => <LegatoDrill />,
     'caged-shapes': () => <CagedExercisePanel drillMode="shapes" />,
     'scale-heatmap': () => <CagedExercisePanel drillMode="heatmap" />,
+    'bass-patterns': () => <BassDrillPanel key="bass-patterns" mode="patterns" />,
+    'bass-arpeggios': () => <BassDrillPanel key="bass-arpeggios" mode="arpeggios" />,
   };
 
   return (

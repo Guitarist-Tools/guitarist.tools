@@ -16,7 +16,9 @@ import {
   buildUnifiedBpmRecords,
   computeOverviewKpis,
   computeUnifiedStreaks,
+  filterActivitiesByInstrument,
   filterActivitiesByPeriod,
+  filterBpmLogsByInstrument,
   getUnifiedWeeklyMinutes,
 } from './statisticsAnalytics';
 import {
@@ -35,6 +37,7 @@ function makeActivity(overrides: Partial<PracticeActivityEntry> = {}): PracticeA
     title: overrides.title ?? 'Gallop 16ths',
     subtitle: overrides.subtitle ?? 'Gallop & Rhythm Sync',
     exerciseType: overrides.exerciseType ?? 'gallop-sync',
+    ...(overrides.instrument ? { instrument: overrides.instrument } : {}),
     workoutId: overrides.workoutId,
     workoutName: overrides.workoutName,
     route: overrides.route ?? '/exercises?tab=gallop-sync&pattern=gallop',
@@ -261,5 +264,40 @@ describe('statisticsAnalytics engine', () => {
       expect(restored.data.practiceActivities[0]!.id).toBe('backup-act-1');
       expect(restored.data.practiceActivities[0]!.durationSec).toBe(320);
     }
+  });
+
+  it('scopes BPM logs, activity feed, and weekly minutes cleanly by instrument filter', () => {
+    const now = new Date('2026-12-04T12:00:00.000Z');
+    const guitarAct = makeActivity({
+      id: 'g-1',
+      durationSec: 600,
+      endedAtIso: '2026-12-03T12:00:00.000Z',
+    });
+    const bassAct = makeActivity({
+      id: 'b-1',
+      instrument: 'bass',
+      itemId: 'exercise:bass-patterns:root-fifth-octave',
+      exerciseType: 'bass-patterns',
+      durationSec: 300,
+      endedAtIso: '2026-12-04T10:00:00.000Z',
+      metrics: { bpm: 96, accuracyPct: 94 },
+    });
+    const logs = [
+      { id: 'bl-g', exerciseId: 'ex-1', bpm: 140, subdivision: 4 as const, dateIso: '2026-12-03T12:00:00.000Z' },
+      { id: 'bl-b', exerciseId: 'ex-2', bpm: 96, subdivision: 2 as const, dateIso: '2026-12-04T10:00:00.000Z', instrument: 'bass' as const },
+    ];
+
+    expect(filterActivitiesByInstrument([guitarAct, bassAct], 'bass').map((e) => e.id)).toEqual(['b-1']);
+    expect(filterActivitiesByInstrument([guitarAct, bassAct], 'guitar').map((e) => e.id)).toEqual(['g-1']);
+
+    const bassLogs = filterBpmLogsByInstrument(logs, 'bass');
+    expect(bassLogs.map((l) => l.id)).toEqual(['bl-b']);
+    const bassRecords = buildUnifiedBpmRecords(bassLogs, [bassAct]);
+    expect(bassRecords.some((r) => r.exerciseId === 'ex-1')).toBe(false);
+    expect(bassRecords.some((r) => r.exerciseId === 'ex-2' && r.bestBpm === 96)).toBe(true);
+
+    expect(getUnifiedWeeklyMinutes({ sessions: [], practiceActivities: [guitarAct, bassAct] }, now, 'bass')).toBe(5);
+    expect(getUnifiedWeeklyMinutes({ sessions: [], practiceActivities: [guitarAct, bassAct] }, now, 'guitar')).toBe(10);
+    expect(getUnifiedWeeklyMinutes({ sessions: [], practiceActivities: [guitarAct, bassAct] }, now, 'all')).toBe(15);
   });
 });

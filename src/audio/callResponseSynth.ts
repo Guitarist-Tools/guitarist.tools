@@ -1,25 +1,30 @@
+import type { InstrumentFamily } from '../domain/modes/types';
 import type { MetronomeSound } from '../domain/types';
 import { triggerMetronomeClick } from './clickSynth';
 
 /**
- * Synthesizes a tight, percussive palm-muted guitar chug hit at an exact Web Audio clock time.
- * Uses a low-passed sawtooth + fifth harmonic power-chord pair plus a brief pick-transient click
- * so Call-and-Response motifs cut cleanly through speakers or headphones.
+ * Synthesizes a tight, percussive guitar chug (E2+B2) or bass pocket thump (E1+E2) at an exact
+ * Web Audio clock time so Call-and-Response motifs cut cleanly through speakers or headphones.
  */
 export function triggerCallGuitarChug(
   ctx: AudioContext,
   destination: AudioNode,
   time: number,
   accented: boolean,
+  instrument: InstrumentFamily = 'guitar',
 ): void {
-  const peakGain = accented ? 0.34 : 0.24;
-  const decaySec = accented ? 0.145 : 0.105;
+  const isBass = instrument === 'bass';
+  const peakGain = accented ? (isBass ? 0.42 : 0.34) : isBass ? 0.30 : 0.24;
+  const decaySec = accented ? (isBass ? 0.19 : 0.145) : isBass ? 0.135 : 0.105;
 
   const filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(accented ? 1650 : 1200, time);
-  filter.frequency.exponentialRampToValueAtTime(280, time + decaySec);
-  filter.Q.value = 2.4;
+  filter.frequency.setValueAtTime(
+    isBass ? (accented ? 780 : 560) : accented ? 1650 : 1200,
+    time,
+  );
+  filter.frequency.exponentialRampToValueAtTime(isBass ? 140 : 280, time + decaySec);
+  filter.Q.value = isBass ? 1.8 : 2.4;
 
   const amp = ctx.createGain();
   amp.gain.setValueAtTime(0.0001, time);
@@ -29,12 +34,12 @@ export function triggerCallGuitarChug(
   filter.connect(amp);
   amp.connect(destination);
 
-  // E2 (82.41 Hz) + B2 (123.47 Hz) power-chord chug
-  const freqs = [82.41, 123.47] as const;
+  // Guitar: E2 (82.41 Hz) + B2 (123.47 Hz) power-chord chug; Bass: E1 (41.20 Hz) + E2 (82.41 Hz) + B2 (123.47 Hz) harmonic punch
+  const freqs = isBass ? ([41.2, 82.41, 123.47] as const) : ([82.41, 123.47] as const);
   let remaining = freqs.length;
   for (const freq of freqs) {
     const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
+    osc.type = isBass && freq < 50 ? 'triangle' : 'sawtooth';
     osc.frequency.setValueAtTime(freq, time);
     osc.connect(filter);
     osc.onended = () => {
@@ -83,8 +88,19 @@ export function scheduleCallResponseCycle(opts: {
   includeCountIn: boolean;
   clickEnabled: boolean;
   clickSound: MetronomeSound;
+  instrument?: InstrumentFamily;
 }): ScheduledCallResponseTimings {
-  const { ctx, bpm, bars, slots, accentSlots, includeCountIn, clickEnabled, clickSound } = opts;
+  const {
+    ctx,
+    bpm,
+    bars,
+    slots,
+    accentSlots,
+    includeCountIn,
+    clickEnabled,
+    clickSound,
+    instrument = 'guitar',
+  } = opts;
   const safeBpm = Math.max(40, Math.min(240, bpm));
   const beatSec = 60 / safeBpm;
   const sixteenthSec = beatSec / 4;
@@ -161,6 +177,7 @@ export function scheduleCallResponseCycle(opts: {
       cycleBus,
       callStartAudio + slot * sixteenthSec,
       accentSet.has(slot),
+      instrument,
     );
   }
 

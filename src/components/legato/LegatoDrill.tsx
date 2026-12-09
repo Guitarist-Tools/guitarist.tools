@@ -12,11 +12,14 @@ import {
   type LegatoStep,
 } from '../../domain/legato';
 import { getSharedAudioContext } from '../../audio/audioContext';
+import { synthesizeBassPluckBuffer } from '../../audio/bassSynth';
 import { getGuitarDiSampleBank } from '../../audio/guitarSampleBank';
 import { synthesizeGuitarPluckBuffer } from '../../audio/pedalboardGraph';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import type { InstrumentFamily } from '../../domain/modes/types';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Badge, Card } from '../ui/Primitives';
 import { LegatoTabSheet } from './LegatoTabSheet';
 import styles from './LegatoDrill.module.css';
@@ -38,26 +41,40 @@ const INITIAL_PROGRESS: LegatoProgressSnapshot = {
   repickedCountsByStep: {},
 };
 
-/** Plays a single legato note preview using real 48 kHz dry DI guitar samples (with synth fallback). */
-async function playLegatoStepNote(step: LegatoStep): Promise<void> {
+/** Plays a single legato note preview using bass pluck synthesis (in Bass mode) or real 48 kHz dry DI guitar samples. */
+async function playLegatoStepNote(
+  step: LegatoStep,
+  instrument: InstrumentFamily = 'guitar',
+): Promise<void> {
   const ctx = getSharedAudioContext();
   if (ctx.state === 'suspended') await ctx.resume();
-  const bank = getGuitarDiSampleBank(ctx);
-  await bank.preload();
 
   const isLegato = step.articulation !== 'pick';
-  const real = bank.getNoteSample(step.midiNote, step.index, false);
-  const buf =
-    real?.buffer ??
-    synthesizeGuitarPluckBuffer(ctx, step.midiNote, 'humbucker-bridge', {
-      durationSec: 0.75,
+  const useBass = instrument === 'bass';
+  let real: ReturnType<ReturnType<typeof getGuitarDiSampleBank>['getNoteSample']> = null;
+  let buf: AudioBuffer;
+  if (useBass) {
+    buf = synthesizeBassPluckBuffer(ctx, step.midiNote, {
+      durationSec: 0.85,
       legato: isLegato,
+      pickup: 'p-bass',
     });
+  } else {
+    const bank = getGuitarDiSampleBank(ctx);
+    await bank.preload();
+    real = bank.getNoteSample(step.midiNote, step.index, false);
+    buf =
+      real?.buffer ??
+      synthesizeGuitarPluckBuffer(ctx, step.midiNote, 'humbucker-bridge', {
+        durationSec: 0.75,
+        legato: isLegato,
+      });
+  }
 
   const t0 = ctx.currentTime + 0.01;
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.value = 4200;
+  lp.frequency.value = useBass ? 2400 : 4200;
   lp.connect(ctx.destination);
 
   const src = ctx.createBufferSource();
@@ -73,22 +90,36 @@ async function playLegatoStepNote(step: LegatoStep): Promise<void> {
 
   src.connect(env);
   env.connect(lp);
+  src.onended = () => {
+    try {
+      src.disconnect();
+      env.disconnect();
+      lp.disconnect();
+    } catch {
+      // Already disconnected
+    }
+  };
   src.start(t0, real && isLegato ? 0.028 : 0);
   src.stop(t0 + 0.72);
 }
 
 /** Plays a crisp preview of the active legato pattern (picked starts + smooth legato h/p transitions). */
-async function playLegatoPreview(steps: readonly LegatoStep[], bpm: number): Promise<void> {
+async function playLegatoPreview(
+  steps: readonly LegatoStep[],
+  bpm: number,
+  instrument: InstrumentFamily = 'guitar',
+): Promise<void> {
   const ctx = getSharedAudioContext();
   if (ctx.state === 'suspended') await ctx.resume();
-  const bank = getGuitarDiSampleBank(ctx);
-  await bank.preload();
+  const useBass = instrument === 'bass';
+  const bank = useBass ? null : getGuitarDiSampleBank(ctx);
+  if (bank) await bank.preload();
 
   const stepSec = 60 / Math.max(50, bpm) / 4; // 16th-note pace
   const t0 = ctx.currentTime + 0.03;
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
-  lp.frequency.value = 4200;
+  lp.frequency.value = useBass ? 2400 : 4200;
   lp.connect(ctx.destination);
 
   let activePrev: { env: GainNode; src: AudioBufferSourceNode } | null = null;
@@ -96,13 +127,18 @@ async function playLegatoPreview(steps: readonly LegatoStep[], bpm: number): Pro
   steps.forEach((step, idx) => {
     const startAt = t0 + idx * stepSec;
     const isLegato = step.articulation !== 'pick';
-    const real = bank.getNoteSample(step.midiNote, idx, false);
-    const buf =
-      real?.buffer ??
-      synthesizeGuitarPluckBuffer(ctx, step.midiNote, 'humbucker-bridge', {
-        durationSec: Math.max(0.28, stepSec * 2.2),
-        legato: isLegato,
-      });
+    const real = bank ? bank.getNoteSample(step.midiNote, idx, false) : null;
+    const buf = useBass
+      ? synthesizeBassPluckBuffer(ctx, step.midiNote, {
+          durationSec: Math.max(0.32, stepSec * 2.2),
+          legato: isLegato,
+          pickup: 'p-bass',
+        })
+      : (real?.buffer ??
+        synthesizeGuitarPluckBuffer(ctx, step.midiNote, 'humbucker-bridge', {
+          durationSec: Math.max(0.28, stepSec * 2.2),
+          legato: isLegato,
+        }));
 
     if (activePrev) {
       activePrev.env.gain.cancelScheduledValues(startAt);
@@ -127,6 +163,16 @@ async function playLegatoPreview(steps: readonly LegatoStep[], bpm: number): Pro
 
     src.connect(env);
     env.connect(lp);
+    const isLast = idx === steps.length - 1;
+    src.onended = () => {
+      try {
+        src.disconnect();
+        env.disconnect();
+        if (isLast) lp.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    };
     src.start(startAt, real && isLegato ? 0.028 : 0);
     src.stop(startAt + stepSec * 1.55);
     activePrev = { env, src };
@@ -152,6 +198,8 @@ export function LegatoDrill({
   workoutContext,
 }: LegatoDrillProps = {}) {
   const { data, updateExercisePrefs } = usePractice();
+  const mode = useWorkspaceMode();
+  const activeInstrument = mode.instrument.id;
   const savedLegato = data.exercisePrefs.legato;
   const guitarTuning = data.guitarTuning;
   const stringLabels = useMemo(() => getTuningStringLabels(guitarTuning), [guitarTuning]);
@@ -171,7 +219,7 @@ export function LegatoDrill({
   const [progress, setProgress] = useState<LegatoProgressSnapshot>(INITIAL_PROGRESS);
   const [announcement, setAnnouncement] = useState('');
 
-  const safeStringIdx = Math.min(guitarTuning.stringCount - 1, singleStringIdx);
+  const safeStringIdx = Math.max(0, Math.min(guitarTuning.stringCount - 1, singleStringIdx));
   const spec = getLegatoDrillSpec(drillId);
   const steps = useMemo(
     () => buildLegatoSteps(drillId, baseFret, safeStringIdx, guitarTuning),
@@ -327,7 +375,7 @@ export function LegatoDrill({
             <button
               type="button"
               className={styles.toolBtn}
-              onClick={() => void playLegatoPreview(steps, spec.defaultBpm)}
+              onClick={() => void playLegatoPreview(steps, spec.defaultBpm, activeInstrument)}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 volume_up
@@ -432,7 +480,7 @@ export function LegatoDrill({
           cursor={progress.cursor}
           repickedIndices={repickedSet}
           tuning={guitarTuning}
-          onPreviewStep={(step) => void playLegatoStepNote(step)}
+          onPreviewStep={(step) => void playLegatoStepNote(step, activeInstrument)}
         />
 
         <p className={styles.tipText}>{spec.tip}</p>

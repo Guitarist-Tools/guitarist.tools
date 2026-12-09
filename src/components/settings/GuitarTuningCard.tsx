@@ -1,11 +1,11 @@
 import type { CSSProperties } from 'react';
 import {
   changeTuningStringCount,
-  DEFAULT_GUITAR_TUNING_CONFIG,
   formatTuningNotesLowToHigh,
   formatTuningShortName,
+  getDefaultTuningForInstrument,
   getTuningConfigByPresetId,
-  getTuningPresetsForStringCount,
+  getTuningPresetsForInstrument,
   getTuningStringsLowToHigh,
   MAX_OPEN_STRING_MIDI,
   MIN_OPEN_STRING_MIDI,
@@ -14,30 +14,39 @@ import {
 } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
 import styles from './GuitarTuningCard.module.css';
 
-type StringCountKey = '6' | '7' | '8';
+type StringCountKey = '4' | '5' | '6' | '7' | '8';
 
-/** Global Guitar Setup card in Settings for 6/7/8-string count, preset tuning, and per-string fine tuning. */
+/** Global Instrument Setup card in Settings for 4/5/6-string bass or 6/7/8-string guitar tuning. */
 export function GuitarTuningCard() {
   const { t } = useI18n();
   const { data, setGuitarTuning } = usePractice();
+  const mode = useWorkspaceMode();
+  const activeInstrument = mode.instrument.id;
   const tuning = data.guitarTuning;
-  const presets = getTuningPresetsForStringCount(tuning.stringCount);
+  const presets = getTuningPresetsForInstrument(activeInstrument, tuning.stringCount);
+  const defaultTuning = getDefaultTuningForInstrument(activeInstrument);
   const stringsLowToHigh = getTuningStringsLowToHigh(tuning);
-  const stringCountOptions: readonly { value: StringCountKey; label: string }[] = [
-    { value: '6', label: t('settings.tuning.strings', { count: 6 }) },
-    { value: '7', label: t('settings.tuning.strings', { count: 7 }) },
-    { value: '8', label: t('settings.tuning.strings', { count: 8 }) },
-  ];
+  const stringCountOptions: readonly { value: StringCountKey; label: string }[] =
+    mode.instrument.allowedStringCounts.map((count) => ({
+      value: String(count) as StringCountKey,
+      label: t('settings.tuning.strings', { count }),
+    }));
   const isDefault =
-    tuning.stringCount === DEFAULT_GUITAR_TUNING_CONFIG.stringCount &&
-    tuning.presetId === DEFAULT_GUITAR_TUNING_CONFIG.presetId;
+    tuning.stringCount === defaultTuning.stringCount &&
+    tuning.presetId === defaultTuning.presetId;
+
+  const titleText =
+    activeInstrument === 'bass' ? t('settings.tuning.titleBass') : t('settings.tuning.title');
+  const subtitleText =
+    activeInstrument === 'bass' ? t('settings.tuning.subBass') : t('settings.tuning.sub');
 
   const handleStringCountChange = (nextKey: StringCountKey) => {
     const nextCount = Number(nextKey) as GuitarStringCount;
-    setGuitarTuning(changeTuningStringCount(tuning, nextCount));
+    setGuitarTuning(changeTuningStringCount(tuning, nextCount, activeInstrument));
   };
 
   const handlePresetChange = (presetId: string) => {
@@ -49,12 +58,12 @@ export function GuitarTuningCard() {
     <Card className={styles.card}>
       <div className={styles.headerRow}>
         <div>
-          <h2 className={styles.title}>{t('settings.tuning.title')}</h2>
-          <p className={styles.subtitle}>{t('settings.tuning.sub')}</p>
+          <h2 className={styles.title}>{titleText}</h2>
+          <p className={styles.subtitle}>{subtitleText}</p>
         </div>
 
         <SegmentedControl<StringCountKey>
-          ariaLabel={t('settings.tuning.title')}
+          ariaLabel={titleText}
           value={String(tuning.stringCount) as StringCountKey}
           onChange={handleStringCountChange}
           options={stringCountOptions}
@@ -102,7 +111,7 @@ export function GuitarTuningCard() {
           icon="restart_alt"
           disabled={isDefault}
           title={t('settings.tuning.resetDefault')}
-          onClick={() => setGuitarTuning(DEFAULT_GUITAR_TUNING_CONFIG)}
+          onClick={() => setGuitarTuning(defaultTuning)}
         >
           {t('settings.tuning.resetDefault')}
         </Button>

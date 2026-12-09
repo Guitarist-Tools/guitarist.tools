@@ -5,6 +5,7 @@ import { NOTES } from '../../domain/music';
 import { formatTuningShortName, getTuningStringsLowToHigh } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { Button, Card } from '../ui/Primitives';
 import styles from './ChromaticTuner.module.css';
@@ -23,6 +24,7 @@ interface LivePitchSample {
 export function ChromaticTuner() {
   const { t } = useI18n();
   const { data } = usePractice();
+  const mode = useWorkspaceMode();
   const tuning = data.guitarTuning;
   const targetStrings = getTuningStringsLowToHigh(tuning);
   const tuningName = formatTuningShortName(tuning);
@@ -84,7 +86,9 @@ export function ChromaticTuner() {
   const statusText = !isConnected
     ? t('tuner.audioIdle')
     : !hasNote
-      ? t('bend.waitingGuitar')
+      ? mode.instrument.id === 'bass'
+        ? t('tuner.waitingBass')
+        : t('bend.waitingGuitar')
       : inTune
         ? t('tuner.inTune')
         : smoothed.cents > 0

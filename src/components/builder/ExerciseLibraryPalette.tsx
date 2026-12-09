@@ -1,10 +1,11 @@
-import { useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  HIGH_LEVEL_EXERCISE_PRESETS,
+  getVisibleExercisePresets,
   type ExerciseWidgetConfig,
   type HighLevelExercisePreset,
 } from '../../domain/routineWidgets';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
@@ -32,6 +33,8 @@ export function ExerciseLibraryPalette({
   onStartDrag,
 }: ExerciseLibraryPaletteProps) {
   const [paletteTab, setPaletteTab] = useState<'exercises' | 'songs'>('exercises');
+  const mode = useWorkspaceMode();
+  const visiblePresets = useMemo(() => getVisibleExercisePresets(mode), [mode]);
 
   return (
     <Card className={styles.paletteCard}>
@@ -51,7 +54,7 @@ export function ExerciseLibraryPalette({
 
       <div className={styles.paletteList}>
         {paletteTab === 'exercises' ? (
-          HIGH_LEVEL_EXERCISE_PRESETS.map((preset) => (
+          visiblePresets.map((preset) => (
             <div
               key={preset.id}
               className={styles.paletteItem}

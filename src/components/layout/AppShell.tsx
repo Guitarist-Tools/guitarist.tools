@@ -1,10 +1,16 @@
-import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import {
+  SCALE_EXPLORER_NAV_TO,
+  isSameNavTarget,
+  isSidebarNavItemActive,
+} from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { trackWebPageView } from '../../utils/analytics';
 import { AppToastHost } from '../ui/AppToastHost';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
@@ -70,11 +76,28 @@ const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { isDesktopApp } = getRuntimeCapabilities();
+  const mode = useWorkspaceMode();
   const location = useLocation();
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
   const [paletteOpen, setPaletteOpen] = useState(false);
   useAppUpdateScheduler();
+
+  const navGroups = useMemo<readonly NavGroup[]>(() => {
+    if (!mode.profile.exposeScaleExplorerInSidebar) return NAV_GROUPS;
+    const scaleExplorerItem: NavItem = {
+      to: SCALE_EXPLORER_NAV_TO,
+      labelKey: 'nav.scaleExplorer',
+      icon: 'piano',
+    };
+    return [
+      NAV_GROUPS[0]!,
+      {
+        ...NAV_GROUPS[1]!,
+        items: [scaleExplorerItem, ...NAV_GROUPS[1]!.items],
+      },
+    ];
+  }, [mode.profile.exposeScaleExplorerInSidebar]);
   const isFullWidthStudio =
     location.pathname === '/track-extraction' ||
     location.pathname.startsWith('/session/') ||
@@ -104,7 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const handleGuardedNavClick = (event: ReactMouseEvent<HTMLAnchorElement>, targetTo: string) => {
     if (!hasDirtyGuard) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    if (location.pathname === targetTo && !location.search) return;
+    if (isSameNavTarget(targetTo, location.pathname, location.search)) return;
     event.preventDefault();
     guardAction(() => navigate(targetTo));
   };
@@ -167,29 +190,36 @@ export function AppShell({ children }: { children: ReactNode }) {
         </button>
 
         <nav className={styles.sideNav} aria-label="Primary">
-          {NAV_GROUPS.map((group) => (
+          {navGroups.map((group) => (
             <div key={group.labelKey} className={styles.navGroup}>
               <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
               <div className={styles.navGroupList}>
-                {group.items.map((item) => (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    end={item.end}
-                    onClick={(e) => handleGuardedNavClick(e, item.to)}
-                    className={({ isActive }) =>
-                      `${styles.sideLink} ${isActive ? styles.sideLinkActive : ''}`
-                    }
-                  >
-                    <span className="material-symbols-outlined" aria-hidden="true">
-                      {item.icon}
-                    </span>
-                    <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
-                    {item.desktopOnly && !isDesktopApp && (
-                      <span className={styles.desktopTag}>{t('common.desktop')}</span>
-                    )}
-                  </NavLink>
-                ))}
+                {group.items.map((item) => {
+                  const isActive = isSidebarNavItemActive(
+                    item.to,
+                    location.pathname,
+                    location.search,
+                    mode.profile.exposeScaleExplorerInSidebar,
+                    item.end,
+                  );
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      aria-current={isActive ? 'page' : undefined}
+                      onClick={(e) => handleGuardedNavClick(e, item.to)}
+                      className={`${styles.sideLink} ${isActive ? styles.sideLinkActive : ''}`}
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                      <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
+                      {item.desktopOnly && !isDesktopApp && (
+                        <span className={styles.desktopTag}>{t('common.desktop')}</span>
+                      )}
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           ))}

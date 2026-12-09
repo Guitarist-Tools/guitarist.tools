@@ -1,3 +1,5 @@
+import { isCapabilityVisibleInMode } from './modes/specs';
+import type { CapabilityRequirement, ResolvedWorkspaceMode } from './modes/types';
 import type { RhythmPatternId } from './rhythm';
 
 export type ExerciseCategoryId = 'chords' | 'rhythm' | 'lead' | 'fretboard';
@@ -25,6 +27,7 @@ export interface InteractiveExerciseSpec {
   readonly label: string;
   readonly icon: string;
   readonly description: string;
+  readonly requirement?: CapabilityRequirement;
 }
 
 export const DEFAULT_EXERCISE_TAB: ExerciseTabId = 'gallop-sync';
@@ -47,6 +50,7 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     label: 'Gallop & Rhythm Sync',
     icon: 'graphic_eq',
     description: 'Real-time onset detection for gallops, reverse gallops, downpicking, and 16ths.',
+    requirement: { instruments: ['guitar', 'bass'] },
   },
   {
     id: 'call-response',
@@ -54,6 +58,7 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     label: 'Call & Response',
     icon: 'hearing',
     description: 'Listen to a 1–2 bar rhythmic guitar motif and echo it back with millisecond timing grading.',
+    requirement: { instruments: ['guitar', 'bass'] },
   },
   {
     id: 'open-chords',
@@ -61,6 +66,7 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     label: 'Open Chords',
     icon: 'music_note',
     description: 'Most common open-chord progressions in beat with a metronome, live fretboard feedback, and auto-speed ramp.',
+    requirement: { instruments: ['guitar'] },
   },
   {
     id: 'barre-chords',
@@ -68,6 +74,7 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     label: 'Barre Chords',
     icon: 'straighten',
     description: 'Movable E-shape and A-shape barre chord progressions with live fretboard feedback and auto-speed ramp.',
+    requirement: { instruments: ['guitar'] },
   },
   {
     id: 'strumming',
@@ -75,6 +82,7 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     label: 'Strumming Patterns',
     icon: 'swipe_vertical',
     description: 'Most common guitar strumming patterns across open or barre chord progressions with progressive speedup.',
+    requirement: { instruments: ['guitar'] },
   },
   {
     id: 'bending',
@@ -82,6 +90,7 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     label: 'Bend Intonation',
     icon: 'show_chart',
     description: 'Live cent-accurate pitch tracker for regular, unison, and continuous bend curves.',
+    requirement: { instruments: ['guitar'] },
   },
   {
     id: 'legato',
@@ -89,6 +98,7 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     label: 'Legato Practice',
     icon: 'waves',
     description: 'Hammer-on, pull-off, trill, and 3NPS legato purity and speed trainer.',
+    requirement: { instruments: ['guitar', 'bass'] },
   },
   {
     id: 'caged-shapes',
@@ -96,6 +106,7 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     label: 'CAGED Shapes',
     icon: 'view_module',
     description: 'Interactive 5-shape C → A → G → E → D fretboard stepper with live pitch recognition.',
+    requirement: { instruments: ['guitar'], pedagogyTag: 'caged' },
   },
   {
     id: 'scale-heatmap',
@@ -103,6 +114,7 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     label: 'Scale Heatmap',
     icon: 'local_fire_department',
     description: 'Free-play live pitch density heatmap across the full neck or any CAGED box.',
+    requirement: { instruments: ['guitar', 'bass'] },
   },
 ];
 
@@ -115,6 +127,43 @@ export function getGroupedInteractiveExercises(): readonly {
     category,
     exercises: INTERACTIVE_EXERCISES.filter((ex) => ex.category === category.id),
   })).filter((group) => group.exercises.length > 0);
+}
+
+/** Returns visible exercises for the active workspace mode grouped by skill category. */
+export function getGroupedInteractiveExercisesForMode(mode: ResolvedWorkspaceMode): readonly {
+  readonly category: ExerciseCategorySpec;
+  readonly exercises: readonly InteractiveExerciseSpec[];
+}[] {
+  return EXERCISE_CATEGORIES.map((category) => ({
+    category,
+    exercises: INTERACTIVE_EXERCISES.filter(
+      (ex) => ex.category === category.id && isCapabilityVisibleInMode(ex.requirement, mode),
+    ),
+  })).filter((group) => group.exercises.length > 0);
+}
+
+/** Resolves the active exercise tab; explicit `?tab=` deep links always open with an out-of-mode flag. */
+export function resolveExerciseTabForMode(
+  mode: ResolvedWorkspaceMode,
+  rawTabParam: string | null,
+  savedLastTab: ExerciseTabId,
+): { readonly tab: ExerciseTabId; readonly outsideCurrentMode: boolean } {
+  const visibleIds = new Set(
+    INTERACTIVE_EXERCISES.filter((ex) => isCapabilityVisibleInMode(ex.requirement, mode)).map(
+      (ex) => ex.id,
+    ),
+  );
+  if (rawTabParam) {
+    const parsed = parseExerciseTabParam(rawTabParam);
+    return { tab: parsed, outsideCurrentMode: !visibleIds.has(parsed) };
+  }
+  if (visibleIds.has(savedLastTab)) {
+    return { tab: savedLastTab, outsideCurrentMode: false };
+  }
+  const fallback = visibleIds.has(mode.instrument.defaultExerciseTab)
+    ? mode.instrument.defaultExerciseTab
+    : (Array.from(visibleIds)[0] ?? DEFAULT_EXERCISE_TAB);
+  return { tab: fallback, outsideCurrentMode: false };
 }
 
 const EXERCISE_TAB_ALIASES: Readonly<Record<string, ExerciseTabId>> = {

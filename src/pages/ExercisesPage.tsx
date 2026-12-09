@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { BendingDrill } from '../components/bending/BendingDrill';
@@ -14,10 +14,10 @@ import { Card } from '../components/ui/Primitives';
 import { EXERCISE_MAP } from '../data/exercises';
 import {
   EXERCISE_CATEGORIES,
-  getGroupedInteractiveExercises,
+  getGroupedInteractiveExercisesForMode,
   INTERACTIVE_EXERCISES,
-  parseExerciseTabParam,
   parseRhythmPatternParam,
+  resolveExerciseTabForMode,
   type ExerciseCategoryId,
   type ExerciseTabId,
 } from '../domain/exercisesCatalog';
@@ -25,6 +25,7 @@ import type { Subdivision } from '../domain/types';
 import type { TranslationKey } from '../i18n/locales/en';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
+import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import styles from './ExercisesPage.module.css';
 
 const CATEGORY_KEYS: Readonly<Record<ExerciseCategoryId, TranslationKey>> = {
@@ -136,6 +137,7 @@ function CagedExercisePanel({ drillMode }: CagedExercisePanelProps) {
 export default function ExercisesPage() {
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
+  const mode = useWorkspaceMode();
   const [searchParams, setSearchParams] = useSearchParams();
   const { isDesktopApp } = getRuntimeCapabilities();
   const exercisesNav = data.exercisePrefs.exercisesNav;
@@ -144,13 +146,14 @@ export default function ExercisesPage() {
     updateExercisePrefs('exercisesNav', { railCollapsed: collapsed });
 
   const rawTabParam = searchParams.get('tab');
-  const activeTab: ExerciseTabId = rawTabParam
-    ? parseExerciseTabParam(rawTabParam)
-    : exercisesNav.lastTab;
+  const { tab: activeTab, outsideCurrentMode } = useMemo(
+    () => resolveExerciseTabForMode(mode, rawTabParam, exercisesNav.lastTab),
+    [mode, rawTabParam, exercisesNav.lastTab],
+  );
   const rawPatternParam = searchParams.get('pattern');
   const initialPattern = rawPatternParam ? parseRhythmPatternParam(rawPatternParam) : undefined;
 
-  const grouped = useMemo(() => getGroupedInteractiveExercises(), []);
+  const grouped = useMemo(() => getGroupedInteractiveExercisesForMode(mode), [mode]);
   const activeSpec =
     INTERACTIVE_EXERCISES.find((ex) => ex.id === activeTab) ?? INTERACTIVE_EXERCISES[0]!;
   const activeCategory =
@@ -208,6 +211,11 @@ export default function ExercisesPage() {
                 ))}
               </optgroup>
             ))}
+            {outsideCurrentMode && (
+              <optgroup label={t('exercises.outsideMode.group')}>
+                <option value={activeSpec.id}>{t(EXERCISE_LABEL_KEYS[activeSpec.id])}</option>
+              </optgroup>
+            )}
           </select>
         </label>
       </div>
@@ -285,9 +293,18 @@ export default function ExercisesPage() {
           </div>
           <h1 className={styles.title}>{t(EXERCISE_LABEL_KEYS[activeSpec.id])}</h1>
           <p className={styles.subtitle}>{t(EXERCISE_DESC_KEYS[activeSpec.id])}</p>
+          {outsideCurrentMode && (
+            <p className={styles.subtitle} role="status">
+              {t('exercises.outsideMode.banner')}
+            </p>
+          )}
         </header>
 
-        <div className={styles.panel}>{renderExercisePanel[activeTab]()}</div>
+        <div className={styles.panel}>
+          <Suspense fallback={<div aria-busy="true">{t('common.loading')}</div>}>
+            {renderExercisePanel[activeTab]()}
+          </Suspense>
+        </div>
       </div>
     </div>
   );

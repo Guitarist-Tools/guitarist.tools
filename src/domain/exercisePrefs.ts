@@ -144,8 +144,10 @@ export interface ScaleExplorerPrefs {
 export interface BassPatternsPrefs {
   readonly keyIndex: number;
   readonly scaleType: ScaleType;
-  readonly patternKind: '3nps' | 'berklee' | 'horizontal' | 'bass-cell';
+  readonly patternKind: 'full-neck' | '3nps' | 'berklee' | 'horizontal' | 'bass-cell' | 'fret-range';
   readonly positionIndex: number;
+  readonly fretMin: number;
+  readonly fretMax: number;
   readonly labelMode: 'notes' | 'intervals';
   readonly showGuideTones: boolean;
   readonly autoAdvance: boolean;
@@ -310,6 +312,8 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     scaleType: 'minor-pentatonic',
     patternKind: '3nps',
     positionIndex: 0,
+    fretMin: 0,
+    fretMax: 12,
     labelMode: 'notes',
     showGuideTones: true,
     autoAdvance: false,
@@ -466,10 +470,12 @@ const VALID_POSITION_MASKS: ReadonlySet<string> = new Set([
   'bass-cell',
 ]);
 const VALID_BASS_PATTERN_KINDS: ReadonlySet<string> = new Set([
+  'full-neck',
   '3nps',
   'berklee',
   'horizontal',
   'bass-cell',
+  'fret-range',
 ]);
 
 function normalizeScaleExplorerPrefs(raw: unknown): ScaleExplorerPrefs {
@@ -531,7 +537,7 @@ function normalizeScaleExplorerPrefs(raw: unknown): ScaleExplorerPrefs {
       typeof s.positionMask === 'string' && VALID_POSITION_MASKS.has(s.positionMask)
         ? (s.positionMask as PositionMaskKind)
         : d.positionMask,
-    positionIndex: Math.round(clampFinite(s.positionIndex, 0, 6, d.positionIndex)),
+    positionIndex: Math.round(clampFinite(s.positionIndex, 0, 7, d.positionIndex)),
     fretMin,
     fretMax: Math.min(24, fretMax),
     labelMode: s.labelMode === 'intervals' ? 'intervals' : 'notes',
@@ -545,6 +551,8 @@ function normalizeBassPatternsPrefs(raw: unknown): BassPatternsPrefs {
   const d = DEFAULT_EXERCISE_PREFS.bassPatterns;
   if (!raw || typeof raw !== 'object') return d;
   const b = raw as Partial<BassPatternsPrefs>;
+  const fretMin = Math.round(clampFinite(b.fretMin, 0, 20, d.fretMin));
+  const fretMax = Math.min(24, Math.max(fretMin + 3, Math.round(clampFinite(b.fretMax, 3, 24, d.fretMax))));
   return {
     keyIndex: Math.round(clampFinite(b.keyIndex, 0, 11, d.keyIndex)),
     scaleType:
@@ -555,7 +563,9 @@ function normalizeBassPatternsPrefs(raw: unknown): BassPatternsPrefs {
       typeof b.patternKind === 'string' && VALID_BASS_PATTERN_KINDS.has(b.patternKind)
         ? (b.patternKind as BassPatternsPrefs['patternKind'])
         : d.patternKind,
-    positionIndex: Math.round(clampFinite(b.positionIndex, 0, 6, d.positionIndex)),
+    positionIndex: Math.round(clampFinite(b.positionIndex, 0, 7, d.positionIndex)),
+    fretMin,
+    fretMax,
     labelMode: b.labelMode === 'intervals' ? 'intervals' : 'notes',
     showGuideTones: typeof b.showGuideTones === 'boolean' ? b.showGuideTones : d.showGuideTones,
     autoAdvance: typeof b.autoAdvance === 'boolean' ? b.autoAdvance : d.autoAdvance,

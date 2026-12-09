@@ -5,6 +5,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { useTheme } from '../../state/useTheme';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { ModalDialog } from '../ui/Primitives';
 import styles from './CommandPalette.module.css';
 
@@ -28,7 +29,8 @@ interface CommandPaletteProps {
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
-  const { data } = usePractice();
+  const { data, setPracticeProfile } = usePractice();
+  const mode = useWorkspaceMode();
   const { preference, setPreference } = useTheme();
   const { guardAction } = useNavigationGuard();
   const [query, setQuery] = useState('');
@@ -59,8 +61,31 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       { id: 'nav-stats', label: t('palette.goStats'), group: navGroup, icon: 'bar_chart', keywords: 'streak history bpm analytics statistics', run: () => go('/statistics') },
       { id: 'nav-rig', label: t('palette.goRig'), group: navGroup, icon: 'settings_input_component', keywords: 'amp nam pedalboard stompbox cab ir rig', run: () => go('/rig-builder') },
       { id: 'nav-songs', label: t('palette.goSongs'), group: navGroup, icon: 'album', keywords: 'stems tracks extraction recording songs', run: () => go('/track-extraction') },
-      { id: 'nav-tools', label: t('palette.goTools'), group: navGroup, icon: 'straighten', keywords: 'caged fretboard metronome tuner tools', run: () => go('/tools') },
-      { id: 'nav-settings', label: t('palette.goSettings'), group: navGroup, icon: 'settings', keywords: 'tuning backup json theme gemini api language settings', run: () => go('/settings') },
+      { id: 'nav-tools', label: t('palette.goTools'), group: navGroup, icon: 'straighten', keywords: 'caged fretboard scale explorer metronome tuner tools', run: () => go('/tools') },
+      ...(mode.profile.exposeScaleExplorerInSidebar
+        ? [
+            {
+              id: 'nav-scale-explorer',
+              label: t('palette.goScaleExplorer'),
+              group: navGroup,
+              icon: 'piano',
+              keywords: 'scale explorer modes symmetric pentatonic bebop fretboard',
+              run: () => go('/tools?tool=fretboard'),
+            },
+          ]
+        : []),
+      { id: 'nav-settings', label: t('palette.goSettings'), group: navGroup, icon: 'settings', keywords: 'tuning backup json theme gemini api language settings mode', run: () => go('/settings') },
+      {
+        id: 'act-toggle-profile',
+        label: mode.state.profile === 'advanced' ? t('palette.switchClassic') : t('palette.switchAdvanced'),
+        group: actionGroup,
+        icon: 'tune',
+        keywords: 'classic advanced scale explorer mode theory profile',
+        run: () => {
+          setPracticeProfile(mode.state.profile === 'advanced' ? 'classic' : 'advanced');
+          onClose();
+        },
+      },
       {
         id: 'act-new-routine',
         label: t('palette.newRoutine'),
@@ -94,7 +119,18 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     }
 
     return list;
-  }, [data, guardAction, navigate, onClose, preference, setPreference, t]);
+  }, [
+    data,
+    guardAction,
+    mode.profile.exposeScaleExplorerInSidebar,
+    mode.state.profile,
+    navigate,
+    onClose,
+    preference,
+    setPracticeProfile,
+    setPreference,
+    t,
+  ]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

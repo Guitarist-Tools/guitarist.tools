@@ -375,7 +375,7 @@ describe('4/5/6-string bass tunings, unified backup, and instrument-scoped analy
     expect(normalizedPrefs.scaleExplorer.highlightedDegrees).toEqual(['1', '3', 'b7']);
     expect(normalizedPrefs.bassPatterns.keyIndex).toBe(0);
     expect(normalizedPrefs.bassPatterns.patternKind).toBe('berklee');
-    expect(normalizedPrefs.bassPatterns.positionIndex).toBe(6);
+    expect(normalizedPrefs.bassPatterns.positionIndex).toBe(7);
     expect(normalizedPrefs.bassPatterns.showGuideTones).toBe(false);
   });
 });

@@ -4,9 +4,12 @@ import {
   EXERCISE_CATEGORIES,
   INTERACTIVE_EXERCISES,
   getGroupedInteractiveExercises,
+  getGroupedInteractiveExercisesForMode,
   parseExerciseTabParam,
   parseRhythmPatternParam,
+  resolveExerciseTabForMode,
 } from './exercisesCatalog';
+import { resolveWorkspaceMode } from './modes/specs';
 
 describe('exercisesCatalog', () => {
   it('should expose all nine standalone interactive exercises with unique ids', () => {
@@ -65,5 +68,30 @@ describe('exercisesCatalog', () => {
     expect(parseRhythmPatternParam('sixteenths')).toBe('sixteenths');
     expect(parseRhythmPatternParam(null)).toBe('gallop');
     expect(parseRhythmPatternParam('invalid')).toBe('gallop');
+  });
+
+  it('hides CAGED in Advanced mode and guitar-only drills in Bass mode while keeping direct deep links openable', () => {
+    const advancedGuitar = resolveWorkspaceMode({ instrument: 'guitar', profile: 'advanced' });
+    const advancedIds = getGroupedInteractiveExercisesForMode(advancedGuitar).flatMap((g) =>
+      g.exercises.map((e) => e.id),
+    );
+    expect(advancedIds).not.toContain('caged-shapes');
+    expect(advancedIds).toContain('scale-heatmap');
+
+    // Saved lastTab='caged-shapes' falls back cleanly when navigating without ?tab=
+    expect(resolveExerciseTabForMode(advancedGuitar, null, 'caged-shapes')).toEqual({
+      tab: 'gallop-sync',
+      outsideCurrentMode: false,
+    });
+
+    // Explicit ?tab=caged-shapes deep link still opens with outsideCurrentMode=true
+    expect(resolveExerciseTabForMode(advancedGuitar, 'caged-shapes', 'gallop-sync')).toEqual({
+      tab: 'caged-shapes',
+      outsideCurrentMode: true,
+    });
+
+    const bassMode = resolveWorkspaceMode({ instrument: 'bass', profile: 'classic' });
+    const bassGroups = getGroupedInteractiveExercisesForMode(bassMode);
+    expect(bassGroups.map((g) => g.category.id)).not.toContain('chords');
   });
 });

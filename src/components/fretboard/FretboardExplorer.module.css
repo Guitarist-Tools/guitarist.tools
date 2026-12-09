@@ -1,0 +1,277 @@
+@layer components {
+  .explorerCard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .explorerTop {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .titleBlock {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .explorerTitle {
+    font-size: var(--text-xl);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  .accent {
+    color: var(--accent-primary);
+  }
+
+  .parentBadge {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    color: var(--text-secondary);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 0.1rem 0.45rem;
+  }
+
+  .explorerSub {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+  }
+
+  .shapeBar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    min-inline-size: 0;
+  }
+
+  .shapeBtn {
+    min-inline-size: 2.1rem;
+    min-block-size: 1.75rem;
+    padding-inline: 0.55rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+
+  .shapeBtn:hover:not(.shapeActive) {
+    background: var(--surface-sunken);
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .shapeActive {
+    background: var(--btn-primary-bg);
+    border-color: transparent;
+    color: var(--btn-primary-text);
+  }
+
+  .controlBar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .selectField {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .selectField select {
+    background: var(--control-bg);
+    border: 1px solid var(--control-border);
+    border-radius: var(--control-radius);
+    padding-inline: var(--space-2);
+    min-block-size: 2rem;
+    block-size: 2rem;
+    min-inline-size: 0;
+    max-inline-size: min(100%, 17rem);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--text-sm);
+    color: var(--text-primary);
+  }
+
+  @media (max-width: 640px) {
+    .selectField {
+      flex: 0 1 auto;
+    }
+
+    .selectField select {
+      max-inline-size: 13.5rem;
+    }
+  }
+
+  .chip {
+    min-block-size: 1.85rem;
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-elevated);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard);
+  }
+
+  .chip:hover:not(.chipOn) {
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+  }
+
+  .chipOn {
+    background: var(--accent-soft);
+    border-color: var(--accent-primary);
+    color: var(--accent-primary);
+  }
+
+  .overlaySection {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border-radius: var(--radius-md);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    min-inline-size: 0;
+  }
+
+  .overlayHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .overlayLabel {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+  }
+
+  .degreeChips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .degreeChip {
+    min-inline-size: 2.15rem;
+    min-block-size: 1.75rem;
+    padding-inline: 0.45rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-panel);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .degreeChip:hover:not(.degreeChipOn) {
+    color: var(--text-primary);
+    border-color: var(--accent-primary);
+  }
+
+  .degreeChipOn {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: var(--accent-contrast);
+  }
+
+  .rangeInputs {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .rangeInputs select {
+    background: var(--control-bg);
+    border: 1px solid var(--control-border);
+    border-radius: var(--control-radius);
+    padding-inline: var(--space-1);
+    min-block-size: 1.85rem;
+    block-size: 1.85rem;
+    font-size: var(--text-xs);
+    color: var(--text-primary);
+  }
+
+  .tierLegend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .legendItem {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .legendDot {
+    inline-size: 0.7rem;
+    block-size: 0.7rem;
+    border-radius: var(--radius-full);
+    display: inline-block;
+  }
+
+  .legendRoot {
+    background: var(--fretboard-root-bg);
+  }
+
+  .legendHighlight {
+    background: var(--accent-primary);
+    border: 1.5px solid var(--fretboard-chord-ring);
+  }
+
+  .legendAccent {
+    background: var(--fretboard-blue-bg);
+  }
+
+  .legendDimmed {
+    background: var(--surface-sunken);
+    border: 1.5px dashed var(--border-strong);
+  }
+}

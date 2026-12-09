@@ -24,6 +24,7 @@ import { GeminiApiSettingsCard } from '../components/settings/GeminiApiSettingsC
 import { GuitarTuningCard } from '../components/settings/GuitarTuningCard';
 import { LeftHandedSettingsCard } from '../components/settings/LeftHandedSettingsCard';
 import { ModelManagerCard } from '../components/settings/ModelManagerCard';
+import { WorkspaceModeCard } from '../components/settings/WorkspaceModeCard';
 import styles from './SettingsPage.module.css';
 
 export default function SettingsPage() {
@@ -182,6 +183,8 @@ export default function SettingsPage() {
       {isDesktopApp && <ModelManagerCard />}
 
       <GeminiApiSettingsCard />
+
+      <WorkspaceModeCard />
 
       <GuitarTuningCard />
 

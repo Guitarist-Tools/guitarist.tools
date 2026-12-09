@@ -138,13 +138,17 @@ function DesktopTrackExtractionStudio() {
 
     void subscribeTracksSetupLogs((line) => {
       if (active) setSetupLog(line);
-    }).then((fn) => {
-      if (!active) {
-        fn();
-      } else {
-        unsubLogs = fn;
-      }
-    });
+    })
+      .then((fn) => {
+        if (!active) {
+          fn();
+        } else {
+          unsubLogs = fn;
+        }
+      })
+      .catch(() => {
+        // Non-fatal if event listener registration fails during teardown.
+      });
 
     const init = async () => {
       try {

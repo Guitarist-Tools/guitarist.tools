@@ -126,11 +126,15 @@ export function ModelManagerCard() {
 
   useEffect(() => {
     let active = true;
-    void Promise.all([listLocalModels(), getTracksEngineStatus()]).then(([m, e]) => {
-      if (!active) return;
-      setSummary(m);
-      setEngineStatus(e);
-    });
+    void Promise.all([listLocalModels(), getTracksEngineStatus()])
+      .then(([m, e]) => {
+        if (!active) return;
+        setSummary(m);
+        setEngineStatus(e);
+      })
+      .catch(() => {
+        // Non-fatal if settings unmounts before desktop status resolves.
+      });
     return () => {
       active = false;
     };
@@ -141,10 +145,14 @@ export function ModelManagerCard() {
     let unlisten: (() => void) | null = null;
     void subscribeModelDownloadProgress((ev) => {
       if (!disposed) setProgress(ev);
-    }).then((fn) => {
-      if (disposed) fn();
-      else unlisten = fn;
-    });
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {
+        // Non-fatal if event listener registration fails during unmount.
+      });
     return () => {
       disposed = true;
       unlisten?.();

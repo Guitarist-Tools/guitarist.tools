@@ -40,7 +40,10 @@ export async function setupTracksEngine(): Promise<TracksEngineStatus> {
 export async function subscribeTracksSetupLogs(onLog: (line: string) => void): Promise<() => void> {
   if (!isTauriRuntime()) return () => {};
   const { listen } = await import('@tauri-apps/api/event');
-  return listen<string>('tracks:setup-log', (event) => onLog(event.payload));
+  const unlisten = await listen<string>('tracks:setup-log', (event) => onLog(event.payload));
+  return () => {
+    void Promise.resolve(unlisten()).catch(() => {});
+  };
 }
 
 async function parseErrorMessage(response: Response): Promise<string> {

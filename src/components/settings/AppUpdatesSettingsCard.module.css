@@ -62,7 +62,7 @@
   }
 
   .switchInput:checked::before {
-    background: #ffffff;
+    background: var(--accent-contrast);
     transform: translate(1.04rem, -50%);
   }
 
@@ -96,6 +96,28 @@
   .statusAccent {
     color: var(--accent-primary);
     font-weight: var(--weight-semibold);
+  }
+
+  @media (forced-colors: active) {
+    .switchInput {
+      forced-color-adjust: none;
+      background: Canvas;
+      border-color: ButtonBorder;
+    }
+
+    .switchInput::before {
+      background: CanvasText;
+      box-shadow: none;
+    }
+
+    .switchInput:checked {
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .switchInput:checked::before {
+      background: HighlightText;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -92,7 +92,7 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
             void appWindow.close();
           });
         });
-        if (cancelled) detach();
+        if (cancelled) void Promise.resolve(detach()).catch(() => {});
         else unlisten = detach;
       } catch {
         // Ignore when window close permission is unavailable
@@ -101,7 +101,9 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
-      unlisten?.();
+      if (unlisten) {
+        void Promise.resolve(unlisten()).catch(() => {});
+      }
     };
   }, [isDirty]);
 

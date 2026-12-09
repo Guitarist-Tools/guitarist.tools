@@ -58,5 +58,10 @@ export async function subscribeModelDownloadProgress(
 ): Promise<() => void> {
   if (!isTauriRuntime()) return () => {};
   const { listen } = await import('@tauri-apps/api/event');
-  return listen<ModelDownloadProgress>('models:download-progress', (ev) => onProgress(ev.payload));
+  const unlisten = await listen<ModelDownloadProgress>('models:download-progress', (ev) =>
+    onProgress(ev.payload),
+  );
+  return () => {
+    void Promise.resolve(unlisten()).catch(() => {});
+  };
 }

@@ -272,8 +272,25 @@ export async function subscribeNativeAudioEvents(handlers: {
   if (handlers.onError) {
     promises.push(listen<string>('rhythm:error', (ev) => handlers.onError?.(ev.payload)));
   }
-  const unsubs = await Promise.all(promises);
+  const settled = await Promise.allSettled(promises);
+  const unsubs: Array<() => void> = [];
+  let firstError: unknown = null;
+  for (const outcome of settled) {
+    if (outcome.status === 'fulfilled') {
+      unsubs.push(outcome.value);
+    } else if (firstError === null) {
+      firstError = outcome.reason;
+    }
+  }
+  if (firstError !== null) {
+    unsubs.forEach((fn) => {
+      void Promise.resolve(fn()).catch(() => {});
+    });
+    throw firstError;
+  }
   return () => {
-    unsubs.forEach((fn) => fn());
+    unsubs.forEach((fn) => {
+      void Promise.resolve(fn()).catch(() => {});
+    });
   };
 }

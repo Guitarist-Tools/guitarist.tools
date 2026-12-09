@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { getSharedAudioContext } from '../../audio/audioContext';
+import { playTunerReferenceTone } from '../../audio/bassSynth';
 import { NOTES } from '../../domain/music';
 import { formatTuningShortName, getTuningStringsLowToHigh } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
@@ -208,18 +209,7 @@ export function ChromaticTuner() {
               onClick={() => {
                 const ctx = getSharedAudioContext();
                 if (ctx.state === 'suspended') void ctx.resume();
-                const t0 = ctx.currentTime + 0.01;
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = 'triangle';
-                osc.frequency.setValueAtTime(freqHz, t0);
-                gain.gain.setValueAtTime(0.0005, t0);
-                gain.gain.linearRampToValueAtTime(0.22, t0 + 0.02);
-                gain.gain.exponentialRampToValueAtTime(0.0005, t0 + 1.25);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start(t0);
-                osc.stop(t0 + 1.3);
+                playTunerReferenceTone(ctx, freqHz, 1.3);
               }}
             >
               <span className={`${styles.stringNote} mono-tabular`}>{str.note}</span>

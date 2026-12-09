@@ -16,7 +16,7 @@ use super::compressor::{Compressor, CompressorSettings};
 use super::convolver::Convolver;
 use super::filters::{Biquad, BiquadKind, DcBlocker};
 use super::gate::{DEFAULT_INPUT_GATE_DB, INPUT_GATE_MIN_DB, InputNoiseGate};
-use super::pedals::PedalChain;
+use super::pedals::{PedalChain, RigVoicing};
 use super::resampler::RateBridge;
 
 const fn default_input_gate_db_off() -> f32 {
@@ -47,6 +47,8 @@ pub struct RigParams {
     pub treble: f32,
     pub cab_enabled: bool,
     pub volume: f32,
+    #[serde(default)]
+    pub voicing: RigVoicing,
 }
 
 impl Default for RigParams {
@@ -65,6 +67,7 @@ impl Default for RigParams {
             treble: 50.0,
             cab_enabled: true,
             volume: 0.85,
+            voicing: RigVoicing::Guitar,
         }
     }
 }
@@ -229,11 +232,12 @@ impl RigChain {
         } else {
             db_to_gain(p.gate_threshold_db)
         };
+        let is_bass = p.voicing == RigVoicing::Bass;
         let eq_db = |v: f32, range: f64| ((f64::from(v) - 50.0) / 50.0) * range;
         self.eq[0].retune(Biquad::new(
             BiquadKind::Lowshelf,
             sr,
-            135.0,
+            if is_bass { 85.0 } else { 135.0 },
             1.0,
             eq_db(p.bass, 9.0),
         ));
@@ -250,6 +254,20 @@ impl RigChain {
             2600.0,
             1.0,
             eq_db(p.treble, 9.0),
+        ));
+        self.cab.hp.retune(Biquad::new(
+            BiquadKind::Highpass,
+            sr,
+            if is_bass { 25.0 } else { 82.0 },
+            0.71,
+            0.0,
+        ));
+        self.cab.mud.retune(Biquad::new(
+            BiquadKind::Peaking,
+            sr,
+            if is_bass { 180.0 } else { 250.0 },
+            1.05,
+            if is_bass { -1.0 } else { -1.6 },
         ));
         self.master = p.volume.clamp(0.0, 1.0) * 0.9;
         self.params = p;
@@ -571,9 +589,64 @@ mod tests {
                 kind: (*k).into(),
                 position: (*pos).into(),
                 params: std::collections::HashMap::default(),
+                voicing: RigVoicing::Guitar,
             })
             .collect();
         Box::new(PedalChain::build(&specs, f64::from(SR)))
+    }
+
+    #[test]
+    fn bass_voicing_retunes_cab_hpf_live_to_preserve_low_b0() {
+        let mut chain = open_chain(RigParams {
+            nam_enabled: true,
+            cab_enabled: true,
+            voicing: RigVoicing::Guitar,
+            ..RigParams::default()
+        });
+        let mut guitar_hp = chain.cab.hp;
+        chain.set_params(RigParams {
+            nam_enabled: true,
+            cab_enabled: true,
+            voicing: RigVoicing::Bass,
+            ..RigParams::default()
+        });
+        let mut bass_hp = chain.cab.hp;
+
+        let mut g_sq = 0.0_f64;
+        let mut b_sq = 0.0_f64;
+        for i in 0..4800 {
+            let x = (2.0 * std::f32::consts::PI * 30.87 * i as f32 / SR).sin();
+            let g = guitar_hp.process(x);
+            let b = bass_hp.process(x);
+            if i >= 1600 {
+                g_sq += f64::from(g) * f64::from(g);
+                b_sq += f64::from(b) * f64::from(b);
+            }
+        }
+        assert!(
+            b_sq > g_sq * 5.0,
+            "Bass cab HPF (25 Hz) should pass B0 (30.87 Hz) much stronger than Guitar HPF (82 Hz): bass={b_sq:.2}, guitar={g_sq:.2}"
+        );
+    }
+
+    #[test]
+    fn legacy_rig_params_json_without_voicing_defaults_to_guitar() {
+        let raw = r#"{
+            "trimDb": 0.0,
+            "namEnabled": true,
+            "inputDb": 0.0,
+            "outputDb": 0.0,
+            "normalize": true,
+            "gateThresholdDb": -80.0,
+            "eqEnabled": false,
+            "bass": 50.0,
+            "mid": 50.0,
+            "treble": 50.0,
+            "cabEnabled": true,
+            "volume": 0.85
+        }"#;
+        let parsed: RigParams = serde_json::from_str(raw).expect("legacy RigParams JSON");
+        assert_eq!(parsed.voicing, RigVoicing::Guitar);
     }
 
     #[test]

@@ -17,6 +17,7 @@ import {
 } from '../../domain/rhythm';
 import { MetronomeEngine, type MetronomeStepInfo } from '../../audio/metronome';
 import { getWebChannelOptions, type WebInputChannelMode } from '../../audio/channelSelection';
+import { deriveAudioInputConfig } from '../../domain/dspConfig';
 import { rhythmInput } from '../../audio/rhythmInput';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
@@ -149,6 +150,12 @@ export function RhythmSyncMonitor({
     canvasStateRef.current.barDurationSec = (60 / bpm) * 4;
     metronomeRef.current?.setTempo(bpm);
   }, [bpm]);
+
+  const activeInstrument = data.workspaceMode?.instrument ?? 'guitar';
+  useEffect(() => {
+    const dsp = deriveAudioInputConfig(activeInstrument, data.guitarTuning);
+    rhythmInput.setOnsetProfile(dsp.onsetProfile);
+  }, [activeInstrument, data.guitarTuning]);
 
   useEffect(() => {
     metronomeRef.current?.setSoundType(data.metronomeSound);

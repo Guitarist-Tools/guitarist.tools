@@ -184,6 +184,56 @@ describe('target-guided FFT harmonic-comb chord & note verifier', () => {
     const res = scoreTargetsWithHarmonicComb(f2Audio, 48_000, targetLowE2);
     expect(res.isHit).toBe(false);
   });
+
+  it('tracks monophonic 5-string bass B0 (30.87 Hz) and Drop A0 (27.5 Hz) via decimated YIN', () => {
+    const sr = 48_000;
+    const win = 5520; // 115 ms
+    const b0Audio = synthGuitarNotes([30.87], sr, win);
+    const b0 = detectDecimatedGuitarPitch(b0Audio, sr, 0.003, 20);
+    expect(b0?.midiNote).toBe(23);
+    expect(Math.abs(b0?.cents ?? 99)).toBeLessThan(10);
+
+    const b0Match = scoreTargetsWithHarmonicComb(b0Audio, sr, [note(23, { stringIndex: 4 })]);
+    expect(b0Match.isHit).toBe(true);
+
+    const a0Audio = synthGuitarNotes([27.5], sr, win);
+    const a0 = detectDecimatedGuitarPitch(a0Audio, sr, 0.003, 20);
+    expect(a0?.midiNote).toBe(21);
+    expect(Math.abs(a0?.cents ?? 99)).toBeLessThan(10);
+  });
+
+  it('matches bass double-stops (E1 + B1) and rejects single-note partial hits via Goertzel harmonics', () => {
+    const sr = 48_000;
+    const win = 6000; // 125 ms
+    const bassPower = [note(28, { stringIndex: 3 }), note(35, { stringIndex: 2 })];
+    const chordAudio = synthGuitarNotes([41.2, 61.74], sr, win);
+    const hit = scoreTargetsWithHarmonicComb(chordAudio, sr, bassPower);
+    expect(hit.isHit).toBe(true);
+    expect(hit.hitCount).toBe(2);
+
+    const soloE1 = synthGuitarNotes([41.2], sr, win);
+    const partial = scoreTargetsWithHarmonicComb(soloE1, sr, bassPower);
+    expect(partial.isHit).toBe(false);
+
+    // Adjacent semitone (F1 + C2 instead of E1 + B1) must be rejected
+    const wrongSemi = synthGuitarNotes([43.65, 65.41], sr, win);
+    expect(scoreTargetsWithHarmonicComb(wrongSemi, sr, bassPower).isHit).toBe(false);
+  });
+
+  it('validates explicit bass harmonic targets (+12/+24) and rejects wrong notes', () => {
+    const sr = 48_000;
+    const win = 5520;
+    const e1HarmonicTarget = [note(28, { stringIndex: 3, harmonic: 'natural' })];
+
+    // +12 octave harmonic (E2 = 82.41 Hz) passes
+    expect(scoreTargetsWithHarmonicComb(synthGuitarNotes([82.41], sr, win), sr, e1HarmonicTarget).isHit).toBe(
+      true,
+    );
+    // Unrelated wrong note (G1 = 49.0 Hz) MUST be rejected
+    expect(scoreTargetsWithHarmonicComb(synthGuitarNotes([49.0], sr, win), sr, e1HarmonicTarget).isHit).toBe(
+      false,
+    );
+  });
 });
 
 describe('SpectralFluxOnsetDetector', () => {

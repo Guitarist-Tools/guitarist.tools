@@ -11,8 +11,11 @@ pub struct NativePitchEvent {
     pub clarity: f64,
 }
 
-/// Supports 6-, 7-, and 8-string guitars (down to Drop E1 = 41.2 Hz) and 5-string bass (B0 = 30.87 Hz).
-const MIN_FREQ_HZ: f64 = 30.0;
+/// Hard low-frequency floor supporting 5/6-string bass down to Drop A0 (27.5 Hz) / sub-bass (20 Hz).
+const HARD_MIN_FREQ_HZ: f64 = 20.0;
+/// Default guitar minimum frequency (6/7/8-string guitars & 5-string bass B0 = 30.87 Hz).
+#[cfg(test)]
+const DEFAULT_MIN_FREQ_HZ: f64 = 30.0;
 const MAX_FREQ_HZ: f64 = 1400.0; // High E fret 24 (1318.5 Hz) + full-step bend headroom
 const MIN_CLARITY: f64 = 0.65; // Rejects transient noise while tracking soft legato hammer-ons & pull-offs
 const YIN_THRESHOLD: f64 = 0.25;
@@ -125,20 +128,39 @@ fn refine_high_freq_lag(
     (lo + best_local) as f64
 }
 
-/// High-precision decimated YIN pitch detector for 6/7/8-string guitar & bass Dry DI.
+/// High-precision decimated YIN pitch detector for 6/7/8-string guitar & 4/5/6-string bass Dry DI.
 ///
-/// Applies DC removal, 4th-order Butterworth anti-aliasing low-pass (~2.2 kHz), and
-/// decimation down to <= 8 kHz before YIN correlation — cutting O(N^2) CPU cost by ~36x
-/// while extending stable low-end tracking down to 30 Hz (8-string F#1 / Drop E1 / bass B0).
-#[expect(
-    clippy::too_many_lines,
-    reason = "Single linear YIN pitch pipeline (DC removal, AA filter, decimation, CMND, octave check)"
-)]
+/// Uses the default 30 Hz floor for unit tests. Production callers invoke
+/// [`detect_pitch_with_min_freq`] with the live instrument frequency floor.
+#[cfg(test)]
 pub fn detect_guitar_pitch(
     samples: &[f32],
     sample_rate: f64,
     min_rms: f32,
 ) -> Option<NativePitchEvent> {
+    detect_pitch_with_min_freq(samples, sample_rate, min_rms, DEFAULT_MIN_FREQ_HZ)
+}
+
+/// High-precision decimated YIN pitch detector with a configurable low-frequency floor (`20..=200 Hz`).
+///
+/// Applies DC removal, 4th-order Butterworth anti-aliasing low-pass (~2.2 kHz), and
+/// decimation down to <= 16 kHz before YIN correlation — cutting O(N^2) CPU cost while
+/// extending stable low-end tracking down to 20 Hz (5-string bass B0 = 30.87 Hz, Drop A0 = 27.5 Hz).
+#[expect(
+    clippy::too_many_lines,
+    reason = "Single linear YIN pitch pipeline (DC removal, AA filter, decimation, CMND, octave check)"
+)]
+pub fn detect_pitch_with_min_freq(
+    samples: &[f32],
+    sample_rate: f64,
+    min_rms: f32,
+    min_freq_hz: f64,
+) -> Option<NativePitchEvent> {
+    let min_freq = if min_freq_hz.is_finite() {
+        min_freq_hz.clamp(HARD_MIN_FREQ_HZ, 200.0)
+    } else {
+        HARD_MIN_FREQ_HZ
+    };
     let raw_n = samples.len();
     if raw_n < 1024 || sample_rate <= 0.0 {
         return None;
@@ -161,7 +183,7 @@ pub fn detect_guitar_pitch(
         return None;
     }
 
-    // Decimate to <= 8 kHz after 4th-order Butterworth anti-aliasing low-pass filtering.
+    // Decimate to <= 16 kHz after 4th-order Butterworth anti-aliasing low-pass filtering.
     let decim_factor = ((sample_rate / TARGET_INTERNAL_RATE_HZ).ceil() as usize).max(1);
     let internal_sr = sample_rate / decim_factor as f64;
     let cutoff = AA_CUTOFF_HZ.min(internal_sr * 0.45);
@@ -188,7 +210,7 @@ pub fn detect_guitar_pitch(
     let n = signal.len();
     let half = n / 2;
     let min_tau = ((internal_sr / MAX_FREQ_HZ).floor() as usize).max(2);
-    let max_tau = ((internal_sr / MIN_FREQ_HZ).ceil() as usize).min(half.saturating_sub(2));
+    let max_tau = ((internal_sr / min_freq).ceil() as usize).min(half.saturating_sub(2));
     if min_tau >= max_tau {
         return None;
     }
@@ -279,7 +301,7 @@ pub fn detect_guitar_pitch(
     } else {
         internal_sr / better_tau
     };
-    if !(MIN_FREQ_HZ..=MAX_FREQ_HZ).contains(&frequency) {
+    if !(min_freq..=MAX_FREQ_HZ).contains(&frequency) {
         return None;
     }
 
@@ -457,5 +479,39 @@ mod tests {
             })
             .collect();
         assert!(detect_guitar_pitch(&noise, sr, 0.0025).is_none());
+    }
+
+    #[test]
+    fn detects_5_string_bass_b0_and_drop_a0_at_48k_and_96k() {
+        for sr in [48_000.0_f64, 96_000.0_f64] {
+            let win = (sr * 0.115).round() as usize;
+            let b0 = detect_pitch_with_min_freq(
+                &make_guitar_wave(30.87, sr as f32, win),
+                sr,
+                0.003,
+                20.0,
+            )
+            .expect("should detect 5-string bass B0 (30.87 Hz)");
+            assert_eq!(b0.midi_note, 23, "B0 MIDI at {sr} Hz");
+            assert!(
+                b0.cents.abs() < 10.0,
+                "B0 cents error too high: {}",
+                b0.cents
+            );
+
+            let a0 = detect_pitch_with_min_freq(
+                &make_guitar_wave(27.50, sr as f32, win),
+                sr,
+                0.003,
+                20.0,
+            )
+            .expect("should detect drop bass A0 (27.50 Hz)");
+            assert_eq!(a0.midi_note, 21, "A0 MIDI at {sr} Hz");
+            assert!(
+                a0.cents.abs() < 10.0,
+                "A0 cents error too high: {}",
+                a0.cents
+            );
+        }
     }
 }

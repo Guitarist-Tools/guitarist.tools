@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::Color32;
 use rig_core::rig::chain::RigParams;
-use rig_core::rig::pedals::PedalSpec;
+use rig_core::rig::pedals::{PedalSpec, RigVoicing};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -615,6 +615,7 @@ impl PedalSlot {
             kind: self.kind.clone(),
             position: self.position.as_str().to_string(),
             params: self.params.clone(),
+            voicing: RigVoicing::Guitar,
         }
     }
 }

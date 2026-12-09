@@ -1,3 +1,4 @@
+import type { InstrumentFamily } from '../domain/modes/types';
 import type { PedalboardConfig } from '../domain/pedalboard';
 import { clampInputGateDb, clampTrimDb, DEFAULT_INPUT_GATE_DB } from './liveMonitorMath';
 import { loadCabinetIrBytes, loadNamModelJson } from './namLibraryDb';
@@ -37,14 +38,15 @@ export interface NativeRigStatus {
   streamError?: string | null;
 }
 
-/** Mirrors `PedalSpec` in `src-tauri/src/audio/rig/pedals.rs`. */
+/** Mirrors `PedalSpec` in `crates/rig-core/src/rig/pedals.rs`. */
 export interface NativePedalSpec {
   type: string;
   position: string;
   params: Record<string, number>;
+  voicing: InstrumentFamily;
 }
 
-/** Mirrors `RigParams` in `src-tauri/src/audio/rig/chain.rs`. */
+/** Mirrors `RigParams` in `crates/rig-core/src/rig/chain.rs`. */
 export interface NativeRigParams {
   trimDb: number;
   inputGateDb: number;
@@ -59,6 +61,7 @@ export interface NativeRigParams {
   treble: number;
   cabEnabled: boolean;
   volume: number;
+  voicing: InstrumentFamily;
 }
 
 export interface LiveRigDriverOption {
@@ -128,14 +131,16 @@ export function buildRigParams(
     treble: nam.treble,
     cabEnabled: nam.cabEnabled,
     volume: LIVE_VOLUME,
+    voicing: board.voicing ?? 'guitar',
   };
 }
 
 /** Enabled pedals in signal-chain order, as the native rig takes them. */
 export function buildPedalSpecs(board: PedalboardConfig): NativePedalSpec[] {
+  const voicing: InstrumentFamily = board.voicing ?? 'guitar';
   return board.pedals
     .filter((p) => p.enabled)
-    .map((p) => ({ type: p.type, position: p.position, params: { ...p.params } }));
+    .map((p) => ({ type: p.type, position: p.position, params: { ...p.params }, voicing }));
 }
 
 /** Maps a linear peak to a 0–1 meter over -60…0 dBFS. */

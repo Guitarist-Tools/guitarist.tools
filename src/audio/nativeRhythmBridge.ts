@@ -186,6 +186,9 @@ export interface EngineStartConfig {
   soundType: string;
   fineTrimMs: number;
   clickSubdivision?: ClickSubdivision;
+  pitchWindowMs?: number;
+  minPitchHz?: number;
+  onsetProfile?: 'guitar' | 'bass';
 }
 
 export interface EngineParamPatch {
@@ -195,6 +198,9 @@ export interface EngineParamPatch {
   soundType?: string;
   fineTrimMs?: number;
   clickSubdivision?: ClickSubdivision;
+  pitchWindowMs?: number;
+  minPitchHz?: number;
+  onsetProfile?: 'guitar' | 'bass';
 }
 
 /** Returns true when running inside the native Tauri Rust CoreAudio desktop application. */

@@ -22,7 +22,8 @@ export interface HarmonicCombColumnResult {
   readonly isHit: boolean;
 }
 
-const MIN_FREQ_HZ = 30.0;
+const HARD_MIN_FREQ_HZ = 20.0;
+const DEFAULT_MIN_FREQ_HZ = 30.0;
 const MAX_FREQ_HZ = 1400.0;
 const MIN_CLARITY = 0.65;
 const YIN_THRESHOLD = 0.25;
@@ -139,14 +140,16 @@ function refineHighFreqLag(
 }
 
 /**
- * Decimated 8 kHz YIN pitch detector with 4th-order Butterworth anti-aliasing low-pass.
- * Resolves 6-, 7-, and 8-string guitar tunings (down to 30 Hz) accurately with minimal CPU.
+ * Decimated 16 kHz YIN pitch detector with 4th-order Butterworth anti-aliasing low-pass.
+ * Resolves 6/7/8-string guitar and 4/5/6-string bass tunings (down to `minFreqHz`, min 20 Hz).
  */
 export function detectDecimatedGuitarPitch(
   samples: Float32Array,
   sampleRate: number,
   minRms = 0.004,
+  minFreqHz = DEFAULT_MIN_FREQ_HZ,
 ): DecimatedPitchResult | null {
+  const minFreq = Math.max(HARD_MIN_FREQ_HZ, Math.min(200, minFreqHz));
   const rawN = samples.length;
   if (rawN < 1024 || sampleRate <= 0) return null;
 
@@ -200,7 +203,7 @@ export function detectDecimatedGuitarPitch(
   const n = signal.length;
   const half = Math.floor(n / 2);
   const minTau = Math.max(2, Math.floor(internalSr / MAX_FREQ_HZ));
-  const maxTau = Math.min(half - 2, Math.ceil(internalSr / MIN_FREQ_HZ));
+  const maxTau = Math.min(half - 2, Math.ceil(internalSr / minFreq));
   if (minTau >= maxTau) return null;
 
   const cmnd = new Float64Array(maxTau + 1);
@@ -267,7 +270,7 @@ export function detectDecimatedGuitarPitch(
     decimFactor > 1 && betterTau < 64
       ? sampleRate / refineHighFreqLag(samples, mean, betterTau * decimFactor, decimFactor)
       : internalSr / betterTau;
-  if (frequency < MIN_FREQ_HZ || frequency > MAX_FREQ_HZ) return null;
+  if (frequency < minFreq || frequency > MAX_FREQ_HZ) return null;
 
   const midiNote = Math.round(69 + 12 * Math.log2(frequency / 440));
   const exactFreq = 440 * Math.pow(2, (midiNote - 69) / 12);
@@ -400,10 +403,145 @@ function peakNearHz(
   return { freq: (pkBin + delta) * binHz, mag: pk };
 }
 
+/** Exact single-frequency Goertzel magnitude on a Hann-windowed signal (zero FFT bin rounding). */
+function goertzelMagnitude(
+  windowed: Float64Array,
+  sampleRate: number,
+  freqHz: number,
+): number {
+  const n = windowed.length;
+  if (n === 0 || freqHz <= 0 || freqHz >= sampleRate * 0.49) return 0;
+  const omega = (2 * Math.PI * freqHz) / sampleRate;
+  const coeff = 2 * Math.cos(omega);
+  let s1 = 0;
+  let s2 = 0;
+  for (let i = 0; i < n; i++) {
+    const s0 = windowed[i]! + coeff * s1 - s2;
+    s2 = s1;
+    s1 = s0;
+  }
+  const power = Math.max(0, s1 * s1 + s2 * s2 - coeff * s1 * s2);
+  return Math.sqrt(power);
+}
+
 /**
- * Target-guided FFT harmonic-comb scorer for single notes, double-stops, power chords, and full chords.
- * Scores each target note independently using its harmonic comb (f0..5*f0) vs off-harmonic midpoints
- * (1.5*f0..4.5*f0) with a fundamental-presence gate so octave-up notes never trigger false hits.
+ * Low-register polyphonic Goertzel harmonic-comb scorer for bass double-stops & chords (`< 48` MIDI).
+ * Evaluates exact target harmonic frequencies (`k = 2..6`, plus `k = 1` when the window covers >= 2.5
+ * cycles) vs off-harmonic midpoints without needing a 512 ms FFT.
+ */
+export function scoreTargetsWithGoertzelHarmonics(
+  samples: Float32Array,
+  sampleRate: number,
+  targetNotes: readonly TabNote[],
+): HarmonicCombColumnResult {
+  const n = samples.length;
+  if (n < 512 || sampleRate <= 0 || targetNotes.length === 0) {
+    return { notes: [], hitCount: 0, totalCount: targetNotes.length, isHit: false };
+  }
+  const win = getHannWindow(n);
+  const windowed = new Float64Array(n);
+  let sumSq = 0;
+  for (let i = 0; i < n; i++) {
+    const v = (samples[i] ?? 0) * win[i]!;
+    windowed[i] = v;
+    sumSq += v * v;
+  }
+  const avgEnergy = (sumSq * n) / Math.max(1, n * 0.5);
+  const allTargetHarmonics: number[] = [];
+  for (const t of targetNotes) {
+    const tf0 = 440 * Math.pow(2, (t.midiNote - 69) / 12);
+    for (let k = 1; k <= 6; k++) allTargetHarmonics.push(tf0 * k);
+  }
+  const collides = (hz: number) =>
+    allTargetHarmonics.some((h) => Math.abs(h - hz) <= h * 0.045);
+
+  const windowSec = n / sampleRate;
+  const scored: HarmonicCombNoteScore[] = [];
+  let hitCount = 0;
+
+  for (const note of targetNotes) {
+    const f0 = 440 * Math.pow(2, (note.midiNote - 69) / 12);
+    const startH = windowSec * f0 >= 2.5 ? 1 : 2;
+    let harmEnergy = 0;
+    let harmCount = 0;
+    let fundMag = 0;
+    let maxMag = 0;
+    for (let k = startH; k <= 6; k++) {
+      const m = goertzelMagnitude(windowed, sampleRate, f0 * k);
+      harmEnergy += m * m;
+      harmCount += 1;
+      if (k === startH) fundMag = m;
+      if (m > maxMag) maxMag = m;
+    }
+
+    const floorSamples: number[] = [];
+    for (let k = startH; k < 6; k++) {
+      for (const offset of [0.35, 0.5, 0.65]) {
+        const probe = f0 * (k + offset);
+        if (collides(probe)) continue;
+        const m = goertzelMagnitude(windowed, sampleRate, probe);
+        floorSamples.push(m * m);
+      }
+    }
+    floorSamples.sort((a, b) => a - b);
+    const floorAvg =
+      floorSamples.length > 0
+        ? floorSamples[Math.floor(floorSamples.length * 0.5)]!
+        : avgEnergy / Math.max(1, n);
+
+    const harmAvg = harmEnergy / Math.max(1, harmCount);
+    const snr = harmAvg / Math.max(floorAvg, 1e-18);
+    const fundamentalRatio = maxMag > 1e-12 ? fundMag / maxMag : 0;
+
+    // Verify exact pitch peak at upper harmonics (k = 3..5) against ±1-semitone neighbors so
+    // adjacent semitones (e.g. F1 instead of E1) cannot pass inside the low-f0 Hann main lobe.
+    const isBendOrSlide = note.technique === 'b' || note.technique === 's' || note.technique === 'v';
+    const isHarmonic = Boolean(note.harmonic);
+    let targetUpperEnergy = 0;
+    let adjDownEnergy = 0;
+    let adjUpEnergy = 0;
+    const semiDown = Math.pow(2, -1 / 12);
+    const semiUp = Math.pow(2, 1 / 12);
+    for (let k = 3; k <= 5; k++) {
+      const m0 = goertzelMagnitude(windowed, sampleRate, f0 * k);
+      const mDown = goertzelMagnitude(windowed, sampleRate, f0 * semiDown * k);
+      const mUp = goertzelMagnitude(windowed, sampleRate, f0 * semiUp * k);
+      targetUpperEnergy += m0 * m0;
+      adjDownEnergy += mDown * mDown;
+      adjUpEnergy += mUp * mUp;
+    }
+    const peakDominatesNeighbors =
+      isBendOrSlide ||
+      isHarmonic ||
+      targetUpperEnergy >= Math.max(adjDownEnergy, adjUpEnergy) * 0.95;
+
+    const minSnr = note.technique === 'h' || note.technique === 'p' || note.technique === 'pm' ? 2.4 : 3.2;
+    const minFundRatio = isHarmonic || isBendOrSlide ? 0.05 : 0.12;
+    const matched = snr >= minSnr && fundamentalRatio >= minFundRatio && peakDominatesNeighbors;
+    if (matched) hitCount += 1;
+    scored.push({
+      midiNote: note.midiNote,
+      matched,
+      snr: Math.round(snr * 100) / 100,
+      centsError: peakDominatesNeighbors ? 0 : 100,
+      fundamentalRatio: Math.round(fundamentalRatio * 1000) / 1000,
+    });
+  }
+
+  const requiredHits = targetNotes.length <= 3 ? targetNotes.length : Math.ceil(targetNotes.length * 0.75);
+  return {
+    notes: scored,
+    hitCount,
+    totalCount: targetNotes.length,
+    isHit: hitCount >= requiredHits,
+  };
+}
+
+/**
+ * Target-guided harmonic-comb scorer for single notes, double-stops, power chords, and full chords.
+ * Automatically dispatches low-register bass notes (`midiNote < 48`) to time-domain decimated YIN
+ * (single notes, <10¢ accuracy at 80–115 ms latency) or exact Goertzel harmonics (`k = 2..6`,
+ * polyphonic bass double-stops), while guitar register uses the fast FFT harmonic comb.
  */
 export function scoreTargetsWithHarmonicComb(
   samples: Float32Array,
@@ -433,6 +571,57 @@ export function scoreTargetsWithHarmonicComb(
       totalCount: targetNotes.length,
       isHit: false,
     };
+  }
+
+  // Monophonic sub-guitar bass register (< E2 / MIDI 40): use low-latency time-domain decimated YIN
+  if (targetNotes.length === 1 && targetNotes[0]!.midiNote < 40) {
+    const target = targetNotes[0]!;
+    const pitch = detectDecimatedGuitarPitch(samples, sampleRate, 0.003, HARD_MIN_FREQ_HZ);
+    const isBendOrSlide =
+      target.technique === 'b' || target.technique === 's' || target.technique === 'v';
+    const maxCents = isBendOrSlide ? BEND_SLIDE_CENTS_TOLERANCE : DEFAULT_CENTS_TOLERANCE;
+    if (pitch) {
+      const targetHz = 440 * Math.pow(2, (target.midiNote - 69) / 12);
+      const harmonicMatch =
+        Boolean(target.harmonic) &&
+        (pitch.midiNote === target.midiNote + 12 || pitch.midiNote === target.midiNote + 24);
+      const centsErr = 1200 * Math.log2(pitch.frequency / targetHz);
+      const matched = harmonicMatch || Math.abs(centsErr) <= maxCents;
+      const syntheticSnr = matched ? Math.round((4 + pitch.clarity * 6) * 100) / 100 : 0;
+      return {
+        notes: [
+          {
+            midiNote: target.midiNote,
+            matched,
+            snr: syntheticSnr,
+            centsError: Math.round(centsErr * 10) / 10,
+            fundamentalRatio: matched ? Math.round(pitch.clarity * 1000) / 1000 : 0,
+          },
+        ],
+        hitCount: matched ? 1 : 0,
+        totalCount: 1,
+        isHit: matched,
+      };
+    }
+    return {
+      notes: [
+        {
+          midiNote: target.midiNote,
+          matched: false,
+          snr: 0,
+          centsError: Infinity,
+          fundamentalRatio: 0,
+        },
+      ],
+      hitCount: 0,
+      totalCount: 1,
+      isHit: false,
+    };
+  }
+
+  // Polyphonic bass double-stops / low chords (< E2 / MIDI 40): exact Goertzel harmonics (k = 2..6)
+  if (targetNotes.length > 1 && targetNotes.some((n) => n.midiNote < 40)) {
+    return scoreTargetsWithGoertzelHarmonics(samples, sampleRate, targetNotes);
   }
 
   const spectrum = computeMagnitudeSpectrum(samples, sampleRate);
@@ -545,8 +734,8 @@ export function scoreTargetsFromSpectrum(
 }
 
 /**
- * Spectral-flux pick-attack detector over 70–3000 Hz with adaptive trailing mean threshold.
- * Far more robust than simple RMS jumps on compressed, distorted, or bright guitar signals.
+ * Spectral-flux pick/pluck-attack detector with configurable frequency band (`loHz..hiHz`)
+ * and adaptive trailing mean threshold.
  */
 export class SpectralFluxOnsetDetector {
   private prevMag: Float32Array | null = null;
@@ -556,10 +745,24 @@ export class SpectralFluxOnsetDetector {
   private lastOnsetMs = -Infinity;
   private readonly debounceMs: number;
   private readonly thresholdK: number;
+  private loHz: number;
+  private hiHz: number;
 
-  constructor(opts?: { debounceMs?: number; thresholdK?: number }) {
+  constructor(opts?: { debounceMs?: number; thresholdK?: number; loHz?: number; hiHz?: number }) {
     this.debounceMs = opts?.debounceMs ?? 48;
     this.thresholdK = opts?.thresholdK ?? 1.85;
+    this.loHz = opts?.loHz ?? 70;
+    this.hiHz = opts?.hiHz ?? 3000;
+  }
+
+  public setBand(loHz: number, hiHz: number): void {
+    const nextLo = Math.max(15, loHz);
+    const nextHi = Math.max(nextLo + 100, hiHz);
+    if (nextLo !== this.loHz || nextHi !== this.hiHz) {
+      this.loHz = nextLo;
+      this.hiHz = nextHi;
+      this.prevMag = null;
+    }
   }
 
   public reset(): void {
@@ -579,8 +782,8 @@ export class SpectralFluxOnsetDetector {
     rms: number,
   ): { isOnset: boolean; strength: number } {
     const binHz = sampleRate / Math.max(1, fftSize);
-    const loBin = Math.max(1, Math.floor(70 / binHz));
-    const hiBin = Math.min(magnitudes.length - 1, Math.ceil(3000 / binHz));
+    const loBin = Math.max(1, Math.floor(this.loHz / binHz));
+    const hiBin = Math.min(magnitudes.length - 1, Math.ceil(this.hiHz / binHz));
     const span = Math.max(1, hiBin - loBin + 1);
 
     if (!this.prevMag || this.prevMag.length !== span) {

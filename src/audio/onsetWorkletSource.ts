@@ -11,6 +11,7 @@ class GuitarOnsetProcessor extends AudioWorkletProcessor {
     this.threshold = 0.045;
     this.minDebounceSec = 0.045;
     this.channelMode = 'auto'; // 'auto' | 'ch1' | 'ch2' | 'ch1-2' | 'ch3' | 'ch4' | 'ch3-4'
+    this.onsetProfile = 'guitar'; // 'guitar' | 'bass'
     this.disposed = false;
 
     this.hp1PrevX = 0;
@@ -48,6 +49,9 @@ class GuitarOnsetProcessor extends AudioWorkletProcessor {
       if (typeof msg.threshold === 'number') this.threshold = msg.threshold;
       if (typeof msg.minDebounceSec === 'number') this.minDebounceSec = msg.minDebounceSec;
       if (typeof msg.channelMode === 'string') this.channelMode = msg.channelMode;
+      if (msg.onsetProfile === 'bass' || msg.onsetProfile === 'guitar') {
+        this.onsetProfile = msg.onsetProfile;
+      }
     };
   }
 
@@ -90,13 +94,17 @@ class GuitarOnsetProcessor extends AudioWorkletProcessor {
 
     const blockLen = input[0].length;
     const sr = sampleRate;
+    const isBass = this.onsetProfile === 'bass';
+    const hfCutoffHz = isBass ? 480 : 1320;
+    const fbRelSec = isBass ? 0.045 : 0.028;
+    const hpAlpha = Math.exp((-2 * Math.PI * hfCutoffHz) / sr);
     const hfAtk = Math.exp(-1 / (sr * 0.0008));
     const hfRel = Math.exp(-1 / (sr * 0.018));
     const hfSlowAtk = Math.exp(-1 / (sr * 0.024));
     const hfSlowRel = Math.exp(-1 / (sr * 0.004));
     const fbAtk = Math.exp(-1 / (sr * 0.0008));
-    const fbRel = Math.exp(-1 / (sr * 0.028));
-    const fbSlowAtk = Math.exp(-1 / (sr * 0.028));
+    const fbRel = Math.exp(-1 / (sr * fbRelSec));
+    const fbSlowAtk = Math.exp(-1 / (sr * fbRelSec));
     const fbSlowRel = Math.exp(-1 / (sr * 0.004));
     const minDebounceSamples = Math.round(this.minDebounceSec * sr);
     const thr = this.threshold;
@@ -111,10 +119,10 @@ class GuitarOnsetProcessor extends AudioWorkletProcessor {
       const globalSample = this.sampleCounter + i;
       const isDebounced = globalSample - this.lastAttackSample >= minDebounceSamples;
 
-      const hp1 = 0.84 * (this.hp1PrevY + x - this.hp1PrevX);
+      const hp1 = hpAlpha * (this.hp1PrevY + x - this.hp1PrevX);
       this.hp1PrevX = x;
       this.hp1PrevY = hp1;
-      const hp2 = 0.84 * (this.hp2PrevY + hp1 - this.hp2PrevX);
+      const hp2 = hpAlpha * (this.hp2PrevY + hp1 - this.hp2PrevX);
       this.hp2PrevX = hp1;
       this.hp2PrevY = hp2;
 

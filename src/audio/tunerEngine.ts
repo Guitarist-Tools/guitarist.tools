@@ -1,3 +1,4 @@
+import { deriveAudioInputConfig, type AudioInputDspConfig } from '../domain/dspConfig';
 import { getSharedAudioContext } from './audioContext';
 import {
   findBetterGuitarInterfaceId,
@@ -39,7 +40,6 @@ export type TunerAudioFrameListener = (
 const STORAGE_CHANNEL_MODE = 'gt_tuner_channel_mode';
 const STORAGE_DEVICE_ID = 'gt_tuner_device_id';
 const MAX_ANALYSED_CHANNELS = 4;
-const ANALYSER_FFT_SIZE = 4096; // 85.3 ms at 48 kHz — spans >2 full cycles down to 25 Hz (7/8-string & bass)
 const MIN_RMS = 0.004; // Sensitive enough for unpicked legato hammer-ons & pull-offs on Dry DI
 
 function readSavedDeviceId(): string {
@@ -114,9 +114,36 @@ export class TunerEngine {
   private source: MediaStreamAudioSourceNode | null = null;
   private splitter: ChannelSplitterNode | null = null;
   private analysers: AnalyserNode[] = [];
+  private activeCtx: AudioContext | null = null;
+  private activeFftSize = 4096;
+  private dspConfig: AudioInputDspConfig = deriveAudioInputConfig('guitar');
+  private fluxDetector: SpectralFluxOnsetDetector | null = null;
   private rafId: number | null = null;
   private activeLeases = 0;
   private connectEpoch = 0;
+
+  /**
+   * Updates instrument/tuning DSP bounds live. Re-sizes AnalyserNodes and restarts the
+   * RAF buffer loop cleanly if the required FFT window grows (e.g. Guitar -> 5-str Bass or 96 kHz).
+   */
+  public setDspConfig(config: AudioInputDspConfig): void {
+    this.dspConfig = config;
+    this.fluxDetector?.setBand(config.fluxLoHz, config.fluxHiHz);
+    if (this.activeCtx && this.analysers.length > 0) {
+      const neededFft = config.analyserFftSizeForSampleRate(this.activeCtx.sampleRate);
+      if (neededFft !== this.activeFftSize) {
+        this.activeFftSize = neededFft;
+        for (const analyser of this.analysers) {
+          analyser.fftSize = neededFft;
+        }
+        if (this.rafId !== null) {
+          window.cancelAnimationFrame(this.rafId);
+          this.rafId = null;
+          this.startLoop(this.activeCtx);
+        }
+      }
+    }
+  }
 
   public getSnapshot = (): TunerSnapshot => this.snapshot;
 
@@ -280,6 +307,8 @@ export class TunerEngine {
 
   private attachChannelAnalysers(ctx: AudioContext, channelCount: number): void {
     if (!this.source) return;
+    this.activeCtx = ctx;
+    this.activeFftSize = this.dspConfig.analyserFftSizeForSampleRate(ctx.sampleRate);
     const chCount = Math.min(MAX_ANALYSED_CHANNELS, Math.max(1, channelCount));
     const splitter = ctx.createChannelSplitter(chCount);
     splitter.channelCount = chCount;
@@ -291,7 +320,7 @@ export class TunerEngine {
     const analysers: AnalyserNode[] = [];
     for (let ch = 0; ch < chCount; ch++) {
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = ANALYSER_FFT_SIZE;
+      analyser.fftSize = this.activeFftSize;
       splitter.connect(analyser, ch);
       analysers.push(analyser);
     }
@@ -300,10 +329,17 @@ export class TunerEngine {
 
   private startLoop(ctx: AudioContext): void {
     if (this.analysers.length === 0) return;
-    const channelBuffers = this.analysers.map(() => new Float32Array(ANALYSER_FFT_SIZE));
-    const freqByteBuf = new Uint8Array(ANALYSER_FFT_SIZE / 2);
-    const freqLinearBuf = new Float32Array(ANALYSER_FFT_SIZE / 2);
-    const fluxDetector = new SpectralFluxOnsetDetector({ debounceMs: 48, thresholdK: 1.85 });
+    const fftSize = this.activeFftSize;
+    const channelBuffers = this.analysers.map(() => new Float32Array(fftSize));
+    const freqByteBuf = new Uint8Array(fftSize / 2);
+    const freqLinearBuf = new Float32Array(fftSize / 2);
+    const fluxDetector = new SpectralFluxOnsetDetector({
+      debounceMs: 48,
+      thresholdK: 1.85,
+      loHz: this.dspConfig.fluxLoHz,
+      hiHz: this.dspConfig.fluxHiHz,
+    });
+    this.fluxDetector = fluxDetector;
     let lastLevelEmitMs = 0;
 
     const tick = () => {
@@ -336,7 +372,7 @@ export class TunerEngine {
         const onset = fluxDetector.processLinearSpectrum(
           freqLinearBuf,
           ctx.sampleRate,
-          ANALYSER_FFT_SIZE,
+          fftSize,
           nowMs,
           rms,
         );
@@ -351,7 +387,12 @@ export class TunerEngine {
 
       let pitch: TunerPitch | null = null;
       if (rms > MIN_RMS) {
-        const detected = detectDecimatedGuitarPitch(buffer, ctx.sampleRate, MIN_RMS);
+        const detected = detectDecimatedGuitarPitch(
+          buffer,
+          ctx.sampleRate,
+          MIN_RMS,
+          this.dspConfig.minPitchHz,
+        );
         if (detected) {
           pitch = {
             midiNote: detected.midiNote,
@@ -382,6 +423,8 @@ export class TunerEngine {
     this.splitter = null;
     this.analysers.forEach((a) => a.disconnect());
     this.analysers = [];
+    this.activeCtx = null;
+    this.fluxDetector = null;
     this.source?.disconnect();
     this.source = null;
   }

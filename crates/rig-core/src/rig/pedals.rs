@@ -16,6 +16,15 @@ use super::filters::{Biquad, BiquadKind};
 use super::modulation::{Chorus, DelayLine, FeedbackDelay, Phaser, Tremolo};
 use super::shaper::{WaveShaper, clipping_curve};
 
+/// Instrument voicing for amp/cab polish and drive pedal pre-filtering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RigVoicing {
+    #[default]
+    Guitar,
+    Bass,
+}
+
 /// An enabled pedal as the UI sends it, in signal-chain order.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +35,8 @@ pub struct PedalSpec {
     pub position: String,
     #[serde(default)]
     pub params: HashMap<String, f64>,
+    #[serde(default)]
+    pub voicing: RigVoicing,
 }
 
 impl PedalSpec {
@@ -234,10 +245,17 @@ fn prepare(spec: &PedalSpec, sr: f64) -> Option<Stage> {
                 s.knob("tone", 65.0),
                 s.knob("level", 70.0),
             );
+            let is_bass = s.voicing == RigVoicing::Bass;
             Pedal::Drive(Drive {
                 pre: vec![
-                    bq(Highpass, sr, 85.0, 0.71, 0.0),
-                    bq(Lowshelf, sr, 220.0, DEFAULT_Q, -4.2),
+                    bq(Highpass, sr, if is_bass { 28.0 } else { 85.0 }, 0.71, 0.0),
+                    bq(
+                        Lowshelf,
+                        sr,
+                        if is_bass { 120.0 } else { 220.0 },
+                        DEFAULT_Q,
+                        if is_bass { -1.2 } else { -4.2 },
+                    ),
                     bq(Peaking, sr, 740.0, 1.05, 3.2 + drive * 2.8),
                 ],
                 pre_gain: (0.95 + drive * 2.4) as f32,
@@ -296,14 +314,15 @@ fn prepare(spec: &PedalSpec, sr: f64) -> Option<Stage> {
                     0.0,
                 ),
             };
+            let is_bass = s.voicing == RigVoicing::Bass;
+            let pre_hp_hz = match (is_bass, metal) {
+                (true, true) => 30.0,
+                (true, false) => 25.0,
+                (false, true) => 115.0,
+                (false, false) => 95.0,
+            };
             Pedal::Drive(Drive {
-                pre: vec![bq(
-                    Highpass,
-                    sr,
-                    if metal { 115.0 } else { 95.0 },
-                    DEFAULT_Q,
-                    0.0,
-                )],
+                pre: vec![bq(Highpass, sr, pre_hp_hz, DEFAULT_Q, 0.0)],
                 pre_gain: (1.6 + drive * if metal { 8.5 } else { 6.0 }) as f32,
                 shaper: drive_shaper(
                     4.0 + drive * if metal { 28.0 } else { 18.0 },
@@ -317,8 +336,13 @@ fn prepare(spec: &PedalSpec, sr: f64) -> Option<Stage> {
         })),
         "eq7" => mono(Box::new(move || {
             let band = |name: &str, default: f64| ((s.raw(name, default) - 50.0) / 50.0) * 10.0;
+            let low_hz = if s.voicing == RigVoicing::Bass {
+                80.0
+            } else {
+                140.0
+            };
             Pedal::Eq([
-                bq(Lowshelf, sr, 140.0, DEFAULT_Q, band("bass", 55.0)),
+                bq(Lowshelf, sr, low_hz, DEFAULT_Q, band("bass", 55.0)),
                 bq(Peaking, sr, 850.0, 1.0, band("mid", 45.0)),
                 bq(Highshelf, sr, 2800.0, DEFAULT_Q, band("treble", 60.0)),
             ])
@@ -345,8 +369,13 @@ fn prepare(spec: &PedalSpec, sr: f64) -> Option<Stage> {
                 s.knob("tone", 55.0),
                 s.knob("level", 68.0),
             );
+            let hp_hz = if s.voicing == RigVoicing::Bass {
+                24.0
+            } else {
+                72.0
+            };
             Pedal::Drive(Drive {
-                pre: vec![bq(Highpass, sr, 72.0, DEFAULT_Q, 0.0)],
+                pre: vec![bq(Highpass, sr, hp_hz, DEFAULT_Q, 0.0)],
                 pre_gain: (1.1 + gain * 4.4) as f32,
                 shaper: drive_shaper(1.4 + gain * 10.5, 0.22, false, 2),
                 post: vec![bq(Highshelf, sr, 1800.0, DEFAULT_Q, (tone - 0.5) * 14.0)],
@@ -510,6 +539,38 @@ mod tests {
             kind: kind.into(),
             position: position.into(),
             params: HashMap::new(),
+            voicing: RigVoicing::Guitar,
+        }
+    }
+
+    #[test]
+    fn bass_voicing_preserves_low_e1_energy_in_drive_pedals() {
+        for kind in ["ts808", "ds1", "blues-driver"] {
+            let mut guitar_spec = spec(kind, "pre");
+            guitar_spec.voicing = RigVoicing::Guitar;
+            let mut bass_spec = spec(kind, "pre");
+            bass_spec.voicing = RigVoicing::Bass;
+
+            let mut guitar_chain = PedalChain::build(&[guitar_spec], SR);
+            let mut bass_chain = PedalChain::build(&[bass_spec], SR);
+
+            let n = 4800;
+            let mut guitar_sq = 0.0_f64;
+            let mut bass_sq = 0.0_f64;
+            for i in 0..n {
+                // Small-signal 41.2 Hz E1 sine keeps pre-HPF attenuation measurable before clipping saturation
+                let x = 0.015 * (2.0 * std::f32::consts::PI * 41.2 * i as f32 / SR as f32).sin();
+                let g = guitar_chain.process_pre(x);
+                let b = bass_chain.process_pre(x);
+                if i >= 1200 {
+                    guitar_sq += f64::from(g) * f64::from(g);
+                    bass_sq += f64::from(b) * f64::from(b);
+                }
+            }
+            assert!(
+                bass_sq > guitar_sq * 1.35,
+                "{kind}: bass voicing should preserve 41.2 Hz energy (bass={bass_sq:.4}, guitar={guitar_sq:.4})"
+            );
         }
     }
 

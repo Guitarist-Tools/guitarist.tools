@@ -23,14 +23,14 @@ use crate::audio::diagnostics::{
     DetectorTracePoint, DiagnosticRecorder, RhythmDiagnosticConfig, RhythmDiagnosticSummary,
 };
 use crate::audio::dsp::{
-    ChannelSelect, ClickVoice, OnsetDetector, click_tier_for_slot, summarize_latency_ms,
-    write_stereo_monitor_frame,
+    ChannelSelect, ClickVoice, OnsetDetector, OnsetProfile, click_tier_for_slot,
+    summarize_latency_ms, write_stereo_monitor_frame,
 };
 use crate::audio::hal::{
     HalLatencyReport, device_nominal_sample_rate, native_driver_name, query_hal_latency,
 };
 use crate::audio::loopback::LoopbackTestResult;
-use crate::audio::pitch::{NativePitchEvent, detect_guitar_pitch};
+use crate::audio::pitch::{NativePitchEvent, detect_pitch_with_min_freq};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +45,12 @@ pub struct EngineStartConfig {
     pub fine_trim_ms: f64,
     #[serde(default)]
     pub click_subdivision: Option<String>,
+    #[serde(default)]
+    pub pitch_window_ms: Option<u32>,
+    #[serde(default)]
+    pub min_pitch_hz: Option<f32>,
+    #[serde(default)]
+    pub onset_profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -56,6 +62,12 @@ pub struct EngineParamPatch {
     pub sound_type: Option<String>,
     pub fine_trim_ms: Option<f64>,
     pub click_subdivision: Option<String>,
+    #[serde(default)]
+    pub pitch_window_ms: Option<u32>,
+    #[serde(default)]
+    pub min_pitch_hz: Option<f32>,
+    #[serde(default)]
+    pub onset_profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -123,6 +135,12 @@ struct SharedParams {
     input_hw_latency_us: AtomicU64,
     /// Extra hardware latency (`output_dev` + `output_stream`) in microseconds for playback timestamping.
     output_hw_latency_us: AtomicU64,
+    /// Dynamic pitch analysis window length in milliseconds (`60..=125`).
+    pitch_win_ms: AtomicU32,
+    /// Minimum tracked pitch in tenths of a Hz (`200..=1200`, i.e. `20.0..=120.0 Hz`).
+    min_pitch_deci_hz: AtomicU32,
+    /// Onset detection profile (`0` = Guitar, `1` = Bass).
+    onset_profile_code: AtomicU8,
 }
 
 impl SharedParams {
@@ -141,7 +159,61 @@ impl SharedParams {
             diag_recording: AtomicBool::new(false),
             input_hw_latency_us: AtomicU64::new(0),
             output_hw_latency_us: AtomicU64::new(0),
+            pitch_win_ms: AtomicU32::new(80),
+            min_pitch_deci_hz: AtomicU32::new(300),
+            onset_profile_code: AtomicU8::new(0),
         }
+    }
+
+    fn set_pitch_window_ms(&self, ms: u32) {
+        self.pitch_win_ms
+            .store(ms.clamp(60, 125), Ordering::Relaxed);
+    }
+
+    fn set_min_pitch_hz(&self, hz: f32) {
+        if hz.is_finite() {
+            let deci = (hz.clamp(20.0, 120.0) * 10.0).round() as u32;
+            self.min_pitch_deci_hz.store(deci, Ordering::Relaxed);
+        }
+    }
+
+    fn set_onset_profile_str(&self, profile: &str) {
+        let code = u8::from(profile.eq_ignore_ascii_case("bass"));
+        self.onset_profile_code.store(code, Ordering::Relaxed);
+    }
+
+    fn onset_profile(&self) -> OnsetProfile {
+        if self.onset_profile_code.load(Ordering::Relaxed) == 1 {
+            OnsetProfile::Bass
+        } else {
+            OnsetProfile::Guitar
+        }
+    }
+
+    fn apply_start_config(&self, cfg: &EngineStartConfig) {
+        // Always start new streams with metronome & loopback disarmed so stale state from a
+        // previous tab or device restart can never play a ghost or overlapping click.
+        self.metronome_playing.store(false, Ordering::Relaxed);
+        self.loopback_active.store(false, Ordering::Relaxed);
+        self.bpm.store(cfg.bpm.clamp(30, 300), Ordering::Relaxed);
+        self.min_debounce_ms
+            .store(compute_debounce_ms(cfg.bpm), Ordering::Relaxed);
+        self.threshold_milli.store(
+            (cfg.threshold.clamp(0.005, 0.30) * 1000.0).round() as u32,
+            Ordering::Relaxed,
+        );
+        self.set_channel_mode_str(&cfg.channel_mode);
+        self.set_sound_str(&cfg.sound_type);
+        if let Some(ref sub) = cfg.click_subdivision {
+            self.set_click_subdivision_str(sub);
+        }
+        self.fine_trim_micros.store(
+            (cfg.fine_trim_ms * 1000.0).round() as i32,
+            Ordering::Relaxed,
+        );
+        self.set_pitch_window_ms(cfg.pitch_window_ms.unwrap_or(80));
+        self.set_min_pitch_hz(cfg.min_pitch_hz.unwrap_or(30.0));
+        self.set_onset_profile_str(cfg.onset_profile.as_deref().unwrap_or("guitar"));
     }
 
     fn channel_select(&self) -> ChannelSelect {
@@ -403,6 +475,15 @@ impl CoreAudioEngine {
                 (trim_ms.clamp(-100.0, 100.0) * 1000.0).round() as i32,
                 Ordering::Relaxed,
             );
+        }
+        if let Some(win_ms) = patch.pitch_window_ms {
+            self.params.set_pitch_window_ms(win_ms);
+        }
+        if let Some(min_hz) = patch.min_pitch_hz {
+            self.params.set_min_pitch_hz(min_hz);
+        }
+        if let Some(ref profile) = patch.onset_profile {
+            self.params.set_onset_profile_str(profile);
         }
     }
 
@@ -746,27 +827,7 @@ fn open_streams(
     let in_channels = in_spec.config.channels;
     let out_channels = out_spec.config.channels;
 
-    // Always start new streams with metronome & loopback disarmed so stale state from a previous
-    // tab or device restart can never play a ghost or overlapping click.
-    params.metronome_playing.store(false, Ordering::Relaxed);
-    params.loopback_active.store(false, Ordering::Relaxed);
-    params.bpm.store(cfg.bpm.clamp(30, 300), Ordering::Relaxed);
-    params
-        .min_debounce_ms
-        .store(compute_debounce_ms(cfg.bpm), Ordering::Relaxed);
-    params.threshold_milli.store(
-        (cfg.threshold.clamp(0.005, 0.30) * 1000.0).round() as u32,
-        Ordering::Relaxed,
-    );
-    params.set_channel_mode_str(&cfg.channel_mode);
-    params.set_sound_str(&cfg.sound_type);
-    if let Some(ref sub) = cfg.click_subdivision {
-        params.set_click_subdivision_str(sub);
-    }
-    params.fine_trim_micros.store(
-        (cfg.fine_trim_ms * 1000.0).round() as i32,
-        Ordering::Relaxed,
-    );
+    params.apply_start_config(&cfg);
 
     let (input_stream, output_stream, buffer_frames, rx) = open_synchronized_stream_pair(
         &input_device,
@@ -967,11 +1028,12 @@ where
     let mut ch_peaks = [0.0_f32; 4];
     let mut acc_samples: u32 = 0;
     let frame_emit_interval = ((sr / 75.0).round() as u32).max(1); // ~75Hz smooth waveform stream
-    // Dedicated ring buffer for decimated 8 kHz YIN pitch tracking (100Hz hop, 80ms window, off audio thread).
-    // 80ms spans >2.4 full periods down to 30 Hz (7-string B1, 8-string F#1 / Drop E1, 5-string bass)
-    // while decimation keeps YIN O(N^2) cost tiny. Sticky RMS-winning channel avoids stereo phase corruption.
-    let pitch_win: usize = ((sr * 0.080).round() as usize).clamp(3072, 8192);
-    let mut pitch_ring = vec![0.0_f32; pitch_win];
+    // Pre-allocate dedicated pitch ring for up to 125 ms at any stream sample rate (including 96 kHz
+    // and 192 kHz) so bass tunings (B0 = 30.87 Hz, Drop A0 = 27.5 Hz) never truncate or allocate on
+    // the real-time audio callback when switching instruments live.
+    let sr_usize = config.sample_rate.max(8000) as usize;
+    let max_pitch_win: usize = (sr_usize.saturating_mul(125) / 1000).max(4096);
+    let mut pitch_ring = vec![0.0_f32; max_pitch_win];
     let mut pitch_pos: usize = 0;
     let mut pitch_hop: usize = 0;
     let pitch_hop_size: usize = ((sr / 100.0).round() as usize).max(1);
@@ -982,13 +1044,16 @@ where
     let (pitch_tx, pitch_rx) = bounded::<Vec<f32>>(4);
     let (pitch_recycle_tx, pitch_recycle_rx) = bounded::<Vec<f32>>(4);
     for _ in 0..4 {
-        let _ = pitch_recycle_tx.try_send(Vec::with_capacity(pitch_win));
+        let _ = pitch_recycle_tx.try_send(Vec::with_capacity(max_pitch_win));
     }
     let pitch_event_tx = tx.clone();
+    let worker_params = Arc::clone(&params);
     thread::spawn(move || {
         let mut last_had_pitch = false;
         while let Ok(mut buf) = pitch_rx.recv() {
-            let detected = detect_guitar_pitch(&buf, sr, 0.0025);
+            let min_freq_hz =
+                f64::from(worker_params.min_pitch_deci_hz.load(Ordering::Relaxed)) / 10.0;
+            let detected = detect_pitch_with_min_freq(&buf, sr, 0.0025, min_freq_hz);
             if detected.is_some() || last_had_pitch {
                 last_had_pitch = detected.is_some();
                 let _ = pitch_event_tx.try_send(AudioEvent::Pitch(detected));
@@ -1021,6 +1086,10 @@ where
                     f64::from(params.fine_trim_micros.load(Ordering::Relaxed)) / 1_000_000.0;
 
                 let channel_sel = params.channel_select();
+                let onset_profile = params.onset_profile();
+                let active_win_ms = params.pitch_win_ms.load(Ordering::Relaxed) as usize;
+                let active_pitch_win =
+                    (sr_usize.saturating_mul(active_win_ms) / 1000).clamp(3072, max_pitch_win);
                 let is_loopback = params.loopback_active.load(Ordering::Relaxed);
                 let is_diag = params.diag_recording.load(Ordering::Relaxed);
                 let threshold = if is_loopback {
@@ -1087,14 +1156,20 @@ where
                         _ => frame_f32.get(sticky_pitch_ch).copied().unwrap_or(s),
                     };
                     pitch_ring[pitch_pos] = pitch_sample;
-                    pitch_pos = (pitch_pos + 1) % pitch_win;
+                    pitch_pos = (pitch_pos + 1) % max_pitch_win;
                     pitch_hop += 1;
                     if pitch_hop >= pitch_hop_size {
                         pitch_hop = 0;
                         if let Ok(mut linear) = pitch_recycle_rx.try_recv() {
                             linear.clear();
-                            linear.extend_from_slice(&pitch_ring[pitch_pos..]);
-                            linear.extend_from_slice(&pitch_ring[..pitch_pos]);
+                            let start =
+                                (pitch_pos + max_pitch_win - active_pitch_win) % max_pitch_win;
+                            if start < pitch_pos {
+                                linear.extend_from_slice(&pitch_ring[start..pitch_pos]);
+                            } else {
+                                linear.extend_from_slice(&pitch_ring[start..]);
+                                linear.extend_from_slice(&pitch_ring[..pitch_pos]);
+                            }
                             let _ = pitch_tx.try_send(linear);
                         }
                     }
@@ -1106,7 +1181,12 @@ where
                     }
                     acc_samples += 1;
 
-                    if let Some(strength) = detector.process_sample(s, threshold, debounce_sec) {
+                    if let Some(strength) = detector.process_sample_with_profile(
+                        s,
+                        threshold,
+                        debounce_sec,
+                        onset_profile,
+                    ) {
                         // Exact physical ADC capture time on monotonic clock
                         let physical_capture = capture_start + (frame_idx as f64 / sr) - hw_in_sec;
                         if is_loopback {

@@ -126,10 +126,19 @@ impl BandEnvelope {
     }
 }
 
+/// Instrument-specific onset detection filter & envelope profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OnsetProfile {
+    #[default]
+    Guitar,
+    Bass,
+}
+
 /// Real-time, zero-allocation dual-band pick-attack onset detector tuned from 40 to 220 BPM.
-/// - Band 1 (2nd-order ~1.4 kHz high-pass): catches soft rapid 16th-note upstrokes over ringing low-E sustain.
-/// - Band 2 (full-band asymmetric 0.8ms attack / 18ms release): matches UI peak scale while eliminating
-///   82 Hz low-E cycle ripple (12.1 ms period) so sustained notes never double-trigger on sustain tails.
+/// - Band 1 (2nd-order sample-rate-normalized high-pass): ~1.32 kHz for guitar pick attacks,
+///   ~480 Hz for bass fingerstyle/pick transients.
+/// - Band 2 (full-band asymmetric envelope): 28 ms release for guitar (eliminates 82 Hz E2 ripple),
+///   45 ms release for bass (eliminates 31–41 Hz B0/E1 fundamental cycle ripple).
 pub struct OnsetDetector {
     sample_rate: f64,
     hp1_prev_x: f32,
@@ -157,17 +166,34 @@ impl OnsetDetector {
         }
     }
 
-    /// Processes a single sample. Returns `Some(strength)` on the exact sample of a pick onset.
+    /// Processes a single sample with the default guitar profile (convenience for unit tests).
+    #[cfg(test)]
     pub fn process_sample(&mut self, x: f32, threshold: f32, min_debounce_sec: f64) -> Option<f32> {
+        self.process_sample_with_profile(x, threshold, min_debounce_sec, OnsetProfile::Guitar)
+    }
+
+    /// Processes a single sample using a sample-rate-normalized HPF and instrument onset profile.
+    /// Returns `Some(strength)` on the exact sample of a pick/pluck onset.
+    pub fn process_sample_with_profile(
+        &mut self,
+        x: f32,
+        threshold: f32,
+        min_debounce_sec: f64,
+        profile: OnsetProfile,
+    ) -> Option<f32> {
         let sr = self.sample_rate;
+        let (hf_cutoff_hz, fb_rel_sec) = match profile {
+            OnsetProfile::Guitar => (1320.0_f64, 0.028_f64),
+            OnsetProfile::Bass => (480.0_f64, 0.045_f64),
+        };
         let hf_atk = (-1.0 / (sr * 0.0008)).exp() as f32;
         let hf_rel = (-1.0 / (sr * 0.018)).exp() as f32;
         let hf_slow_atk = (-1.0 / (sr * 0.024)).exp() as f32;
         let hf_slow_rel = (-1.0 / (sr * 0.004)).exp() as f32;
 
         let fb_atk = (-1.0 / (sr * 0.0008)).exp() as f32;
-        let fb_rel = (-1.0 / (sr * 0.028)).exp() as f32;
-        let fb_slow_atk = (-1.0 / (sr * 0.028)).exp() as f32;
+        let fb_rel = (-1.0 / (sr * fb_rel_sec)).exp() as f32;
+        let fb_slow_atk = (-1.0 / (sr * fb_rel_sec)).exp() as f32;
         let fb_slow_rel = (-1.0 / (sr * 0.004)).exp() as f32;
 
         let debounce_samples = (min_debounce_sec * sr).round() as i64;
@@ -175,7 +201,7 @@ impl OnsetDetector {
         self.sample_counter += 1;
         let is_debounced = idx - self.last_attack_sample >= debounce_samples;
 
-        let hp_alpha = 0.84_f32;
+        let hp_alpha = (-f64::from(TAU) * hf_cutoff_hz / sr).exp() as f32;
         let hp1 = hp_alpha * (self.hp1_prev_y + x - self.hp1_prev_x);
         self.hp1_prev_x = x;
         self.hp1_prev_y = hp1;
@@ -566,5 +592,44 @@ mod tests {
         let mut helix_8ch = [9.0_f32; 8];
         write_stereo_monitor_frame(&mut helix_8ch, -0.25, 0.0);
         assert_eq!(helix_8ch, [-0.25, -0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn bass_onset_profile_tracks_low_e1_plucks_at_48k_and_96k_without_double_triggers() {
+        for sr in [48_000.0_f64, 96_000.0_f64] {
+            let mut det = OnsetDetector::new(sr);
+            let total = (sr * 1.2) as usize;
+            let pluck_times = [0.20_f64, 0.70_f64];
+            let mut hits = Vec::new();
+            for i in 0..total {
+                let t = i as f64 / sr;
+                let mut sample = 0.0_f32;
+                for &pt in &pluck_times {
+                    if t >= pt {
+                        let dt = t - pt;
+                        let env = (-dt * 4.5).exp() as f32;
+                        let click = (-dt * 85.0).exp() as f32;
+                        sample += env
+                            * (0.28 * (TAU * 41.2 * dt as f32).sin()
+                                + 0.14 * (TAU * 82.4 * dt as f32).sin()
+                                + 0.06 * (TAU * 123.6 * dt as f32).sin())
+                            + click * 0.10 * (TAU * 620.0 * dt as f32).sin();
+                    }
+                }
+                if det
+                    .process_sample_with_profile(sample, 0.02, 0.09, OnsetProfile::Bass)
+                    .is_some()
+                {
+                    hits.push(t);
+                }
+            }
+            assert_eq!(
+                hits.len(),
+                2,
+                "Expected 2 bass E1 plucks at {sr} Hz without sustain double-triggers, got {hits:?}"
+            );
+            assert!((hits[0] - 0.20).abs() < 0.025);
+            assert!((hits[1] - 0.70).abs() < 0.025);
+        }
     }
 }

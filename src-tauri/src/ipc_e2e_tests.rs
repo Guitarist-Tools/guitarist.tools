@@ -281,7 +281,8 @@ fn live_rig_and_audio_engine_ipc_commands_handle_state_and_dsp_updates() {
                 "mid": 60.0,
                 "treble": 65.0,
                 "cabEnabled": true,
-                "volume": 0.85
+                "volume": 0.85,
+                "voicing": "bass"
             }
         }),
     )
@@ -295,7 +296,8 @@ fn live_rig_and_audio_engine_ipc_commands_handle_state_and_dsp_updates() {
                 {
                     "type": "overdrive",
                     "position": "pre",
-                    "params": { "drive": 60.0, "tone": 55.0, "level": 75.0 }
+                    "params": { "drive": 60.0, "tone": 55.0, "level": 75.0 },
+                    "voicing": "bass"
                 },
                 {
                     "type": "delay",
@@ -306,6 +308,19 @@ fn live_rig_and_audio_engine_ipc_commands_handle_state_and_dsp_updates() {
         }),
     )
     .expect("live_rig_set_pedals should build overdrive + delay chain");
+
+    invoke_ipc(
+        &webview,
+        "update_audio_params",
+        json!({
+            "patch": {
+                "pitchWindowMs": 115,
+                "minPitchHz": 20.0,
+                "onsetProfile": "bass"
+            }
+        }),
+    )
+    .expect("update_audio_params should accept bass DSP profile patch");
 
     invoke_ipc(
         &webview,

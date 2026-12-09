@@ -34,11 +34,15 @@ describe('buildPedalSpecs', () => {
     ],
   });
 
-  it('sends only enabled pedals, in order, with their position and params', () => {
+  it('sends only enabled pedals, in order, with their position, params, and voicing', () => {
     expect(buildPedalSpecs(board())).toEqual([
-      { type: 'ts808', position: 'pre', params: expect.objectContaining({ drive: 40 }) },
-      { type: 'reverb', position: 'post', params: expect.objectContaining({ mix: 30 }) },
+      { type: 'ts808', position: 'pre', params: expect.objectContaining({ drive: 40 }), voicing: 'guitar' },
+      { type: 'reverb', position: 'post', params: expect.objectContaining({ mix: 30 }), voicing: 'guitar' },
     ]);
+
+    const bassBoard = { ...board(), voicing: 'bass' as const };
+    expect(buildRigParams(bassBoard, 0).voicing).toBe('bass');
+    expect(buildPedalSpecs(bassBoard)[0]?.voicing).toBe('bass');
   });
 
   it('copies params so later UI edits do not mutate a sent spec', () => {

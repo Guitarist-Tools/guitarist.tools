@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { getSharedAudioContext } from '../audio/audioContext';
 import { getWebChannelOptions, type WebInputChannelMode } from '../audio/channelSelection';
 import {
@@ -7,7 +7,9 @@ import {
   getAudioDeviceDisplayName,
 } from '../audio/audioDeviceFormatting';
 import { getDefaultNativeBufferFrames } from '../audio/nativeBufferDefaults';
+import { deriveAudioInputConfig } from '../domain/dspConfig';
 import { NOTES } from '../domain/music';
+import { PracticeContext } from './practiceContext';
 import {
   hydrateNativeAudioPrefsFromDesktop,
   isTauriRuntime,
@@ -148,6 +150,14 @@ export function primeLivePitchAudioContext(): void {
  * and falls back seamlessly to browser `getUserMedia` (`tunerEngine`) on web.
  */
 export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): LivePitchState {
+  const practiceCtx = useContext(PracticeContext);
+  const instrument = practiceCtx?.data.workspaceMode?.instrument ?? 'guitar';
+  const tuning = practiceCtx?.data.guitarTuning;
+  const dspConfig = useMemo(
+    () => deriveAudioInputConfig(instrument, tuning),
+    [instrument, tuning],
+  );
+  const dspConfigRef = useRef(dspConfig);
   const [state, setState] = useState<LivePitchDataState>(IDLE_DATA);
   const [reconnectSeq, setReconnectSeq] = useState(0);
   const cbRef = useRef<LivePitchCallbacks | undefined>(callbacks);
@@ -156,6 +166,18 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
   useEffect(() => {
     cbRef.current = callbacks;
   });
+
+  useEffect(() => {
+    dspConfigRef.current = dspConfig;
+    tunerEngine.setDspConfig(dspConfig);
+    if (enabled && isTauriRuntime() && !usingWebFallbackRef.current) {
+      void updateNativeAudioParams({
+        pitchWindowMs: dspConfig.pitchWindowMs,
+        minPitchHz: dspConfig.minPitchHz,
+        onsetProfile: dspConfig.onsetProfile,
+      }).catch(() => {});
+    }
+  }, [dspConfig, enabled]);
 
   const selectDevice = useCallback((deviceId: string) => {
     if (isTauriRuntime() && !usingWebFallbackRef.current) {
@@ -372,6 +394,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           }
           unsubEvents = unsub;
 
+          const activeDsp = dspConfigRef.current;
           const status = await startNativeAudioEngine({
             inputDevice: recIn,
             outputDevice: recOut,
@@ -381,6 +404,9 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             threshold: 0.014,
             soundType: 'woodblock',
             fineTrimMs: 0,
+            pitchWindowMs: activeDsp.pitchWindowMs,
+            minPitchHz: activeDsp.minPitchHz,
+            onsetProfile: activeDsp.onsetProfile,
           });
           if (cancelled) {
             void stopNativeAudioEngine().catch(() => {});

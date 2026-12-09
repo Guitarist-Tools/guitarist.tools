@@ -105,6 +105,7 @@ export class RhythmInputEngine {
   private rafId: number | null = null;
   private workletLoadedCtx: WeakSet<AudioContext> = new WeakSet();
   private minDebounceSec = 0.045;
+  private onsetProfile: 'guitar' | 'bass' = 'guitar';
   private connectEpoch = 0;
 
   public getSnapshot = (): RhythmInputSnapshot => this.snapshot;
@@ -127,6 +128,11 @@ export class RhythmInputEngine {
   public setMinDebounceSec(sec: number): void {
     this.minDebounceSec = Math.max(0.028, Math.min(0.12, sec));
     this.workletNode?.port.postMessage({ minDebounceSec: this.minDebounceSec });
+  }
+
+  public setOnsetProfile(profile: 'guitar' | 'bass'): void {
+    this.onsetProfile = profile;
+    this.workletNode?.port.postMessage({ onsetProfile: profile });
   }
 
   public setThreshold(value: number): void {
@@ -272,6 +278,7 @@ export class RhythmInputEngine {
         threshold: this.snapshot.threshold,
         minDebounceSec: this.minDebounceSec,
         channelMode: this.snapshot.channelMode,
+        onsetProfile: this.onsetProfile,
       });
 
       node.port.onmessage = (event: MessageEvent) => {

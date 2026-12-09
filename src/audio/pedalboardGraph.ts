@@ -1,3 +1,4 @@
+import type { InstrumentFamily } from '../domain/modes/types';
 import type {
   GuitarPickupId,
   NamConfig,
@@ -145,8 +146,10 @@ export function synthesizeGuitarPluckBuffer(
   const na1 = a1 / a0;
   const na2 = a2 / a0;
 
-  // Pre-NAM high-pass filter coefficient (~85 Hz open, ~105 Hz palm mute) to prevent sub-bass mud
-  const hpHz = palmMuted ? 105 : 85;
+  // Pre-NAM high-pass filter: 22 Hz for sub-65 Hz bass fundamentals vs 85/105 Hz for guitar
+  const isBassPluck =
+    freq < 65 || pickup === 'p-bass' || pickup === 'j-bass' || pickup === 'bass-active-hb';
+  const hpHz = isBassPluck ? 22 : palmMuted ? 105 : 85;
   const hpCoeff = Math.exp((-2 * Math.PI * hpHz) / sr);
 
   const pickBurstSamples = Math.floor(sr * (palmMuted ? 0.007 : 0.0045));
@@ -245,7 +248,12 @@ export interface NodeChainPair {
  * Builds one stompbox's node graph. Exported so the desktop live rig's native port
  * (`src-tauri/src/audio/rig/pedals.rs`) can be checked against it; keep the two in step.
  */
-export function buildPedalNodes(ctx: BaseAudioContext, pedal: PedalInstance): NodeChainPair {
+export function buildPedalNodes(
+  ctx: BaseAudioContext,
+  pedal: PedalInstance,
+  voicing: InstrumentFamily = 'guitar',
+): NodeChainPair {
+  const isBass = voicing === 'bass';
   const p = pedal.params;
   const cleanups: Array<() => void> = [];
   const dispose = () => {
@@ -283,16 +291,15 @@ export function buildPedalNodes(ctx: BaseAudioContext, pedal: PedalInstance): No
       const tone = (p.tone ?? 65) / 100;
       const level = (p.level ?? 70) / 100;
 
-      // Authentic TS808 pre-boost voicing: 85 Hz sub-rumble cut + gentle 6 dB/oct-style low-shelf tighten
-      // (preserves 82 Hz low-E & 145 Hz palm-mute chest punch) + classic 740 Hz midrange focus
+      // Authentic TS808 pre-boost voicing: 85 Hz sub-rumble cut on guitar, 28 Hz on bass
       const subHp = ctx.createBiquadFilter();
       subHp.type = 'highpass';
-      subHp.frequency.value = 85;
+      subHp.frequency.value = isBass ? 28 : 85;
       subHp.Q.value = 0.71;
       const lowShelf = ctx.createBiquadFilter();
       lowShelf.type = 'lowshelf';
-      lowShelf.frequency.value = 220;
-      lowShelf.gain.value = -4.2;
+      lowShelf.frequency.value = isBass ? 120 : 220;
+      lowShelf.gain.value = isBass ? -1.2 : -4.2;
       const midHump = ctx.createBiquadFilter();
       midHump.type = 'peaking';
       midHump.frequency.value = 740;
@@ -383,7 +390,13 @@ export function buildPedalNodes(ctx: BaseAudioContext, pedal: PedalInstance): No
 
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.value = pedal.type === 'metal-dist' ? 115 : 95;
+      hp.frequency.value = isBass
+        ? pedal.type === 'metal-dist'
+          ? 30
+          : 25
+        : pedal.type === 'metal-dist'
+          ? 115
+          : 95;
       const pre = ctx.createGain();
       pre.gain.value = 1.6 + driveAmt * (pedal.type === 'metal-dist' ? 8.5 : 6.0);
       const shaper = ctx.createWaveShaper();
@@ -429,7 +442,7 @@ export function buildPedalNodes(ctx: BaseAudioContext, pedal: PedalInstance): No
     case 'eq7': {
       const bass = ctx.createBiquadFilter();
       bass.type = 'lowshelf';
-      bass.frequency.value = 140;
+      bass.frequency.value = isBass ? 80 : 140;
       bass.gain.value = (((p.bass ?? 55) - 50) / 50) * 10;
 
       const mid = ctx.createBiquadFilter();
@@ -542,7 +555,7 @@ export function buildPedalNodes(ctx: BaseAudioContext, pedal: PedalInstance): No
 
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.value = 72;
+      hp.frequency.value = isBass ? 24 : 72;
       const preGain = ctx.createGain();
       preGain.gain.value = 1.1 + gain * 4.4;
       const shaper = ctx.createWaveShaper();
@@ -753,6 +766,55 @@ function buildPickupVoicingNodes(ctx: AudioContext, pickup: GuitarPickupId): Nod
 
     trim.gain.value = 1.24;
     nodes.push(warmth, coilLp, trim);
+  } else if (pickup === 'p-bass') {
+    const lowPunch = ctx.createBiquadFilter();
+    lowPunch.type = 'peaking';
+    lowPunch.frequency.value = 110;
+    lowPunch.Q.value = 0.85;
+    lowPunch.gain.value = 2.6;
+
+    const growl = ctx.createBiquadFilter();
+    growl.type = 'peaking';
+    growl.frequency.value = 720;
+    growl.Q.value = 1.05;
+    growl.gain.value = 1.8;
+
+    const coilLp = ctx.createBiquadFilter();
+    coilLp.type = 'lowpass';
+    coilLp.frequency.value = 3400;
+    coilLp.Q.value = 0.8;
+
+    trim.gain.value = 1.18;
+    nodes.push(lowPunch, growl, coilLp, trim);
+  } else if (pickup === 'j-bass') {
+    const scoop = ctx.createBiquadFilter();
+    scoop.type = 'peaking';
+    scoop.frequency.value = 480;
+    scoop.Q.value = 1.0;
+    scoop.gain.value = -1.6;
+
+    const clank = ctx.createBiquadFilter();
+    clank.type = 'peaking';
+    clank.frequency.value = 2400;
+    clank.Q.value = 1.1;
+    clank.gain.value = 2.2;
+
+    trim.gain.value = 1.08;
+    nodes.push(scoop, clank, trim);
+  } else if (pickup === 'bass-active-hb') {
+    const subTight = ctx.createBiquadFilter();
+    subTight.type = 'lowshelf';
+    subTight.frequency.value = 95;
+    subTight.gain.value = 2.2;
+
+    const bite = ctx.createBiquadFilter();
+    bite.type = 'peaking';
+    bite.frequency.value = 1900;
+    bite.Q.value = 1.0;
+    bite.gain.value = 2.5;
+
+    trim.gain.value = 1.32;
+    nodes.push(subTight, bite, trim);
   } else {
     // Crisp bridge/middle single-coil sparkle
     const chime = ctx.createBiquadFilter();
@@ -788,13 +850,15 @@ function buildNamPostEqAndCabNodes(
   ctx: AudioContext,
   nam: NamConfig,
   decodedIrBuffer: AudioBuffer | null,
+  voicing: InstrumentFamily = 'guitar',
 ): NodeChainPair {
+  const isBass = voicing === 'bass';
   const nodes: AudioNode[] = [];
 
   if (nam.eqEnabled) {
     const bass = ctx.createBiquadFilter();
     bass.type = 'lowshelf';
-    bass.frequency.value = 135;
+    bass.frequency.value = isBass ? 85 : 135;
     bass.gain.value = ((nam.bass - 50) / 50) * 9;
 
     const mid = ctx.createBiquadFilter();
@@ -816,17 +880,17 @@ function buildNamPostEqAndCabNodes(
     conv.normalize = true;
     conv.buffer = decodedIrBuffer;
 
-    // Subtle studio cab-mic polish: tighten sub-82 Hz rumble & 250 Hz boxiness, lift 3.0 kHz clarity
+    // Subtle studio cab-mic polish: 82 Hz HPF for guitar vs 25 Hz for bass (preserves B0 = 30.87 Hz)
     const cabHp = ctx.createBiquadFilter();
     cabHp.type = 'highpass';
-    cabHp.frequency.value = 82;
+    cabHp.frequency.value = isBass ? 25 : 82;
     cabHp.Q.value = 0.71;
 
     const mudCut = ctx.createBiquadFilter();
     mudCut.type = 'peaking';
-    mudCut.frequency.value = 250;
+    mudCut.frequency.value = isBass ? 180 : 250;
     mudCut.Q.value = 1.05;
-    mudCut.gain.value = -1.6;
+    mudCut.gain.value = isBass ? -1.0 : -1.6;
 
     const presence = ctx.createBiquadFilter();
     presence.type = 'peaking';
@@ -971,6 +1035,7 @@ export class PedalboardAudioChain {
     }
     this.teardownChain();
 
+    const voicing: InstrumentFamily = board.voicing ?? 'guitar';
     const stages: NodeChainPair[] = [];
 
     // 0. Passive Magnetic Pickup RLC Voicing & DI Calibration
@@ -979,7 +1044,7 @@ export class PedalboardAudioChain {
     // 1. Pre-Amp Pedals (in exact signal-chain order)
     for (const pedal of board.pedals) {
       if (pedal.enabled && pedal.position === 'pre') {
-        stages.push(buildPedalNodes(this.ctx, pedal));
+        stages.push(buildPedalNodes(this.ctx, pedal, voicing));
       }
     }
 
@@ -1008,7 +1073,7 @@ export class PedalboardAudioChain {
         board.nam.cabEnabled && board.nam.activeIrId && board.nam.activeIrId === this.loadedIrId
           ? this.loadedIrBuffer
           : null;
-      stages.push(buildNamPostEqAndCabNodes(this.ctx, board.nam, irBufForActive));
+      stages.push(buildNamPostEqAndCabNodes(this.ctx, board.nam, irBufForActive, voicing));
 
       if (board.nam.cabEnabled && board.nam.activeIrId && board.nam.activeIrId !== this.loadedIrId) {
         pendingTasks.push(this.loadCabinetIrAndRebuild(board.nam.activeIrId));
@@ -1020,7 +1085,7 @@ export class PedalboardAudioChain {
     // 3. FX Loop / Post-Amp Pedals (in exact signal-chain order)
     for (const pedal of board.pedals) {
       if (pedal.enabled && pedal.position === 'post') {
-        stages.push(buildPedalNodes(this.ctx, pedal));
+        stages.push(buildPedalNodes(this.ctx, pedal, voicing));
       }
     }
 

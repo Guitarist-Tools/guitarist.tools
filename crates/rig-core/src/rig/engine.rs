@@ -1180,6 +1180,7 @@ mod tests {
             kind: kind.into(),
             position: position.into(),
             params: std::collections::HashMap::default(),
+            voicing: crate::rig::pedals::RigVoicing::Guitar,
         };
         engine
             .set_pedals(vec![
@@ -1228,6 +1229,7 @@ mod tests {
                 kind: "reverb".into(),
                 position: "post".into(),
                 params: std::collections::HashMap::default(),
+                voicing: crate::rig::pedals::RigVoicing::Guitar,
             }])
             .unwrap();
         for frames in [64u32, 32, 16, 8, 128, 256] {

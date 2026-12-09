@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { deriveAudioInputConfig } from '../../domain/dspConfig';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import type { MetronomeSound } from '../../domain/types';
@@ -90,6 +91,15 @@ export function NativeCoreAudioSync({
     updateExercisePrefs,
   } = usePractice();
   const savedGallop = data.exercisePrefs.gallop;
+  const activeInstrument = data.workspaceMode?.instrument ?? 'guitar';
+  const dspConfig = useMemo(
+    () => deriveAudioInputConfig(activeInstrument, data.guitarTuning),
+    [activeInstrument, data.guitarTuning],
+  );
+  const dspConfigRef = useRef(dspConfig);
+  useEffect(() => {
+    dspConfigRef.current = dspConfig;
+  }, [dspConfig]);
   const [patternId, setPatternId] = useState<RhythmPatternId>(
     () => initialPatternId ?? savedGallop.patternId,
   );
@@ -198,9 +208,14 @@ export function NativeCoreAudioSync({
 
   useEffect(() => {
     if (engineRunning) {
-      void updateNativeAudioParams({ clickSubdivision });
+      void updateNativeAudioParams({
+        clickSubdivision,
+        pitchWindowMs: dspConfig.pitchWindowMs,
+        minPitchHz: dspConfig.minPitchHz,
+        onsetProfile: dspConfig.onsetProfile,
+      });
     }
-  }, [clickSubdivision, engineRunning]);
+  }, [clickSubdivision, dspConfig, engineRunning]);
 
   const startCoreAudio = useCallback(
     async (opts: {
@@ -218,6 +233,7 @@ export function NativeCoreAudioSync({
       setIsConnecting(true);
       stopAllWebMetronomes();
       try {
+        const activeDsp = dspConfigRef.current;
         const status = await startNativeAudioEngine({
           inputDevice: opts.inDev || null,
           outputDevice: opts.outDev || null,
@@ -228,6 +244,9 @@ export function NativeCoreAudioSync({
           soundType: opts.snd,
           fineTrimMs: opts.trim,
           clickSubdivision: opts.clickSub,
+          pitchWindowMs: activeDsp.pitchWindowMs,
+          minPitchHz: activeDsp.minPitchHz,
+          onsetProfile: activeDsp.onsetProfile,
         });
         if (!mountedRef.current) {
           void stopNativeAudioEngine().catch(() => {});

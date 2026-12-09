@@ -95,7 +95,10 @@ jobs:
 
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: './src-tauri -> target'
+          workspaces: |
+            ./src-tauri -> target
+            ./crates/rig-core -> target
+            ./crates/rig-egui -> target
 
       - name: Install Linux Tauri & ALSA dependencies
         if: matrix.os == 'linux'
@@ -110,15 +113,33 @@ jobs:
             pkg-config
 
       - name: Check Rust formatting
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+        shell: bash
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo fmt --manifest-path crates/rig-core/Cargo.toml --check
+          cargo fmt --manifest-path crates/rig-egui/Cargo.toml --check
 
       - name: Run Rust Clippy lints
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+        shell: bash
+        run: |
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --manifest-path crates/rig-core/Cargo.toml --all-targets -- -D warnings
+
+      - name: Run rig-egui Clippy & tests (macOS & Windows)
+        if: matrix.os != 'linux'
+        shell: bash
+        run: |
+          cargo clippy --manifest-path crates/rig-egui/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path crates/rig-egui/Cargo.toml
 
       - name: Run Rust unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        shell: bash
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml
+          cargo test --manifest-path crates/rig-core/Cargo.toml
 
       - name: Verify release-profile Rust compilation
+        shell: bash
         run: cargo check --release --manifest-path src-tauri/Cargo.toml
 
   desktop-e2e:
@@ -152,6 +173,7 @@ jobs:
           workspaces: './src-tauri -> target'
 
       - name: Cache tauri-driver binary
+        if: matrix.os == 'linux'
         uses: actions/cache@v4
         id: tauri-driver-cache
         with:
@@ -173,7 +195,7 @@ jobs:
             xvfb
 
       - name: Install tauri-driver
-        if: steps.tauri-driver-cache.outputs.cache-hit != 'true'
+        if: matrix.os == 'linux' && steps.tauri-driver-cache.outputs.cache-hit != 'true'
         run: cargo install tauri-driver --locked
 
       - name: Build production web frontend
@@ -186,46 +208,81 @@ jobs:
         if: matrix.os == 'linux'
         env:
           WEBKIT_DISABLE_DMABUF_RENDERER: "1"
-        run: xvfb-run -a node e2e-desktop/desktop-binary.e2e.mjs --app ${{ matrix.binary }}
+        run: xvfb-run -a node e2e-desktop/desktop-binary.e2e.mjs --mode webdriver --app ${{ matrix.binary }}
 
-      - name: Run real Desktop Binary E2E suite (Windows WebView2)
+      - name: Run real Desktop Binary E2E suite (Windows WebView2 via direct CDP)
         if: matrix.os == 'windows'
         shell: pwsh
         run: |
-          $wv2Reg = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
-          $wv2Ver = (Get-ItemProperty -Path $wv2Reg -ErrorAction SilentlyContinue).pv
-          $driverPath = $null
-          if ($wv2Ver) {
-            Write-Host "Installed WebView2 Runtime version: $wv2Ver"
-            $driverDir = Join-Path $env:RUNNER_TEMP "msedgedriver-$wv2Ver"
-            $zipPath = Join-Path $env:RUNNER_TEMP "edgedriver.zip"
-            $urls = @(
-              "https://msedgedriver.microsoft.com/$wv2Ver/edgedriver_win64.zip",
-              "https://msedgedriver.azureedge.net/$wv2Ver/edgedriver_win64.zip"
-            )
-            foreach ($u in $urls) {
-              try {
-                Invoke-WebRequest -Uri $u -OutFile $zipPath -UseBasicParsing -TimeoutSec 30
-                Expand-Archive -Path $zipPath -DestinationPath $driverDir -Force
-                $candidate = Join-Path $driverDir "msedgedriver.exe"
-                if (Test-Path $candidate) {
-                  $driverPath = $candidate
-                  Write-Host "Using WebView2-matched msedgedriver: $driverPath"
-                  break
-                }
-              } catch {
-                Write-Host "Could not fetch $u ($($_.Exception.Message))"
-              }
-            }
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          node e2e-desktop/desktop-binary.e2e.mjs --mode cdp --app ${{ matrix.binary }}
+
+      - name: Verify Windows sidecar staging and execution
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          node scripts/fetch-sidecars.mjs --target x86_64-pc-windows-msvc
+          $ffmpegOut = & src-tauri/sidecars/ffmpeg.exe -version
+          $ffmpegOut | Select-Object -First 1
+          $ffprobeOut = & src-tauri/sidecars/ffprobe.exe -version
+          $ffprobeOut | Select-Object -First 1
+
+      - name: Verify Windows portable ZIP packaging, extraction, and live Portable Mode E2E
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $outDir = Join-Path $env:RUNNER_TEMP "ci-portable-out"
+          $extractDir = Join-Path $env:RUNNER_TEMP "ci-portable-extracted"
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $outDir, $extractDir
+          node scripts/package-windows-portable.mjs --target x86_64-pc-windows-msvc --binary ${{ matrix.binary }} --out-dir $outDir
+          $zip = Get-ChildItem -Path $outDir -Filter "*-portable.zip" | Select-Object -First 1
+          if (-not $zip) { throw "Portable ZIP archive was not produced in $outDir" }
+          Expand-Archive -Path $zip.FullName -DestinationPath $extractDir -Force
+          $appRoot = Join-Path $extractDir "Guitarist Tools"
+          $required = @(
+            "Guitarist Tools.exe",
+            "portable.txt",
+            "sidecars\ffmpeg.exe",
+            "sidecars\ffprobe.exe",
+            "tracks-engine\pyproject.toml",
+            "tracks-engine\requirements.txt",
+            "tracks-engine\app\main.py"
+          )
+          foreach ($rel in $required) {
+            $full = Join-Path $appRoot $rel
+            if (-not (Test-Path $full)) { throw "Portable ZIP missing required file: $rel" }
           }
-          if (-not $driverPath -and $env:EDGEWEBDRIVER) {
-            $fallback = Join-Path $env:EDGEWEBDRIVER "msedgedriver.exe"
-            if (Test-Path $fallback) { $driverPath = $fallback }
+          $portableExe = Join-Path $appRoot "Guitarist Tools.exe"
+          node e2e-desktop/desktop-binary.e2e.mjs --mode cdp --expect-portable --app $portableExe
+          $portableTabDb = Join-Path $appRoot "data\tab-library.json"
+          if (-not (Test-Path $portableTabDb)) {
+            throw "Portable mode did not persist tab-library.json beside executable ($portableTabDb)"
           }
-          if ($driverPath) {
-            $env:TAURI_NATIVE_DRIVER = $driverPath
+
+      - name: Install Astral uv for Windows runtime-pack smoke test
+        if: matrix.os == 'windows'
+        uses: astral-sh/setup-uv@v5
+
+      - name: Verify Windows standalone runtime-pack relocation smoke test
+        if: matrix.os == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $rtOut = Join-Path $env:RUNNER_TEMP "ci-runtime-smoke"
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $rtOut
+          node scripts/build-runtime-pack.mjs --smoke-only --os windows --arch x86_64 --out-dir $rtOut
+          if (-not (Test-Path (Join-Path $rtOut "tracks-runtime-windows-x86_64.tar.gz"))) {
+            throw "Windows smoke runtime pack archive missing"
           }
-          node e2e-desktop/desktop-binary.e2e.mjs --app ${{ matrix.binary }}
+          if (-not (Test-Path (Join-Path $rtOut "tracks-runtime-windows-x86_64.tar.gz.sha256"))) {
+            throw "Windows smoke runtime pack sha256 manifest missing"
+          }
 
   tracks-engine:
     name: Python Tracks Engine Tests

@@ -251,10 +251,17 @@ function checkCrossPlatformBuildGuards() {
     }
   }
 
-  const rustFiles = walkFiles(resolve(ROOT_DIR, 'src-tauri/src'), new Set(['.rs']));
-  for (const file of rustFiles) {
-    if (readFileSync(file, 'utf8').includes('\r\n')) {
-      issues.push(`CRLF line ending found in ${relative(ROOT_DIR, file)} (rustfmt requires Unix LF).`);
+  const rustRoots = [
+    resolve(ROOT_DIR, 'src-tauri/src'),
+    resolve(ROOT_DIR, 'crates/rig-core/src'),
+    resolve(ROOT_DIR, 'crates/rig-egui/src'),
+  ];
+  for (const root of rustRoots) {
+    if (!existsSync(root)) continue;
+    for (const file of walkFiles(root, new Set(['.rs']))) {
+      if (readFileSync(file, 'utf8').includes('\r\n')) {
+        issues.push(`CRLF line ending found in ${relative(ROOT_DIR, file)} (rustfmt requires Unix LF).`);
+      }
     }
   }
 
@@ -263,6 +270,15 @@ function checkCrossPlatformBuildGuards() {
     for (const osMarker of ['ubuntu-', 'macos-', 'windows-']) {
       if (!ciText.includes(osMarker)) {
         issues.push(`.github/workflows/ci.yml is missing ${osMarker}* runner in Rust cross-platform CI matrix.`);
+      }
+    }
+    for (const winGuard of [
+      'scripts/fetch-sidecars.mjs',
+      'scripts/package-windows-portable.mjs',
+      'scripts/build-runtime-pack.mjs --smoke-only',
+    ]) {
+      if (!ciText.includes(winGuard)) {
+        issues.push(`.github/workflows/ci.yml is missing Windows release regression check (${winGuard}).`);
       }
     }
   }

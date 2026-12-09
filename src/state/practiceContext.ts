@@ -19,6 +19,11 @@ import type {
   TrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
 import type { GuitarTuningConfig } from '../domain/tuning';
+import type {
+  FretCountOption,
+  InstrumentFamily,
+  PracticeProfileId,
+} from '../domain/modes/types';
 import type { LocaleCode } from '../i18n/catalog';
 import type { SongPracticeMap } from '../tracks/songMarkersMath';
 
@@ -45,6 +50,9 @@ export interface PracticeContextValue {
     patch: Partial<ExercisePreferences[K]>,
   ) => void;
   setGuitarTuning: (tuning: GuitarTuningConfig) => void;
+  setWorkspaceInstrument: (instrument: InstrumentFamily) => void;
+  setPracticeProfile: (profile: PracticeProfileId) => void;
+  setFretCountOverride: (override: FretCountOption | undefined) => void;
   setCountInEnabled: (enabled: boolean) => void;
   updateTrackStudioPrefs: (
     patch: Partial<Omit<TrackStudioPreferences, 'trackMixByJobId' | 'songPracticeByJobId'>>,

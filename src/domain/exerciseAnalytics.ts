@@ -377,19 +377,26 @@ function summarizeSkillPillar(
   };
 }
 
-/** Builds per-exercise mastery cards for all 9 interactive drills plus 4 skill-pillar radar scores. */
+/** Builds per-exercise mastery cards and skill-pillar radar scores, optionally scoped to allowed exercises. */
 export function buildExerciseMasteryOverview(
   periodEntries: readonly PracticeActivityEntry[],
   allEntries: readonly PracticeActivityEntry[],
   now = new Date(),
+  allowedExerciseIds?: ReadonlySet<ExerciseTabId>,
 ): { exercises: ExerciseMasteryCard[]; pillars: SkillPillarScore[] } {
   const nowMs = now.getTime();
   const byExercise = groupByExercise(periodEntries);
   const allByExercise = groupByExercise(allEntries);
 
-  const exercises = INTERACTIVE_EXERCISES.map((spec) =>
+  const visibleSpecs = allowedExerciseIds
+    ? INTERACTIVE_EXERCISES.filter((spec) => allowedExerciseIds.has(spec.id))
+    : INTERACTIVE_EXERCISES;
+
+  const exercises = visibleSpecs.map((spec) =>
     summarizeExerciseCard(spec, byExercise.get(spec.id) ?? [], allByExercise.get(spec.id) ?? [], nowMs),
   );
-  const pillars = EXERCISE_CATEGORIES.map((cat) => summarizeSkillPillar(cat, exercises));
+  const pillars = EXERCISE_CATEGORIES.map((cat) => summarizeSkillPillar(cat, exercises)).filter(
+    (pillar) => !allowedExerciseIds || pillar.totalExercises > 0,
+  );
   return { exercises, pillars };
 }

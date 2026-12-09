@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import type { InstrumentFamily } from '../domain/modes/types';
 import {
   MIN_PRACTICE_CAPTURE_SEC,
   type PracticeActivityEntry,
@@ -20,6 +21,7 @@ export interface PracticeActivitySpec {
   title: string;
   subtitle?: string;
   exerciseType?: string;
+  instrument?: InstrumentFamily;
   workoutId?: string;
   workoutName?: string;
   route?: string;
@@ -86,10 +88,13 @@ export function buildTrackedActivityEntry(
   spec: PracticeActivitySpec | null,
   metrics: PracticeActivityMetrics,
   nowMs: number,
+  defaultInstrument?: InstrumentFamily,
 ): PracticeActivityEntry | null {
   if (!spec || !state.entryId || !state.startedAtIso) return null;
   const roundedSec = Math.round(state.activeSec);
   if (!hasCapturablePractice(roundedSec, metrics)) return null;
+
+  const instrument = spec.instrument ?? defaultInstrument;
 
   return {
     id: state.entryId,
@@ -99,6 +104,7 @@ export function buildTrackedActivityEntry(
     title: spec.title,
     subtitle: spec.subtitle,
     exerciseType: spec.exerciseType,
+    ...(instrument ? { instrument } : {}),
     workoutId: spec.workoutId,
     workoutName: spec.workoutName,
     route: spec.route,
@@ -124,10 +130,12 @@ export function usePracticeActivityTracker({
   sessionKey,
   onSessionReset,
 }: PracticeActivityTrackerOptions): void {
-  const { upsertPracticeActivity } = usePractice();
+  const { data, upsertPracticeActivity } = usePractice();
+  const activeInstrument: InstrumentFamily = data.workspaceMode?.instrument ?? 'guitar';
 
   const stateRef = useRef<TrackerState>(createTrackerState());
   const specRef = useRef<PracticeActivitySpec | null>(spec);
+  const activeInstrumentRef = useRef<InstrumentFamily>(activeInstrument);
   const getMetricsRef = useRef(getMetrics);
   const upsertRef = useRef(upsertPracticeActivity);
   const onSessionResetRef = useRef(onSessionReset);
@@ -142,6 +150,7 @@ export function usePracticeActivityTracker({
       specRef.current,
       getMetricsRef.current(),
       nowMs,
+      activeInstrumentRef.current,
     );
     if (entry) {
       stateRef.current.lastFlushedSec = stateRef.current.activeSec;
@@ -165,10 +174,11 @@ export function usePracticeActivityTracker({
 
   // Keep latest callbacks fresh AFTER any sessionKey-switch flush above
   useEffect(() => {
+    activeInstrumentRef.current = activeInstrument;
     getMetricsRef.current = getMetrics;
     upsertRef.current = upsertPracticeActivity;
     onSessionResetRef.current = onSessionReset;
-  }, [getMetrics, upsertPracticeActivity, onSessionReset]);
+  }, [activeInstrument, getMetrics, upsertPracticeActivity, onSessionReset]);
 
   // Handle active/paused transitions and 1-second active accumulation loop
   useEffect(() => {

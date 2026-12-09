@@ -1,26 +1,18 @@
 import type { PracticeData, SongProgressState } from '../domain/types';
 import { SONG_LADDER } from '../data/songs';
 import { createDefaultCustomWorkouts } from '../data/presets';
+import { createDefaultPedalboard, createDefaultSavedRigs } from '../domain/pedalboard';
+import { DEFAULT_EXERCISE_PREFS, normalizeExercisePreferences } from '../domain/exercisePrefs';
+import { DEFAULT_WORKSPACE_MODE } from '../domain/modes/specs';
 import {
-  createDefaultNamConfig,
-  createDefaultPedalboard,
-  createDefaultSavedRigs,
-} from '../domain/pedalboard';
-import {
-  DEFAULT_EXERCISE_PREFS,
-  normalizeExercisePreferences,
-  normalizeSubdivision,
-} from '../domain/exercisePrefs';
-import { normalizePracticeActivities } from '../domain/practiceActivity';
-import {
-  DEFAULT_TRACK_STUDIO_PREFS,
-  normalizeTrackStudioPreferences,
-} from '../domain/trackStudioPrefs';
-import { DEFAULT_GUITAR_TUNING_CONFIG, normalizeGuitarTuning } from '../domain/tuning';
-import { normalizeLocale } from '../i18n/catalog';
+  MAX_LOG_HISTORY,
+  normalizePracticeDataWithDefaults,
+} from '../domain/practiceNormalization';
+import { DEFAULT_TRACK_STUDIO_PREFS } from '../domain/trackStudioPrefs';
+import { getDefaultTuningForInstrument } from '../domain/tuning';
 
 const STORAGE_KEY = 'guitarist_tools_v2_data';
-export const MAX_LOG_HISTORY = 2000;
+export { MAX_LOG_HISTORY };
 
 export function createInitialPracticeData(): PracticeData {
   const songProgress: Record<string, SongProgressState> = {};
@@ -57,7 +49,8 @@ export function createInitialPracticeData(): PracticeData {
     lastSubdivisionByExercise: {},
     checkForUpdates: true,
     leftHandedMode: false,
-    guitarTuning: DEFAULT_GUITAR_TUNING_CONFIG,
+    guitarTuning: getDefaultTuningForInstrument(DEFAULT_WORKSPACE_MODE.instrument),
+    workspaceMode: DEFAULT_WORKSPACE_MODE,
     trackStudio: {
       ...DEFAULT_TRACK_STUDIO_PREFS,
       syncedTabOffsetByJobId: {},
@@ -70,82 +63,12 @@ export function createInitialPracticeData(): PracticeData {
 }
 
 /** Normalizes partial or legacy persisted PracticeData against current defaults. */
-export function normalizePracticeData(parsed: Partial<PracticeData> | null | undefined): PracticeData {
-  const defaults = createInitialPracticeData();
+export function normalizePracticeData(
+  parsed: Partial<PracticeData> | null | undefined,
+  defaults: PracticeData = createInitialPracticeData(),
+): PracticeData {
   if (!parsed || parsed.version !== 2) return defaults;
-  return {
-    ...defaults,
-    ...parsed,
-    songProgress: { ...defaults.songProgress, ...(parsed.songProgress ?? {}) },
-    stageOverrides: parsed.stageOverrides ?? {},
-    lastBpmByExercise: parsed.lastBpmByExercise ?? {},
-    bpmLogs: Array.isArray(parsed.bpmLogs) ? parsed.bpmLogs.slice(-MAX_LOG_HISTORY) : [],
-    sessions: Array.isArray(parsed.sessions) ? parsed.sessions.slice(-MAX_LOG_HISTORY) : [],
-    practiceActivities: normalizePracticeActivities(parsed.practiceActivities),
-    customWorkouts: Array.isArray(parsed.customWorkouts) ? parsed.customWorkouts : defaults.customWorkouts,
-    activeTodayWorkoutId:
-      typeof parsed.activeTodayWorkoutId === 'string' ? parsed.activeTodayWorkoutId : undefined,
-    tabSongs: Array.isArray(parsed.tabSongs) ? parsed.tabSongs : defaults.tabSongs,
-    savedRigs: (() => {
-      if (!Array.isArray(parsed.savedRigs) || parsed.savedRigs.length === 0) {
-        return defaults.savedRigs;
-      }
-      const dismissed = new Set(Array.isArray(parsed.dismissedFactoryRigIds) ? parsed.dismissedFactoryRigIds : []);
-      const existingIds = new Set(parsed.savedRigs.map((r) => r.id));
-      const newFactoryRigs = defaults.savedRigs.filter(
-        (r) => !existingIds.has(r.id) && !dismissed.has(r.id),
-      );
-      return newFactoryRigs.length > 0 ? [...parsed.savedRigs, ...newFactoryRigs] : parsed.savedRigs;
-    })(),
-    dismissedFactoryRigIds: Array.isArray(parsed.dismissedFactoryRigIds)
-      ? parsed.dismissedFactoryRigIds
-      : undefined,
-    activeRigId: typeof parsed.activeRigId === 'string' ? parsed.activeRigId : defaults.activeRigId,
-    language: typeof parsed.language === 'string' ? normalizeLocale(parsed.language) : undefined,
-    checkForUpdates: typeof parsed.checkForUpdates === 'boolean' ? parsed.checkForUpdates : true,
-    leftHandedMode: typeof parsed.leftHandedMode === 'boolean' ? parsed.leftHandedMode : false,
-    metronomeSubdivision: normalizeSubdivision(parsed.metronomeSubdivision, defaults.metronomeSubdivision),
-    lastSubdivisionByExercise: (() => {
-      const out: Record<string, 1 | 2 | 3 | 4> = {};
-      if (parsed.lastSubdivisionByExercise && typeof parsed.lastSubdivisionByExercise === 'object') {
-        for (const [id, sub] of Object.entries(parsed.lastSubdivisionByExercise)) {
-          if (sub === 1 || sub === 2 || sub === 3 || sub === 4) {
-            out[id] = sub;
-          }
-        }
-      }
-      return out;
-    })(),
-    guitarTuning: normalizeGuitarTuning(parsed.guitarTuning),
-    trackStudio: normalizeTrackStudioPreferences(parsed.trackStudio),
-    exercisePrefs: normalizeExercisePreferences(parsed.exercisePrefs),
-    pedalboard:
-      parsed.pedalboard && Array.isArray(parsed.pedalboard.pedals)
-        ? {
-            pickup: parsed.pedalboard.pickup ?? defaults.pedalboard.pickup,
-            pedals: parsed.pedalboard.pedals,
-            nam: {
-              ...createDefaultNamConfig(),
-              ...(parsed.pedalboard.nam ?? {}),
-              // Migrate legacy starter IDs to real bundled TONE3000 NAM captures
-              activeProfileId:
-                parsed.pedalboard.nam?.activeProfileId &&
-                !parsed.pedalboard.nam.activeProfileId.startsWith('builtin-nam-')
-                  ? parsed.pedalboard.nam.activeProfileId
-                  : defaults.pedalboard.nam.activeProfileId,
-              activeProfileName:
-                parsed.pedalboard.nam?.activeProfileId &&
-                !parsed.pedalboard.nam.activeProfileId.startsWith('builtin-nam-')
-                  ? parsed.pedalboard.nam.activeProfileName
-                  : defaults.pedalboard.nam.activeProfileName,
-              activeIrId: parsed.pedalboard.nam?.activeIrId ?? defaults.pedalboard.nam.activeIrId,
-              activeIrName: parsed.pedalboard.nam?.activeIrName ?? defaults.pedalboard.nam.activeIrName,
-              cabEnabled: parsed.pedalboard.nam?.cabEnabled ?? true,
-              enabled: parsed.pedalboard.nam?.enabled ?? true,
-            },
-          }
-        : defaults.pedalboard,
-  };
+  return normalizePracticeDataWithDefaults(parsed, defaults);
 }
 
 export function loadPracticeData(): PracticeData {

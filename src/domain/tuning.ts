@@ -1,13 +1,19 @@
 import { NOTES } from './music';
+import type { InstrumentFamily } from './modes/types';
 
-export type GuitarStringCount = 6 | 7 | 8;
+export type GuitarStringCount = 4 | 5 | 6 | 7 | 8;
+export type StringCount = GuitarStringCount;
 
 export interface GuitarTuningConfig {
   readonly stringCount: GuitarStringCount;
   readonly presetId: string;
   /** Open-string MIDI pitches ordered high-to-low (index 0 = 1st/highest string ... stringCount-1 = lowest). */
   readonly midiNotes: readonly number[];
+  /** Optional instrument discriminator (`'bass'` on bass tunings; omitted or `'guitar'` on guitar tunings). */
+  readonly instrument?: InstrumentFamily;
 }
+
+export type InstrumentTuningConfig = GuitarTuningConfig;
 
 export interface GuitarTuningPreset {
   readonly id: string;
@@ -15,7 +21,10 @@ export interface GuitarTuningPreset {
   readonly stringCount: GuitarStringCount;
   /** High-to-low MIDI notes (index 0 = high e / 1st string). */
   readonly midiNotes: readonly number[];
+  readonly instrument?: InstrumentFamily;
 }
+
+export type InstrumentTuningPreset = GuitarTuningPreset;
 
 export interface TunerStringSpec {
   readonly stringIndex: number; // 0 = highest string
@@ -57,47 +66,137 @@ export const GUITAR_TUNING_PRESETS: readonly GuitarTuningPreset[] = [
   { id: '8-e-standard', name: 'E Standard (Full-Step Down)', stringCount: 8, midiNotes: [62, 57, 53, 48, 43, 38, 33, 28] },
 ];
 
+export const BASS_TUNING_PRESETS: readonly GuitarTuningPreset[] = [
+  // 4-String Bass Presets (high-to-low)
+  { id: '4-bass-standard', name: 'Standard E', stringCount: 4, midiNotes: [43, 38, 33, 28], instrument: 'bass' },
+  { id: '4-bass-drop-d', name: 'Drop D', stringCount: 4, midiNotes: [43, 38, 33, 26], instrument: 'bass' },
+  { id: '4-bass-eb-standard', name: 'Eb Standard (Half-Step Down)', stringCount: 4, midiNotes: [42, 37, 32, 27], instrument: 'bass' },
+  { id: '4-bass-d-standard', name: 'D Standard (Full-Step Down)', stringCount: 4, midiNotes: [41, 36, 31, 26], instrument: 'bass' },
+  { id: '4-bass-b-standard', name: 'B Standard (BEAD)', stringCount: 4, midiNotes: [38, 33, 28, 23], instrument: 'bass' },
+
+  // 5-String Bass Presets (high-to-low)
+  { id: '5-bass-standard', name: 'Standard B', stringCount: 5, midiNotes: [43, 38, 33, 28, 23], instrument: 'bass' },
+  { id: '5-bass-drop-a', name: 'Drop A', stringCount: 5, midiNotes: [43, 38, 33, 28, 21], instrument: 'bass' },
+  { id: '5-bass-eb-standard', name: 'Bb Standard (Half-Step Down)', stringCount: 5, midiNotes: [42, 37, 32, 27, 22], instrument: 'bass' },
+  { id: '5-bass-tenor', name: 'Tenor E–C (EADGC)', stringCount: 5, midiNotes: [48, 43, 38, 33, 28], instrument: 'bass' },
+
+  // 6-String Bass Presets (high-to-low: C3 G2 D2 A1 E1 B0)
+  { id: '6-bass-standard', name: 'Standard B–C', stringCount: 6, midiNotes: [48, 43, 38, 33, 28, 23], instrument: 'bass' },
+  { id: '6-bass-drop-a', name: 'Drop A–C', stringCount: 6, midiNotes: [48, 43, 38, 33, 28, 21], instrument: 'bass' },
+];
+
+export const ALL_TUNING_PRESETS: readonly GuitarTuningPreset[] = [
+  ...GUITAR_TUNING_PRESETS,
+  ...BASS_TUNING_PRESETS,
+];
+
 export const DEFAULT_GUITAR_TUNING_CONFIG: GuitarTuningConfig = {
   stringCount: 6,
   presetId: '6-standard',
   midiNotes: [64, 59, 55, 50, 45, 40],
 };
 
+export const DEFAULT_BASS_TUNING_CONFIG: GuitarTuningConfig = {
+  stringCount: 4,
+  presetId: '4-bass-standard',
+  midiNotes: [43, 38, 33, 28],
+  instrument: 'bass',
+};
+
 const ORDINAL_NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'] as const;
 
-/** Returns all built-in tuning presets for a given string count (6, 7, or 8). */
-export function getTuningPresetsForStringCount(stringCount: GuitarStringCount): readonly GuitarTuningPreset[] {
-  return GUITAR_TUNING_PRESETS.filter((p) => p.stringCount === stringCount);
+function isValidStringCount(val: unknown): val is GuitarStringCount {
+  return val === 4 || val === 5 || val === 6 || val === 7 || val === 8;
 }
 
-/** Returns the default standard tuning config for a 6-, 7-, or 8-string guitar. */
-export function getDefaultTuningForStringCount(stringCount: GuitarStringCount): GuitarTuningConfig {
-  const preset =
-    GUITAR_TUNING_PRESETS.find((p) => p.stringCount === stringCount) ?? GUITAR_TUNING_PRESETS[0]!;
-  return {
-    stringCount: preset.stringCount,
-    presetId: preset.id,
-    midiNotes: [...preset.midiNotes],
-  };
+function buildTuningConfig(
+  stringCount: GuitarStringCount,
+  presetId: string,
+  midiNotes: readonly number[],
+  instrument: InstrumentFamily,
+): GuitarTuningConfig {
+  return instrument === 'bass'
+    ? { stringCount, presetId, midiNotes: [...midiNotes], instrument: 'bass' }
+    : { stringCount, presetId, midiNotes: [...midiNotes] };
 }
 
-/** Looks up a preset by ID and returns a fresh immutable `GuitarTuningConfig`. */
+/** Infers whether a tuning belongs to `'bass'` or `'guitar'`, disambiguating 6-string bass (`C3..B0`) from 6-string guitar. */
+export function inferTuningInstrument(
+  tuning: Pick<GuitarTuningConfig, 'stringCount' | 'midiNotes' | 'instrument'>,
+): InstrumentFamily {
+  if (tuning.instrument === 'bass' || tuning.instrument === 'guitar') {
+    return tuning.instrument;
+  }
+  if (tuning.stringCount === 4 || tuning.stringCount === 5) return 'bass';
+  if (tuning.stringCount === 6 && tuning.midiNotes.length === 6) {
+    const highest = tuning.midiNotes[0] ?? 64;
+    const lowest = tuning.midiNotes[5] ?? 40;
+    if (lowest <= 31 && highest <= 52) return 'bass';
+  }
+  return 'guitar';
+}
+
+/** Returns all built-in tuning presets for an instrument and string count. */
+export function getTuningPresetsForInstrument(
+  instrument: InstrumentFamily,
+  stringCount: GuitarStringCount,
+): readonly GuitarTuningPreset[] {
+  const pool = instrument === 'bass' ? BASS_TUNING_PRESETS : GUITAR_TUNING_PRESETS;
+  return pool.filter((p) => p.stringCount === stringCount);
+}
+
+/** Returns all built-in tuning presets for a given string count (4–8), optionally filtered by instrument. */
+export function getTuningPresetsForStringCount(
+  stringCount: GuitarStringCount,
+  instrument?: InstrumentFamily,
+): readonly GuitarTuningPreset[] {
+  const resolvedInstrument: InstrumentFamily =
+    instrument ?? (stringCount === 4 || stringCount === 5 ? 'bass' : 'guitar');
+  return getTuningPresetsForInstrument(resolvedInstrument, stringCount);
+}
+
+/** Returns the default standard tuning config for a given instrument and optional string count. */
+export function getDefaultTuningForInstrument(
+  instrument: InstrumentFamily,
+  stringCount?: GuitarStringCount,
+): GuitarTuningConfig {
+  const defaultCount: GuitarStringCount = stringCount ?? (instrument === 'bass' ? 4 : 6);
+  const pool = instrument === 'bass' ? BASS_TUNING_PRESETS : GUITAR_TUNING_PRESETS;
+  const preset = pool.find((p) => p.stringCount === defaultCount) ?? pool[0]!;
+  return buildTuningConfig(preset.stringCount, preset.id, preset.midiNotes, instrument);
+}
+
+/** Returns the default standard tuning config for a 4-, 5-, 6-, 7-, or 8-string instrument. */
+export function getDefaultTuningForStringCount(
+  stringCount: GuitarStringCount,
+  instrument?: InstrumentFamily,
+): GuitarTuningConfig {
+  const resolvedInstrument: InstrumentFamily =
+    instrument ?? (stringCount === 4 || stringCount === 5 ? 'bass' : 'guitar');
+  return getDefaultTuningForInstrument(resolvedInstrument, stringCount);
+}
+
+/** Looks up a preset by ID across guitar & bass catalogs and returns a fresh immutable `GuitarTuningConfig`. */
 export function getTuningConfigByPresetId(presetId: string): GuitarTuningConfig | null {
-  const preset = GUITAR_TUNING_PRESETS.find((p) => p.id === presetId);
+  const preset = ALL_TUNING_PRESETS.find((p) => p.id === presetId);
   if (!preset) return null;
-  return {
-    stringCount: preset.stringCount,
-    presetId: preset.id,
-    midiNotes: [...preset.midiNotes],
-  };
+  const instrument: InstrumentFamily = preset.instrument === 'bass' ? 'bass' : 'guitar';
+  return buildTuningConfig(preset.stringCount, preset.id, preset.midiNotes, instrument);
 }
 
 /** Finds a matching built-in preset ID for the given string count and MIDI array, or `'custom'`. */
 export function matchTuningPresetId(
   stringCount: GuitarStringCount,
   midiNotes: readonly number[],
+  instrument?: InstrumentFamily,
 ): string {
-  const match = GUITAR_TUNING_PRESETS.find(
+  const pool =
+    instrument === 'bass'
+      ? BASS_TUNING_PRESETS
+      : instrument === 'guitar'
+        ? GUITAR_TUNING_PRESETS
+        : ALL_TUNING_PRESETS;
+  const match = pool.find(
     (p) =>
       p.stringCount === stringCount &&
       p.midiNotes.length === midiNotes.length &&
@@ -106,26 +205,48 @@ export function matchTuningPresetId(
   return match ? match.id : 'custom';
 }
 
-/** Normalizes any partial/untrusted tuning object into a valid 6-, 7-, or 8-string `GuitarTuningConfig`. */
+function resolveValidInstrumentForCount(
+  count: GuitarStringCount,
+  candidate: InstrumentFamily,
+): InstrumentFamily {
+  if (count === 4 || count === 5) return 'bass';
+  if (count === 7 || count === 8) return 'guitar';
+  return candidate;
+}
+
+/** Normalizes any partial/untrusted tuning object into a valid 4–8-string `GuitarTuningConfig`. */
 export function normalizeGuitarTuning(
   raw: Partial<GuitarTuningConfig> | null | undefined,
+  fallbackInstrument: InstrumentFamily = 'guitar',
 ): GuitarTuningConfig {
-  if (!raw || typeof raw !== 'object') return DEFAULT_GUITAR_TUNING_CONFIG;
-  const count: GuitarStringCount =
-    raw.stringCount === 7 || raw.stringCount === 8 ? raw.stringCount : 6;
-  const fallback = getDefaultTuningForStringCount(count);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return getDefaultTuningForInstrument(fallbackInstrument);
+  }
+  const explicitInstrument =
+    raw.instrument === 'bass' || raw.instrument === 'guitar' ? raw.instrument : undefined;
+  const count: GuitarStringCount = isValidStringCount(raw.stringCount)
+    ? raw.stringCount
+    : fallbackInstrument === 'bass'
+      ? 4
+      : 6;
 
   if (Array.isArray(raw.midiNotes) && raw.midiNotes.length === count) {
+    const inferredRaw = inferTuningInstrument({
+      stringCount: count,
+      midiNotes: raw.midiNotes.map((m) => (typeof m === 'number' && Number.isFinite(m) ? Math.round(m) : 40)),
+      instrument: explicitInstrument,
+    });
+    const resolvedInstrument = resolveValidInstrumentForCount(count, inferredRaw);
+    const fallback = getDefaultTuningForInstrument(resolvedInstrument, count);
     const cleanMidi = raw.midiNotes.map((m, idx) => {
-      const num = typeof m === 'number' && Number.isFinite(m) ? Math.round(m) : fallback.midiNotes[idx]!;
+      const num =
+        typeof m === 'number' && Number.isFinite(m)
+          ? Math.round(m)
+          : (fallback.midiNotes[idx] ?? 40);
       return Math.max(MIN_OPEN_STRING_MIDI, Math.min(MAX_OPEN_STRING_MIDI, num));
     });
-    const matchedId = matchTuningPresetId(count, cleanMidi);
-    return {
-      stringCount: count,
-      presetId: matchedId,
-      midiNotes: cleanMidi,
-    };
+    const matchedId = matchTuningPresetId(count, cleanMidi, resolvedInstrument);
+    return buildTuningConfig(count, matchedId, cleanMidi, resolvedInstrument);
   }
 
   if (typeof raw.presetId === 'string') {
@@ -133,16 +254,24 @@ export function normalizeGuitarTuning(
     if (fromPreset && fromPreset.stringCount === count) return fromPreset;
   }
 
-  return fallback;
+  const resolvedInstrument = resolveValidInstrumentForCount(
+    count,
+    explicitInstrument ?? fallbackInstrument,
+  );
+  return getDefaultTuningForInstrument(resolvedInstrument, count);
 }
 
-/** Switches a tuning config to a new string count (6, 7, or 8), preserving top strings when switching cleanly. */
+/** Switches a tuning config to a new string count (4–8), preserving its instrument family. */
 export function changeTuningStringCount(
   current: GuitarTuningConfig,
   nextCount: GuitarStringCount,
+  targetInstrument?: InstrumentFamily,
 ): GuitarTuningConfig {
-  if (current.stringCount === nextCount) return current;
-  return getDefaultTuningForStringCount(nextCount);
+  const instrument = targetInstrument ?? inferTuningInstrument(current);
+  if (current.stringCount === nextCount && inferTuningInstrument(current) === instrument) {
+    return current;
+  }
+  return getDefaultTuningForInstrument(instrument, nextCount);
 }
 
 /** Updates a single open string's MIDI pitch immutably and resolves preset vs custom status. */
@@ -154,11 +283,13 @@ export function setTuningStringMidi(
   if (stringIndex < 0 || stringIndex >= tuning.stringCount) return tuning;
   const clamped = Math.max(MIN_OPEN_STRING_MIDI, Math.min(MAX_OPEN_STRING_MIDI, Math.round(nextMidi)));
   const midiNotes = tuning.midiNotes.map((m, idx) => (idx === stringIndex ? clamped : m));
-  return {
-    stringCount: tuning.stringCount,
-    presetId: matchTuningPresetId(tuning.stringCount, midiNotes),
+  const instrument = inferTuningInstrument(tuning);
+  return buildTuningConfig(
+    tuning.stringCount,
+    matchTuningPresetId(tuning.stringCount, midiNotes, instrument),
     midiNotes,
-  };
+    instrument,
+  );
 }
 
 /** Formats a MIDI note number as pitch + octave (e.g. `40 -> "E2"`, `30 -> "F#1"`). */
@@ -224,18 +355,25 @@ export function formatTuningNotesLowToHigh(tuning: GuitarTuningConfig): string {
     .join(' ');
 }
 
-/** Formats a readable tuning display label (e.g. `"Standard E (E A D G B E)"`, `"7-String Drop A (A E A D G B E)"`). */
+/** Formats a readable tuning display label (e.g. `"Standard E (E A D G B E)"`, `"5-String Bass Standard B (B E A D G)"`). */
 export function formatTuningSummary(tuning: GuitarTuningConfig): string {
   const notes = formatTuningNotesLowToHigh(tuning);
-  const preset = GUITAR_TUNING_PRESETS.find((p) => p.id === tuning.presetId);
-  const countPrefix = tuning.stringCount === 6 ? '' : `${tuning.stringCount}-String `;
-  const name = preset ? `${countPrefix}${preset.name}` : `${tuning.stringCount}-String Custom`;
-  return `${name} (${notes})`;
+  return `${formatTuningShortName(tuning)} (${notes})`;
 }
 
-/** Returns a concise tuning name without note list (e.g. `"Standard E"`, `"7-String Standard B"`). */
+/** Returns a concise tuning name without note list (e.g. `"Standard E"`, `"7-String Standard B"`, `"4-String Bass Standard E"`). */
 export function formatTuningShortName(tuning: GuitarTuningConfig): string {
-  const preset = GUITAR_TUNING_PRESETS.find((p) => p.id === tuning.presetId);
+  const instrument = inferTuningInstrument(tuning);
+  const preset = ALL_TUNING_PRESETS.find(
+    (p) =>
+      p.id === tuning.presetId &&
+      p.stringCount === tuning.stringCount &&
+      (p.instrument ?? 'guitar') === instrument,
+  );
+  if (instrument === 'bass') {
+    const label = preset ? preset.name : 'Custom';
+    return `${tuning.stringCount}-String Bass ${label}`;
+  }
   const countPrefix = tuning.stringCount === 6 ? '' : `${tuning.stringCount}-String `;
   return preset ? `${countPrefix}${preset.name}` : `${tuning.stringCount}-String Custom`;
 }

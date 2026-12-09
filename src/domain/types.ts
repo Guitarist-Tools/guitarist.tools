@@ -5,6 +5,12 @@ import type { ExercisePreferences } from './exercisePrefs';
 import type { ExerciseWidgetConfig } from './routineWidgets';
 import type { TrackStudioPreferences } from './trackStudioPrefs';
 import type { GuitarTuningConfig } from './tuning';
+import type {
+  FretCountOption,
+  InstrumentFamily,
+  ParkedInstrumentWorkspace,
+  WorkspaceModeState,
+} from './modes/types';
 import type { LocaleCode } from '../i18n/catalog';
 
 export type CagedShape = 'C' | 'A' | 'G' | 'E' | 'D';
@@ -114,6 +120,8 @@ export interface Workout {
   isBuiltIn?: boolean;
   isPinned?: boolean;
   source?: 'voice' | 'custom' | 'built-in';
+  /** Optional instrument tag (`'bass'` for bass routines; omitted or `'guitar'` for guitar routines). */
+  instrument?: InstrumentFamily;
   voiceTranscript?: string;
   blocks: WorkoutBlock[];
   updatedAt: string;
@@ -171,6 +179,7 @@ export interface BpmLogEntry {
   subdivision: Subdivision;
   dateIso: string;
   note?: string;
+  instrument?: InstrumentFamily;
 }
 
 export interface SessionRecord {
@@ -180,6 +189,7 @@ export interface SessionRecord {
   dateIso: string;
   durationSec: number;
   completedBlockIds: string[];
+  instrument?: InstrumentFamily;
 }
 
 export interface StageBlockOverride {
@@ -221,6 +231,12 @@ export interface PracticeData {
   metronomeSubdivision: Subdivision;
   lastSubdivisionByExercise: Record<string, Subdivision>;
   guitarTuning: GuitarTuningConfig;
+  /** Orthogonal instrument (`guitar | bass`) and theory profile (`classic | advanced`) workspace mode. */
+  workspaceMode?: WorkspaceModeState;
+  /** Optional explicit neck fret count override (`22 | 24`); omitted uses automatic mode/tuning default. */
+  fretCountOverride?: FretCountOption;
+  /** Parked workspace snapshots for inactive instruments only (Park-on-Switch). */
+  parkedWorkspaces?: Partial<Record<InstrumentFamily, ParkedInstrumentWorkspace>>;
   trackStudio: TrackStudioPreferences;
   exercisePrefs: ExercisePreferences;
 }

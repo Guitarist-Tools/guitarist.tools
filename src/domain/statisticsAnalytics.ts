@@ -1,5 +1,6 @@
 import { EXERCISES } from '../data/exercises';
 import { INTERACTIVE_EXERCISES } from './exercisesCatalog';
+import type { InstrumentFamily } from './modes/types';
 import { RHYTHM_PATTERNS } from './rhythm';
 import type {
   PracticeActivityEntry,
@@ -10,6 +11,7 @@ import type { BpmLogEntry, PracticeData, SessionRecord } from './types';
 
 export type StatsTimeRange = '7d' | '30d' | '90d' | 'all';
 export type StatsSourceFilter = 'all' | PracticeSourceKind;
+export type StatsInstrumentFilter = 'all' | InstrumentFamily;
 
 export interface OverviewKpis {
   totalDurationSec: number;
@@ -131,6 +133,7 @@ function sessionToSyntheticActivity(session: SessionRecord): PracticeActivityEnt
     category: 'workout',
     itemId: `workout:${session.workoutId}`,
     title: session.workoutName,
+    ...(session.instrument ? { instrument: session.instrument } : {}),
     workoutId: session.workoutId,
     workoutName: session.workoutName,
     route: `/session/${encodeURIComponent(session.workoutId)}`,
@@ -141,6 +144,15 @@ function sessionToSyntheticActivity(session: SessionRecord): PracticeActivityEnt
       completedCycles: session.completedBlockIds.length,
     },
   };
+}
+
+/** Filters practice entries by instrument family (legacy untagged entries default to `'guitar'`). */
+export function filterActivitiesByInstrument(
+  entries: readonly PracticeActivityEntry[],
+  filter: StatsInstrumentFilter,
+): PracticeActivityEntry[] {
+  if (filter === 'all') return [...entries];
+  return entries.filter((entry) => (entry.instrument ?? 'guitar') === filter);
 }
 
 /**

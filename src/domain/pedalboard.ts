@@ -1,6 +1,13 @@
 import { findBundledCabinetIr, findBundledNamProfile } from './namBuiltins';
+import type { InstrumentFamily } from './modes/types';
 
-export type GuitarPickupId = 'humbucker-bridge' | 'humbucker-neck' | 'single-coil';
+export type GuitarPickupId =
+  | 'humbucker-bridge'
+  | 'humbucker-neck'
+  | 'single-coil'
+  | 'p-bass'
+  | 'j-bass'
+  | 'bass-active-hb';
 
 export interface NamConfig {
   enabled: boolean;
@@ -69,17 +76,20 @@ export interface PedalInstance {
   params: Record<string, number>;
 }
 
-/** Complete guitar rig signal chain powered exclusively by Neural Amp Modeler (NAM) + Cabinet IR + Stompbox Pedals. */
+/** Complete instrument rig signal chain powered by Neural Amp Modeler (NAM) + Cabinet IR + Stompbox Pedals. */
 export interface PedalboardConfig {
   pickup: GuitarPickupId;
   nam: NamConfig;
   pedals: PedalInstance[];
+  /** Optional DSP voicing (`'bass'` lowers cab & drive pre-HPFs; omitted or `'guitar'` uses guitar voicing). */
+  voicing?: InstrumentFamily;
 }
 
 export interface RigPreset {
   id: string;
   name: string;
   tagline: string;
+  voicing?: InstrumentFamily;
   build: () => PedalboardConfig;
 }
 
@@ -89,6 +99,7 @@ export interface SavedRigPreset {
   name: string;
   tagline: string;
   isFactory?: boolean;
+  voicing?: InstrumentFamily;
   board: PedalboardConfig;
   updatedAt: string;
 }
@@ -499,6 +510,7 @@ export function createDefaultPedalboard(): PedalboardConfig {
 export function clonePedalboardConfig(board: PedalboardConfig): PedalboardConfig {
   return {
     pickup: board.pickup,
+    ...(board.voicing ? { voicing: board.voicing } : {}),
     nam: { ...board.nam },
     pedals: board.pedals.map((p) => ({
       ...p,

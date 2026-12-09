@@ -3,6 +3,8 @@
  * standalone exercises, tab play-along sessions, and Songs Studio stem practice.
  */
 
+import type { InstrumentFamily } from './modes/types';
+
 export type PracticeSourceKind = 'workout' | 'exercise' | 'tab' | 'song';
 
 export type PracticeCategoryKey =
@@ -77,6 +79,8 @@ export interface PracticeActivityEntry {
   subtitle?: string;
   /** Optional ExerciseTabId or widget type identifier (e.g. 'gallop-sync', 'bending'). */
   exerciseType?: string;
+  /** Optional instrument tag (`'bass'` for bass sessions; omitted or `'guitar'` for guitar sessions). */
+  instrument?: InstrumentFamily;
   /** Parent workout identifiers when practiced inside a guided routine session. */
   workoutId?: string;
   workoutName?: string;
@@ -299,6 +303,9 @@ export function sanitizePracticeActivity(raw: unknown): PracticeActivityEntry | 
     return null;
   }
 
+  const instrument: InstrumentFamily | undefined =
+    r.instrument === 'bass' || r.instrument === 'guitar' ? r.instrument : undefined;
+
   return {
     id,
     source,
@@ -307,6 +314,7 @@ export function sanitizePracticeActivity(raw: unknown): PracticeActivityEntry | 
     title,
     subtitle: cleanOptionalString(r.subtitle, 160),
     exerciseType: cleanOptionalString(r.exerciseType, 64),
+    ...(instrument ? { instrument } : {}),
     workoutId: cleanOptionalString(r.workoutId, 120),
     workoutName: cleanOptionalString(r.workoutName, 160),
     route: cleanOptionalString(r.route, 240),

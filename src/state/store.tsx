@@ -36,6 +36,22 @@ import {
   type TrackStudioPreferences,
 } from '../domain/trackStudioPrefs';
 import { normalizeGuitarTuning, type GuitarTuningConfig } from '../domain/tuning';
+import {
+  DEFAULT_WORKSPACE_MODE,
+  normalizeWorkspaceMode,
+} from '../domain/modes/specs';
+import type {
+  FretCountOption,
+  InstrumentFamily,
+  PracticeProfileId,
+} from '../domain/modes/types';
+import {
+  applyFretCountOverride,
+  applyPracticeProfile,
+  scrubDeletedRigFromParked,
+  scrubDeletedWorkoutFromParked,
+  switchInstrumentWorkspace,
+} from '../domain/modes/workspace';
 import { normalizeLocale, type LocaleCode } from '../i18n/catalog';
 import { MASTERY_STAGES } from '../data/stages';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
@@ -87,8 +103,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.exercisePrefs.strumming.practiceMode ||
       !rawData.exercisePrefs.bending ||
       !rawData.exercisePrefs.bending.curveShape ||
+      !rawData.exercisePrefs.scaleExplorer ||
+      !rawData.exercisePrefs.bassPatterns ||
       !rawData.exercisePrefs.tabPlayer ||
       !rawData.exercisePrefs.tabPlayer.speedRamp ||
+      !rawData.workspaceMode ||
       !rawData.lastSubdivisionByExercise ||
       !(
         rawData.metronomeSubdivision === 1 ||
@@ -99,6 +118,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     if (!needsTrackStudioNorm && !needsExerciseNorm) return rawData;
     return {
       ...rawData,
+      workspaceMode: normalizeWorkspaceMode(rawData.workspaceMode, DEFAULT_WORKSPACE_MODE),
       metronomeSubdivision: normalizeSubdivision(rawData.metronomeSubdivision, 1),
       lastSubdivisionByExercise: rawData.lastSubdivisionByExercise ?? {},
       trackStudio: normalizeTrackStudioPreferences(rawData.trackStudio),
@@ -263,7 +283,22 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   );
 
   const setGuitarTuning = useCallback((guitarTuning: GuitarTuningConfig) => {
-    setData((prev) => ({ ...prev, guitarTuning: normalizeGuitarTuning(guitarTuning) }));
+    setData((prev) => {
+      const activeInstrument = prev.workspaceMode?.instrument ?? 'guitar';
+      return { ...prev, guitarTuning: normalizeGuitarTuning(guitarTuning, activeInstrument) };
+    });
+  }, []);
+
+  const setWorkspaceInstrument = useCallback((instrument: InstrumentFamily) => {
+    setData((prev) => switchInstrumentWorkspace(prev, instrument));
+  }, []);
+
+  const setPracticeProfile = useCallback((profile: PracticeProfileId) => {
+    setData((prev) => applyPracticeProfile(prev, profile));
+  }, []);
+
+  const setFretCountOverride = useCallback((override: FretCountOption | undefined) => {
+    setData((prev) => applyFretCountOverride(prev, override));
   }, []);
 
   const setCountInEnabled = useCallback((countInEnabled: boolean) => {
@@ -382,6 +417,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logBpm = useCallback((exerciseId: string, bpm: number, subdivision: Subdivision, note?: string) => {
+    const activeInstrument = latestDataRef.current.workspaceMode?.instrument;
     const entry: BpmLogEntry = {
       id: makeId('bpm'),
       exerciseId,
@@ -389,6 +425,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       subdivision,
       dateIso: new Date().toISOString(),
       note: note?.trim() || undefined,
+      ...(activeInstrument ? { instrument: activeInstrument } : {}),
     };
     setData((prev) => ({
       ...prev,
@@ -399,8 +436,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const recordSession = useCallback((record: Omit<SessionRecord, 'id' | 'dateIso'>) => {
+    const activeInstrument = record.instrument ?? latestDataRef.current.workspaceMode?.instrument;
     const entry: SessionRecord = {
       ...record,
+      ...(activeInstrument ? { instrument: activeInstrument } : {}),
       id: makeId('sess'),
       dateIso: new Date().toISOString(),
     };
@@ -451,6 +490,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       customWorkouts: prev.customWorkouts.filter((w) => w.id !== workoutId),
       activeTodayWorkoutId:
         prev.activeTodayWorkoutId === workoutId ? undefined : prev.activeTodayWorkoutId,
+      parkedWorkspaces: scrubDeletedWorkoutFromParked(prev.parkedWorkspaces, workoutId),
     }));
   }, []);
 
@@ -538,10 +578,18 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const deleteRigPreset = useCallback((rigId: string) => {
     setData((prev) => {
       const target = prev.savedRigs.find((r) => r.id === rigId);
+      if (!target) return prev;
+      const targetVoicing = target.voicing ?? target.board.voicing ?? 'guitar';
       const remaining = prev.savedRigs.filter((r) => r.id !== rigId);
+      const remainingSameVoicing = remaining.filter(
+        (r) => (r.voicing ?? r.board.voicing ?? 'guitar') === targetVoicing,
+      );
+      if (remainingSameVoicing.length === 0) return prev;
       const nextActive =
-        prev.activeRigId === rigId ? remaining[0]?.id : prev.activeRigId;
-      const dismissedFactoryRigIds = target?.isFactory
+        prev.activeRigId === rigId
+          ? (remainingSameVoicing[0]?.id ?? remaining[0]?.id)
+          : prev.activeRigId;
+      const dismissedFactoryRigIds = target.isFactory
         ? Array.from(new Set([...(prev.dismissedFactoryRigIds ?? []), rigId]))
         : prev.dismissedFactoryRigIds;
       return {
@@ -549,6 +597,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         savedRigs: remaining,
         dismissedFactoryRigIds,
         activeRigId: nextActive,
+        parkedWorkspaces: scrubDeletedRigFromParked(prev.parkedWorkspaces, rigId, remaining),
       };
     });
   }, []);
@@ -571,7 +620,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const replaceAllData = useCallback((next: PracticeData) => {
-    setData(next);
+    setData(normalizePracticeData(next));
   }, []);
 
   const resetStatisticsOnly = useCallback(() => {
@@ -603,6 +652,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       rememberExerciseSubdivision,
       updateExercisePrefs,
       setGuitarTuning,
+      setWorkspaceInstrument,
+      setPracticeProfile,
+      setFretCountOverride,
       setCountInEnabled,
       updateTrackStudioPrefs,
       saveTrackMixPreset,
@@ -644,6 +696,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       rememberExerciseSubdivision,
       updateExercisePrefs,
       setGuitarTuning,
+      setWorkspaceInstrument,
+      setPracticeProfile,
+      setFretCountOverride,
       setCountInEnabled,
       updateTrackStudioPrefs,
       saveTrackMixPreset,

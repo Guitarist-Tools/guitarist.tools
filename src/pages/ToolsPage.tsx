@@ -58,14 +58,14 @@ export default function ToolsPage() {
           value={activeTool}
           onChange={(nextTool) => updateExercisePrefs('tools', { activeTool: nextTool })}
           options={[
-            { value: 'caged', label: t('tools.cagedFretboard') },
+            { value: 'fretboard', label: t('tools.cagedFretboard') },
             { value: 'metronome', label: t('tools.metronome') },
             { value: 'tuner', label: t('tools.tuner') },
           ]}
         />
       </header>
 
-      {activeTool === 'caged' && (
+      {activeTool === 'fretboard' && (
         <Card className={styles.explorerCard}>
           <div className={styles.explorerTop}>
             <div>

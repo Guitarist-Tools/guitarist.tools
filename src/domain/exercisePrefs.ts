@@ -42,8 +42,16 @@ import {
   type StrumPracticeMode,
 } from './strummingPatterns';
 import type { CagedShape, ScaleType, Subdivision } from './types';
+import type { PositionMaskKind } from './modes/types';
 
 export type ClickSubdivision = '1/2' | '1/4' | '1/8' | '1/16';
+export type ToolsTabId = 'fretboard' | 'metronome' | 'tuner';
+export type ScaleExplorerCategoryId = 'families' | 'symmetric' | 'pentatonic' | 'bebop-blues';
+export type ScaleExplorerFamilyId = 'major' | 'melodic-minor' | 'harmonic-minor';
+export type SymmetricScaleId = 'whole-tone' | 'diminished-hw' | 'diminished-wh';
+export type PentatonicVariantId = 'major' | 'minor' | 'ryukyu' | 'inaka-bushi' | 'iwato' | 'kumoi';
+export type BebopBluesVariantId = 'dominant-bebop' | 'major-bebop' | 'major-blues' | 'minor-blues';
+export type AccidentalStyle = 'auto' | 'sharps' | 'flats';
 
 export interface GallopExercisePrefs {
   readonly patternId: RhythmPatternId;
@@ -102,7 +110,7 @@ export interface CagedExercisePrefs {
 }
 
 export interface ToolsPreferences {
-  readonly activeTool: 'caged' | 'metronome' | 'tuner';
+  readonly activeTool: ToolsTabId;
   readonly cagedKeyIndex: number;
   readonly cagedScaleType: ScaleType;
   readonly cagedShape: CagedShape | 'ALL';
@@ -112,6 +120,35 @@ export interface ToolsPreferences {
   readonly cagedShowBluesNote: boolean;
   readonly metronomeBpm: number;
   readonly metronomeBeatsPerBar: number;
+}
+
+export interface ScaleExplorerPrefs {
+  readonly category: ScaleExplorerCategoryId;
+  readonly parentRootPc: number;
+  readonly family: ScaleExplorerFamilyId;
+  readonly modeDegree: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  readonly symmetricVariant: SymmetricScaleId;
+  readonly symmetricCollection: 0 | 1 | 2;
+  readonly pentatonicVariant: PentatonicVariantId;
+  readonly pentatonicRelativeMinor: boolean;
+  readonly bebopVariant: BebopBluesVariantId;
+  readonly positionMask: PositionMaskKind;
+  readonly positionIndex: number;
+  readonly fretMin: number;
+  readonly fretMax: number;
+  readonly labelMode: 'notes' | 'intervals';
+  readonly accidentalStyle: AccidentalStyle;
+  readonly highlightedDegrees: readonly string[];
+}
+
+export interface BassPatternsPrefs {
+  readonly keyIndex: number;
+  readonly scaleType: ScaleType;
+  readonly patternKind: '3nps' | 'berklee' | 'horizontal' | 'bass-cell';
+  readonly positionIndex: number;
+  readonly labelMode: 'notes' | 'intervals';
+  readonly showGuideTones: boolean;
+  readonly autoAdvance: boolean;
 }
 
 export interface TabPlayerPreferences {
@@ -160,6 +197,8 @@ export interface ExercisePreferences {
   readonly bending: BendingExercisePrefs;
   readonly legato: LegatoExercisePrefs;
   readonly caged: CagedExercisePrefs;
+  readonly scaleExplorer: ScaleExplorerPrefs;
+  readonly bassPatterns: BassPatternsPrefs;
   readonly tools: ToolsPreferences;
   readonly tabPlayer: TabPlayerPreferences;
 }
@@ -248,8 +287,35 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     autoAdvance: false,
     heatmapScope: 'ALL',
   },
+  scaleExplorer: {
+    category: 'families',
+    parentRootPc: 0,
+    family: 'major',
+    modeDegree: 1,
+    symmetricVariant: 'diminished-hw',
+    symmetricCollection: 0,
+    pentatonicVariant: 'major',
+    pentatonicRelativeMinor: false,
+    bebopVariant: 'dominant-bebop',
+    positionMask: 'full-neck',
+    positionIndex: 0,
+    fretMin: 0,
+    fretMax: 12,
+    labelMode: 'notes',
+    accidentalStyle: 'auto',
+    highlightedDegrees: ['1', '3', '5', '7'],
+  },
+  bassPatterns: {
+    keyIndex: 4,
+    scaleType: 'minor-pentatonic',
+    patternKind: '3nps',
+    positionIndex: 0,
+    labelMode: 'notes',
+    showGuideTones: true,
+    autoAdvance: false,
+  },
   tools: {
-    activeTool: 'caged',
+    activeTool: 'fretboard',
     cagedKeyIndex: 4,
     cagedScaleType: 'minor',
     cagedShape: 'G',
@@ -322,7 +388,7 @@ function clampFinite(value: unknown, min: number, max: number, fallback: number)
 
 function normalizeOptionalMidi(raw: unknown): number | null {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
-  return Math.max(36, Math.min(96, Math.round(raw)));
+  return Math.max(21, Math.min(96, Math.round(raw)));
 }
 
 function normalizeSpeedRampPrefs(
@@ -358,6 +424,142 @@ function normalizeSpeedRampPrefs(
     },
     bounds,
   );
+}
+
+const VALID_EXPLORER_CATEGORIES: ReadonlySet<string> = new Set([
+  'families',
+  'symmetric',
+  'pentatonic',
+  'bebop-blues',
+]);
+const VALID_EXPLORER_FAMILIES: ReadonlySet<string> = new Set([
+  'major',
+  'melodic-minor',
+  'harmonic-minor',
+]);
+const VALID_SYMMETRIC_SCALES: ReadonlySet<string> = new Set([
+  'whole-tone',
+  'diminished-hw',
+  'diminished-wh',
+]);
+const VALID_PENTATONIC_VARIANTS: ReadonlySet<string> = new Set([
+  'major',
+  'minor',
+  'ryukyu',
+  'inaka-bushi',
+  'iwato',
+  'kumoi',
+]);
+const VALID_BEBOP_VARIANTS: ReadonlySet<string> = new Set([
+  'dominant-bebop',
+  'major-bebop',
+  'major-blues',
+  'minor-blues',
+]);
+const VALID_POSITION_MASKS: ReadonlySet<string> = new Set([
+  'full-neck',
+  'caged',
+  '3nps',
+  'berklee',
+  'horizontal',
+  'fret-range',
+  'bass-cell',
+]);
+const VALID_BASS_PATTERN_KINDS: ReadonlySet<string> = new Set([
+  '3nps',
+  'berklee',
+  'horizontal',
+  'bass-cell',
+]);
+
+function normalizeScaleExplorerPrefs(raw: unknown): ScaleExplorerPrefs {
+  const d = DEFAULT_EXERCISE_PREFS.scaleExplorer;
+  if (!raw || typeof raw !== 'object') return d;
+  const s = raw as Partial<ScaleExplorerPrefs>;
+  const modeDegreeNum = Math.round(clampFinite(s.modeDegree, 1, 7, d.modeDegree)) as
+    | 1
+    | 2
+    | 3
+    | 4
+    | 5
+    | 6
+    | 7;
+  const symmetricCollection = Math.round(
+    clampFinite(s.symmetricCollection, 0, 2, d.symmetricCollection),
+  ) as 0 | 1 | 2;
+  const fretMin = Math.round(clampFinite(s.fretMin, 0, 20, d.fretMin));
+  const fretMax = Math.max(fretMin + 3, Math.round(clampFinite(s.fretMax, 3, 24, d.fretMax)));
+  const highlightedDegrees = Array.isArray(s.highlightedDegrees)
+    ? Array.from(
+        new Set(
+          s.highlightedDegrees
+            .filter((v): v is string => typeof v === 'string' && v.trim().length > 0 && v.length <= 8)
+            .map((v) => v.trim()),
+        ),
+      ).slice(0, 16)
+    : [...d.highlightedDegrees];
+
+  return {
+    category:
+      typeof s.category === 'string' && VALID_EXPLORER_CATEGORIES.has(s.category)
+        ? (s.category as ScaleExplorerCategoryId)
+        : d.category,
+    parentRootPc: Math.round(clampFinite(s.parentRootPc, 0, 11, d.parentRootPc)),
+    family:
+      typeof s.family === 'string' && VALID_EXPLORER_FAMILIES.has(s.family)
+        ? (s.family as ScaleExplorerFamilyId)
+        : d.family,
+    modeDegree: modeDegreeNum,
+    symmetricVariant:
+      typeof s.symmetricVariant === 'string' && VALID_SYMMETRIC_SCALES.has(s.symmetricVariant)
+        ? (s.symmetricVariant as SymmetricScaleId)
+        : d.symmetricVariant,
+    symmetricCollection,
+    pentatonicVariant:
+      typeof s.pentatonicVariant === 'string' && VALID_PENTATONIC_VARIANTS.has(s.pentatonicVariant)
+        ? (s.pentatonicVariant as PentatonicVariantId)
+        : d.pentatonicVariant,
+    pentatonicRelativeMinor:
+      typeof s.pentatonicRelativeMinor === 'boolean'
+        ? s.pentatonicRelativeMinor
+        : d.pentatonicRelativeMinor,
+    bebopVariant:
+      typeof s.bebopVariant === 'string' && VALID_BEBOP_VARIANTS.has(s.bebopVariant)
+        ? (s.bebopVariant as BebopBluesVariantId)
+        : d.bebopVariant,
+    positionMask:
+      typeof s.positionMask === 'string' && VALID_POSITION_MASKS.has(s.positionMask)
+        ? (s.positionMask as PositionMaskKind)
+        : d.positionMask,
+    positionIndex: Math.round(clampFinite(s.positionIndex, 0, 6, d.positionIndex)),
+    fretMin,
+    fretMax: Math.min(24, fretMax),
+    labelMode: s.labelMode === 'intervals' ? 'intervals' : 'notes',
+    accidentalStyle:
+      s.accidentalStyle === 'sharps' || s.accidentalStyle === 'flats' ? s.accidentalStyle : 'auto',
+    highlightedDegrees,
+  };
+}
+
+function normalizeBassPatternsPrefs(raw: unknown): BassPatternsPrefs {
+  const d = DEFAULT_EXERCISE_PREFS.bassPatterns;
+  if (!raw || typeof raw !== 'object') return d;
+  const b = raw as Partial<BassPatternsPrefs>;
+  return {
+    keyIndex: Math.round(clampFinite(b.keyIndex, 0, 11, d.keyIndex)),
+    scaleType:
+      typeof b.scaleType === 'string' && VALID_SCALE_TYPES.has(b.scaleType)
+        ? (b.scaleType as ScaleType)
+        : d.scaleType,
+    patternKind:
+      typeof b.patternKind === 'string' && VALID_BASS_PATTERN_KINDS.has(b.patternKind)
+        ? (b.patternKind as BassPatternsPrefs['patternKind'])
+        : d.patternKind,
+    positionIndex: Math.round(clampFinite(b.positionIndex, 0, 6, d.positionIndex)),
+    labelMode: b.labelMode === 'intervals' ? 'intervals' : 'notes',
+    showGuideTones: typeof b.showGuideTones === 'boolean' ? b.showGuideTones : d.showGuideTones,
+    autoAdvance: typeof b.autoAdvance === 'boolean' ? b.autoAdvance : d.autoAdvance,
+  };
 }
 
 export function normalizeExercisePreferences(raw: unknown): ExercisePreferences {
@@ -623,9 +825,11 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
           ? (c.heatmapScope as CagedShape | 'ALL')
           : DEFAULT_EXERCISE_PREFS.caged.heatmapScope,
     },
+    scaleExplorer: normalizeScaleExplorerPrefs(src.scaleExplorer),
+    bassPatterns: normalizeBassPatternsPrefs(src.bassPatterns),
     tools: {
       activeTool:
-        t.activeTool === 'metronome' || t.activeTool === 'tuner' ? t.activeTool : 'caged',
+        t.activeTool === 'metronome' || t.activeTool === 'tuner' ? t.activeTool : 'fretboard',
       cagedKeyIndex: Math.round(
         clampFinite(t.cagedKeyIndex, 0, 11, DEFAULT_EXERCISE_PREFS.tools.cagedKeyIndex),
       ),

@@ -5,7 +5,11 @@ import {
   recomputeBarsMidiForTuning,
   type TabTrack,
 } from '../../domain/tabModel';
-import { normalizeGuitarTuning, type GuitarTuningConfig } from '../../domain/tuning';
+import {
+  inferTuningInstrument,
+  normalizeGuitarTuning,
+  type GuitarTuningConfig,
+} from '../../domain/tuning';
 import { exportTabDocumentToPdf } from '../../domain/pdf/exportTabPdf';
 import { tabTrackToPdfDocument } from '../../domain/pdf/types';
 import {
@@ -182,8 +186,12 @@ export function TabPlayer({
   }, []);
 
   useEffect(() => {
+    const resolvedTuning = normalizeGuitarTuning(track.tuning);
+    const trackInstrument =
+      track.role === 'bass' ? 'bass' : inferTuningInstrument(resolvedTuning);
     engineRef.current?.configure({
       bars: track.bars,
+      activeTrackInstrument: trackInstrument,
       baseBpm: track.bpm,
       speedRatio,
       pedalboard: data.pedalboard,
@@ -196,6 +204,8 @@ export function TabPlayer({
   }, [
     track.bars,
     track.bpm,
+    track.role,
+    track.tuning,
     speedRatio,
     data.pedalboard,
     data.metronomeSound,

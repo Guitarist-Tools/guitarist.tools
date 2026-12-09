@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
 import { Link } from 'react-router-dom';
+import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   parseAsciiTabToBars,
   recomputeBarsMidiForTuning,
@@ -9,10 +10,13 @@ import {
   createUid,
   getFolderBreadcrumbs,
   type CustomTabDocument,
+  type TabEditorTrack,
   type TabFolder,
 } from '../../domain/tabBuilder';
 import {
+  DEFAULT_BASS_TUNING_CONFIG,
   formatTuningShortName,
+  inferTuningInstrument,
   normalizeGuitarTuning,
   type GuitarTuningConfig,
 } from '../../domain/tuning';
@@ -25,8 +29,10 @@ import {
   importTabFromFile,
   isSupportedTabFileName,
   SUPPORTED_TAB_FILE_ACCEPT,
+  type ImportedTabTrack,
 } from '../../audio/tabImport';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { usePractice } from '../../state/store';
 import { Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import { TabTuningControl } from './TabTuningControl';
@@ -56,6 +62,7 @@ const TRACK_ROLE_OPTIONS: readonly TrackRoleOption[] = [
   { value: 'lead', label: 'Lead', defaultName: 'Lead Guitar', icon: 'bolt' },
   { value: 'solo', label: 'Solo', defaultName: 'Solo Section', icon: 'auto_awesome' },
   { value: 'clean', label: 'Clean / Intro', defaultName: 'Clean / Intro', icon: 'music_note' },
+  { value: 'bass', label: 'Bass', defaultName: 'Bass', icon: 'waves' },
   { value: 'custom', label: 'Custom', defaultName: 'Custom Track', icon: 'tune' },
 ];
 
@@ -81,16 +88,20 @@ export function UploadTabModal({
   onImported,
 }: UploadTabModalProps) {
   const { data } = usePractice();
+  const mode = useWorkspaceMode();
   const idPrefix = useId();
+  const isBassWorkspace = mode.instrument.id === 'bass';
 
   const [targetFolderId, setTargetFolderId] = useState<string>(defaultFolderId ?? '');
   const [songTitle, setSongTitle] = useState('');
   const [songArtist, setSongArtist] = useState('');
-  const [trackName, setTrackName] = useState('Rhythm Guitar');
-  const [trackRole, setTrackRole] = useState<TabTrackRole>('rhythm');
+  const [trackName, setTrackName] = useState(() => (isBassWorkspace ? 'Bass' : 'Rhythm Guitar'));
+  const [trackRole, setTrackRole] = useState<TabTrackRole>(() =>
+    isBassWorkspace ? 'bass' : 'rhythm',
+  );
   const [bpmInput, setBpmInput] = useState('');
   const [tabTuning, setTabTuning] = useState<GuitarTuningConfig>(() =>
-    normalizeGuitarTuning(data.guitarTuning),
+    normalizeGuitarTuning(data.guitarTuning, mode.instrument.id),
   );
 
   const [sourceMode, setSourceMode] = useState<'pdf' | 'ascii'>('pdf');
@@ -155,6 +166,11 @@ export function UploadTabModal({
     setTrackRole(role);
     const matched = TRACK_ROLE_OPTIONS.find((opt) => opt.value === role);
     if (matched) setTrackName(matched.defaultName);
+    if (role === 'bass' && inferTuningInstrument(tabTuning) !== 'bass') {
+      setTabTuning(DEFAULT_BASS_TUNING_CONFIG);
+    } else if (role !== 'bass' && role !== 'custom' && inferTuningInstrument(tabTuning) === 'bass') {
+      setTabTuning(normalizeGuitarTuning(data.guitarTuning, 'guitar'));
+    }
   };
 
   const handleImport = async () => {
@@ -173,6 +189,8 @@ export function UploadTabModal({
     let detectedTitle: string | undefined;
     let detectedArtist: string | undefined;
     let detectedTuning: GuitarTuningConfig | undefined;
+    let detectedInstrument: InstrumentFamily | undefined;
+    let importedTracks: readonly ImportedTabTrack[] | undefined;
     let sourceFileName: string | undefined;
 
     try {
@@ -186,17 +204,28 @@ export function UploadTabModal({
           return;
         }
         sourceFileName = selectedFile.name;
-        const result = await importTabFromFile(selectedFile, geminiApiKey, setProgress);
+        const preferredInstrument: InstrumentFamily =
+          trackRole === 'bass' || inferTuningInstrument(tabTuning) === 'bass'
+            ? 'bass'
+            : mode.instrument.id;
+        const result = await importTabFromFile(
+          selectedFile,
+          geminiApiKey,
+          setProgress,
+          preferredInstrument,
+        );
         ascii = result.ascii;
         parsedBars = result.bars;
         detectedBpm = result.bpm;
         detectedTitle = result.title;
         detectedArtist = result.artist;
         detectedTuning = result.tuning;
+        detectedInstrument = result.instrument;
+        importedTracks = result.tracks;
       } else {
         ascii = asciiInput.trim();
         if (!ascii) {
-          setError(`Paste a ${tabTuning.stringCount}-string ASCII guitar tab.`);
+          setError(`Paste a ${tabTuning.stringCount}-string ASCII tab.`);
           return;
         }
       }
@@ -212,7 +241,7 @@ export function UploadTabModal({
         parsedBars && parsedBars.length > 0 ? parsedBars : parseAsciiTabToBars(ascii, effectiveTuning);
       const bars = recomputeBarsMidiForTuning(rawBars, effectiveTuning);
       if (bars.length === 0) {
-        setError(`Could not detect any ${effectiveTuning.stringCount}-string guitar tab bars.`);
+        setError(`Could not detect any ${effectiveTuning.stringCount}-string tab bars.`);
         return;
       }
 
@@ -222,17 +251,67 @@ export function UploadTabModal({
         detectedTitle ||
         selectedFile?.name.replace(/\.(pdf|png|jpe?g|webp|gp|gpx|musicxml|xml)$/i, '') ||
         'Untitled Tab';
+
+      // Preserve all fretted tracks when importing multi-track Guitar Pro / MusicXML files
+      const multiTracks: TabEditorTrack[] | undefined =
+        importedTracks && importedTracks.length > 1
+          ? importedTracks
+              .filter((trk) => trk.bars.length > 0)
+              .map((trk) => ({
+                id: createUid('trk'),
+                name: trk.name,
+                role: trk.role,
+                instrument: trk.instrument,
+                tuning: trk.tuning,
+                bars: recomputeBarsMidiForTuning(trk.bars, trk.tuning),
+                volume: 0.9,
+              }))
+          : undefined;
+      const effectiveInstrument: InstrumentFamily =
+        detectedInstrument ?? inferTuningInstrument(effectiveTuning);
+      const primaryMultiTrack =
+        multiTracks && multiTracks.length > 1
+          ? (multiTracks.find(
+              (trk) =>
+                trk.tuning?.stringCount === effectiveTuning.stringCount &&
+                trk.instrument === effectiveInstrument,
+            ) ?? multiTracks[0]!)
+          : undefined;
+
+      const resolvedRole: TabTrackRole =
+        primaryMultiTrack?.role ??
+        (effectiveInstrument === 'bass'
+          ? 'bass'
+          : trackRole === 'bass'
+            ? 'rhythm'
+            : trackRole);
+      const trimmedTrackName = trackName.trim();
+      const isUntouchedDefaultName = TRACK_ROLE_OPTIONS.some(
+        (opt) => opt.defaultName.toLowerCase() === trimmedTrackName.toLowerCase(),
+      );
+      const defaultNameForResolvedRole =
+        TRACK_ROLE_OPTIONS.find((opt) => opt.value === resolvedRole)?.defaultName ??
+        (resolvedRole === 'bass' ? 'Bass' : 'Guitar Track');
+      const resolvedTrackName =
+        primaryMultiTrack?.name ??
+        (!trimmedTrackName || (isUntouchedDefaultName && resolvedRole !== trackRole)
+          ? defaultNameForResolvedRole
+          : trimmedTrackName);
+
       const freshDoc: CustomTabDocument = {
         id: createUid('tabdoc'),
         title: finalTitle,
         artist: songArtist.trim() || detectedArtist || formatTuningShortName(effectiveTuning),
         folderId: targetFolderId || null,
         bpm: resolvedBpm.bpm,
-        tuning: effectiveTuning,
-        role: trackRole,
-        trackName: trackName.trim() || 'Guitar Track',
+        tuning: primaryMultiTrack?.tuning ?? effectiveTuning,
+        role: resolvedRole,
+        trackName: resolvedTrackName,
         ...(sourceFileName ? { sourceFileName } : {}),
-        bars,
+        bars: primaryMultiTrack?.bars ?? bars,
+        ...(multiTracks && multiTracks.length > 1 && primaryMultiTrack
+          ? { tracks: multiTracks, activeTrackId: primaryMultiTrack.id }
+          : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -454,14 +533,21 @@ export function UploadTabModal({
         </>
       ) : (
         <label className={styles.field}>
-          <span>{tabTuning.stringCount}-String ASCII Guitar Tab</span>
+          <span>
+            {tabTuning.stringCount}-String ASCII{' '}
+            {inferTuningInstrument(tabTuning) === 'bass' ? 'Bass' : 'Guitar'} Tab
+          </span>
           <textarea
             rows={8}
             name="asciiTab"
             className="mono-tabular"
             value={asciiInput}
             onChange={(e) => setAsciiInput(e.target.value)}
-            placeholder={`e|----------------|\nB|----------------|\nG|----------------|\nD|--------5---7---|\nA|----3---3---5---|\nE|0-0-------------|`}
+            placeholder={
+              inferTuningInstrument(tabTuning) === 'bass'
+                ? `G|----------------|\nD|--------5---7---|\nA|----3---3---5---|\nE|0-0-------------|`
+                : `e|----------------|\nB|----------------|\nG|----------------|\nD|--------5---7---|\nA|----3---3---5---|\nE|0-0-------------|`
+            }
           />
         </label>
       )}

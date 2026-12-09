@@ -26,6 +26,7 @@ import {
   getActiveDocumentTrack,
   getDocumentTracks,
   removeTrackFromDocument,
+  resolveTrackInstrument,
   selectActiveTrack,
   updateActiveTrackBars,
   updateActiveTrackTuning,
@@ -336,7 +337,14 @@ export default function TabBuilderPage() {
 
     const backingTracks = docTracks
       .filter((t) => t.id !== activeTrack.id && isTrackAudible(t))
-      .map((t) => ({ bars: t.bars, volume: t.volume ?? 0.85 }));
+      .map((t) => ({
+        bars: t.bars,
+        volume: t.volume ?? 0.85,
+        capo: t.capo,
+        autoLetRing: t.autoLetRing,
+        instrument: resolveTrackInstrument(t, workingTab.tuning),
+      }));
+    const activeTrackInstrument = resolveTrackInstrument(activeTrack, workingTab.tuning);
     const activeTrackMuted = !isTrackAudible(activeTrack);
 
     const handleChangeActiveTabTuning = (nextTuning: GuitarTuningConfig) => {
@@ -438,7 +446,11 @@ export default function TabBuilderPage() {
           </div>
 
           <div className={styles.editorHeaderMeta}>
-            <TabTuningControl value={activeTabTuning} onChange={handleChangeActiveTabTuning} />
+            <TabTuningControl
+              value={activeTabTuning}
+              instrument={activeTrackInstrument}
+              onChange={handleChangeActiveTabTuning}
+            />
 
             <label className={styles.folderPickerLabel}>
               <span>Folder</span>
@@ -464,7 +476,9 @@ export default function TabBuilderPage() {
           onSelectTrack={(trackId) => updateDraftTab((cur) => selectActiveTrack(cur, trackId))}
           onAddTrack={() =>
             updateDraftTab((cur) =>
-              addTrackToDocument(cur, `Guitar ${getDocumentTracks(cur).length + 1}`, 'lead'),
+              addTrackToDocument(cur, '', activeTrackInstrument === 'bass' ? 'bass' : 'lead', {
+                instrument: activeTrackInstrument,
+              }),
             )
           }
           onRenameTrack={(trackId, name) =>
@@ -499,6 +513,7 @@ export default function TabBuilderPage() {
           bars={activeTrack.bars}
           backingTracks={backingTracks}
           allTracks={docTracks}
+          activeTrackInstrument={activeTrackInstrument}
           activeTrackMuted={activeTrackMuted}
           capo={activeTrack.capo ?? workingTab.capo ?? 0}
           autoLetRing={Boolean(activeTrack.autoLetRing ?? workingTab.autoLetRing)}

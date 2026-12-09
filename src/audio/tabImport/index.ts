@@ -4,6 +4,7 @@
  *   Tier 1 — Native Vector PDF (Guitar Pro / MuseScore / LilyPond / guitarist.tools, >99% F1, <200 ms)
  *   Tier 2 — Gemini Vision + Local OMR-as-Context (Ultimate Guitar, raster/scanned PDFs & tab images/screenshots)
  */
+import type { InstrumentFamily } from '../../domain/modes/types';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import {
   importTabImage,
@@ -12,10 +13,14 @@ import {
   type PdfTabParseResult,
 } from '../pdfTabImporter';
 import { parseGuitarProFile } from './guitarProParser';
-import { parseMusicXmlTab } from './musicXmlParser';
+import { parseMusicXmlTab, type ImportedTabTrack } from './musicXmlParser';
+
+export type { ImportedTabTrack } from './musicXmlParser';
 
 export interface UnifiedTabImportResult extends PdfTabParseResult {
   readonly tuning?: GuitarTuningConfig;
+  readonly instrument?: InstrumentFamily;
+  readonly tracks?: readonly ImportedTabTrack[];
   readonly meanConfidence?: number;
   readonly lowConfidenceCount?: number;
 }
@@ -36,29 +41,34 @@ export function isTabImageFile(file: Pick<File, 'name' | 'type'>): boolean {
   );
 }
 
-/** Imports a guitar tab from `.gp`/`.gpx`, `.musicxml`/`.xml`, `.pdf`, or tab images (`.png`/`.jpg`/`.webp`). */
+/** Imports a guitar or bass tab from `.gp`/`.gpx`, `.musicxml`/`.xml`, `.pdf`, or tab images (`.png`/`.jpg`/`.webp`). */
 export async function importTabFromFile(
   file: File,
   geminiApiKey?: string,
   onProgress?: (progress: PdfImportProgress) => void,
+  preferredInstrument?: InstrumentFamily,
 ): Promise<UnifiedTabImportResult> {
   const lower = file.name.toLowerCase();
 
   if (lower.endsWith('.gp') || lower.endsWith('.gpx')) {
     onProgress?.({ phase: 'parsing', message: 'Parsing Guitar Pro archive…', logs: ['Tier 0: Reading Guitar Pro (.gp/.gpx) archive'] });
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const parsed = await parseGuitarProFile(bytes);
+    const parsed = await parseGuitarProFile(bytes, { preferredInstrument });
+    const trackSummary =
+      parsed.tracks.length > 1 ? ` across ${parsed.tracks.length} tracks` : '';
     onProgress?.({
       phase: 'done',
-      message: `Imported ${parsed.bars.length} lossless bars from Guitar Pro`,
+      message: `Imported ${parsed.bars.length} lossless bars${trackSummary} from Guitar Pro`,
       barsDetected: parsed.bars.length,
-      logs: [`Success: parsed ${parsed.bars.length} bars from Guitar Pro`],
+      logs: [`Success: parsed ${parsed.bars.length} bars${trackSummary} from Guitar Pro`],
     });
     return {
       title: parsed.title || file.name.replace(/\.gpx?$/i, ''),
       artist: parsed.artist,
       bpm: parsed.bpm,
       tuning: parsed.tuning,
+      instrument: parsed.instrument,
+      tracks: parsed.tracks,
       ascii: parsed.ascii,
       bars: parsed.bars,
       method: 'local-guitarpro',
@@ -70,18 +80,22 @@ export async function importTabFromFile(
   if (lower.endsWith('.musicxml') || lower.endsWith('.xml')) {
     onProgress?.({ phase: 'parsing', message: 'Parsing MusicXML score…', logs: ['Tier 0: Reading MusicXML score'] });
     const xml = await file.text();
-    const parsed = parseMusicXmlTab(xml);
+    const parsed = parseMusicXmlTab(xml, { preferredInstrument });
+    const trackSummary =
+      parsed.tracks.length > 1 ? ` across ${parsed.tracks.length} tracks` : '';
     onProgress?.({
       phase: 'done',
-      message: `Imported ${parsed.bars.length} lossless bars from MusicXML`,
+      message: `Imported ${parsed.bars.length} lossless bars${trackSummary} from MusicXML`,
       barsDetected: parsed.bars.length,
-      logs: [`Success: parsed ${parsed.bars.length} bars from MusicXML`],
+      logs: [`Success: parsed ${parsed.bars.length} bars${trackSummary} from MusicXML`],
     });
     return {
       title: parsed.title || file.name.replace(/\.(musicxml|xml)$/i, ''),
       artist: parsed.artist,
       bpm: parsed.bpm,
       tuning: parsed.tuning,
+      instrument: parsed.instrument,
+      tracks: parsed.tracks,
       ascii: parsed.ascii,
       bars: parsed.bars,
       method: 'local-musicxml',

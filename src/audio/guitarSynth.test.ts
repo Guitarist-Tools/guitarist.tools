@@ -3,6 +3,7 @@ import {
   getMetronomeClicksForStep,
   resolvePlayStartPos,
   resolveSeekWithLoop,
+  resolveTrackSynthInstrument,
   shouldUseBassPluckSynth,
   type TabLoopRange,
 } from './guitarSynth';
@@ -135,5 +136,10 @@ describe('shouldUseBassPluckSynth', () => {
     expect(shouldUseBassPluckSynth('bass')).toBe(true);
     expect(shouldUseBassPluckSynth('guitar', true)).toBe(true);
     expect(shouldUseBassPluckSynth(undefined, true)).toBe(true);
+    // Explicit per-track instrument overrides global rig voicing for multi-track Guitar + Bass playback
+    expect(resolveTrackSynthInstrument('guitar', 'bass')).toBe('bass');
+    expect(resolveTrackSynthInstrument('bass', 'guitar')).toBe('guitar');
+    expect(shouldUseBassPluckSynth('bass', false, 'guitar')).toBe(false);
+    expect(shouldUseBassPluckSynth('guitar', false, 'bass')).toBe(true);
   });
 });

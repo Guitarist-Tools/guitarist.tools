@@ -1,6 +1,7 @@
+import type { InstrumentFamily } from '../domain/modes/types';
 import type { CustomTabDocument } from '../domain/tabBuilder';
 import type { TabBar, TabTrackRole, UploadedTabSong } from '../domain/tabModel';
-import type { GuitarTuningConfig } from '../domain/tuning';
+import { inferTuningInstrument, type GuitarTuningConfig } from '../domain/tuning';
 import {
   normalizeLoopRange,
   type TabLoopRange,
@@ -21,6 +22,7 @@ export interface SyncedTabCandidate {
   readonly artist: string;
   readonly trackName: string;
   readonly role: TabTrackRole;
+  readonly instrument?: InstrumentFamily;
   readonly bpm: number;
   readonly tuning?: GuitarTuningConfig;
   readonly bars: readonly TabBar[];
@@ -74,6 +76,25 @@ const NOISE_WORDS = new Set([
   'an',
 ]);
 
+function fallbackTrackNameForRole(role: TabTrackRole): string {
+  if (role === 'rhythm') return 'Rhythm Guitar';
+  if (role === 'lead') return 'Lead Guitar';
+  if (role === 'solo') return 'Solo Section';
+  if (role === 'bass') return 'Bass';
+  return 'Tab';
+}
+
+function inferCandidateInstrument(
+  role: TabTrackRole,
+  tuning?: GuitarTuningConfig,
+  explicit?: InstrumentFamily,
+): InstrumentFamily | undefined {
+  if (explicit === 'bass' || explicit === 'guitar') return explicit;
+  if (role === 'bass') return 'bass';
+  if (tuning) return inferTuningInstrument(tuning);
+  return undefined;
+}
+
 /** Collects all playable tab tracks from both the Tabs Library and Tab Builder. */
 export function collectAvailableTabCandidates(
   tabSongs: readonly UploadedTabSong[],
@@ -84,6 +105,7 @@ export function collectAvailableTabCandidates(
   for (const song of tabSongs) {
     for (const track of song.tracks) {
       if (track.bars.length === 0) continue;
+      const instrument = inferCandidateInstrument(track.role, track.tuning);
       candidates.push({
         key: `tabs:${song.id}:${track.id}`,
         songId: song.id,
@@ -92,6 +114,7 @@ export function collectAvailableTabCandidates(
         artist: song.artist,
         trackName: track.name,
         role: track.role,
+        ...(instrument ? { instrument } : {}),
         bpm: track.bpm || song.bpm || 120,
         tuning: track.tuning,
         bars: track.bars,
@@ -101,16 +124,43 @@ export function collectAvailableTabCandidates(
   }
 
   for (const doc of customTabs) {
+    if (doc.tracks && doc.tracks.length > 1) {
+      for (const track of doc.tracks) {
+        if (track.bars.length === 0) continue;
+        const role = track.role ?? 'custom';
+        const trackTuning = track.tuning ?? doc.tuning;
+        const instrument = inferCandidateInstrument(role, trackTuning, track.instrument);
+        candidates.push({
+          key: `builder:${doc.id}:${track.id}`,
+          songId: doc.id,
+          trackId: track.id,
+          title: doc.title,
+          artist: doc.artist,
+          trackName: track.name.trim() || fallbackTrackNameForRole(role),
+          role,
+          ...(instrument ? { instrument } : {}),
+          bpm: doc.bpm || 120,
+          tuning: trackTuning,
+          bars: track.bars,
+          source: 'builder',
+        });
+      }
+      continue;
+    }
+
     if (doc.bars.length === 0) continue;
     const role = doc.role ?? 'custom';
+    const singleTrack = doc.tracks?.[0];
+    const instrument = inferCandidateInstrument(role, doc.tuning, singleTrack?.instrument);
     candidates.push({
       key: `builder:${doc.id}`,
       songId: doc.id,
       trackId: doc.id,
       title: doc.title,
       artist: doc.artist,
-      trackName: doc.trackName?.trim() || (role === 'rhythm' ? 'Rhythm Guitar' : role === 'lead' ? 'Lead Guitar' : role === 'solo' ? 'Solo Section' : 'Tab'),
+      trackName: doc.trackName?.trim() || fallbackTrackNameForRole(role),
       role,
+      ...(instrument ? { instrument } : {}),
       bpm: doc.bpm || 120,
       tuning: doc.tuning,
       bars: doc.bars,

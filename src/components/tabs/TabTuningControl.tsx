@@ -1,15 +1,18 @@
 import { useId, useRef } from 'react';
+import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   changeTuningStringCount,
   formatTuningNotesLowToHigh,
   getTuningConfigByPresetId,
-  getTuningPresetsForStringCount,
+  getTuningPresetsForInstrument,
   getTuningStringsLowToHigh,
+  inferTuningInstrument,
   MAX_OPEN_STRING_MIDI,
   MIN_OPEN_STRING_MIDI,
   setTuningStringMidi,
   type GuitarStringCount,
   type GuitarTuningConfig,
+  type GuitarTuningPreset,
 } from '../../domain/tuning';
 import styles from './TabTuningControl.module.css';
 
@@ -17,17 +20,48 @@ export interface TabTuningControlProps {
   value: GuitarTuningConfig;
   onChange: (next: GuitarTuningConfig) => void;
   showLabel?: boolean;
+  /** Optional hint to order 6-string Guitar vs Bass presets; defaults to inferring from `value`. */
+  instrument?: InstrumentFamily;
+}
+
+function renderPresetOption(preset: GuitarTuningPreset) {
+  const notes = formatTuningNotesLowToHigh({
+    stringCount: preset.stringCount,
+    presetId: preset.id,
+    midiNotes: preset.midiNotes,
+    instrument: preset.instrument,
+  });
+  return (
+    <option key={preset.id} value={preset.id}>
+      {preset.name} ({notes})
+    </option>
+  );
 }
 
 /**
- * Compact inline 6/7/8-string & tuning selector for tab editors, players, and upload modals,
+ * Compact inline 4/5/6/7/8-string & tuning selector for tab editors, players, and upload modals,
  * with a native Popover for optional per-string custom tuning.
  */
-export function TabTuningControl({ value, onChange, showLabel = false }: TabTuningControlProps) {
+export function TabTuningControl({
+  value,
+  onChange,
+  showLabel = false,
+  instrument,
+}: TabTuningControlProps) {
   const popoverId = useId();
   const popoverRef = useRef<HTMLDivElement | null>(null);
-  const presets = getTuningPresetsForStringCount(value.stringCount);
+  const activeInstrument = instrument ?? inferTuningInstrument(value);
   const stringsLowToHigh = getTuningStringsLowToHigh(value);
+
+  const isSixString = value.stringCount === 6;
+  const guitarSixPresets = isSixString ? getTuningPresetsForInstrument('guitar', 6) : [];
+  const bassSixPresets = isSixString ? getTuningPresetsForInstrument('bass', 6) : [];
+  const singleGroupPresets = isSixString
+    ? []
+    : getTuningPresetsForInstrument(
+        value.stringCount === 4 || value.stringCount === 5 ? 'bass' : 'guitar',
+        value.stringCount,
+      );
 
   const togglePopover = () => {
     const el = popoverRef.current as
@@ -45,10 +79,18 @@ export function TabTuningControl({ value, onChange, showLabel = false }: TabTuni
             value={value.stringCount}
             onChange={(e) => {
               const count = Number(e.target.value) as GuitarStringCount;
-              onChange(changeTuningStringCount(value, count));
+              const targetInstrument: InstrumentFamily =
+                count === 4 || count === 5
+                  ? 'bass'
+                  : count === 7 || count === 8
+                    ? 'guitar'
+                    : activeInstrument;
+              onChange(changeTuningStringCount(value, count, targetInstrument));
             }}
-            aria-label="Guitar string count"
+            aria-label="String count"
           >
+            <option value={4}>4-Str</option>
+            <option value={5}>5-Str</option>
             <option value={6}>6-Str</option>
             <option value={7}>7-Str</option>
             <option value={8}>8-Str</option>
@@ -64,20 +106,31 @@ export function TabTuningControl({ value, onChange, showLabel = false }: TabTuni
               const preset = getTuningConfigByPresetId(e.target.value);
               if (preset) onChange(preset);
             }}
-            aria-label="Tab guitar tuning"
+            aria-label="Tab tuning"
           >
-            {presets.map((preset) => {
-              const notes = formatTuningNotesLowToHigh({
-                stringCount: preset.stringCount,
-                presetId: preset.id,
-                midiNotes: preset.midiNotes,
-              });
-              return (
-                <option key={preset.id} value={preset.id}>
-                  {preset.name} ({notes})
-                </option>
-              );
-            })}
+            {isSixString ? (
+              activeInstrument === 'bass' ? (
+                <>
+                  <optgroup label="6-String Bass">
+                    {bassSixPresets.map(renderPresetOption)}
+                  </optgroup>
+                  <optgroup label="6-String Guitar">
+                    {guitarSixPresets.map(renderPresetOption)}
+                  </optgroup>
+                </>
+              ) : (
+                <>
+                  <optgroup label="6-String Guitar">
+                    {guitarSixPresets.map(renderPresetOption)}
+                  </optgroup>
+                  <optgroup label="6-String Bass">
+                    {bassSixPresets.map(renderPresetOption)}
+                  </optgroup>
+                </>
+              )
+            ) : (
+              singleGroupPresets.map(renderPresetOption)
+            )}
             {value.presetId === 'custom' && (
               <option value="custom">Custom ({formatTuningNotesLowToHigh(value)})</option>
             )}

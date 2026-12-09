@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  collectAvailableTabCandidates,
   collectSongSectionOptions,
   findBestMatchingTabCandidate,
   resolveSyncedTabCursor,
@@ -9,6 +10,8 @@ import {
   type SyncedBarTiming,
   type SyncedTabCandidate,
 } from './tabSyncMath';
+import { createBlankTabDocument } from '../domain/tabBuilder';
+import { addTrackToDocument } from '../domain/tabTracks';
 import { MIN_TRACK_LOOP_SEC } from './trackLoopMath';
 import type { TabBar } from '../domain/tabModel';
 
@@ -318,5 +321,22 @@ describe('tabSyncMath', () => {
     );
     expect(inverted?.startTime).toBeCloseTo(10.5, 4);
     expect(inverted?.endTime).toBeCloseTo(13.0, 4);
+  });
+
+  it('expands multi-track Tab Builder documents into per-track Guitar & Bass candidates while preserving single-track keys', () => {
+    const singleDoc = createBlankTabDocument('Single Riff', 'Soloist', 120);
+    let multiDoc = createBlankTabDocument('Full Song', 'Band', 132);
+    multiDoc = addTrackToDocument(multiDoc, 'Bass Line', 'bass');
+
+    const collected = collectAvailableTabCandidates([], [singleDoc, multiDoc]);
+    expect(collected.map((c) => c.key)).toEqual([
+      `builder:${singleDoc.id}`,
+      `builder:${multiDoc.id}:${multiDoc.tracks![0]!.id}`,
+      `builder:${multiDoc.id}:${multiDoc.tracks![1]!.id}`,
+    ]);
+    const bassCand = collected.find((c) => c.role === 'bass')!;
+    expect(bassCand.instrument).toBe('bass');
+    expect(bassCand.tuning?.stringCount).toBe(4);
+    expect(bassCand.trackName).toBe('Bass Line');
   });
 });

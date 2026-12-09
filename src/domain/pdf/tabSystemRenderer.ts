@@ -35,7 +35,7 @@ export function measureSystemHeight(system: LaidOutSystem): number {
   return headerH + artH + getStaffHeight(system.stringCount) + RHYTHM_ROW_HEIGHT + pmH + SYSTEM_BOTTOM_GAP;
 }
 
-/** Renders one complete engraved 6-, 7-, or 8-string guitar TAB system onto `canvas` starting at `topY`. */
+/** Renders one complete engraved 4-, 5-, 6-, 7-, or 8-string TAB system onto `canvas` starting at `topY`. */
 export function renderTabSystem(
   canvas: PdfPageCanvas,
   system: LaidOutSystem,
@@ -78,17 +78,24 @@ function drawStaffLinesAndClef(
   // Left outer barline spanning strictly from string 1 to the lowest string
   canvas.drawLine(leftX, staffTopY, leftX, staffBottomY, { width: 1.15, color: BARLINE_COLOR });
 
-  // Vertical T / A / B clef centered across any 6/7/8-string staff
+  // Vertical T / A / B clef scaled cleanly across any 4/5/6/7/8-string staff without overlap
   const tabX = leftX + 9.5;
   const centerY = staffTopY + staffH / 2;
-  const letterGap = Math.min(13, staffH * 0.28);
-  canvas.drawRect(tabX - 4.5, staffTopY + 2, 9, staffH - 4, { fill: WHITE });
+  const tabFontSize = Math.min(9.2, Math.max(6.0, staffH * 0.27));
+  const letterGap = Math.min(13, Math.max(tabFontSize * 1.02, staffH * 0.29));
+  const baselineOffset = tabFontSize * 0.35;
+  const padY = Math.min(2, staffH * 0.06);
+  canvas.drawRect(tabX - 4.5, staffTopY + padY, 9, Math.max(4, staffH - padY * 2), { fill: WHITE });
   const tabLetters = ['T', 'A', 'B'] as const;
-  const letterYs = [centerY - letterGap + 3.2, centerY + 3.2, centerY + letterGap + 3.2];
+  const letterYs = [
+    centerY - letterGap + baselineOffset,
+    centerY + baselineOffset,
+    centerY + letterGap + baselineOffset,
+  ];
   for (let i = 0; i < 3; i++) {
     canvas.drawText(tabLetters[i]!, tabX, letterYs[i]!, {
       font: 'F2',
-      size: 9.2,
+      size: tabFontSize,
       color: INK_DARK,
       align: 'center',
     });
@@ -96,7 +103,8 @@ function drawStaffLinesAndClef(
 
   if (system.systemIndex === 0) {
     const initialBeats = system.bars[0]?.bar.beats ?? 4;
-    drawTimeSignature(canvas, leftX + 24, staffTopY, staffH, initialBeats);
+    const initialBeatType = system.bars[0]?.bar.beatType ?? 4;
+    drawTimeSignature(canvas, leftX + 24, staffTopY, staffH, initialBeats, initialBeatType);
   }
 }
 
@@ -106,18 +114,28 @@ function drawTimeSignature(
   staffTopY: number,
   staffH: number,
   beats: number,
+  beatType = 4,
 ): void {
   const midY = staffTopY + staffH / 2;
-  canvas.drawRect(centerX - 5.5, midY - 14.5, 11, 29, { fill: WHITE });
-  canvas.drawText(String(beats), centerX, midY - 1.3, {
+  const tsFontSize = Math.min(14, Math.max(9.2, staffH * 0.42));
+  const boxH = Math.min(29, Math.max(16, staffH - 2));
+  const numW = Math.max(
+    measurePdfTextWidth(String(beats), 'F5', tsFontSize),
+    measurePdfTextWidth(String(beatType), 'F5', tsFontSize),
+  );
+  const boxW = Math.max(11, numW + 2.5);
+  const topBaseline = midY - Math.max(0.8, tsFontSize * 0.09);
+  const bottomBaseline = midY + tsFontSize * 0.92;
+  canvas.drawRect(centerX - boxW / 2, midY - boxH / 2, boxW, boxH, { fill: WHITE });
+  canvas.drawText(String(beats), centerX, topBaseline, {
     font: 'F5',
-    size: 14,
+    size: tsFontSize,
     color: INK_DARK,
     align: 'center',
   });
-  canvas.drawText('4', centerX, midY + 12.9, {
+  canvas.drawText(String(beatType), centerX, bottomBaseline, {
     font: 'F5',
-    size: 14,
+    size: tsFontSize,
     color: INK_DARK,
     align: 'center',
   });
@@ -138,7 +156,14 @@ function renderMeasure(
 
   drawMeasureHeader(canvas, bar, barX, topY + headerH - 3);
   if (showTimeSignature) {
-    drawTimeSignature(canvas, barX + 9, staffTopY, staffBottomY - staffTopY, bar.beats ?? 4);
+    drawTimeSignature(
+      canvas,
+      barX + 9,
+      staffTopY,
+      staffBottomY - staffTopY,
+      bar.beats ?? 4,
+      bar.beatType ?? 4,
+    );
   }
 
   const contentLeft = barX + BAR_INNER_PAD_X + (showTimeSignature ? TIME_SIG_INSET : 0);

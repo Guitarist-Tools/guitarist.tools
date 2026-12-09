@@ -108,11 +108,13 @@ import {
   toggleNoteTrill,
   toggleSmartLegato,
 } from '../../domain/tabGp8Ops';
+import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   DEFAULT_TAB_METRONOME,
   isPosInLoopRange,
   resolvePlayStartPos,
   TabPlaybackEngine,
+  type BackingTabTrack,
   type TabLoopRange,
   type TabMetronomeConfig,
 } from '../../audio/guitarSynth';
@@ -141,8 +143,9 @@ export interface TabBuilderEditorProps {
     readonly trackName?: string;
   };
   bars: TabBar[];
-  backingTracks?: Array<{ bars: TabBar[]; volume: number; capo?: number; autoLetRing?: boolean }>;
+  backingTracks?: BackingTabTrack[];
   allTracks?: readonly { readonly name: string; readonly bars: readonly TabBar[] }[];
+  activeTrackInstrument?: InstrumentFamily;
   activeTrackMuted?: boolean;
   capo?: number;
   autoLetRing?: boolean;
@@ -168,6 +171,7 @@ export function TabBuilderEditor({
   bars,
   backingTracks,
   allTracks,
+  activeTrackInstrument,
   activeTrackMuted = false,
   capo: capoProp,
   autoLetRing: autoLetRingProp,
@@ -203,7 +207,11 @@ export function TabBuilderEditor({
   const canvasId = useId();
   const engineRef = useRef<TabPlaybackEngine | null>(null);
 
-  const [cursor, setCursor] = useState<TabCursor>({ barIndex: 0, stepInBar: 0, stringIndex: 5 });
+  const [cursor, setCursor] = useState<TabCursor>(() => ({
+    barIndex: 0,
+    stepInBar: 0,
+    stringIndex: Math.max(0, tuning.stringCount - 1),
+  }));
   const [selection, setSelection] = useState<TabSelectionRange | null>(null);
   const [editingLabelBarIndex, setEditingLabelBarIndex] = useState<number | null>(null);
   const [editingTempoBarIndex, setEditingTempoBarIndex] = useState<number | null>(null);
@@ -467,6 +475,7 @@ export function TabBuilderEditor({
     engineRef.current?.configure({
       bars,
       backingTracks,
+      activeTrackInstrument,
       activeTrackMuted,
       capo: effectiveCapo,
       autoLetRing: effectiveAutoLetRing,
@@ -481,6 +490,7 @@ export function TabBuilderEditor({
     });
   }, [
     activeLoopRange,
+    activeTrackInstrument,
     activeTrackMuted,
     backingTracks,
     bars,

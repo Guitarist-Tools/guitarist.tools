@@ -21,15 +21,39 @@ import { synthesizeBassPluckBuffer } from './bassSynth';
 import { PedalboardAudioChain, synthesizeGuitarPluckBuffer } from './pedalboardGraph';
 
 /**
+ * Resolves whether a voice should synthesize as `'bass'` or `'guitar'`.
+ * Explicit `forceBass` or per-track `trackInstrument` takes precedence over the global rig voicing
+ * so multi-track Guitar + Bass playback stays authentic while Drop D / 7-str / 8-str guitar tabs keep guitar DI timbre.
+ */
+export function resolveTrackSynthInstrument(
+  voicing: InstrumentFamily | undefined,
+  trackInstrument?: InstrumentFamily,
+  forceBass = false,
+): InstrumentFamily {
+  if (forceBass) return 'bass';
+  if (trackInstrument === 'bass' || trackInstrument === 'guitar') return trackInstrument;
+  return voicing === 'bass' ? 'bass' : 'guitar';
+}
+
+/**
  * Determines whether note synthesis should route through `synthesizeBassPluckBuffer` rather than
- * guitar DI samples/Karplus-Strong. Strictly follows rig voicing or an explicit bass-track override
- * so Drop D / 7-string / 8-string guitar riffs (`MIDI < 40`) keep authentic guitar DI timbre.
+ * guitar DI samples/Karplus-Strong. Strictly follows rig voicing, track instrument, or an explicit
+ * bass override so Drop D / 7-string / 8-string guitar riffs (`MIDI < 40`) keep authentic guitar DI timbre.
  */
 export function shouldUseBassPluckSynth(
   voicing: InstrumentFamily | undefined,
   forceBass = false,
+  trackInstrument?: InstrumentFamily,
 ): boolean {
-  return forceBass || voicing === 'bass';
+  return resolveTrackSynthInstrument(voicing, trackInstrument, forceBass) === 'bass';
+}
+
+export interface BackingTabTrack {
+  bars: TabBar[];
+  volume: number;
+  capo?: number;
+  autoLetRing?: boolean;
+  instrument?: InstrumentFamily;
 }
 
 export interface TabPos {
@@ -194,6 +218,12 @@ function fadeOutGainSmoothly(param: AudioParam, now: number, fadeSec: number): v
 export class TabPlaybackEngine {
   private ctx: AudioContext | null = null;
   private chain: PedalboardAudioChain | null = null;
+  /** Lightweight zero-NAM secondary bus for synchronized multi-track backing playback. */
+  private secondaryGate: GainNode | null = null;
+  private secondaryMaster: GainNode | null = null;
+  private secondaryBassIn: AudioNode | null = null;
+  private secondaryGuitarIn: AudioNode | null = null;
+  private secondaryNodes: AudioNode[] = [];
   private clickBus: GainNode | null = null;
   private sampleBank: GuitarDiSampleBank | null = null;
   private pluckCache = new Map<string, AudioBuffer>();
@@ -203,7 +233,8 @@ export class TabPlaybackEngine {
   private lastBoardSig = '';
 
   private bars: TabBar[] = [];
-  private backingTracks: Array<{ bars: TabBar[]; volume: number; capo?: number; autoLetRing?: boolean }> = [];
+  private backingTracks: BackingTabTrack[] = [];
+  private activeTrackInstrument: InstrumentFamily | undefined = undefined;
   private activeTrackMuted = false;
   private capo = 0;
   private autoLetRing = false;
@@ -239,7 +270,8 @@ export class TabPlaybackEngine {
 
   public configure(opts: {
     bars: TabBar[];
-    backingTracks?: Array<{ bars: TabBar[]; volume: number; capo?: number; autoLetRing?: boolean }>;
+    backingTracks?: BackingTabTrack[];
+    activeTrackInstrument?: InstrumentFamily;
     activeTrackMuted?: boolean;
     capo?: number;
     autoLetRing?: boolean;
@@ -256,6 +288,7 @@ export class TabPlaybackEngine {
     this.bars = opts.bars;
     this.playbackOrder = buildPlaybackBarOrder(opts.bars);
     this.backingTracks = opts.backingTracks ?? [];
+    this.activeTrackInstrument = opts.activeTrackInstrument;
     this.activeTrackMuted = Boolean(opts.activeTrackMuted);
     this.capo = Math.max(0, Math.min(12, Math.round(opts.capo ?? 0)));
     this.autoLetRing = Boolean(opts.autoLetRing);
@@ -329,6 +362,7 @@ export class TabPlaybackEngine {
       this.loopIteration = 0;
       this.isPlaying = true;
       this.chain?.setOutputGate(true, 0.008);
+      this.setSecondaryBusGate(true, 0.008);
       if (this.clickBus) {
         try {
           this.clickBus.disconnect();
@@ -404,8 +438,9 @@ export class TabPlaybackEngine {
       }
       this.clickBus = null;
     }
-    // Smoothly fade the pedalboard output gate before choking voices so NAM / reverb tails never pop
+    // Smoothly fade both output gates before choking voices so NAM / reverb / backing tails never pop
     this.chain?.setOutputGate(false, 0.018);
+    this.setSecondaryBusGate(false, 0.018);
     this.chokeAllStrings();
   }
 
@@ -446,7 +481,105 @@ export class TabPlaybackEngine {
     this.stop();
     this.chain?.dispose();
     this.chain = null;
+    this.disposeSecondaryBus();
     this.pluckCache.clear();
+  }
+
+  private setSecondaryBusGate(open: boolean, rampSec: number): void {
+    if (!this.ctx || !this.secondaryGate) return;
+    const now = this.ctx.currentTime;
+    const param = this.secondaryGate.gain;
+    const target = open ? 1 : 0;
+    const paramWithHold = param as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam };
+    if (typeof paramWithHold.cancelAndHoldAtTime === 'function') {
+      paramWithHold.cancelAndHoldAtTime(now);
+    } else {
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(param.value, now);
+    }
+    param.linearRampToValueAtTime(target, now + Math.max(0.004, rampSec));
+  }
+
+  private ensureSecondaryBus(): void {
+    if (!this.ctx || this.secondaryMaster) return;
+    const ctx = this.ctx;
+    const gate = ctx.createGain();
+    gate.gain.setValueAtTime(1, ctx.currentTime);
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(this.volume * 0.85, ctx.currentTime);
+
+    const nodes: AudioNode[] = [gate, master];
+    let tail: AudioNode = master;
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -10;
+      comp.knee.value = 12;
+      comp.ratio.value = 3;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.12;
+      master.connect(comp);
+      tail = comp;
+      nodes.push(comp);
+    }
+    gate.connect(master);
+    tail.connect(ctx.destination);
+
+    // Lightweight zero-NAM EQ voicing for backing bass (25 Hz HPF + warm low shelf + 2.8 kHz LPF)
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const bassHp = ctx.createBiquadFilter();
+      bassHp.type = 'highpass';
+      bassHp.frequency.value = 25;
+      bassHp.Q.value = 0.707;
+      const bassBody = ctx.createBiquadFilter();
+      bassBody.type = 'lowshelf';
+      bassBody.frequency.value = 85;
+      bassBody.gain.value = 2.5;
+      const bassLp = ctx.createBiquadFilter();
+      bassLp.type = 'lowpass';
+      bassLp.frequency.value = 2800;
+      bassLp.Q.value = 0.75;
+      bassHp.connect(bassBody);
+      bassBody.connect(bassLp);
+      bassLp.connect(gate);
+      this.secondaryBassIn = bassHp;
+      nodes.push(bassHp, bassBody, bassLp);
+
+      // Lightweight zero-NAM EQ voicing for backing guitar (90 Hz HPF + warm cab-style 4.2 kHz LPF)
+      const gtrHp = ctx.createBiquadFilter();
+      gtrHp.type = 'highpass';
+      gtrHp.frequency.value = 90;
+      gtrHp.Q.value = 0.707;
+      const gtrLp = ctx.createBiquadFilter();
+      gtrLp.type = 'lowpass';
+      gtrLp.frequency.value = 4200;
+      gtrLp.Q.value = 0.85;
+      gtrHp.connect(gtrLp);
+      gtrLp.connect(gate);
+      this.secondaryGuitarIn = gtrHp;
+      nodes.push(gtrHp, gtrLp);
+    } else {
+      this.secondaryBassIn = gate;
+      this.secondaryGuitarIn = gate;
+    }
+
+    this.secondaryGate = gate;
+    this.secondaryMaster = master;
+    this.secondaryNodes = nodes;
+  }
+
+  private disposeSecondaryBus(): void {
+    for (const node of this.secondaryNodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // Already disconnected
+      }
+    }
+    this.secondaryNodes = [];
+    this.secondaryGate = null;
+    this.secondaryMaster = null;
+    this.secondaryBassIn = null;
+    this.secondaryGuitarIn = null;
   }
 
   public previewNote(note: TabNote): void {
@@ -457,7 +590,17 @@ export class TabPlaybackEngine {
       await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
       if (!this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.006);
-      this.pluckMidi(note.midiNote, this.ctx.currentTime + 0.015, 1.15, note.technique);
+      this.pluckMidi(
+        note.midiNote,
+        this.ctx.currentTime + 0.015,
+        1.15,
+        note.technique,
+        undefined,
+        1.0,
+        undefined,
+        false,
+        this.activeTrackInstrument,
+      );
     })();
   }
 
@@ -585,6 +728,9 @@ export class TabPlaybackEngine {
   private syncPedalboardAudio(): void {
     if (!this.chain) return;
     this.chain.setVolume(this.volume);
+    if (this.secondaryMaster && this.ctx) {
+      this.secondaryMaster.gain.setTargetAtTime(this.volume * 0.85, this.ctx.currentTime, 0.015);
+    }
     const sig = JSON.stringify(this.pedalboard);
     if (sig !== this.lastBoardSig) {
       this.lastBoardSig = sig;
@@ -597,11 +743,12 @@ export class TabPlaybackEngine {
     technique?: TabNote['technique'],
     minDurSec = 1.8,
     forceBass = false,
+    trackInstrument?: InstrumentFamily,
   ): AudioBuffer | null {
     if (!this.ctx) return null;
     const palmMuted = technique === 'pm';
     const legato = technique === 'h' || technique === 'p';
-    const isBass = shouldUseBassPluckSynth(this.pedalboard.voicing, forceBass);
+    const isBass = shouldUseBassPluckSynth(this.pedalboard.voicing, forceBass, trackInstrument);
     const variant = palmMuted ? 'pm' : legato ? 'leg' : minDurSec > 2.2 ? 'long' : 'open';
     const key = `${isBass ? 'bass' : 'guitar'}:${this.pedalboard.pickup}:${midiNote}:${variant}`;
     let buf = this.pluckCache.get(key);
@@ -919,6 +1066,8 @@ export class TabPlaybackEngine {
               note.stringIndex,
               strokeAccent * noteAccentScale * dynamicMarkScale * (r % 2 === 0 ? 1.0 : 0.9),
               extras,
+              false,
+              this.activeTrackInstrument,
             );
           }
         } else {
@@ -930,13 +1079,16 @@ export class TabPlaybackEngine {
             note.stringIndex,
             strokeAccent * noteAccentScale * dynamicMarkScale,
             extras,
+            false,
+            this.activeTrackInstrument,
           );
         }
       });
     }
 
-    // Schedule synchronized multi-track backing tracks on the exact same Web Audio clock
+    // Schedule synchronized multi-track backing tracks on the zero-NAM secondary Web Audio bus
     if (this.backingTracks.length > 0) {
+      this.ensureSecondaryBus();
       for (let tIdx = 0; tIdx < this.backingTracks.length; tIdx += 1) {
         const bt = this.backingTracks[tIdx]!;
         const btBar = bt.bars[bar.index];
@@ -948,9 +1100,15 @@ export class TabPlaybackEngine {
         if (!btCol) continue;
         const btAttacks = btCol.notes.filter((n) => !n.tied);
         const btCapo = Math.max(0, Math.min(12, Math.round(bt.capo ?? 0)));
+        const btInstrument: InstrumentFamily = bt.instrument ?? 'guitar';
+        const btStepSec =
+          (stepSec * Math.max(1, bar.stepsPerBar)) / Math.max(1, btBar.stepsPerBar);
         btAttacks.forEach((note, idx) => {
           const effectiveTech = note.technique ?? (btCol.isPalmMuted ? 'pm' : undefined);
-          const durSec = Math.max(0.12, (note.durationSteps ?? 1) * stepSec * (bt.autoLetRing ? 2.2 : 1.0));
+          const durSec = Math.max(
+            0.12,
+            (note.durationSteps ?? 1) * btStepSec * (bt.autoLetRing ? 2.2 : 1.0),
+          );
           this.pluckMidi(
             note.midiNote + btCapo,
             time + idx * 0.004,
@@ -969,6 +1127,9 @@ export class TabPlaybackEngine {
               whammy: note.whammy,
               fade: note.fade,
             },
+            btInstrument === 'bass',
+            btInstrument,
+            true,
           );
         });
       }
@@ -1021,6 +1182,8 @@ export class TabPlaybackEngine {
       trillSemitones?: number;
     },
     forceBass = false,
+    trackInstrument?: InstrumentFamily,
+    useSecondaryBus = false,
   ): void {
     if (!this.ctx || !this.chain) return;
 
@@ -1040,8 +1203,15 @@ export class TabPlaybackEngine {
     }
 
     const strokeIdx = this.pickStrokeCount++;
+    const resolvedInstrument = resolveTrackSynthInstrument(
+      this.pedalboard.voicing,
+      trackInstrument,
+      forceBass,
+    );
     const isDoubleTracked =
-      !forceBass && Boolean(this.pedalboard.nam.doubleTrack && this.pedalboard.nam.enabled);
+      !useSecondaryBus &&
+      resolvedInstrument !== 'bass' &&
+      Boolean(this.pedalboard.nam.doubleTrack && this.pedalboard.nam.enabled);
     const createdVoices: ActiveVoiceHandle[] = [];
 
     if (isDoubleTracked) {
@@ -1060,6 +1230,8 @@ export class TabPlaybackEngine {
         },
         extras,
         forceBass,
+        trackInstrument,
+        false,
       );
       const rightOffsetSec = 0.011 + ((strokeIdx % 4) * 0.0012);
       const right = this.scheduleVoiceTake(
@@ -1076,6 +1248,8 @@ export class TabPlaybackEngine {
         },
         extras,
         forceBass,
+        trackInstrument,
+        false,
       );
       if (left) createdVoices.push(left);
       if (right) createdVoices.push(right);
@@ -1094,6 +1268,8 @@ export class TabPlaybackEngine {
         },
         extras,
         forceBass,
+        trackInstrument,
+        useSecondaryBus,
       );
       if (single) createdVoices.push(single);
     }
@@ -1129,6 +1305,8 @@ export class TabPlaybackEngine {
       trillSemitones?: number;
     },
     forceBass = false,
+    trackInstrument?: InstrumentFamily,
+    useSecondaryBus = false,
   ): ActiveVoiceHandle | null {
     if (!this.ctx || !this.chain) return null;
 
@@ -1139,7 +1317,11 @@ export class TabPlaybackEngine {
           ? 7
           : 0;
     const effectiveMidi = midiNote + harmonicShift;
-    const useBassSynth = shouldUseBassPluckSynth(this.pedalboard.voicing, forceBass);
+    const useBassSynth = shouldUseBassPluckSynth(
+      this.pedalboard.voicing,
+      forceBass,
+      trackInstrument,
+    );
     const realSample = useBassSynth
       ? null
       : this.sampleBank?.getNoteSample(
@@ -1149,7 +1331,13 @@ export class TabPlaybackEngine {
         );
     const buffer =
       realSample?.buffer ??
-      this.getPluckBuffer(effectiveMidi, extras?.dead ? 'pm' : technique, durSec, forceBass);
+      this.getPluckBuffer(
+        effectiveMidi,
+        extras?.dead ? 'pm' : technique,
+        durSec,
+        forceBass,
+        trackInstrument,
+      );
     if (!buffer) return null;
 
     const isRealSample = realSample !== null && realSample !== undefined;
@@ -1311,7 +1499,10 @@ export class TabPlaybackEngine {
       extraNodes.push(panner);
     }
 
-    outputNode.connect(this.chain.input);
+    const destinationBus: AudioNode = useSecondaryBus
+      ? (useBassSynth ? this.secondaryBassIn : this.secondaryGuitarIn) ?? this.chain.input
+      : this.chain.input;
+    outputNode.connect(destinationBus);
 
     // Legato skips the initial 28ms pick transient so hammer-ons/pull-offs bloom smoothly
     const startOffset = isRealSample && isLegato ? 0.028 : 0;
@@ -1319,7 +1510,7 @@ export class TabPlaybackEngine {
     src.stop(time + holdDur + 0.03);
 
     // Layer subtle real CC0 DI muted-string percussion transient on palm mutes
-    if (isPm && isRealSample) {
+    if (isPm && isRealSample && !useSecondaryBus) {
       this.triggerAuxDiNoise(
         this.sampleBank?.getMuteChugBuffer(take.strokeIndex) ?? null,
         time,
@@ -1329,7 +1520,7 @@ export class TabPlaybackEngine {
     }
 
     // Whisper-subtle real string-release damping noise after long sustained notes
-    if (!isPm && isRealSample && holdDur >= 0.42 && take.pan <= 0) {
+    if (!isPm && isRealSample && !useSecondaryBus && holdDur >= 0.42 && take.pan <= 0) {
       this.triggerAuxDiNoise(
         this.sampleBank?.getReleaseNoiseBuffer(take.strokeIndex) ?? null,
         releaseStart,

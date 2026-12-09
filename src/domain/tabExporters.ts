@@ -1,3 +1,4 @@
+import { APP_EDITION } from '../config/appEdition';
 import type { CustomTabDocument } from './tabBuilder';
 import { getDocumentTracks } from './tabTracks';
 import { barsToAsciiTab, type TabBar, type TabNote } from './tabModel';
@@ -294,7 +295,7 @@ export function exportTabDocumentToMusicXml(doc: CustomTabDocument): string {
     `    <work-title>${escapeXml(doc.title || 'Untitled Tab')}</work-title>`,
     '  </work>',
     '  <identification>',
-    `    <creator type="composer">${escapeXml(doc.artist || 'guitarist.tools')}</creator>`,
+    `    <creator type="composer">${escapeXml(doc.artist || APP_EDITION.brandName)}</creator>`,
     '  </identification>',
     '  <part-list>',
     partList,

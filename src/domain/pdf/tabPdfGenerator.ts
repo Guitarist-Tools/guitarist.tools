@@ -185,7 +185,8 @@ function renderTitleHeader(page: PdfPageCanvas, doc: TabPdfDocument, startY: num
     doc.tracks[0]?.tuning ??
     (doc.guitarTuning ? formatTuningSummary(doc.guitarTuning) : DEFAULT_GUITAR_TUNING);
   const firstBeats = doc.tracks[0]?.bars[0]?.beats ?? 4;
-  page.drawText(`Tuning: ${tuning}  ·  Time: ${firstBeats}/4`, MARGIN_X, y, {
+  const firstBeatType = doc.tracks[0]?.bars[0]?.beatType ?? 4;
+  page.drawText(`Tuning: ${tuning}  ·  Time: ${firstBeats}/${firstBeatType}`, MARGIN_X, y, {
     font: 'F1',
     size: 7.4,
     color: INK_MUTED,

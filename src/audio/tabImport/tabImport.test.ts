@@ -324,4 +324,200 @@ describe('Zero-Python Tiered Tab Importer (Tier 0 GP/MusicXML, Tier 1 Vector PDF
     expect(allNotes.map((n) => n.fret)).toEqual([7, 5, 7]);
     expect(allNotes[0]!.technique).toBe('p');
   });
+
+  it('Tier 0 MusicXML: parses multi-track Guitar + 4-String Bass scores and honors preferredInstrument', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <work><work-title>Dual Groove</work-title></work>
+  <part-list>
+    <score-part id="P1"><part-name>Rhythm Guitar</part-name></score-part>
+    <score-part id="P2"><part-name>Electric Bass</part-name></score-part>
+  </part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>4</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <staff-details>
+          <staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="5"><tuning-step>B</tuning-step><tuning-octave>3</tuning-octave></staff-tuning>
+          <staff-tuning line="6"><tuning-step>E</tuning-step><tuning-octave>4</tuning-octave></staff-tuning>
+        </staff-details>
+      </attributes>
+      <direction><sound tempo="128"/></direction>
+      <note><duration>4</duration><notations><technical><string>6</string><fret>0</fret></technical></notations></note>
+    </measure>
+  </part>
+  <part id="P2">
+    <measure number="1">
+      <attributes>
+        <divisions>4</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+        <staff-details>
+          <staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+        </staff-details>
+      </attributes>
+      <note><duration>4</duration><notations><technical><string>4</string><fret>0</fret></technical></notations></note>
+      <note><duration>4</duration><notations><technical><string>3</string><fret>3</fret></technical></notations></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+    const asGuitar = parseMusicXmlTab(xml, { preferredInstrument: 'guitar' });
+    expect(asGuitar.tracks).toHaveLength(2);
+    expect(asGuitar.instrument).toBe('guitar');
+    expect(asGuitar.tuning.stringCount).toBe(6);
+
+    const asBass = parseMusicXmlTab(xml, { preferredInstrument: 'bass' });
+    expect(asBass.tracks).toHaveLength(2);
+    expect(asBass.instrument).toBe('bass');
+    expect(asBass.tuning.stringCount).toBe(4);
+    expect(asBass.bpm).toBe(128);
+    const bassNotes = asBass.bars[0]!.columns.flatMap((c) => c.notes);
+    expect(bassNotes.map((n) => [n.stringIndex, n.fret, n.midiNote])).toEqual([
+      [3, 0, 28],
+      [2, 3, 36],
+    ]);
+  });
+
+  it('Tier 0 GPIF: parses multi-track 6-String Guitar + 5-String Bass with per-track stringCount mapping', () => {
+    const gpif = `<GPIF>
+  <Score><Title>Five String Low End</Title></Score>
+  <Tracks>
+    <Track id="0"><Name>Lead Guitar</Name><Properties><Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property></Properties></Track>
+    <Track id="1"><Name>5-String Bass</Name><Properties><Property name="Tuning"><Pitches>23 28 33 38 43</Pitches></Property></Properties></Track>
+  </Tracks>
+  <MasterBars>
+    <MasterBar><Time>4/4</Time><Bars>0 1</Bars></MasterBar>
+  </MasterBars>
+  <Bars>
+    <Bar id="0"><Voices>0</Voices></Bar>
+    <Bar id="1"><Voices>1</Voices></Bar>
+  </Bars>
+  <Voices>
+    <Voice id="0"><Beats>0</Beats></Voice>
+    <Voice id="1"><Beats>1</Beats></Voice>
+  </Voices>
+  <Beats>
+    <Beat id="0"><Rhythm ref="0"/><Notes>0</Notes></Beat>
+    <Beat id="1"><Rhythm ref="0"/><Notes>1 2</Notes></Beat>
+  </Beats>
+  <Notes>
+    <Note id="0"><Properties><Property name="String"><String>0</String></Property><Property name="Fret"><Fret>5</Fret></Property></Properties></Note>
+    <Note id="1"><Properties><Property name="String"><String>0</String></Property><Property name="Fret"><Fret>0</Fret></Property></Properties></Note>
+    <Note id="2"><Properties><Property name="String"><String>4</String></Property><Property name="Fret"><Fret>7</Fret></Property></Properties></Note>
+  </Notes>
+  <Rhythms><Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms>
+</GPIF>`;
+
+    const parsed = parseGpifXml(gpif, { preferredInstrument: 'bass' });
+    expect(parsed.tracks).toHaveLength(2);
+    expect(parsed.instrument).toBe('bass');
+    expect(parsed.tuning.stringCount).toBe(5);
+    expect(parsed.tuning.midiNotes).toEqual([43, 38, 33, 28, 23]);
+    const bassNotes = parsed.bars[0]!.columns.flatMap((c) => c.notes);
+    // String 0 in GPIF = lowest string (index 4 = B0 = 23); string 4 in GPIF = highest string (index 0 = G2 + 7 = 50)
+    expect(bassNotes.map((n) => [n.stringIndex, n.fret, n.midiNote])).toEqual([
+      [4, 0, 23],
+      [0, 7, 50],
+    ]);
+
+    const guitarTrack = parsed.tracks.find((t) => t.instrument === 'guitar')!;
+    expect(guitarTrack.tuning.stringCount).toBe(6);
+    const gtrNotes = guitarTrack.bars[0]!.columns.flatMap((c) => c.notes);
+    expect(gtrNotes.map((n) => [n.stringIndex, n.fret, n.midiNote])).toEqual([[5, 5, 45]]);
+  });
+
+  it('Tier 0 GP7/GP8 & MusicXML: ignores <MasterTrack><Tracks> ID list, preserves leading rest bars, and scopes repeated <staff-details>', () => {
+    // Real GP7/GP8 files place <MasterTrack><Tracks>0 1</Tracks></MasterTrack> BEFORE <Tracks><Track ...>
+    // and track 1 (Bass) rests in Bar 1 before entering in Bar 2.
+    const gpif = `<GPIF>
+  <Score><Title>Aligned Multi-Track</Title></Score>
+  <MasterTrack>
+    <Tracks>0 1</Tracks>
+    <Automations><Automation><Type>Tempo</Type><Bar>0</Bar><Value>130 2</Value></Automation></Automations>
+  </MasterTrack>
+  <Tracks>
+    <Track id="0"><Name>Rhythm Guitar</Name><Properties><Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property></Properties></Track>
+    <Track id="1"><Name>Bass</Name><Properties><Property name="Tuning"><Pitches>28 33 38 43</Pitches></Property></Properties></Track>
+  </Tracks>
+  <MasterBars>
+    <MasterBar><Time>4/4</Time><Bars>0 1</Bars></MasterBar>
+    <MasterBar><Time>4/4</Time><Bars>2 3</Bars></MasterBar>
+  </MasterBars>
+  <Bars>
+    <Bar id="0"><Voices>0</Voices></Bar>
+    <Bar id="1"><Voices>-1</Voices></Bar>
+    <Bar id="2"><Voices>0</Voices></Bar>
+    <Bar id="3"><Voices>1</Voices></Bar>
+  </Bars>
+  <Voices>
+    <Voice id="0"><Beats>0</Beats></Voice>
+    <Voice id="1"><Beats>1</Beats></Voice>
+  </Voices>
+  <Beats>
+    <Beat id="0"><Rhythm ref="0"/><Notes>0</Notes></Beat>
+    <Beat id="1"><Rhythm ref="0"/><Notes>1</Notes></Beat>
+  </Beats>
+  <Notes>
+    <Note id="0"><Properties><Property name="String"><String>0</String></Property><Property name="Fret"><Fret>0</Fret></Property></Properties></Note>
+    <Note id="1"><Properties><Property name="String"><String>0</String></Property><Property name="Fret"><Fret>3</Fret></Property></Properties></Note>
+  </Notes>
+  <Rhythms><Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm></Rhythms>
+</GPIF>`;
+
+    const gp = parseGpifXml(gpif, { preferredInstrument: 'bass' });
+    expect(gp.tracks).toHaveLength(2);
+    expect(gp.instrument).toBe('bass');
+    expect(gp.tuning.stringCount).toBe(4);
+    // Bass rests in bar 0 and enters in bar 1 — exact 1:1 MasterBar alignment preserved!
+    expect(gp.bars).toHaveLength(2);
+    expect(gp.bars[0]!.columns.flatMap((c) => c.notes)).toHaveLength(0);
+    expect(gp.bars[1]!.columns.flatMap((c) => c.notes).map((n) => [n.stringIndex, n.fret, n.midiNote])).toEqual([
+      [3, 3, 31],
+    ]);
+
+    // MusicXML with repeated <staff-details> across measures + leading rest bar in bass part
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+  <part-list><score-part id="P1"><part-name>Bass</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type></time>
+        <staff-details>
+          <staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+        </staff-details>
+      </attributes>
+      <note><rest/><duration>16</duration></note>
+    </measure>
+    <measure number="2">
+      <attributes>
+        <staff-details>
+          <staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>1</tuning-octave></staff-tuning>
+          <staff-tuning line="3"><tuning-step>D</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+          <staff-tuning line="4"><tuning-step>G</tuning-step><tuning-octave>2</tuning-octave></staff-tuning>
+        </staff-details>
+      </attributes>
+      <note><duration>4</duration><notations><technical><string>4</string><fret>5</fret></technical></notations></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+    const mxml = parseMusicXmlTab(xml);
+    expect(mxml.tuning.stringCount).toBe(4);
+    expect(mxml.bars).toHaveLength(2);
+    expect(mxml.bars[0]!.columns.flatMap((c) => c.notes)).toHaveLength(0);
+    expect(mxml.bars[1]!.columns.flatMap((c) => c.notes)[0]!.midiNote).toBe(33);
+  });
 });

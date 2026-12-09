@@ -1,3 +1,4 @@
+import type { InstrumentFamily } from './modes/types';
 import {
   barsToAsciiTab,
   structuredBarsToTabBars,
@@ -28,6 +29,8 @@ export interface TabEditorTrack {
   id: string;
   name: string;
   role: TabTrackRole;
+  /** Optional instrument discriminator (`'guitar'` | `'bass'`). */
+  instrument?: InstrumentFamily;
   tuning?: GuitarTuningConfig;
   bars: TabBar[];
   muted?: boolean;

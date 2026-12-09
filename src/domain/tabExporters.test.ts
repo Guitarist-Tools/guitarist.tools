@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankTabDocument, setFretAtCursor, updateMeasureMeta } from './tabBuilder';
-import { addTrackToDocument } from './tabTracks';
+import { addTrackToDocument, updateActiveTrackBars } from './tabTracks';
+import { DEFAULT_BASS_TUNING_CONFIG } from './tuning';
+import { parseMusicXmlTab } from '../audio/tabImport/musicXmlParser';
 import {
   cycleBarVolta,
   toggleAccent,
@@ -44,5 +46,34 @@ describe('tabExporters (MusicXML for Guitar Pro & ASCII)', () => {
     const ascii = exportTabDocumentToAscii(doc);
     expect(ascii).toContain('Iron Study');
     expect(ascii).toContain('[Lead Harmony]');
+  });
+
+  it('exports and round-trips multi-track Guitar + 4-string Bass MusicXML with exact staff-lines', () => {
+    let doc = createBlankTabDocument('Groove Duo', 'Studio', 118);
+    doc = updateActiveTrackBars(
+      doc,
+      setFretAtCursor(doc.bars, { barIndex: 0, stepInBar: 0, stringIndex: 5 }, 3, '1/4'),
+    );
+    doc = addTrackToDocument(doc, 'Bass', 'bass');
+    doc = updateActiveTrackBars(
+      doc,
+      setFretAtCursor(
+        doc.bars,
+        { barIndex: 0, stepInBar: 0, stringIndex: 3 },
+        0,
+        '1/4',
+        DEFAULT_BASS_TUNING_CONFIG,
+      ),
+    );
+
+    const xml = exportTabDocumentToMusicXml(doc);
+    expect(xml).toContain('<staff-lines>6</staff-lines>');
+    expect(xml).toContain('<staff-lines>4</staff-lines>');
+
+    const reparsed = parseMusicXmlTab(xml, { preferredInstrument: 'bass' });
+    expect(reparsed.tracks).toHaveLength(2);
+    expect(reparsed.instrument).toBe('bass');
+    expect(reparsed.tuning.stringCount).toBe(4);
+    expect(reparsed.bars[0]!.columns[0]!.notes[0]!.midiNote).toBe(28);
   });
 });

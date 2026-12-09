@@ -1,10 +1,11 @@
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
   getTuningStringLabels,
+  inferTuningInstrument,
   type GuitarTuningConfig,
 } from './tuning';
 
-export type TabTrackRole = 'rhythm' | 'lead' | 'solo' | 'clean' | 'custom';
+export type TabTrackRole = 'rhythm' | 'lead' | 'solo' | 'clean' | 'bass' | 'custom';
 
 export type BendStyle = 'bend' | 'bend-release' | 'pre-bend' | 'pre-bend-release' | 'hold';
 export type HarmonicKind = 'natural' | 'pinch' | 'artificial' | 'tapped' | 'semi';
@@ -203,13 +204,19 @@ function stringLetterToIndex(
   rawLabel: string | undefined,
   linePosInGroup: number,
   stringCount: number,
+  tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
 ): number {
   const maxIdx = Math.max(0, stringCount - 1);
   const label = (rawLabel ?? '').trim();
   if (!label) return Math.min(maxIdx, Math.max(0, linePosInGroup));
   if (/^[1-8]$/.test(label)) return Math.min(maxIdx, Number(label) - 1);
-  // For 7/8-string tabs (which repeat E/B letters), positional line index is authoritative
-  if (stringCount > 6) {
+  // Hardcoded e/B/G/D/A/E letter lookup only applies to 6-string Standard E / Drop D guitar;
+  // for 4/5/7/8-string, bass, and alternate 6-string tunings (DADGAD, Open G, Drop C), positional order is authoritative.
+  if (
+    stringCount !== 6 ||
+    inferTuningInstrument(tuning) === 'bass' ||
+    (tuning.presetId !== '6-standard' && tuning.presetId !== '6-drop-d')
+  ) {
     return Math.min(maxIdx, Math.max(0, linePosInGroup));
   }
   const base = label[0] ?? 'E';
@@ -374,13 +381,15 @@ function buildTabNoteFromStructured(
   };
 }
 
-/** Converts compact structured JSON bar objects from Gemini into playable `TabBar[]`. */
+/** Converts compact structured JSON bar objects into playable `TabBar[]`. */
 export function structuredBarsToTabBars(
   rawBars: readonly StructuredBarInput[],
   tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG,
+  options?: { preserveLeadingRests?: boolean },
 ): TabBar[] {
   const bars: TabBar[] = [];
   const maxStringIdx = tuning.stringCount - 1;
+  const preserveLeadingRests = Boolean(options?.preserveLeadingRests);
 
   for (const raw of rawBars) {
     const rawNotes = Array.isArray(raw?.notes) ? raw.notes : [];
@@ -421,8 +430,8 @@ export function structuredBarsToTabBars(
       }
     }
 
-    // Skip leading empty rest bars before the guitar enters, but preserve tied-sustain/rest bars once playing
-    if (colMap.size === 0 && bars.length === 0 && !raw?.sustain) continue;
+    // Skip leading empty rest bars before the instrument enters (unless preserving exact multi-track alignment)
+    if (colMap.size === 0 && bars.length === 0 && !raw?.sustain && !preserveLeadingRests) continue;
 
     const barIndex = bars.length;
     const bpm =
@@ -609,7 +618,7 @@ function isCharColPalmMuted(pmSeg: string, col: number): boolean {
 }
 
 /**
- * Parses 6-, 7-, or 8-string ASCII guitar tab text into structured bars, columns, and MIDI notes.
+ * Parses 4-, 5-, 6-, 7-, or 8-string ASCII guitar/bass tab text into structured bars, columns, and MIDI notes.
  * Works cleanly with multi-stanza tabs, barlines (`|`), chords/power chords, two-digit frets, and P.M. lines.
  */
 export function parseAsciiTabToBars(
@@ -651,7 +660,7 @@ export function parseAsciiTabToBars(
       const letter = m?.[1];
       const body = (m?.[2] ?? '').replace(/\|\*|\*\|/g, '|').replace(/\|:+|:+\|/g, '|').replace(/\|{2,}/g, '|');
       return {
-        stringIndex: stringLetterToIndex(letter, idx, maxStrings),
+        stringIndex: stringLetterToIndex(letter, idx, maxStrings, tuning),
         segments: body
           .split('|')
           .map((seg) => seg.trimEnd())

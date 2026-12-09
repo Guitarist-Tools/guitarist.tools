@@ -12,9 +12,16 @@ import {
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
   normalizeGuitarTuning,
+  type GuitarStringCount,
   type GuitarTuningConfig,
 } from '../../domain/tuning';
-import type { NativeTabParseResult } from './musicXmlParser';
+import {
+  inferImportedTrackMeta,
+  selectPreferredTrackIndex,
+  type ImportedTabTrack,
+  type NativeTabParseOptions,
+  type NativeTabParseResult,
+} from './musicXmlParser';
 import { extractGpifFromGpx } from './gpxDecompressor';
 
 function firstTag(xml: string, tag: string): string | undefined {
@@ -103,31 +110,59 @@ const RHYTHM_SIXTEENTHS: Record<string, number> = {
   '32nd': 0.5,
 };
 
-/** Parses Guitar Pro 7/8 `score.gpif` XML into lossless `TabBar[]`. */
-export function parseGpifXml(gpifXml: string): NativeTabParseResult {
+interface GpifTrackSpec {
+  readonly id: string;
+  readonly trackIdx: number;
+  readonly rawName?: string;
+  readonly tuning: GuitarTuningConfig;
+}
+
+/** Parses Guitar Pro 7/8 `score.gpif` XML into lossless 4–8 string `TabBar[]` across all fretted tracks. */
+export function parseGpifXml(
+  gpifXml: string,
+  options?: NativeTabParseOptions,
+): NativeTabParseResult {
   const title = firstTag(gpifXml, 'Title') || undefined;
   const artist = firstTag(gpifXml, 'Artist') || firstTag(gpifXml, 'Subtitle') || undefined;
 
-  // Pick first guitar track (with 6–8 string tuning)
-  const tracksSection = firstTag(gpifXml, 'Tracks') ?? gpifXml;
+  // Collect every fretted track (4–8 string guitar or bass) preserving its bar slot index.
+  // Pick the <Tracks> catalog containing <Track> children so <MasterTrack><Tracks>0 1</Tracks> never shadows it.
+  const tracksSection =
+    allTagMatches(gpifXml, 'Tracks').find((blk) => /<Track\b/i.test(blk.body))?.body ?? gpifXml;
   const trackBlocks = allTagMatches(tracksSection, 'Track');
-  let tuning: GuitarTuningConfig = DEFAULT_GUITAR_TUNING_CONFIG;
-  let trackIdx = 0;
+  const frettedTracks: GpifTrackSpec[] = [];
 
   for (let ti = 0; ti < trackBlocks.length; ti++) {
-    const pitchesStr = firstTag(trackBlocks[ti]!.body, 'Pitches');
+    const block = trackBlocks[ti]!;
+    const pitchesStr = firstTag(block.body, 'Pitches');
     if (!pitchesStr) continue;
-    const nums = pitchesStr.split(/\s+/).map(Number).filter((n) => Number.isFinite(n) && n >= 20 && n <= 90);
-    if (nums.length >= 6 && nums.length <= 8) {
+    const nums = pitchesStr
+      .split(/\s+/)
+      .map(Number)
+      .filter((n) => Number.isFinite(n) && n >= 20 && n <= 90);
+    if (nums.length >= 4 && nums.length <= 8) {
       // GPIF Pitches are low-to-high -> reverse to high-to-low
-      tuning = normalizeGuitarTuning({
-        stringCount: nums.length as 6 | 7 | 8,
+      const tuning = normalizeGuitarTuning({
+        stringCount: nums.length as GuitarStringCount,
         presetId: 'custom',
         midiNotes: [...nums].reverse(),
       });
-      trackIdx = ti;
-      break;
+      frettedTracks.push({
+        id: getAttr(block.attrs, 'id') ?? `gp-trk-${ti}`,
+        trackIdx: ti,
+        rawName: firstTag(block.body, 'Name') || undefined,
+        tuning,
+      });
     }
+  }
+
+  if (frettedTracks.length === 0) {
+    frettedTracks.push({
+      id: 'gp-trk-0',
+      trackIdx: 0,
+      rawName: trackBlocks[0] ? firstTag(trackBlocks[0].body, 'Name') || undefined : undefined,
+      tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+    });
   }
 
   // Parse Tempo automations
@@ -145,7 +180,7 @@ export function parseGpifXml(gpifXml: string): NativeTabParseResult {
     }
   }
 
-  // Build lookup tables for Rhythms (including tuplets), Notes, Beats, Voices, Bars
+  // Build lookup tables for Rhythms (including tuplets), Notes (raw gpStr), Beats, Voices, Bars
   const rhythmMap = new Map<string, number>();
   for (const r of allTagMatches(gpifXml, 'Rhythm')) {
     const id = getAttr(r.attrs, 'id');
@@ -161,7 +196,7 @@ export function parseGpifXml(gpifXml: string): NativeTabParseResult {
     if (id) rhythmMap.set(id, sixteenths);
   }
 
-  const noteMap = new Map<string, { s: number; f: number; tied: boolean; k?: string }>();
+  const rawNoteMap = new Map<string, { gpStr: number; f: number; tied: boolean; k?: string }>();
   for (const n of allTagMatches(gpifXml, 'Note')) {
     const id = getAttr(n.attrs, 'id');
     if (!id) continue;
@@ -182,9 +217,7 @@ export function parseGpifXml(gpifXml: string): NativeTabParseResult {
     const tied = /<Tie[^>]*destination=["']true["']/i.test(n.body);
     if (!tech && /<Vibrato>/i.test(n.body)) tech = 'v';
     if (!tech && isPm) tech = 'pm';
-    // GPIF string 0 = lowest string -> convert to 1-based high-to-low
-    const s = Math.max(1, Math.min(tuning.stringCount, tuning.stringCount - gpStr));
-    noteMap.set(id, { s, f: fret, tied, k: tech });
+    rawNoteMap.set(id, { gpStr, f: fret, tied, k: tech });
   }
 
   const beatMap = new Map<string, { sixteenths: number; noteIds: string[]; isPm: boolean }>();
@@ -216,101 +249,137 @@ export function parseGpifXml(gpifXml: string): NativeTabParseResult {
     throw new Error('No <MasterBar> entries found in Guitar Pro GPIF XML.');
   }
 
-  const structured: StructuredBarInput[] = [];
-  let curBeats = 4;
+  const importedTracks: ImportedTabTrack[] = frettedTracks.map((spec, idx) => {
+    const structured: StructuredBarInput[] = [];
+    let curBeats = 4;
+    const stringCount = spec.tuning.stringCount;
 
-  for (let mIdx = 0; mIdx < masterBars.length; mIdx++) {
-    const mb = masterBars[mIdx]!.body;
-    const timeStr = firstTag(mb, 'Time');
-    if (timeStr && timeStr.includes('/')) {
-      const num = Number(timeStr.split('/')[0]);
-      if (num >= 2 && num <= 12) curBeats = num;
-    }
-    const sectionBlock = firstTag(mb, 'Section');
-    const section = sectionBlock ? firstTag(sectionBlock, 'Text') || undefined : undefined;
-    const barIds = (firstTag(mb, 'Bars') ?? '').split(/\s+/).filter(Boolean);
-    const barId = barIds[trackIdx] ?? barIds[0];
-    const voiceIds = (barId ? barMap.get(barId) ?? [] : []).filter((vid) => vid !== '-1');
-    const events: Array<{ pos16: number; dur16: number; notes: Array<{ s: number; f: number; tied: boolean; k?: string }>; isPm: boolean }> = [];
-    let needs16 = false;
-    let needs32 = false;
-    for (const vid of voiceIds) {
-      const beatIds = voiceMap.get(vid) ?? [];
-      let pos16 = 0;
-      for (const bid of beatIds) {
-        const beat = beatMap.get(bid);
-        if (!beat) continue;
-        if (beat.sixteenths < 1 || pos16 % 1 !== 0) needs32 = true;
-        else if (beat.sixteenths < 2 || pos16 % 2 !== 0) needs16 = true;
-        const beatNotes = beat.noteIds.map((nid) => noteMap.get(nid)).filter((x): x is NonNullable<typeof x> => Boolean(x));
-        if (beatNotes.length > 0) {
-          events.push({ pos16, dur16: beat.sixteenths, notes: beatNotes, isPm: beat.isPm });
-        }
-        pos16 += beat.sixteenths;
+    for (let mIdx = 0; mIdx < masterBars.length; mIdx++) {
+      const mb = masterBars[mIdx]!.body;
+      const timeStr = firstTag(mb, 'Time');
+      if (timeStr && timeStr.includes('/')) {
+        const num = Number(timeStr.split('/')[0]);
+        if (num >= 2 && num <= 12) curBeats = num;
       }
-    }
-
-    const total16 = Math.max(4, curBeats * 4);
-    const hasTuplets = events.some((ev) => Math.abs(ev.dur16 * 4 - Math.round(ev.dur16 * 4)) > 1e-3);
-    const stepsPerBeat = hasTuplets ? 12 : needs32 ? 8 : needs16 ? 4 : 2;
-    const steps = Math.min(64, curBeats * stepsPerBeat);
-    const notesOut: StructuredBarNoteInput[] = [];
-    const seenKeys = new Set<string>();
-    for (let ei = 0; ei < events.length; ei++) {
-      const ev = events[ei]!;
-      const t = Math.max(0, Math.min(steps - 1, Math.round((ev.pos16 / total16) * steps)));
-      const d = Math.max(1, Math.min(steps - t, Math.round((ev.dur16 / total16) * steps)));
-      for (const nt of ev.notes) {
-        const dedupKey = `${t}:${nt.s}:${nt.f}`;
-        if (seenKeys.has(dedupKey)) continue;
-        seenKeys.add(dedupKey);
-        let k = nt.k ?? (ev.isPm && !nt.tied ? 'pm' : undefined);
-        // Distinguish pull-off vs hammer-on by comparing against next note on the same string
-        if (k === 'h') {
-          const nextEv = events.slice(ei + 1).find((e2) => e2.notes.some((n2) => n2.s === nt.s));
-          const nextNote = nextEv?.notes.find((n2) => n2.s === nt.s);
-          if (nextNote && nextNote.f < nt.f) k = 'p';
+      const sectionBlock = firstTag(mb, 'Section');
+      const section = sectionBlock ? firstTag(sectionBlock, 'Text') || undefined : undefined;
+      const barIds = (firstTag(mb, 'Bars') ?? '').split(/\s+/).filter(Boolean);
+      const barId = barIds[spec.trackIdx] ?? (frettedTracks.length === 1 ? barIds[0] : undefined);
+      const voiceIds = (barId ? barMap.get(barId) ?? [] : []).filter((vid) => vid !== '-1');
+      const events: Array<{
+        pos16: number;
+        dur16: number;
+        notes: Array<{ s: number; f: number; tied: boolean; k?: string }>;
+        isPm: boolean;
+      }> = [];
+      let needs16 = false;
+      let needs32 = false;
+      for (const vid of voiceIds) {
+        const beatIds = voiceMap.get(vid) ?? [];
+        let pos16 = 0;
+        for (const bid of beatIds) {
+          const beat = beatMap.get(bid);
+          if (!beat) continue;
+          if (beat.sixteenths < 1 || pos16 % 1 !== 0) needs32 = true;
+          else if (beat.sixteenths < 2 || pos16 % 2 !== 0) needs16 = true;
+          const beatNotes = beat.noteIds
+            .map((nid) => rawNoteMap.get(nid))
+            .filter((x): x is NonNullable<typeof x> => Boolean(x))
+            .map((rawNote) => ({
+              // GPIF string 0 = lowest string -> convert to 1-based high-to-low using THIS track's stringCount
+              s: Math.max(1, Math.min(stringCount, stringCount - rawNote.gpStr)),
+              f: rawNote.f,
+              tied: rawNote.tied,
+              k: rawNote.k,
+            }));
+          if (beatNotes.length > 0) {
+            events.push({ pos16, dur16: beat.sixteenths, notes: beatNotes, isPm: beat.isPm });
+          }
+          pos16 += beat.sixteenths;
         }
-        notesOut.push({
-          s: nt.s,
-          f: nt.f,
-          t,
-          d,
-          ...(k ? { k } : {}),
-          ...(nt.tied ? { tie: true } : {}),
-        });
       }
+
+      const total16 = Math.max(4, curBeats * 4);
+      const hasTuplets = events.some((ev) => Math.abs(ev.dur16 * 4 - Math.round(ev.dur16 * 4)) > 1e-3);
+      const stepsPerBeat = hasTuplets ? 12 : needs32 ? 8 : needs16 ? 4 : 2;
+      const steps = Math.min(64, curBeats * stepsPerBeat);
+      const notesOut: StructuredBarNoteInput[] = [];
+      const seenKeys = new Set<string>();
+      for (let ei = 0; ei < events.length; ei++) {
+        const ev = events[ei]!;
+        const t = Math.max(0, Math.min(steps - 1, Math.round((ev.pos16 / total16) * steps)));
+        const d = Math.max(1, Math.min(steps - t, Math.round((ev.dur16 / total16) * steps)));
+        for (const nt of ev.notes) {
+          const dedupKey = `${t}:${nt.s}:${nt.f}`;
+          if (seenKeys.has(dedupKey)) continue;
+          seenKeys.add(dedupKey);
+          let k = nt.k ?? (ev.isPm && !nt.tied ? 'pm' : undefined);
+          // Distinguish pull-off vs hammer-on by comparing against next note on the same string
+          if (k === 'h') {
+            const nextEv = events.slice(ei + 1).find((e2) => e2.notes.some((n2) => n2.s === nt.s));
+            const nextNote = nextEv?.notes.find((n2) => n2.s === nt.s);
+            if (nextNote && nextNote.f < nt.f) k = 'p';
+          }
+          notesOut.push({
+            s: nt.s,
+            f: nt.f,
+            t,
+            d,
+            ...(k ? { k } : {}),
+            ...(nt.tied ? { tie: true } : {}),
+          });
+        }
+      }
+
+      const barBpm = tempoByBar.get(mIdx);
+      structured.push({
+        barNumber: mIdx + 1,
+        beats: curBeats,
+        steps,
+        notes: notesOut,
+        ...(section ? { section } : {}),
+        ...(barBpm ? { bpm: barBpm } : {}),
+      });
     }
 
-    const barBpm = tempoByBar.get(mIdx);
-    structured.push({
-      barNumber: mIdx + 1,
-      beats: curBeats,
-      steps,
-      notes: notesOut,
-      ...(section ? { section } : {}),
-      ...(barBpm ? { bpm: barBpm } : {}),
-    });
-  }
+    const bars = structuredBarsToTabBars(structured, spec.tuning, { preserveLeadingRests: true });
+    const meta = inferImportedTrackMeta(spec.rawName, spec.tuning, idx);
+    return {
+      id: spec.id,
+      name: meta.name,
+      role: meta.role,
+      instrument: meta.instrument,
+      tuning: spec.tuning,
+      bars,
+      ascii: barsToAsciiTab(bars, spec.tuning),
+    };
+  });
 
-  const bars = structuredBarsToTabBars(structured, tuning);
+  const primaryIdx = selectPreferredTrackIndex(importedTracks, options?.preferredInstrument);
+  const primary = importedTracks[primaryIdx] ?? importedTracks[0]!;
+
   return {
     title,
     artist,
     bpm: initialBpm,
-    tuning,
-    bars,
-    ascii: barsToAsciiTab(bars, tuning),
+    tuning: primary.tuning,
+    instrument: primary.instrument,
+    bars: primary.bars,
+    ascii: primary.ascii,
     format: 'guitarpro',
+    tracks: importedTracks,
   };
 }
 
 /** Parses a Guitar Pro `.gp` (GP7/8 ZIP), `.gpx` (GP6 BCFZ/BCFS), or raw GPIF XML file. */
-export async function parseGuitarProFile(fileBytes: Uint8Array): Promise<NativeTabParseResult> {
+export async function parseGuitarProFile(
+  fileBytes: Uint8Array,
+  options?: NativeTabParseOptions,
+): Promise<NativeTabParseResult> {
   // Check Guitar Pro 6 (.gpx) BCFZ/BCFS container
   const gpxXml = extractGpifFromGpx(fileBytes);
   if (gpxXml) {
-    return parseGpifXml(gpxXml);
+    return parseGpifXml(gpxXml, options);
   }
 
   // Check for ZIP magic "PK\x03\x04" (Guitar Pro 7/8 .gp files)
@@ -320,13 +389,13 @@ export async function parseGuitarProFile(fileBytes: Uint8Array): Promise<NativeT
       throw new Error('Guitar Pro archive does not contain Content/score.gpif.');
     }
     const xml = new TextDecoder('utf-8').decode(gpifBytes);
-    return parseGpifXml(xml);
+    return parseGpifXml(xml, options);
   }
 
   // Raw XML fallback (unpacked score.gpif)
   const head = new TextDecoder('utf-8').decode(fileBytes.subarray(0, Math.min(128, fileBytes.length)));
   if (head.includes('<GPIF') || head.includes('<?xml')) {
-    return parseGpifXml(new TextDecoder('utf-8').decode(fileBytes));
+    return parseGpifXml(new TextDecoder('utf-8').decode(fileBytes), options);
   }
 
   throw new Error(

@@ -5,6 +5,7 @@ import {
   parseAsciiTabToBars,
   structuredBarsToTabBars,
 } from './tabModel';
+import { DEFAULT_BASS_TUNING_CONFIG, getTuningConfigByPresetId } from './tuning';
 
 describe('tabModel ASCII parser and starter songs', () => {
   it('should parse multi-bar 6-string ASCII tabs including chords and two-digit frets', () => {
@@ -119,5 +120,42 @@ E|0-0-------------|----------------|`;
     const reparsed = parseAsciiTabToBars(ascii);
     expect(reparsed[1]!.columns[0]!.notes[0]!.tied).toBe(true);
     expect(reparsed[1]!.columns[0]!.notes[0]!.fret).toBe(7);
+  });
+
+  it('should parse and round-trip 4-string and 5-string bass ASCII tabs with accurate bass MIDI pitches', () => {
+    const bass4Ascii = `G|--------5-------|
+D|----5-----------|
+A|3---------------|
+E|------------0---|`;
+
+    const bars4 = parseAsciiTabToBars(bass4Ascii, DEFAULT_BASS_TUNING_CONFIG);
+    expect(bars4).toHaveLength(1);
+    const notes4 = bars4[0]!.columns.flatMap((c) => c.notes);
+    expect(notes4.some((n) => n.stringIndex === 0 && n.fret === 5 && n.midiNote === 48)).toBe(true); // G2 + 5 = C3
+    expect(notes4.some((n) => n.stringIndex === 1 && n.fret === 5 && n.midiNote === 43)).toBe(true); // D2 + 5 = G2
+    expect(notes4.some((n) => n.stringIndex === 2 && n.fret === 3 && n.midiNote === 36)).toBe(true); // A1 + 3 = C2
+    expect(notes4.some((n) => n.stringIndex === 3 && n.fret === 0 && n.midiNote === 28)).toBe(true); // Open E1
+
+    const bass5Tuning = getTuningConfigByPresetId('5-bass-standard')!;
+    const bass5Bars = structuredBarsToTabBars(
+      [
+        {
+          steps: 8,
+          notes: [
+            { s: 5, f: 0, t: 0 }, // Low B0 = MIDI 23
+            { s: 4, f: 0, t: 2 }, // E1 = MIDI 28
+            { s: 1, f: 7, t: 4 }, // G2 + 7 = D3 = MIDI 50
+          ],
+        },
+      ],
+      bass5Tuning,
+    );
+    const reparsed5 = parseAsciiTabToBars(barsToAsciiTab(bass5Bars, bass5Tuning), bass5Tuning);
+    const notes5 = reparsed5[0]!.columns.flatMap((c) => c.notes);
+    expect(notes5.map((n) => [n.stringIndex, n.fret, n.midiNote])).toEqual([
+      [4, 0, 23],
+      [3, 0, 28],
+      [0, 7, 50],
+    ]);
   });
 });

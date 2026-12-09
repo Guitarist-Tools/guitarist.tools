@@ -1,4 +1,6 @@
+import { APP_EDITION } from '../../config/appEdition';
 import type { CustomTabDocument } from '../tabBuilder';
+import { getDocumentTracks } from '../tabTracks';
 import type { TabBar, TabTrack, TabTrackRole, UploadedTabSong } from '../tabModel';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
@@ -8,8 +10,8 @@ import {
 } from '../tuning';
 
 export const DEFAULT_GUITAR_TUNING = formatTuningSummary(DEFAULT_GUITAR_TUNING_CONFIG);
-export const EXPORT_BRAND_DOMAIN = 'guitarist.tools';
-export const EXPORT_BRAND_URL = 'https://guitarist.tools';
+export const EXPORT_BRAND_DOMAIN = APP_EDITION.brandName;
+export const EXPORT_BRAND_URL = `https://${APP_EDITION.brandName}`;
 
 export interface TabPdfTrack {
   readonly name?: string;
@@ -38,7 +40,8 @@ const ROLE_LABELS: Readonly<Record<TabTrackRole, string>> = {
   lead: 'Lead Guitar',
   solo: 'Solo Guitar',
   clean: 'Clean Guitar',
-  custom: 'Guitar Tab',
+  bass: 'Bass',
+  custom: 'Tab',
 };
 
 /** Returns a human-readable track role label for PDF headers. */
@@ -106,22 +109,46 @@ export function uploadedSongToPdfDocument(song: UploadedTabSong): TabPdfDocument
   };
 }
 
-/** Converts a Tab Builder `CustomTabDocument` into a `TabPdfDocument`. */
+/** Converts a Tab Builder `CustomTabDocument` (single- or multi-track) into a `TabPdfDocument`. */
 export function customTabToPdfDocument(doc: CustomTabDocument): TabPdfDocument {
-  const resolvedTuning = normalizeGuitarTuning(doc.tuning);
-  const tuningText = formatTuningSummary(resolvedTuning);
+  const docTracks = getDocumentTracks(doc);
+  const primaryTuning = normalizeGuitarTuning(docTracks[0]?.tuning ?? doc.tuning);
+  const primaryTuningText = formatTuningSummary(primaryTuning);
+
+  if (docTracks.length > 1) {
+    return {
+      title: doc.title.trim() || 'Untitled Tab',
+      artist: doc.artist.trim() || undefined,
+      tuning: primaryTuningText,
+      guitarTuning: primaryTuning,
+      bpm: doc.bpm,
+      tracks: docTracks.map((track) => {
+        const trackTuning = normalizeGuitarTuning(track.tuning ?? doc.tuning);
+        return {
+          name: track.name.trim() || formatTrackRoleLabel(track.role),
+          role: track.role,
+          bpm: doc.bpm,
+          tuning: formatTuningSummary(trackTuning),
+          guitarTuning: trackTuning,
+          bars: track.bars,
+        };
+      }),
+    };
+  }
+
   return {
     title: doc.title.trim() || 'Untitled Tab',
     artist: doc.artist.trim() || undefined,
-    tuning: tuningText,
-    guitarTuning: resolvedTuning,
+    tuning: primaryTuningText,
+    guitarTuning: primaryTuning,
     bpm: doc.bpm,
     tracks: [
       {
-        name: doc.title.trim() || 'Guitar Tab',
+        name: doc.title.trim() || formatTrackRoleLabel(doc.role),
+        role: doc.role,
         bpm: doc.bpm,
-        tuning: tuningText,
-        guitarTuning: resolvedTuning,
+        tuning: primaryTuningText,
+        guitarTuning: primaryTuning,
         bars: doc.bars,
       },
     ],

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { createDefaultTabLibrary } from '../tabBuilder';
+import { createBlankTabDocument, createDefaultTabLibrary, setFretAtCursor } from '../tabBuilder';
+import { addTrackToDocument, updateActiveTrackBars } from '../tabTracks';
 import { createStarterTabSongs, structuredBarsToTabBars, type StructuredBarInput } from '../tabModel';
-import { getTuningConfigByPresetId } from '../tuning';
+import { DEFAULT_BASS_TUNING_CONFIG, getTuningConfigByPresetId } from '../tuning';
 import { generateTabPdf } from './tabPdfGenerator';
 import {
   buildPdfFilename,
@@ -275,5 +276,70 @@ describe('tabPdfGenerator', () => {
     expect(texts[0]).toContain('8-String Standard F# (F# B E A D G B E)');
     expect(texts[0]).toContain('Intro Riff');
     expect(texts[0]).toContain('Exported from guitarist.tools');
+  });
+
+  it('should render 4-string bass tablature and multi-track Guitar + Bass Tab Builder PDFs cleanly', async () => {
+    const bassBars = structuredBarsToTabBars(
+      [
+        {
+          barNumber: 1,
+          section: 'Bass Groove',
+          steps: 8,
+          notes: [
+            { s: 4, f: 0, t: 0, d: 2 },
+            { s: 3, f: 3, t: 2, d: 2 },
+            { s: 2, f: 5, t: 4, d: 2 },
+            { s: 1, f: 5, t: 6, d: 2 },
+          ],
+        },
+      ],
+      DEFAULT_BASS_TUNING_CONFIG,
+    );
+
+    const { bytes, pageCount } = generateTabPdf({
+      title: 'Funk Pocket',
+      artist: 'Bass Lab',
+      bpm: 108,
+      guitarTuning: DEFAULT_BASS_TUNING_CONFIG,
+      tracks: [
+        {
+          name: 'Bass',
+          role: 'bass',
+          bpm: 108,
+          guitarTuning: DEFAULT_BASS_TUNING_CONFIG,
+          bars: bassBars,
+        },
+      ],
+    });
+    expect(pageCount).toBe(1);
+    const bassTexts = await extractPdfPagesText(bytes);
+    expect(bassTexts[0]).toContain('Funk Pocket');
+    expect(bassTexts[0]).toContain('4-String Bass Standard E (E A D G)');
+    expect(bassTexts[0]).toContain('Bass Groove');
+
+    // Multi-track Tab Builder document with both Guitar and Bass tracks
+    let multiDoc = createBlankTabDocument('Band Arrangement', 'Studio', 124);
+    multiDoc = updateActiveTrackBars(
+      multiDoc,
+      setFretAtCursor(multiDoc.bars, { barIndex: 0, stepInBar: 0, stringIndex: 5 }, 0, '1/4'),
+    );
+    multiDoc = addTrackToDocument(multiDoc, 'Electric Bass', 'bass');
+    multiDoc = updateActiveTrackBars(
+      multiDoc,
+      setFretAtCursor(
+        multiDoc.bars,
+        { barIndex: 0, stepInBar: 0, stringIndex: 3 },
+        0,
+        '1/4',
+        DEFAULT_BASS_TUNING_CONFIG,
+      ),
+    );
+    const multiPdfDoc = customTabToPdfDocument(multiDoc);
+    expect(multiPdfDoc.tracks).toHaveLength(2);
+    expect(multiPdfDoc.tracks[1]!.guitarTuning?.stringCount).toBe(4);
+    expect(multiPdfDoc.tracks[1]!.bars[0]!.columns[0]!.notes[0]!.midiNote).toBe(28);
+    const multiPdf = generateTabPdf(multiPdfDoc);
+    const multiTexts = await extractPdfPagesText(multiPdf.bytes);
+    expect(multiTexts.join('\n')).toContain('Track 2: Electric Bass');
   });
 });

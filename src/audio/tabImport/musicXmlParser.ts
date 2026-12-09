@@ -1,29 +1,111 @@
 /**
- * Tier 0: Lossless MusicXML (.musicxml / .xml) guitar tablature parser.
- * Zero external dependencies — parses standard `<score-partwise>` tuning, tempo, sections,
- * measures, beats, `<technical><string>` + `<fret>`, ties, hammer-ons, pull-offs, bends, slides.
+ * Tier 0: Lossless MusicXML (.musicxml / .xml) guitar & bass tablature parser.
+ * Zero external dependencies — parses standard `<score-partwise>` multi-part tuning (4–8 strings),
+ * tempo, sections, measures, beats, `<technical><string>` + `<fret>`, ties, hammer-ons, pull-offs, bends, slides.
  */
+import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   barsToAsciiTab,
   structuredBarsToTabBars,
   type StructuredBarInput,
   type StructuredBarNoteInput,
   type TabBar,
+  type TabTrackRole,
 } from '../../domain/tabModel';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
+  inferTuningInstrument,
   normalizeGuitarTuning,
+  type GuitarStringCount,
   type GuitarTuningConfig,
 } from '../../domain/tuning';
+
+export interface ImportedTabTrack {
+  readonly id: string;
+  readonly name: string;
+  readonly role: TabTrackRole;
+  readonly instrument: InstrumentFamily;
+  readonly tuning: GuitarTuningConfig;
+  readonly bars: TabBar[];
+  readonly ascii: string;
+}
+
+export interface NativeTabParseOptions {
+  readonly preferredInstrument?: InstrumentFamily;
+}
 
 export interface NativeTabParseResult {
   readonly title?: string;
   readonly artist?: string;
   readonly bpm: number;
   readonly tuning: GuitarTuningConfig;
+  readonly instrument: InstrumentFamily;
   readonly bars: TabBar[];
   readonly ascii: string;
   readonly format: 'musicxml' | 'guitarpro';
+  readonly tracks: readonly ImportedTabTrack[];
+}
+
+/** Infers normalized track name, role, and instrument from raw track name and parsed tuning. */
+export function inferImportedTrackMeta(
+  rawName: string | undefined,
+  tuning: GuitarTuningConfig,
+  trackIndex: number,
+): { name: string; role: TabTrackRole; instrument: InstrumentFamily } {
+  const cleanedName = rawName?.trim() || '';
+  const lowestMidi = tuning.midiNotes[tuning.midiNotes.length - 1] ?? 40;
+  const inferredFromTuning = inferTuningInstrument(tuning);
+  const nameLooksBass = /\bbass\b/i.test(cleanedName);
+  const instrument: InstrumentFamily =
+    inferredFromTuning === 'bass' || (nameLooksBass && tuning.stringCount <= 6 && lowestMidi <= 36)
+      ? 'bass'
+      : 'guitar';
+
+  let role: TabTrackRole;
+  if (instrument === 'bass') {
+    role = 'bass';
+  } else if (/\bsolo\b/i.test(cleanedName)) {
+    role = 'solo';
+  } else if (/\blead\b/i.test(cleanedName)) {
+    role = 'lead';
+  } else if (/\b(clean|acoustic|intro)\b/i.test(cleanedName)) {
+    role = 'clean';
+  } else {
+    role = 'rhythm';
+  }
+
+  const fallbackName =
+    instrument === 'bass'
+      ? trackIndex === 0
+        ? 'Bass'
+        : `Bass ${trackIndex + 1}`
+      : trackIndex === 0
+        ? 'Guitar 1'
+        : `Guitar ${trackIndex + 1}`;
+
+  return {
+    name: cleanedName || fallbackName,
+    role,
+    instrument,
+  };
+}
+
+/** Picks the best primary track index for the active instrument without dropping sibling tracks. */
+export function selectPreferredTrackIndex(
+  tracks: readonly ImportedTabTrack[],
+  preferredInstrument?: InstrumentFamily,
+): number {
+  if (tracks.length <= 1) return 0;
+  if (preferredInstrument) {
+    const exactWithBars = tracks.findIndex(
+      (t) => t.instrument === preferredInstrument && t.bars.length > 0,
+    );
+    if (exactWithBars >= 0) return exactWithBars;
+    const exactAny = tracks.findIndex((t) => t.instrument === preferredInstrument);
+    if (exactAny >= 0) return exactAny;
+  }
+  const firstWithBars = tracks.findIndex((t) => t.bars.length > 0);
+  return firstWithBars >= 0 ? firstWithBars : 0;
 }
 
 const STEP_TO_SEMITONE: Record<string, number> = {
@@ -58,10 +140,13 @@ function decodeXmlEntities(raw: string): string {
     .replace(/&apos;/g, "'");
 }
 
-function parseTuningFromAttributes(xml: string): GuitarTuningConfig {
-  const tuningBlocks = allTagBlocks(xml, 'staff-tuning');
-  if (tuningBlocks.length < 6 || tuningBlocks.length > 8) {
-    return DEFAULT_GUITAR_TUNING_CONFIG;
+function parseTuningFromAttributes(xml: string): GuitarTuningConfig | null {
+  // Scope to the first <staff-details> containing <staff-tuning> so repeated attributes across measures never double-count strings.
+  const detailsScope =
+    allTagBlocks(xml, 'staff-details').find((blk) => /<staff-tuning\b/i.test(blk)) ?? xml;
+  const tuningBlocks = allTagBlocks(detailsScope, 'staff-tuning');
+  if (tuningBlocks.length < 4 || tuningBlocks.length > 8) {
+    return null;
   }
 
   const byLine: Array<{ line: number; midi: number }> = [];
@@ -74,10 +159,10 @@ function parseTuningFromAttributes(xml: string): GuitarTuningConfig {
     const midi = (octave + 1) * 12 + STEP_TO_SEMITONE[step]! + alter;
     byLine.push({ line: lineM ? Number(lineM[1]) : byLine.length + 1, midi });
   }
-  if (byLine.length < 6) return DEFAULT_GUITAR_TUNING_CONFIG;
+  if (byLine.length < 4 || byLine.length > 8) return null;
   // MusicXML staff-tuning line=1 is lowest string, line=N is highest string -> sort descending to high-to-low
   byLine.sort((a, b) => b.line - a.line);
-  const count = byLine.length as 6 | 7 | 8;
+  const count = byLine.length as GuitarStringCount;
   return normalizeGuitarTuning({
     stringCount: count,
     presetId: 'custom',
@@ -85,24 +170,37 @@ function parseTuningFromAttributes(xml: string): GuitarTuningConfig {
   });
 }
 
-/** Parses a MusicXML `.musicxml` or `.xml` document into lossless playable `TabBar[]`. */
-export function parseMusicXmlTab(xmlText: string): NativeTabParseResult {
-  const title = firstTagText(xmlText, 'work-title') ?? firstTagText(xmlText, 'movement-title');
-  const artist = firstTagText(xmlText, 'creator');
-  const parts = allTagBlocks(xmlText, 'part');
-  const targetPart =
-    parts.find((p) => /<fret>/i.test(p)) ?? parts[0] ?? xmlText;
-
-  const tuning = parseTuningFromAttributes(targetPart);
-  const measures = allTagBlocks(targetPart, 'measure');
-  if (measures.length === 0) {
-    throw new Error('No <measure> elements found in MusicXML file.');
+function parsePartNames(xmlText: string): Map<string, string> {
+  const names = new Map<string, string>();
+  const scoreParts = allTagBlocks(xmlText, 'score-part');
+  for (const sp of scoreParts) {
+    const idM = /id=["']([^"']+)["']/i.exec(sp);
+    const partName = firstTagText(sp, 'part-name');
+    if (idM && partName) {
+      names.set(idM[1]!, partName);
+    }
   }
+  return names;
+}
+
+function parseMusicXmlPart(
+  partXml: string,
+  partId: string,
+  partName: string | undefined,
+  partIndex: number,
+  fallbackBpm: number,
+): { track: ImportedTabTrack; initialBpm?: number } | null {
+  const parsedTuning = parseTuningFromAttributes(partXml);
+  const hasFret = /<fret>/i.test(partXml);
+  if (!hasFret && !parsedTuning) return null;
+
+  const tuning = parsedTuning ?? DEFAULT_GUITAR_TUNING_CONFIG;
+  const measures = allTagBlocks(partXml, 'measure');
+  if (measures.length === 0) return null;
 
   let divisions = 4;
   let currentBeats = 4;
-  let initialBpm = 120;
-  let foundInitialBpm = false;
+  let initialBpm: number | undefined;
   const structured: StructuredBarInput[] = [];
 
   for (let mIdx = 0; mIdx < measures.length; mIdx++) {
@@ -118,11 +216,14 @@ export function parseMusicXmlTab(xmlText: string): NativeTabParseResult {
     let barBpm: number | undefined;
     const tempoAttr = /<sound[^>]*tempo=["']([\d.]+)["']/i.exec(mXml);
     const perMin = firstTagText(mXml, 'per-minute');
-    const parsedTempo = tempoAttr ? Math.round(Number(tempoAttr[1])) : perMin ? Math.round(Number(perMin)) : undefined;
+    const parsedTempo = tempoAttr
+      ? Math.round(Number(tempoAttr[1]))
+      : perMin
+        ? Math.round(Number(perMin))
+        : undefined;
     if (parsedTempo && parsedTempo >= 40 && parsedTempo <= 260) {
-      if (!foundInitialBpm) {
+      if (initialBpm === undefined) {
         initialBpm = parsedTempo;
-        foundInitialBpm = true;
       }
       barBpm = parsedTempo;
     }
@@ -196,18 +297,90 @@ export function parseMusicXmlTab(xmlText: string): NativeTabParseResult {
       steps,
       notes,
       ...(section && section.length <= 28 ? { section } : {}),
-      ...(barBpm ? { bpm: barBpm } : {}),
+      ...(barBpm ? { bpm: barBpm } : mIdx === 0 && fallbackBpm !== 120 ? { bpm: fallbackBpm } : {}),
     });
   }
 
-  const bars = structuredBarsToTabBars(structured, tuning);
+  const bars = structuredBarsToTabBars(structured, tuning, { preserveLeadingRests: true });
+  const meta = inferImportedTrackMeta(partName, tuning, partIndex);
+  return {
+    initialBpm,
+    track: {
+      id: partId || `part-${partIndex + 1}`,
+      name: meta.name,
+      role: meta.role,
+      instrument: meta.instrument,
+      tuning,
+      bars,
+      ascii: barsToAsciiTab(bars, tuning),
+    },
+  };
+}
+
+/** Parses a MusicXML `.musicxml` or `.xml` document into lossless playable 4–8 string `TabBar[]` across all fretted parts. */
+export function parseMusicXmlTab(
+  xmlText: string,
+  options?: NativeTabParseOptions,
+): NativeTabParseResult {
+  const title = firstTagText(xmlText, 'work-title') ?? firstTagText(xmlText, 'movement-title');
+  const artist = firstTagText(xmlText, 'creator');
+  const partNames = parsePartNames(xmlText);
+  const rawParts = allTagBlocks(xmlText, 'part');
+  const candidateParts = rawParts.length > 0 ? rawParts : [xmlText];
+
+  let scoreBpm = 120;
+  let foundScoreBpm = false;
+  const importedTracks: ImportedTabTrack[] = [];
+
+  for (let i = 0; i < candidateParts.length; i++) {
+    const partXml = candidateParts[i]!;
+    const idM = /<part[^>]*id=["']([^"']+)["']/i.exec(partXml);
+    const partId = idM?.[1] ?? `P${i + 1}`;
+    const partName = partNames.get(partId);
+    const parsed = parseMusicXmlPart(partXml, partId, partName, importedTracks.length, scoreBpm);
+    if (!parsed) continue;
+    if (!foundScoreBpm && parsed.initialBpm !== undefined) {
+      scoreBpm = parsed.initialBpm;
+      foundScoreBpm = true;
+    }
+    importedTracks.push(parsed.track);
+  }
+
+  if (importedTracks.length === 0) {
+    // Fallback: parse first part even if it has no explicit <fret> or <staff-tuning> tags
+    const firstPart = candidateParts[0]!;
+    const measures = allTagBlocks(firstPart, 'measure');
+    if (measures.length === 0) {
+      throw new Error('No <measure> elements found in MusicXML file.');
+    }
+    const fallbackBars = structuredBarsToTabBars(
+      measures.map((_, idx) => ({ barNumber: idx + 1, beats: 4, steps: 8, notes: [] })),
+      DEFAULT_GUITAR_TUNING_CONFIG,
+      { preserveLeadingRests: true },
+    );
+    importedTracks.push({
+      id: 'P1',
+      name: partNames.get('P1') || 'Guitar 1',
+      role: 'rhythm',
+      instrument: 'guitar',
+      tuning: DEFAULT_GUITAR_TUNING_CONFIG,
+      bars: fallbackBars,
+      ascii: barsToAsciiTab(fallbackBars, DEFAULT_GUITAR_TUNING_CONFIG),
+    });
+  }
+
+  const primaryIdx = selectPreferredTrackIndex(importedTracks, options?.preferredInstrument);
+  const primary = importedTracks[primaryIdx] ?? importedTracks[0]!;
+
   return {
     title,
     artist,
-    bpm: initialBpm,
-    tuning,
-    bars,
-    ascii: barsToAsciiTab(bars, tuning),
+    bpm: scoreBpm,
+    tuning: primary.tuning,
+    instrument: primary.instrument,
+    bars: primary.bars,
+    ascii: primary.ascii,
     format: 'musicxml',
+    tracks: importedTracks,
   };
 }

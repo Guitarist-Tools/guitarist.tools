@@ -11,6 +11,7 @@ import {
   type PedalboardConfig,
 } from '../../domain/pedalboard';
 import { useI18n } from '../../i18n/useI18n';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
 import { NamAmpPanel } from '../tabs/NamAmpPanel';
 import {
@@ -55,11 +56,13 @@ export function RigBlockInspector({
   onChangeBoard,
 }: RigBlockInspectorProps) {
   const { t } = useI18n();
+  const mode = useWorkspaceMode();
 
   if (selectedBlock.kind === 'nam-amp' || selectedBlock.kind === 'cab-ir') {
     const isAmp = selectedBlock.kind === 'nam-amp';
     const ampSpec = getAmpHeadHardwareSpec(board.nam.activeProfileId);
     const voicing: InstrumentFamily = board.voicing ?? 'guitar';
+    const showVoicingToggle = mode.state.instrument === 'bass' || voicing === 'bass';
     const pickupOptions = voicing === 'bass' ? BASS_PICKUP_OPTIONS : GUITAR_PICKUP_OPTIONS;
     const activePickup = pickupOptions.some((o) => o.value === board.pickup)
       ? board.pickup
@@ -102,15 +105,17 @@ export function RigBlockInspector({
           </div>
 
           <div className={styles.inspectorActions}>
-            <SegmentedControl<InstrumentFamily>
-              ariaLabel={t('rig.voicing')}
-              value={voicing}
-              onChange={handleVoicingChange}
-              options={[
-                { value: 'guitar', label: t('settings.workspace.guitar') },
-                { value: 'bass', label: t('settings.workspace.bass') },
-              ]}
-            />
+            {showVoicingToggle && (
+              <SegmentedControl<InstrumentFamily>
+                ariaLabel={t('rig.voicing')}
+                value={voicing}
+                onChange={handleVoicingChange}
+                options={[
+                  { value: 'guitar', label: t('settings.workspace.guitar') },
+                  { value: 'bass', label: t('settings.workspace.bass') },
+                ]}
+              />
+            )}
             <SegmentedControl<GuitarPickupId>
               ariaLabel={t('rig.pickupLabel')}
               value={activePickup}

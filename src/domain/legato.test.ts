@@ -5,6 +5,7 @@ import {
   LEGATO_DRILLS,
   LegatoSessionTracker,
 } from './legato';
+import { getDefaultTuningForInstrument, getTuningConfigByPresetId } from './tuning';
 
 describe('legato domain drills & AM4 pick-discipline tracker', () => {
   it('builds valid 3NPS and trill patterns with exact articulations', () => {
@@ -68,5 +69,44 @@ describe('legato domain drills & AM4 pick-discipline tracker', () => {
     // Next hammer-on reports exact fundamental -> advances cleanly!
     expect(tracker.recordPitch(steps[2]!.midiNote, 1215).advanced).toBe(true);
     expect(tracker.getSnapshot().cursor).toBe(3);
+  });
+
+  it('preserves anchored-index 3NPS finger box on 6/7-string guitars while using interval-derived 3NPS on 6-string bass', () => {
+    const project = (steps: ReturnType<typeof buildLegatoSteps>) =>
+      steps.map((s) => [s.stringIndex, s.fret, s.finger]);
+
+    const guitar6 = getDefaultTuningForInstrument('guitar', 6);
+    const guitar7 = getDefaultTuningForInstrument('guitar', 7);
+    const expectedClimb = [
+      [2, 7, 1], [2, 9, 3], [2, 10, 4],
+      [1, 7, 1], [1, 8, 2], [1, 10, 4],
+      [0, 7, 1], [0, 8, 2], [0, 10, 4],
+    ];
+    const expectedPull = [
+      [0, 10, 4], [0, 8, 2], [0, 7, 1],
+      [1, 10, 4], [1, 8, 2], [1, 7, 1],
+      [2, 10, 4], [2, 9, 3], [2, 7, 1],
+    ];
+
+    expect(project(buildLegatoSteps('hammer-climb', 7, 2, guitar6))).toEqual(expectedClimb);
+    expect(project(buildLegatoSteps('pull-cascade', 7, 2, guitar6))).toEqual(expectedPull);
+    expect(project(buildLegatoSteps('hammer-climb', 7, 2, guitar7))).toEqual(expectedClimb);
+
+    // 6-string bass (all fourths B0-E1-A1-D2-G2-C3) uses natural-minor interval derivation
+    const bass6 = getTuningConfigByPresetId('6-bass-standard')!;
+    const legacyBass6 = { ...bass6, instrument: undefined };
+    const expectedBass6Climb = [
+      [2, 7, 1], [2, 9, 3], [2, 10, 4],
+      [1, 7, 1], [1, 9, 3], [1, 10, 4],
+      [0, 7, 1], [0, 9, 3], [0, 11, 4],
+    ];
+    const expectedBass6Pull = [
+      [0, 11, 4], [0, 9, 3], [0, 7, 1],
+      [1, 10, 4], [1, 9, 3], [1, 7, 1],
+      [2, 10, 4], [2, 9, 3], [2, 7, 1],
+    ];
+    expect(project(buildLegatoSteps('hammer-climb', 7, 2, bass6))).toEqual(expectedBass6Climb);
+    expect(project(buildLegatoSteps('pull-cascade', 7, 2, bass6))).toEqual(expectedBass6Pull);
+    expect(project(buildLegatoSteps('hammer-climb', 7, 2, legacyBass6))).toEqual(expectedBass6Climb);
   });
 });

@@ -96,14 +96,27 @@ export default function StatisticsPage() {
     setSelectedItemId(null);
   }
 
+  const hasBassData = useMemo(
+    () =>
+      data.practiceActivities.some((e) => e.instrument === 'bass') ||
+      data.sessions.some((s) => s.instrument === 'bass') ||
+      data.bpmLogs.some((b) => b.instrument === 'bass') ||
+      data.customWorkouts.some((w) => w.instrument === 'bass'),
+    [data.bpmLogs, data.customWorkouts, data.practiceActivities, data.sessions],
+  );
+  const showInstrumentFilter = workspaceInstrument === 'bass' || hasBassData;
+  const effectiveInstrumentFilter: StatsInstrumentFilter = showInstrumentFilter
+    ? instrumentFilter
+    : workspaceInstrument;
+
   const feedSource = useMemo(
     () => ({ practiceActivities: data.practiceActivities, sessions: data.sessions }),
     [data.practiceActivities, data.sessions],
   );
   const rawFeed = useMemo(() => buildUnifiedActivityFeed(feedSource), [feedSource]);
   const allFeed = useMemo(
-    () => filterActivitiesByInstrument(rawFeed, instrumentFilter),
-    [rawFeed, instrumentFilter],
+    () => filterActivitiesByInstrument(rawFeed, effectiveInstrumentFilter),
+    [rawFeed, effectiveInstrumentFilter],
   );
   const { current: periodEntries, previous: prevEntries } = useMemo(
     () => filterActivitiesByPeriod(allFeed, timeRange, 'all'),
@@ -115,8 +128,8 @@ export default function StatisticsPage() {
     [allFeed, periodEntries, prevEntries],
   );
   const weeklyMin = useMemo(
-    () => getUnifiedWeeklyMinutes(feedSource, undefined, instrumentFilter),
-    [feedSource, instrumentFilter],
+    () => getUnifiedWeeklyMinutes(feedSource, undefined, effectiveInstrumentFilter),
+    [feedSource, effectiveInstrumentFilter],
   );
   const heatmapCells = useMemo(() => buildPracticeHeatmap(allFeed, 16), [allFeed]);
   const volumeBuckets = useMemo(
@@ -153,14 +166,14 @@ export default function StatisticsPage() {
     [periodEntries, categoryFilter],
   );
   const allowedExerciseIds = useMemo<ReadonlySet<ExerciseTabId> | undefined>(() => {
-    if (instrumentFilter === 'all') return undefined;
+    if (effectiveInstrumentFilter === 'all') return undefined;
     return new Set(
       INTERACTIVE_EXERCISES.filter((ex) => {
         const allowed = ex.requirement?.instruments;
-        return !allowed || allowed.includes(instrumentFilter);
+        return !allowed || allowed.includes(effectiveInstrumentFilter);
       }).map((ex) => ex.id),
     );
-  }, [instrumentFilter]);
+  }, [effectiveInstrumentFilter]);
   const { exercises: masteryExercises, pillars: skillPillars } = useMemo(
     () => buildExerciseMasteryOverview(periodEntries, allFeed, undefined, allowedExerciseIds),
     [periodEntries, allFeed, allowedExerciseIds],
@@ -203,25 +216,25 @@ export default function StatisticsPage() {
   ]);
   const scopedWorkouts = useMemo(
     () =>
-      instrumentFilter === 'all'
+      effectiveInstrumentFilter === 'all'
         ? data.customWorkouts
-        : filterWorkoutsByInstrument(data.customWorkouts, instrumentFilter),
-    [data.customWorkouts, instrumentFilter],
+        : filterWorkoutsByInstrument(data.customWorkouts, effectiveInstrumentFilter),
+    [data.customWorkouts, effectiveInstrumentFilter],
   );
   const scopedSessions = useMemo(
     () =>
-      instrumentFilter === 'all'
+      effectiveInstrumentFilter === 'all'
         ? data.sessions
-        : data.sessions.filter((s) => (s.instrument ?? 'guitar') === instrumentFilter),
-    [data.sessions, instrumentFilter],
+        : data.sessions.filter((s) => (s.instrument ?? 'guitar') === effectiveInstrumentFilter),
+    [data.sessions, effectiveInstrumentFilter],
   );
   const routineStats = useMemo(
     () => buildAllRoutineStats(scopedWorkouts, scopedSessions),
     [scopedWorkouts, scopedSessions],
   );
   const scopedBpmLogs = useMemo(
-    () => filterBpmLogsByInstrument(data.bpmLogs, instrumentFilter),
-    [data.bpmLogs, instrumentFilter],
+    () => filterBpmLogsByInstrument(data.bpmLogs, effectiveInstrumentFilter),
+    [data.bpmLogs, effectiveInstrumentFilter],
   );
   const bpmRecords = useMemo(
     () => buildUnifiedBpmRecords(scopedBpmLogs, allFeed),
@@ -394,20 +407,22 @@ export default function StatisticsPage() {
           <p className={styles.subtitle}>{t('stats.subtitle')}</p>
         </div>
         <div className={styles.headerActions}>
-          <SegmentedControl<StatsInstrumentFilter>
-            ariaLabel={t('stats.instrument.label')}
-            value={instrumentFilter}
-            onChange={(next) => {
-              setInstrumentFilter(next);
-              setCategoryFilter('all');
-              setSelectedItemId(null);
-            }}
-            options={[
-              { value: 'guitar', label: t('settings.workspace.guitar') },
-              { value: 'bass', label: t('settings.workspace.bass') },
-              { value: 'all', label: t('stats.instrument.all') },
-            ]}
-          />
+          {showInstrumentFilter && (
+            <SegmentedControl<StatsInstrumentFilter>
+              ariaLabel={t('stats.instrument.label')}
+              value={effectiveInstrumentFilter}
+              onChange={(next) => {
+                setInstrumentFilter(next);
+                setCategoryFilter('all');
+                setSelectedItemId(null);
+              }}
+              options={[
+                { value: 'guitar', label: t('settings.workspace.guitar') },
+                { value: 'bass', label: t('settings.workspace.bass') },
+                { value: 'all', label: t('stats.instrument.all') },
+              ]}
+            />
+          )}
           <SegmentedControl<StatsTimeRange>
             ariaLabel={t('stats.rangeLabel')}
             value={timeRange}

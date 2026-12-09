@@ -10,8 +10,15 @@ import { PracticeContext, type PracticeContextValue } from '../../state/practice
 import { createInitialPracticeData } from '../../state/storage';
 import { RigBlockInspector } from './RigBlockInspector';
 
-function renderInspector(board: ReturnType<typeof createDefaultPedalboard>): string {
-  const data = createInitialPracticeData();
+function renderInspector(
+  board: ReturnType<typeof createDefaultPedalboard>,
+  instrument: 'guitar' | 'bass' = 'guitar',
+): string {
+  const base = createInitialPracticeData();
+  const data = {
+    ...base,
+    workspaceMode: { instrument, profile: 'classic' as const },
+  };
   const ctx = { data } as unknown as PracticeContextValue;
   return renderToStaticMarkup(
     createElement(
@@ -32,17 +39,23 @@ function renderInspector(board: ReturnType<typeof createDefaultPedalboard>): str
 }
 
 describe('RigBlockInspector voicing & pickup controls', () => {
-  it('renders guitar pickup options when board voicing is guitar', () => {
-    const html = renderInspector(createDefaultPedalboard());
-    expect(html).toContain('Rig Voicing');
+  it('renders guitar pickup options cleanly without extra voicing toggle in default guitar mode', () => {
+    const html = renderInspector(createDefaultPedalboard(), 'guitar');
+    expect(html).not.toContain('Rig Voicing');
     expect(html).toContain('Bridge HB');
     expect(html).toContain('Neck HB');
     expect(html).toContain('Single Coil');
     expect(html).not.toContain('P-Bass');
   });
 
-  it('renders bass pickup options when board voicing is bass', () => {
-    const html = renderInspector(createDefaultPedalboardForInstrument('bass'));
+  it('renders voicing toggle in bass workspace mode even when inspecting a guitar-voiced board', () => {
+    const html = renderInspector(createDefaultPedalboard(), 'bass');
+    expect(html).toContain('Rig Voicing');
+    expect(html).toContain('Bridge HB');
+  });
+
+  it('renders bass pickup options and voicing toggle when board voicing is bass', () => {
+    const html = renderInspector(createDefaultPedalboardForInstrument('bass'), 'bass');
     expect(html).toContain('Rig Voicing');
     expect(html).toContain('P-Bass');
     expect(html).toContain('J-Bass');

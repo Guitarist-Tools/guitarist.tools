@@ -39,21 +39,16 @@ export default function RigBuilderPage() {
     return { guitarRigs: guitar, bassRigs: bass };
   }, [data.savedRigs]);
 
-  const orderedRigGroups = useMemo(
-    () =>
-      activeInstrument === 'bass'
-        ? [
-            { key: 'bass', label: t('rig.bassRigs'), rigs: bassRigs },
-            { key: 'guitar', label: t('rig.guitarRigs'), rigs: guitarRigs },
-          ]
-        : [
-            { key: 'guitar', label: t('rig.guitarRigs'), rigs: guitarRigs },
-            { key: 'bass', label: t('rig.bassRigs'), rigs: bassRigs },
-          ],
-    [activeInstrument, bassRigs, guitarRigs, t],
-  );
+  const visibleRigs = useMemo(() => {
+    const primary = activeInstrument === 'bass' ? bassRigs : guitarRigs;
+    const active = data.savedRigs.find((r) => r.id === data.activeRigId);
+    if (active && !primary.some((r) => r.id === active.id)) {
+      return [active, ...primary];
+    }
+    return primary.length > 0 ? primary : data.savedRigs;
+  }, [activeInstrument, bassRigs, data.activeRigId, data.savedRigs, guitarRigs]);
 
-  const activeSavedRig = data.savedRigs.find((r) => r.id === data.activeRigId) ?? data.savedRigs[0] ?? null;
+  const activeSavedRig = visibleRigs.find((r) => r.id === data.activeRigId) ?? visibleRigs[0] ?? null;
   const activeSavedRigId = activeSavedRig?.id ?? null;
   const activeRigVoicing = activeSavedRig ? getRigVoicing(activeSavedRig) : activeInstrument;
   const canDeleteActiveRig =
@@ -228,22 +223,16 @@ export default function RigBuilderPage() {
         <div className={styles.presetBar}>
           <div className={styles.presetFields}>
             <label className={styles.fieldCol}>
-              <span>{t('rig.presets')} ({data.savedRigs.length})</span>
+              <span>{t('rig.presets')} ({visibleRigs.length})</span>
               <select
                 value={activeSavedRig?.id ?? ''}
                 onChange={(e) => handleSelectRig(e.target.value)}
               >
-                {orderedRigGroups.map((group) =>
-                  group.rigs.length > 0 ? (
-                    <optgroup key={group.key} label={group.label}>
-                      {group.rigs.map((rig) => (
-                        <option key={rig.id} value={rig.id}>
-                          {rig.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null,
-                )}
+                {visibleRigs.map((rig) => (
+                  <option key={rig.id} value={rig.id}>
+                    {rig.name}
+                  </option>
+                ))}
               </select>
             </label>
 

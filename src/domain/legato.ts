@@ -2,6 +2,7 @@ import { NOTES } from './music';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
   getTuningStringLabels,
+  inferTuningInstrument,
   type GuitarTuningConfig,
 } from './tuning';
 
@@ -192,13 +193,33 @@ export function buildLegatoSteps(
     (_, i) => tuning.stringCount - 1 - i,
   );
 
+  const isGuitarTuning = inferTuningInstrument(tuning) === 'guitar' && tuning.stringCount >= 6;
+
   switch (drillId) {
     case 'hammer-climb':
-      raw.push(...buildNaturalMinor3NpsRaw(topThreeStrings, f, tuning, false));
+      if (isGuitarTuning) {
+        // Anchored-index 3NPS box on top 3 guitar strings: G(f, f+2, f+3), B(f, f+1, f+3), e(f, f+1, f+3)
+        raw.push(
+          [2, f, 'pick', 1], [2, f + 2, 'h', 3], [2, f + 3, 'h', 4],
+          [1, f, 'pick', 1], [1, f + 1, 'h', 2], [1, f + 3, 'h', 4],
+          [0, f, 'pick', 1], [0, f + 1, 'h', 2], [0, f + 3, 'h', 4],
+        );
+      } else {
+        raw.push(...buildNaturalMinor3NpsRaw(topThreeStrings, f, tuning, false));
+      }
       break;
 
     case 'pull-cascade':
-      raw.push(...buildNaturalMinor3NpsRaw(topThreeStrings, f, tuning, true));
+      if (isGuitarTuning) {
+        // Descending anchored-index 3NPS box on top 3 guitar strings
+        raw.push(
+          [0, f + 3, 'pick', 4], [0, f + 1, 'p', 2], [0, f, 'p', 1],
+          [1, f + 3, 'pick', 4], [1, f + 1, 'p', 2], [1, f, 'p', 1],
+          [2, f + 3, 'pick', 4], [2, f + 2, 'p', 3], [2, f, 'p', 1],
+        );
+      } else {
+        raw.push(...buildNaturalMinor3NpsRaw(topThreeStrings, f, tuning, true));
+      }
       break;
 
     case 'hp-roll':

@@ -23,6 +23,7 @@ import {
 import { revealDesktopDataDir } from '../../state/desktopStorage';
 import { usePractice } from '../../state/store';
 import { useTabLibrary } from '../../state/tabLibraryDb';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { computeMasterWaveformPeaks, formatTrackTime } from '../../tracks/audioWaveforms';
 import { findNearestDownbeatTime } from '../../tracks/beatMapMath';
 import {
@@ -157,6 +158,7 @@ export function StemMixer({
     saveTrackMixPreset,
     saveSongPracticeMap,
   } = usePractice();
+  const workspaceMode = useWorkspaceMode();
   const trackPrefs = practiceData.trackStudio;
   const songPracticeMap = trackPrefs.songPracticeByJobId[job.id] ?? EMPTY_SONG_PRACTICE_MAP;
   const numberedMarkers = useMemo(
@@ -269,8 +271,16 @@ export function StemMixer({
         tabCandidates,
         0.62,
         initialSectionQuery,
+        workspaceMode.instrument.id,
       ),
-    [displayMeta.title, displayMeta.artist, job.original_filename, tabCandidates, initialSectionQuery],
+    [
+      displayMeta.title,
+      displayMeta.artist,
+      job.original_filename,
+      tabCandidates,
+      initialSectionQuery,
+      workspaceMode.instrument.id,
+    ],
   );
   const savedTabKey = trackPrefs.syncedTabKeyByJobId[job.id];
   const selectedTabKey =
@@ -1826,15 +1836,26 @@ export function StemMixer({
     handlePlaybackRateChange,
   ]);
 
-  const visibleStems = useMemo(
-    () =>
-      job.stems.filter((stem) => {
-        if (!audio.hasSplitGuitar) return true;
-        if (audio.guitarMode === 'split') return stem.id !== 'guitar';
-        return !stem.is_sub_stem;
-      }),
-    [job.stems, audio.hasSplitGuitar, audio.guitarMode],
-  );
+  const visibleStems = useMemo(() => {
+    const filtered = job.stems.filter((stem) => {
+      if (!audio.hasSplitGuitar) return true;
+      if (audio.guitarMode === 'split') return stem.id !== 'guitar';
+      return !stem.is_sub_stem;
+    });
+    if (workspaceMode.instrument.preferredStemName === 'bass') {
+      return [...filtered].sort((a, b) => {
+        if (a.id === 'bass') return -1;
+        if (b.id === 'bass') return 1;
+        return 0;
+      });
+    }
+    return filtered;
+  }, [
+    job.stems,
+    audio.hasSplitGuitar,
+    audio.guitarMode,
+    workspaceMode.instrument.preferredStemName,
+  ]);
 
   const artistAlbumLine = [displayMeta.artist, displayMeta.album].filter(Boolean).join(' · ');
 

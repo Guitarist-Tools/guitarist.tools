@@ -231,6 +231,7 @@ export function findBestMatchingTabCandidate(
   candidates: readonly SyncedTabCandidate[],
   minScore = 0.62,
   preferredSection?: string,
+  preferredInstrument?: InstrumentFamily,
 ): { readonly candidate: SyncedTabCandidate; readonly score: number } | null {
   let best: SyncedTabCandidate | null = null;
   let bestScore = 0;
@@ -244,6 +245,13 @@ export function findBestMatchingTabCandidate(
   for (const candidate of candidates) {
     const score = scoreTabCandidateMatch(songTitle, songArtist, candidate);
     let rankScore = score;
+    if (score >= minScore && preferredInstrument) {
+      const candInstrument: InstrumentFamily =
+        candidate.instrument ?? (candidate.role === 'bass' ? 'bass' : 'guitar');
+      if (candInstrument === preferredInstrument) {
+        rankScore += 0.04;
+      }
+    }
     if (score >= minScore && preferredSection?.trim()) {
       if (tabHasMatchingSection(candidate.bars, preferredSection)) {
         rankScore += 0.15;

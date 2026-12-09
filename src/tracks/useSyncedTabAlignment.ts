@@ -36,15 +36,21 @@ export function useSyncedTabAlignment({
   const [syncedForSignature, setSyncedForSignature] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [errorForSignature, setErrorForSignature] = useState<string | null>(null);
-  const [isForcing, setIsForcing] = useState(false);
+  const [forcingSignature, setForcingSignature] = useState<string | null>(null);
 
   const onSyncCompleteRef = useRef(onSyncComplete);
   useEffect(() => {
     onSyncCompleteRef.current = onSyncComplete;
   }, [onSyncComplete]);
 
-  const requestKey = selectedTab ? `${jobId}:${selectedTab.key}` : null;
+  const tabInstrument =
+    selectedTab?.instrument ?? (selectedTab?.role === 'bass' ? 'bass' : 'guitar');
+  const requestKey = selectedTab ? `${jobId}:${selectedTab.key}:${tabInstrument}` : null;
   const targetSignature = requestKey ? `${requestKey}:${beatGridSignature}` : null;
+  const latestSignatureRef = useRef<string | null>(targetSignature);
+  useEffect(() => {
+    latestSignatureRef.current = targetSignature;
+  }, [targetSignature]);
 
   useEffect(() => {
     if (!selectedTab || !targetSignature) {
@@ -57,6 +63,7 @@ export function useSyncedTabAlignment({
         const result = await syncTrackTab(apiBaseUrl, jobId, {
           bpm: selectedTab.bpm,
           role: selectedTab.role,
+          instrument: tabInstrument,
           bars: selectedTab.bars,
           force: false,
         });
@@ -79,32 +86,36 @@ export function useSyncedTabAlignment({
     return () => {
       cancelled = true;
     };
-  }, [apiBaseUrl, jobId, selectedTab, targetSignature]);
+  }, [apiBaseUrl, jobId, selectedTab, tabInstrument, targetSignature]);
 
   const forceResync = useCallback(async () => {
     if (!selectedTab || !targetSignature) return;
-    setIsForcing(true);
+    const requestedSignature = targetSignature;
+    setForcingSignature(requestedSignature);
     setSyncError(null);
     setErrorForSignature(null);
     try {
       const result = await syncTrackTab(apiBaseUrl, jobId, {
         bpm: selectedTab.bpm,
         role: selectedTab.role,
+        instrument: tabInstrument,
         bars: selectedTab.bars,
         force: true,
       });
+      if (latestSignatureRef.current !== requestedSignature) return;
       setSyncResult(result);
-      setSyncedForSignature(targetSignature);
+      setSyncedForSignature(requestedSignature);
       onSyncCompleteRef.current?.(result, selectedTab);
     } catch (err: unknown) {
+      if (latestSignatureRef.current !== requestedSignature) return;
       setSyncError(
         err instanceof Error ? err.message : 'Failed to synchronize tablature with audio.',
       );
-      setErrorForSignature(targetSignature);
+      setErrorForSignature(requestedSignature);
     } finally {
-      setIsForcing(false);
+      setForcingSignature((prev) => (prev === requestedSignature ? null : prev));
     }
-  }, [apiBaseUrl, jobId, selectedTab, targetSignature]);
+  }, [apiBaseUrl, jobId, selectedTab, tabInstrument, targetSignature]);
 
   const clearError = useCallback(() => {
     setSyncError(null);
@@ -119,7 +130,9 @@ export function useSyncedTabAlignment({
   const activeError =
     targetSignature && errorForSignature === targetSignature ? syncError : null;
   const isUpToDate = Boolean(targetSignature && syncedForSignature === targetSignature);
-  const isPendingSync = Boolean(selectedTab && !isUpToDate && !activeError) || isForcing;
+  const isPendingSync =
+    Boolean(selectedTab && !isUpToDate && !activeError) ||
+    Boolean(targetSignature && forcingSignature === targetSignature);
 
   return {
     activeSync,

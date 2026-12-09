@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import json
 import numpy as np
+import soundfile as sf
 
 from app.engines.tab_extractor.tab_sync import (
     SYNC_SR,
@@ -10,8 +13,11 @@ from app.engines.tab_extractor.tab_sync import (
     align_features_with_dtw,
     expand_tab_playback_order,
     extract_audio_sync_features,
+    select_sync_audio_file,
+    sync_tab_to_track_dir,
     synthesize_tab_sync_features,
 )
+from app.routes.jobs import TabExtractionRequest, TabSyncRequest
 from app.engines.tab_extractor.tab_sync_features import (
     HSMM_SR,
     apply_beat_map_overrides,
@@ -332,5 +338,126 @@ def test_measure_anchored_hsmm_locks_exact_measures_and_handles_double_time_beat
     assert outcome.confidence > 0.85
     assert abs(outcome.timings[0][0] - 2.0) < 0.02
     assert abs(outcome.timings[-1][1] - 18.0) < 0.02
+
+
+def test_bass_tab_sync_anchors_on_bass_stem_and_aligns_low_register_riff(tmp_path: Path) -> None:
+    stems_dir = tmp_path / "stems"
+    stems_dir.mkdir(parents=True)
+
+    # 4-bar 4-string bass riff: E1 (28), G1 (31), A1 (33), B1 (35) at 150 BPM (1.60s/bar) after 1.60s intro
+    bass_roots = [28, 31, 33, 35]
+    beat_dur = 0.40
+    bass_seq = [(m, 0.80) for m in bass_roots for _ in range(2)]
+    y_bass = _synth_guitar_riff(
+        bass_seq, sr=HSMM_SR, lead_silence_sec=4 * beat_dur, tail_silence_sec=4 * beat_dur
+    )
+    # Write unrelated silence to guitar.wav to prove bass sync truly anchors on bass.wav!
+    sf.write(str(stems_dir / "bass.wav"), y_bass, HSMM_SR)
+    sf.write(str(stems_dir / "guitar.wav"), np.zeros_like(y_bass), HSMM_SR)
+
+    stem_bass, _ = select_sync_audio_file(tmp_path, preferred_role="bass", instrument="bass")
+    assert stem_bass == "bass"
+    stem_guitar, _ = select_sync_audio_file(tmp_path, preferred_role="rhythm", instrument="guitar")
+    assert stem_guitar == "guitar"
+
+    beats = [
+        {"time": round(k * beat_dur, 4), "is_downbeat": k % 4 == 0}
+        for k in range(25)
+    ]
+    (tmp_path / "beat_map.json").write_text(
+        json.dumps({"dominant_beats_per_bar": 4, "beats": beats}),
+        encoding="utf-8",
+    )
+
+    bars = [
+        {
+            "index": i,
+            "stepsPerBar": 8,
+            "beats": 4,
+            "columns": [
+                {"stepInBar": 0, "notes": [{"midiNote": m, "durationSteps": 4}]},
+                {"stepInBar": 4, "notes": [{"midiNote": m, "durationSteps": 4}]},
+            ],
+        }
+        for i, m in enumerate(bass_roots)
+    ]
+
+    result = sync_tab_to_track_dir(
+        track_dir=tmp_path,
+        bars=bars,
+        default_bpm=150.0,
+        preferred_role="bass",
+        instrument="bass",
+    )
+    assert result.stem_used == "bass"
+    assert result.strategy == "bass_bar_hsmm"
+    assert len(result.bars) == 4
+    assert result.confidence > 0.65
+    assert abs(result.bars[0].start_sec - 1.60) < 0.08
+    assert abs(result.bars[3].start_sec - (1.60 + 3 * 1.60)) < 0.08
+
+    # Verify cache isolation: syncing identical bars for guitar writes a separate fingerprint entry
+    guitar_result = sync_tab_to_track_dir(
+        track_dir=tmp_path,
+        bars=bars,
+        default_bpm=150.0,
+        preferred_role="rhythm",
+        instrument="guitar",
+    )
+    cache_entries = json.loads((tmp_path / "tab_sync_cache.json").read_text(encoding="utf-8"))
+    assert len(cache_entries) == 2
+    assert guitar_result.stem_used == "guitar+bass"
+
+    # Verify single-mix virtual bass split (no stems/ dir, only normalized.wav)
+    mix_dir = tmp_path / "single_mix"
+    mix_dir.mkdir()
+    sf.write(str(mix_dir / "normalized.wav"), y_bass, HSMM_SR)
+    (mix_dir / "beat_map.json").write_text(
+        json.dumps({"dominant_beats_per_bar": 4, "beats": beats}),
+        encoding="utf-8",
+    )
+    mix_result = sync_tab_to_track_dir(
+        track_dir=mix_dir,
+        bars=bars,
+        default_bpm=150.0,
+        preferred_role="bass",
+        instrument="bass",
+    )
+    assert mix_result.strategy == "single_mix_bass_hsmm"
+    assert mix_result.stem_used == "normalized (virtual bass)"
+    assert len(mix_result.bars) == 4
+
+    # Verify beat-free fallback DTW path for bass (`bass_chroma_dtw`) on a short clip with < 8 beats
+    short_dir = tmp_path / "short_bass"
+    (short_dir / "stems").mkdir(parents=True)
+    short_bass = _synth_guitar_riff([(28, 0.5), (33, 0.5)], sr=HSMM_SR)
+    sf.write(str(short_dir / "stems" / "bass.wav"), short_bass, HSMM_SR)
+    short_bars = [
+        {
+            "index": 0,
+            "stepsPerBar": 8,
+            "beats": 4,
+            "columns": [
+                {"stepInBar": 0, "notes": [{"midiNote": 28, "durationSteps": 4}]},
+                {"stepInBar": 4, "notes": [{"midiNote": 33, "durationSteps": 4}]},
+            ],
+        }
+    ]
+    dtw_result = sync_tab_to_track_dir(
+        track_dir=short_dir,
+        bars=short_bars,
+        default_bpm=120.0,
+        preferred_role="bass",
+        instrument="bass",
+    )
+    assert dtw_result.strategy == "bass_chroma_dtw"
+    assert dtw_result.stem_used == "bass"
+    assert len(dtw_result.bars) == 1
+
+    # Verify Pydantic request schemas default safely to guitar and accept bass
+    assert TabExtractionRequest().instrument == "guitar"
+    assert TabExtractionRequest(instrument="bass").instrument == "bass"
+    assert TabSyncRequest(bars=[]).instrument == "guitar"
+    assert TabSyncRequest(instrument="bass", bars=[]).instrument == "bass"
 
 

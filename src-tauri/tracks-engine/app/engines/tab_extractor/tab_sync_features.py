@@ -269,6 +269,7 @@ def extract_multistem_sync_features(
     y_rhythm: np.ndarray | None = None,
     sr: int = HSMM_SR,
     hop: int = HSMM_HOP,
+    instrument: str = "guitar",
 ) -> dict[str, Any]:
     """Extracts 4 complementary distortion-proof feature streams (~43 Hz) with auto fine-tuning."""
     import librosa
@@ -285,6 +286,7 @@ def extract_multistem_sync_features(
             "duration_sec": len(y_guitar) / sr,
         }
 
+    is_bass = instrument == "bass"
     # Estimate fine fractional tuning on bass (cleanest fundamental) falling back to guitar
     y_tune_src = y_bass if (y_bass is not None and len(y_bass) > sr * 2) else y_guitar
     try:
@@ -292,16 +294,28 @@ def extract_multistem_sync_features(
     except Exception:
         tuning = 0.0
 
-    g_chr, g_act = _extract_log_cqt_chroma(y_guitar, sr, hop, "E2", 60, tuning, 12.0)
-
-    if y_bass is not None and len(y_bass) >= hop:
-        b_chr, b_act = _extract_log_cqt_chroma(y_bass, sr, hop, "E1", 48, tuning, 15.0)
-    else:
+    if is_bass:
+        # Cover 4-, 5-, and 6-string bass range (B0 = 30.87 Hz through A#4) cleanly
+        y_bass_src = y_bass if (y_bass is not None and len(y_bass) >= hop) else y_guitar
+        g_chr, g_act = _extract_log_cqt_chroma(y_bass_src, sr, hop, "B0", 48, tuning, 15.0)
         b_chr, b_act = g_chr.copy(), g_act.copy()
+    else:
+        g_chr, g_act = _extract_log_cqt_chroma(y_guitar, sr, hop, "E2", 60, tuning, 12.0)
+
+        if y_bass is not None and len(y_bass) >= hop:
+            b_chr, b_act = _extract_log_cqt_chroma(y_bass, sr, hop, "E1", 48, tuning, 15.0)
+        else:
+            b_chr, b_act = g_chr.copy(), g_act.copy()
 
     y_on_src = y_rhythm if (y_rhythm is not None and len(y_rhythm) >= hop) else y_guitar
     mel = librosa.feature.melspectrogram(
-        y=y_on_src.astype(np.float32), sr=sr, n_fft=1024, hop_length=hop, n_mels=64, fmin=80, fmax=6000
+        y=y_on_src.astype(np.float32),
+        sr=sr,
+        n_fft=1024,
+        hop_length=hop,
+        n_mels=64,
+        fmin=35 if is_bass else 80,
+        fmax=2400 if is_bass else 6000,
     )
     mel_db = librosa.power_to_db(mel, ref=np.max)
     on_env = librosa.onset.onset_strength(S=mel_db, sr=sr, hop_length=hop, lag=2, max_size=3).astype(

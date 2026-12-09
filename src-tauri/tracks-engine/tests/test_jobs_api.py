@@ -140,6 +140,41 @@ def test_should_process_mp3_upload_and_serve_all_stems_and_zip(tmp_path: Path) -
         assert fetched["song_title"] == "Master of Puppets"
         assert fetched["artist"] == "Metallica"
 
+        # Path traversal in extract-tab stem_name is rejected at validation (422)
+        traversal_resp = client.post(
+            f"/api/jobs/{job_id}/extract-tab",
+            json={"instrument": "bass", "stem_name": "../../etc/passwd"},
+        )
+        assert traversal_resp.status_code == 422
+
+        # Missing stem returns 404 without leaking host filesystem paths
+        missing_stem_resp = client.post(
+            f"/api/jobs/{job_id}/extract-tab",
+            json={"instrument": "bass", "stem_name": "nonexistent_stem"},
+        )
+        assert missing_stem_resp.status_code == 404
+        assert str(settings.storage_dir) not in missing_stem_resp.json()["detail"]
+
+        # sync-tab accepts instrument="bass" and anchors on the bass stem
+        sync_resp = client.post(
+            f"/api/jobs/{job_id}/sync-tab",
+            json={
+                "bpm": 120.0,
+                "role": "bass",
+                "instrument": "bass",
+                "bars": [
+                    {
+                        "index": 0,
+                        "stepsPerBar": 8,
+                        "beats": 4,
+                        "columns": [{"stepInBar": 0, "notes": [{"midiNote": 28, "durationSteps": 8}]}],
+                    }
+                ],
+            },
+        )
+        assert sync_resp.status_code == 200
+        assert sync_resp.json()["stem_used"] == "bass"
+
         delete_resp = client.delete(f"/api/jobs/{job_id}")
         assert delete_resp.status_code == 204
         assert client.get(f"/api/jobs/{job_id}").status_code == 404

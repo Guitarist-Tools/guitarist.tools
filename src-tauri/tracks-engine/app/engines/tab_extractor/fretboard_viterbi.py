@@ -67,7 +67,7 @@ def generate_voicing_candidates(
         # Fallback: drop lowest-priority notes until playable
         return generate_voicing_candidates(unique_pitches[:-1], tuning) if len(unique_pitches) > 1 else ()
 
-    scored = [_score_voicing(combo) for combo in raw_combos]
+    scored = [_score_voicing(combo, tuning) for combo in raw_combos]
     scored.sort(key=lambda v: v.emission_cost)
     return tuple(scored[:MAX_VOICINGS_PER_SLICE])
 
@@ -109,8 +109,17 @@ def _is_playable_hand_span(positions: list[FretPosition]) -> bool:
     return (max(fretted) - min(fretted)) <= MAX_HAND_SPAN
 
 
-def _score_voicing(positions: tuple[FretPosition, ...]) -> VoicingCandidate:
-    """Biomechanical emission cost tuned for rock/metal guitar riff & chord ergonomics.
+def _is_bass_tuning(tuning: GuitarTuning) -> bool:
+    return tuning.string_count <= 5 or (
+        tuning.min_midi <= 31 and max(tuning.midi_notes) <= 52
+    )
+
+
+def _score_voicing(
+    positions: tuple[FretPosition, ...],
+    tuning: GuitarTuning,
+) -> VoicingCandidate:
+    """Biomechanical emission cost tuned for guitar and 4/5/6-string bass ergonomics.
 
     Uses a flat sweet-spot across frets 1..9 so transition locality (adjacent strings &
     consistent 4-fret box) governs position choice instead of dragging 5th-8th fret riffs
@@ -119,21 +128,28 @@ def _score_voicing(positions: tuple[FretPosition, ...]) -> VoicingCandidate:
     fretted = [p.fret for p in positions if p.fret > 0]
     anchor = (sum(fretted) / len(fretted)) if fretted else None
     has_open_only = len(fretted) == 0
+    last_string = max(0, tuning.string_count - 1)
+    is_bass = _is_bass_tuning(tuning)
 
     cost = 0.0
     for p in positions:
         if p.fret == 0:
-            # Open bass pedal strings (E, A) are natural; open treble strings in mid-neck riffs less so
-            cost += -0.65 if p.string_index >= 4 else (-0.20 if p.string_index == 3 else 0.15)
+            # Open lowest two pedal strings (E/A on guitar or E/A / B/E on bass) are natural
+            if p.string_index >= last_string - 1:
+                cost += -0.65
+            elif p.string_index == last_string - 2:
+                cost += -0.20
+            else:
+                cost += 0.15
         else:
-            # Gentle neck-register gradient + avoid muddy high frets (>9) on thick wound bass strings
+            # Gentle neck-register gradient + avoid muddy high frets (>9) on thick lowest strings
             cost += 0.042 * p.fret
-            if p.string_index >= 3 and p.fret > 9:
+            if p.string_index >= max(1, last_string - 2) and p.fret > 9:
                 cost += 0.38 * (p.fret - 9)
             if p.fret > 12:
                 cost += 0.30 * (p.fret - 12)
-            # Rock/metal riff timbre prior: slightly favor wound/mid strings (E/A/D/G) over thin B/e for low frets
-            if p.string_index <= 1 and p.fret <= 5:
+            # Guitar timbre prior: slightly favor wound/mid strings over thin B/e for low frets (disabled on bass)
+            if not is_bass and p.string_index <= 1 and p.fret <= 5:
                 cost += 0.48
 
     if len(fretted) >= 2:

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 TechniqueTag = Literal["h", "p", "b", "s", "v", "pm"]
+InstrumentKind = Literal["guitar", "bass"]
 ExtractionStrategy = Literal[
     "h1_basic_pitch_standard",
     "h2_guitar_aware_posteriorgram",
@@ -41,6 +42,27 @@ STANDARD_E_TUNING = GuitarTuning(
     midi_notes=(64, 59, 55, 50, 45, 40),
     labels=("e", "B", "G", "D", "A", "E"),
     max_fret=22,
+)
+
+STANDARD_BASS_4_TUNING = GuitarTuning(
+    name="4-String Bass E Standard",
+    midi_notes=(43, 38, 33, 28),
+    labels=("G", "D", "A", "E"),
+    max_fret=24,
+)
+
+STANDARD_BASS_5_TUNING = GuitarTuning(
+    name="5-String Bass B Standard",
+    midi_notes=(43, 38, 33, 28, 23),
+    labels=("G", "D", "A", "E", "B"),
+    max_fret=24,
+)
+
+STANDARD_BASS_6_TUNING = GuitarTuning(
+    name="6-String Bass B-C Standard",
+    midi_notes=(48, 43, 38, 33, 28, 23),
+    labels=("C", "G", "D", "A", "E", "B"),
+    max_fret=24,
 )
 
 
@@ -158,6 +180,7 @@ class ExtractionConfig:
     """Tunable parameters for experimental audio-to-tab extraction."""
 
     strategy: ExtractionStrategy = "h2_guitar_aware_posteriorgram"
+    instrument: InstrumentKind = "guitar"
     tuning: GuitarTuning = field(default_factory=lambda: STANDARD_E_TUNING)
     stem_name: str = "guitar"
     onset_threshold: float = 0.42
@@ -171,6 +194,54 @@ class ExtractionConfig:
     subdivision_per_beat: int = 4  # 4 = 16th-note grid, 2 = 8th-note grid
     start_sec: float | None = None
     end_sec: float | None = None
+
+    def __post_init__(self) -> None:
+        # Guard direct `ExtractionConfig(instrument="bass")` construction so guitar defaults never clip bass pitches
+        if self.instrument == "bass":
+            if self.tuning == STANDARD_E_TUNING:
+                object.__setattr__(self, "tuning", STANDARD_BASS_4_TUNING)
+            if self.stem_name == "guitar":
+                object.__setattr__(self, "stem_name", "bass")
+            if self.bass_octave_boost > 0.0:
+                object.__setattr__(self, "bass_octave_boost", 0.0)
+
+
+def build_extraction_config_for_instrument(
+    instrument: InstrumentKind = "guitar",
+    strategy: ExtractionStrategy = "h4_hybrid_cleaned_onset",
+    stem_name: str | None = None,
+    string_count: int = 4,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+) -> ExtractionConfig:
+    """Builds an instrument-appropriate ExtractionConfig (Guitar vs 4/5/6-string Bass)."""
+    if instrument == "bass":
+        if string_count >= 6:
+            bass_tuning = STANDARD_BASS_6_TUNING
+        elif string_count == 5:
+            bass_tuning = STANDARD_BASS_5_TUNING
+        else:
+            bass_tuning = STANDARD_BASS_4_TUNING
+        return ExtractionConfig(
+            strategy=strategy,
+            instrument="bass",
+            tuning=bass_tuning,
+            stem_name=stem_name or "bass",
+            max_polyphony=2,
+            harmonic_octave_suppression=0.55,
+            harmonic_twelfth_suppression=0.45,
+            bass_octave_boost=0.0,
+            start_sec=start_sec,
+            end_sec=end_sec,
+        )
+    return ExtractionConfig(
+        strategy=strategy,
+        instrument="guitar",
+        tuning=STANDARD_E_TUNING,
+        stem_name=stem_name or "guitar",
+        start_sec=start_sec,
+        end_sec=end_sec,
+    )
 
 
 @dataclass(frozen=True)

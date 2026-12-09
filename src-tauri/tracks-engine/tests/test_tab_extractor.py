@@ -2,15 +2,33 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+import pytest
 import numpy as np
+import soundfile as sf
 
+from app.engines.tab_extractor import (
+    STANDARD_BASS_4_TUNING,
+    STANDARD_BASS_5_TUNING,
+    STANDARD_BASS_6_TUNING,
+    ExtractionConfig,
+    build_extraction_config_for_instrument,
+    extract_tab_from_track_dir,
+)
 from app.engines.tab_extractor.ascii_render import render_bars_to_ascii
-from app.engines.tab_extractor.basic_pitch_onnx import MIDI_OFFSET
+from app.engines.tab_extractor.basic_pitch_onnx import (
+    BASIC_PITCH_SR,
+    FFT_HOP,
+    MIDI_OFFSET,
+    BasicPitchPosteriorgram,
+)
 from app.engines.tab_extractor.beat_grid import build_sanitized_bar_grids, build_uniform_bar_grids
 from app.engines.tab_extractor.evaluator import GroundTruthNote, evaluate_extraction
 from app.engines.tab_extractor.fretboard_viterbi import assign_fretboard_viterbi
 from app.engines.tab_extractor.guitar_dsp import (
     apply_bass_root_fusion,
+    compute_palm_mute_curve,
+    compute_pick_onset_envelope,
     suppress_distortion_harmonics,
 )
 from app.engines.tab_extractor.types import (
@@ -155,3 +173,105 @@ def test_evaluator_detects_exact_match_and_octave_error_separately() -> None:
     assert metrics.chroma_note_f1 == 1.0
     assert metrics.octave_error_rate == 0.5
     assert metrics.exact_string_fret_acc == 1.0
+
+
+def test_bass_extraction_config_avoids_self_folding_and_skips_guitar_palm_mute(tmp_path: Path) -> None:
+    cfg4 = build_extraction_config_for_instrument("bass", string_count=4)
+    assert cfg4.instrument == "bass"
+    assert cfg4.stem_name == "bass"
+    assert cfg4.tuning == STANDARD_BASS_4_TUNING
+    assert cfg4.tuning.min_midi == 28
+    assert cfg4.max_polyphony == 2
+    assert cfg4.bass_octave_boost == 0.0
+
+    cfg5 = build_extraction_config_for_instrument("bass", string_count=5)
+    assert cfg5.tuning == STANDARD_BASS_5_TUNING
+    assert cfg5.tuning.min_midi == 23
+
+    # Build a synthetic 2-second bass.wav (E1 = 41.2 Hz + harmonics) & guitar.wav in stems/
+    stems_dir = tmp_path / "stems"
+    stems_dir.mkdir(parents=True)
+    duration_sec = 2.0
+    t = np.arange(int(duration_sec * BASIC_PITCH_SR), dtype=np.float32) / BASIC_PITCH_SR
+    bass_sig = (
+        0.7 * np.sin(2.0 * np.pi * 41.203 * t)
+        + 0.35 * np.sin(2.0 * np.pi * 82.407 * t)
+        + 0.15 * np.sin(2.0 * np.pi * 123.61 * t)
+    ) * np.exp(-0.8 * t)
+    sf.write(str(stems_dir / "bass.wav"), bass_sig.astype(np.float32), BASIC_PITCH_SR)
+    sf.write(str(stems_dir / "guitar.wav"), np.zeros_like(bass_sig), BASIC_PITCH_SR)
+
+    class SpyBasicPitchEngine:
+        def __init__(self) -> None:
+            self.call_count = 0
+
+        def predict_array(self, mono_22k: np.ndarray, duration_sec: float) -> BasicPitchPosteriorgram:
+            self.call_count += 1
+            fps = BASIC_PITCH_SR / FFT_HOP
+            n_frames = max(4, int(round(duration_sec * fps)))
+            notes = np.zeros((n_frames, 88), dtype=np.float32)
+            onsets = np.zeros((n_frames, 88), dtype=np.float32)
+            contours = np.zeros((n_frames, 88 * 3), dtype=np.float32)
+            e1_bin = 28 - MIDI_OFFSET
+            a1_bin = 33 - MIDI_OFFSET
+            notes[2:35, e1_bin] = 0.85
+            onsets[2, e1_bin] = 0.90
+            notes[45:80, a1_bin] = 0.82
+            onsets[45, a1_bin] = 0.88
+            return BasicPitchPosteriorgram(notes=notes, onsets=onsets, contours=contours, fps=fps, duration_sec=duration_sec)
+
+    spy = SpyBasicPitchEngine()
+    result = extract_tab_from_track_dir(tmp_path, tmp_path, config=cfg4, engine=spy)  # type: ignore[arg-type]
+    # Critical: Basic Pitch must run ONCE on bass.wav (never double-run / self-fold!)
+    assert spy.call_count == 1
+    assert result.stem_name == "bass"
+    assert result.metadata["instrument"] == "bass"
+    assert len(result.tuning.midi_notes) == 4
+    assert all(not n.is_palm_muted for n in result.detected_notes)
+    assert any(n.midi_note == 28 for n in result.detected_notes)
+    assert "G|" in result.raw_ascii and "E|" in result.raw_ascii
+
+    # Verify DSP helpers directly for bass mode
+    n_frames = int(duration_sec * BASIC_PITCH_SR / FFT_HOP)
+    assert np.all(compute_palm_mute_curve(bass_sig, n_frames, enabled=False) == 0.0)
+    bass_onset = compute_pick_onset_envelope(bass_sig, n_frames, highpass_hz=220.0)
+    assert bass_onset.shape == (n_frames,)
+    assert np.all(np.isfinite(bass_onset))
+
+    # Direct ExtractionConfig(instrument="bass") reconciles safe bass defaults & 6-string bass works
+    direct_bass = ExtractionConfig(instrument="bass")
+    assert direct_bass.tuning == STANDARD_BASS_4_TUNING
+    assert direct_bass.stem_name == "bass"
+    assert direct_bass.bass_octave_boost == 0.0
+    cfg6 = build_extraction_config_for_instrument("bass", string_count=6)
+    assert cfg6.tuning == STANDARD_BASS_6_TUNING
+
+    # Path traversal in stem_name is defensively rejected even for direct Python callers
+    for evil in ("../guitar", "/tmp/evil", "bass/../../etc/passwd", ""):
+        with pytest.raises(ValueError):
+            extract_tab_from_track_dir(
+                tmp_path,
+                tmp_path,
+                config=ExtractionConfig(instrument="bass", stem_name=evil),
+                engine=spy,  # type: ignore[arg-type]
+            )
+
+
+def test_viterbi_scores_4_string_bass_open_pedals_and_low_frets_cleanly() -> None:
+    grids = build_uniform_bar_grids(2.0, bpm=120.0, beats_per_bar=4, subdivision_per_beat=4)
+    # E1 (open E, s=3, f=0), A1 (open A, s=2, f=0), E2 (D-2, s=1, f=2), A2 (G-2, s=0, f=2)
+    seq = [28, 33, 40, 45]
+    slices = tuple(
+        QuantizedPitchSlice(
+            bar_index=0,
+            step_in_bar=i * 2,
+            time_sec=grids[0].slot_times[i * 2],
+            pitches=(p,),
+            durations_steps=(2,),
+            confidences=(0.9,),
+        )
+        for i, p in enumerate(seq)
+    )
+    bars = assign_fretboard_viterbi(slices, grids, STANDARD_BASS_4_TUNING)
+    assigned = [(col.notes[0].string_index, col.notes[0].fret) for col in bars[0].columns]
+    assert assigned == [(3, 0), (2, 0), (1, 2), (0, 2)]

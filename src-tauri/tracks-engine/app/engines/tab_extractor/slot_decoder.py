@@ -43,9 +43,14 @@ def decode_beat_synchronous_slices(
 
     n_frames = post.notes.shape[0]
     notes_mat = build_cleaned_note_matrix(post, bass_post, bass_mono_22k, n_frames, config)
-    pick_peaks = _extract_1d_peaks(compute_pick_onset_envelope(mono_22k, n_frames))
+    onset_hp_hz = 220.0 if config.instrument == "bass" else 1400.0
+    pick_peaks = _extract_1d_peaks(
+        compute_pick_onset_envelope(mono_22k, n_frames, highpass_hz=onset_hp_hz)
+    )
     rms_curve = compute_rms_curve(mono_22k, n_frames)
-    palm_curve = compute_palm_mute_curve(mono_22k, n_frames)
+    palm_curve = compute_palm_mute_curve(
+        mono_22k, n_frames, enabled=config.instrument != "bass"
+    )
     active_mask = compute_activity_mask(mono_22k, n_frames)
     onset_peaks = _extract_2d_peaks(post.onsets)
 

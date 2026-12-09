@@ -102,14 +102,20 @@ def _find_stem_file(track_dir: Path, names: tuple[str, ...]) -> tuple[str, Path]
     return None
 
 
-def select_sync_audio_file(track_dir: Path, preferred_role: str = "rhythm") -> tuple[str, Path]:
-    """Pick the cleanest separated guitar stem (or normalized WAV mix fallback) for tab alignment."""
+def select_sync_audio_file(
+    track_dir: Path,
+    preferred_role: str = "rhythm",
+    instrument: str = "guitar",
+) -> tuple[str, Path]:
+    """Pick the cleanest separated stem (`bass` for bass tabs, `guitar` for guitar tabs) for tab alignment."""
     role = preferred_role.lower().strip()
-    candidates = (
-        ("guitar", "lead_guitar", "rhythm_guitar", "other")
-        if role in ("lead", "solo")
-        else ("guitar", "rhythm_guitar", "lead_guitar", "other")
-    )
+    is_bass = instrument == "bass" or role == "bass"
+    if is_bass:
+        candidates: tuple[str, ...] = ("bass", "guitar", "other")
+    elif role in ("lead", "solo"):
+        candidates = ("guitar", "lead_guitar", "rhythm_guitar", "other")
+    else:
+        candidates = ("guitar", "rhythm_guitar", "lead_guitar", "other")
     found = _find_stem_file(track_dir, candidates)
     if found:
         return found
@@ -129,19 +135,21 @@ def extract_audio_sync_features(
     mono_audio: np.ndarray,
     sr: int = SYNC_SR,
     hop_length: int = SYNC_HOP,
+    instrument: str = "guitar",
 ) -> np.ndarray:
-    """Compute (13, T) L2-normalized guitar-range CQT chroma + RMS activity (fallback DTW helper)."""
+    """Compute (13, T) L2-normalized instrument-range CQT chroma + RMS activity (fallback DTW helper)."""
     import librosa
 
     if len(mono_audio) < hop_length:
         return np.zeros((13, 1), dtype=np.float32)
 
+    is_bass = instrument == "bass"
     chroma = librosa.feature.chroma_cqt(
         y=mono_audio.astype(np.float32),
         sr=sr,
         hop_length=hop_length,
-        fmin=librosa.note_to_hz("E2"),
-        n_octaves=5,
+        fmin=librosa.note_to_hz("B0" if is_bass else "E2"),
+        n_octaves=4 if is_bass else 5,
         bins_per_octave=24,
     ).astype(np.float32)
     rms = librosa.feature.rms(
@@ -432,11 +440,12 @@ def _compute_tab_fingerprint(
     preferred_role: str,
     beat_overrides: dict[str, Any] | None = None,
     beat_count: int = 0,
+    instrument: str = "guitar",
 ) -> str:
     digest = hashlib.sha256()
     ov_str = json.dumps(beat_overrides or {}, sort_keys=True)
     digest.update(
-        f"{CACHE_VERSION}:{preferred_role}:{round(float(default_bpm), 2)}:{len(bars)}:{beat_count}:{ov_str}:".encode(
+        f"{CACHE_VERSION}:{instrument}:{preferred_role}:{round(float(default_bpm), 2)}:{len(bars)}:{beat_count}:{ov_str}:".encode(
             "utf-8"
         )
     )
@@ -481,6 +490,7 @@ def sync_tab_to_track_dir(
     default_bpm: float = 120.0,
     preferred_role: str = "rhythm",
     force: bool = False,
+    instrument: str = "guitar",
 ) -> TabSyncResult:
     """Synchronize existing TabBar[] JSON to a track directory using Measure-Locked & Bar-Locked HSMM."""
     import librosa
@@ -488,6 +498,11 @@ def sync_tab_to_track_dir(
     if not bars:
         return TabSyncResult("multistem_bar_hsmm", "none", 0.0, 0.0, 0.0, ())
 
+    resolved_instrument = (
+        "bass"
+        if (instrument == "bass" or preferred_role.lower().strip() == "bass")
+        else "guitar"
+    )
     raw_beat_map, beat_overrides, dominant_bpb = _load_beat_map_payload(track_dir)
     cache_path = track_dir / "tab_sync_cache.json"
     fingerprint = _compute_tab_fingerprint(
@@ -496,38 +511,65 @@ def sync_tab_to_track_dir(
         preferred_role,
         beat_overrides=beat_overrides,
         beat_count=len(raw_beat_map),
+        instrument=resolved_instrument,
     )
     if not force:
         cached = _load_cached_result(cache_path, fingerprint, len(bars))
         if cached is not None:
             return cached
 
-    stem_used, primary_path = select_sync_audio_file(track_dir, preferred_role=preferred_role)
+    stem_used, primary_path = select_sync_audio_file(
+        track_dir, preferred_role=preferred_role, instrument=resolved_instrument
+    )
     y_primary, _ = librosa.load(str(primary_path), sr=HSMM_SR, mono=True)
     audio_dur = float(len(y_primary)) / HSMM_SR
 
-    bass_hit = _find_stem_file(track_dir, ("bass",))
-    onset_candidates = (
-        ("lead_guitar", "guitar") if preferred_role.lower().strip() in ("lead", "solo") else ("rhythm_guitar", "guitar")
-    )
-    rhythm_hit = _find_stem_file(track_dir, onset_candidates)
-
-    if stem_used in ("normalized", "source") and bass_hit is None:
-        y_guitar, y_bass, y_rhythm = split_mix_into_virtual_stems(y_primary, sr=HSMM_SR)
-        strategy = "single_mix_bar_hsmm"
-        stem_label = f"{stem_used} (virtual split)"
-    else:
-        y_guitar = y_primary
-        y_bass = librosa.load(str(bass_hit[1]), sr=HSMM_SR, mono=True)[0] if bass_hit else None
-        y_rhythm = (
-            y_primary
-            if (rhythm_hit is None or rhythm_hit[1] == primary_path)
-            else librosa.load(str(rhythm_hit[1]), sr=HSMM_SR, mono=True)[0]
+    if resolved_instrument == "bass":
+        if stem_used in ("normalized", "source"):
+            _, y_bass_band, _ = split_mix_into_virtual_stems(y_primary, sr=HSMM_SR)
+            y_guitar = y_bass_band
+            y_bass = y_bass_band
+            y_rhythm = y_bass_band
+            strategy = "single_mix_bass_hsmm"
+            stem_label = f"{stem_used} (virtual bass)"
+        else:
+            y_guitar = y_primary
+            y_bass = y_primary
+            y_rhythm = y_primary
+            strategy = "bass_bar_hsmm"
+            stem_label = stem_used
+        feats = extract_multistem_sync_features(
+            y_guitar, y_bass, y_rhythm, sr=HSMM_SR, hop=HSMM_HOP, instrument="bass"
         )
-        strategy = "multistem_bar_hsmm"
-        stem_label = f"{stem_used}+bass" if y_bass is not None else stem_used
+        use_hsmm_bass_stream = False
+    else:
+        bass_hit = _find_stem_file(track_dir, ("bass",))
+        onset_candidates = (
+            ("lead_guitar", "guitar")
+            if preferred_role.lower().strip() in ("lead", "solo")
+            else ("rhythm_guitar", "guitar")
+        )
+        rhythm_hit = _find_stem_file(track_dir, onset_candidates)
 
-    feats = extract_multistem_sync_features(y_guitar, y_bass, y_rhythm, sr=HSMM_SR, hop=HSMM_HOP)
+        if stem_used in ("normalized", "source") and bass_hit is None:
+            y_guitar, y_bass, y_rhythm = split_mix_into_virtual_stems(y_primary, sr=HSMM_SR)
+            strategy = "single_mix_bar_hsmm"
+            stem_label = f"{stem_used} (virtual split)"
+        else:
+            y_guitar = y_primary
+            y_bass = librosa.load(str(bass_hit[1]), sr=HSMM_SR, mono=True)[0] if bass_hit else None
+            y_rhythm = (
+                y_primary
+                if (rhythm_hit is None or rhythm_hit[1] == primary_path)
+                else librosa.load(str(rhythm_hit[1]), sr=HSMM_SR, mono=True)[0]
+            )
+            strategy = "multistem_bar_hsmm"
+            stem_label = f"{stem_used}+bass" if y_bass is not None else stem_used
+
+        feats = extract_multistem_sync_features(
+            y_guitar, y_bass, y_rhythm, sr=HSMM_SR, hop=HSMM_HOP, instrument="guitar"
+        )
+        use_hsmm_bass_stream = y_bass is not None
     warnings: list[str] = []
 
     raw_beats = apply_beat_map_overrides(
@@ -566,7 +608,7 @@ def sync_tab_to_track_dir(
             feats=feats,
             beat_times=beat_times,
             is_downbeat=is_db,
-            use_bass=y_bass is not None,
+            use_bass=use_hsmm_bass_stream,
             sub_per_beat=2,
             allow_bar_skips=True,
             dominant_beats_per_bar=dominant_bpb,
@@ -599,10 +641,12 @@ def sync_tab_to_track_dir(
                 )
 
     if not timings:
-        strategy = "guitar_chroma_dtw"
+        strategy = "bass_chroma_dtw" if resolved_instrument == "bass" else "guitar_chroma_dtw"
         alignment_mode = "chroma_dtw"
         warnings.append("Beat-locked alignment could not fit; fell back to beat-free chroma DTW.")
-        af = extract_audio_sync_features(y_guitar, sr=SYNC_SR, hop_length=SYNC_HOP)
+        af = extract_audio_sync_features(
+            y_guitar, sr=SYNC_SR, hop_length=SYNC_HOP, instrument=resolved_instrument
+        )
         tf, spans = synthesize_tab_sync_features(bars, default_bpm=default_bpm, fps=SYNC_FPS)
         timings, confidence = align_features_with_dtw(tf, af, spans, audio_dur, fps=SYNC_FPS)
 

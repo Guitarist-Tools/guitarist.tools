@@ -88,12 +88,17 @@ def apply_bass_root_fusion(
     return fused
 
 
-def compute_pick_onset_envelope(mono_22k: np.ndarray, target_frames: int) -> np.ndarray:
-    """Sharp local-excess pick-attack transient curve (rejects steady distortion hiss)."""
+def compute_pick_onset_envelope(
+    mono_22k: np.ndarray,
+    target_frames: int,
+    highpass_hz: float = 1400.0,
+) -> np.ndarray:
+    """Sharp local-excess attack transient curve (1400 Hz HPF for guitar, ~220 Hz for bass)."""
     if len(mono_22k) < FFT_HOP * 2 or target_frames == 0:
         return np.zeros(target_frames, dtype=np.float32)
 
-    sos = butter(2, 1400.0, btype="highpass", fs=BASIC_PITCH_SR, output="sos")
+    cutoff = max(40.0, min(float(highpass_hz), BASIC_PITCH_SR * 0.45))
+    sos = butter(2, cutoff, btype="highpass", fs=BASIC_PITCH_SR, output="sos")
     hp = sosfilt(sos, mono_22k).astype(np.float32)
     raw_flux = librosa.onset.onset_strength(
         y=hp, sr=BASIC_PITCH_SR, hop_length=FFT_HOP, aggregate=np.median
@@ -128,9 +133,18 @@ def compute_activity_mask(
     return (rms >= adaptive_floor).astype(bool)
 
 
-def compute_palm_mute_curve(mono_22k: np.ndarray, target_frames: int) -> np.ndarray:
-    """Estimate frame-level palm-mute likelihood from low-to-high spectral tilt."""
-    if len(mono_22k) < FFT_HOP * 4 or target_frames == 0:
+def compute_palm_mute_curve(
+    mono_22k: np.ndarray,
+    target_frames: int,
+    *,
+    enabled: bool = True,
+) -> np.ndarray:
+    """Estimate frame-level guitar palm-mute likelihood from low-to-high spectral tilt.
+
+    Skipped (`enabled=False`) for bass extraction because bass fundamentals naturally sit in
+    the 75–320 Hz band and would otherwise produce false palm-mute classifications.
+    """
+    if not enabled or len(mono_22k) < FFT_HOP * 4 or target_frames == 0:
         return np.zeros(target_frames, dtype=np.float32)
 
     stft_mag = np.abs(librosa.stft(mono_22k, n_fft=1024, hop_length=FFT_HOP))

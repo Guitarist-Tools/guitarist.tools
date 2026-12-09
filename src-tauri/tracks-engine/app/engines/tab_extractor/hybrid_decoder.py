@@ -73,7 +73,11 @@ def decode_hybrid_cleaned_notes(
     notes_mat = np.where(active_mask, notes_mat, 0.0)
     # Preserve raw upper-register onsets (e.g. A3 over ringing A2 pedal) while gating silence
     onsets_mat = np.where(active_mask, post.onsets, 0.0)
-    if bass_post is not None and bass_mono_22k is not None:
+    if (
+        config.instrument != "bass"
+        and bass_post is not None
+        and bass_mono_22k is not None
+    ):
         bass_mask = compute_activity_mask(bass_mono_22k, n_frames, min_floor=0.025, rel_ratio=0.14)
         onsets_mat = apply_bass_root_fusion(
             onsets_mat,
@@ -103,7 +107,9 @@ def decode_hybrid_cleaned_notes(
         max_midi=config.tuning.max_midi,
         min_duration_sec=config.min_note_duration_sec,
     )
-    palm_curve = compute_palm_mute_curve(mono_22k, n_frames)
+    palm_curve = compute_palm_mute_curve(
+        mono_22k, n_frames, enabled=config.instrument != "bass"
+    )
     filtered = _dedupe_and_tag_notes(raw_notes, palm_curve, post.fps)
     slices = quantize_detected_notes_to_grid(filtered, bar_grids, config)
     return slices, filtered
@@ -123,7 +129,7 @@ def build_cleaned_note_matrix(
         octave_strength=config.harmonic_octave_suppression,
         twelfth_strength=config.harmonic_twelfth_suppression,
     )
-    if bass_post is None:
+    if config.instrument == "bass" or bass_post is None:
         return notes_mat
     bass_mask = (
         compute_activity_mask(bass_mono_22k, n_frames, min_floor=0.025, rel_ratio=0.14)

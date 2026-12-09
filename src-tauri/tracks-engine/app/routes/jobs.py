@@ -7,17 +7,17 @@ import json
 import uuid
 from functools import lru_cache
 from pathlib import Path
-from typing import AsyncIterator
+from typing import AsyncIterator, Literal
 
 from fastapi import APIRouter, File, Form, Request, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import AppSettings
 from app.engines.beat_tracker import BeatTracker
-from app.engines.tab_extractor.types import ExtractionStrategy
+from app.engines.tab_extractor.types import ExtractionStrategy, InstrumentKind
 from app.engines.torch_runtime import detect_accelerator_label
-from app.errors import FileTooLargeError
+from app.errors import FileTooLargeError, StemNotFoundError
 from app.models import (
     BeatMap,
     BeatMapOverridesPatch,
@@ -184,34 +184,47 @@ def build_jobs_router(
     def extract_job_tab(
         job_id: str, body: TabExtractionRequest | None = None
     ) -> dict[str, object]:
-        """Experimental: extract playable guitar tablature from an extracted track's guitar stem."""
-        from app.engines.tab_extractor import ExtractionConfig, extract_tab_from_track_dir
+        """Experimental: extract playable guitar or bass tablature from an extracted track's stem."""
+        from app.engines.tab_extractor import (
+            build_extraction_config_for_instrument,
+            extract_tab_from_track_dir,
+        )
 
         req = body or TabExtractionRequest()
         store.get_job(job_id)  # Ensure job exists
-        track_dir = settings.storage_dir / job_id
-        cfg = ExtractionConfig(
+        track_dir = store.job_dir(job_id)
+        cfg = build_extraction_config_for_instrument(
+            instrument=req.instrument,
             strategy=req.strategy,
             stem_name=req.stem_name,
+            string_count=req.string_count,
             start_sec=req.start_sec,
             end_sec=req.end_sec,
         )
-        result = extract_tab_from_track_dir(track_dir, settings.models_cache_dir, config=cfg)
+        try:
+            result = extract_tab_from_track_dir(
+                track_dir, settings.models_cache_dir, config=cfg
+            )
+        except FileNotFoundError as exc:
+            raise StemNotFoundError(
+                f"Stem '{cfg.stem_name}' is not available for job {job_id}."
+            ) from exc
         return result.to_frontend_dict()
 
     @router.post("/jobs/{job_id}/sync-tab")
     def sync_job_tab(job_id: str, body: TabSyncRequest) -> dict[str, object]:
-        """Synchronize an existing guitar tab's bars against this track's real audio timeline."""
+        """Synchronize an existing guitar or bass tab's bars against this track's real audio timeline."""
         from app.engines.tab_extractor.tab_sync import sync_tab_to_track_dir
 
         store.get_job(job_id)  # Ensure job exists
-        track_dir = settings.storage_dir / job_id
+        track_dir = store.job_dir(job_id)
         result = sync_tab_to_track_dir(
             track_dir=track_dir,
             bars=body.bars,
             default_bpm=body.bpm,
             preferred_role=body.role,
             force=body.force,
+            instrument=body.instrument,
         )
         return result.to_dict()
 
@@ -225,6 +238,7 @@ class TabSyncRequest(BaseModel):
 
     bpm: float = 120.0
     role: str = "rhythm"
+    instrument: Literal["guitar", "bass"] = "guitar"
     force: bool = False
     bars: list[dict[str, object]]
 
@@ -234,8 +248,10 @@ class TabExtractionRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    instrument: InstrumentKind = "guitar"
     strategy: ExtractionStrategy = "h4_hybrid_cleaned_onset"
-    stem_name: str = "guitar"
+    stem_name: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]+$")
+    string_count: int = Field(default=4, ge=4, le=8)
     start_sec: float | None = None
     end_sec: float | None = None
 

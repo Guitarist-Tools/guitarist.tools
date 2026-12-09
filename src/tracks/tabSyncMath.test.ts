@@ -338,5 +338,11 @@ describe('tabSyncMath', () => {
     expect(bassCand.instrument).toBe('bass');
     expect(bassCand.tuning?.stringCount).toBe(4);
     expect(bassCand.trackName).toBe('Bass Line');
+
+    // Preferred instrument tie-breaker picks Bass track in Bass mode and Guitar track in Guitar mode
+    const bassMatch = findBestMatchingTabCandidate('Full Song', 'Band', collected, 0.62, undefined, 'bass');
+    expect(bassMatch?.candidate.role).toBe('bass');
+    const guitarMatch = findBestMatchingTabCandidate('Full Song', 'Band', collected, 0.62, undefined, 'guitar');
+    expect(guitarMatch?.candidate.role).not.toBe('bass');
   });
 });

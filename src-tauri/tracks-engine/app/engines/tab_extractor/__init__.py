@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -25,11 +26,16 @@ from app.engines.tab_extractor.hybrid_decoder import (
 )
 from app.engines.tab_extractor.slot_decoder import decode_beat_synchronous_slices
 from app.engines.tab_extractor.types import (
+    STANDARD_BASS_4_TUNING,
+    STANDARD_BASS_5_TUNING,
+    STANDARD_BASS_6_TUNING,
     STANDARD_E_TUNING,
     BarGrid,
     ExtractedTabResult,
     ExtractionConfig,
     GuitarTuning,
+    InstrumentKind,
+    build_extraction_config_for_instrument,
 )
 
 __all__ = [
@@ -37,10 +43,31 @@ __all__ = [
     "ExtractedTabResult",
     "ExtractionConfig",
     "GuitarTuning",
+    "InstrumentKind",
+    "STANDARD_BASS_4_TUNING",
+    "STANDARD_BASS_5_TUNING",
+    "STANDARD_BASS_6_TUNING",
     "STANDARD_E_TUNING",
+    "build_extraction_config_for_instrument",
     "extract_tab_from_audio",
     "extract_tab_from_track_dir",
 ]
+
+_SAFE_STEM_NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _resolve_safe_stem_path(stems_dir: Path, stem_name: str) -> Path:
+    """Validates `stem_name` against path traversal and locates `.wav`/`.flac`/`.mp3` inside `stems_dir`."""
+    if not stem_name or not _SAFE_STEM_NAME_RE.fullmatch(stem_name):
+        raise ValueError(f"Invalid stem name: {stem_name!r}")
+    stems_root = stems_dir.resolve()
+    for ext in (".wav", ".flac", ".mp3"):
+        candidate = (stems_root / f"{stem_name}{ext}").resolve()
+        if not candidate.is_relative_to(stems_root):
+            raise ValueError(f"Stem path escapes stems directory: {stem_name!r}")
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(f"Stem '{stem_name}' not found.")
 
 
 def extract_tab_from_track_dir(
@@ -49,21 +76,29 @@ def extract_tab_from_track_dir(
     config: ExtractionConfig | None = None,
     engine: BasicPitchOnnxEngine | None = None,
 ) -> ExtractedTabResult:
-    """Extract guitar tablature from an already-separated track directory."""
+    """Extract guitar or bass tablature from an already-separated track directory."""
     cfg = config or ExtractionConfig()
-    stem_path = track_dir / "stems" / f"{cfg.stem_name}.wav"
-    if not stem_path.is_file():
-        raise FileNotFoundError(f"Guitar stem not found: {stem_path}")
+    stems_dir = track_dir / "stems"
+    stem_path = _resolve_safe_stem_path(stems_dir, cfg.stem_name)
 
-    bass_path = track_dir / "stems" / "bass.wav"
+    bass_path: Path | None = None
+    try:
+        bass_path = _resolve_safe_stem_path(stems_dir, "bass")
+    except FileNotFoundError:
+        bass_path = None
     beat_map_path = track_dir / "beat_map.json"
     beat_map = json.loads(beat_map_path.read_text()) if beat_map_path.is_file() else None
-    use_bass = cfg.strategy in ("h3_guitar_bass_fused", "h4_hybrid_cleaned_onset")
+    # Never self-fold bass.wav onto itself when extracting a bass stem
+    is_bass_extraction = cfg.instrument == "bass" or cfg.stem_name == "bass"
+    use_bass = (
+        not is_bass_extraction
+        and cfg.strategy in ("h3_guitar_bass_fused", "h4_hybrid_cleaned_onset")
+    )
     return extract_tab_from_audio(
         guitar_wav=stem_path,
         models_cache_dir=models_cache_dir,
         beat_map=beat_map,
-        bass_wav=bass_path if (use_bass and bass_path.is_file()) else None,
+        bass_wav=bass_path if (use_bass and bass_path is not None) else None,
         config=cfg,
         engine=engine,
     )
@@ -88,7 +123,7 @@ def extract_tab_from_audio(
     post = bp_engine.predict_array(mono_22k, duration_sec=duration_sec)
     bass_mono_22k = None
     bass_post = None
-    if bass_wav is not None:
+    if bass_wav is not None and cfg.instrument != "bass" and cfg.stem_name != "bass":
         bass_mono_22k, bass_dur = load_mono_22k(
             bass_wav, start_sec=cfg.start_sec, end_sec=cfg.end_sec
         )
@@ -139,6 +174,7 @@ def extract_tab_from_audio(
         raw_ascii=raw_ascii,
         elapsed_sec=elapsed,
         metadata={
+            "instrument": cfg.instrument,
             "barCount": len(bars),
             "noteCount": len(detected),
             "sliceCount": len(slices),

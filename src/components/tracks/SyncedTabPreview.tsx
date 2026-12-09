@@ -140,13 +140,18 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
     [expanded, safeZoom],
   );
 
+  const isBassTab = tab.instrument === 'bass' || tab.role === 'bass';
   return (
     <>
       <div
         className={expanded ? styles.viewportExpanded : styles.viewportCompact}
         style={viewportStyle}
         data-tab-scroll-viewport="true"
-        aria-label="Synchronized guitar tablature viewport"
+        aria-label={
+          isBassTab
+            ? 'Synchronized bass tablature viewport'
+            : 'Synchronized guitar tablature viewport'
+        }
       >
         <TabSheetView
           bars={tab.bars}
@@ -307,6 +312,9 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
     ? activeSync.alignment_warnings.join(' ')
     : null;
 
+  const syncStemLabel =
+    selectedTab?.instrument === 'bass' || selectedTab?.role === 'bass' ? 'bass' : 'guitar';
+
   return (
     <Card className={styles.panel}>
       <div className={styles.header}>
@@ -316,7 +324,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
           </span>
           <h2 className={styles.heading}>Synced Tabs</h2>
           {isPendingSync ? (
-            <Badge tone="info">Syncing with guitar stem…</Badge>
+            <Badge tone="info">Syncing with {syncStemLabel} stem…</Badge>
           ) : activeSync ? (
             <Badge
               tone={confidencePct !== null && confidencePct < 45 ? 'danger' : 'success'}
@@ -353,7 +361,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
               size="sm"
               icon="sync"
               disabled={isPendingSync}
-              title="Re-run measure-locked guitar-stem synchronization for this tab"
+              title={`Re-run measure-locked ${syncStemLabel}-stem synchronization for this tab`}
               onClick={onForceResync}
             >
               Re-Sync

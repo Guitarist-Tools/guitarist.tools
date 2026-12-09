@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { isValidNativeWavBuffer } from './tracksApi';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isValidNativeWavBuffer, syncTrackTab } from './tracksApi';
 
 function makeWavBuffer(byteLength: number, header = 'RIFF', format = 'WAVE'): ArrayBuffer {
   const buf = new ArrayBuffer(byteLength);
@@ -32,5 +32,53 @@ describe('isValidNativeWavBuffer', () => {
     };
     Object.setPrototypeOf(fakeLarge, ArrayBuffer.prototype);
     expect(isValidNativeWavBuffer(fakeLarge)).toBe(false);
+  });
+});
+
+describe('syncTrackTab', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('serializes instrument ("bass" / "guitar") onto POST /jobs/{id}/sync-tab', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        strategy: 'bass_bar_hsmm',
+        stem_used: 'bass',
+        confidence: 0.91,
+        offset_sec: 0,
+        audio_duration_sec: 12,
+        bars: [],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await syncTrackTab('http://127.0.0.1:8765/api', 'job-42', {
+      bpm: 128,
+      role: 'bass',
+      instrument: 'bass',
+      bars: [],
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:8765/api/jobs/job-42/sync-tab');
+    expect(JSON.parse(String(init.body))).toEqual({
+      bpm: 128,
+      role: 'bass',
+      instrument: 'bass',
+      bars: [],
+      force: false,
+    });
+
+    // Defaults to 'guitar' when omitted for non-bass roles
+    await syncTrackTab('http://127.0.0.1:8765/api', 'job-42', {
+      bpm: 128,
+      role: 'rhythm',
+      bars: [],
+    });
+    const [, init2] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(JSON.parse(String(init2.body)).instrument).toBe('guitar');
   });
 });

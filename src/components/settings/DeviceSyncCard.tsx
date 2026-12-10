@@ -20,6 +20,7 @@ import {
   type RemoteSongSummary,
   type SongSyncProgressEvent,
 } from '../../sync/syncApi';
+import type { TrackJobRecord } from '../../tracks/types';
 import { showAppToast } from '../ui/AppToast';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Badge, Button, Card } from '../ui/Primitives';
@@ -28,7 +29,7 @@ import styles from './DeviceSyncCard.module.css';
 
 interface DeviceSyncCardProps {
   /** Optional callback invoked after songs finish downloading (used by Mobile Songs Studio). */
-  readonly onSongsSynced?: () => void;
+  readonly onSongsSynced?: (downloadedJob?: TrackJobRecord) => void;
   /** Shows the pairing/client flow even in browser preview for mobile testing & inspection. */
   readonly forceMobileClientPreview?: boolean;
   /** Strips outer card border and duplicate title when rendered inside a bottom sheet. */
@@ -247,10 +248,10 @@ export function DeviceSyncCard({
     setBusyAction(`song:${song.id}`);
     setError(null);
     try {
-      await downloadRemoteSong(song.id);
+      const downloaded = await downloadRemoteSong(song.id);
       setSongProgress(null);
       await refreshStatus();
-      onSongsSynced?.();
+      onSongsSynced?.(downloaded);
       showAppToast({ tone: 'success', message: `Synced "${song.title}" for offline playback.` });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -270,11 +271,11 @@ export function DeviceSyncCard({
     setError(null);
     try {
       for (const song of unsynced) {
-        await downloadRemoteSong(song.id);
+        const downloaded = await downloadRemoteSong(song.id);
+        onSongsSynced?.(downloaded);
       }
       setSongProgress(null);
       await refreshStatus();
-      onSongsSynced?.();
       showAppToast({
         tone: 'success',
         message: `Synced ${unsynced.length} song${unsynced.length === 1 ? '' : 's'} to this device.`,

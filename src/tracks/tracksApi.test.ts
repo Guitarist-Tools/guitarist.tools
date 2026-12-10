@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deleteTrackJobArtwork,
   isValidNativeWavBuffer,
+  listTrackJobs,
   syncTrackTab,
   trackArtworkUrl,
   uploadTrackJobArtwork,
@@ -133,5 +134,21 @@ describe('track artwork API helpers', () => {
     const [delUrl, delInit] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(delUrl).toBe('http://127.0.0.1:8765/api/jobs/job-1/artwork');
     expect(delInit.method).toBe('DELETE');
+  });
+
+  it('requests listTrackJobs with cache: no-store so WebKit never serves a stale song list', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [{ id: 'song-1', song_title: 'The Trooper' }],
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const jobs = await listTrackJobs('http://127.0.0.1:54321');
+
+    expect(jobs).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://127.0.0.1:54321/jobs');
+    expect(init.cache).toBe('no-store');
   });
 });

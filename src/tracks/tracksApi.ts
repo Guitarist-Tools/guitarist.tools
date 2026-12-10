@@ -74,7 +74,7 @@ async function fetchWithTimeout(url: string, init?: RequestInit): Promise<Respon
 }
 
 export async function fetchTracksHealth(apiBaseUrl: string): Promise<TracksHealthInfo> {
-  const response = await fetchWithTimeout(`${apiBaseUrl}/health`);
+  const response = await fetchWithTimeout(`${apiBaseUrl}/health`, { cache: 'no-store' });
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }
@@ -82,7 +82,7 @@ export async function fetchTracksHealth(apiBaseUrl: string): Promise<TracksHealt
 }
 
 export async function listTrackJobs(apiBaseUrl: string): Promise<TrackJobRecord[]> {
-  const response = await fetchWithTimeout(`${apiBaseUrl}/jobs`);
+  const response = await fetchWithTimeout(`${apiBaseUrl}/jobs`, { cache: 'no-store' });
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }
@@ -90,7 +90,9 @@ export async function listTrackJobs(apiBaseUrl: string): Promise<TrackJobRecord[
 }
 
 export async function getTrackJob(apiBaseUrl: string, jobId: string): Promise<TrackJobRecord> {
-  const response = await fetch(`${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}`);
+  const response = await fetch(`${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}`, {
+    cache: 'no-store',
+  });
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }
@@ -303,7 +305,9 @@ export async function fetchTrackBeatMap(
   apiBaseUrl: string,
   jobId: string,
 ): Promise<BeatMap | null> {
-  const response = await fetch(`${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/beat-map`);
+  const response = await fetch(`${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/beat-map`, {
+    cache: 'no-store',
+  });
   if (response.status === 404) return null;
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));

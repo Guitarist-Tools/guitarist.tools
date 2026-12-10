@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useI18n } from '../../i18n/useI18n';
-import { deleteSyncedSong, getDeviceSyncStatus, type DeviceSyncStatus } from '../../sync/syncApi';
+import {
+  applySyncedSongUpdate,
+  deleteSyncedSong,
+  getDeviceSyncStatus,
+  SYNC_SONGS_UPDATED_EVENT,
+  type DeviceSyncStatus,
+  type SyncedSongsUpdateDetail,
+} from '../../sync/syncApi';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import { listTrackJobs } from '../../tracks/tracksApi';
@@ -47,11 +54,13 @@ export function MobileSongsStudio({
       const st = await getDeviceSyncStatus();
       setSyncStatus(st);
       if (st?.syncedTracksApiUrl) {
-        const list = await listTrackJobs(st.syncedTracksApiUrl).catch(() => []);
+        const list = await listTrackJobs(st.syncedTracksApiUrl);
         setJobs(list);
       } else {
         setJobs([]);
       }
+    } catch {
+      // Preserve existing in-memory synced songs if a background refresh transiently fails.
     } finally {
       setLoading(false);
     }
@@ -65,8 +74,8 @@ export function MobileSongsStudio({
         if (!active) return;
         setSyncStatus(st);
         if (st?.syncedTracksApiUrl) {
-          const list = await listTrackJobs(st.syncedTracksApiUrl).catch(() => []);
-          if (active) setJobs(list);
+          const list = await listTrackJobs(st.syncedTracksApiUrl).catch(() => null);
+          if (active && list) setJobs(list);
         } else {
           setJobs([]);
         }
@@ -78,6 +87,21 @@ export function MobileSongsStudio({
       active = false;
     };
   }, [previewJobs]);
+
+  useEffect(() => {
+    if (previewJobs || typeof window === 'undefined') return;
+    const onSongsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<SyncedSongsUpdateDetail>).detail ?? {};
+      if (detail.addedJob || detail.removedJobId) {
+        setJobs((prev) => applySyncedSongUpdate(prev, detail));
+      }
+      void loadLocalSongs();
+    };
+    window.addEventListener(SYNC_SONGS_UPDATED_EVENT, onSongsUpdated);
+    return () => {
+      window.removeEventListener(SYNC_SONGS_UPDATED_EVENT, onSongsUpdated);
+    };
+  }, [previewJobs, loadLocalSongs]);
 
   const handleConfirmDelete = async () => {
     if (!pendingDelete) return;
@@ -206,7 +230,10 @@ export function MobileSongsStudio({
         <DeviceSyncCard
           embedded
           forceMobileClientPreview={Boolean(previewJobs)}
-          onSongsSynced={() => {
+          onSongsSynced={(downloadedJob) => {
+            if (downloadedJob) {
+              setJobs((prev) => applySyncedSongUpdate(prev, { addedJob: downloadedJob }));
+            }
             void loadLocalSongs();
           }}
         />

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { TrackJobRecord } from '../tracks/types';
 import { generateQrMatrix } from './qrCodeSvg';
-import { formatSyncSummary } from './syncApi';
+import { applySyncedSongUpdate, formatSyncSummary } from './syncApi';
 
 describe('device sync utilities', () => {
   it('generates a valid square QR matrix with finder patterns for pairing URIs', () => {
@@ -44,5 +45,43 @@ describe('device sync utilities', () => {
         addedChordSequences: 0,
       }),
     ).toBe('Everything already up to date');
+  });
+
+  it('upserts newly downloaded synced songs and removes deleted songs cleanly', () => {
+    const makeJob = (id: string, title: string): TrackJobRecord => ({
+      id,
+      original_filename: `${title}.mp3`,
+      song_title: title,
+      mode: 'ensemble',
+      output_format: 'wav',
+      split_guitar: true,
+      status: 'completed',
+      progress: 100,
+      stage_message: 'Done',
+      duration_seconds: 210,
+      created_at: '2026-12-10T00:00:00Z',
+      updated_at: '2026-12-10T00:00:00Z',
+      error_message: null,
+      stems: [],
+      beat_map_status: 'ready',
+      is_variable_tempo: false,
+      has_artwork: true,
+    });
+
+    const first = makeJob('song-1', 'The Trooper');
+    const second = makeJob('song-2', 'Paranoid');
+    const updatedFirst = makeJob('song-1', 'The Trooper (Remastered)');
+
+    const afterAdd1 = applySyncedSongUpdate([], { addedJob: first });
+    expect(afterAdd1.map((j) => j.id)).toEqual(['song-1']);
+
+    const afterAdd2 = applySyncedSongUpdate(afterAdd1, { addedJob: second });
+    expect(afterAdd2.map((j) => j.id)).toEqual(['song-2', 'song-1']);
+
+    const afterReplace = applySyncedSongUpdate(afterAdd2, { addedJob: updatedFirst });
+    expect(afterReplace.map((j) => j.song_title)).toEqual(['Paranoid', 'The Trooper (Remastered)']);
+
+    const afterRemove = applySyncedSongUpdate(afterReplace, { removedJobId: 'song-2' });
+    expect(afterRemove.map((j) => j.id)).toEqual(['song-1']);
   });
 });

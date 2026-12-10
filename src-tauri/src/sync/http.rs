@@ -138,6 +138,8 @@ pub fn write_bytes_response(
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
+         Cache-Control: no-store, no-cache, must-revalidate\r\n\
+         Pragma: no-cache\r\n\
          Accept-Ranges: bytes\r\n\
          Access-Control-Allow-Origin: *\r\n\
          Connection: close\r\n\r\n",
@@ -816,5 +818,32 @@ mod tests {
         assert!(find_artwork_in_dir(&empty_dir).is_none());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn write_json_response_sets_no_store_cache_control_header() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let port = listener.local_addr().expect("addr").port();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let _ = read_http_request(&mut stream).expect("req");
+            write_json_response(&mut stream, 200, "OK", &json!([]));
+        });
+
+        let mut client =
+            std::net::TcpStream::connect(format!("127.0.0.1:{port}")).expect("connect");
+        client
+            .write_all(b"GET /jobs HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            .expect("send req");
+        let (_status, headers, _body) =
+            super::read_http_response_bytes(&mut client).expect("read resp");
+        server.join().expect("server thread");
+
+        assert_eq!(
+            headers.get("cache-control").map(String::as_str),
+            Some("no-store, no-cache, must-revalidate")
+        );
+        assert_eq!(headers.get("pragma").map(String::as_str), Some("no-cache"));
     }
 }

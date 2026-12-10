@@ -58,6 +58,12 @@ export interface SongSyncProgressEvent {
 }
 
 export const SYNC_RELOAD_EVENT = 'gt:device-sync-reload';
+export const SYNC_SONGS_UPDATED_EVENT = 'gt:device-sync-songs-updated';
+
+export interface SyncedSongsUpdateDetail {
+  readonly addedJob?: TrackJobRecord;
+  readonly removedJobId?: string;
+}
 
 async function getInvoke() {
   const { invoke } = await import('@tauri-apps/api/core');
@@ -68,6 +74,31 @@ async function getInvoke() {
 export function broadcastLocalSyncReload(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(SYNC_RELOAD_EVENT));
+}
+
+/** Notifies mounted song library views immediately when a synced song is downloaded or removed. */
+export function broadcastSyncedSongsUpdated(detail: SyncedSongsUpdateDetail = {}): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<SyncedSongsUpdateDetail>(SYNC_SONGS_UPDATED_EVENT, { detail }));
+}
+
+/** Purely applies a downloaded or removed synced song update to the current local songs list. */
+export function applySyncedSongUpdate(
+  current: readonly TrackJobRecord[],
+  detail: SyncedSongsUpdateDetail,
+): TrackJobRecord[] {
+  let next = [...current];
+  if (detail.removedJobId) {
+    next = next.filter((job) => job.id !== detail.removedJobId);
+  }
+  if (detail.addedJob) {
+    const added = detail.addedJob;
+    const exists = next.some((job) => job.id === added.id);
+    next = exists
+      ? next.map((job) => (job.id === added.id ? added : job))
+      : [added, ...next];
+  }
+  return next;
 }
 
 export async function getDeviceSyncStatus(): Promise<DeviceSyncStatus | null> {
@@ -111,12 +142,16 @@ export async function listRemoteSongs(): Promise<RemoteSongSummary[]> {
 
 export async function downloadRemoteSong(jobId: string): Promise<TrackJobRecord> {
   const invoke = await getInvoke();
-  return invoke<TrackJobRecord>('download_remote_song', { jobId });
+  const job = await invoke<TrackJobRecord>('download_remote_song', { jobId });
+  broadcastSyncedSongsUpdated({ addedJob: job });
+  return job;
 }
 
 export async function deleteSyncedSong(jobId: string): Promise<DeviceSyncStatus> {
   const invoke = await getInvoke();
-  return invoke<DeviceSyncStatus>('delete_synced_song', { jobId });
+  const status = await invoke<DeviceSyncStatus>('delete_synced_song', { jobId });
+  broadcastSyncedSongsUpdated({ removedJobId: jobId });
+  return status;
 }
 
 export async function subscribeSongSyncProgress(

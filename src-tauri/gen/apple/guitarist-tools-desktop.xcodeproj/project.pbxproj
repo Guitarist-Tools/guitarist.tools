@@ -25,11 +25,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		072762B1F77805F567AD5B29 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		08B99689A286C5705A3DBBD7 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
 		09CC934C3755426FE88DBE67 /* recording.rs */ = {isa = PBXFileReference; path = recording.rs; sourceTree = "<group>"; };
 		0BBDD466BE7FD9BE1073395E /* engine.rs */ = {isa = PBXFileReference; path = engine.rs; sourceTree = "<group>"; };
 		0F653AF54758CFF50CAD4D5A /* recording_audio.rs */ = {isa = PBXFileReference; path = recording_audio.rs; sourceTree = "<group>"; };
 		10BF1324053B73C474BEB85C /* guitarist-tools-desktop_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "guitarist-tools-desktop_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		153216D9F073551F34D2EDDE /* setup.rs */ = {isa = PBXFileReference; path = setup.rs; sourceTree = "<group>"; };
 		18DB2E3E4051DF41C5DFAD74 /* webview_debug.rs */ = {isa = PBXFileReference; path = webview_debug.rs; sourceTree = "<group>"; };
 		1EEC45A96B808D3F76C29097 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
 		2E4E048E75D9670A684E9BBB /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
@@ -43,27 +45,36 @@
 		6300B8169953B667EEC73CA6 /* guitarist-tools-desktop_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "guitarist-tools-desktop_iOS.entitlements"; sourceTree = "<group>"; };
 		6646F818CD8937F772828AA3 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		68B540FDF9A3D091B5C02B9B /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
+		69841E2DFDBB95E4563606C7 /* tone3000.rs */ = {isa = PBXFileReference; path = tone3000.rs; sourceTree = "<group>"; };
+		6D04EF5A87550EA3C75A52E2 /* local_tracks.rs */ = {isa = PBXFileReference; path = local_tracks.rs; sourceTree = "<group>"; };
+		6D1CFE24280B9DBCF45BE06F /* audio_bridge.rs */ = {isa = PBXFileReference; path = audio_bridge.rs; sourceTree = "<group>"; };
 		6EF624C6B437FC8FB7C9E242 /* runtime_pack.rs */ = {isa = PBXFileReference; path = runtime_pack.rs; sourceTree = "<group>"; };
 		769D58ECC17C39DDA21191CF /* audio_decode.rs */ = {isa = PBXFileReference; path = audio_decode.rs; sourceTree = "<group>"; };
 		7750F10D8340849B9369BAF7 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
 		77B1D2242193C46E7E42990F /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		7F9C52E0C60DDC69701F2855 /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
 		81674F55D7C5EB369881ED06 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		81EF02196522E34D65D7447F /* protocol.rs */ = {isa = PBXFileReference; path = protocol.rs; sourceTree = "<group>"; };
 		89313CB9283D746A67EA4333 /* clock.rs */ = {isa = PBXFileReference; path = clock.rs; sourceTree = "<group>"; };
 		89BE73C38662801C8CD28A37 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		8F7C2E875526A2E6D5E741A4 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		92AAF11970F62F89B8471324 /* sidecars.rs */ = {isa = PBXFileReference; path = sidecars.rs; sourceTree = "<group>"; };
 		937E4E833559753EE2C902EE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		975C034AB1545AE5E32F16AD /* manager.rs */ = {isa = PBXFileReference; path = manager.rs; sourceTree = "<group>"; };
 		988BA4716B3C57A12AD5A99A /* portable.rs */ = {isa = PBXFileReference; path = portable.rs; sourceTree = "<group>"; };
 		A01ED159C0526C0235983446 /* pitch.rs */ = {isa = PBXFileReference; path = pitch.rs; sourceTree = "<group>"; };
 		A67718C50D77FE4C6C6ECF20 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		A8FB175F305BCC2E04882C6A /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		ADFEBC3BB5E27812D707BDD2 /* merge.rs */ = {isa = PBXFileReference; path = merge.rs; sourceTree = "<group>"; };
 		B80F2C9ACE3DBA9867FEE666 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
 		C2C488A4026D9F21EE70F804 /* mobile_stubs.rs */ = {isa = PBXFileReference; path = mobile_stubs.rs; sourceTree = "<group>"; };
 		C489828B380D89346C352BE4 /* ipc_e2e_tests.rs */ = {isa = PBXFileReference; path = ipc_e2e_tests.rs; sourceTree = "<group>"; };
 		D014A74B90CD9A6D0B6D5F14 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		E2B58D324DB57E51BDC144F9 /* http.rs */ = {isa = PBXFileReference; path = http.rs; sourceTree = "<group>"; };
 		E47DED5895177D26723ADC10 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		E50E4F362FF5ED97C4C3DE95 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		E63794A48E19CCCFEDFB3DB1 /* diagnostics.rs */ = {isa = PBXFileReference; path = diagnostics.rs; sourceTree = "<group>"; };
+		E8ABDB0A625508CE9E823FD5 /* server.rs */ = {isa = PBXFileReference; path = server.rs; sourceTree = "<group>"; };
 		EE887C3870ED662F9EC24912 /* tracks.rs */ = {isa = PBXFileReference; path = tracks.rs; sourceTree = "<group>"; };
 		EF2BB791F03FFF84D9E6AEE0 /* python_env.rs */ = {isa = PBXFileReference; path = python_env.rs; sourceTree = "<group>"; };
 		F229E1D61C6DDDDFE92B55F2 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
@@ -183,10 +194,13 @@
 				6EF624C6B437FC8FB7C9E242 /* runtime_pack.rs */,
 				92AAF11970F62F89B8471324 /* sidecars.rs */,
 				59A1D7B86F53D724816F59E7 /* storage.rs */,
+				69841E2DFDBB95E4563606C7 /* tone3000.rs */,
 				EE887C3870ED662F9EC24912 /* tracks.rs */,
 				30F6A730699CC59BD5B0E437 /* uv_bootstrap.rs */,
 				18DB2E3E4051DF41C5DFAD74 /* webview_debug.rs */,
 				1EC57D02ECF4E911ADB48843 /* audio */,
+				BB9BF958061A03C2AB3A3584 /* jam */,
+				FE45446C311BD2BC286EEDE1 /* sync */,
 			);
 			name = src;
 			path = ../../src;
@@ -224,6 +238,30 @@
 				08B99689A286C5705A3DBBD7 /* mod.rs */,
 			);
 			path = rig;
+			sourceTree = "<group>";
+		};
+		BB9BF958061A03C2AB3A3584 /* jam */ = {
+			isa = PBXGroup;
+			children = (
+				6D1CFE24280B9DBCF45BE06F /* audio_bridge.rs */,
+				975C034AB1545AE5E32F16AD /* manager.rs */,
+				072762B1F77805F567AD5B29 /* mod.rs */,
+				81EF02196522E34D65D7447F /* protocol.rs */,
+				153216D9F073551F34D2EDDE /* setup.rs */,
+			);
+			path = jam;
+			sourceTree = "<group>";
+		};
+		FE45446C311BD2BC286EEDE1 /* sync */ = {
+			isa = PBXGroup;
+			children = (
+				E2B58D324DB57E51BDC144F9 /* http.rs */,
+				6D04EF5A87550EA3C75A52E2 /* local_tracks.rs */,
+				ADFEBC3BB5E27812D707BDD2 /* merge.rs */,
+				A8FB175F305BCC2E04882C6A /* mod.rs */,
+				E8ABDB0A625508CE9E823FD5 /* server.rs */,
+			);
+			path = sync;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -312,7 +350,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "npm run -- tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+			shellScript = "export PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nnode ../../../scripts/ios-xcode-build.mjs -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 

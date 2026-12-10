@@ -16,16 +16,26 @@
 
 ## Building Installable Packages
 
-### iOS (`.app` / `.ipa`)
-Prerequisites: macOS with Xcode (`sudo xcodebuild -runFirstLaunch`), CocoaPods, and `xcodegen`.
+### iOS (`.app` / `.ipa`) — Deploying to Your iPhone via Xcode
+Prerequisites: macOS with Xcode (`sudo xcodebuild -runFirstLaunch`), Rust `aarch64-apple-ios` target, and Node.js.
 
+**Option A — Open Directly in Xcode (Simplest):**
+1. Open `src-tauri/gen/apple/guitarist-tools-desktop.xcodeproj` in Xcode.
+2. Select the **guitarist-tools-desktop_iOS** target → **Signing & Capabilities** → choose your **Apple Development Team** (a personal Apple ID works).
+3. Plug in your iPhone via USB-C / Lightning, select it as the run destination, and click **▶ Run** (`⌘R`). Xcode automatically builds the web bundle and Rust iOS audio engine (`libapp.a`) and installs the app directly onto your iPhone.
+
+**Option B — Launch via Tauri CLI:**
 ```bash
+npm run tauri:ios:dev -- --open
+# Or release build:
 npm run tauri:ios:build
-# Or simulator build:
-npm run tauri:ios:build -- --target aarch64-sim --debug
 ```
 
-To install onto a physical iPhone/iPad, open `src-tauri/gen/apple/guitarist-tools-desktop.xcodeproj` in Xcode, select your Apple Development Team, and click Run (or pass `APPLE_DEVELOPMENT_TEAM=<TEAM_ID>`).
+## Two-Way Computer ↔ iPhone Pairing & Sync
+1. Connect your computer (Mac/Windows/Linux) and iPhone to the same local Wi-Fi network.
+2. On your **Computer**, open **Settings → Pair & Sync with Computer** and click **Start Pairing Server** to display your LAN address, 6-digit PIN, and QR code.
+3. On your **iPhone**, open **Settings → Pair & Sync with Computer** (or **Studio → Songs → Pair & Sync Songs**), enter the computer's Wi-Fi address and 6-digit PIN, and tap **Pair with Computer**.
+4. Tap **Sync Progress & Stats** at any time for conflict-free two-way merging of all statistics, practice logs, routines, tabs, chord sequences, and rigs, or download extracted multi-stem songs directly onto your iPhone for offline playback in **Song Studio**.
 
 ### Android (`.apk` / `.aab`)
 Prerequisites: Android SDK (API 35), Android NDK, and Java 21.

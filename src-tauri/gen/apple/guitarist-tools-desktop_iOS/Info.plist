@@ -22,8 +22,17 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Guitarist Tools uses your camera to scan pairing QR codes from your computer and record videos of yourself playing guitar along with extracted tracks.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Guitarist Tools connects to your computer over your local Wi-Fi network to pair devices and sync songs, tabs, routines, and practice statistics.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Guitarist Tools reads low-latency audio input from your guitar interface (e.g. Fractal AM4) for rhythm sync, tuning, and recording guitar play-along videos.</string>
+	<string>Guitarist Tools reads ultra-low-latency audio input from your plugged-in USB-C/Lightning amp modeler, audio interface, or microphone for real-time note recognition, chromatic tuning, rhythm exercises, and live Neural Amp Modeling.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
@@ -50,14 +59,5 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>NSCameraUsageDescription</key>
-	<string>Guitarist Tools uses your camera so you can preview and record videos of yourself playing guitar along with extracted tracks.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Guitarist Tools connects to your computer over your local Wi-Fi network to pair devices and sync songs, tabs, routines, and practice statistics.</string>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
 </dict>
 </plist>

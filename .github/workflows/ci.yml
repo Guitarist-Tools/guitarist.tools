@@ -4,6 +4,10 @@ on:
   push:
     branches: ["main"]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
 
 concurrency:
   group: "ci-${{ github.workflow }}-${{ github.ref }}"
@@ -317,3 +321,54 @@ jobs:
         env:
           PYTHONPATH: .
         run: pytest -q
+
+  ci-gate:
+    name: CI Gate
+    needs:
+      - web
+      - e2e
+      - security
+      - rust
+      - desktop-e2e
+      - tracks-engine
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all required CI jobs passed
+        env:
+          WEB_RESULT: ${{ needs.web.result }}
+          E2E_RESULT: ${{ needs.e2e.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
+          RUST_RESULT: ${{ needs.rust.result }}
+          DESKTOP_E2E_RESULT: ${{ needs.desktop-e2e.result }}
+          PYTHON_RESULT: ${{ needs.tracks-engine.result }}
+        run: |
+          {
+            echo "### CI Gate Summary"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Web Checks | \`${WEB_RESULT}\` |"
+            echo "| E2E, A11y & Design Consistency | \`${E2E_RESULT}\` |"
+            echo "| Security & Supply-Chain Audit | \`${SECURITY_RESULT}\` |"
+            echo "| Rust Checks | \`${RUST_RESULT}\` |"
+            echo "| Desktop Binary E2E | \`${DESKTOP_E2E_RESULT}\` |"
+            echo "| Python Tracks & Jam Engine Tests | \`${PYTHON_RESULT}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          failed=0
+          for pair in \
+            "web:${WEB_RESULT}" \
+            "e2e:${E2E_RESULT}" \
+            "security:${SECURITY_RESULT}" \
+            "rust:${RUST_RESULT}" \
+            "desktop-e2e:${DESKTOP_E2E_RESULT}" \
+            "tracks-engine:${PYTHON_RESULT}"; do
+            job="${pair%%:*}"
+            res="${pair#*:}"
+            if [ "$res" != "success" ]; then
+              echo "::error::Required CI job '${job}' finished with status '${res}'."
+              failed=1
+            fi
+          done
+          exit "$failed"

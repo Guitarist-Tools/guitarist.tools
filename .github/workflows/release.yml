@@ -19,45 +19,135 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
-    name: Verify Web & Rust Tests
+  resolve-release:
+    name: Resolve Release Tag
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve_tag.outputs.tag }}
+      is_prerelease: ${{ steps.resolve_tag.outputs.is_prerelease }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
 
-      - name: Resolve release tag
+      - name: Resolve and validate release tag
         id: resolve_tag
         shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
         run: |
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            TAG="${{ github.ref_name }}"
-          elif [ -n "${{ inputs.release_tag }}" ]; then
-            TAG="${{ inputs.release_tag }}"
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
           else
             PKG_VER=$(node -p "require('./package.json').version")
             TAG="v${PKG_VER}"
           fi
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid release tag '${TAG}'. Expected vX.Y.Z (optional semver prerelease suffix)."
+            exit 1
+          fi
+          IS_PRERELEASE="false"
+          if [[ "$TAG" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved release tag: ${TAG}"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${TAG} (prerelease=${IS_PRERELEASE})"
 
-      - name: Install frontend dependencies
-        run: npm ci
+  verify-ci:
+    name: Full CI Gate on Tagged Commit
+    needs: resolve-release
+    uses: ./.github/workflows/ci.yml
 
-      - name: Lint, typecheck, test, build, and audit web app
-        run: |
-          npm run lint && npm run typecheck && npm run test && npm run build
-          node .agents/skills/pre-release-regression-audit/scripts/preflight-audit.mjs --skip-build --skip-rust
+  prepare-draft:
+    name: Prepare Draft Release
+    needs: [resolve-release, verify-ci]
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.draft.outputs.release_id }}
+      is_draft: ${{ steps.draft.outputs.is_draft }}
+    steps:
+      - name: Create or reuse single draft GitHub Release
+        id: draft
+        uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          IS_PRERELEASE: ${{ needs.resolve-release.outputs.is_prerelease }}
+        with:
+          script: |
+            const tag = process.env.RELEASE_TAG;
+            const prerelease = process.env.IS_PRERELEASE === 'true';
+            const { owner, repo } = context.repo;
+            const releases = await github.paginate(github.rest.repos.listReleases, {
+              owner,
+              repo,
+              per_page: 100,
+            });
+            let release = releases.find((r) => r.tag_name === tag);
+            if (release) {
+              if (release.draft && context.eventName === 'workflow_dispatch' && release.target_commitish !== context.sha) {
+                const updated = await github.rest.repos.updateRelease({
+                  owner,
+                  repo,
+                  release_id: release.id,
+                  target_commitish: context.sha,
+                  prerelease,
+                });
+                release = updated.data;
+              }
+              core.info(`Reusing existing release ${release.id} for ${tag} (draft=${release.draft}).`);
+            } else {
+              const body = [
+                `## Guitarist Tools ${tag}`,
+                '',
+                '### Desktop Installers (Native Rust Low-Latency Audio)',
+                'Includes the full native Rust audio backend (**CoreAudio** on macOS, **WASAPI** on Windows, **ALSA** on Linux) supporting any guitar amp modeler or USB audio interface (Fractal, Line 6 Helix, Neural DSP Quad Cortex, Kemper, Boss Katana, Focusrite Scarlett, Universal Audio, Audient, MOTU, Behringer, etc.), plus local Songs Studio stem separation, synchronized tabs, and offline Tab Builder storage.',
+                '',
+                '- **macOS (Apple Silicon)**: `*_aarch64.dmg`',
+                '- **macOS (Intel)**: `*_x64.dmg`',
+                '- **Windows (64-bit)**: `*_x64-setup.exe` (NSIS), `*_x64_en-US.msi` (MSI), or `*_x64-portable.zip` (no-install portable ZIP)',
+                '- **Linux (64-bit)**: `*.AppImage`, `*.deb`, or `*.rpm`',
+                '',
+                '> **Linux `.deb` upgrade note:** If `guitarist-tools` is already installed, Ubuntu\'s App Center shows a disabled **Installed** button for a newer local `.deb`. Upgrade from a terminal with:',
+                '> ```bash',
+                '> sudo apt install ./Guitarist.Tools_<version>_amd64.deb',
+                '> ```',
+                '',
+                '> **macOS Gatekeeper note:** If macOS blocks launching an unnotarized build downloaded from the browser, drag **Guitarist Tools.app** into **Applications** and run once in Terminal:',
+                '> ```bash',
+                '> xattr -cr "/Applications/Guitarist Tools.app"',
+                '> ```',
+                '> (Or open **System Settings → Privacy & Security** and click **Open Anyway**.)',
+                '',
+                '### Web App (GitHub Pages)',
+                'Live browser version (real 48 kHz DI + NAM WASM playback, Tab Builder, and `getUserMedia` pitch/onset drills): https://guitarist.tools',
+              ].join('\n');
+
+              const created = await github.rest.repos.createRelease({
+                owner,
+                repo,
+                tag_name: tag,
+                target_commitish: context.sha,
+                name: `Guitarist Tools ${tag}`,
+                body,
+                draft: true,
+                prerelease,
+              });
+              release = created.data;
+              core.info(`Created draft release ${release.id} for ${tag}.`);
+            }
+            core.setOutput('release_id', String(release.id));
+            core.setOutput('is_draft', release.draft ? 'true' : 'false');
 
   build-desktop:
     name: Build Desktop & AI Runtime (${{ matrix.label }})
-    needs: verify
+    needs: [resolve-release, verify-ci, prepare-draft]
     strategy:
       fail-fast: false
       matrix:
@@ -173,40 +263,16 @@ jobs:
             echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
           fi
 
-      - name: Build Tauri bundle & publish GitHub Release
+      - name: Build Tauri bundle & upload to draft GitHub Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GUITARIST_LINUX_APPIMAGE_BUILD: ${{ matrix.platform == 'ubuntu-22.04' && '1' || '' }}
         with:
-          tagName: ${{ needs.verify.outputs.tag }}
-          releaseName: "Guitarist Tools ${{ needs.verify.outputs.tag }}"
-          releaseBody: |
-            ## Guitarist Tools ${{ needs.verify.outputs.tag }}
-
-            ### Desktop Installers (Native Rust Low-Latency Audio)
-            Includes the full native Rust audio backend (**CoreAudio** on macOS, **WASAPI** on Windows, **ALSA** on Linux) supporting any guitar amp modeler or USB audio interface (Fractal, Line 6 Helix, Neural DSP Quad Cortex, Kemper, Boss Katana, Focusrite Scarlett, Universal Audio, Audient, MOTU, Behringer, etc.), plus local Songs Studio stem separation, synchronized tabs, and offline Tab Builder storage.
-
-            - **macOS (Apple Silicon)**: `*_aarch64.dmg`
-            - **macOS (Intel)**: `*_x64.dmg`
-            - **Windows (64-bit)**: `*_x64-setup.exe` (NSIS), `*_x64_en-US.msi` (MSI), or `*_x64-portable.zip` (no-install portable ZIP)
-            - **Linux (64-bit)**: `*.AppImage`, `*.deb`, or `*.rpm`
-
-            > **Linux `.deb` upgrade note:** If `guitarist-tools` is already installed, Ubuntu's App Center shows a disabled **Installed** button for a newer local `.deb`. Upgrade from a terminal with:
-            > ```bash
-            > sudo apt install ./Guitarist.Tools_<version>_amd64.deb
-            > ```
-
-            > **macOS Gatekeeper note:** If macOS blocks launching an unnotarized build downloaded from the browser, drag **Guitarist Tools.app** into **Applications** and run once in Terminal:
-            > ```bash
-            > xattr -cr "/Applications/Guitarist Tools.app"
-            > ```
-            > (Or open **System Settings → Privacy & Security** and click **Open Anyway**.)
-
-            ### Web App (GitHub Pages)
-            Live browser version (real 48 kHz DI + NAM WASM playback, Tab Builder, and `getUserMedia` pitch/onset drills): https://guitarist.tools
-          releaseDraft: false
-          prerelease: false
+          releaseId: ${{ needs.prepare-draft.outputs.release_id }}
+          tagName: ${{ needs.resolve-release.outputs.tag }}
+          releaseDraft: ${{ needs.prepare-draft.outputs.is_draft == 'true' }}
+          prerelease: ${{ needs.resolve-release.outputs.is_prerelease == 'true' }}
           args: ${{ matrix.args }}
 
       - name: Verify macOS app bundle signature
@@ -222,9 +288,9 @@ jobs:
         if: matrix.os == 'windows'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.resolve-release.outputs.tag }}
         shell: bash
         run: |
-          TAG="${{ needs.verify.outputs.tag }}"
           node scripts/package-windows-portable.mjs --target "${{ matrix.target }}" --out-dir dist-portable
           ZIP_FILE=$(ls dist-portable/*-portable.zip | head -n 1)
           test -s "$ZIP_FILE"
@@ -252,12 +318,12 @@ jobs:
         if: matrix.os != 'linux'
         run: node scripts/build-runtime-pack.mjs --out-dir dist-runtime --os ${{ matrix.os }} --arch ${{ matrix.arch }}
 
-      - name: Upload verified runtime pack & SHA-256 manifest to GitHub Release
+      - name: Upload verified runtime pack & SHA-256 manifest to draft GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.resolve-release.outputs.tag }}
         shell: bash
         run: |
-          TAG="${{ needs.verify.outputs.tag }}"
           for attempt in 1 2 3; do
             if gh release upload "$TAG" \
               "dist-runtime/tracks-runtime-${{ matrix.os }}-${{ matrix.arch }}.tar.gz" \
@@ -269,3 +335,31 @@ jobs:
             sleep 5
           done
           exit 1
+
+  publish-release:
+    name: Publish Verified GitHub Release
+    needs: [resolve-release, verify-ci, prepare-draft, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Promote draft release to published
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.prepare-draft.outputs.release_id }}
+          IS_DRAFT: ${{ needs.prepare-draft.outputs.is_draft }}
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+        with:
+          script: |
+            const releaseId = Number(process.env.RELEASE_ID);
+            const tag = process.env.RELEASE_TAG;
+            if (process.env.IS_DRAFT !== 'true') {
+              core.info(`Release ${tag} (${releaseId}) is already published.`);
+              return;
+            }
+            const { owner, repo } = context.repo;
+            await github.rest.repos.updateRelease({
+              owner,
+              repo,
+              release_id: releaseId,
+              draft: false,
+            });
+            core.info(`Published release ${tag} (${releaseId}) after all CI and platform builds succeeded.`);

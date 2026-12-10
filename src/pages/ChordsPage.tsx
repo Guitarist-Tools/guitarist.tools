@@ -18,12 +18,15 @@ export default function ChordsPage() {
   const { t } = useI18n();
   const [params, setParams] = useSearchParams();
   const defaultFrets = chordNeckFrets(data, data.guitarTuning);
-  const initialExample = useMemo(() => startSequence('dm-f', data.guitarTuning, 'Dm/F', defaultFrets), [data.guitarTuning, defaultFrets]);
+  const initialDraft = useMemo(() => ({
+    ...startSequence('dm-f', data.guitarTuning, 'Dm/F', defaultFrets),
+    key: null,
+  }), [data.guitarTuning, defaultFrets]);
   const [starter, setStarter] = useState<ChordSequence | null>(null);
   const library = data.chordSequences;
   const selectedId = params.get('sequence');
   const saved = library.find((item) => item.id === selectedId) ?? (!selectedId ? library[0] : undefined);
-  const source = saved ?? starter ?? initialExample;
+  const source = saved ?? starter ?? initialDraft;
 
   function begin(kind: StartingSequence) {
     const name = kind === 'dm-f' ? 'Dm/F' : kind === 'minor-ii-v' ? 'F♯m · iiø–V' : t('chords.untitled');
@@ -54,6 +57,7 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
   const [activeId, setActiveId] = useState(source.chords[0]?.id);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const sequence = edits ?? source;
+  const sequenceKey = sequence.key;
   const numFrets = chordNeckFrets(data, sequence.tuning);
   const index = Math.max(0, sequence.chords.findIndex((item) => item.id === activeId));
   const step = sequence.chords[index];
@@ -80,7 +84,9 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
   function addStep() {
     const next = step
       ? { ...step, id: newChordId() }
-      : createSequenceChord({ ...DEFAULT_CHORD_SPEC, rootPc: sequence.key.rootPc, quality: sequence.key.mode }, sequence.tuning, numFrets);
+      : createSequenceChord(sequenceKey
+        ? { ...DEFAULT_CHORD_SPEC, rootPc: sequenceKey.rootPc, quality: sequenceKey.mode }
+        : DEFAULT_CHORD_SPEC, sequence.tuning, numFrets);
     const chords = [...sequence.chords];
     chords.splice(index + 1, 0, next);
     setEdits({ ...sequence, chords });
@@ -147,15 +153,22 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
           <div className={styles.field}>
             <span>{t('chords.key')}</span>
             <div className={styles.key}>
-              <select aria-label={t('chords.key')} value={sequence.key.rootPc}
-                onChange={(event) => setEdits({ ...sequence, key: { ...sequence.key, rootPc: Number(event.target.value) } })}>
+              <select aria-label={t('chords.key')} value={sequenceKey?.rootPc ?? ''}
+                onChange={(event) => {
+                  const root = event.target.value;
+                  const key = root === '' ? null : { rootPc: Number(root), mode: sequenceKey?.mode ?? 'major' };
+                  setEdits({ ...sequence, key });
+                }}>
+                <option value="">{t('chords.noFixedKey')}</option>
                 {CHORD_NOTE_NAMES.map((note, pc) => <option key={pc} value={pc}>{note}</option>)}
               </select>
-              <select aria-label={t('chords.tonality')} value={sequence.key.mode}
-                onChange={(event) => setEdits({ ...sequence, key: { ...sequence.key, mode: event.target.value === 'minor' ? 'minor' : 'major' } })}>
-                <option value="major">{t('chords.major')}</option>
-                <option value="minor">{t('chords.minor')}</option>
-              </select>
+              {sequenceKey && (
+                <select aria-label={t('chords.tonality')} value={sequenceKey.mode}
+                  onChange={(event) => setEdits({ ...sequence, key: { ...sequenceKey, mode: event.target.value === 'minor' ? 'minor' : 'major' } })}>
+                  <option value="major">{t('chords.major')}</option>
+                  <option value="minor">{t('chords.minor')}</option>
+                </select>
+              )}
             </div>
           </div>
           <div className={styles.field}>

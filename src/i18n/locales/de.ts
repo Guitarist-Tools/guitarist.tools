@@ -78,6 +78,7 @@ export const de: TranslationDictionary = {
   'chords.examples': "Beispiele",
   'chords.delete': "Akkordfolge löschen",
   'chords.key': "Grundton",
+  'chords.noFixedKey': "Keine feste Tonart",
   'chords.tonality': "Tongeschlecht",
   'chords.major': "Dur",
   'chords.minor': "Moll",

@@ -78,6 +78,7 @@ export const ru: TranslationDictionary = {
   'chords.examples': "Примеры",
   'chords.delete': "Удалить последовательность",
   'chords.key': "Тональность",
+  'chords.noFixedKey': "Без фиксированной тональности",
   'chords.tonality': "Лад",
   'chords.major': "Мажор",
   'chords.minor': "Минор",

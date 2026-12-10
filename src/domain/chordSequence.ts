@@ -20,7 +20,7 @@ export interface SequenceChord {
 export interface ChordSequence {
   readonly id: string;
   readonly name: string;
-  readonly key: { readonly rootPc: number; readonly mode: 'major' | 'minor' };
+  readonly key: { readonly rootPc: number; readonly mode: 'major' | 'minor' } | null;
   readonly tuning: GuitarTuningConfig;
   readonly chords: readonly SequenceChord[];
 }
@@ -81,12 +81,16 @@ function parseChord(value: unknown, stringCount: number): SequenceChord | null {
   };
 }
 
+function parseKey(value: unknown): ChordSequence['key'] {
+  if (!isObject(value) || !isIntegerIn(value.rootPc, 0, 11)
+    || (value.mode !== 'major' && value.mode !== 'minor')) return null;
+  return { rootPc: value.rootPc, mode: value.mode };
+}
+
 function parseSequence(value: unknown): ChordSequence | null {
   if (
     !isObject(value) || typeof value.id !== 'string' || !value.id
     || typeof value.name !== 'string' || !Array.isArray(value.chords)
-    || !isObject(value.key) || !isIntegerIn(value.key.rootPc, 0, 11)
-    || (value.key.mode !== 'major' && value.key.mode !== 'minor')
   ) return null;
   // A saved string/fret assignment only has meaning in its original tuning.
   const tuning = value.tuning;
@@ -104,7 +108,7 @@ function parseSequence(value: unknown): ChordSequence | null {
   return {
     id: value.id,
     name: value.name,
-    key: { rootPc: value.key.rootPc, mode: value.key.mode },
+    key: parseKey(value.key),
     tuning: normalizeGuitarTuning(tuning),
     chords: [...chords.values()],
   };

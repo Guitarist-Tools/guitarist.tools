@@ -78,6 +78,7 @@ export const pt: TranslationDictionary = {
   'chords.examples': "Exemplos",
   'chords.delete': "Excluir sequência",
   'chords.key': "Tom",
+  'chords.noFixedKey': "Sem tonalidade fixa",
   'chords.tonality': "Modo",
   'chords.major': "Maior",
   'chords.minor': "Menor",

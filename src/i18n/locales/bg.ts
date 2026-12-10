@@ -80,6 +80,7 @@ export const bg: TranslationDictionary = {
   'chords.examples': "Примери",
   'chords.delete': "Изтрий поредицата",
   'chords.key': "Тоналност",
+  'chords.noFixedKey': "Без фиксирана тоналност",
   'chords.tonality': "Лад",
   'chords.major': "Мажор",
   'chords.minor': "Минор",

@@ -38,6 +38,14 @@ describe('saved chord sequences', () => {
     expect(normalizePracticeData(legacy).chordSequences).toEqual([]);
   });
 
+  it('preserves the progression through backup and restore with no fixed key', () => {
+    const sequence = { ...cadence, key: null };
+    const defaults = createInitialPracticeData();
+    const restored = parseBackup(serializeBackup({ ...defaults, chordSequences: [sequence] }), defaults);
+    expect(restored.ok && restored.data.chordSequences).toEqual([sequence]);
+    expect(normalizeChordSequences([{ ...cadence, key: undefined }])).toEqual([sequence]);
+  });
+
   it('preserves an unvoiced chord, clears an unusable shape, and keeps valid neighboring steps', () => {
     const [ii, v] = cadence.chords;
     const damaged = { ...cadence, chords: [

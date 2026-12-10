@@ -1,6 +1,38 @@
 import { expect, test } from '@playwright/test';
 import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
+test('can save and reopen a progression with no fixed key', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/chords');
+  const open = page.getByLabel('Open sequence');
+  const key = page.getByRole('combobox', { name: 'Key', exact: true });
+  const tonality = page.getByRole('combobox', { name: 'Tonality' });
+  const chords = page.getByRole('list', { name: 'Sequence' }).getByRole('button');
+  await expect(key.locator('option:checked')).toHaveText('No fixed key');
+  await open.selectOption('blank');
+  await expect(key).toHaveValue('');
+  await expect(tonality).toBeHidden();
+
+  await open.selectOption('minor-ii-v');
+  await expect(chords).toHaveCount(2);
+  const originalShapesAndScales = await chords.allTextContents();
+  await key.selectOption('');
+  await key.selectOption('0');
+  await expect(tonality).toHaveValue('major');
+  await tonality.selectOption('minor');
+  await expect(key).toHaveValue('0');
+  await key.selectOption({ label: 'No fixed key' });
+  await expect(tonality).toBeHidden();
+  await page.getByRole('textbox', { name: 'Sequence' }).fill('Open harmony');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await open.selectOption('blank');
+  await open.selectOption({ label: 'Open harmony' });
+  await page.reload();
+  await expect(key).toHaveValue('');
+  await expect(tonality).toBeHidden();
+  await expect(chords).toHaveText(originalShapesAndScales);
+});
+
 test('restores the key, tuning, chosen shape and scale on each step of a minor ii–V', async ({ page }) => {
   await stubExternalNetwork(page);
   const errors = attachErrorWatchers(page);

@@ -64,5 +64,5 @@ export function startSequence(
       chords: [createSequenceChord(spec, tuning, numFrets)],
     };
   }
-  return { id, name, key: { rootPc: 0, mode: 'major' }, tuning, chords: [createSequenceChord(DEFAULT_CHORD_SPEC, tuning, numFrets)] };
+  return { id, name, key: null, tuning, chords: [createSequenceChord(DEFAULT_CHORD_SPEC, tuning, numFrets)] };
 }

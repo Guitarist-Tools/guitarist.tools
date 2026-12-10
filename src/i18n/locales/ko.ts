@@ -78,6 +78,7 @@ export const ko: TranslationDictionary = {
   'chords.examples': "예시",
   'chords.delete': "코드 진행 삭제",
   'chords.key': "조",
+  'chords.noFixedKey': "고정된 조성 없음",
   'chords.tonality': "조성",
   'chords.major': "장조",
   'chords.minor': "단조",

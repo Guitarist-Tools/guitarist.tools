@@ -78,6 +78,7 @@ export const zh: TranslationDictionary = {
   'chords.examples': "示例",
   'chords.delete': "删除和弦进行",
   'chords.key': "调",
+  'chords.noFixedKey': "无固定调性",
   'chords.tonality': "调式",
   'chords.major': "大调",
   'chords.minor': "小调",

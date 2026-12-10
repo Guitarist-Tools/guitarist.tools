@@ -78,6 +78,7 @@ export const hi: TranslationDictionary = {
   'chords.examples': "उदाहरण",
   'chords.delete': "कॉर्ड क्रम हटाएँ",
   'chords.key': "की",
+  'chords.noFixedKey': "कोई निश्चित की नहीं",
   'chords.tonality': "स्वर प्रकार",
   'chords.major': "मेजर",
   'chords.minor': "माइनर",

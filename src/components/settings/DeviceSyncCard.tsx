@@ -4,6 +4,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { formatStorageBytes, writeDesktopDocument } from '../../state/desktopStorage';
 import { usePractice } from '../../state/store';
 import { generateQrMatrix } from '../../sync/qrCodeSvg';
+import type { ParsedPairingQr } from '../../sync/pairingQr';
 import {
   downloadRemoteSong,
   formatSyncSummary,
@@ -20,7 +21,9 @@ import {
   type SongSyncProgressEvent,
 } from '../../sync/syncApi';
 import { showAppToast } from '../ui/AppToast';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Badge, Button, Card } from '../ui/Primitives';
+import { QrPairScannerSheet } from './QrPairScannerSheet';
 import styles from './DeviceSyncCard.module.css';
 
 interface DeviceSyncCardProps {
@@ -86,6 +89,7 @@ export function DeviceSyncCard({
   const [status, setStatus] = useState<DeviceSyncStatus | null>(null);
   const [hostInput, setHostInput] = useState('');
   const [pinInput, setPinInput] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remoteSongs, setRemoteSongs] = useState<RemoteSongSummary[]>([]);
@@ -171,7 +175,10 @@ export function DeviceSyncCard({
     }
   };
 
-  const handlePair = async () => {
+  const handlePair = async (overrideHost?: string, overridePin?: string) => {
+    const targetHost = (overrideHost ?? hostInput).trim();
+    const targetPin = (overridePin ?? pinInput).trim();
+    if (!targetHost) return;
     if (!isNative) {
       setError('Install the iOS or Desktop app to pair over local Wi-Fi.');
       return;
@@ -179,7 +186,7 @@ export function DeviceSyncCard({
     setBusyAction('pair');
     setError(null);
     try {
-      const next = await pairWithDesktop(hostInput, pinInput);
+      const next = await pairWithDesktop(targetHost, targetPin);
       setStatus(next);
       setPinInput('');
       showAppToast({
@@ -193,6 +200,13 @@ export function DeviceSyncCard({
     } finally {
       setBusyAction(null);
     }
+  };
+
+  const handleQrScanned = (parsed: ParsedPairingQr) => {
+    setScannerOpen(false);
+    setHostInput(parsed.hostPort);
+    setPinInput(parsed.pin);
+    void handlePair(parsed.hostPort, parsed.pin);
   };
 
   const handleUnpair = async () => {
@@ -482,44 +496,72 @@ export function DeviceSyncCard({
               </div>
             </>
           ) : (
-            <>
-              <div className={styles.formGrid}>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>{t('sync.addressLabel')}</span>
-                  <input
-                    type="text"
-                    inputMode="url"
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                    placeholder="192.168.1.42:51234"
-                    value={hostInput}
-                    onChange={(e) => setHostInput(e.target.value)}
-                  />
-                </label>
-                <label className={styles.field}>
-                  <span className={styles.fieldLabel}>{t('sync.pinLabel')}</span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={7}
-                    placeholder="482 917"
-                    value={pinInput}
-                    onChange={(e) => setPinInput(e.target.value)}
-                  />
-                </label>
-              </div>
-              <div className={styles.actionsRow}>
+            <div className={styles.pairFlow}>
+              <div className={styles.qrHero}>
                 <Button
                   variant="primary"
                   size="md"
-                  icon="phonelink_ring"
-                  disabled={busyAction !== null || !hostInput.trim()}
-                  onClick={() => void handlePair()}
+                  icon="qr_code_scanner"
+                  disabled={busyAction !== null}
+                  onClick={() => {
+                    setError(null);
+                    setScannerOpen(true);
+                  }}
                 >
-                  {busyAction === 'pair' ? t('sync.pairing') : t('sync.pairButton')}
+                  {busyAction === 'pair' ? t('sync.pairing') : 'Scan QR Code'}
                 </Button>
+                <p className={styles.qrHeroHint}>
+                  Open Settings → Sync on your computer, start pairing, and point your camera at the QR code.
+                </p>
               </div>
-            </>
+
+              <MobileDisclosure label="Enter address manually" icon="keyboard">
+                <div className={styles.manualForm}>
+                  <div className={styles.formGrid}>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>{t('sync.addressLabel')}</span>
+                      <input
+                        type="text"
+                        inputMode="url"
+                        autoCapitalize="off"
+                        autoCorrect="off"
+                        placeholder="192.168.1.42:51234"
+                        value={hostInput}
+                        onChange={(e) => setHostInput(e.target.value)}
+                      />
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>{t('sync.pinLabel')}</span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={7}
+                        placeholder="482 917"
+                        value={pinInput}
+                        onChange={(e) => setPinInput(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <div className={styles.actionsRow}>
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      icon="phonelink_ring"
+                      disabled={busyAction !== null || !hostInput.trim()}
+                      onClick={() => void handlePair()}
+                    >
+                      {busyAction === 'pair' ? t('sync.pairing') : t('sync.pairButton')}
+                    </Button>
+                  </div>
+                </div>
+              </MobileDisclosure>
+
+              <QrPairScannerSheet
+                open={scannerOpen}
+                onScanned={handleQrScanned}
+                onClose={() => setScannerOpen(false)}
+              />
+            </div>
           )}
         </>
       )}

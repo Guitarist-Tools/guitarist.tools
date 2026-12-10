@@ -317,3 +317,26 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+
+/* Native iOS app ergonomics: prevent WebKit auto-zoom on form control focus (<16px) and double-tap zoom.
+   Unlayered so it cleanly overrides `@layer components` compact font sizes on iOS WebKit only. */
+@supports (-webkit-touch-callout: none) {
+  html {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  input:not(
+      [type='checkbox'],
+      [type='radio'],
+      [type='range'],
+      [type='button'],
+      [type='submit'],
+      [type='reset'],
+      [type='file']
+    ),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
+}

@@ -111,6 +111,36 @@
     overflow-wrap: anywhere;
   }
 
+  .pairFlow {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .qrHero {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .qrHero > button {
+    inline-size: 100%;
+    justify-content: center;
+  }
+
+  .qrHeroHint {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+
+  .manualForm {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
   .formGrid {
     display: grid;
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr);

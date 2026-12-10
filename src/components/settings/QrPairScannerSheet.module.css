@@ -1,0 +1,153 @@
+@layer components {
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-block-start: var(--space-2);
+  }
+
+  .viewport {
+    position: relative;
+    inline-size: 100%;
+    max-inline-size: 20rem;
+    aspect-ratio: 1 / 1;
+    margin-inline: auto;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: #09090b;
+    border: 1px solid var(--border-strong);
+  }
+
+  .video {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+  }
+
+  .reticle {
+    position: absolute;
+    inset: 16%;
+    pointer-events: none;
+    box-shadow: 0 0 0 999px rgb(0 0 0 / 0.42);
+    border-radius: var(--radius-sm);
+  }
+
+  .corner {
+    position: absolute;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    border-color: var(--accent-primary);
+    border-style: solid;
+    border-width: 0;
+  }
+
+  .cornerTl {
+    inset-block-start: -2px;
+    inset-inline-start: -2px;
+    border-block-start-width: 3px;
+    border-inline-start-width: 3px;
+    border-start-start-radius: var(--radius-sm);
+  }
+
+  .cornerTr {
+    inset-block-start: -2px;
+    inset-inline-end: -2px;
+    border-block-start-width: 3px;
+    border-inline-end-width: 3px;
+    border-start-end-radius: var(--radius-sm);
+  }
+
+  .cornerBl {
+    inset-block-end: -2px;
+    inset-inline-start: -2px;
+    border-block-end-width: 3px;
+    border-inline-start-width: 3px;
+    border-end-start-radius: var(--radius-sm);
+  }
+
+  .cornerBr {
+    inset-block-end: -2px;
+    inset-inline-end: -2px;
+    border-block-end-width: 3px;
+    border-inline-end-width: 3px;
+    border-end-end-radius: var(--radius-sm);
+  }
+
+  .scanLine {
+    position: absolute;
+    inset-inline: 0.4rem;
+    inset-block-start: 10%;
+    block-size: 2px;
+    border-radius: var(--radius-full);
+    background: var(--accent-primary);
+    box-shadow: 0 0 10px var(--accent-primary);
+    animation: qrScanSweep 2s ease-in-out infinite;
+  }
+
+  @keyframes qrScanSweep {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(10rem);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scanLine {
+      animation: none;
+      inset-block-start: 50%;
+    }
+  }
+
+  .loadingOverlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgb(9 9 11 / 0.72);
+    color: #ffffff;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+  }
+
+  .fallbackBox {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 4.5rem;
+    block-size: 4.5rem;
+    margin-inline: auto;
+    border-radius: var(--radius-full);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    color: var(--accent-primary);
+  }
+
+  .fallbackBox :global(.material-symbols-outlined) {
+    font-size: 2rem;
+  }
+
+  .hint {
+    margin: 0;
+    text-align: center;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    line-height: 1.45;
+  }
+
+  .hiddenCanvas,
+  .hiddenInput {
+    display: none;
+  }
+
+  .footerActions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+  }
+}

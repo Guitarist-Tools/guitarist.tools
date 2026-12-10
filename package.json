@@ -45,6 +45,7 @@
   "dependencies": {
     "@opendaw/nam-wasm": "^1.2.0",
     "@tauri-apps/api": "^2.13.0",
+    "jsqr": "^1.4.0",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",

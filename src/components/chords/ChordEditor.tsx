@@ -1,10 +1,12 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CHORD_NOTE_NAMES,
   CHORD_QUALITIES,
+  chordShapeDistance,
   findChordVoicings,
   formatChordSymbol,
   getChordQuality,
+  isChordShapeValid,
   type ChordQualityId,
   type ChordShape,
   type ChordSpec,
@@ -13,6 +15,7 @@ import type { FretCountOption } from '../../domain/modes/types';
 import { getTuningStringsLowToHigh, type GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { Card, SegmentedControl } from '../ui/Primitives';
+import { VoicingFamily } from './VoicingFamily';
 import styles from './ChordEditor.module.css';
 
 type Palette = 'classic' | 'jazz';
@@ -129,26 +132,124 @@ function shapeText(frets: Frets): string {
     .join(' ');
 }
 
+function matchShapeChoices(
+  spec: ChordSpec,
+  tuning: GuitarTuningConfig,
+  numFrets: FretCountOption | undefined,
+  reference: Frets | null,
+  previous: ChordShape[],
+) {
+  const nearby = findChordVoicings(spec, tuning, undefined, numFrets, reference);
+  const closest = nearby[0];
+  if (!reference || !closest) return { shapes: nearby, frets: closest?.frets ?? null };
+
+  const slots = Array<ChordShape | undefined>(nearby.length).fill(undefined);
+  const oldSlot = previous.findIndex((shape) => chordShapeDistance(reference, shape.frets) === 0);
+  const selectedSlot = Math.min(slots.length - 1, Math.max(0, oldSlot));
+  slots[selectedSlot] = closest;
+  const used = new Set([shapeText(closest.frets)]);
+
+  for (const [slot, shape] of previous.slice(0, slots.length).entries()) {
+    const key = shapeText(shape.frets);
+    if (!slots[slot] && !used.has(key) && isChordShapeValid(spec, tuning, shape, numFrets)) {
+      slots[slot] = shape;
+      used.add(key);
+    }
+  }
+
+  // Alternate familiar and nearby shapes so players can still explore other neck positions.
+  const familiar = findChordVoicings(spec, tuning, undefined, numFrets);
+  for (let i = 0; i < nearby.length && used.size < slots.length; i++) {
+    for (const shape of [familiar[i], nearby[i]]) {
+      if (!shape || used.size >= slots.length) continue;
+      const key = shapeText(shape.frets);
+      if (used.has(key)) continue;
+      let bestSlot = -1;
+      let bestDistance = Infinity;
+      for (let slot = 0; slot < slots.length; slot++) {
+        if (slots[slot]) continue;
+        const old = previous[slot];
+        const distance = old ? chordShapeDistance(old.frets, shape.frets) : Infinity;
+        if (bestSlot < 0 || distance < bestDistance) {
+          bestSlot = slot;
+          bestDistance = distance;
+        }
+      }
+      slots[bestSlot] = shape;
+      used.add(key);
+    }
+  }
+  return { shapes: slots.filter((shape) => shape !== undefined), frets: closest.frets };
+}
+
+function fretWindow(frets: Frets) {
+  const stopped = frets.filter((fret): fret is number => fret !== null && fret > 0);
+  const min = stopped.length ? Math.min(...stopped) : 0;
+  const max = Math.max(0, ...stopped);
+  const start = max > 4 ? min : 1;
+  return { min, max, start, rows: Math.max(4, max - start + 1) };
+}
+
+function stringSet(frets: Frets): string {
+  const runs: string[] = [];
+  for (let i = frets.length - 1; i >= 0; i--) {
+    if (frets[i] === null) continue;
+    const first = i + 1;
+    while (i > 0 && frets[i - 1] !== null) i--;
+    const last = i + 1;
+    runs.push(first === last ? String(first) : `${first}–${last}`);
+  }
+  return runs.join(', ');
+}
+
+function ShapeOption({ frets, leftHanded }: { frets: Frets; leftHanded: boolean }) {
+  const { t } = useI18n();
+  const { min, max, start, rows } = fretWindow(frets);
+  const position = min !== max
+    ? t('chords.editor.fretRange', { from: min, to: max })
+    : max ? t('chords.editor.fret', { fret: max }) : t('chords.editor.open');
+  const strings = leftHanded ? frets : [...frets].reverse();
+  return (
+    <>
+      <span className={styles.thumbnail} aria-hidden="true">
+        {strings.map((fret, index) => (
+          <span className={styles.thumbString} key={index}>
+            <span className={styles.thumbMark}>{fret === null ? '×' : fret === 0 ? '○' : ''}</span>
+            <span className={styles.thumbFrets} data-nut={start === 1} style={{ backgroundSize: `100% ${100 / rows}%` }}>
+              {fret !== null && fret > 0 && (
+                <span className={styles.thumbDot} style={{ top: `${(fret - start + 0.5) * 100 / rows}%` }} />
+              )}
+            </span>
+          </span>
+        ))}
+      </span>
+      <span className={styles.shapeDescription}>
+        <strong>{position}</strong>
+        <span>{t('chords.editor.stringSet', { strings: stringSet(frets) })}</span>
+        <code>{shapeText(frets)}</code>
+      </span>
+    </>
+  );
+}
+
 function ShapeDiagram({
   frets,
   tuning,
   symbol,
+  chord,
   leftHanded,
 }: {
   frets: Frets;
   tuning: GuitarTuningConfig;
   symbol: string;
+  chord: ChordSpec;
   leftHanded: boolean;
 }) {
   const { t } = useI18n();
   const strings = getTuningStringsLowToHigh(tuning);
   if (leftHanded) strings.reverse();
-  const stopped = frets.filter((fret): fret is number => fret !== null && fret > 0);
-  const start = stopped.length && Math.max(...stopped) > 4 ? Math.min(...stopped) : 1;
-  const rows = Array.from(
-    { length: Math.max(4, ...stopped.map((fret) => fret - start + 1)) },
-    (_, i) => i + start,
-  );
+  const { start, rows: rowCount } = fretWindow(frets);
+  const rows = Array.from({ length: rowCount }, (_, i) => i + start);
   const sounding = strings.flatMap(({ midi, stringIndex }) => {
     const fret = frets[stringIndex];
     return fret == null ? [] : [midi + fret];
@@ -208,6 +309,7 @@ function ShapeDiagram({
         </tbody>
       </table>
       <figcaption>
+        <VoicingFamily chord={chord} tuning={tuning} frets={frets} />
         <code data-selectable="true">{shapeText(frets)}</code>
         <span>{t('chords.editor.legend')}</span>
       </figcaption>
@@ -227,6 +329,8 @@ export function ChordEditor({
 }: ChordEditorProps) {
   const { t } = useI18n();
   const shapeGroup = useId();
+  const choicesRef = useRef<HTMLDivElement>(null);
+  const selectedChoiceRef = useRef<HTMLLabelElement>(null);
   const [palette, setPalette] = useState<{ value: Palette; chord: ChordSpec } | null>(null);
   const needsJazz =
     !getChordQuality(chord.quality).classic || (chord.lower && !getChordQuality(chord.lower.quality).classic);
@@ -252,13 +356,24 @@ export function ChordEditor({
   const choices =
     frets && !shapes.some((shape) => shapeText(shape.frets) === selectedText) ? [{ frets }, ...shapes] : shapes;
 
+  // Reveal the saved or matched card without moving the chord controls off screen.
+  useLayoutEffect(() => {
+    const list = choicesRef.current;
+    const card = selectedChoiceRef.current;
+    if (!list || !card) return;
+    const top = card.offsetTop;
+    const bottom = top + card.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top;
+    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
+  }, [chord, frets, numFrets, tuning]);
+
   const changeChord = (next: ChordSpec) => {
     const intervals = getChordQuality((next.lower ?? next).quality).intervals;
     const resolved = next.inversion < intervals.length ? next : { ...next, inversion: 0 };
-    const result = findChordVoicings(resolved, tuning, undefined, numFrets);
-    setPreview({ chord: resolved, tuning, numFrets, shapes: result });
+    const matched = matchShapeChoices(resolved, tuning, numFrets, frets, choices);
+    setPreview({ chord: resolved, tuning, numFrets, shapes: matched.shapes });
     if (palette) setPalette({ value: catalog, chord: resolved });
-    onChordChange(resolved, result[0]?.frets ?? null);
+    onChordChange(resolved, matched.frets);
   };
 
   const changeConstruction = (value: Construction) => {
@@ -365,22 +480,25 @@ export function ChordEditor({
           <h2>{symbol}</h2>
           <span role="status">{t('chords.editor.shapes', { count: choices.length })}</span>
         </header>
-        {frets && <ShapeDiagram tuning={tuning} frets={frets} symbol={symbol} leftHanded={leftHanded} />}
+        {frets && <ShapeDiagram tuning={tuning} chord={chord} frets={frets} symbol={symbol} leftHanded={leftHanded} />}
         {choices.length ? (
           <fieldset className={styles.shapeField}>
             <legend>{t('chords.editor.choose')}</legend>
-            <div className={styles.shapeChoices}>
+            <div className={styles.shapeChoices} ref={choicesRef}>
               {choices.map(({ frets: shape }) => {
                 const text = shapeText(shape);
                 return (
-                  <label key={text} className={styles.shapeChoice}>
+                  <label key={text} className={styles.shapeChoice} ref={text === selectedText ? selectedChoiceRef : undefined}>
                     <input
                       type="radio"
                       name={shapeGroup}
                       checked={text === selectedText}
-                      onChange={() => onShapeChange(shape)}
+                      onChange={() => {
+                        setPreview({ chord, tuning, numFrets, shapes: choices });
+                        onShapeChange(shape);
+                      }}
                     />
-                    <code>{text}</code>
+                    <ShapeOption frets={shape} leftHanded={leftHanded} />
                   </label>
                 );
               })}

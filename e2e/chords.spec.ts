@@ -49,7 +49,7 @@ test('restores the key, tuning, chosen shape and scale on each step of a minor i
   await page.getByRole('textbox', { name: 'Sequence' }).fill('Cadence in Drop D');
   await page.getByRole('combobox', { name: 'Key', exact: true }).selectOption('1');
   const alternative = page.getByRole('group', { name: 'Choose a shape' }).locator('label').nth(1);
-  const selectedShape = (await alternative.innerText()).trim();
+  const selectedShape = (await alternative.locator('code').innerText()).trim();
   await alternative.click();
   await expect(steps.first()).toContainText(selectedShape);
 
@@ -83,6 +83,38 @@ test('keeps the chord and scale controls within a phone viewport', async ({ page
   await page.getByLabel('Open sequence').selectOption('minor-ii-v');
   await expect(page.getByRole('region', { name: /G♯ Locrian ♮2 with/ })).toBeVisible();
   await assertLayoutAndControlGeometry(page, 'Chords on mobile', { maxSelectHeightPx: 50 });
+});
+
+test('keeps the seven-string major ninth in its slot when adding or removing the sharp eleven', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/chords');
+  await page.getByLabel('Open sequence').selectOption('blank');
+  await page.getByLabel('String count').selectOption('7');
+  await page.getByRole('combobox', { name: 'Tuning', exact: true }).selectOption('7-bb-standard');
+  await page.getByRole('combobox', { name: 'Root', exact: true }).selectOption('2');
+  await page.getByRole('radio', { name: 'Jazz', exact: true }).click();
+  await page.getByRole('radio', { name: 'Extensions', exact: true }).click();
+  const major9 = page.getByRole('radio', { name: 'Major 9', exact: true });
+  const sharp11 = page.getByRole('radio', { name: 'Major 9 sharp 11', exact: true });
+  await sharp11.click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.reload();
+
+  const options = page.getByRole('group', { name: 'Choose a shape' }).locator('label');
+  const extended = 'x x 6 5 7 6 5';
+  const basic = 'x x 6 5 7 6 x';
+  const card = options.filter({ has: page.getByText(extended, { exact: true }) });
+  await card.click();
+  const slot = (await options.locator('code').allTextContents()).indexOf(extended);
+  expect(slot).toBeGreaterThan(0);
+  await major9.click();
+  await expect(options.nth(slot).getByRole('radio')).toBeChecked();
+  await expect(options.nth(slot).locator('code')).toHaveText(basic);
+  await expect(page.locator('figcaption')).toContainText('Shell + 9 · Drop 2');
+  await sharp11.click();
+  await expect(options.nth(slot).getByRole('radio')).toBeChecked();
+  await expect(options.nth(slot).locator('code')).toHaveText(extended);
+  await expect(page.locator('figcaption')).toContainText('Shell + 9, ♯11');
 });
 
 test('builds and reorders a slash chord and a polychord from the Studio sidebar', async ({ page }) => {

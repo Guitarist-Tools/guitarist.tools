@@ -253,10 +253,11 @@ interface Voice {
 }
 
 function scoreShape(frets: readonly Fret[], tuning: GuitarTuningConfig, spec: ChordSpec,
-  position: number, bassMidi: number): number | null {
+  position: number): number | null {
   let minFret = Infinity;
   let maxFret = 0;
-  let highestPitch = bassMidi;
+  let lowestPitch = Infinity;
+  let highestPitch = -Infinity;
   let firstString = frets.length;
   let lastString = -1;
   let voices = 0;
@@ -264,37 +265,133 @@ function scoreShape(frets: readonly Fret[], tuning: GuitarTuningConfig, spec: Ch
     if (fret === null) continue;
     if (fret > 0) minFret = Math.min(minFret, fret);
     maxFret = Math.max(maxFret, fret);
-    highestPitch = Math.max(highestPitch, tuning.midiNotes[i]! + fret);
+    const pitch = tuning.midiNotes[i]! + fret;
+    lowestPitch = Math.min(lowestPitch, pitch);
+    highestPitch = Math.max(highestPitch, pitch);
     firstString = Math.min(firstString, i);
     lastString = i;
     voices++;
   }
   // Each shape belongs to just one hand position, including all-open shapes.
   if ((Number.isFinite(minFret) ? minFret : 1) !== position) return null;
-  if (!fitsSpacing(spec.spacing, highestPitch - bassMidi)) return null;
+  if (!fitsSpacing(spec.spacing, highestPitch - lowestPitch)) return null;
   const skips = lastString - firstString + 1 - voices;
   return position * 0.8 + skips * 2 + Math.max(0, maxFret - minFret)
     + Math.abs(voices - (spec.lower ? 6 : 4)) * 0.6;
 }
 
+function handPosition(frets: readonly Fret[]): number {
+  const stopped = frets.filter((fret): fret is number => fret !== null && fret > 0);
+  return stopped.length ? Math.min(...stopped) : 1;
+}
+
+// Activating or muting a string costs the same as moving a sounding voice one fret.
+function stringMotion(previous: Fret, next: Fret): number {
+  if (previous === next) return 0;
+  if (previous === null || next === null) return 3;
+  return 2 + Math.abs(previous - next);
+}
+
+/** Physical distance for two fingerings in the same tuning, including the hand-position shift. */
+export function chordShapeDistance(reference: readonly Fret[], candidate: readonly Fret[]): number {
+  if (reference.length !== candidate.length) return Infinity;
+  const shift = Math.abs(handPosition(candidate) - handPosition(reference));
+  return candidate.reduce<number>((sum, fret, i) => sum + stringMotion(reference[i]!, fret), shift);
+}
+
+function minimumVoices(layer: LayerTones, bassBit = 0): number {
+  const tones = layer.required | bassBit;
+  let count = layer.alterations && !(tones & layer.alterations) ? 1 : 0;
+  for (let mask = tones; mask; mask &= mask - 1) count++;
+  return count;
+}
+
+/** Search actual string assignments so doubled notes in the original shape can stay put. */
+function visitNearbyShapes(
+  spec: ChordSpec, tuning: GuitarTuningConfig, fretCount: FretCountOption, reference: readonly Fret[],
+  offer: (frets: readonly Fret[], score: number, motion: number) => void,
+  maxMotion: () => number,
+) {
+  const upper = layerTones(spec);
+  const lower = spec.lower ? layerTones(spec.lower) : upper;
+  const bassBit = 1 << bassPitchClass(spec);
+  const allowed = upper.allowed | lower.allowed | bassBit;
+  const required = upper.required | lower.required | bassBit;
+  const voicesNeeded = minimumVoices(lower, bassBit) + (spec.lower ? minimumVoices(upper) : 0);
+  if (voicesNeeded > tuning.stringCount) return;
+  const referencePosition = handPosition(reference);
+  const positions = Array.from({ length: fretCount }, (_, i) => i + 1)
+    .sort((a, b) => Math.abs(a - referencePosition) - Math.abs(b - referencePosition));
+  const frets: Fret[] = Array<Fret>(tuning.stringCount).fill(null);
+
+  for (const position of positions) {
+    const shift = Math.abs(position - referencePosition);
+    if (shift > maxMotion()) break;
+    const choices = tuning.midiNotes.map((open, index) => {
+      const previous = reference[index]!;
+      const options = [{ fret: null as Fret, bit: 0, motion: stringMotion(previous, null) }];
+      const add = (fret: number) => {
+        const bit = 1 << ((open + fret) % 12);
+        if (bit & allowed) options.push({ fret, bit, motion: stringMotion(previous, fret) });
+      };
+      add(0);
+      for (let fret = position; fret <= Math.min(position + 3, fretCount); fret++) add(fret);
+      return options.sort((a, b) => a.motion - b.motion);
+    });
+    const remaining = [0];
+    for (let i = choices.length - 1; i >= 0; i--) {
+      remaining.unshift(choices[i]!.reduce((mask, stop) => mask | stop.bit, remaining[0]!));
+    }
+    function place(string: number, mask: number, motion: number, voices: number) {
+      // Future stops can only add movement. The pitch mask also prunes impossible extensions.
+      if (voices + frets.length - string < voicesNeeded || (required & ~(mask | remaining[string]!)) !== 0) return;
+      if (string === frets.length) {
+        const score = scoreShape(frets, tuning, spec, position);
+        if (score !== null && isChordShapeValid(spec, tuning, { frets }, fretCount)) offer(frets, score, motion);
+        return;
+      }
+      for (const stop of choices[string]!) {
+        if (motion + stop.motion > maxMotion()) break;
+        frets[string] = stop.fret;
+        place(string + 1, mask | stop.bit, motion + stop.motion, voices + Number(stop.fret !== null));
+      }
+    }
+    place(0, 0, shift, 0);
+  }
+}
+
 /** Returns distinct, playable shapes across four-fret hand positions on the current neck. */
 export function findChordVoicings(
   spec: ChordSpec, tuning: GuitarTuningConfig, limit = 16, fretCount: FretCountOption = NUM_FRETS,
+  referenceFrets?: readonly Fret[] | null,
 ): ChordShape[] {
   if (limit <= 0) return [];
-  const ranked: { shape: ChordShape; score: number }[] = [];
+  const reference = referenceFrets?.length === tuning.stringCount && referenceFrets.some((f) => f !== null)
+    && referenceFrets.every((f) => f === null || (Number.isInteger(f) && f >= 0 && f <= fretCount))
+    ? referenceFrets : null;
+  const ranked: { shape: ChordShape; score: number; motion: number }[] = [];
   const seen = new Set<string>();
-  const offer = (frets: readonly Fret[], score: number) => {
-    if (ranked.length >= limit && score >= ranked.at(-1)!.score) return;
+  const offer = (frets: readonly Fret[], score: number, motion = 0) => {
+    const worst = ranked.at(-1);
+    if (worst && ranked.length >= limit && (motion > worst.motion || (motion === worst.motion && score >= worst.score))) return;
     if (fingerCount(frets) > 4) return;
     const key = frets.join(',');
     if (seen.has(key)) return;
     seen.add(key);
-    const index = ranked.findIndex((entry) => entry.score > score);
-    ranked.splice(index < 0 ? ranked.length : index, 0, { shape: { frets: [...frets] }, score });
+    const index = ranked.findIndex((entry) => entry.motion > motion || (entry.motion === motion && entry.score > score));
+    ranked.splice(index < 0 ? ranked.length : index, 0, { shape: { frets: [...frets] }, score, motion });
     if (ranked.length > limit) ranked.pop();
   };
-  preferredShapes(spec, tuning, fretCount).forEach((shape, index) => offer(shape.frets, index - 1000));
+  preferredShapes(spec, tuning, fretCount).forEach(({ frets }, index) => {
+    const motion = reference ? chordShapeDistance(reference, frets) : 0;
+    offer(frets, index - 1000, motion);
+  });
+
+  if (reference) {
+    visitNearbyShapes(spec, tuning, fretCount, reference, offer,
+      () => ranked.length < limit ? Infinity : ranked.at(-1)!.motion);
+    return ranked.map((entry) => entry.shape);
+  }
 
   const bass = bassPitchClass(spec);
   const bottomSets = memberSets(layerTones(spec.lower ?? spec), bass);
@@ -329,7 +426,7 @@ export function findChordVoicings(
       const ordered = [plan[0]!, ...plan.slice(1).sort((a, b) => stops[a.pc]!.length - stops[b.pc]!.length)];
       const place = (i: number, bassMidi: number, lowerMax: number, upperMin: number) => {
         if (i === ordered.length) {
-          const score = scoreShape(frets, tuning, spec, start, bassMidi);
+          const score = scoreShape(frets, tuning, spec, start);
           if (score !== null) offer(frets, score);
           return;
         }

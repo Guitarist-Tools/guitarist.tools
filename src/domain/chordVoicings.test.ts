@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CHORD_QUALITIES, DEFAULT_CHORD_SPEC, findChordVoicings, formatChordSymbol, isChordShapeValid,
+  CHORD_QUALITIES, DEFAULT_CHORD_SPEC, chordShapeDistance, findChordVoicings, formatChordSymbol, isChordShapeValid,
   type ChordShape, type ChordSpec,
 } from './chordVoicings';
 import {
@@ -88,6 +88,46 @@ describe('tuning-aware chord shapes', () => {
       expect(pcs).toEqual(expect.arrayContaining([0, 4, 10]));
       expect(pcs.some((pc) => [1, 3, 6, 8].includes(pc))).toBe(true);
       expect(pcs).not.toContain(7);
+    }
+  });
+
+  it('adds and releases just the high ♯11 on a seven-string Dmaj9', () => {
+    const tuning: GuitarTuningConfig = { stringCount: 7, presetId: 'custom', midiNotes: [63, 58, 54, 49, 44, 39, 34] };
+    const maj9 = { ...DEFAULT_CHORD_SPEC, rootPc: 2, quality: 'maj9' } as const;
+    const sharp11 = { ...maj9, quality: 'maj9#11' } as const;
+    const original = [null, 6, 7, 5, 6, null, null];
+    const extended = [5, 6, 7, 5, 6, null, null];
+    expect(findChordVoicings(sharp11, tuning, 1, 22, original)).toEqual([{ frets: extended }]);
+    expect(findChordVoicings(maj9, tuning, 1, 22, extended)).toEqual([{ frets: original }]);
+
+    const upOctave = (shape: ChordShape['frets']) => shape.map((fret) => fret === null ? null : fret + 12);
+    expect(findChordVoicings(sharp11, tuning)).not.toContainEqual({ frets: upOctave(extended) });
+    expect(findChordVoicings(sharp11, tuning, 1, 22, upOctave(original))).toEqual([{ frets: upOctave(extended) }]);
+  });
+
+  it('keeps the doubled E when opening the B string of a C major shape for Cmaj7', () => {
+    const maj7 = { ...DEFAULT_CHORD_SPEC, quality: 'maj7' } as const;
+    const original = [0, 1, 0, 2, 3, null];
+    const edited = [0, 0, 0, 2, 3, null];
+    expect(findChordVoicings(maj7, guitar, 1, 22, original)).toEqual([{ frets: edited }]);
+    expect(findChordVoicings(maj7, guitar, 1, 22, edited)).toEqual([{ frets: edited }]);
+    expect(findChordVoicings(maj7, guitar, 1, 22, [null, 1])).toEqual(findChordVoicings(maj7, guitar, 1));
+  });
+
+  it('applies inversion, spacing, slash bass and polychord requirements to nearby shapes', () => {
+    const reference = [0, 0, 0, 2, 3, null];
+    const variants: ChordSpec[] = [
+      { ...DEFAULT_CHORD_SPEC, inversion: 1, spacing: 'close' },
+      { ...DEFAULT_CHORD_SPEC, bassPc: 10, spacing: 'spread' },
+      { ...DEFAULT_CHORD_SPEC, rootPc: 2, lower: { rootPc: 0, quality: 'major' } },
+    ];
+    for (const spec of variants) {
+      const nearby = findChordVoicings(spec, guitar, 8, 22, reference);
+      expect(nearby.length).toBeGreaterThan(0);
+      expect(nearby.every((shape) => isChordShapeValid(spec, guitar, shape))).toBe(true);
+      expect(new Set(nearby.map(({ frets }) => frets.join(','))).size).toBe(nearby.length);
+      const distances = nearby.map(({ frets }) => chordShapeDistance(reference, frets));
+      expect(distances).toEqual([...distances].sort((a, b) => a - b));
     }
   });
 

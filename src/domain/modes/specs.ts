@@ -41,7 +41,6 @@ export const INSTRUMENT_SPECS: Readonly<Record<InstrumentFamily, InstrumentSpec>
 
 export const CLASSIC_PROFILE_SPEC: PracticeProfileSpec = {
   id: 'classic',
-  exposeScaleExplorerInSidebar: false,
   hiddenPedagogyTags: [],
   enableExtendedScaleFamilies: false,
   enableChordToneOverlays: false,
@@ -49,7 +48,6 @@ export const CLASSIC_PROFILE_SPEC: PracticeProfileSpec = {
 
 export const ADVANCED_PROFILE_SPEC: PracticeProfileSpec = {
   id: 'advanced',
-  exposeScaleExplorerInSidebar: true,
   hiddenPedagogyTags: ['caged'],
   enableExtendedScaleFamilies: true,
   enableChordToneOverlays: true,

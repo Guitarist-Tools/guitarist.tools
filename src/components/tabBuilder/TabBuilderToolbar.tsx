@@ -676,7 +676,7 @@ export function TabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   onClick={onOpenCommandPalette}
-                  title="Guitar Pro Command Palette — search any effect, bar tool, or fix (⌘E / ⌘K)"
+                  title="Guitar Pro Command Palette — search any effect, bar tool, or fix (Cmd/Ctrl+E)"
                 >
                   ⌘E
                 </button>

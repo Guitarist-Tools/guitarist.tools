@@ -14,6 +14,7 @@ import type { UploadedTabSong } from '../domain/tabModel';
 import {
   normalizeExercisePreferences,
   normalizeSubdivision,
+  syncStudioSubdivision,
   type ExercisePreferences,
 } from '../domain/exercisePrefs';
 import {
@@ -105,6 +106,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.exercisePrefs.bending.curveShape ||
       !rawData.exercisePrefs.scaleExplorer ||
       !rawData.exercisePrefs.bassPatterns ||
+      !Array.isArray(rawData.exercisePrefs.tools?.visiblePanels) ||
+      !rawData.exercisePrefs.tools?.metronomePattern ||
       !rawData.exercisePrefs.tabPlayer ||
       !rawData.exercisePrefs.tabPlayer.speedRamp ||
       !rawData.workspaceMode ||
@@ -122,7 +125,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       metronomeSubdivision: normalizeSubdivision(rawData.metronomeSubdivision, 1),
       lastSubdivisionByExercise: rawData.lastSubdivisionByExercise ?? {},
       trackStudio: normalizeTrackStudioPreferences(rawData.trackStudio),
-      exercisePrefs: normalizeExercisePreferences(rawData.exercisePrefs),
+      exercisePrefs: normalizeExercisePreferences(rawData.exercisePrefs, rawData.metronomeSubdivision),
     };
   }, [rawData]);
 
@@ -243,6 +246,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       return {
         ...prev,
         metronomeSubdivision: normalized,
+        exercisePrefs: syncStudioSubdivision(prev.exercisePrefs, normalized),
         trackStudio: {
           ...prev.trackStudio,
           smartMetronomeSubdivision: normalized,
@@ -256,6 +260,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     setData((prev) => ({
       ...prev,
       metronomeSubdivision: normalized,
+      exercisePrefs: syncStudioSubdivision(prev.exercisePrefs, normalized),
       lastSubdivisionByExercise: {
         ...(prev.lastSubdivisionByExercise ?? {}),
         [exerciseId]: normalized,
@@ -266,7 +271,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const updateExercisePrefs = useCallback(
     <K extends ExercisePrefsSection>(section: K, patch: Partial<ExercisePreferences[K]>) => {
       setData((prev) => {
-        const current = normalizeExercisePreferences(prev.exercisePrefs);
+        const current = normalizeExercisePreferences(prev.exercisePrefs, prev.metronomeSubdivision);
         return {
           ...prev,
           exercisePrefs: normalizeExercisePreferences({

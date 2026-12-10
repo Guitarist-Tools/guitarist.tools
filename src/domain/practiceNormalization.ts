@@ -1,5 +1,5 @@
 import { normalizeLocale } from '../i18n/catalog';
-import { normalizeExercisePreferences, normalizeSubdivision } from './exercisePrefs';
+import { normalizeExercisePreferences, normalizeSubdivision, syncStudioSubdivision } from './exercisePrefs';
 import { normalizePracticeActivities } from './practiceActivity';
 import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
@@ -65,6 +65,8 @@ export function normalizePracticeDataWithDefaults(
     parsed.guitarTuning ??
     (workspaceMode.instrument === defaultInstrument ? defaults.guitarTuning : undefined);
   const fretCountOverride = normalizeFretCountOverride(parsed.fretCountOverride);
+  const metronomeSubdivision = normalizeSubdivision(parsed.metronomeSubdivision, defaults.metronomeSubdivision);
+  const exercisePrefs = normalizeExercisePreferences(parsed.exercisePrefs ?? defaults.exercisePrefs, metronomeSubdivision);
   const dismissedFactoryRigIds = Array.isArray(parsed.dismissedFactoryRigIds)
     ? parsed.dismissedFactoryRigIds.filter((id): id is string => typeof id === 'string')
     : defaults.dismissedFactoryRigIds;
@@ -135,17 +137,16 @@ export function normalizePracticeDataWithDefaults(
       parsed.metronomeSound === 'synth' || parsed.metronomeSound === 'cowbell'
         ? parsed.metronomeSound
         : 'woodblock',
-    metronomeSubdivision: normalizeSubdivision(
-      parsed.metronomeSubdivision,
-      defaults.metronomeSubdivision,
-    ),
+    metronomeSubdivision,
     lastSubdivisionByExercise: normalizeLastSubdivisions(parsed.lastSubdivisionByExercise),
     guitarTuning: normalizeGuitarTuning(tuningInput, workspaceMode.instrument),
     workspaceMode,
     ...(fretCountOverride ? { fretCountOverride } : { fretCountOverride: undefined }),
     ...(parkedWorkspaces ? { parkedWorkspaces } : { parkedWorkspaces: undefined }),
     trackStudio: normalizeTrackStudioPreferences(parsed.trackStudio ?? defaults.trackStudio),
-    exercisePrefs: normalizeExercisePreferences(parsed.exercisePrefs ?? defaults.exercisePrefs),
+    exercisePrefs: !parsed.exercisePrefs && parsed.metronomeSubdivision !== undefined
+      ? syncStudioSubdivision(exercisePrefs, metronomeSubdivision)
+      : exercisePrefs,
     pedalboard,
   };
 }

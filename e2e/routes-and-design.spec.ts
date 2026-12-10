@@ -41,7 +41,7 @@ test.describe('Routes, Design Consistency & Control Geometry', () => {
     });
   }
 
-  test('Every Exercise drill and Tools sub-tab maintains compact single-line selects and zero overflow', async ({
+  test('Every Exercise drill and Tools panel maintains compact single-line selects and zero overflow', async ({
     page,
   }) => {
     await stubExternalNetwork(page);
@@ -73,17 +73,13 @@ test.describe('Routes, Design Consistency & Control Geometry', () => {
       await assertLayoutAndControlGeometry(page, `Statistics -> ${label}`);
     }
 
-    // Sweep all 3 Tools sub-tabs (CAGED, Metronome, Chromatic Tuner)
     await gotoAppRoute(page, '#/tools');
-    const toolTabs = page.locator('header [role="radio"]');
-    const toolCount = await toolTabs.count();
-    expect(toolCount).toBe(3);
-    for (let i = 0; i < toolCount; i += 1) {
-      const tab = toolTabs.nth(i);
-      const label = (await tab.textContent())?.trim() || `Tool #${i + 1}`;
-      await tab.click();
-      await page.waitForTimeout(100);
-      await assertLayoutAndControlGeometry(page, `Tools -> ${label}`);
+    const panels = page.locator('main header button[aria-pressed]');
+    await expect(panels).toHaveCount(3);
+    for (const panel of await panels.all()) {
+      if (await panel.getAttribute('aria-pressed') === 'false') await panel.click();
+      await expect(panel).toHaveAttribute('aria-pressed', 'true');
+      await assertLayoutAndControlGeometry(page, `Tools with ${await panel.innerText()}`);
     }
 
     errors.assertClean();

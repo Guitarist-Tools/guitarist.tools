@@ -128,7 +128,7 @@ export function Fretboard({
   // Left-handed boards mirror horizontally (nut on the right); string order stays standard (high e top).
   const displayFrets = leftHanded ? [...frets].reverse() : frets;
   const stringLabels = getTuningStringLabels(tuning);
-  const boardWidth = numFrets * FRET_WIDTH_PX + 48;
+  const minBoardWidth = `calc(${numFrets} * var(--fret-min-width, ${FRET_WIDTH_PX}px) + 48px)`;
 
   const cancelScheduledHide = useCallback(() => {
     if (hideTimerRef.current !== null) {
@@ -230,7 +230,7 @@ export function Fretboard({
       tabIndex={0}
       aria-label={ariaLabel}
     >
-      <div className={styles.boardFrame} style={{ minInlineSize: `${boardWidth}px` }}>
+      <div className={styles.boardFrame} style={{ minInlineSize: minBoardWidth }}>
         <div
           className={[styles.board, leftHanded ? styles.leftHanded : ''].filter(Boolean).join(' ')}
           style={{ '--string-count': tuning.stringCount } as CSSProperties}

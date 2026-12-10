@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { resolveActiveTodayWorkout } from '../../domain/todayWorkout';
+import { SCALE_EXPLORER_NAV_TO } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
@@ -62,18 +63,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       { id: 'nav-rig', label: t('palette.goRig'), group: navGroup, icon: 'settings_input_component', keywords: 'amp nam pedalboard stompbox cab ir rig', run: () => go('/rig-builder') },
       { id: 'nav-songs', label: t('palette.goSongs'), group: navGroup, icon: 'album', keywords: 'stems tracks extraction recording songs', run: () => go('/track-extraction') },
       { id: 'nav-tools', label: t('palette.goTools'), group: navGroup, icon: 'straighten', keywords: 'caged fretboard scale explorer metronome tuner tools', run: () => go('/tools') },
-      ...(mode.profile.exposeScaleExplorerInSidebar
-        ? [
-            {
-              id: 'nav-scale-explorer',
-              label: t('palette.goScaleExplorer'),
-              group: navGroup,
-              icon: 'piano',
-              keywords: 'scale explorer modes symmetric pentatonic bebop fretboard',
-              run: () => go('/tools?tool=fretboard'),
-            },
-          ]
-        : []),
+      { id: 'nav-scale-explorer', label: t('palette.goScaleExplorer'), group: navGroup, icon: 'piano', keywords: 'scale explorer modes symmetric pentatonic bebop fretboard', run: () => go(SCALE_EXPLORER_NAV_TO) },
       { id: 'nav-settings', label: t('palette.goSettings'), group: navGroup, icon: 'settings', keywords: 'tuning backup json theme gemini api language settings mode', run: () => go('/settings') },
       {
         id: 'act-toggle-profile',
@@ -134,7 +124,6 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     data,
     guardAction,
     mode.instrument.id,
-    mode.profile.exposeScaleExplorerInSidebar,
     mode.state.instrument,
     mode.state.profile,
     navigate,

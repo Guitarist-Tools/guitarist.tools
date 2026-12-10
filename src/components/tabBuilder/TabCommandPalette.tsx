@@ -18,7 +18,7 @@ export interface TabCommandPaletteProps {
 }
 
 /**
- * Guitar Pro 8 Command Palette (`⌘E` / `⌘K`): instant keyboard-first fuzzy search over every
+ * Guitar Pro 8 Command Palette (Cmd/Ctrl+E): instant keyboard-first fuzzy search over every
  * notation symbol, bar structure tool, validation repair, and transform without cluttering the UI.
  */
 export function TabCommandPalette({ open, commands, onClose }: TabCommandPaletteProps) {

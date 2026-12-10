@@ -1,3 +1,5 @@
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
+import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import {
   useCallback,
   useEffect,
@@ -149,6 +151,7 @@ export function StemMixer({
   onBeatMapDetected,
   workoutContext,
 }: StemMixerProps) {
+  useScreenShortcuts('mixer');
   const {
     data: practiceData,
     setCountInEnabled,
@@ -1770,11 +1773,9 @@ export function StemMixer({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (blocksAppShortcut(event)) return;
       const targetEl = event.target as HTMLElement | null;
       const tag = targetEl?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || targetEl?.isContentEditable) {
-        return;
-      }
       if (event.code === 'Space') {
         if (tag === 'BUTTON') return;
         event.preventDefault();

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MetronomeEngine, stopAllWebMetronomes } from './metronome';
+import { DEFAULT_STUDIO_METRONOME_PATTERN } from '../domain/studioMetronome';
 
 function createMockAudioContext() {
   const buses: Array<{
@@ -53,7 +54,7 @@ vi.mock('./audioContext', () => ({
 
 import { getSharedAudioContext } from './audioContext';
 
-describe('MetronomeEngine single-instance exclusivity', () => {
+describe('MetronomeEngine', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.stubGlobal('window', {
@@ -103,5 +104,78 @@ describe('MetronomeEngine single-instance exclusivity', () => {
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(masterBus!.disconnect).toHaveBeenCalledTimes(1);
     expect(masterBus!.gain.setValueAtTime).toHaveBeenCalledWith(0, mockCtx.currentTime);
+  });
+
+  it('rounds initial and updated Studio tempos to the nearest whole BPM', () => {
+    const engine = new MetronomeEngine({ tempo: 62.4 });
+    engine.setStudioPattern(DEFAULT_STUDIO_METRONOME_PATTERN);
+    expect(engine.tempo).toBe(62);
+    engine.setTempo(62.5);
+    const onStep = vi.fn();
+    engine.onStep = onStep;
+    engine.start();
+    expect(onStep).toHaveBeenCalledWith(expect.objectContaining({ barDurationSec: 4 * 60 / 63 }));
+  });
+
+  it('caps Studio clicks at 300 BPM', () => {
+    const engine = new MetronomeEngine();
+    engine.setStudioPattern(DEFAULT_STUDIO_METRONOME_PATTERN);
+    engine.setTempo(400);
+    const onStep = vi.fn();
+    engine.onStep = onStep;
+    engine.start();
+    expect(onStep).toHaveBeenCalledWith(expect.objectContaining({ barDurationSec: 0.8 }));
+    engine.stop();
+    engine.setStudioPattern(undefined);
+    engine.setTempo(400);
+    expect(engine.tempo).toBe(300);
+  });
+
+  it('uses dotted-quarter BPM in 6/8, lights muted dots silently and accents the chosen subdivision', () => {
+    const { mockCtx } = createMockAudioContext();
+    const startMs = Date.now();
+    Object.defineProperty(mockCtx, 'currentTime', { get: () => 1 + (Date.now() - startMs) / 1000 });
+    vi.mocked(getSharedAudioContext).mockReturnValue(mockCtx as unknown as AudioContext);
+
+    const engine = new MetronomeEngine({ tempo: 120 });
+    engine.setStudioPattern({ meter: '6/8', note: 'eighth', accent: 1,
+      overrides: { 0: 'off', 24: 'accent' } });
+    const onTick = vi.fn();
+    engine.onTick = onTick;
+    const downbeat = engine.start();
+    vi.advanceTimersByTime(1000);
+
+    const oscillators = mockCtx.createOscillator.mock.results.map(({ value }) => value);
+    expect(oscillators).toHaveLength(5);
+    for (const [index, osc] of oscillators.entries()) {
+      expect(osc.start.mock.calls[0]![0]).toBeCloseTo(downbeat + (index + 1) / 6, 8);
+    }
+    expect(oscillators.map((osc) => osc.frequency.setValueAtTime.mock.calls[0]![0]))
+      .toEqual([1120, 1480, 1480, 1120, 1120]);
+    expect(onTick.mock.calls.map(([info]) => info.studioTick)).toEqual([0, 12, 24, 36, 48, 60]);
+    expect(onTick.mock.calls[0]![0]).toMatchObject({ barIndex: 0, isBeat: true, isAccent: false });
+  });
+
+  it('applies live edits without restarting and resets the accent phase when restarted', () => {
+    const { mockCtx } = createMockAudioContext();
+    const startMs = Date.now();
+    Object.defineProperty(mockCtx, 'currentTime', { get: () => 1 + (Date.now() - startMs) / 1000 });
+    vi.mocked(getSharedAudioContext).mockReturnValue(mockCtx as unknown as AudioContext);
+    const engine = new MetronomeEngine({ tempo: 120 });
+    const pattern = { ...DEFAULT_STUDIO_METRONOME_PATTERN, meter: '3/4', accent: 2 } as const;
+    engine.setStudioPattern(pattern);
+    const downbeat = engine.start();
+    vi.advanceTimersByTime(600);
+    engine.setStudioPattern({ ...pattern, overrides: { 48: 'off' } });
+    vi.advanceTimersByTime(1000);
+    const times = mockCtx.createOscillator.mock.results.map(({ value }) => value.start.mock.calls[0]![0]);
+    expect(times).toHaveLength(3);
+    expect(times[0]).toBeCloseTo(downbeat, 8);
+    expect(times[1]).toBeCloseTo(downbeat + 0.5, 8);
+    expect(times[2]).toBeCloseTo(downbeat + 1.5, 8);
+    engine.stop();
+    engine.start();
+    const restarted = mockCtx.createOscillator.mock.results.at(-1)!.value;
+    expect(restarted.frequency.setValueAtTime.mock.calls[0]![0]).toBe(1480);
   });
 });

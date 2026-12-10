@@ -3,7 +3,9 @@ import {
   DEFAULT_EXERCISE_PREFS,
   normalizeExercisePreferences,
   normalizeSubdivision,
+  syncStudioSubdivision,
 } from './exercisePrefs';
+import { withStudioPulseState } from './studioMetronome';
 
 describe('exercisePrefs normalization', () => {
   it('returns safe defaults when input is missing or corrupted', () => {
@@ -52,7 +54,7 @@ describe('exercisePrefs normalization', () => {
       },
       tools: {
         activeTool: 'metronome',
-        metronomeBpm: 165,
+        metronomeBpm: 62.5,
         metronomeBeatsPerBar: 3,
       },
       tabPlayer: {
@@ -80,8 +82,55 @@ describe('exercisePrefs normalization', () => {
     expect(normalized.bending.curveDurationMs).toBe(4000);
     expect(normalized.legato.baseFret).toBe(12);
     expect(normalized.caged.labelMode).toBe('intervals');
-    expect(normalized.tools.metronomeBpm).toBe(165);
+    expect(normalized.tools.visiblePanels).toEqual(['metronome']);
+    expect(normalized.tools.metronomeBpm).toBe(63);
     expect(normalized.tabPlayer.metronomeCountInBeats).toBe(8);
+  });
+
+  it('restores a saved 400 BPM Studio tempo at the current ceiling', () => {
+    expect(normalizeExercisePreferences({ tools: { metronomeBpm: 400 } }).tools.metronomeBpm).toBe(300);
+  });
+
+  it('restores independent Studio panels, including a deliberately empty layout', () => {
+    const restore = (visiblePanels: unknown) =>
+      normalizeExercisePreferences({ tools: { activeTool: 'tuner', visiblePanels } }).tools.visiblePanels;
+
+    expect(restore(['tuner', 'fretboard', 'unknown', 'tuner'])).toEqual(['fretboard', 'tuner']);
+    expect(restore([])).toEqual([]);
+    expect(restore(['unknown'])).toEqual(['tuner']);
+    expect(restore(null)).toEqual(['tuner']);
+  });
+
+  it('syncs Studio subdivision when unedited or restored to default, while preserving custom notes and edits', () => {
+    const synced = syncStudioSubdivision(DEFAULT_EXERCISE_PREFS, 4);
+    expect(synced.tools.metronomePattern.note).toBe('sixteenth');
+
+    // Custom Studio note value (not in legacy 1..4) is preserved.
+    const dotted = {
+      ...DEFAULT_EXERCISE_PREFS,
+      tools: {
+        ...DEFAULT_EXERCISE_PREFS.tools,
+        metronomePattern: { ...DEFAULT_EXERCISE_PREFS.tools.metronomePattern, note: 'dotted-quarter' as const },
+      },
+    };
+    expect(syncStudioSubdivision(dotted, 2)).toBe(dotted);
+
+    // Active pulse override blocks sync, but cycling the dot back to default resumes syncing.
+    const editedPattern = withStudioPulseState(DEFAULT_EXERCISE_PREFS.tools.metronomePattern, 24, 'off');
+    const editedPrefs = {
+      ...DEFAULT_EXERCISE_PREFS,
+      tools: { ...DEFAULT_EXERCISE_PREFS.tools, metronomePattern: editedPattern },
+    };
+    expect(syncStudioSubdivision(editedPrefs, 2)).toBe(editedPrefs);
+
+    const restoredPrefs = {
+      ...DEFAULT_EXERCISE_PREFS,
+      tools: {
+        ...DEFAULT_EXERCISE_PREFS.tools,
+        metronomePattern: withStudioPulseState(editedPattern, 24, 'normal'),
+      },
+    };
+    expect(syncStudioSubdivision(restoredPrefs, 2).tools.metronomePattern.note).toBe('eighth');
   });
 
   it('normalizes subdivisions cleanly', () => {

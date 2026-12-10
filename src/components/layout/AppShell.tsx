@@ -1,20 +1,17 @@
-import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
-import {
-  SCALE_EXPLORER_NAV_TO,
-  isSameNavTarget,
-  isSidebarNavItemActive,
-} from '../../domain/toolsNav';
+import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
-import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { trackWebPageView } from '../../utils/analytics';
+import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { AppToastHost } from '../ui/AppToastHost';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
+import { useOpenShortcutHelp } from './shortcutHelpContext';
 import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
 
@@ -45,6 +42,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
   {
     labelKey: 'nav.group.studio',
     items: [
+      { to: SCALE_EXPLORER_NAV_TO, labelKey: 'nav.scaleExplorer', icon: 'piano' },
       { to: '/rig-builder', labelKey: 'nav.rigBuilder', icon: 'settings_input_component' },
       { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album', desktopOnly: true },
       { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
@@ -54,11 +52,21 @@ const NAV_GROUPS: readonly NavGroup[] = [
 ];
 
 const MOBILE_TABS: readonly NavItem[] = [...NAV_GROUPS[0]!.items];
+const MOBILE_STUDIO_LINKS = NAV_GROUPS[1]!.items.filter((item) => !item.desktopOnly);
 
-const QUICK_JUMP_SHORTCUT =
-  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
-    ? { label: '⌘K', accessibleLabel: 'Cmd+K' }
-    : { label: 'Ctrl+K', accessibleLabel: 'Ctrl+K' };
+const QUICK_JUMP_SHORTCUT = isMacKeyboard
+  ? { label: '⌘K', accessibleLabel: 'Cmd+K' }
+  : { label: 'Ctrl+K', accessibleLabel: 'Ctrl+K' };
+const SIDEBAR_SHORTCUT = isMacKeyboard ? '⌘\\' : 'Ctrl+\\';
+const SIDEBAR_COLLAPSED_KEY = 'guitarist_tools_sidebar_collapsed';
+
+function readSidebarCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: TranslationKey }> = [
   { match: (p) => p === '/' || p === '/today', titleKey: 'route.today' },
@@ -70,35 +78,26 @@ const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: 
   { match: (p) => p.startsWith('/rig-builder'), titleKey: 'route.rigBuilder' },
   { match: (p) => p.startsWith('/track-extraction'), titleKey: 'route.songs' },
   { match: (p) => p.startsWith('/tools'), titleKey: 'route.tools' },
+  { match: (p) => p === SCALE_EXPLORER_NAV_TO, titleKey: 'route.scaleExplorer' },
   { match: (p) => p.startsWith('/settings'), titleKey: 'route.settings' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { isDesktopApp } = getRuntimeCapabilities();
-  const mode = useWorkspaceMode();
   const location = useLocation();
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const openShortcutHelp = useOpenShortcutHelp();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
+  const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
 
-  const navGroups = useMemo<readonly NavGroup[]>(() => {
-    if (!mode.profile.exposeScaleExplorerInSidebar) return NAV_GROUPS;
-    const scaleExplorerItem: NavItem = {
-      to: SCALE_EXPLORER_NAV_TO,
-      labelKey: 'nav.scaleExplorer',
-      icon: 'piano',
-    };
-    return [
-      NAV_GROUPS[0]!,
-      {
-        ...NAV_GROUPS[1]!,
-        items: [scaleExplorerItem, ...NAV_GROUPS[1]!.items],
-      },
-    ];
-  }, [mode.profile.exposeScaleExplorerInSidebar]);
+  const sidebarToggleLabel = t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar');
+  const isFretboardScreen = location.pathname === '/tools' || location.pathname === SCALE_EXPLORER_NAV_TO;
   const isFullWidthStudio =
+    isFretboardScreen ||
     location.pathname === '/track-extraction' ||
     location.pathname.startsWith('/session/') ||
     location.pathname.startsWith('/tabs');
@@ -112,17 +111,30 @@ export function AppShell({ children }: { children: ReactNode }) {
     trackWebPageView(location.pathname, location.search, title);
   }, [location.pathname, location.search, t]);
 
-  // Global Cmd/Ctrl+K shortcut for Quick Command Palette
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(sidebarCollapsed));
+    } catch {
+      // Keep the selected layout for this session when storage is unavailable.
+    }
+  }, [sidebarCollapsed]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey) return;
+      if (!event.metaKey && !event.ctrlKey) return;
+      if (event.key === '\\' && sidebarRef.current?.offsetWidth && !blocksAppShortcut(event)) {
+        event.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+      } else if (event.key.toLowerCase() === 'k') {
+        if (!paletteOpen && hasOpenModalDialog()) return;
         event.preventDefault();
         setPaletteOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [paletteOpen]);
 
   const handleGuardedNavClick = (event: ReactMouseEvent<HTMLAnchorElement>, targetTo: string) => {
     if (!hasDirtyGuard) return;
@@ -151,25 +163,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <div className={styles.shell}>
+    <div className={styles.shell} data-sidebar-collapsed={sidebarCollapsed}>
       <a href="#main-content" className="skip-link">
         {t('nav.skipToContent')}
       </a>
 
-      <aside className={styles.sidebar}>
+      <aside ref={sidebarRef} className={styles.sidebar}>
         {isDesktopApp ? (
           <div className={styles.brand}>
             <span className={styles.brandMark} aria-hidden="true">
               <BrandLogoMark size={30} />
             </span>
-            <BrandWordmark />
+            {!sidebarCollapsed && <BrandWordmark />}
           </div>
         ) : (
           <a href="./" className={styles.brand} aria-label="Back to guitarist.tools overview">
             <span className={styles.brandMark} aria-hidden="true">
               <BrandLogoMark size={30} />
             </span>
-            <BrandWordmark />
+            {!sidebarCollapsed && <BrandWordmark />}
           </a>
         )}
 
@@ -177,6 +189,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           type="button"
           className={styles.quickJumpBtn}
           onClick={() => setPaletteOpen(true)}
+          aria-label={sidebarCollapsed ? t('nav.quickJump') : undefined}
           title={`${t('nav.quickJump')} (${QUICK_JUMP_SHORTCUT.accessibleLabel})`}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
@@ -189,41 +202,63 @@ export function AppShell({ children }: { children: ReactNode }) {
           </kbd>
         </button>
 
-        <nav className={styles.sideNav} aria-label="Primary">
-          {navGroups.map((group) => (
+        <nav id="primary-sidebar-nav" className={styles.sideNav} aria-label="Primary">
+          {NAV_GROUPS.map((group) => (
             <div key={group.labelKey} className={styles.navGroup}>
               <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
               <div className={styles.navGroupList}>
-                {group.items.map((item) => {
-                  const isActive = isSidebarNavItemActive(
-                    item.to,
-                    location.pathname,
-                    location.search,
-                    mode.profile.exposeScaleExplorerInSidebar,
-                    item.end,
-                  );
-                  return (
-                    <Link
-                      key={item.to}
-                      to={item.to}
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={(e) => handleGuardedNavClick(e, item.to)}
-                      className={`${styles.sideLink} ${isActive ? styles.sideLinkActive : ''}`}
-                    >
-                      <span className="material-symbols-outlined" aria-hidden="true">
-                        {item.icon}
-                      </span>
-                      <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
-                      {item.desktopOnly && !isDesktopApp && (
-                        <span className={styles.desktopTag}>{t('common.desktop')}</span>
-                      )}
-                    </Link>
-                  );
-                })}
+                {group.items.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    title={sidebarCollapsed ? t(item.labelKey) : undefined}
+                    aria-label={sidebarCollapsed ? t(item.labelKey) : undefined}
+                    onClick={(e) => handleGuardedNavClick(e, item.to)}
+                    className={({ isActive }) => `${styles.sideLink} ${isActive ? styles.sideLinkActive : ''}`}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      {item.icon}
+                    </span>
+                    <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
+                    {item.desktopOnly && !isDesktopApp && (
+                      <span className={styles.desktopTag}>{t('common.desktop')}</span>
+                    )}
+                  </NavLink>
+                ))}
               </div>
             </div>
           ))}
         </nav>
+        <div className={styles.sidebarActions}>
+          <button
+            type="button"
+            className={styles.sideLink}
+            onClick={openShortcutHelp}
+            aria-label={sidebarCollapsed ? t('shortcuts.title') : undefined}
+            title={`${t('shortcuts.title')} (?)`}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
+            <span className={styles.sideLinkLabel}>{t('shortcuts.title')}</span>
+            <kbd className={styles.quickJumpKbd} aria-hidden="true">?</kbd>
+          </button>
+          <button
+            type="button"
+            className={styles.sideLink}
+            onClick={() => setSidebarCollapsed((prev) => !prev)}
+            aria-label={sidebarCollapsed ? sidebarToggleLabel : undefined}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="primary-sidebar-nav"
+            aria-keyshortcuts={isMacKeyboard ? 'Meta+\\' : 'Control+\\'}
+            title={`${sidebarToggleLabel} (${SIDEBAR_SHORTCUT})`}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {sidebarCollapsed ? 'left_panel_open' : 'left_panel_close'}
+            </span>
+            <span className={styles.sideLinkLabel}>{sidebarToggleLabel}</span>
+            <kbd className={styles.quickJumpKbd} aria-hidden="true">{SIDEBAR_SHORTCUT}</kbd>
+          </button>
+        </div>
       </aside>
 
       <div className={styles.contentColumn}>
@@ -232,52 +267,38 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className={styles.brandMarkSm} aria-hidden="true">
               <BrandLogoMark size={26} />
             </span>
-            <BrandWordmark />
+            <span className={styles.mobileWordmark}><BrandWordmark /></span>
           </div>
           <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
-            <NavLink
-              to="/rig-builder"
-              onClick={(e) => handleGuardedNavClick(e, '/rig-builder')}
-              className={({ isActive }) =>
-                `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-              }
-              aria-label={t('nav.rigBuilder')}
+            <button
+              type="button"
+              className={styles.mobileSettingsBtn}
+              aria-label={t('shortcuts.title')}
+              onClick={openShortcutHelp}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                settings_input_component
-              </span>
-            </NavLink>
-            <NavLink
-              to="/tools"
-              onClick={(e) => handleGuardedNavClick(e, '/tools')}
-              className={({ isActive }) =>
-                `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-              }
-              aria-label={t('tools.title')}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                straighten
-              </span>
-            </NavLink>
-            <NavLink
-              to="/settings"
-              onClick={(e) => handleGuardedNavClick(e, '/settings')}
-              className={({ isActive }) =>
-                `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-              }
-              aria-label={t('nav.settings')}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                settings
-              </span>
-            </NavLink>
+              <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
+            </button>
+            {MOBILE_STUDIO_LINKS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={(e) => handleGuardedNavClick(e, item.to)}
+                className={({ isActive }) =>
+                  `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
+                }
+                aria-label={t(item.to === '/tools' ? 'tools.title' : item.labelKey)}
+                title={t(item.labelKey)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
+              </NavLink>
+            ))}
           </div>
         </header>
 
         <UpdateBanner />
 
         <main id="main-content" className={`${styles.main} ${isFullWidthStudio ? styles.mainFluid : ''}`}>
-          <div className={`${styles.container} ${isFullWidthStudio ? styles.containerFluid : ''}`}>
+          <div className={`${styles.container} ${isFullWidthStudio ? styles.containerFluid : ''} ${isFretboardScreen ? styles.fretboardScreen : ''}`}>
             {children}
           </div>
         </main>

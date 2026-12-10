@@ -229,7 +229,7 @@ describe('4/5/6-string bass tunings, unified backup, and instrument-scoped analy
       tools: { activeTool: 'caged' as unknown as 'fretboard' },
       bending: { startMidi: 23, endMidi: 28 },
     });
-    expect(prefs.tools.activeTool).toBe('fretboard');
+    expect(prefs.tools.visiblePanels).toEqual(['fretboard']);
     expect(prefs.bending.startMidi).toBe(23);
     expect(prefs.bending.endMidi).toBe(28);
   });

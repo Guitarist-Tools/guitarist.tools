@@ -1,3 +1,5 @@
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
+import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
@@ -62,6 +64,7 @@ const EMPTY_STATS: SessionStats = {
  * grading each hit's millisecond accuracy and tracking session timing tendencies.
  */
 export function CallResponseDrill() {
+  useScreenShortcuts('callResponse');
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
   const mode = useWorkspaceMode();
@@ -219,9 +222,9 @@ export function CallResponseDrill() {
   // Spacebar tap fallback during active Response phase
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat) return;
+      if (e.code !== 'Space' || e.repeat || blocksAppShortcut(e)) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      if (tag === 'BUTTON') return;
       if (phaseRef.current === 'response' || phaseRef.current === 'call') {
         e.preventDefault();
         registerHitOnset(performance.now());

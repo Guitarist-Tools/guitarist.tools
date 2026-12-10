@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
-import type { TrackLoopRange } from '../../tracks/trackLoopMath';
+import { formatLoopFineTime } from '../../tracks/mobileLoopHelpers';
+import { resizeTrackLoopBoundary, type TrackLoopRange } from '../../tracks/trackLoopMath';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
 import styles from './MobileWaveformBar.module.css';
 
@@ -14,7 +15,10 @@ interface MobileWaveformBarProps {
   readonly loopRange: TrackLoopRange | null;
   readonly disabled?: boolean;
   readonly onSeek: (timeSeconds: number) => void;
+  readonly onChangeLoopRange?: (next: TrackLoopRange) => void;
 }
+
+type DragTarget = 'seek' | 'loop-start' | 'loop-end';
 
 const FALLBACK_BAR_COUNT = 72;
 
@@ -33,9 +37,15 @@ function getBarHeight(peaks: Float32Array | undefined, idx: number, count: numbe
   return Math.max(0.18, Math.min(0.94, wave));
 }
 
+function clientXToTime(el: HTMLDivElement, clientX: number, duration: number): number {
+  const rect = el.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+  return ratio * duration;
+}
+
 /**
- * Compact, touch-first Moises-style interactive master waveform scrubber with
- * 60fps GPU-composited playhead, resolved Canvas2D colors, and A-B loop shading.
+ * Touch-first Moises-style interactive master waveform scrubber with 60fps playhead,
+ * resolved Canvas2D colors, and direct draggable A & B loop handles.
  */
 export function MobileWaveformBar({
   peaks,
@@ -47,12 +57,15 @@ export function MobileWaveformBar({
   loopRange,
   disabled = false,
   onSeek,
+  onChangeLoopRange,
 }: MobileWaveformBarProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const playheadRef = useRef<HTMLSpanElement | null>(null);
   const timeRef = useRef<HTMLSpanElement | null>(null);
-  const draggingRef = useRef(false);
+  const dragModeRef = useRef<DragTarget | null>(null);
+  const anchorTimeRef = useRef<number>(0);
+  const [draggingHandle, setDraggingHandle] = useState<'start' | 'end' | null>(null);
 
   const safeDuration = Math.max(0.01, duration);
 
@@ -62,7 +75,7 @@ export function MobileWaveformBar({
       if (playheadRef.current) {
         playheadRef.current.style.insetInlineStart = `calc(2px + (100% - 4px) * ${ratio.toFixed(4)})`;
       }
-      if (timeRef.current) {
+      if (timeRef.current && !dragModeRef.current?.startsWith('loop-')) {
         timeRef.current.textContent = formatTrackTime(timeSec);
       }
     },
@@ -72,12 +85,12 @@ export function MobileWaveformBar({
   useEffect(() => {
     syncPlayhead(getCurrentTime());
     return subscribeTime((t) => {
-      if (!draggingRef.current) syncPlayhead(t);
+      if (dragModeRef.current !== 'seek') syncPlayhead(t);
     });
   }, [getCurrentTime, subscribeTime, syncPlayhead]);
 
   useEffect(() => {
-    if (!draggingRef.current) syncPlayhead(currentTime);
+    if (dragModeRef.current !== 'seek') syncPlayhead(currentTime);
   }, [currentTime, syncPlayhead]);
 
   useEffect(() => {
@@ -98,7 +111,6 @@ export function MobileWaveformBar({
       const step = rect.width / barCount;
       const barWidth = Math.max(2, step * 0.6);
       const midY = rect.height / 2;
-      // Read browser-resolved CSS `color` so `light-dark(...)` tokens resolve to RGB for Canvas2D.
       const resolvedBarColor = getComputedStyle(canvas).color || '#94a3b8';
       ctx.fillStyle = resolvedBarColor;
       ctx.globalAlpha = 0.72;
@@ -119,41 +131,71 @@ export function MobileWaveformBar({
     return () => ro.disconnect();
   }, [peaks]);
 
-  const seekFromClientX = (clientX: number) => {
+  const applySeekFromX = (clientX: number) => {
     const el = trackRef.current;
     if (!el || disabled) return;
-    const rect = el.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    const nextSec = ratio * safeDuration;
+    const nextSec = clientXToTime(el, clientX, safeDuration);
     syncPlayhead(nextSec);
     onSeek(nextSec);
   };
 
-  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const applyLoopDragFromX = (clientX: number) => {
+    const el = trackRef.current;
+    if (!el || !onChangeLoopRange) return;
+    const targetSec = clientXToTime(el, clientX, safeDuration);
+    const next = resizeTrackLoopBoundary(anchorTimeRef.current, targetSec, safeDuration);
+    if (next) onChangeLoopRange(next);
+  };
+
+  const handleTrackPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (disabled) return;
-    draggingRef.current = true;
+    dragModeRef.current = 'seek';
     e.currentTarget.setPointerCapture(e.pointerId);
-    seekFromClientX(e.clientX);
+    applySeekFromX(e.clientX);
   };
 
-  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!draggingRef.current) return;
-    seekFromClientX(e.clientX);
+  const handleTrackPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragModeRef.current === 'seek') applySeekFromX(e.clientX);
   };
 
-  const handlePointerUp = () => {
-    draggingRef.current = false;
+  const handleLoopHandleDown = (edge: 'start' | 'end', e: ReactPointerEvent<HTMLDivElement>) => {
+    if (disabled || !loopRange || !onChangeLoopRange) return;
+    e.stopPropagation();
+    dragModeRef.current = edge === 'start' ? 'loop-start' : 'loop-end';
+    anchorTimeRef.current = edge === 'start' ? loopRange.endTime : loopRange.startTime;
+    setDraggingHandle(edge);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleLoopHandleMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragModeRef.current === 'loop-start' || dragModeRef.current === 'loop-end') {
+      e.stopPropagation();
+      applyLoopDragFromX(e.clientX);
+    }
+  };
+
+  const endDrag = () => {
+    dragModeRef.current = null;
+    setDraggingHandle(null);
+    syncPlayhead(getCurrentTime());
   };
 
   const loopStartPct = loopRange ? (loopRange.startTime / safeDuration) * 100 : 0;
-  const loopWidthPct = loopRange
-    ? Math.max(1, ((loopRange.endTime - loopRange.startTime) / safeDuration) * 100)
-    : 0;
+  const loopEndPct = loopRange ? (loopRange.endTime / safeDuration) * 100 : 0;
+  const loopWidthPct = loopRange ? Math.max(1, loopEndPct - loopStartPct) : 0;
+
+  const leftReadout =
+    draggingHandle && loopRange ? formatLoopFineTime(loopRange.startTime) : formatTrackTime(currentTime);
+  const rightReadout =
+    draggingHandle && loopRange ? formatLoopFineTime(loopRange.endTime) : formatTrackTime(duration);
 
   return (
     <div className={styles.wrap}>
-      <span ref={timeRef} className={`${styles.time} mono-tabular`}>
-        {formatTrackTime(currentTime)}
+      <span
+        ref={timeRef}
+        className={`${styles.time} ${draggingHandle === 'start' ? styles.timeActive : ''} mono-tabular`}
+      >
+        {leftReadout}
       </span>
       <div
         ref={trackRef}
@@ -163,26 +205,71 @@ export function MobileWaveformBar({
         aria-valuemin={0}
         aria-valuemax={Math.round(duration)}
         aria-valuenow={Math.round(currentTime)}
-        className={styles.track}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        className={`${styles.track} ${loopRange ? styles.trackWithLoop : ''}`}
+        onPointerDown={handleTrackPointerDown}
+        onPointerMove={handleTrackPointerMove}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
       >
-        <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
-        {loopRange && (
-          <div
-            className={`${styles.loopRegion} ${loopEnabled ? styles.loopRegionActive : ''}`}
-            style={{
-              insetInlineStart: `${loopStartPct.toFixed(2)}%`,
-              inlineSize: `${loopWidthPct.toFixed(2)}%`,
-            }}
-            aria-hidden="true"
-          />
+        <div className={styles.trackSurface}>
+          <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
+          {loopRange && (
+            <div
+              className={`${styles.loopRegion} ${loopEnabled ? styles.loopRegionActive : ''}`}
+              style={{
+                insetInlineStart: `${loopStartPct.toFixed(2)}%`,
+                inlineSize: `${loopWidthPct.toFixed(2)}%`,
+              }}
+              aria-hidden="true"
+            />
+          )}
+          <span ref={playheadRef} className={styles.playhead} aria-hidden="true" />
+        </div>
+
+        {loopRange && onChangeLoopRange && (
+          <>
+            <div
+              role="slider"
+              tabIndex={disabled ? -1 : 0}
+              aria-label="Loop start A"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(duration)}
+              aria-valuenow={Math.round(loopRange.startTime)}
+              className={`${styles.loopHandle} ${styles.loopHandleStart} ${
+                draggingHandle === 'start' ? styles.loopHandleDragging : ''
+              }`}
+              style={{ insetInlineStart: `${loopStartPct.toFixed(2)}%` }}
+              onPointerDown={(e) => handleLoopHandleDown('start', e)}
+              onPointerMove={handleLoopHandleMove}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+            >
+              <span className={styles.loopHandlePill} aria-hidden="true">A</span>
+            </div>
+            <div
+              role="slider"
+              tabIndex={disabled ? -1 : 0}
+              aria-label="Loop end B"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(duration)}
+              aria-valuenow={Math.round(loopRange.endTime)}
+              className={`${styles.loopHandle} ${styles.loopHandleEnd} ${
+                draggingHandle === 'end' ? styles.loopHandleDragging : ''
+              }`}
+              style={{ insetInlineStart: `${loopEndPct.toFixed(2)}%` }}
+              onPointerDown={(e) => handleLoopHandleDown('end', e)}
+              onPointerMove={handleLoopHandleMove}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+            >
+              <span className={styles.loopHandlePill} aria-hidden="true">B</span>
+            </div>
+          </>
         )}
-        <span ref={playheadRef} className={styles.playhead} aria-hidden="true" />
       </div>
-      <span className={`${styles.time} mono-tabular`}>{formatTrackTime(duration)}</span>
+      <span className={`${styles.time} ${draggingHandle === 'end' ? styles.timeActive : ''} mono-tabular`}>
+        {rightReadout}
+      </span>
     </div>
   );
 }

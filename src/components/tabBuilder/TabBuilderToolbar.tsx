@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n } from '../../i18n/useI18n';
 import type { TabMetronomeConfig } from '../../audio/guitarSynth';
 import {
@@ -19,6 +20,7 @@ import { RigPresetPicker } from '../rig/RigPresetPicker';
 import { BpmInput } from '../tabs/BpmInput';
 import { MetronomePopoverControl } from '../tabs/MetronomePopoverControl';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
+import { MobileTabToolbar } from './MobileTabToolbar';
 import styles from './TabBuilder.module.css';
 
 export interface TabSectionAnchor {
@@ -140,7 +142,15 @@ const TECHNIQUES: readonly { id: TabTechniqueId; label: string; title: string }[
  * Compact sticky Guitar-Pro-parity notation & transport toolbar adhering to WAI-ARIA `role="toolbar"`
  * with native `focusgroup="toolbar wrap"`, progressive roving-tabindex fallback, and flush-top sticky state.
  */
-export function TabBuilderToolbar({
+export function TabBuilderToolbar(props: TabBuilderToolbarProps) {
+  const isPhone = useIsPhone();
+  if (isPhone) {
+    return <MobileTabToolbar {...props} />;
+  }
+  return <DesktopTabBuilderToolbar {...props} />;
+}
+
+function DesktopTabBuilderToolbar({
   isPlaying,
   canStop,
   loopEnabled,

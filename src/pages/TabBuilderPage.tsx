@@ -162,6 +162,7 @@ export default function TabBuilderPage() {
   const isPhone = useIsPhone();
   const [driveSheetOpen, setDriveSheetOpen] = useState(false);
   const [editorSheetOpen, setEditorSheetOpen] = useState(false);
+  const [detailsSheetOpen, setDetailsSheetOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<DriveContextMenuState | null>(null);
   const [nameModal, setNameModal] = useState<DriveNameModalState | null>(null);
   const [nameDraft, setNameDraft] = useState('');
@@ -385,7 +386,26 @@ export default function TabBuilderPage() {
       }
     };
 
+    const handleAddTrack = () =>
+      updateDraftTab((cur) =>
+        addTrackToDocument(cur, '', activeTrackInstrument === 'bass' ? 'bass' : 'lead', {
+          instrument: activeTrackInstrument,
+        }),
+      );
+
     const editorSheetActions: MobileSheetAction[] = [
+      {
+        id: 'details-tuning',
+        label: `Details & Tuning · ${formatTuningShortName(activeTabTuning)}`,
+        icon: 'tune',
+        onSelect: () => setDetailsSheetOpen(true),
+      },
+      {
+        id: 'add-track',
+        label: 'Add Instrument Track',
+        icon: 'queue_music',
+        onSelect: handleAddTrack,
+      },
       {
         id: 'star',
         label: workingTab.starred ? 'Remove from Starred' : 'Star Tab',
@@ -521,22 +541,8 @@ export default function TabBuilderPage() {
             </div>
           </div>
 
-          <MobileDisclosure
-            label="Details & Tuning"
-            summaryHint={formatTuningShortName(activeTabTuning)}
-            icon="tune"
-          >
+          {!isPhone && (
             <div className={styles.editorHeaderMeta}>
-              {isPhone && (
-                <input
-                  type="text"
-                  className={styles.docArtistInput}
-                  value={workingTab.artist}
-                  onChange={(e) => updateDraftTab((cur) => ({ ...cur, artist: e.target.value }))}
-                  placeholder={t('tabs.artistNotes')}
-                  aria-label={t('tabs.artistNotes')}
-                />
-              )}
               <TabTuningControl
                 value={activeTabTuning}
                 instrument={activeTrackInstrument}
@@ -559,7 +565,7 @@ export default function TabBuilderPage() {
                 </select>
               </label>
             </div>
-          </MobileDisclosure>
+          )}
         </header>
 
         <MobileActionSheet
@@ -569,36 +575,71 @@ export default function TabBuilderPage() {
           onClose={() => setEditorSheetOpen(false)}
         />
 
-        <TrackStrip
-          tracks={docTracks}
-          activeTrackId={activeTrack.id}
-          onSelectTrack={(trackId) => updateDraftTab((cur) => selectActiveTrack(cur, trackId))}
-          onAddTrack={() =>
-            updateDraftTab((cur) =>
-              addTrackToDocument(cur, '', activeTrackInstrument === 'bass' ? 'bass' : 'lead', {
-                instrument: activeTrackInstrument,
-              }),
-            )
-          }
-          onRenameTrack={(trackId, name) =>
-            updateDraftTab((cur) => updateTrackProps(cur, trackId, { name }))
-          }
-          onToggleMute={(trackId) =>
-            updateDraftTab((cur) => {
-              const t = getDocumentTracks(cur).find((x) => x.id === trackId);
-              return updateTrackProps(cur, trackId, { muted: !t?.muted });
-            })
-          }
-          onToggleSolo={(trackId) =>
-            updateDraftTab((cur) => {
-              const t = getDocumentTracks(cur).find((x) => x.id === trackId);
-              return updateTrackProps(cur, trackId, { solo: !t?.solo });
-            })
-          }
-          onDeleteTrack={(trackId) =>
-            updateDraftTab((cur) => removeTrackFromDocument(cur, trackId))
-          }
-        />
+        {isPhone && (
+          <MobileActionSheet
+            open={detailsSheetOpen}
+            title="Details & Tuning"
+            onClose={() => setDetailsSheetOpen(false)}
+          >
+            <div className={styles.editorHeaderMeta}>
+              <input
+                type="text"
+                className={styles.docArtistInput}
+                value={workingTab.artist}
+                onChange={(e) => updateDraftTab((cur) => ({ ...cur, artist: e.target.value }))}
+                placeholder={t('tabs.artistNotes')}
+                aria-label={t('tabs.artistNotes')}
+              />
+              <TabTuningControl
+                value={activeTabTuning}
+                instrument={activeTrackInstrument}
+                onChange={handleChangeActiveTabTuning}
+              />
+              <label className={styles.folderPickerLabel}>
+                <span>Folder</span>
+                <select
+                  value={workingTab.folderId ?? ''}
+                  onChange={(e) => updateDraftTab((cur) => ({ ...cur, folderId: e.target.value || null }))}
+                  aria-label="Assign tab to folder"
+                >
+                  <option value="">My Tabs (Root)</option>
+                  {library.folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {formatFolderPath(library.folders, f.id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </MobileActionSheet>
+        )}
+
+        {(!isPhone || docTracks.length > 1) && (
+          <TrackStrip
+            tracks={docTracks}
+            activeTrackId={activeTrack.id}
+            onSelectTrack={(trackId) => updateDraftTab((cur) => selectActiveTrack(cur, trackId))}
+            onAddTrack={handleAddTrack}
+            onRenameTrack={(trackId, name) =>
+              updateDraftTab((cur) => updateTrackProps(cur, trackId, { name }))
+            }
+            onToggleMute={(trackId) =>
+              updateDraftTab((cur) => {
+                const t = getDocumentTracks(cur).find((x) => x.id === trackId);
+                return updateTrackProps(cur, trackId, { muted: !t?.muted });
+              })
+            }
+            onToggleSolo={(trackId) =>
+              updateDraftTab((cur) => {
+                const t = getDocumentTracks(cur).find((x) => x.id === trackId);
+                return updateTrackProps(cur, trackId, { solo: !t?.solo });
+              })
+            }
+            onDeleteTrack={(trackId) =>
+              updateDraftTab((cur) => removeTrackFromDocument(cur, trackId))
+            }
+          />
+        )}
 
         <TabBuilderEditor
           key={activeTrack.id}

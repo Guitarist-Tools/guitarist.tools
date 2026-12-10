@@ -1898,4 +1898,158 @@
     color: var(--text-muted);
     font-size: 0.84rem;
   }
+
+  /* ─── Reader-First Mobile Collapsible Toolbar ─── */
+  .mobileToolbarHost {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: var(--z-sticky, 25);
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.38rem 0.45rem;
+    border-radius: var(--radius-md);
+    background: color-mix(in oklab, var(--surface-panel) 96%, transparent);
+    border: 1px solid var(--border-subtle);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  .mobileEssentialRow {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-inline-size: 0;
+  }
+
+  .mobilePlayBtn {
+    min-inline-size: 4.6rem;
+    min-block-size: 2.25rem;
+    padding-inline: 0.7rem;
+  }
+
+  .mobileIconBtn {
+    min-inline-size: 2.25rem;
+    min-block-size: 2.25rem;
+    padding: 0;
+    flex-shrink: 0;
+  }
+
+  .mobileCompactPill {
+    min-block-size: 2.25rem;
+    padding-inline: 0.55rem;
+    flex-shrink: 0;
+  }
+
+  .mobileExpandBtn {
+    margin-inline-start: auto;
+    min-block-size: 2.25rem;
+    padding-inline: 0.65rem;
+    flex-shrink: 0;
+  }
+
+  .mobileDrawer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding-block-start: 0.45rem;
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .mobileDrawerTabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem;
+    padding: 0.2rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .mobileDrawerTab {
+    min-block-size: 1.9rem;
+    padding-inline: 0.4rem;
+    border-radius: var(--radius-xs);
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+  }
+
+  .mobileDrawerTabActive {
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-xs);
+  }
+
+  .mobileDrawerBody {
+    max-block-size: min(40dvh, 17rem);
+    overflow-y: auto;
+    padding-block-end: 0.15rem;
+  }
+
+  .mobilePanelStack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .mobilePanelRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .mobilePanelLabel {
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
+  }
+
+  .mobilePresetChips,
+  .mobileWrapGroup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .mobileFullSlider {
+    inline-size: 100%;
+    block-size: 1.8rem;
+  }
+
+  .mobileClusterLine {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .editor {
+      gap: var(--space-2);
+    }
+
+    .shortcutStrip {
+      display: none;
+    }
+
+    .mobileToolbarHost .tbBtn {
+      min-block-size: 2.15rem;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .mobileToolbarHost {
+      position: relative;
+      padding: 0.28rem 0.4rem;
+    }
+
+    .mobileDrawerBody {
+      max-block-size: 38dvh;
+    }
+  }
 }

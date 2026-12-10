@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useRef, type ChangeEvent, type CSSProperties } from 'react';
 import { getStemVisualMeta } from '../../tracks/mobileMixPresets';
 import type { StemMetadata, TrackMixState } from '../../tracks/types';
 import styles from './MobileVerticalFader.module.css';
@@ -17,7 +17,7 @@ const MAX_GAIN = 1.5;
 /**
  * Moises-inspired vertical stem fader channel strip.
  * Keeps a native accessible `<input type="range">` as a full-strip invisible hit layer
- * while rendering a geometrically locked vertical fill bar and console fader cap (0px drift).
+ * while rendering a geometrically locked vertical fill bar and console fader cap (0px drift, 0ms lag).
  */
 export function MobileVerticalFader({
   stem,
@@ -27,6 +27,7 @@ export function MobileVerticalFader({
   onToggleMute,
   onToggleSolo,
 }: MobileVerticalFaderProps) {
+  const channelRef = useRef<HTMLDivElement | null>(null);
   const meta = getStemVisualMeta(stem);
   const isDimmed = state.isMuted || isSilencedBySolo;
   const effectiveVolume = isDimmed ? 0 : state.volume;
@@ -40,8 +41,21 @@ export function MobileVerticalFader({
     '--fill-ratio': fillRatio.toFixed(4),
   } as CSSProperties;
 
+  const handleVolumeChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const nextVolume = Number(e.target.value);
+    const nextRatio = Math.max(0, Math.min(1, nextVolume / MAX_GAIN)).toFixed(4);
+    if (channelRef.current) {
+      channelRef.current.style.setProperty('--thumb-ratio', nextRatio);
+      if (!isDimmed) {
+        channelRef.current.style.setProperty('--fill-ratio', nextRatio);
+      }
+    }
+    onVolumeChange(nextVolume);
+  };
+
   return (
     <div
+      ref={channelRef}
       className={`${styles.channel} ${isDimmed ? styles.channelDimmed : ''} ${
         state.isSolo ? styles.channelSolo : ''
       }`}
@@ -71,7 +85,7 @@ export function MobileVerticalFader({
           aria-label={`${stem.label} volume`}
           aria-valuetext={state.isMuted ? 'Muted' : `${pct} percent`}
           className={styles.verticalRange}
-          onChange={(e) => onVolumeChange(Number(e.target.value))}
+          onChange={handleVolumeChange}
         />
       </div>
 

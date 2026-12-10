@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { usePractice } from '../../state/store';
 import { computeMasterWaveformPeaks } from '../../tracks/audioWaveforms';
@@ -9,12 +9,13 @@ import {
   MOBILE_MIX_PRESETS,
   type MobileMixPresetId,
 } from '../../tracks/mobileMixPresets';
-import { normalizeTrackLoopRange, type TrackLoopRange } from '../../tracks/trackLoopMath';
+import { useMobileLoopController } from '../../tracks/useMobileLoopController';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { SmartMetronomeSettings, TrackJobRecord } from '../../tracks/types';
 import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
 import { useMobileImmersive } from '../layout/mobileImmersiveContext';
+import { MobileLoopSheet } from './MobileLoopSheet';
 import {
   MobileClickSheet,
   MobileMixerOverflowSheet,
@@ -32,12 +33,11 @@ interface MobileStemMixerProps {
 }
 
 const DEFAULT_STEM_STATE = { volume: 1, isMuted: false, isSolo: false } as const;
-const QUICK_LOOP_FALLBACK_SEC = 12;
 
 /**
  * Full-bleed, Moises-inspired mobile stem player & practice mixer.
  * Adapts seamlessly between iPhone portrait (`393×852`) and landscape (`852×393`)
- * with vertical stem faders, one-tap guitar presets, waveform A-B loop, and bottom-sheet tools.
+ * with zero-lag vertical faders, draggable A-B waveform handles, and bottom-sheet tools.
  */
 export function MobileStemMixer({
   apiBaseUrl,
@@ -59,24 +59,46 @@ export function MobileStemMixer({
     accentDownbeat: true,
   }));
   const [countInBars, setCountInBars] = useState(0);
-  const [loopEnabled, setLoopEnabled] = useState(false);
-  const [loopRange, setLoopRange] = useState<TrackLoopRange | null>(null);
-  const [activeSheet, setActiveSheet] = useState<'speed' | 'click' | 'more' | null>(null);
+  const [activeSheet, setActiveSheet] = useState<'speed' | 'click' | 'loop' | 'more' | null>(null);
 
-  const activeLoopRange = loopEnabled ? loopRange : null;
+  const audioActionsRef = useRef<{
+    getCurrentTime: () => number;
+    seek: (timeSec: number) => void;
+    duration: number;
+  }>({
+    getCurrentTime: () => 0,
+    seek: () => {},
+    duration: job.duration_seconds ?? 180,
+  });
+
+  const loop = useMobileLoopController({
+    getDuration: () => audioActionsRef.current.duration,
+    effectiveBeats: beatMapState.effectiveBeats,
+    getCurrentTime: () => audioActionsRef.current.getCurrentTime(),
+    onSeek: (t) => audioActionsRef.current.seek(t),
+  });
+
   const audio = useMultiTrackAudio(
     apiBaseUrl,
     job.id,
     job.stems,
     beatMapState.effectiveBeats,
     metronome,
-    activeLoopRange,
+    loop.activeLoopRange,
     countInBars,
     job.median_bpm,
     job.dominant_beats_per_bar,
   );
 
   const effectiveDuration = Math.max(audio.duration, job.duration_seconds ?? 0) || 180;
+  useEffect(() => {
+    audioActionsRef.current = {
+      getCurrentTime: audio.getCurrentTime,
+      seek: audio.seek,
+      duration: effectiveDuration,
+    };
+  }, [audio.getCurrentTime, audio.seek, effectiveDuration]);
+
   const visibleStems = useMemo(
     () => getVisibleMobileStems(job.stems, audio.hasSplitGuitar, audio.guitarMode),
     [job.stems, audio.hasSplitGuitar, audio.guitarMode],
@@ -137,47 +159,6 @@ export function MobileStemMixer({
     },
     [audio, visibleStems],
   );
-
-  const handleSetLoopA = () => {
-    const now = audio.getCurrentTime();
-    const end = loopRange && loopRange.endTime > now + 1
-      ? loopRange.endTime
-      : Math.min(effectiveDuration, now + QUICK_LOOP_FALLBACK_SEC);
-    const next = normalizeTrackLoopRange(now, end, effectiveDuration);
-    if (next) {
-      setLoopRange(next);
-      setLoopEnabled(true);
-    }
-  };
-
-  const handleSetLoopB = () => {
-    const now = audio.getCurrentTime();
-    const start = loopRange && loopRange.startTime < now - 1
-      ? loopRange.startTime
-      : Math.max(0, now - QUICK_LOOP_FALLBACK_SEC);
-    const next = normalizeTrackLoopRange(start, now, effectiveDuration);
-    if (next) {
-      setLoopRange(next);
-      setLoopEnabled(true);
-    }
-  };
-
-  const handleToggleLoop = () => {
-    if (loopRange) {
-      setLoopEnabled((prev) => !prev);
-      return;
-    }
-    const now = audio.getCurrentTime();
-    const next = normalizeTrackLoopRange(
-      now,
-      Math.min(effectiveDuration, now + QUICK_LOOP_FALLBACK_SEC),
-      effectiveDuration,
-    );
-    if (next) {
-      setLoopRange(next);
-      setLoopEnabled(true);
-    }
-  };
 
   const bpmNum = job.median_bpm ? Math.round(job.median_bpm * audio.playbackRate) : null;
   const metaSubtitle = [
@@ -272,35 +253,32 @@ export function MobileStemMixer({
           duration={effectiveDuration}
           getCurrentTime={audio.getCurrentTime}
           subscribeTime={audio.subscribeTime}
-          loopEnabled={loopEnabled}
-          loopRange={loopRange}
+          loopEnabled={loop.loopEnabled}
+          loopRange={loop.loopRange}
           disabled={audio.isLoading && !job.duration_seconds}
           onSeek={audio.seek}
+          onChangeLoopRange={loop.updateRange}
         />
         <div className={styles.loopPins}>
           <button
             type="button"
-            className={`${styles.pinBtn} ${loopRange ? styles.pinBtnSet : ''}`}
-            onClick={handleSetLoopA}
+            className={`${styles.loopTuneBtn} ${loop.loopRange && loop.loopEnabled ? styles.pinBtnSet : ''}`}
+            aria-label="Adjust A-B loop"
+            aria-haspopup="dialog"
+            onClick={() => {
+              loop.ensureLoopCreated();
+              setActiveSheet('loop');
+            }}
           >
-            A
+            <span>A–B</span>
+            <span className="material-symbols-outlined" aria-hidden="true">tune</span>
           </button>
-          <button
-            type="button"
-            className={`${styles.pinBtn} ${loopRange ? styles.pinBtnSet : ''}`}
-            onClick={handleSetLoopB}
-          >
-            B
-          </button>
-          {loopRange && (
+          {loop.loopRange && (
             <button
               type="button"
               className={styles.pinClearBtn}
               aria-label="Clear A-B loop"
-              onClick={() => {
-                setLoopRange(null);
-                setLoopEnabled(false);
-              }}
+              onClick={loop.clearLoop}
             >
               <span className="material-symbols-outlined" aria-hidden="true">close</span>
             </button>
@@ -346,10 +324,10 @@ export function MobileStemMixer({
 
           <button
             type="button"
-            className={`${styles.secondaryTransportBtn} ${loopEnabled ? styles.secondaryTransportActive : ''}`}
+            className={`${styles.secondaryTransportBtn} ${loop.loopEnabled ? styles.secondaryTransportActive : ''}`}
             aria-label="Toggle loop"
-            aria-pressed={loopEnabled}
-            onClick={handleToggleLoop}
+            aria-pressed={loop.loopEnabled}
+            onClick={loop.toggleLoop}
           >
             <span className="material-symbols-outlined" aria-hidden="true">repeat</span>
           </button>
@@ -382,6 +360,24 @@ export function MobileStemMixer({
         onToggleClick={() => setMetronome((prev) => ({ ...prev, enabled: !prev.enabled }))}
         onChangeVolume={(volume) => setMetronome((prev) => ({ ...prev, volume }))}
         onChangeCountIn={setCountInBars}
+        onClose={() => setActiveSheet(null)}
+      />
+
+      <MobileLoopSheet
+        open={activeSheet === 'loop'}
+        loopEnabled={loop.loopEnabled}
+        loopRange={loop.loopRange}
+        barRangeLabel={loop.barLabel}
+        onToggleEnabled={() => loop.setLoopEnabled((prev) => !prev)}
+        onSetStartNow={loop.setLoopA}
+        onSetEndNow={loop.setLoopB}
+        onNudgeEdge={loop.nudgeEdge}
+        onShiftWindow={loop.shiftWindow}
+        onScaleWindow={loop.scaleWindow}
+        onJumpToStart={() => {
+          if (loop.loopRange) audio.seek(loop.loopRange.startTime);
+        }}
+        onClearLoop={loop.clearLoop}
         onClose={() => setActiveSheet(null)}
       />
 

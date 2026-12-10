@@ -14,6 +14,8 @@ struct CliOptions {
     width: f32,
     height: f32,
     jam_ready: bool,
+    open_first_tab: bool,
+    open_first_song: bool,
 }
 
 fn parse_cli() -> CliOptions {
@@ -25,6 +27,8 @@ fn parse_cli() -> CliOptions {
         width: 1280.0,
         height: 860.0,
         jam_ready: false,
+        open_first_tab: false,
+        open_first_song: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -71,6 +75,12 @@ fn parse_cli() -> CliOptions {
             "--jam-ready" => {
                 opts.jam_ready = true;
             }
+            "--open-tab" => {
+                opts.open_first_tab = true;
+            }
+            "--open-song" => {
+                opts.open_first_song = true;
+            }
             _ => {}
         }
     }
@@ -101,15 +111,31 @@ fn run_headless_screenshot(opts: &CliOptions, out_path: &PathBuf) -> Result<(), 
     let theme = opts.theme;
     let platform = opts.platform;
     let jam_ready = opts.jam_ready;
+    let open_first_tab = opts.open_first_tab;
+    let open_first_song = opts.open_first_song;
     let win = cx
         .open_window(win_size, move |_, cx| {
-            cx.new(|_| {
-                let mut app = GuitaristGpuiApp::new(route, theme, platform);
+            cx.new(|cx| {
+                let mut app = GuitaristGpuiApp::new(route, theme, platform, cx);
                 if jam_ready {
                     app.jam_status.python_ready = true;
                     app.jam_status.model_installed = true;
                     app.jam_status.model_bytes = 3_400_000_000;
                     app.jam_status.worker_warm = true;
+                }
+                if open_first_tab && let Some(first) = app.store.tabs.first().cloned() {
+                    let first_note = first
+                        .measures
+                        .iter()
+                        .position(|m| m.beats.iter().any(|b| !b.notes.is_empty()))
+                        .unwrap_or(0);
+                    app.active_tab_id = Some(first.id);
+                    app.tab_cursor_measure = first_note;
+                    app.tab_page_start = (first_note / guitarist_gpui::app::TAB_BARS_PER_PAGE)
+                        * guitarist_gpui::app::TAB_BARS_PER_PAGE;
+                }
+                if open_first_song {
+                    app.songs_mixer_open = true;
                 }
                 app
             })

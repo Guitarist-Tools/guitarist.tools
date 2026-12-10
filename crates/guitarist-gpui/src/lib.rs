@@ -3,7 +3,9 @@
 pub mod app;
 pub mod audio_service;
 pub mod components;
+pub mod desktop_data;
 pub mod pages;
+pub mod playback_engine;
 pub mod shell;
 pub mod theme;
 
@@ -49,7 +51,7 @@ pub fn launch_native(
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
                 },
-                move |_, cx| cx.new(|_| GuitaristGpuiApp::new(route, theme, platform)),
+                move |_, cx| cx.new(|cx| GuitaristGpuiApp::new(route, theme, platform, cx)),
             );
             cx.spawn(async move |cx| {
                 if let Err(err) = opening.await {
@@ -85,8 +87,8 @@ pub fn run_web() {
     gpui_platform::single_threaded_web().run(move |cx: &mut App| {
         register_bundled_fonts(cx.text_system());
         let opening = cx.open_window(WindowOptions::default(), move |_, cx| {
-            cx.new(|_| {
-                let app = GuitaristGpuiApp::new(initial_route, ThemeMode::Dark, platform);
+            cx.new(|cx| {
+                let app = GuitaristGpuiApp::new(initial_route, ThemeMode::Dark, platform, cx);
                 install_web_audio_sink(app.audio.clone_snapshot_arc());
                 app
             })
@@ -228,6 +230,126 @@ mod tests {
         if let Some(p) = pitch {
             assert_eq!(p.note_name, "A4");
             assert!((p.frequency - 440.0).abs() < 3.0);
+        }
+    }
+
+    #[test]
+    fn karplus_strong_and_audition_events_synthesize_audible_bounded_guitar() {
+        let sr = 48_000.0f32;
+        let chord_events = playback_engine::build_audition_chord_events(sr);
+        let riff_events = playback_engine::build_audition_riff_events(sr);
+        assert_eq!(chord_events.len(), 6);
+        assert!(riff_events.len() > 15);
+
+        let mut voice = playback_engine::KarplusVoice::new_inactive();
+        voice.pluck(playback_engine::midi_to_hz(40), sr, 0.9, false);
+        let mut peak = 0.0f32;
+        for _ in 0..4800 {
+            let s = voice.next_sample();
+            assert!(s.is_finite());
+            peak = peak.max(s.abs());
+        }
+        assert!(peak > 0.05 && peak <= 1.2, "unexpected peak {peak}");
+    }
+
+    #[test]
+    fn tab_playback_events_preserve_measure_and_beat_progression() {
+        let doc = guitarist_core::tabs::default_tab_documents().remove(0);
+        let events = playback_engine::build_tab_events(&doc, 0, 0, 48_000.0);
+        assert!(!events.is_empty());
+        assert!(events.iter().any(|e| e.measure_idx == 0));
+        assert!(
+            events
+                .iter()
+                .any(|e| e.measure_idx == doc.measures.len() - 1)
+        );
+    }
+
+    #[test]
+    fn lossless_tab_library_save_and_reload_roundtrip() {
+        let tmp_dir = std::env::temp_dir().join("guitarist-gpui-tab-roundtrip-test");
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let initial_json = serde_json::json!({
+            "version": 2,
+            "folders": [
+                { "id": "folder-songs", "name": "Songs", "parentId": null }
+            ],
+            "tabs": [
+                {
+                    "id": "untouched-tab",
+                    "title": "Supersonic",
+                    "artist": "Oasis",
+                    "folderId": "folder-songs",
+                    "bpm": 104,
+                    "customMetadata": "must-survive-roundtrip",
+                    "bars": [{
+                        "barNumber": 1,
+                        "beats": 4,
+                        "bpm": 104,
+                        "columns": [{
+                            "id": "b0-s0",
+                            "barIndex": 0,
+                            "stepInBar": 0,
+                            "isPalmMuted": false,
+                            "notes": [{ "stringIndex": 4, "fret": 4, "midiNote": 49, "durationSteps": 2 }]
+                        }]
+                    }]
+                }
+            ]
+        });
+        let lib_path = tmp_dir.join("tab-library.json");
+        std::fs::write(&lib_path, initial_json.to_string()).expect("write seed tab-library.json");
+
+        let mut store = guitarist_core::storage::PracticeStore::default();
+        let mut persist = desktop_data::DesktopPersistenceState {
+            data_dir: Some(tmp_dir.clone()),
+            ..desktop_data::DesktopPersistenceState::default()
+        };
+        desktop_data::load_tab_library_into_store(&tmp_dir, &mut store, &mut persist);
+        assert_eq!(store.tabs.len(), 1);
+        assert_eq!(store.tabs[0].title, "Supersonic");
+
+        // Add a brand new tab and save atomically — untouched tab must keep customMetadata!
+        let mut new_tab = guitarist_core::tabs::default_tab_documents().remove(0);
+        new_tab.id = "new-gpui-tab".to_string();
+        new_tab.folder_id = String::new();
+        store.tabs.push(new_tab);
+        persist.dirty_tab_ids.insert("new-gpui-tab".to_string());
+
+        desktop_data::save_tab_library_atomic(&store.tab_folders, &store.tabs, &mut persist)
+            .expect("atomic save succeeds");
+
+        let reloaded_raw = std::fs::read_to_string(&lib_path).expect("read saved json");
+        let reloaded_val: serde_json::Value =
+            serde_json::from_str(&reloaded_raw).expect("valid json");
+        let tabs_arr = reloaded_val["tabs"].as_array().expect("tabs array");
+        assert_eq!(tabs_arr.len(), 2);
+        assert_eq!(
+            tabs_arr[0]["customMetadata"].as_str(),
+            Some("must-survive-roundtrip")
+        );
+        assert!(tabs_arr[1]["folderId"].is_null());
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[cfg(all(
+        feature = "desktop-headless",
+        not(any(target_family = "wasm", target_os = "ios", target_os = "android"))
+    ))]
+    #[test]
+    fn desktop_data_hydrates_real_local_library_if_present() {
+        let Some(dir) = desktop_data::resolve_desktop_data_dir() else {
+            return;
+        };
+        let songs = desktop_data::load_songs_from_sqlite(&dir);
+        if dir.join("tracks").join("jobs.sqlite3").exists() {
+            assert!(!songs.is_empty(), "expected songs loaded from jobs.sqlite3");
+            assert!(
+                songs
+                    .iter()
+                    .any(|s| s.stems.iter().any(|st| st.file_path.is_some())),
+                "expected at least one song with real WAV/MP3 stem paths on disk"
+            );
         }
     }
 }

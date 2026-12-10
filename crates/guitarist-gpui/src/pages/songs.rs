@@ -1,17 +1,18 @@
-//! Songs Studio (Multi-Track Stem Mixer on Desktop; Desktop-Only gate card on Web & Mobile)
-//! matching `songs-dark.png` 1:1.
+//! Songs Studio (Real Local Multi-Track Songs Library & 8-Stem Mixer on Desktop;
+//! Desktop-Only gate card on Web & Mobile) matching `songs-dark.png` 1:1.
 
 use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px};
 
 use crate::app::GuitaristGpuiApp;
 use crate::components::charts::render_stem_waveform;
 use crate::components::controls::{
-    accent_badge, info_badge, primary_btn_visual, secondary_btn_visual, segment_item_visual,
+    accent_badge, info_badge, neutral_badge, primary_btn_visual, secondary_btn_visual,
+    segment_item_visual, success_badge,
 };
 use crate::shell::Route;
-use crate::theme::{ThemeTokens, elevated_card, eyebrow_text, page_title, panel_card};
+use crate::theme::{MONO_FONT, ThemeTokens, elevated_card, eyebrow_text, page_title, panel_card};
 
-/// Renders either the Desktop Songs Library / 6-Stem Mixer or the Web/Mobile Desktop-Only gate.
+/// Renders either the Desktop Songs Library / Multi-Track Stem Mixer or the Web/Mobile gate.
 pub fn render_songs_page(
     t: &ThemeTokens,
     app: &GuitaristGpuiApp,
@@ -26,18 +27,26 @@ pub fn render_songs_page(
     render_desktop_songs_library(t, app, cx)
 }
 
+fn format_mm_ss(secs: f32) -> String {
+    let total = secs.max(0.0) as u32;
+    format!("{}:{:02}", total / 60, total % 60)
+}
+
 #[expect(
     clippy::too_many_lines,
-    reason = "Declarative GPUI Desktop Songs Library table"
+    reason = "Declarative GPUI Desktop Songs Library table rendering all local SQLite tracks"
 )]
 fn render_desktop_songs_library(
     t: &ThemeTokens,
     app: &GuitaristGpuiApp,
     cx: &Context<'_, GuitaristGpuiApp>,
 ) -> Div {
-    let song = &app.song_project;
-    let mins = (song.duration_secs as u32) / 60;
-    let secs = (song.duration_secs as u32) % 60;
+    let song_count = app.songs.len();
+    let count_badge = if song_count == 1 {
+        "1 song".to_string()
+    } else {
+        format!("{song_count} songs")
+    };
 
     let header = div()
         .w_full()
@@ -65,23 +74,179 @@ fn render_desktop_songs_library(
                 .flex_wrap()
                 .items_center()
                 .gap(px(8.0))
-                .child(crate::components::controls::success_badge(
-                    t,
-                    "MPS (Apple Silicon)",
-                ))
+                .child(success_badge(t, "MPS (Apple Silicon)"))
                 .child(accent_badge(t, "Beat This! final0"))
-                .child(secondary_btn_visual(t, "Folders"))
                 .child(
                     div()
-                        .id("songs-add-song-btn")
+                        .id("songs-open-first-btn")
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.songs_mixer_open = true;
-                            cx.notify();
+                            this.open_song_mixer(this.active_song_index, cx);
                         }))
-                        .child(primary_btn_visual(t, "+  Add Song")),
+                        .child(primary_btn_visual(t, "▷  Open Active Mixer")),
                 ),
         );
+
+    let mut rows_col = div().w_full().flex().flex_col();
+    for (idx, song) in app.songs.iter().enumerate() {
+        let row_idx = idx;
+        let duration_str = format_mm_ss(song.duration_secs);
+        let subtitle = if song.album.is_empty() {
+            song.artist.clone()
+        } else {
+            format!("{} · {}", song.artist, song.album)
+        };
+        let is_ready = song.status == "Ready";
+
+        rows_col = rows_col.child(
+            div()
+                .id(SharedString::from(format!("songs-open-row-{idx}")))
+                .w_full()
+                .px(px(16.0))
+                .py(px(13.0))
+                .when(idx > 0, |el| el.border_t_1().border_color(t.border_subtle))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_song_mixer(row_idx, cx);
+                }))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(220.0))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(
+                            div()
+                                .size(px(48.0))
+                                .flex_shrink_0()
+                                .rounded(px(8.0))
+                                .bg(t.surface_elevated)
+                                .border_1()
+                                .border_color(t.border_subtle)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .size(px(18.0))
+                                        .rounded(px(9.0))
+                                        .border_2()
+                                        .border_color(t.accent_primary),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.0))
+                                .child(
+                                    div()
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(t.text_primary)
+                                        .child(SharedString::from(song.title.clone())),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(t.text_secondary)
+                                        .child(SharedString::from(subtitle)),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .flex_wrap()
+                                        .gap(px(6.0))
+                                        .child(if is_ready {
+                                            success_badge(t, "Ready")
+                                        } else {
+                                            neutral_badge(t, song.status.clone())
+                                        })
+                                        .when(song.has_lead_rhythm_split, |el| {
+                                            el.child(neutral_badge(t, "Lead / Rhythm Split"))
+                                        }),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(210.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.text_primary)
+                                .child(SharedString::from(song.pipeline_label.clone())),
+                        )
+                        .child(
+                            div()
+                                .font_family(MONO_FONT)
+                                .text_size(px(11.0))
+                                .text_color(t.text_muted)
+                                .child(SharedString::from(format!(
+                                    "{} stems · {}",
+                                    song.stems.len(),
+                                    song.output_format
+                                ))),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(140.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .font_family(MONO_FONT)
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.text_primary)
+                                .child(SharedString::from(duration_str)),
+                        )
+                        .child(
+                            div()
+                                .font_family(MONO_FONT)
+                                .text_size(px(11.0))
+                                .text_color(t.text_muted)
+                                .child(SharedString::from(format!(
+                                    "{} BPM · {}/4",
+                                    song.bpm,
+                                    song.beats_per_bar.max(4)
+                                ))),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(140.0))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .font_family(MONO_FONT)
+                                .text_size(px(11.0))
+                                .text_color(t.text_muted)
+                                .child(SharedString::from(song.created_at.clone())),
+                        )
+                        .child(secondary_btn_visual(t, "↗ Open")),
+                ),
+        );
+    }
 
     let library_card = panel_card(t)
         .p(px(0.0))
@@ -114,14 +279,11 @@ fn render_desktop_songs_library(
                                 .text_color(t.text_primary)
                                 .child("Songs Library"),
                         )
-                        .child(crate::components::controls::neutral_badge(t, "1 song")),
+                        .child(neutral_badge(t, count_badge)),
                 )
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .text_color(t.text_muted)
-                        .child("Click any song to open full-screen · Right-click to edit song & artist metadata"),
-                ),
+                .child(div().text_size(px(11.5)).text_color(t.text_muted).child(
+                    "Click any song to open the real-time multi-track stem mixer & play stems",
+                )),
         )
         .child(
             div()
@@ -132,7 +294,7 @@ fn render_desktop_songs_library(
                 .border_color(t.border_subtle)
                 .flex()
                 .flex_row()
-                .font_family(crate::theme::MONO_FONT)
+                .font_family(MONO_FONT)
                 .text_size(px(10.0))
                 .text_color(t.text_muted)
                 .child(div().flex_1().min_w(px(220.0)).child("SONG"))
@@ -140,138 +302,7 @@ fn render_desktop_songs_library(
                 .child(div().w(px(140.0)).child("TEMPO & LENGTH"))
                 .child(div().w(px(140.0)).child("ADDED")),
         )
-        .child(
-            div()
-                .id("songs-open-row-0")
-                .w_full()
-                .px(px(16.0))
-                .py(px(14.0))
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.songs_mixer_open = true;
-                    cx.notify();
-                }))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(220.0))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(12.0))
-                        .child(
-                            div()
-                                .size(px(52.0))
-                                .flex_shrink_0()
-                                .rounded(px(8.0))
-                                .bg(t.surface_elevated)
-                                .border_1()
-                                .border_color(t.border_subtle)
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .child(
-                                    div()
-                                        .size(px(18.0))
-                                        .rounded(px(9.0))
-                                        .border_2()
-                                        .border_color(t.text_muted),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .flex()
-                                .flex_col()
-                                .gap(px(4.0))
-                                .child(
-                                    div()
-                                        .text_size(px(13.5))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(t.text_primary)
-                                        .child(SharedString::from(song.title.clone())),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(11.5))
-                                        .text_color(t.text_secondary)
-                                        .child("Guitarist Tools Studio · Desktop Multi-Track"),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .gap(px(6.0))
-                                        .child(crate::components::controls::success_badge(t, "Ready"))
-                                        .child(crate::components::controls::neutral_badge(
-                                            t,
-                                            "Lead / Rhythm Split",
-                                        )),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .w(px(210.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.0))
-                        .child(
-                            div()
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(t.text_primary)
-                                .child("MDX-Net HQ4 + HT-Demucs 6s"),
-                        )
-                        .child(
-                            div()
-                                .font_family(crate::theme::MONO_FONT)
-                                .text_size(px(11.0))
-                                .text_color(t.text_muted)
-                                .child(SharedString::from(format!(
-                                    "{} stems · WAV",
-                                    song.stems.len()
-                                ))),
-                        ),
-                )
-                .child(
-                    div()
-                        .w(px(140.0))
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.0))
-                        .child(
-                            div()
-                                .font_family(crate::theme::MONO_FONT)
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::MEDIUM)
-                                .text_color(t.text_primary)
-                                .child(SharedString::from(format!("{mins}:{secs:02}"))),
-                        )
-                        .child(
-                            div()
-                                .font_family(crate::theme::MONO_FONT)
-                                .text_size(px(11.0))
-                                .text_color(t.text_muted)
-                                .child(SharedString::from(format!("{} BPM · 4/4", song.bpm))),
-                        ),
-                )
-                .child(
-                    div()
-                        .w(px(140.0))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_end()
-                        .gap(px(8.0))
-                        .child(secondary_btn_visual(t, "↗ Open")),
-                ),
-        );
+        .child(rows_col);
 
     div()
         .w_full()
@@ -443,19 +474,61 @@ fn render_desktop_only_songs_gate(t: &ThemeTokens, cx: &Context<'_, GuitaristGpu
 
 #[expect(
     clippy::too_many_lines,
-    reason = "Declarative GPUI Desktop Songs stem mixer"
+    reason = "Declarative GPUI Desktop Songs real-time multi-track stem mixer"
 )]
 fn render_desktop_songs_studio(
     t: &ThemeTokens,
     app: &GuitaristGpuiApp,
     cx: &Context<'_, GuitaristGpuiApp>,
 ) -> Div {
-    let song = &app.song_project;
-    let playhead_pct = (song.playhead_secs / song.duration_secs.max(1.0)).clamp(0.0, 1.0);
+    let song = app.active_song();
+    let duration = song.duration_secs.max(1.0);
+    let playhead_pct = (song.playhead_secs / duration).clamp(0.0, 1.0);
+
+    // Interactive clickable 32-segment timeline scrubber
+    let mut seek_bar = div()
+        .w_full()
+        .h(px(22.0))
+        .rounded(px(6.0))
+        .bg(t.surface_sunken)
+        .border_1()
+        .border_color(t.border_subtle)
+        .p(px(3.0))
+        .flex()
+        .flex_row()
+        .gap(px(2.0));
+    let segs = 32usize;
+    for i in 0..segs {
+        let frac = (i as f32 + 0.5) / segs as f32;
+        let target_secs = frac * duration;
+        let filled = (i as f32 / segs as f32) <= playhead_pct;
+        let in_loop = song.loop_enabled
+            && target_secs >= song.loop_start_secs
+            && target_secs <= song.loop_end_secs;
+        seek_bar = seek_bar.child(
+            div()
+                .id(SharedString::from(format!("song-seek-seg-{i}")))
+                .flex_1()
+                .h_full()
+                .rounded(px(2.0))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.seek_song_to_secs(target_secs, cx);
+                }))
+                .bg(if filled {
+                    t.accent_primary
+                } else if in_loop {
+                    t.accent_soft
+                } else {
+                    t.surface_elevated
+                }),
+        );
+    }
 
     let mut stem_rows = div().w_full().flex().flex_col().gap(px(8.0));
     for (idx, stem) in song.stems.iter().enumerate() {
         let stem_idx = idx;
+        let vol_pct = (stem.volume * 100.0).round() as u32;
         stem_rows = stem_rows.child(
             div()
                 .w_full()
@@ -463,14 +536,19 @@ fn render_desktop_songs_studio(
                 .rounded(px(7.0))
                 .bg(t.surface_elevated)
                 .border_1()
-                .border_color(t.border_subtle)
+                .border_color(if stem.soloed {
+                    t.accent_primary
+                } else {
+                    t.border_subtle
+                })
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(12.0))
+                .gap(px(10.0))
                 .child(
                     div()
-                        .w(px(110.0))
+                        .w(px(122.0))
+                        .flex_shrink_0()
                         .flex()
                         .flex_row()
                         .items_center()
@@ -485,24 +563,27 @@ fn render_desktop_songs_studio(
                             div()
                                 .text_size(px(12.5))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(t.text_primary)
+                                .text_color(if stem.muted {
+                                    t.text_muted
+                                } else {
+                                    t.text_primary
+                                })
                                 .child(SharedString::from(stem.label.clone())),
                         ),
                 )
                 .child(
                     div()
+                        .flex_shrink_0()
                         .flex()
                         .flex_row()
+                        .items_center()
                         .gap(px(4.0))
                         .child(
                             div()
                                 .id(SharedString::from(format!("stem-mute-{idx}")))
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(st) = this.song_project.stems.get_mut(stem_idx) {
-                                        st.muted = !st.muted;
-                                    }
-                                    cx.notify();
+                                    this.toggle_stem_mute(stem_idx, cx);
                                 }))
                                 .child(segment_item_visual(t, "M", stem.muted, false)),
                         )
@@ -511,19 +592,65 @@ fn render_desktop_songs_studio(
                                 .id(SharedString::from(format!("stem-solo-{idx}")))
                                 .cursor_pointer()
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(st) = this.song_project.stems.get_mut(stem_idx) {
-                                        st.soloed = !st.soloed;
-                                    }
-                                    cx.notify();
+                                    this.toggle_stem_solo(stem_idx, cx);
                                 }))
                                 .child(segment_item_visual(t, "S", stem.soloed, false)),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("stem-vol-dn-{idx}")))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.nudge_stem_volume(stem_idx, -0.10, cx);
+                                }))
+                                .child(segment_item_visual(t, "−", false, false)),
+                        )
+                        .child(
+                            div()
+                                .w(px(34.0))
+                                .flex()
+                                .justify_center()
+                                .font_family(MONO_FONT)
+                                .text_size(px(10.5))
+                                .text_color(t.text_secondary)
+                                .child(SharedString::from(format!("{vol_pct}%"))),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("stem-vol-up-{idx}")))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.nudge_stem_volume(stem_idx, 0.10, cx);
+                                }))
+                                .child(segment_item_visual(t, "+", false, false)),
                         ),
                 )
                 .child(render_stem_waveform(t, stem, playhead_pct)),
         );
     }
 
-    let mut sections_row = div().flex().flex_row().flex_wrap().gap(px(8.0));
+    let mut sections_row = div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.0));
+    sections_row = sections_row.child(
+        div()
+            .id("song-loop-toggle")
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_song_loop(cx)))
+            .child(segment_item_visual(
+                t,
+                if song.loop_enabled {
+                    "↻ Loop ON"
+                } else {
+                    "↻ Loop OFF"
+                },
+                song.loop_enabled,
+                false,
+            )),
+    );
     for sec in &song.sections {
         let start = sec.start_secs;
         let end = sec.end_secs;
@@ -532,24 +659,32 @@ fn render_desktop_songs_studio(
                 .id(SharedString::from(format!("song-sec-{}", sec.id)))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.song_project.loop_start_secs = start;
-                    this.song_project.loop_end_secs = end;
-                    this.song_project.playhead_secs = start;
-                    this.song_project.loop_enabled = true;
-                    cx.notify();
+                    this.activate_song_section(start, end, cx);
                 }))
                 .child(secondary_btn_visual(
                     t,
                     format!(
-                        "⚑ {} ({:.0}s–{:.0}s)",
-                        sec.name, sec.start_secs, sec.end_secs
+                        "⚑ {} ({}–{})",
+                        sec.name,
+                        format_mm_ss(sec.start_secs),
+                        format_mm_ss(sec.end_secs)
                     ),
                 )),
         );
     }
 
+    let play_label = if app.song_loading {
+        "◌ Decoding Stems..."
+    } else if song.playing {
+        "⏸ Pause"
+    } else {
+        "▷ Play Stems"
+    };
+
     div()
         .w_full()
+        .max_w(px(1140.0))
+        .mx_auto()
         .flex()
         .flex_col()
         .gap(px(14.0))
@@ -558,8 +693,10 @@ fn render_desktop_songs_studio(
                 .w_full()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_end()
                 .justify_between()
+                .gap(px(12.0))
                 .child(
                     div()
                         .flex()
@@ -571,8 +708,7 @@ fn render_desktop_songs_studio(
                                 .id("songs-back-to-lib")
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.songs_mixer_open = false;
-                                    cx.notify();
+                                    this.close_song_mixer(cx);
                                 }))
                                 .child(secondary_btn_visual(t, "← Back to Songs")),
                         )
@@ -580,10 +716,10 @@ fn render_desktop_songs_studio(
                             div()
                                 .flex()
                                 .flex_col()
-                                .gap(px(4.0))
+                                .gap(px(2.0))
                                 .child(eyebrow_text(
                                     t,
-                                    "Studio · Local Multi-Track Songs & Stem Mixer",
+                                    format!("{} · {}", song.artist, song.pipeline_label),
                                 ))
                                 .child(page_title(t, song.title.clone())),
                         ),
@@ -592,28 +728,50 @@ fn render_desktop_songs_studio(
                     div()
                         .flex()
                         .flex_row()
+                        .flex_wrap()
+                        .items_center()
                         .gap(px(8.0))
                         .child(accent_badge(t, format!("{} BPM", song.bpm)))
-                        .child(secondary_btn_visual(
-                            t,
-                            format!("Speed {:.0}%", song.playback_rate * 100.0),
-                        ))
+                        .child(
+                            div()
+                                .id("song-seek-back-10")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let t = (this.active_song().playhead_secs - 10.0).max(0.0);
+                                    this.seek_song_to_secs(t, cx);
+                                }))
+                                .child(secondary_btn_visual(t, "−10s")),
+                        )
+                        .child(
+                            div()
+                                .id("song-seek-fwd-10")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let t = this.active_song().playhead_secs + 10.0;
+                                    this.seek_song_to_secs(t, cx);
+                                }))
+                                .child(secondary_btn_visual(t, "+10s")),
+                        )
+                        .child(
+                            div()
+                                .id("song-speed-cycle")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.cycle_song_speed(cx);
+                                }))
+                                .child(secondary_btn_visual(
+                                    t,
+                                    format!("Speed {:.0}%", song.playback_rate * 100.0),
+                                )),
+                        )
                         .child(
                             div()
                                 .id("song-play-toggle")
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.song_project.playing = !this.song_project.playing;
-                                    cx.notify();
+                                    this.toggle_song_playing(cx);
                                 }))
-                                .child(primary_btn_visual(
-                                    t,
-                                    if song.playing {
-                                        "⏸ Pause"
-                                    } else {
-                                        "▷ Play Stems"
-                                    },
-                                )),
+                                .child(primary_btn_visual(t, play_label)),
                         ),
                 ),
         )
@@ -624,11 +782,34 @@ fn render_desktop_songs_studio(
                 .gap(px(10.0))
                 .child(
                     div()
-                        .text_size(px(12.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.text_secondary)
-                        .child("Saved Song Markers & A/B Practice Loops"),
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.text_secondary)
+                                .child(
+                                    "Transport Scrubber & A/B Practice Loops (click bar to seek)",
+                                ),
+                        )
+                        .child(
+                            div()
+                                .font_family(MONO_FONT)
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.text_primary)
+                                .child(SharedString::from(format!(
+                                    "{} / {}",
+                                    format_mm_ss(song.playhead_secs),
+                                    format_mm_ss(song.duration_secs)
+                                ))),
+                        ),
                 )
+                .child(seek_bar)
                 .child(sections_row),
         )
         .child(
@@ -638,10 +819,27 @@ fn render_desktop_songs_studio(
                 .gap(px(10.0))
                 .child(
                     div()
-                        .text_size(px(13.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.text_primary)
-                        .child("6-Stem Isolation Mixer (HT-Demucs / BS-RoFormer)"),
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.text_primary)
+                                .child(SharedString::from(format!(
+                                    "{}-Stem Isolation Mixer ({})",
+                                    song.stems.len(),
+                                    song.pipeline_label
+                                ))),
+                        )
+                        .child(if app.song_loading {
+                            accent_badge(t, "Decoding WAV stems...")
+                        } else {
+                            success_badge(t, "Real-Time Mix Ready")
+                        }),
                 )
                 .child(stem_rows),
         )

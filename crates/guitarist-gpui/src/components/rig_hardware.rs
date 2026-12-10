@@ -37,8 +37,8 @@ pub fn render_amp_head(t: &ThemeTokens, rig: &RigPreset, selected: bool) -> Div 
     };
 
     div()
-        .w(px(248.0))
-        .h(px(156.0))
+        .w(px(236.0))
+        .h(px(152.0))
         .rounded(px(12.0))
         .bg(rgb(0x0010_1116))
         .border(px(if selected { 2.5 } else { 1.5 }))
@@ -152,8 +152,8 @@ pub fn render_speaker_cab(t: &ThemeTokens, rig: &RigPreset, selected: bool) -> D
     };
 
     div()
-        .w(px(164.0))
-        .h(px(156.0))
+        .w(px(154.0))
+        .h(px(152.0))
         .rounded(px(10.0))
         .bg(rgb(0x0012_1216))
         .border(px(if selected { 2.0 } else { 1.5 }))

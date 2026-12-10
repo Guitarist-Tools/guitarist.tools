@@ -24,11 +24,17 @@ guitarist-core = { path = "../guitarist-core" }
 gpui = { version = "0.3", default-features = false }
 gpui_platform = { version = "0.3", default-features = false, features = ["font-kit", "runtime_shaders"] }
 crossbeam-channel = "0.5.17"
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 rig-core = { path = "../rig-core" }
 cpal = { version = "0.18", features = ["realtime"] }
+
+[target.'cfg(not(any(target_family = "wasm", target_os = "ios", target_os = "android")))'.dependencies]
+rusqlite = { version = "0.35", features = ["bundled"] }
+rfd = "0.15"
+symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm", "flac", "mp3"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 js-sys = { version = "0.3", optional = true }

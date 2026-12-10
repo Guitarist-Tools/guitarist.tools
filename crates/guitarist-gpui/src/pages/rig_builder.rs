@@ -55,8 +55,20 @@ pub fn render_rig_builder_page(
                 .gap(px(8.0))
                 .pt(px(4.0))
                 .child(neutral_badge(t, "NAM Ready"))
-                .child(secondary_btn_visual(t, "♪  Audition Chord"))
-                .child(primary_btn_visual(t, "▸  Audition Riff")),
+                .child(
+                    div()
+                        .id("rig-audition-chord-btn")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| this.audition_rig_chord(cx)))
+                        .child(secondary_btn_visual(t, "♪  Audition Chord")),
+                )
+                .child(
+                    div()
+                        .id("rig-audition-riff-btn")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| this.audition_rig_riff(cx)))
+                        .child(primary_btn_visual(t, "▸  Audition Riff")),
+                ),
         );
 
     // Live Play Banner matching `main`'s compact single-row Desktop live strip vs Web constrained notice
@@ -241,11 +253,41 @@ pub fn render_rig_builder_page(
                         .child(SharedString::from(rig.name.clone())),
                 ),
         )
-        .child(secondary_btn_visual(t, "Save Rig"))
-        .child(secondary_btn_visual(t, "Save As New"))
-        .child(secondary_btn_visual(t, "Import"))
-        .child(secondary_btn_visual(t, "Export"))
-        .child(danger_btn_visual(t, "Delete"));
+        .child(
+            div()
+                .id("rig-save-btn")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.save_active_rig(cx)))
+                .child(secondary_btn_visual(t, "Save Rig")),
+        )
+        .child(
+            div()
+                .id("rig-save-new-btn")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.save_rig_as_new(cx)))
+                .child(secondary_btn_visual(t, "Save As New")),
+        )
+        .child(
+            div()
+                .id("rig-import-btn")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.import_rig_from_disk(cx)))
+                .child(secondary_btn_visual(t, "Import")),
+        )
+        .child(
+            div()
+                .id("rig-export-btn")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.export_active_rig(cx)))
+                .child(secondary_btn_visual(t, "Export")),
+        )
+        .child(
+            div()
+                .id("rig-delete-btn")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.delete_active_rig(cx)))
+                .child(danger_btn_visual(t, "Delete")),
+        );
 
     // Signal Chain summary bar
     let chain_bar = panel_card(t)

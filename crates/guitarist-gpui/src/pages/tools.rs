@@ -303,6 +303,7 @@ fn render_fretboard_panel(
                 show_blue_note: app.fretboard_show_blue_note,
                 live_midi_note: audio.pitch.as_ref().map(|p| p.midi_note),
                 shade_caged_box: false,
+                chord_tone_mask: None,
             },
         ))
 }
@@ -326,21 +327,27 @@ fn render_metronome_panel(
             1 => "Soft",
             _ => "Mute",
         };
+        let is_current_beat = app.metronome_playing && app.metronome_beat == idx;
         pulses = pulses.child(
             div()
                 .id(SharedString::from(format!("metro-pulse-{idx}")))
                 .flex_1()
                 .h(px(44.0))
                 .rounded(px(6.0))
-                .bg(t.surface_elevated)
+                .bg(if is_current_beat {
+                    t.accent_soft
+                } else {
+                    t.surface_elevated
+                })
                 .border_1()
-                .border_color(color)
+                .border_color(if is_current_beat {
+                    t.status_warning
+                } else {
+                    color
+                })
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if let Some(slot) = this.metronome_pulses.get_mut(idx) {
-                        *slot = (*slot + 1) % 4;
-                    }
-                    cx.notify();
+                    this.cycle_metronome_pulse(idx, cx);
                 }))
                 .flex()
                 .flex_col()
@@ -401,8 +408,7 @@ fn render_metronome_panel(
                         .id("tools-metro-play")
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.metronome_playing = !this.metronome_playing;
-                            cx.notify();
+                            this.toggle_metronome(cx);
                         }))
                         .child(primary_btn_visual(
                             t,
@@ -412,6 +418,13 @@ fn render_metronome_panel(
                                 "▷  Start Click"
                             },
                         )),
+                )
+                .child(
+                    div()
+                        .id("tools-metro-tap")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| this.tap_tempo(cx)))
+                        .child(secondary_btn_visual(t, "Tap")),
                 )
                 .child(
                     div()

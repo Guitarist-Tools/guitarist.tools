@@ -24,6 +24,9 @@ pub struct FretboardOptions<'a> {
     pub show_blue_note: bool,
     pub live_midi_note: Option<i32>,
     pub shade_caged_box: bool,
+    /// Optional 7-bit chord-tone highlight mask (`bit 0=1, 1=3, 2=5, 3=7, 4=9, 5=11, 6=13`)
+    /// used by Scale Explorer to render filled indigo circles for active chord tones & extensions.
+    pub chord_tone_mask: Option<u8>,
 }
 
 const SINGLE_INLAYS: [u8; 8] = [3, 5, 7, 9, 15, 17, 19, 21];
@@ -132,31 +135,53 @@ pub fn render_fretboard(t: &ThemeTokens, opts: FretboardOptions<'_>) -> Div {
         );
     }
 
-    // Legend footer (`Root`, `Scale Note`, `Pentatonic`)
-    let legend = div()
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(16.0))
-        .pt(px(10.0))
-        .child(legend_dot(t, t.accent_primary, t.accent_primary, "Root"))
-        .child(legend_dot(
-            t,
-            t.fretboard_scale_bg,
-            t.border_strong,
-            "Scale Note",
-        ))
-        .when(opts.highlight_pentatonic, |el| {
-            el.child(legend_dot(
+    // Legend footer (`1`, `Chord Tones & Extensions`, `All Scale` for Scale Explorer; `Root`, `Scale Note`, `Pentatonic` otherwise)
+    let legend = if opts.chord_tone_mask.is_some() {
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(16.0))
+            .pt(px(10.0))
+            .child(legend_dot(t, t.accent_primary, t.text_primary, "1"))
+            .child(legend_dot(
+                t,
+                t.accent_primary,
+                t.accent_primary,
+                "Chord Tones & Extensions",
+            ))
+            .child(legend_dot(
                 t,
                 t.fretboard_scale_bg,
-                t.accent_primary,
-                "Pentatonic",
+                t.border_strong,
+                "All Scale",
             ))
-        })
-        .when(opts.show_blue_note, |el| {
-            el.child(legend_dot(t, t.status_info, t.status_info, "b5 Blue Note"))
-        });
+    } else {
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(16.0))
+            .pt(px(10.0))
+            .child(legend_dot(t, t.accent_primary, t.accent_primary, "Root"))
+            .child(legend_dot(
+                t,
+                t.fretboard_scale_bg,
+                t.border_strong,
+                "Scale Note",
+            ))
+            .when(opts.highlight_pentatonic, |el| {
+                el.child(legend_dot(
+                    t,
+                    t.fretboard_scale_bg,
+                    t.accent_primary,
+                    "Pentatonic",
+                ))
+            })
+            .when(opts.show_blue_note, |el| {
+                el.child(legend_dot(t, t.status_info, t.status_info, "b5 Blue Note"))
+            })
+    };
 
     div()
         .w_full()
@@ -181,6 +206,26 @@ fn render_note_marker(t: &ThemeTokens, midi: u8, opts: FretboardOptions<'_>) -> 
 
     let in_pent = opts.highlight_pentatonic && opts.scale.pentatonic_subset.contains(&rel);
     let in_triad = opts.highlight_triads && opts.scale.triad_intervals.contains(&rel);
+    // Map scale degree index (0..7) to chord-tone mask bit (`1->0, 3->2, 5->4, 7->6, 9->1, 11->3, 13->5`)
+    let is_selected_chord_tone = opts.chord_tone_mask.is_some_and(|mask| {
+        opts.scale
+            .intervals
+            .iter()
+            .position(|&iv| iv == rel)
+            .is_some_and(|deg_idx| {
+                let bit = match deg_idx {
+                    0 => 0, // 1
+                    2 => 1, // 3
+                    4 => 2, // 5
+                    6 => 3, // 7
+                    1 => 4, // 9
+                    3 => 5, // 11
+                    5 => 6, // 13
+                    _ => 7,
+                };
+                bit < 7 && (mask & (1u8 << bit)) != 0
+            })
+    });
 
     let label = if opts.show_notes {
         spell_note(pc, opts.key_root)
@@ -191,10 +236,17 @@ fn render_note_marker(t: &ThemeTokens, midi: u8, opts: FretboardOptions<'_>) -> 
     let (bg, border, text_color) = if is_live {
         (t.status_success, t.status_success, rgb(0x0009_090b).into())
     } else if is_root {
+        let ring = if opts.chord_tone_mask.is_some() {
+            t.text_primary
+        } else {
+            t.accent_primary
+        };
+        (t.accent_primary, ring, t.accent_contrast)
+    } else if is_selected_chord_tone {
         (t.accent_primary, t.accent_primary, t.accent_contrast)
     } else if is_blue {
         (t.status_info, t.status_info, rgb(0x0009_090b).into())
-    } else if in_triad {
+    } else if in_triad && opts.chord_tone_mask.is_none() {
         (t.fretboard_scale_bg, t.text_primary, t.text_primary)
     } else if in_pent {
         (t.fretboard_scale_bg, t.accent_primary, t.text_primary)
@@ -202,7 +254,11 @@ fn render_note_marker(t: &ThemeTokens, midi: u8, opts: FretboardOptions<'_>) -> 
         (t.fretboard_scale_bg, t.border_strong, t.text_secondary)
     };
 
-    let border_w = if in_pent || in_triad || is_live {
+    let border_w = if (is_root && opts.chord_tone_mask.is_some())
+        || in_pent
+        || (in_triad && opts.chord_tone_mask.is_none())
+        || is_live
+    {
         2.0
     } else {
         1.0

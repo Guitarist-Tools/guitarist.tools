@@ -13,6 +13,12 @@ pub struct StemTrack {
     pub muted: bool,
     pub soloed: bool,
     pub peaks: Vec<f32>,
+    #[serde(default)]
+    pub file_path: Option<String>,
+    #[serde(default)]
+    pub is_sub_stem: bool,
+    #[serde(default)]
+    pub size_bytes: u64,
 }
 
 /// Named song marker or saved A/B practice loop section.
@@ -32,6 +38,20 @@ pub struct SongProject {
     pub id: String,
     pub title: String,
     pub artist: String,
+    #[serde(default)]
+    pub album: String,
+    #[serde(default)]
+    pub pipeline_label: String,
+    #[serde(default)]
+    pub output_format: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub has_lead_rhythm_split: bool,
+    #[serde(default)]
+    pub beats_per_bar: u8,
     pub bpm: u32,
     pub duration_secs: f32,
     pub playback_rate: f32,
@@ -45,29 +65,54 @@ pub struct SongProject {
     pub sections: Vec<SongSection>,
 }
 
-/// Builds a rich default Song Studio session for desktop testing and demonstration.
+/// Maps a stem ID (`guitar`, `lead_guitar`, `rhythm_guitar`, `bass`, `drums`, `vocals`, `piano`, `other`)
+/// to its Studio Precision accent color hex.
+pub fn stem_color_hex(stem_id: &str) -> u32 {
+    match stem_id {
+        "guitar" => 0x007a_85ff,
+        "lead_guitar" => 0x00a7_8bfa,
+        "rhythm_guitar" => 0x0060_a5fa,
+        "bass" => 0x0034_d399,
+        "drums" => 0x00fb_bf24,
+        "vocals" => 0x0038_bdf8,
+        "piano" => 0x00c0_84fc,
+        _ => 0x00a1_a1aa,
+    }
+}
+
+/// Builds deterministic placeholder waveform peaks while real stem PCM peaks are being decoded.
+pub fn placeholder_stem_peaks(seed: f32, bins: usize) -> Vec<f32> {
+    (0..bins)
+        .map(|i| {
+            let x = i as f32 * 0.27 + seed;
+            (0.22 + 0.68 * (x.sin().abs() * 0.7 + (x * 2.1).cos().abs() * 0.3)).clamp(0.08, 1.0)
+        })
+        .collect()
+}
+
+/// Builds a rich default Song Studio session for web/mobile demo or when no local songs exist yet.
 pub fn demo_song_project() -> SongProject {
-    let make_peaks = |seed: f32| -> Vec<f32> {
-        (0..64)
-            .map(|i| {
-                let x = i as f32 * 0.31 + seed;
-                (0.25 + 0.65 * (x.sin().abs() * 0.7 + (x * 2.3).cos().abs() * 0.3)).clamp(0.08, 1.0)
-            })
-            .collect()
-    };
+    let make_peaks = |seed: f32| placeholder_stem_peaks(seed, 64);
 
     SongProject {
         id: "song-seek-destroy".to_string(),
         title: "Seek & Destroy — Rhythm Study".to_string(),
         artist: "Studio Stem Demo".to_string(),
+        album: "Desktop Multi-Track Demo".to_string(),
+        pipeline_label: "MDX-Net HQ4 + HT-Demucs 6s".to_string(),
+        output_format: "WAV".to_string(),
+        status: "Ready".to_string(),
+        created_at: "Demo".to_string(),
+        has_lead_rhythm_split: true,
+        beats_per_bar: 4,
         bpm: 104,
         duration_secs: 214.0,
         playback_rate: 1.0,
         pitch_semitones: 0,
-        loop_enabled: true,
+        loop_enabled: false,
         loop_start_secs: 18.0,
         loop_end_secs: 42.0,
-        playhead_secs: 24.5,
+        playhead_secs: 0.0,
         playing: false,
         stems: vec![
             StemTrack {
@@ -78,6 +123,9 @@ pub fn demo_song_project() -> SongProject {
                 muted: false,
                 soloed: false,
                 peaks: make_peaks(0.4),
+                file_path: None,
+                is_sub_stem: false,
+                size_bytes: 0,
             },
             StemTrack {
                 id: "bass".to_string(),
@@ -87,6 +135,9 @@ pub fn demo_song_project() -> SongProject {
                 muted: false,
                 soloed: false,
                 peaks: make_peaks(1.2),
+                file_path: None,
+                is_sub_stem: false,
+                size_bytes: 0,
             },
             StemTrack {
                 id: "drums".to_string(),
@@ -96,6 +147,9 @@ pub fn demo_song_project() -> SongProject {
                 muted: false,
                 soloed: false,
                 peaks: make_peaks(2.7),
+                file_path: None,
+                is_sub_stem: false,
+                size_bytes: 0,
             },
             StemTrack {
                 id: "vocals".to_string(),
@@ -105,6 +159,9 @@ pub fn demo_song_project() -> SongProject {
                 muted: false,
                 soloed: false,
                 peaks: make_peaks(3.9),
+                file_path: None,
+                is_sub_stem: false,
+                size_bytes: 0,
             },
             StemTrack {
                 id: "piano".to_string(),
@@ -114,6 +171,9 @@ pub fn demo_song_project() -> SongProject {
                 muted: true,
                 soloed: false,
                 peaks: make_peaks(5.1),
+                file_path: None,
+                is_sub_stem: false,
+                size_bytes: 0,
             },
             StemTrack {
                 id: "other".to_string(),
@@ -123,6 +183,9 @@ pub fn demo_song_project() -> SongProject {
                 muted: false,
                 soloed: false,
                 peaks: make_peaks(6.3),
+                file_path: None,
+                is_sub_stem: false,
+                size_bytes: 0,
             },
         ],
         sections: vec![

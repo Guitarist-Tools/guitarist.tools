@@ -439,15 +439,15 @@ fn render_jam_ready_workspace(
             neutral_badge(t, "40 ms real-time budget · Idle")
         }));
 
-    // Accompaniment Band Role Card (7 role cards matching JamControlsPanel.tsx)
-    let mut role_grid = div().w_full().flex().flex_row().flex_wrap().gap(px(10.0));
+    // Accompaniment Band Role Card (6 role cards on Row 1 + Full Band on Row 2, matching JamControlsPanel.tsx)
+    let mut role_grid = div().w_full().flex().flex_row().flex_wrap().gap(px(8.0));
     for role in JamRole::ALL {
         let active = settings.role == role;
         role_grid = role_grid.child(
             div()
                 .id(SharedString::from(format!("jam-role-{}", role.api_id())))
-                .w(px(154.0))
-                .p(px(12.0))
+                .w(px(144.0))
+                .p(px(10.0))
                 .rounded(px(8.0))
                 .bg(if active {
                     t.accent_soft

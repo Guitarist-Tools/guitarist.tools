@@ -394,8 +394,7 @@ pub fn render_exercises_page(
                 .id(SharedString::from(format!("ex-snd-{snd}")))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.metronome_sound = snd;
-                    cx.notify();
+                    this.set_metronome_sound(snd, cx);
                 }))
                 .child(segment_item_visual(t, snd, active, false)),
         );
@@ -409,8 +408,7 @@ pub fn render_exercises_page(
                 .id(SharedString::from(format!("ex-sub-{sub}")))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.metronome_subdiv = sub;
-                    cx.notify();
+                    this.set_metronome_subdiv(sub, cx);
                 }))
                 .child(segment_item_visual(t, sub, active, false)),
         );
@@ -544,10 +542,66 @@ pub fn render_exercises_page(
                         .flex_row()
                         .flex_wrap()
                         .gap(px(5.0))
-                        .child(segment_item_visual(t, "Continuous", app.exercise_cycle_idx == 0, false))
-                        .child(segment_item_visual(t, "2 Play · 1 Rest", app.exercise_cycle_idx == 1, false))
-                        .child(segment_item_visual(t, "2 Play · 2 Rest", app.exercise_cycle_idx == 2, false))
-                        .child(segment_item_visual(t, "4 Play · 1 Rest", app.exercise_cycle_idx == 3, false)),
+                        .child(
+                            div()
+                                .id("ex-cycle-0")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.exercise_cycle_idx = 0;
+                                    cx.notify();
+                                }))
+                                .child(segment_item_visual(
+                                    t,
+                                    "Continuous",
+                                    app.exercise_cycle_idx == 0,
+                                    false,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("ex-cycle-1")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.exercise_cycle_idx = 1;
+                                    cx.notify();
+                                }))
+                                .child(segment_item_visual(
+                                    t,
+                                    "2 Play · 1 Rest",
+                                    app.exercise_cycle_idx == 1,
+                                    false,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("ex-cycle-2")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.exercise_cycle_idx = 2;
+                                    cx.notify();
+                                }))
+                                .child(segment_item_visual(
+                                    t,
+                                    "2 Play · 2 Rest",
+                                    app.exercise_cycle_idx == 2,
+                                    false,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("ex-cycle-3")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.exercise_cycle_idx = 3;
+                                    cx.notify();
+                                }))
+                                .child(segment_item_visual(
+                                    t,
+                                    "4 Play · 1 Rest",
+                                    app.exercise_cycle_idx == 3,
+                                    false,
+                                )),
+                        ),
                 ),
         )
         .child(
@@ -562,8 +616,7 @@ pub fn render_exercises_page(
                         .flex_1()
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.metronome_playing = !this.metronome_playing;
-                            cx.notify();
+                            this.toggle_metronome(cx);
                         }))
                         .child(primary_btn_visual(
                             t,
@@ -613,6 +666,7 @@ pub fn render_exercises_page(
                         show_blue_note: false,
                         live_midi_note: audio.pitch.as_ref().map(|p| p.midi_note),
                         shade_caged_box: true,
+                        chord_tone_mask: None,
                     },
                 ))
         }

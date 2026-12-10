@@ -203,10 +203,18 @@ pub fn render_session_page(
                         .flex()
                         .flex_row()
                         .gap(px(8.0))
-                        .child(div().size(px(10.0)).rounded(px(5.0)).bg(t.border_strong))
-                        .child(div().size(px(10.0)).rounded(px(5.0)).bg(t.border_strong))
-                        .child(div().size(px(10.0)).rounded(px(5.0)).bg(t.border_strong))
-                        .child(div().size(px(10.0)).rounded(px(5.0)).bg(t.border_strong)),
+                        .children((0..4usize).map(|b| {
+                            let lit = app.metronome_playing && app.metronome_beat % 4 == b;
+                            div().size(px(10.0)).rounded(px(5.0)).bg(if lit {
+                                if b == 0 {
+                                    t.status_warning
+                                } else {
+                                    t.accent_primary
+                                }
+                            } else {
+                                t.border_strong
+                            })
+                        })),
                 )
                 .child(
                     div()
@@ -314,8 +322,7 @@ pub fn render_session_page(
                                 .id("sess-start-click")
                                 .cursor_pointer()
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.metronome_playing = !this.metronome_playing;
-                                    cx.notify();
+                                    this.toggle_metronome(cx);
                                 }))
                                 .child(primary_btn_visual(
                                     t,
@@ -326,7 +333,13 @@ pub fn render_session_page(
                                     },
                                 )),
                         )
-                        .child(secondary_btn_visual(t, "Tap"))
+                        .child(
+                            div()
+                                .id("sess-tap-btn")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| this.tap_tempo(cx)))
+                                .child(secondary_btn_visual(t, "Tap")),
+                        )
                         .child(
                             div()
                                 .id("sess-log-bpm")
@@ -347,36 +360,22 @@ pub fn render_session_page(
                 .items_center()
                 .justify_between()
                 .gap(px(8.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(px(4.0))
-                        .child(segment_item_visual(
-                            t,
-                            "1/4",
-                            app.metronome_subdiv == "1/4",
-                            false,
-                        ))
-                        .child(segment_item_visual(
-                            t,
-                            "1/8",
-                            app.metronome_subdiv == "1/8",
-                            false,
-                        ))
-                        .child(segment_item_visual(
-                            t,
-                            "1/8T",
-                            app.metronome_subdiv == "1/8T",
-                            false,
-                        ))
-                        .child(segment_item_visual(
-                            t,
-                            "1/16",
-                            app.metronome_subdiv == "1/16",
-                            false,
-                        )),
-                )
+                .child(div().flex().flex_row().gap(px(4.0)).children(
+                    ["1/4", "1/8", "1/8T", "1/16"].into_iter().map(|sub| {
+                        div()
+                            .id(SharedString::from(format!("sess-sub-{sub}")))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.set_metronome_subdiv(sub, cx);
+                            }))
+                            .child(segment_item_visual(
+                                t,
+                                sub,
+                                app.metronome_subdiv == sub,
+                                false,
+                            ))
+                    }),
+                ))
                 .child(
                     div()
                         .flex()
@@ -384,24 +383,20 @@ pub fn render_session_page(
                         .items_center()
                         .gap(px(6.0))
                         .child(select_box_visual(t, "4/4"))
-                        .child(segment_item_visual(
-                            t,
-                            "Wood",
-                            app.metronome_sound == "Wood",
-                            false,
-                        ))
-                        .child(segment_item_visual(
-                            t,
-                            "Click",
-                            app.metronome_sound == "Click",
-                            false,
-                        ))
-                        .child(segment_item_visual(
-                            t,
-                            "Bell",
-                            app.metronome_sound == "Bell",
-                            false,
-                        )),
+                        .children(["Wood", "Click", "Bell"].into_iter().map(|snd| {
+                            div()
+                                .id(SharedString::from(format!("sess-snd-{snd}")))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.set_metronome_sound(snd, cx);
+                                }))
+                                .child(segment_item_visual(
+                                    t,
+                                    snd,
+                                    app.metronome_sound == snd,
+                                    false,
+                                ))
+                        })),
                 ),
         );
 
@@ -514,6 +509,7 @@ pub fn render_session_page(
                 show_blue_note: false,
                 live_midi_note: audio.pitch.as_ref().map(|p| p.midi_note),
                 shade_caged_box: true,
+                chord_tone_mask: None,
             },
         ));
 

@@ -359,6 +359,7 @@ pub fn render_scale_explorer_page(
                 show_blue_note: app.scale_explorer_category == 3,
                 live_midi_note: audio.pitch.as_ref().map(|p| p.midi_note),
                 shade_caged_box: false,
+                chord_tone_mask: Some(app.scale_chord_tone_mask),
             },
         ));
 

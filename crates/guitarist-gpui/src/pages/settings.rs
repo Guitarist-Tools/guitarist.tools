@@ -256,6 +256,80 @@ pub fn render_settings_page(
     let models_card = if app.capabilities.is_track_extraction_available {
         let jam_ready = app.jam_status.python_ready;
         let mrt3_installed = app.jam_status.model_installed;
+        let cached_bytes: u64 = app
+            .desktop_persistence
+            .installed_models
+            .iter()
+            .filter(|m| m.installed)
+            .map(|m| m.size_bytes)
+            .sum::<u64>()
+            + if mrt3_installed {
+                app.jam_status.model_bytes
+            } else {
+                0
+            };
+        let cached_label = if cached_bytes > 0 {
+            format!(
+                "Cached Models: {}",
+                crate::desktop_data::format_bytes(cached_bytes)
+            )
+        } else {
+            "Cached Models: 0 B".to_string()
+        };
+        let installed_count = app
+            .desktop_persistence
+            .installed_models
+            .iter()
+            .filter(|m| m.installed)
+            .count();
+        let mut model_rows = div().w_full().flex().flex_col().gap(px(8.0));
+        for model in &app.desktop_persistence.installed_models {
+            model_rows = model_rows.child(
+                div()
+                    .w_full()
+                    .px(px(12.0))
+                    .py(px(10.0))
+                    .rounded(px(8.0))
+                    .bg(t.surface_elevated)
+                    .border_1()
+                    .border_color(t.border_subtle)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(t.text_primary)
+                                    .child(SharedString::from(model.name.clone())),
+                            )
+                            .child(
+                                div()
+                                    .font_family(crate::theme::MONO_FONT)
+                                    .text_size(px(11.0))
+                                    .text_color(t.text_muted)
+                                    .child(SharedString::from(model.path_label.clone())),
+                            ),
+                    )
+                    .child(if model.installed {
+                        crate::components::controls::success_badge(
+                            t,
+                            format!(
+                                "Installed · {}",
+                                crate::desktop_data::format_bytes(model.size_bytes)
+                            ),
+                        )
+                    } else {
+                        neutral_badge(t, "Not downloaded")
+                    }),
+            );
+        }
         Some(
             panel_card(t)
                 .flex()
@@ -277,7 +351,7 @@ pub fn render_settings_page(
                             div()
                                 .text_size(px(12.5))
                                 .text_color(t.text_secondary)
-                                .child("Zero host prerequisites required. Manage bundled audio/AI runtimes and download or remove offline stem-separation and Magenta MRT3 AI Jam models stored inside your Desktop data folder."),
+                                .child("Zero host prerequisites required. Manage bundled audio/AI runtimes and offline stem-separation & Magenta MRT3 AI Jam models stored inside your Desktop data folder."),
                         ),
                 )
                 .child(
@@ -287,7 +361,21 @@ pub fn render_settings_page(
                         .flex_wrap()
                         .items_center()
                         .gap(px(8.0))
-                        .child(secondary_btn_visual(t, "↻ Reinstall Separation Runtime"))
+                        .child(
+                            div()
+                                .id("set-refresh-models-btn")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(ref dir) = this.desktop_persistence.data_dir {
+                                        this.desktop_persistence.installed_models =
+                                            crate::desktop_data::scan_installed_models(dir);
+                                        this.status_toast =
+                                            Some("Rescanned models_cache/".to_string());
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(secondary_btn_visual(t, "↻ Refresh Models")),
+                        )
                         .child(
                             div()
                                 .id("set-install-jam-rt")
@@ -297,8 +385,7 @@ pub fn render_settings_page(
                                     cx.notify();
                                 }))
                                 .child(secondary_btn_visual(t, "✦ Install AI Jam Runtime")),
-                        )
-                        .child(secondary_btn_visual(t, "↻ Refresh")),
+                        ),
                 )
                 .child(
                     div()
@@ -312,73 +399,23 @@ pub fn render_settings_page(
                         ))
                         .child(crate::components::controls::success_badge(
                             t,
-                            "AI Separation Runtime: Ready",
+                            format!("Local Models: {installed_count} installed"),
                         ))
                         .child(if jam_ready {
                             crate::components::controls::success_badge(t, "AI Jam Runtime: Ready")
                         } else {
                             neutral_badge(t, "AI Jam Runtime: Not Installed")
                         })
-                        .child(neutral_badge(
-                            t,
-                            if mrt3_installed {
-                                "Cached Models: 3.74 GB"
-                            } else {
-                                "Cached Models: 326 MB"
-                            },
-                        )),
+                        .child(neutral_badge(t, cached_label)),
                 )
                 .child(
                     div()
                         .font_family(crate::theme::MONO_FONT)
                         .text_size(px(10.0))
                         .text_color(t.text_muted)
-                        .child("CORE STEM SEPARATION & BEAT TRACKING"),
+                        .child("CORE STEM SEPARATION & BEAT TRACKING (MODELS_CACHE)"),
                 )
-                .child(
-                    div()
-                        .w_full()
-                        .p(px(12.0))
-                        .rounded(px(8.0))
-                        .bg(t.surface_elevated)
-                        .border_1()
-                        .border_color(t.border_subtle)
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.0))
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_row()
-                                        .items_center()
-                                        .gap(px(8.0))
-                                        .child(
-                                            div()
-                                                .text_size(px(13.5))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(t.text_primary)
-                                                .child("HT-Demucs 6-Stem"),
-                                        )
-                                        .child(crate::components::controls::success_badge(
-                                            t,
-                                            "Installed · 326 MB",
-                                        )),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(12.0))
-                                        .text_color(t.text_secondary)
-                                        .child("6-stem guitar/bass/drums/vocals/piano/other separation"),
-                                ),
-                        )
-                        .child(div().text_size(px(12.0)).text_color(t.text_muted).child("Remove")),
-                )
+                .child(model_rows)
                 .child(
                     div()
                         .font_family(crate::theme::MONO_FONT)

@@ -257,7 +257,7 @@ pub fn render_chords_page(
         || panel_card(t).child("Add a chord to begin"),
         |step| {
             let root_name = CHORD_NOTE_NAMES[usize::from(step.root_pc % 12)];
-            let mut quality_grid = div().w_full().flex().flex_row().flex_wrap().gap(px(8.0));
+            let mut quality_grid = div().w_full().flex().flex_row().flex_wrap().gap(px(6.0));
             for q in CHORD_QUALITIES
                 .iter()
                 .filter(|q| app.chord_palette == ChordPalette::Jazz || q.classic)
@@ -267,9 +267,10 @@ pub fn render_chords_page(
                 quality_grid = quality_grid.child(
                     div()
                         .id(SharedString::from(format!("chord-qual-{qid}")))
-                        .min_w(px(92.0))
-                        .px(px(10.0))
-                        .py(px(8.0))
+                        .flex_1()
+                        .min_w(px(74.0))
+                        .px(px(8.0))
+                        .py(px(7.0))
                         .rounded(px(7.0))
                         .bg(if is_sel {
                             t.accent_soft
@@ -730,6 +731,13 @@ fn render_chord_diagram_card(
                                 .text_size(px(12.0))
                                 .text_color(t.text_muted)
                                 .child(SharedString::from(format!("Shapes · {}", shapes.len()))),
+                        )
+                        .child(
+                            div()
+                                .id("chord-strum-btn")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| this.strum_active_chord(cx)))
+                                .child(primary_btn_visual(t, "♪ Strum")),
                         )
                         .child(
                             div()

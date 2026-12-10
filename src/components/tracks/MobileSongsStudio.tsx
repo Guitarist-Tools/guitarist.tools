@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useI18n } from '../../i18n/useI18n';
 import { deleteSyncedSong, getDeviceSyncStatus, type DeviceSyncStatus } from '../../sync/syncApi';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
@@ -28,9 +29,10 @@ export function MobileSongsStudio({
   previewApiBaseUrl,
 }: MobileSongsStudioProps) {
   const { t } = useI18n();
+  const [searchParams] = useSearchParams();
   const [syncStatus, setSyncStatus] = useState<DeviceSyncStatus | null>(null);
   const [jobs, setJobs] = useState<TrackJobRecord[]>(() => (previewJobs ? [...previewJobs] : []));
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(() => searchParams.get('song'));
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<TrackJobRecord | null>(null);
   const [loading, setLoading] = useState(!previewJobs);

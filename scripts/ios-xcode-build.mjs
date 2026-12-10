@@ -93,17 +93,27 @@ const assetsDir = path.join(appleDir, 'assets');
 fs.rmSync(assetsDir, { recursive: true, force: true });
 fs.cpSync(distDir, assetsDir, { recursive: true });
 
-// 3. Build Rust staticlib for the active iOS target.
-const cargoArgs = ['build', '--manifest-path', cargoManifest, '--target', rustTarget, '--lib'];
+// 3. Build Rust staticlib for the active iOS target with `tauri/custom-protocol` enabled
+// so standalone Xcode `debug` Run builds load the embedded `dist/` bundle directly on device
+// without requiring a running Vite dev server.
+const cargoArgs = [
+  'build',
+  '--manifest-path',
+  cargoManifest,
+  '--target',
+  rustTarget,
+  '--lib',
+  '--features',
+  'tauri/custom-protocol',
+];
 if (isRelease) cargoArgs.push('--release');
 const cargoStatus = run('cargo', cargoArgs);
 if (cargoStatus !== 0) process.exit(cargoStatus);
 
 const profileDir = isRelease ? 'release' : 'debug';
+const cargoTargetDir = process.env.CARGO_TARGET_DIR || path.join(repoRoot, 'src-tauri', 'target');
 const builtLib = path.join(
-  repoRoot,
-  'src-tauri',
-  'target',
+  cargoTargetDir,
   rustTarget,
   profileDir,
   'libguitarist_tools_desktop_lib.a',

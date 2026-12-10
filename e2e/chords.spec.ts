@@ -85,7 +85,33 @@ test('keeps the chord and scale controls within a phone viewport', async ({ page
   await assertLayoutAndControlGeometry(page, 'Chords on mobile', { maxSelectHeightPx: 50 });
 });
 
-test('keeps the seven-string major ninth in its slot when adding or removing the sharp eleven', async ({ page }) => {
+test('stacks full-width chord panels and lets the page scroll through shapes on desktop and phone', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/chords');
+  await page.getByRole('radio', { name: 'Jazz', exact: true }).click();
+  await page.getByRole('radio', { name: 'Extensions', exact: true }).click();
+  const picker = page.getByRole('group', { name: 'Choose a shape' });
+  const sequence = page.getByRole('region', { name: 'Sequence', exact: true });
+  const builder = page.getByRole('heading', { name: 'Chord builder' }).locator('../..');
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const bounds = await sequence.boundingBox();
+    const top = await builder.boundingBox();
+    const bottom = await picker.locator('..').boundingBox();
+    if (!bounds || !top || !bottom) throw new Error('Expected visible sequence, builder and shape panels');
+    for (const panel of [top, bottom]) {
+      expect(panel.x).toBeCloseTo(bounds.x);
+      expect(panel.width).toBeCloseTo(bounds.width);
+    }
+    expect(bottom.y).toBeGreaterThan(top.y + top.height);
+    const scrollers = await picker.evaluate(field => [field, ...field.querySelectorAll('*')].filter(
+      el => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight,
+    ).length);
+    expect(scrollers).toBe(0);
+  }
+});
+
+test('keeps the seven-string sharp eleven beside its four-note V-2 source across edits and reload', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/chords');
   await page.getByLabel('Open sequence').selectOption('blank');
@@ -100,21 +126,51 @@ test('keeps the seven-string major ninth in its slot when adding or removing the
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.reload();
 
-  const options = page.getByRole('group', { name: 'Choose a shape' }).locator('label');
   const extended = 'x x 6 5 7 6 5';
   const basic = 'x x 6 5 7 6 x';
-  const card = options.filter({ has: page.getByText(extended, { exact: true }) });
-  await card.click();
-  const slot = (await options.locator('code').allTextContents()).indexOf(extended);
-  expect(slot).toBeGreaterThan(0);
+  const family = page.getByRole('group', { name: 'V-2 · Drop 2', exact: true });
+  const variation = family.locator('label').filter({ has: page.getByText(extended, { exact: true }) });
+  const original = family.getByRole('radio', { name: new RegExp(basic) });
+  await variation.click();
   await major9.click();
-  await expect(options.nth(slot).getByRole('radio')).toBeChecked();
-  await expect(options.nth(slot).locator('code')).toHaveText(basic);
-  await expect(page.locator('figcaption')).toContainText('Shell + 9 · Drop 2');
+  await expect(original).toBeChecked();
+  await expect(page.locator('figcaption')).toContainText('V-2 · Shell + 9 · Drop 2');
   await sharp11.click();
-  await expect(options.nth(slot).getByRole('radio')).toBeChecked();
-  await expect(options.nth(slot).locator('code')).toHaveText(extended);
-  await expect(page.locator('figcaption')).toContainText('Shell + 9, ♯11');
+  await expect(variation.getByRole('radio')).toBeChecked();
+  await expect(variation.getByText('+ ♯11', { exact: true })).toBeVisible();
+  await expect(page.locator('figcaption')).toContainText('V-2 + ♯11');
+  const source = variation.locator('xpath=preceding-sibling::*[1]');
+  await expect(source).toContainText('Four-note source');
+  await expect(source.locator('code')).toHaveText(basic);
+  await expect(source.locator('input, button')).toHaveCount(0);
+  const from = await source.boundingBox();
+  const to = await variation.boundingBox();
+  if (!from || !to) throw new Error('Expected both source and variation on screen');
+  expect(to.y).toBeCloseTo(from.y);
+  expect(to.x).toBeGreaterThanOrEqual(from.x + from.width);
+  expect(to.x - (from.x + from.width)).toBeLessThan(16);
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.reload();
+  await expect(variation.getByRole('radio')).toBeChecked();
+  await expect(source.locator('code')).toHaveText(basic);
+  await major9.click();
+  await expect(original).toBeChecked();
+
+  // The same five notes can also come from adding the ninth to a different four-note shape.
+  await sharp11.click();
+  await page.getByRole('radio', { name: 'Major 7 sharp 11', exact: true }).click();
+  const alternateSource = 'x x 6 5 7 x 5';
+  const v3 = page.getByRole('group', { name: 'V-3', exact: true });
+  await expect(v3.getByRole('radio', { name: new RegExp(alternateSource) })).toBeChecked();
+  await sharp11.click();
+  const fromV3 = v3.locator('label').filter({ has: page.getByText(extended, { exact: true }) });
+  await expect(fromV3.getByRole('radio')).toBeChecked();
+  await expect(fromV3.getByText('+ 9', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.reload();
+  await expect(fromV3.getByRole('radio')).toBeChecked();
+  await expect(fromV3.locator('..').getByText(alternateSource, { exact: true })).toBeVisible();
 });
 
 test('builds and reorders a slash chord and a polychord from the Studio sidebar', async ({ page }) => {

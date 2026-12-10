@@ -74,7 +74,7 @@
 
   .qualityGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.8rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.5rem), 1fr));
     gap: var(--space-1);
   }
 
@@ -236,22 +236,67 @@
     font-weight: var(--weight-semibold);
   }
 
+  .shapeField {
+    container: picker / inline-size;
+  }
+  .systemLink {
+    display: inline-block;
+    margin-block-end: var(--space-2);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    text-underline-offset: 0.18em;
+  }
+  .family + .family { margin-block-start: var(--space-4); }
+  .family h3 {
+    margin-block: 0 var(--space-2);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+  }
   .shapeChoices {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
     gap: var(--space-2);
   }
 
-  .shapeChoice {
+  .relatedShapes {
+    --max-span: 1;
+    display: grid;
+    grid-column: span min(var(--max-span), var(--shape-count));
+    grid-template-columns: repeat(min(var(--max-span), var(--shape-count)), minmax(0, 1fr));
+    gap: var(--space-1);
+    padding: 2px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--control-radius);
+    background: var(--surface-sunken);
+  }
+  /* Use the same tracks for each source and its variations as for the surrounding cards. */
+  @container picker (min-width: 19.5rem) { .relatedShapes { --max-span: 2; } }
+  @container picker (min-width: 29.5rem) { .relatedShapes { --max-span: 3; } }
+  @container picker (min-width: 39.5rem) { .relatedShapes { --max-span: 4; } }
+
+  .shapeChoice,
+  .sourceChoice {
     display: grid;
     grid-template-columns: 2.85rem minmax(0, 1fr);
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1) var(--space-2);
     padding: var(--space-2);
+    align-content: center;
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
   }
 
+  .sourceChoice {
+    border-radius: var(--control-radius);
+    color: var(--text-secondary);
+  }
+  .relation,
+  .shapeTab { grid-column: 1 / -1; }
+  .relation {
+    padding-inline-end: 0.6rem;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
   .shapeChoice input {
     position: absolute;
     inset-block-start: 0.35rem;
@@ -309,11 +354,11 @@
     font-weight: var(--weight-semibold);
   }
   .shapeDescription span,
-  .shapeDescription code {
+  .shapeTab {
     color: var(--text-secondary);
     font-size: var(--text-2xs);
   }
-  .shapeDescription code {
+  .shapeTab {
     font-family: var(--font-mono);
   }
   .empty {

@@ -1,6 +1,7 @@
 import { getChordQuality, type ChordShape, type ChordSpec } from './chordVoicings';
 import { CHORD_TONE_CHIPS } from './scaleCatalog';
 import type { GuitarTuningConfig } from './tuning';
+import { getVoicingGroup } from './vSystem';
 
 type VoicingFamily =
   | { kind: 'shell'; extensions: string[] }
@@ -32,14 +33,8 @@ export function identifyVoicingFamilies(
     }
   }
 
-  // Undo a single octave drop and inspect which voice the bass occupied in close position.
-  if (pitches.length === 4) {
-    const raisedBass = pitches[0]! + 12;
-    const closed = [...pitches.slice(1), raisedBass].sort((a, b) => a - b);
-    if (closed[3]! - closed[0]! < 12) {
-      if (closed[2] === raisedBass) families.push({ kind: 'drop2' });
-      if (closed[1] === raisedBass) families.push({ kind: 'drop3' });
-    }
-  }
+  const group = getVoicingGroup(pitches);
+  if (group === 2) families.push({ kind: 'drop2' });
+  if (group === 4) families.push({ kind: 'drop3' });
   return families;
 }

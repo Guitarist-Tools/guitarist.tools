@@ -203,11 +203,11 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
 
       {step && (
         <>
-          <ChordEditor tuning={sequence.tuning} chord={step.spec} frets={step.frets} numFrets={numFrets}
+          <ChordEditor key={step.id} sourceFrets={step.sourceFrets} tuning={sequence.tuning} chord={step.spec} frets={step.frets} numFrets={numFrets}
             initialPalette={data.workspaceMode?.profile === 'advanced' ? 'jazz' : 'classic'}
             leftHanded={data.leftHandedMode}
-            onChordChange={(spec, frets) => updateStep({ spec, frets })}
-            onShapeChange={(frets) => updateStep({ frets })} />
+            onChordChange={(spec, frets, sourceFrets) => updateStep({ spec, frets, sourceFrets })}
+            onShapeChange={(frets, sourceFrets) => updateStep({ frets, sourceFrets })} />
           <ChordScaleOverlay value={step.overlay} onChange={(overlay) => updateStep({ overlay })}
             rootPc={step.spec.rootPc} tuning={sequence.tuning} frets={step.frets}
             numFrets={numFrets} leftHanded={data.leftHandedMode} />

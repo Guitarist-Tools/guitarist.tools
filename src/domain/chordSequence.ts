@@ -1,4 +1,4 @@
-import { CHORD_QUALITIES, type ChordSpec } from './chordVoicings';
+import { CHORD_QUALITIES, type ChordShape, type ChordSpec } from './chordVoicings';
 import { SCALE_FAMILIES, type HarmonicSelection } from './scaleCatalog';
 import {
   MAX_OPEN_STRING_MIDI,
@@ -13,7 +13,9 @@ export interface SequenceChord {
   readonly id: string;
   readonly spec: ChordSpec;
   /** One fret per string, high to low. Null inside the array mutes that string. */
-  readonly frets: readonly (number | null)[] | null;
+  readonly frets: ChordShape['frets'] | null;
+  /** Exact four-note source of an added-extension shape, in the same tuning. */
+  readonly sourceFrets?: ChordShape['frets'];
   readonly overlay: ChordScaleSelection | null;
 }
 
@@ -73,10 +75,16 @@ function parseChord(value: unknown, stringCount: number): SequenceChord | null {
     && frets.length === stringCount
     && frets.some((fret) => fret !== null)
     && frets.every((fret) => fret === null || isIntegerIn(fret, 0, 24));
+  const source = value.sourceFrets;
+  const hasSource = usable && Array.isArray(source) && source.length === stringCount
+    && source.filter((fret) => fret !== null).length === 4
+    && source.every((fret, i) => fret === null || fret === frets[i])
+    && frets.some((fret, i) => fret !== null && source[i] === null);
   return {
     id: value.id,
     spec: value.spec,
     frets: usable ? frets : null,
+    ...(hasSource ? { sourceFrets: source } : {}),
     overlay: isOverlay(value.overlay) ? value.overlay : null,
   };
 }

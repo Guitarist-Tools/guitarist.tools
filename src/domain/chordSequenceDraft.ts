@@ -17,15 +17,17 @@ export function chordNeckFrets(data: PracticeData, tuning: GuitarTuningConfig): 
 }
 
 export function retuneSequence(sequence: ChordSequence, tuning: GuitarTuningConfig, numFrets: FretCountOption): ChordSequence {
+  const sameStrings = tuning.stringCount === sequence.tuning.stringCount
+    && tuning.midiNotes.every((midi, i) => midi === sequence.tuning.midiNotes[i]);
   return {
     ...sequence,
     tuning,
-    chords: sequence.chords.map((chord) => ({
-      ...chord,
-      frets: chord.frets && isChordShapeValid(chord.spec, tuning, { frets: chord.frets }, numFrets)
+    chords: sequence.chords.map((chord) => {
+      const frets = chord.frets && isChordShapeValid(chord.spec, tuning, { frets: chord.frets }, numFrets)
         ? chord.frets
-        : findChordVoicings(chord.spec, tuning, 1, numFrets)[0]?.frets ?? null,
-    })),
+        : findChordVoicings(chord.spec, tuning, 1, numFrets)[0]?.frets ?? null;
+      return { ...chord, frets, sourceFrets: sameStrings && frets === chord.frets ? chord.sourceFrets : undefined };
+    }),
   };
 }
 

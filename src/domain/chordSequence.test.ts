@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createInitialPracticeData, normalizePracticeData } from '../state/storage';
 import { parseBackup, serializeBackup } from './backup';
 import { normalizeChordSequences, scaleForMode, type ChordSequence } from './chordSequence';
+import { retuneSequence } from './chordSequenceDraft';
 import { resolveHarmonicCollection } from './scaleCatalog';
-import { DEFAULT_GUITAR_TUNING_CONFIG } from './tuning';
+import { DEFAULT_GUITAR_TUNING_CONFIG, getTuningConfigByPresetId } from './tuning';
 
 // String order matches the tuning model: high E first.
 const cadence: ChordSequence = {
@@ -19,6 +20,14 @@ const cadence: ChordSequence = {
       frets: [null, 3, 4, 3, 4, null], overlay: scaleForMode(1, 'melodic-minor', 7),
     },
   ],
+};
+
+const extended: ChordSequence = {
+  id: 'extended', name: 'D major', key: null, tuning: getTuningConfigByPresetId('7-bb-standard')!,
+  chords: [{
+    id: 'd', spec: { quality: 'maj9#11', rootPc: 2, inversion: 0, spacing: 'any' },
+    frets: [5, 6, 7, 5, 6, null, null], sourceFrets: [5, null, 7, 5, 6, null, null], overlay: null,
+  }],
 };
 
 describe('saved chord sequences', () => {
@@ -56,5 +65,30 @@ describe('saved chord sequences', () => {
     const result = normalizeChordSequences([damaged, { ...cadence, tuning: { stringCount: 6 } }]);
     expect(result).toHaveLength(1);
     expect(result[0]?.chords).toEqual([{ ...ii, frets: null }, { ...v, frets: null, overlay: null }]);
+  });
+
+  it('retains the chosen four-note source of a variant through backup and restore', () => {
+    const defaults = createInitialPracticeData();
+    const restored = parseBackup(serializeBackup({ ...defaults, chordSequences: [extended] }), defaults);
+    expect(restored.ok && restored.data.chordSequences).toEqual([extended]);
+  });
+
+  it('drops a malformed or unrelated source without losing the chosen fingering', () => {
+    const step = extended.chords[0]!;
+    for (const sourceFrets of [null, [5], step.frets, [4, null, 7, 5, 6, null, null], [null, null, 7, 5, 6, null, null]]) {
+      const [saved] = normalizeChordSequences([{ ...extended, chords: [{ ...step, sourceFrets }] }]);
+      expect(saved?.chords[0]?.sourceFrets).toBeUndefined();
+      expect(saved?.chords[0]?.frets).toEqual(step.frets);
+    }
+    const [saved] = normalizeChordSequences([{ ...extended, chords: [{ ...step, frets: step.sourceFrets }] }]);
+    expect(saved?.chords[0]?.sourceFrets).toBeUndefined();
+  });
+
+  it('clears the source on retuning even when all played notes and stops stay valid', () => {
+    const tuning = { ...extended.tuning, midiNotes: [63, 58, 54, 49, 44, 39, 33] };
+    expect(retuneSequence(extended, extended.tuning, 24).chords[0]).toEqual(extended.chords[0]);
+    const [retuned] = retuneSequence(extended, tuning, 24).chords;
+    expect(retuned?.frets).toEqual(extended.chords[0]?.frets);
+    expect(retuned?.sourceFrets).toBeUndefined();
   });
 });

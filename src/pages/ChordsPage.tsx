@@ -58,7 +58,7 @@ interface WorkspaceProps {
 }
 
 function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
-  const { data, saveChordSequence, deleteChordSequence } = usePractice();
+  const { data, saveChordSequence, deleteChordSequence, updateExercisePrefs } = usePractice();
   const { guardAction, setGuard } = useNavigationGuard();
   const { t } = useI18n();
   const [edits, setEdits] = useState<ChordSequence | null>(null);
@@ -66,8 +66,9 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const sequence = edits ?? source;
   const sequenceKey = sequence.key;
+  const { accidentalStyle } = data.exercisePrefs.chords;
   const numFrets = chordNeckFrets(data, sequence.tuning);
-  const { transpose, status } = useSequenceTranspose(sequence, numFrets, setEdits);
+  const { transpose, status } = useSequenceTranspose(sequence, numFrets, accidentalStyle, setEdits);
   const index = Math.max(0, sequence.chords.findIndex((item) => item.id === activeId));
   const step = sequence.chords[index];
 
@@ -181,6 +182,7 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
 
       <ChordSequenceBar
         sequence={sequence}
+        accidentalStyle={accidentalStyle}
         leftHanded={data.leftHandedMode === true}
         activeIndex={index}
         activeStepId={step?.id}
@@ -190,6 +192,7 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
         getAlternatives={(chord) => nearbyChordAlternatives(chord, sequence.tuning, numFrets)}
         onChooseShape={chooseShape}
         onTuningChange={(tuning) => setEdits(retuneSequence(sequence, tuning, chordNeckFrets(data, tuning)))}
+        onAccidentalStyleChange={(style) => updateExercisePrefs('chords', { accidentalStyle: style })}
         onSelectStep={setActiveId}
         onAddStep={addStep}
         onMoveStep={moveStep}
@@ -202,6 +205,7 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
             key={step.id}
             sourceFrets={step.sourceFrets}
             tuning={sequence.tuning}
+            accidentalStyle={accidentalStyle}
             chord={step.spec}
             frets={step.frets}
             numFrets={numFrets}
@@ -213,7 +217,8 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
           <ChordScaleOverlay
             value={step.overlay}
             onChange={(overlay) => updateStep({ overlay })}
-            rootPc={step.spec.rootPc}
+            chord={step.spec}
+            accidentalStyle={accidentalStyle}
             tuning={sequence.tuning}
             frets={step.frets}
             numFrets={numFrets}

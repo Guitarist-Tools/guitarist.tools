@@ -20,6 +20,8 @@ export {
   CHORD_QUALITIES,
   DEFAULT_CHORD_SPEC,
   computeFretWindow,
+  formatChordNote,
+  formatChordRoot,
   formatChordSymbol,
   formatFretTab,
   getChordQuality,

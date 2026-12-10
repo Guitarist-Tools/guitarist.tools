@@ -3,11 +3,14 @@ import {
   CHORD_NOTE_NAMES,
   CHORD_QUALITIES,
   findChordVoicings,
+  formatChordNote,
+  formatChordRoot,
   getChordQuality,
   type ChordQualityId,
   type ChordShape,
   type ChordSpec,
 } from '../../domain/chordVoicings';
+import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import type { FretCountOption } from '../../domain/modes/types';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
@@ -24,6 +27,7 @@ type Frets = ChordShape['frets'];
 
 interface ChordEditorProps {
   readonly tuning: GuitarTuningConfig;
+  readonly accidentalStyle: AccidentalStyle;
   readonly chord: ChordSpec;
   readonly frets: Frets | null;
   readonly sourceFrets?: Frets;
@@ -45,16 +49,23 @@ interface PreviewState {
 }
 
 const QUALITY_GROUPS = [...new Set(CHORD_QUALITIES.map(({ group }) => group))];
+const QUALITY_ROOT_NAMES = [...new Set(CHORD_NOTE_NAMES.flatMap((note, pc) => [
+  note, formatChordRoot(pc, 'sharps'), formatChordRoot(pc, 'flats'),
+]))];
 const CONSTRUCTIONS = ['chord', 'slash', 'poly'] as const;
 const SPACINGS = ['any', 'close', 'spread'] as const;
 
 function NoteSelect({
   label,
   value,
+  accidentalStyle,
+  chord,
   onChange,
 }: {
   label: string;
   value: number;
+  accidentalStyle: AccidentalStyle;
+  chord?: ChordSpec;
   onChange: (value: number) => void;
 }) {
   const selectId = useId();
@@ -62,9 +73,9 @@ function NoteSelect({
     <label className={styles.selectField} htmlFor={selectId}>
       {label}
       <select id={selectId} value={value} onChange={(event) => onChange(Number(event.target.value))}>
-        {CHORD_NOTE_NAMES.map((note, pc) => (
-          <option key={note} value={pc}>
-            {note}
+        {CHORD_NOTE_NAMES.map((_, pc) => (
+          <option key={pc} value={pc}>
+            {chord ? formatChordNote(pc, accidentalStyle, chord) : formatChordRoot(pc, accidentalStyle)}
           </option>
         ))}
       </select>
@@ -78,12 +89,14 @@ function QualityPicker({
   onChange,
   rootPc,
   palette,
+  accidentalStyle,
 }: {
   label: string;
   value: ChordQualityId;
   onChange: (value: ChordQualityId) => void;
   rootPc: number;
   palette: Palette;
+  accidentalStyle: AccidentalStyle;
 }) {
   const { t } = useI18n();
   const name = useId();
@@ -91,7 +104,7 @@ function QualityPicker({
   const [browsing, setBrowsing] = useState<{ group: QualityGroup; from: ChordQualityId } | null>(null);
   const group = browsing?.from === value ? browsing.group : getChordQuality(value).group;
   const isExtensions = palette === 'jazz' && group === 'Extensions';
-  const root = CHORD_NOTE_NAMES[rootPc];
+  const root = formatChordRoot(rootPc, accidentalStyle);
   const qualities = CHORD_QUALITIES
     .filter(quality => palette === 'classic' ? quality.classic || quality.id === value : quality.group === group)
     .map(quality => ({
@@ -143,7 +156,7 @@ function QualityPicker({
       <span ref={textMeasure} className={styles.qualityMeasure} aria-hidden="true">
         {qualities.map(({ id, symbol }) => (
           <span key={`symbol-${id}`} className={styles.qualitySymbol}>
-            {CHORD_NOTE_NAMES.map(note => note + symbol).join('\n')}
+            {QUALITY_ROOT_NAMES.map(note => note + symbol).join('\n')}
           </span>
         ))}
         {qualities.map(({ id, displayName }) => (
@@ -171,10 +184,12 @@ function QualityPicker({
 function BassAndSpacingControls({
   chord,
   construction,
+  accidentalStyle,
   onChange,
 }: {
   chord: ChordSpec;
   construction: Construction;
+  accidentalStyle: AccidentalStyle;
   onChange: (next: ChordSpec) => void;
 }) {
   const { t } = useI18n();
@@ -190,6 +205,8 @@ function BassAndSpacingControls({
           <NoteSelect
             label={t('chords.editor.slashBass')}
             value={chord.bassPc ?? chord.rootPc}
+            accidentalStyle={accidentalStyle}
+            chord={chord}
             onChange={(bassPc) => onChange({ ...chord, bassPc })}
           />
         ) : (
@@ -204,7 +221,7 @@ function BassAndSpacingControls({
                 <option key={index} value={index}>
                   {t(index === 0 ? 'chords.editor.rootBass' : 'chords.editor.invertedBass', {
                     index,
-                    note: CHORD_NOTE_NAMES[(bassLayer.rootPc + interval) % 12]!,
+                    note: formatChordNote((bassLayer.rootPc + interval) % 12, accidentalStyle, bassLayer),
                   })}
                 </option>
               ))}
@@ -230,6 +247,7 @@ function BassAndSpacingControls({
 /** Interactive chord builder and tuning-aware voicing selector. */
 export function ChordEditor({
   tuning,
+  accidentalStyle,
   chord,
   frets,
   sourceFrets,
@@ -321,6 +339,7 @@ export function ChordEditor({
           <NoteSelect
             label={t(chord.lower ? 'chords.editor.upperRoot' : 'fretboard.root')}
             value={chord.rootPc}
+            accidentalStyle={accidentalStyle}
             onChange={(rootPc) => changeChord({ ...chord, rootPc })}
           />
           <SegmentedControl
@@ -335,6 +354,7 @@ export function ChordEditor({
           value={chord.quality}
           rootPc={chord.rootPc}
           palette={catalog}
+          accidentalStyle={accidentalStyle}
           onChange={(quality) => changeChord({ ...chord, quality })}
         />
         {chord.lower && (
@@ -342,6 +362,7 @@ export function ChordEditor({
             <NoteSelect
               label={t('chords.editor.lowerRoot')}
               value={chord.lower.rootPc}
+              accidentalStyle={accidentalStyle}
               onChange={(rootPc) => changeChord({ ...chord, lower: { rootPc, quality: bassLayer.quality } })}
             />
             <QualityPicker
@@ -349,6 +370,7 @@ export function ChordEditor({
               value={chord.lower.quality}
               rootPc={chord.lower.rootPc}
               palette={catalog}
+              accidentalStyle={accidentalStyle}
               onChange={(quality) => changeChord({ ...chord, lower: { quality, rootPc: bassLayer.rootPc } })}
             />
           </div>
@@ -362,11 +384,17 @@ export function ChordEditor({
           summaryHint={t(`chords.editor.${chord.spacing}`)}
           icon="tune"
         >
-          <BassAndSpacingControls chord={chord} construction={construction} onChange={changeChord} />
+          <BassAndSpacingControls
+            chord={chord}
+            construction={construction}
+            accidentalStyle={accidentalStyle}
+            onChange={changeChord}
+          />
         </MobileDisclosure>
       </Card>
       <ChordShapePicker
         chord={chord}
+        accidentalStyle={accidentalStyle}
         tuning={tuning}
         frets={frets}
         groups={groups}

@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { SequenceChord } from '../../domain/chordSequence';
 import { formatChordSymbol, formatFretTab, type ChordShape } from '../../domain/chordVoicings';
+import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import { resolveHarmonicCollection } from '../../domain/scaleCatalog';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
@@ -11,6 +12,7 @@ import styles from './ChordSequenceBar.module.css';
 interface StepProps {
   readonly chord: SequenceChord;
   readonly tuning: GuitarTuningConfig;
+  readonly accidentalStyle: AccidentalStyle;
   readonly leftHanded: boolean;
   readonly index: number;
   readonly active: boolean;
@@ -19,14 +21,16 @@ interface StepProps {
   readonly onChooseShape: (id: string, shape: ChordShape) => void;
 }
 
-export function ChordSequenceStep({ chord, tuning, leftHanded, index, active, onSelect, getAlternatives, onChooseShape }: StepProps) {
+export function ChordSequenceStep({
+  chord, tuning, accidentalStyle, leftHanded, index, active, onSelect, getAlternatives, onChooseShape,
+}: StepProps) {
   const { t } = useI18n();
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const alternatives = open ? getAlternatives(chord) : [];
-  const symbol = formatChordSymbol(chord.spec);
+  const symbol = formatChordSymbol(chord.spec, accidentalStyle);
   const menuLabel = t('chords.transpose.alternatives', { index: index + 1, symbol });
 
   return (
@@ -46,11 +50,16 @@ export function ChordSequenceStep({ chord, tuning, leftHanded, index, active, on
             {chord.frets ? formatFretTab(chord.frets) : t('chords.noShape')}
           </span>
           {chord.overlay && (
-            <span className={styles.scaleName}>{resolveHarmonicCollection(chord.overlay).displayTitle}</span>
+            <span className={styles.scaleName}>{resolveHarmonicCollection(chord.overlay, accidentalStyle).displayTitle}</span>
           )}
         </span>
       </button>
-      {chord.frets && <ChordShapeThumbnail diagram={chordDiagram(chord.frets, tuning, leftHanded)} symbol={symbol} />}
+      {chord.frets && (
+        <ChordShapeThumbnail
+          diagram={chordDiagram(chord.frets, tuning, { leftHanded, chord: chord.spec, accidentalStyle })}
+          symbol={symbol}
+        />
+      )}
       <button
         ref={trigger}
         type="button"

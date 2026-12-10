@@ -277,32 +277,32 @@ function getLetterIndexForNoteName(name: string): number {
   return idx >= 0 ? idx : 0;
 }
 
-function spellFromDegreeLabel(
+/** Spell a pitch class by its scale or chord degree, with practical single-accidental fallbacks. */
+export function formatDegreeNote(
   pc: number,
-  rootLetterIdx: number,
+  rootName: string,
   degreeLabel: string,
-  preferFlats: boolean,
-  style: AccidentalStyle,
+  style: AccidentalStyle = 'auto',
+  preferFlats = rootName.includes('♭'),
 ): string {
-  if (style === 'sharps') return SHARP_NAMES[pc]!;
-  if (style === 'flats') return FLAT_NAMES[pc]!;
+  if (style !== 'auto') return formatPitchClassName(pc, style);
 
   // Extract nominal scale step (1..7) from degree label like 'b9' -> 2, '#11' -> 4, 'b13' -> 6
   const match = degreeLabel.match(/(\d+)/);
   const rawStep = match ? Number(match[1]) : 1;
   const diatonicStep = rawStep >= 8 ? rawStep - 7 : rawStep;
-  const targetLetterIdx = (rootLetterIdx + diatonicStep - 1) % 7;
+  const targetLetterIdx = (getLetterIndexForNoteName(rootName) + diatonicStep - 1) % 7;
   const naturalPc = NATURAL_LETTER_PCS[targetLetterIdx]!;
-  const diff = (pc - naturalPc + 12) % 12;
+  const diff = ((pc - naturalPc) % 12 + 12) % 12;
 
   // Keep fretboard spellings practical (avoid double-sharps / double-flats on dots)
   if (diff === 0) return LETTER_NAMES[targetLetterIdx]!;
   if (diff === 1) return `${LETTER_NAMES[targetLetterIdx]}♯`;
   if (diff === 11) return `${LETTER_NAMES[targetLetterIdx]}♭`;
 
-  if (degreeLabel.includes('♭')) return FLAT_NAMES[pc]!;
-  if (degreeLabel.includes('♯')) return SHARP_NAMES[pc]!;
-  return preferFlats ? FLAT_NAMES[pc]! : SHARP_NAMES[pc]!;
+  if (degreeLabel.includes('♭')) return formatPitchClassName(pc, 'flats');
+  if (degreeLabel.includes('♯')) return formatPitchClassName(pc, 'sharps');
+  return formatPitchClassName(pc, style, preferFlats);
 }
 
 export interface ResolvedHarmonicCollection {
@@ -351,7 +351,6 @@ function buildResolvedCollection(opts: CollectionBuildOptions): ResolvedHarmonic
     accidentalStyle === 'auto' && rootNameOverride
       ? rootNameOverride
       : formatPitchClassName(normRoot, accidentalStyle, flatRoot);
-  const rootLetterIdx = getLetterIndexForNoteName(rootName);
   const hasFlatDegrees = degreeLabels.some((d) => d.includes('♭'));
   const hasSharpDegrees = degreeLabels.some((d) => d.includes('♯'));
   const preferFlats =
@@ -369,7 +368,7 @@ function buildResolvedCollection(opts: CollectionBuildOptions): ResolvedHarmonic
     const deg = degreeLabels[i] ?? '1';
     pitchClasses.push(pc);
     degreeLabelByPc.set(pc, deg);
-    noteNameByPc.set(pc, spellFromDegreeLabel(pc, rootLetterIdx, deg, preferFlats, accidentalStyle));
+    noteNameByPc.set(pc, formatDegreeNote(pc, rootName, deg, accidentalStyle, preferFlats));
   }
 
   return {

@@ -63,6 +63,10 @@ export type PentatonicVariantId = 'major' | 'minor' | 'ryukyu' | 'inaka-bushi' |
 export type BebopBluesVariantId = 'dominant-bebop' | 'major-bebop' | 'major-blues' | 'minor-blues';
 export type AccidentalStyle = 'auto' | 'sharps' | 'flats';
 
+export function normalizeAccidentalStyle(value: unknown): AccidentalStyle {
+  return value === 'sharps' || value === 'flats' ? value : 'auto';
+}
+
 export interface GallopExercisePrefs {
   readonly patternId: RhythmPatternId;
   readonly clickSubdivision: ClickSubdivision;
@@ -210,7 +214,10 @@ export interface ExercisePreferences {
   readonly bending: BendingExercisePrefs;
   readonly legato: LegatoExercisePrefs;
   readonly caged: CagedExercisePrefs;
-  readonly chords: { readonly showFourNoteSources: boolean };
+  readonly chords: {
+    readonly showFourNoteSources: boolean;
+    readonly accidentalStyle: AccidentalStyle;
+  };
   readonly scaleExplorer: ScaleExplorerPrefs;
   readonly bassPatterns: BassPatternsPrefs;
   readonly tools: ToolsPreferences;
@@ -301,7 +308,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     autoAdvance: false,
     heatmapScope: 'ALL',
   },
-  chords: { showFourNoteSources: true },
+  chords: { showFourNoteSources: true, accidentalStyle: 'auto' },
   scaleExplorer: {
     category: 'families',
     parentRootPc: 0,
@@ -559,8 +566,7 @@ function normalizeScaleExplorerPrefs(raw: unknown): ScaleExplorerPrefs {
     fretMin,
     fretMax: Math.min(24, fretMax),
     labelMode: s.labelMode === 'intervals' ? 'intervals' : 'notes',
-    accidentalStyle:
-      s.accidentalStyle === 'sharps' || s.accidentalStyle === 'flats' ? s.accidentalStyle : 'auto',
+    accidentalStyle: normalizeAccidentalStyle(s.accidentalStyle),
     highlightedDegrees,
   };
 }
@@ -870,7 +876,10 @@ export function normalizeExercisePreferences(raw: unknown, legacySubdivision: Su
           ? (c.heatmapScope as CagedShape | 'ALL')
           : DEFAULT_EXERCISE_PREFS.caged.heatmapScope,
     },
-    chords: { showFourNoteSources: src.chords?.showFourNoteSources !== false },
+    chords: {
+      showFourNoteSources: src.chords?.showFourNoteSources !== false,
+      accidentalStyle: normalizeAccidentalStyle(src.chords?.accidentalStyle),
+    },
     scaleExplorer: normalizeScaleExplorerPrefs(src.scaleExplorer),
     bassPatterns: normalizeBassPatternsPrefs(src.bassPatterns),
     tools: {

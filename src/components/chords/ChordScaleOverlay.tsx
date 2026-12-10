@@ -1,6 +1,8 @@
 import { useId } from 'react';
 import type { FretNoteGetter } from '../../domain/caged';
 import { scaleForMode, type ChordScaleSelection } from '../../domain/chordSequence';
+import { formatChordNote, type ChordSpec } from '../../domain/chordVoicings';
+import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import { SCALE_FAMILIES, formatPitchClassName, resolveHarmonicCollection } from '../../domain/scaleCatalog';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
@@ -10,7 +12,8 @@ import styles from './ChordScaleOverlay.module.css';
 interface ChordScaleOverlayProps {
   readonly value: ChordScaleSelection | null;
   readonly onChange: (overlay: ChordScaleSelection | null) => void;
-  readonly rootPc: number;
+  readonly chord: ChordSpec;
+  readonly accidentalStyle: AccidentalStyle;
   readonly tuning: GuitarTuningConfig;
   readonly frets: readonly (number | null)[] | null;
   readonly leftHanded?: boolean;
@@ -21,7 +24,8 @@ interface ChordScaleOverlayProps {
 export function ChordScaleOverlay({
   value,
   onChange,
-  rootPc,
+  chord,
+  accidentalStyle,
   tuning,
   frets,
   leftHanded,
@@ -31,15 +35,15 @@ export function ChordScaleOverlay({
   const familyId = useId();
   const rootId = useId();
   const modeId = useId();
-  const scale = value && resolveHarmonicCollection(value);
-  const modalRoot = scale?.rootPc ?? rootPc;
+  const scale = value && resolveHarmonicCollection(value, accidentalStyle);
+  const modalRoot = scale?.rootPc ?? chord.rootPc;
   const fretted = frets?.filter((fret): fret is number => fret !== null && fret > 0) ?? [];
 
   const getNote: FretNoteGetter = (stringIndex, fret, midi) => {
     const pitch = midi % 12;
     const played = frets?.[stringIndex] === fret;
     if (!scale || (!played && !scale.pitchClassSet.has(pitch))) return null;
-    const label = scale.noteNameByPc.get(pitch) ?? formatPitchClassName(pitch);
+    const label = scale.noteNameByPc.get(pitch) ?? formatChordNote(pitch, accidentalStyle, chord);
     return {
       label,
       title: [
@@ -83,7 +87,7 @@ export function ChordScaleOverlay({
               >
                 {Array.from({ length: 12 }, (_, pc) => (
                   <option key={pc} value={pc}>
-                    {pc === modalRoot && scale ? scale.rootName : formatPitchClassName(pc)}
+                    {pc === modalRoot && scale ? scale.rootName : formatPitchClassName(pc, accidentalStyle)}
                   </option>
                 ))}
               </select>

@@ -2,17 +2,21 @@ import { useId } from 'react';
 import type { ChordSequence, SequenceChord } from '../../domain/chordSequence';
 import type { TransposeMode } from '../../domain/chordTranspose';
 import type { ChordShape } from '../../domain/chordVoicings';
+import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import { formatTuningShortName, type GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { TabTuningControl } from '../tabs/TabTuningControl';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Button } from '../ui/Primitives';
+import { SpellingSelect } from '../ui/SpellingSelect';
 import { ChordSequenceStep } from './ChordSequenceStep';
 import { ChordTransposeControls } from './ChordTransposeControls';
 import styles from './ChordSequenceBar.module.css';
 
 interface ChordSequenceBarProps {
   readonly sequence: ChordSequence;
+  readonly accidentalStyle: AccidentalStyle;
+  readonly onAccidentalStyleChange: (style: AccidentalStyle) => void;
   readonly leftHanded: boolean;
   readonly activeIndex: number;
   readonly activeStepId: string | undefined;
@@ -30,6 +34,8 @@ interface ChordSequenceBarProps {
 
 export function ChordSequenceBar({
   sequence,
+  accidentalStyle,
+  onAccidentalStyleChange,
   leftHanded,
   activeIndex,
   activeStepId,
@@ -64,7 +70,7 @@ export function ChordSequenceBar({
               onChange={(event) => onNameChange(event.target.value)}
             />
           </label>
-          <div className={styles.field}>
+          <div className={`${styles.field} ${styles.tuning}`}>
             <span>{t('chords.tuning')}</span>
             <TabTuningControl
               value={sequence.tuning}
@@ -72,6 +78,11 @@ export function ChordSequenceBar({
               onChange={onTuningChange}
             />
           </div>
+          <SpellingSelect
+            className={styles.field}
+            value={accidentalStyle}
+            onChange={onAccidentalStyleChange}
+          />
         </div>
       </MobileDisclosure>
 
@@ -86,6 +97,7 @@ export function ChordSequenceBar({
           <ChordSequenceStep
             key={chord.id}
             chord={chord}
+            accidentalStyle={accidentalStyle}
             tuning={sequence.tuning}
             leftHanded={leftHanded}
             index={index}

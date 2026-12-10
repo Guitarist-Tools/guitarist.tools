@@ -3,6 +3,7 @@ import {
   type ChordShape,
   type ChordSpec,
 } from '../../domain/chordVoicings';
+import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { VoicingFamily } from './VoicingFamily';
@@ -17,6 +18,7 @@ interface ChordShapeDiagramProps {
   readonly symbol: string;
   readonly greeneLabel?: string;
   readonly chord: ChordSpec;
+  readonly accidentalStyle: AccidentalStyle;
   readonly leftHanded: boolean;
 }
 
@@ -27,10 +29,11 @@ export function ChordShapeDiagram({
   symbol,
   greeneLabel,
   chord,
+  accidentalStyle,
   leftHanded,
 }: ChordShapeDiagramProps) {
   const { t } = useI18n();
-  const { start, rows: rowCount, strings } = chordDiagram(frets, tuning, leftHanded);
+  const { start, rows: rowCount, strings } = chordDiagram(frets, tuning, { leftHanded, chord, accidentalStyle });
   const rows = Array.from({ length: rowCount }, (_, i) => i + start);
 
   return (

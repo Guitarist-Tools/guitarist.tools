@@ -1,12 +1,12 @@
 @layer components {
-  .settings, .actions, .transposeControls, .transposeTitle, .stepHeading {
+  .actions, .transposeControls, .transposeTitle, .stepHeading {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-2);
   }
 
-  .name input {
+  .name input, .field > select {
     min-block-size: max(var(--target-size), 1.85rem);
     min-width: 0;
     max-width: 100%;
@@ -32,8 +32,10 @@
   }
 
   .settings {
-    align-items: end;
-    column-gap: var(--space-4);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: start;
+    gap: var(--space-2) var(--space-4);
   }
 
   .field, .name {
@@ -48,7 +50,6 @@
     font-weight: var(--weight-medium);
   }
 
-  .name { flex: 1 1 11rem; }
   .name input { width: 100%; }
 
   .transpose {
@@ -212,8 +213,13 @@
     }
   }
 
-  @container (max-width: 18rem) {
-    .settings select { max-inline-size: 9rem; }
+  @container (max-width: 36rem) {
+    .settings { grid-template-columns: minmax(0, 18rem) auto; }
+    .name { grid-column: 1 / -1; }
+    .settings > label.field { justify-self: start; }
+    .tuning { container-type: inline-size; }
+    /* Reserve room for the string count and custom-tuning button. */
+    .tuning select { max-inline-size: min(11.2rem, calc(100cqi - 6.5rem)); }
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {

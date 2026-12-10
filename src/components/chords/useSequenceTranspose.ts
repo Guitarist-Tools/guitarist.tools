@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ChordSequence } from '../../domain/chordSequence';
 import { sequenceHandPosition, transposeSequence, type TransposeMode } from '../../domain/chordTranspose';
 import { formatChordSymbol } from '../../domain/chordVoicings';
+import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import type { FretCountOption } from '../../domain/modes/types';
 import { useI18n } from '../../i18n/useI18n';
 
@@ -16,6 +17,7 @@ interface Transposition {
 export function useSequenceTranspose(
   sequence: ChordSequence,
   numFrets: FretCountOption,
+  accidentalStyle: AccidentalStyle,
   onChange: (sequence: ChordSequence) => void,
 ) {
   const { t } = useI18n();
@@ -37,7 +39,7 @@ export function useSequenceTranspose(
   if (first && last?.sequence.chords === sequence.chords) {
     if (last.applied) {
       const semitones = last.semitones > 0 ? `+${last.semitones}` : String(last.semitones);
-      status = t('chords.transposeApplied', { semitones, chord: formatChordSymbol(first.spec) });
+      status = t('chords.transposeApplied', { semitones, chord: formatChordSymbol(first.spec, accidentalStyle) });
       const count = sequence.chords.filter(chord => !chord.frets).length;
       if (count) status += ' ' + t('chords.transposeMissing', { count });
     } else {

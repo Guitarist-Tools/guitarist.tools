@@ -6,6 +6,7 @@ import {
   type ChordShape,
   type ChordSpec,
 } from '../../domain/chordVoicings';
+import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
@@ -46,7 +47,7 @@ interface ShapeOptionProps {
 
 function ShapeOption({ frets, tuning, leftHanded, relation }: ShapeOptionProps) {
   const { t } = useI18n();
-  const diagram = chordDiagram(frets, tuning, leftHanded);
+  const diagram = chordDiagram(frets, tuning, { leftHanded });
   const { min, max } = diagram;
   const position = min !== max
     ? t('chords.editor.fretRange', { from: min, to: max })
@@ -66,6 +67,7 @@ function ShapeOption({ frets, tuning, leftHanded, relation }: ShapeOptionProps) 
 
 interface PickerProps {
   readonly chord: ChordSpec;
+  readonly accidentalStyle: AccidentalStyle;
   readonly tuning: GuitarTuningConfig;
   readonly frets: Frets | null;
   readonly groups: ShapeGroup[];
@@ -76,12 +78,14 @@ interface PickerProps {
 }
 
 /** Displays the active chord diagram and grouped selectable voicing thumbnails. */
-export function ChordShapePicker({ chord, tuning, frets, groups, selected, count, leftHanded, onChange }: PickerProps) {
+export function ChordShapePicker({
+  chord, accidentalStyle, tuning, frets, groups, selected, count, leftHanded, onChange,
+}: PickerProps) {
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
   const { showFourNoteSources } = data.exercisePrefs.chords;
   const name = useId();
-  const symbol = formatChordSymbol(chord);
+  const symbol = formatChordSymbol(chord, accidentalStyle);
   const selectedKey = frets?.join(',');
   const hasFamilies = groups.some(({ group }) => group !== null);
   const hasSources = groups.some(({ clusters }) => clusters.some(hasSourceVariations));
@@ -146,6 +150,7 @@ export function ChordShapePicker({ chord, tuning, frets, groups, selected, count
         <ChordShapeDiagram
           tuning={tuning}
           chord={chord}
+          accidentalStyle={accidentalStyle}
           frets={frets}
           symbol={symbol}
           greeneLabel={greeneLabel}

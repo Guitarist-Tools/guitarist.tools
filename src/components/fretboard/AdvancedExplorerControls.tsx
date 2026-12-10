@@ -18,6 +18,7 @@ import {
   getSymmetricCollectionRoots,
 } from '../../domain/scaleCatalog';
 import { useI18n } from '../../i18n/useI18n';
+import { SpellingSelect } from '../ui/SpellingSelect';
 import { ExplorerRadioGroup, type RadioOption } from './ExplorerRadioGroup';
 import styles from './FretboardExplorer.module.css';
 
@@ -268,19 +269,11 @@ export function AdvancedHarmonicControls({
         {explorer.labelMode === 'notes' ? t('tools.notes') : t('tools.intervals')}
       </button>
 
-      <label className={styles.selectField}>
-        <span>{t('explorer.accidentals')}</span>
-        <select
-          value={explorer.accidentalStyle}
-          onChange={(e) =>
-            onUpdateExplorer({ accidentalStyle: e.target.value as AccidentalStyle })
-          }
-        >
-          <option value="auto">{t('explorer.accAuto')}</option>
-          <option value="sharps">♯</option>
-          <option value="flats">♭</option>
-        </select>
-      </label>
+      <SpellingSelect
+        className={styles.selectField}
+        value={explorer.accidentalStyle}
+        onChange={(accidentalStyle) => onUpdateExplorer({ accidentalStyle })}
+      />
     </>
   );
 }

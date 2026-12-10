@@ -121,6 +121,61 @@ test('mirrors the sequence diagram in left-handed mode and keeps the tab in read
   await expect(bassString.getByText('F', { exact: true })).toHaveAttribute('data-bass', 'true');
 });
 
+test('respells a saved B-flat 9sus4 without changing its fingering', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/chords');
+  await page.getByLabel('Open sequence').selectOption('blank');
+  const sequence = page.getByRole('region', { name: 'Sequence', exact: true });
+  const tuning = sequence.getByRole('combobox', { name: 'Tuning', exact: true });
+  const spelling = sequence.getByRole('combobox', { name: 'Spelling', exact: true });
+  await expect(spelling).toHaveValue('auto');
+  await expect(spelling.locator('option')).toHaveText(['Auto', '♯', '♭']);
+  const tuningBox = await tuning.boundingBox();
+  const spellingBox = await spelling.boundingBox();
+  if (!tuningBox || !spellingBox) throw new Error('Expected tuning and spelling controls');
+  expect(spellingBox.x).toBeGreaterThanOrEqual(tuningBox.x + tuningBox.width);
+  expect(Math.abs(spellingBox.y - tuningBox.y)).toBeLessThan(tuningBox.height);
+
+  await sequence.getByLabel('String count').selectOption('7');
+  await tuning.selectOption('7-bb-standard');
+  const root = page.getByRole('combobox', { name: 'Root', exact: true });
+  await root.selectOption('10');
+  await page.getByRole('radio', { name: 'Jazz', exact: true }).click();
+  await page.getByRole('radio', { name: 'Extensions', exact: true }).click();
+  await page.getByRole('radio', { name: 'Dominant 9 sus4', exact: true }).click();
+  const frets = 'x x 2 2 2 2 x';
+  const shape = page.getByRole('group', { name: 'Choose a shape' }).locator('label')
+    .filter({ has: page.getByText(frets, { exact: true }) });
+  await shape.click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const step = sequenceSteps(page).first();
+  const thumbnail = stepDiagram(step);
+  const saved = page.getByRole('button', { name: 'Saved', exact: true });
+
+  async function expectSpelling(symbol: string, seventh: string) {
+    await expect(step.locator('strong')).toHaveText(symbol);
+    await expect(thumbnail).toHaveAccessibleName(`${symbol} chord shape`);
+    await expect(thumbnail.getByText(seventh, { exact: true })).toBeVisible();
+    const diagram = page.getByRole('table', { name: `${symbol} chord shape`, exact: true });
+    await expect(diagram.locator('tbody').getByText(seventh, { exact: true })).toBeVisible();
+    expect(await diagramFrets(step)).toBe(frets);
+    await expect(page.locator('figcaption code')).toHaveText(frets);
+    await expect(shape.getByRole('radio')).toBeChecked();
+    await expect(saved).toBeDisabled();
+  }
+
+  await expectSpelling('B♭9sus4', 'A♭');
+  await spelling.selectOption('sharps');
+  await expect(root.locator('option')).toHaveText(['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B']);
+  await expectSpelling('A♯9sus4', 'G♯');
+  await spelling.selectOption('flats');
+  await expect(root.locator('option')).toHaveText(['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B']);
+  await expectSpelling('B♭9sus4', 'A♭');
+  await page.reload();
+  await expect(spelling).toHaveValue('flats');
+  await expectSpelling('B♭9sus4', 'A♭');
+});
+
 test('restores the tuning, chosen shape and scale on each step of a minor ii–V', async ({ page }) => {
   await stubExternalNetwork(page);
   const errors = attachErrorWatchers(page);

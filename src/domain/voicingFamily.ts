@@ -13,7 +13,7 @@ export function identifyVoicingFamilies(
   if (chord.lower || frets.length !== tuning.stringCount) return [];
   const pitches = frets.flatMap((fret, i) => fret === null ? [] : [tuning.midiNotes[i]! + fret])
     .sort((a, b) => a - b);
-  const degrees = pitches.map((midi) => (midi - chord.rootPc) % 12);
+  const degrees = pitches.map((midi) => ((midi - chord.rootPc) % 12 + 12) % 12);
   const { intervals } = getChordQuality(chord.quality);
   if (new Set(degrees).size !== pitches.length
     || degrees.some((degree) => !intervals.some((interval) => interval % 12 === degree))) return [];

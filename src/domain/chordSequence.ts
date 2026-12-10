@@ -1,4 +1,5 @@
 import { CHORD_QUALITIES, type ChordShape, type ChordSpec } from './chordVoicings';
+import type { ChordLayer } from './chordCatalog';
 import { SCALE_FAMILIES, type HarmonicSelection } from './scaleCatalog';
 import {
   MAX_OPEN_STRING_MIDI,
@@ -45,47 +46,69 @@ function isIntegerIn(value: unknown, min: number, max: number): value is number 
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 }
 
-function isChordLayer(value: unknown): value is Record<string, unknown> & Pick<ChordSpec, 'rootPc' | 'quality'> {
-  return isObject(value) && isIntegerIn(value.rootPc, 0, 11)
-    && CHORD_QUALITIES.some(({ id }) => id === value.quality);
+function parseChordLayer(value: unknown): ChordLayer | null {
+  if (!isObject(value) || !isIntegerIn(value.rootPc, 0, 11)) return null;
+  const quality = CHORD_QUALITIES.find(({ id }) => id === value.quality);
+  return quality ? { rootPc: value.rootPc, quality: quality.id } : null;
 }
 
-function isChordSpec(value: unknown): value is ChordSpec {
-  if (!isChordLayer(value)) return false;
-  if (value.lower !== undefined && !isChordLayer(value.lower)) return false;
-  const bassQuality = value.lower?.quality ?? value.quality;
+function parseChordSpec(value: unknown): ChordSpec | null {
+  const main = parseChordLayer(value);
+  if (!main || !isObject(value)) return null;
+  const lower = value.lower === undefined ? undefined : parseChordLayer(value.lower);
+  if (value.lower !== undefined && !lower) return null;
+  // Polychord lower layers and independent slash basses are mutually exclusive constructions.
+  if (lower && value.bassPc !== undefined) return null;
+  const bassQuality = lower?.quality ?? main.quality;
   const members = CHORD_QUALITIES.find(({ id }) => id === bassQuality)!.intervals;
-  return isIntegerIn(value.inversion, 0, members.length - 1)
-    && (value.spacing === 'any' || value.spacing === 'close' || value.spacing === 'spread')
-    && (value.bassPc === undefined || isIntegerIn(value.bassPc, 0, 11));
+  if (!isIntegerIn(value.inversion, 0, members.length - 1)) return null;
+  if (value.spacing !== 'any' && value.spacing !== 'close' && value.spacing !== 'spread') return null;
+  if (value.bassPc !== undefined && !isIntegerIn(value.bassPc, 0, 11)) return null;
+  return {
+    rootPc: main.rootPc,
+    quality: main.quality,
+    inversion: value.inversion,
+    spacing: value.spacing,
+    ...(value.bassPc !== undefined ? { bassPc: value.bassPc } : {}),
+    ...(lower ? { lower } : {}),
+  };
 }
 
-function isOverlay(value: unknown): value is ChordScaleSelection {
-  return isObject(value) && value.kind === 'family-mode'
-    && typeof value.family === 'string' && Object.hasOwn(SCALE_FAMILIES, value.family)
-    && isIntegerIn(value.parentRootPc, 0, 11) && isIntegerIn(value.modeDegree, 1, 7);
+function parseOverlay(value: unknown): ChordScaleSelection | null {
+  if (!isObject(value) || value.kind !== 'family-mode') return null;
+  if (typeof value.family !== 'string' || !Object.hasOwn(SCALE_FAMILIES, value.family)) return null;
+  if (!isIntegerIn(value.parentRootPc, 0, 11) || !isIntegerIn(value.modeDegree, 1, 7)) return null;
+  return {
+    kind: 'family-mode',
+    family: value.family as ChordScaleSelection['family'],
+    parentRootPc: value.parentRootPc,
+    modeDegree: value.modeDegree as ChordScaleSelection['modeDegree'],
+  };
 }
 
 function parseChord(value: unknown, stringCount: number): SequenceChord | null {
-  if (!isObject(value) || typeof value.id !== 'string' || !value.id || !isChordSpec(value.spec)) {
-    return null;
-  }
-  const frets = value.frets;
-  const usable = Array.isArray(frets)
-    && frets.length === stringCount
-    && frets.some((fret) => fret !== null)
-    && frets.every((fret) => fret === null || isIntegerIn(fret, 0, 24));
-  const source = value.sourceFrets;
-  const hasSource = usable && Array.isArray(source) && source.length === stringCount
-    && source.filter((fret) => fret !== null).length === 4
-    && source.every((fret, i) => fret === null || fret === frets[i])
-    && frets.some((fret, i) => fret !== null && source[i] === null);
+  if (!isObject(value) || typeof value.id !== 'string' || !value.id) return null;
+  const spec = parseChordSpec(value.spec);
+  if (!spec) return null;
+  const rawFrets = value.frets;
+  const usable = Array.isArray(rawFrets)
+    && rawFrets.length === stringCount
+    && rawFrets.some((fret) => fret !== null)
+    && rawFrets.every((fret) => fret === null || isIntegerIn(fret, 0, 24));
+  const frets = usable ? (rawFrets.slice() as ChordShape['frets']) : null;
+  const rawSource = value.sourceFrets;
+  const hasSource = frets !== null
+    && Array.isArray(rawSource)
+    && rawSource.length === stringCount
+    && rawSource.filter((fret) => fret !== null).length === 4
+    && rawSource.every((fret, i) => fret === null || fret === frets[i])
+    && frets.some((fret, i) => fret !== null && rawSource[i] === null);
   return {
     id: value.id,
-    spec: value.spec,
-    frets: usable ? frets : null,
-    ...(hasSource ? { sourceFrets: source } : {}),
-    overlay: isOverlay(value.overlay) ? value.overlay : null,
+    spec,
+    frets,
+    ...(hasSource ? { sourceFrets: rawSource.slice() as ChordShape['frets'] } : {}),
+    overlay: parseOverlay(value.overlay),
   };
 }
 
@@ -122,6 +145,7 @@ function parseSequence(value: unknown): ChordSequence | null {
   };
 }
 
+/** Validates and normalizes persisted chord sequences from local storage or backups. */
 export function normalizeChordSequences(raw: unknown): ChordSequence[] {
   const sequences = new Map<string, ChordSequence>();
   if (Array.isArray(raw)) {

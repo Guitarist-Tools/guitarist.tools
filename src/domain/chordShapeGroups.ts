@@ -1,4 +1,13 @@
-import { getChordQuality, type ChordShape, type ChordSpec } from './chordVoicings';
+import {
+  chordShapeDistance,
+  findChordVoicings,
+  getChordQuality,
+  isChordShapeValid,
+  type ChordShape,
+  type ChordSpec,
+} from './chordVoicings';
+import type { Fret } from './chordCatalog';
+import type { FretCountOption } from './modes/types';
 import { CHORD_TONE_CHIPS } from './scaleCatalog';
 import type { GuitarTuningConfig } from './tuning';
 import { getVoicingGroup } from './vSystem';
@@ -31,12 +40,44 @@ interface Extension {
   label: string;
 }
 
+function buildExtensionMap(chord: ChordSpec): Map<number, Extension> {
+  const extensions = new Map<number, Extension>();
+  // Each layer of a polychord can give the same pitch a different harmonic role.
+  if (chord.lower) return extensions;
+  const { intervals } = getChordQuality(chord.quality);
+  for (const tone of CHORD_TONE_CHIPS) {
+    const interval = 12 + tone.semitone;
+    if (tone.group === 'extension' && intervals.includes(interval)) {
+      extensions.set((chord.rootPc + interval) % 12, { interval, label: tone.label });
+    }
+  }
+  return extensions;
+}
+
+function buildPreferredParents(
+  source: ChordShape | null | undefined,
+  choices: readonly ChordShape[],
+  previousGroups: readonly ShapeGroup[],
+): Map<string, number> {
+  const previousParents = previousGroups.flatMap(({ clusters }) => clusters.map(({ parent }) => parent));
+  const preferred = new Map<string, number>();
+  for (const shape of [source, ...choices, ...previousParents]) {
+    if (!shape || shape.frets.filter((fret) => fret !== null).length !== 4) continue;
+    const key = shape.frets.join(',');
+    if (!preferred.has(key)) preferred.set(key, preferred.size);
+  }
+  return preferred;
+}
+
 function findRelation(
-  shape: ChordShape, tuning: GuitarTuningConfig,
-  extensions: ReadonlyMap<number, Extension>, preferred: ReadonlyMap<string, number>,
+  shape: ChordShape,
+  tuning: GuitarTuningConfig,
+  extensions: ReadonlyMap<number, Extension>,
+  preferred: ReadonlyMap<string, number>,
 ): ShapeRelation | null {
   if (shape.frets.length !== tuning.midiNotes.length) return null;
-  const stops = shape.frets.flatMap((fret, string) => fret === null ? [] : [{ string, midi: tuning.midiNotes[string]! + fret }]);
+  const stops = shape.frets.flatMap((fret, string) =>
+    fret === null ? [] : [{ string, midi: tuning.midiNotes[string]! + fret }]);
   if (stops.length === 4) {
     const group = getVoicingGroup(stops.map((stop) => stop.midi));
     return group === null ? null : { group, parent: shape, extensions: [] };
@@ -62,7 +103,7 @@ function findRelation(
     const added = removable.filter((_, index) => mask & (1 << index));
     if (added.length !== addedCount) continue;
     const removed = new Set(added.map((stop) => stop.string));
-    const frets = shape.frets.map((fret, string) => removed.has(string) ? null : fret);
+    const frets = shape.frets.map((fret, string) => (removed.has(string) ? null : fret));
     const rank = preferred.get(frets.join(',')) ?? Infinity;
     if (best && rank >= bestRank) continue;
     const group = getVoicingGroup(stops.filter((stop) => !removed.has(stop.string)).map((stop) => stop.midi));
@@ -73,31 +114,34 @@ function findRelation(
   return best;
 }
 
+function anchorClusterOrder(
+  clusters: ShapeCluster[],
+  group: number | null,
+  source: ChordShape | null | undefined,
+  previousGroups: readonly ShapeGroup[],
+): ShapeCluster[] {
+  const anchor = source?.frets.join(',');
+  const previous = previousGroups.find((entry) => entry.group === group);
+  if (!anchor || !previous) return clusters;
+  const before = previous.clusters.findIndex(({ parent }) => parent?.frets.join(',') === anchor);
+  const after = clusters.findIndex(({ parent }) => parent?.frets.join(',') === anchor);
+  if (before < 0 || after < 0 || before === after) return clusters;
+  const ordered = [...clusters];
+  const [retained] = ordered.splice(after, 1);
+  ordered.splice(before, 0, retained!);
+  return ordered;
+}
+
 /** Orders the current chord's playable shapes by V-System group and exact four-note source. */
 export function groupChordShapes(
-  chord: ChordSpec, tuning: GuitarTuningConfig, choices: readonly ChordShape[],
+  chord: ChordSpec,
+  tuning: GuitarTuningConfig,
+  choices: readonly ChordShape[],
   context: { source?: ChordShape | null; previousGroups?: readonly ShapeGroup[] } = {},
 ): ShapeGroup[] {
-  const extensions = new Map<number, Extension>();
-  // Each layer of a polychord can give the same pitch a different harmonic role.
-  if (!chord.lower) {
-    const { intervals } = getChordQuality(chord.quality);
-    for (const tone of CHORD_TONE_CHIPS) {
-      const interval = 12 + tone.semitone;
-      if (tone.group === 'extension' && intervals.includes(interval)) {
-        extensions.set((chord.rootPc + interval) % 12, { interval, label: tone.label });
-      }
-    }
-  }
-
+  const extensions = buildExtensionMap(chord);
   const { source, previousGroups = [] } = context;
-  const previousParents = previousGroups.flatMap(({ clusters }) => clusters.map(({ parent }) => parent));
-  const preferred = new Map<string, number>();
-  for (const shape of [source, ...choices, ...previousParents]) {
-    if (!shape || shape.frets.filter((fret) => fret !== null).length !== 4) continue;
-    const key = shape.frets.join(',');
-    if (!preferred.has(key)) preferred.set(key, preferred.size);
-  }
+  const preferred = buildPreferredParents(source, choices, previousGroups);
 
   const groups = new Map<number | null, Map<string, ShapeCluster>>();
   for (const shape of choices) {
@@ -112,21 +156,13 @@ export function groupChordShapes(
     clusters.set(key, cluster);
     groups.set(id, clusters);
   }
-  return [...groups].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity)).map(([group, byParent]) => {
-    const clusters = [...byParent.values()];
-    // Keep the active source in its old slot within the family as siblings appear or disappear.
-    const anchor = source?.frets.join(',');
-    const previous = previousGroups.find((entry) => entry.group === group);
-    if (anchor && previous) {
-      const before = previous.clusters.findIndex(({ parent }) => parent?.frets.join(',') === anchor);
-      const after = clusters.findIndex(({ parent }) => parent?.frets.join(',') === anchor);
-      if (before >= 0 && after >= 0 && before !== after) {
-        const [retained] = clusters.splice(after, 1);
-        clusters.splice(before, 0, retained!);
-      }
-    }
-    return { group, clusters };
-  });
+
+  return [...groups]
+    .sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))
+    .map(([group, byParent]) => ({
+      group,
+      clusters: anchorClusterOrder([...byParent.values()], group, source, previousGroups),
+    }));
 }
 
 /** Looks up the displayed family and exact source of a playable choice. */
@@ -140,4 +176,56 @@ export function locateChordShape(groups: readonly ShapeGroup[], frets: ChordShap
     }
   }
   return null;
+}
+
+/** Keeps nearby and familiar shapes in stable picker slots as the user edits chord harmony. */
+export function matchShapeChoices(
+  spec: ChordSpec,
+  tuning: GuitarTuningConfig,
+  numFrets: FretCountOption | undefined,
+  reference: readonly Fret[] | null,
+  previous: readonly ChordShape[],
+): { shapes: ChordShape[]; frets: readonly Fret[] | null } {
+  const nearby = findChordVoicings(spec, tuning, undefined, numFrets, reference);
+  const closest = nearby[0];
+  if (!reference || !closest) return { shapes: nearby, frets: closest?.frets ?? null };
+
+  const slots = Array<ChordShape | undefined>(nearby.length).fill(undefined);
+  const oldSlot = previous.findIndex((shape) => chordShapeDistance(reference, shape.frets) === 0);
+  slots[Math.min(slots.length - 1, Math.max(0, oldSlot))] = closest;
+  const used = new Set([closest.frets.join(',')]);
+
+  for (const [slot, shape] of previous.slice(0, slots.length).entries()) {
+    const key = shape.frets.join(',');
+    if (!slots[slot] && !used.has(key) && isChordShapeValid(spec, tuning, shape, numFrets)) {
+      slots[slot] = shape;
+      used.add(key);
+    }
+  }
+
+  // Alternate familiar and nearby shapes so players can still explore other neck positions.
+  const familiar = findChordVoicings(spec, tuning, undefined, numFrets);
+  for (let i = 0; i < nearby.length && used.size < slots.length; i++) {
+    for (const shape of [familiar[i], nearby[i]]) {
+      if (!shape || used.size >= slots.length) continue;
+      const key = shape.frets.join(',');
+      if (used.has(key)) continue;
+      let bestSlot = -1;
+      let bestDistance = Infinity;
+      for (let slot = 0; slot < slots.length; slot++) {
+        if (slots[slot]) continue;
+        const old = previous[slot];
+        const distance = old ? chordShapeDistance(old.frets, shape.frets) : Infinity;
+        if (bestSlot < 0 || distance < bestDistance) {
+          bestSlot = slot;
+          bestDistance = distance;
+        }
+      }
+      if (bestSlot >= 0) {
+        slots[bestSlot] = shape;
+        used.add(key);
+      }
+    }
+  }
+  return { shapes: slots.filter((shape): shape is ChordShape => shape !== undefined), frets: closest.frets };
 }

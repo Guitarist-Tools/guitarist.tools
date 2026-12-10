@@ -9,7 +9,7 @@
     border-radius: var(--radius-lg);
   }
 
-  .panel h3 {
+  .panel h2 {
     margin: 0;
     font-size: var(--text-md);
   }
@@ -34,10 +34,14 @@
     max-inline-size: 100%;
     padding: var(--space-2);
     color: var(--text-primary);
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
+    background: var(--control-bg);
+    border: 1px solid var(--control-border);
+    border-radius: var(--control-radius);
     font-size: var(--text-sm);
+  }
+
+  .fields select:hover {
+    border-color: var(--border-strong);
   }
 
   .caption,

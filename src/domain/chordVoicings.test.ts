@@ -3,6 +3,7 @@ import {
   CHORD_QUALITIES, DEFAULT_CHORD_SPEC, chordShapeDistance, findChordVoicings, formatChordSymbol, isChordShapeValid,
   type ChordShape, type ChordSpec,
 } from './chordVoicings';
+import { matchShapeChoices } from './chordShapeGroups';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG as guitar, getDefaultTuningForStringCount, getTuningConfigByPresetId,
   type GuitarTuningConfig,
@@ -163,5 +164,17 @@ describe('tuning-aware chord shapes', () => {
     expect(findChordVoicings(emOverG, guitar, Infinity, 24)).toContainEqual(highShape);
     const shorterNeck = findChordVoicings(emOverG, guitar, Infinity, 22);
     expect(shorterNeck.every(({ frets }) => frets.every((fret) => fret === null || fret <= 22))).toBe(true);
+  });
+
+  it('keeps the selected slot anchored when matching nearby voicings across chord edits', () => {
+    const cMajor = DEFAULT_CHORD_SPEC;
+    const cMaj7: ChordSpec = { ...DEFAULT_CHORD_SPEC, quality: 'maj7' };
+    const previous = findChordVoicings(cMajor, guitar);
+    const chosenSlot = 2;
+    const reference = previous[chosenSlot]!.frets;
+    const matched = matchShapeChoices(cMaj7, guitar, 22, reference, previous);
+    expect(matched.frets).not.toBeNull();
+    expect(matched.shapes[chosenSlot]?.frets).toEqual(matched.frets);
+    expect(new Set(matched.shapes.map(({ frets }) => frets.join(','))).size).toBe(matched.shapes.length);
   });
 });

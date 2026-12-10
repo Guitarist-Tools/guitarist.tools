@@ -13,6 +13,7 @@ export const APP_ROUTES = [
   { name: 'Tools', hash: '#/tools' },
   { name: 'Settings', hash: '#/settings' },
   { name: 'Scale Explorer', hash: '#/scale-explorer' },
+  { name: 'Chords', hash: '#/chords' },
 ] as const;
 
 export interface ErrorRecorder {

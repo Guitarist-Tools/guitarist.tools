@@ -91,4 +91,34 @@ describe('saved chord sequences', () => {
     expect(retuned?.frets).toEqual(extended.chords[0]?.frets);
     expect(retuned?.sourceFrets).toBeUndefined();
   });
+
+  it('rejects conflicting polychord and slash-bass specs and strips untrusted fields', () => {
+    const step = extended.chords[0]!;
+    const rawFrets = [...step.frets!];
+    const rawSource = [...step.sourceFrets!];
+    const conflicting = {
+      ...step,
+      id: 'conflict',
+      spec: { ...step.spec, bassPc: 10, lower: { rootPc: 0, quality: 'major' } },
+    };
+    const withExtras = {
+      ...step,
+      frets: rawFrets,
+      sourceFrets: rawSource,
+      spec: { ...step.spec, extraField: 'injected' },
+      overlay: { ...scaleForMode(2, 'major', 1), injected: true },
+    };
+    const [normalized] = normalizeChordSequences([{ ...extended, chords: [conflicting, withExtras] }]);
+    expect(normalized?.chords).toHaveLength(1);
+    const parsed = normalized!.chords[0]!;
+    expect(parsed.id).toBe(step.id);
+    expect('extraField' in parsed.spec).toBe(false);
+    expect(parsed.overlay && 'injected' in parsed.overlay).toBe(false);
+
+    // Mutating the original input arrays must not mutate normalized data.
+    rawFrets[0] = 99;
+    rawSource[0] = 99;
+    expect(parsed.frets).toEqual(step.frets);
+    expect(parsed.sourceFrets).toEqual(step.sourceFrets);
+  });
 });

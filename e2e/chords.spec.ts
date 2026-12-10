@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
@@ -180,20 +181,58 @@ test('builds and reorders a slash chord and a polychord from the Studio sidebar'
   await page.getByLabel('Open sequence').selectOption('blank');
   const steps = page.getByRole('list', { name: 'Sequence' }).getByRole('button');
   await page.getByRole('radio', { name: 'Slash chord', exact: true }).click();
-  await expect(steps.first()).toHaveAccessibleName('1. C/B♭');
+  await expect(steps.first()).toHaveAccessibleName(/^1 C\/B♭ /);
   await page.getByRole('button', { name: 'Add chord' }).click();
   await page.getByRole('radio', { name: 'Polychord', exact: true }).click();
   await page.getByLabel('Upper root').selectOption('2');
   await page.getByLabel('Lower root').selectOption('0');
-  await expect(steps.last()).toHaveAccessibleName('2. D over C');
+  await expect(steps.last()).toHaveAccessibleName(/^2 D over C /);
   await expect(steps.last()).toContainText(/(?:\d+|x)(?: (?:\d+|x)){5}/);
   await page.getByRole('button', { name: 'Move chord earlier' }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.reload();
-  await expect(steps.first()).toHaveAccessibleName('1. D over C');
-  await expect(steps.last()).toHaveAccessibleName('2. C/B♭');
+  await expect(steps.first()).toHaveAccessibleName(/^1 D over C /);
+  await expect(steps.last()).toHaveAccessibleName(/^2 C\/B♭ /);
   await steps.first().click();
   await page.getByRole('button', { name: 'Remove chord' }).click();
   await expect(steps).toHaveCount(1);
-  await expect(steps.first()).toHaveAccessibleName('1. C/B♭');
+  await expect(steps.first()).toHaveAccessibleName(/^1 C\/B♭ /);
+});
+
+test('keeps the Jazz palette active when editing a jazz chord, guards navigation on leave, and deletes saved sequences', async ({ page }) => {
+  await stubExternalNetwork(page);
+  const errors = attachErrorWatchers(page);
+  await gotoAppRoute(page, '#/chords');
+  const open = page.getByLabel('Open sequence');
+  await open.selectOption('minor-ii-v');
+  await expect(page.getByRole('radio', { name: 'Jazz', exact: true })).toBeChecked();
+  await page.evaluate(() => document.fonts.ready);
+  const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  const severe = axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+  expect(severe).toEqual([]);
+
+  // Picking a classic triad from the Jazz palette must keep the Jazz palette open.
+  await page.getByRole('radio', { name: 'Triads', exact: true }).click();
+  await page.getByRole('radio', { name: 'Major', exact: true }).click();
+  await expect(page.getByRole('radio', { name: 'Jazz', exact: true })).toBeChecked();
+
+  // Leaving with unsaved edits via "Save & Leave" must persist the sequence and complete navigation.
+  await page.getByRole('textbox', { name: 'Sequence' }).fill('Guarded progression');
+  await page.getByRole('link', { name: 'Tools', exact: true }).click();
+  const guardDialog = page.getByRole('dialog');
+  await expect(guardDialog).toBeVisible();
+  await guardDialog.getByRole('button', { name: 'Save & Leave' }).click();
+  await expect(page).toHaveURL(/#\/tools$/);
+
+  await page.getByRole('link', { name: 'Chords', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Sequence' })).toHaveValue('Guarded progression');
+
+  // Deleting the saved sequence clears it from the library and starts a blank sequence.
+  await open.selectOption('delete');
+  const deleteDialog = page.getByRole('dialog');
+  await expect(deleteDialog).toBeVisible();
+  await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Sequence' })).toHaveValue('Untitled sequence');
+  await expect(open.locator('option', { hasText: 'Guarded progression' })).toHaveCount(0);
+  errors.assertClean();
 });

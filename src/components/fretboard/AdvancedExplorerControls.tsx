@@ -9,7 +9,7 @@ import type {
 } from '../../domain/exercisePrefs';
 import {
   BEBOP_BLUES_SCALES,
-  CHORD_TONE_CHIPS,
+  type ChordToneChipSpec,
   PENTATONIC_SCALES,
   SCALE_FAMILIES,
   SYMMETRIC_SCALES,
@@ -282,6 +282,7 @@ export function AdvancedHarmonicControls({
 }
 
 interface ChordToneOverlayBarProps {
+  readonly chips: readonly ChordToneChipSpec[];
   readonly highlightedDegrees: readonly string[];
   readonly onChangeDegrees: (next: readonly string[]) => void;
 }
@@ -290,6 +291,7 @@ interface ChordToneOverlayBarProps {
  * Arbitrary chord-tone & extension degree chips (`1..13`) overlaid on top of faint scale tones.
  */
 export function ChordToneOverlayBar({
+  chips,
   highlightedDegrees,
   onChangeDegrees,
 }: ChordToneOverlayBarProps) {
@@ -317,7 +319,7 @@ export function ChordToneOverlayBar({
         </button>
       </div>
       <div className={styles.degreeChips} role="group" aria-label={t('explorer.chordTones')}>
-        {CHORD_TONE_CHIPS.map((chip) => {
+        {chips.map((chip) => {
           const active = highlightedDegrees.includes(chip.id);
           return (
             <button

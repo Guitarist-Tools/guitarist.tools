@@ -73,6 +73,39 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
     });
   }
 
+  test('chord-tone controls follow the pitch and spelling of the selected mode', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, '#/settings');
+    await page.getByRole('radio', { name: 'Advanced', exact: true }).click();
+    await gotoAppRoute(page, '#/tools?tool=fretboard');
+
+    await page.getByRole('combobox', { name: /^Parent Key/ }).selectOption('5');
+    await page.getByRole('combobox', { name: /^Scale Family/ }).selectOption('melodic-minor');
+    const mode = page.getByRole('combobox', { name: /^Mode/ });
+    const tones = page.getByRole('group', { name: 'Chord Tones & Extensions' });
+    const tone = (name: string) => tones.getByRole('button', { name, exact: true });
+    const allScale = page.getByRole('button', { name: 'All Scale', exact: true });
+
+    await allScale.click();
+    await tone('5').click();
+    await mode.selectOption('7');
+    await expect(page.getByRole('heading', { name: /E Altered/ })).toBeVisible();
+    await expect(tone('5')).toHaveCount(0);
+    await expect(allScale).toHaveAttribute('aria-pressed', 'true');
+
+    await mode.selectOption('1');
+    await expect(tone('5')).toHaveAttribute('aria-pressed', 'true');
+    await allScale.click();
+    await tone('♭3').click();
+    await mode.selectOption('7');
+    await expect(tone('♭3')).toHaveCount(0);
+    await expect(tone('♯9')).toHaveAttribute('aria-pressed', 'true');
+    const sharpNinth = page.getByTitle('G (♯9) · fret 3', { exact: true }).first();
+    await expect(sharpNinth).toHaveClass(/tier_highlight/);
+    await tone('♯9').click();
+    await expect(allScale).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('choosing a symmetric root relabels the same frets and survives reload', async ({ page }) => {
     await stubExternalNetwork(page);
     await gotoAppRoute(page, '#/settings');

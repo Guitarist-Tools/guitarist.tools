@@ -18,6 +18,7 @@ import { JamControlsPanel } from '../components/jam/JamControlsPanel';
 import { JamMeterStrip } from '../components/jam/JamMeterStrip';
 import { JamModeWebGate } from '../components/jam/JamModeWebGate';
 import { JamSetupCard } from '../components/jam/JamSetupCard';
+import { MobileJamCompanion } from '../components/jam/MobileJamCompanion';
 import { showAppToast } from '../components/ui/AppToast';
 import { Badge, Button, Card } from '../components/ui/Primitives';
 import { useI18n } from '../i18n/useI18n';
@@ -37,7 +38,10 @@ import type { JamEngineStatus, JamMetricsEvent, JamSessionSettings } from '../ja
 import styles from './JamPage.module.css';
 
 export default function JamPage() {
-  const { isTrackExtractionAvailable } = getRuntimeCapabilities();
+  const { isTrackExtractionAvailable, isMobileNativeApp } = getRuntimeCapabilities();
+  if (isMobileNativeApp) {
+    return <MobileJamCompanion />;
+  }
   if (!isTrackExtractionAvailable) {
     return <JamModeWebGate />;
   }

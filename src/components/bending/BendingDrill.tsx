@@ -34,6 +34,7 @@ import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePit
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Badge, Card, SegmentedControl } from '../ui/Primitives';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { BendCurveCard } from './BendCurveCard';
 import { BendFretboardSvg } from './BendFretboardSvg';
 import { BendMeterCard } from './BendMeterCard';
@@ -904,8 +905,13 @@ export function BendingDrill({
           </div>
         </div>
 
-        <div className={styles.filterRow}>
-          <div className={styles.chipCluster} role="group" aria-label="Bend distance">
+        <MobileDisclosure
+          label="Bend Options"
+          summaryHint={`${intervalId === 'mix' ? t('bend.randomMix') : prompt.interval.label} · ${precision}`}
+          icon="tune"
+        >
+          <div className={styles.filterRow}>
+            <div className={styles.chipCluster} role="group" aria-label="Bend distance">
             {BEND_INTERVALS.map((spec) => {
               const unavailable = mode === 'unison' && !spec.supportedInUnison;
               return (
@@ -1073,6 +1079,7 @@ export function BendingDrill({
             )}
           </div>
         </div>
+        </MobileDisclosure>
 
         <div className={styles.driverMetaRow}>
           {listenEnabled ? (

@@ -21,6 +21,7 @@ import { showAppToast } from '../components/ui/AppToast';
 import { AppUpdatesSettingsCard } from '../components/settings/AppUpdatesSettingsCard';
 import { AudioInterfaceSettingsCard } from '../components/settings/AudioInterfaceSettingsCard';
 import { DesktopStorageCard } from '../components/settings/DesktopStorageCard';
+import { DeviceSyncCard } from '../components/settings/DeviceSyncCard';
 import { GeminiApiSettingsCard } from '../components/settings/GeminiApiSettingsCard';
 import { GuitarTuningCard } from '../components/settings/GuitarTuningCard';
 import { LeftHandedSettingsCard } from '../components/settings/LeftHandedSettingsCard';
@@ -32,7 +33,7 @@ export default function SettingsPage() {
   const { data, replaceAllData, resetStatisticsOnly, resetAllData } = usePractice();
   const { preference, systemPrefersDark, setPreference } = useTheme();
   const { locale, isLoadingLocale, setLocale, t } = useI18n();
-  const { isDesktopApp } = getRuntimeCapabilities();
+  const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
   const languageSelectId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [confirmResetStatsOpen, setConfirmResetStatsOpen] = useState(false);
@@ -179,6 +180,8 @@ export default function SettingsPage() {
         </div>
       </Card>
 
+      {isDesktopApp && <DeviceSyncCard />}
+
       <WorkspaceModeCard showInstrumentSelector />
 
       <GuitarTuningCard />
@@ -193,13 +196,13 @@ export default function SettingsPage() {
         icon="tune"
       >
         <div className={styles.advancedStack}>
-          <AppUpdatesSettingsCard />
+          {!isMobileNativeApp && <AppUpdatesSettingsCard />}
 
-          {isDesktopApp && <ModelManagerCard />}
+          {isDesktopApp && !isMobileNativeApp && <ModelManagerCard />}
 
           <GeminiApiSettingsCard />
 
-          {isDesktopApp && <DesktopStorageCard />}
+          {isDesktopApp && !isMobileNativeApp && <DesktopStorageCard />}
 
           <Card className={styles.section}>
             <div className={styles.rowBetween}>

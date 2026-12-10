@@ -252,7 +252,7 @@ export function NativeCoreAudioSync({
           minPitchHz: activeDsp.minPitchHz,
           onsetProfile: activeDsp.onsetProfile,
         });
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || !status) return;
         setEngineRunning(status.running);
         setIsPlaying(status.metronomePlaying);
         canvasStateRef.current.isPlaying = status.metronomePlaying;

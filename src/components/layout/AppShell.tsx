@@ -56,7 +56,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
 ];
 
 const MOBILE_TABS: readonly NavItem[] = [...NAV_GROUPS[0]!.items];
-const MOBILE_STUDIO_LINKS = NAV_GROUPS[1]!.items.filter((item) => !item.desktopOnly);
+const MOBILE_STUDIO_LINKS: readonly NavItem[] = [...NAV_GROUPS[1]!.items];
 
 const QUICK_JUMP_SHORTCUT = isMacKeyboard
   ? { label: '⌘K', accessibleLabel: 'Cmd+K' }

@@ -36,6 +36,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Badge, Card, SegmentedControl } from '../ui/Primitives';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import styles from './CallResponseDrill.module.css';
 
@@ -591,8 +592,13 @@ export function CallResponseDrill() {
           </div>
         </div>
 
-        <div className={styles.subRow}>
-          <div className={styles.bpmCluster}>
+        <MobileDisclosure
+          label="Tempo & Audio Options"
+          summaryHint={`${bpm} BPM · ${bars}B`}
+          icon="tune"
+        >
+          <div className={styles.subRow}>
+            <div className={styles.bpmCluster}>
             <span className={styles.fieldLabel}>{t('common.tempo')}</span>
             <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm - 5)}>
               −5
@@ -714,6 +720,7 @@ export function CallResponseDrill() {
 
           <span className={styles.tapHint}>{t('callResp.tip')}</span>
         </div>
+        </MobileDisclosure>
       </Card>
 
       <Card className={styles.stageCard}>

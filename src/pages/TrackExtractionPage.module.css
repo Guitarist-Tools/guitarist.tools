@@ -755,9 +755,16 @@
 
   .mixerHero {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     min-inline-size: 0;
+    inline-size: 100%;
+  }
+
+  .mixerTitleBlock {
+    min-inline-size: 0;
+    flex: 1 1 12rem;
   }
 
   .mixerTitle {

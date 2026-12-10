@@ -1,0 +1,794 @@
+//! Two-way LAN Device Pairing & Sync (Desktop ↔ iPhone / Android).
+//!
+//! - On **Desktop**: hosts an on-demand Wi-Fi pairing & merge server with a 6-digit PIN + 256-bit
+//!   Bearer token, merging incoming mobile `practice.json` + `tab-library.json` atomically and
+//!   streaming extracted stem audio files to paired phones.
+//! - On **Mobile (and Desktop clients)**: pairs with a computer over LAN, performs conflict-free
+//!   two-way progress & statistics sync, downloads extracted songs into `<data_dir>/synced-tracks/`,
+//!   and serves them offline via a local loopback media server so Song Studio works natively.
+
+pub mod http;
+pub mod local_tracks;
+pub mod merge;
+pub mod server;
+
+use std::collections::HashSet;
+use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tauri::{AppHandle, Emitter};
+
+use crate::storage::DesktopStorage;
+use crate::tracks::TracksEngineManager;
+
+use self::http::{detect_local_lan_ip, http_download_to_file, http_json_request, is_safe_segment};
+use self::local_tracks::{
+    delete_synced_job, load_synced_jobs, spawn_local_tracks_server, upsert_synced_job,
+};
+use self::merge::{SyncMergeSummary, merge_practice_documents, merge_tab_libraries};
+use self::server::{LanServerState, RemoteSongSummary, rotate_pairing_pin, spawn_lan_server};
+
+const SYNC_CONFIG_FILE: &str = "sync-config.json";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistedSyncConfig {
+    pub paired_host: Option<String>,
+    pub paired_device_name: Option<String>,
+    pub paired_token: Option<String>,
+    pub authorized_client_tokens: Vec<String>,
+    pub paired_clients: Vec<String>,
+    pub last_sync_iso: Option<String>,
+}
+
+/// Complete sync status snapshot returned to the Settings / Song Studio / Jam UI.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSyncStatus {
+    pub server_running: bool,
+    pub server_host: Option<String>,
+    pub server_port: Option<u16>,
+    pub pairing_pin: Option<String>,
+    pub pairing_uri: Option<String>,
+    pub device_name: String,
+    pub paired_clients: Vec<String>,
+    pub paired_host: Option<String>,
+    pub paired_device_name: Option<String>,
+    pub is_paired: bool,
+    pub last_sync_iso: Option<String>,
+    pub synced_tracks_api_url: Option<String>,
+    pub synced_song_count: usize,
+}
+
+/// Live progress event emitted while downloading song stems from the paired computer.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SongSyncProgressEvent {
+    pub job_id: String,
+    pub song_title: String,
+    pub current_file: String,
+    pub completed_files: usize,
+    pub total_files: usize,
+    pub bytes_downloaded: u64,
+}
+
+/// Result of a two-way progress & statistics sync operation.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TwoWaySyncResult {
+    pub synced_at_iso: String,
+    pub computer_name: String,
+    pub summary: SyncMergeSummary,
+}
+
+struct ServerHandle {
+    port: u16,
+    stop_flag: Arc<AtomicBool>,
+    state: Arc<Mutex<LanServerState>>,
+}
+
+/// Thread-safe coordinator for LAN pairing server, mobile client, and offline synced songs server.
+pub struct DeviceSyncManager {
+    lan_server: Mutex<Option<ServerHandle>>,
+    local_tracks_url: Mutex<Option<String>>,
+    local_tracks_stop: Arc<AtomicBool>,
+}
+
+#[expect(
+    clippy::unused_self,
+    reason = "Methods belong to DeviceSyncManager IPC facade for uniform state calls"
+)]
+impl DeviceSyncManager {
+    pub fn new() -> Self {
+        Self {
+            lan_server: Mutex::new(None),
+            local_tracks_url: Mutex::new(None),
+            local_tracks_stop: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// Ensures the localhost synced-tracks loopback HTTP server is running and returns its base URL.
+    pub fn ensure_local_tracks_server(
+        &self,
+        storage: &Arc<DesktopStorage>,
+    ) -> Result<String, String> {
+        let mut guard = self
+            .local_tracks_url
+            .lock()
+            .map_err(|_| "Local tracks server lock poisoned".to_string())?;
+        if let Some(url) = guard.as_ref() {
+            return Ok(url.clone());
+        }
+        let url =
+            spawn_local_tracks_server(Arc::clone(storage), Arc::clone(&self.local_tracks_stop))?;
+        *guard = Some(url.clone());
+        Ok(url)
+    }
+
+    /// Returns the current sync & pairing status for both Desktop host and Mobile client roles.
+    pub fn status(&self, storage: &Arc<DesktopStorage>) -> DeviceSyncStatus {
+        let mut cfg = read_sync_config(storage);
+        let synced_song_count = load_synced_jobs(storage).len();
+        let synced_tracks_api_url = self.ensure_local_tracks_server(storage).ok();
+
+        let (server_running, server_host, server_port, pairing_pin, pairing_uri, paired_clients) =
+            if let Ok(guard) = self.lan_server.lock()
+                && let Some(handle) = guard.as_ref()
+            {
+                let ip = detect_local_lan_ip();
+                let (pin, clients, srv_last_sync, tokens) = handle.state.lock().map_or_else(
+                    |_| (None, Vec::new(), None, Vec::new()),
+                    |s| {
+                        (
+                            s.active_pin.clone(),
+                            s.paired_clients.clone(),
+                            s.last_sync_iso.clone(),
+                            s.authorized_tokens.clone(),
+                        )
+                    },
+                );
+                if srv_last_sync.is_some() {
+                    cfg.last_sync_iso = srv_last_sync;
+                }
+                if tokens.len() > cfg.authorized_client_tokens.len() {
+                    cfg.authorized_client_tokens = tokens;
+                    cfg.paired_clients.clone_from(&clients);
+                    let _ = write_sync_config(storage, &cfg);
+                }
+                let host_port = format!("{ip}:{}", handle.port);
+                let uri = pin
+                    .as_ref()
+                    .map(|p| format!("gt-pair://{host_port}?pin={p}"));
+                (true, Some(host_port), Some(handle.port), pin, uri, clients)
+            } else {
+                (false, None, None, None, None, cfg.paired_clients.clone())
+            };
+
+        DeviceSyncStatus {
+            server_running,
+            server_host,
+            server_port,
+            pairing_pin,
+            pairing_uri,
+            device_name: default_device_name(),
+            paired_clients,
+            is_paired: cfg.paired_host.is_some() && cfg.paired_token.is_some(),
+            paired_host: cfg.paired_host,
+            paired_device_name: cfg.paired_device_name,
+            last_sync_iso: cfg.last_sync_iso,
+            synced_tracks_api_url,
+            synced_song_count,
+        }
+    }
+
+    /// Starts the Desktop LAN pairing server (or rotates its 6-digit PIN if already running).
+    pub fn start_pairing_server(
+        &self,
+        app: &AppHandle,
+        storage: &Arc<DesktopStorage>,
+        tracks_mgr: &Arc<TracksEngineManager>,
+    ) -> Result<DeviceSyncStatus, String> {
+        let mut guard = self
+            .lan_server
+            .lock()
+            .map_err(|_| "LAN server lock poisoned".to_string())?;
+        if let Some(handle) = guard.as_ref() {
+            rotate_pairing_pin(&handle.state)?;
+            drop(guard);
+            return Ok(self.status(storage));
+        }
+
+        let cfg = read_sync_config(storage);
+        let state = Arc::new(Mutex::new(LanServerState {
+            device_name: default_device_name(),
+            active_pin: None,
+            pin_expires_at: None,
+            failed_pin_attempts: 0,
+            authorized_tokens: cfg.authorized_client_tokens,
+            paired_clients: cfg.paired_clients,
+            last_sync_iso: cfg.last_sync_iso,
+        }));
+        rotate_pairing_pin(&state)?;
+
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let port = spawn_lan_server(
+            app.clone(),
+            Arc::clone(storage),
+            Arc::clone(tracks_mgr),
+            Arc::clone(&state),
+            Arc::clone(&stop_flag),
+        )?;
+        *guard = Some(ServerHandle {
+            port,
+            stop_flag,
+            state,
+        });
+        drop(guard);
+        Ok(self.status(storage))
+    }
+
+    /// Stops the Desktop LAN pairing server cleanly.
+    pub fn stop_pairing_server(&self, storage: &Arc<DesktopStorage>) -> DeviceSyncStatus {
+        if let Ok(mut guard) = self.lan_server.lock()
+            && let Some(handle) = guard.take()
+        {
+            handle.stop_flag.store(true, Ordering::Relaxed);
+            if let Ok(s) = handle.state.lock() {
+                let mut cfg = read_sync_config(storage);
+                cfg.authorized_client_tokens
+                    .clone_from(&s.authorized_tokens);
+                cfg.paired_clients.clone_from(&s.paired_clients);
+                if s.last_sync_iso.is_some() {
+                    cfg.last_sync_iso.clone_from(&s.last_sync_iso);
+                }
+                let _ = write_sync_config(storage, &cfg);
+            }
+        }
+        self.status(storage)
+    }
+
+    /// Pairs this device (iPhone / Android / secondary device) with a Desktop server via Host + 6-digit PIN.
+    pub fn pair_with_desktop(
+        &self,
+        storage: &Arc<DesktopStorage>,
+        host_port: &str,
+        pin: &str,
+    ) -> Result<DeviceSyncStatus, String> {
+        let (clean_host, clean_pin) = parse_host_and_pin(host_port, pin);
+        if clean_host.is_empty() {
+            return Err(
+                "Enter your computer's Wi-Fi address (e.g. 192.168.1.42:51234).".to_string(),
+            );
+        }
+        if clean_pin.len() != 6 {
+            return Err("Enter the 6-digit pairing PIN shown on your computer.".to_string());
+        }
+
+        let (code, resp) = http_json_request(
+            &clean_host,
+            "POST",
+            "/sync/pair",
+            None,
+            Some(&json!({
+                "pin": clean_pin,
+                "deviceName": default_device_name(),
+            })),
+        )?;
+        if code != 200 {
+            let msg = resp
+                .get("detail")
+                .and_then(Value::as_str)
+                .unwrap_or("Pairing failed");
+            return Err(msg.to_string());
+        }
+
+        let token = resp
+            .get("token")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "Pairing response missing token".to_string())?
+            .to_string();
+        let desktop_name = resp
+            .get("deviceName")
+            .and_then(Value::as_str)
+            .unwrap_or("Desktop Computer")
+            .to_string();
+
+        let mut cfg = read_sync_config(storage);
+        cfg.paired_host = Some(clean_host);
+        cfg.paired_device_name = Some(desktop_name);
+        cfg.paired_token = Some(token);
+        write_sync_config(storage, &cfg)?;
+
+        Ok(self.status(storage))
+    }
+
+    /// Clears the saved paired computer credentials on this device.
+    pub fn unpair_desktop(
+        &self,
+        storage: &Arc<DesktopStorage>,
+    ) -> Result<DeviceSyncStatus, String> {
+        let mut cfg = read_sync_config(storage);
+        cfg.paired_host = None;
+        cfg.paired_device_name = None;
+        cfg.paired_token = None;
+        write_sync_config(storage, &cfg)?;
+        Ok(self.status(storage))
+    }
+
+    /// Performs true two-way sync of `practice.json` (all statistics, sessions, routines, rigs, chords)
+    /// and `tab-library.json` (folders & tabs) with the paired computer.
+    pub fn sync_progress_two_way(
+        &self,
+        app: &AppHandle,
+        storage: &Arc<DesktopStorage>,
+    ) -> Result<TwoWaySyncResult, String> {
+        let mut cfg = read_sync_config(storage);
+        let host = cfg
+            .paired_host
+            .clone()
+            .ok_or_else(|| "Pair with your computer first.".to_string())?;
+        let token = cfg
+            .paired_token
+            .clone()
+            .ok_or_else(|| "Missing pairing token. Pair with your computer again.".to_string())?;
+        let computer_name = cfg
+            .paired_device_name
+            .clone()
+            .unwrap_or_else(|| "Computer".to_string());
+
+        let local_practice = storage
+            .read_document("practice")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or(Value::Null);
+        let local_tabs = storage
+            .read_document("tab-library")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            .unwrap_or(Value::Null);
+
+        let (code, resp) = http_json_request(
+            &host,
+            "POST",
+            "/sync/merge",
+            Some(&token),
+            Some(&json!({
+                "practice": local_practice,
+                "tabLibrary": local_tabs,
+            })),
+        )?;
+        if code != 200 {
+            let msg = resp
+                .get("detail")
+                .and_then(Value::as_str)
+                .unwrap_or("Two-way sync failed");
+            return Err(msg.to_string());
+        }
+
+        // Merge the computer's unified state back into local while keeping this device's local UI prefs.
+        let (final_practice, mut local_summary) = match resp.get("practice") {
+            Some(remote_p) if remote_p.is_object() => {
+                merge_practice_documents(&local_practice, remote_p)
+            }
+            _ => (local_practice, SyncMergeSummary::default()),
+        };
+        let (final_tabs, added_tabs, added_folders) = match resp.get("tabLibrary") {
+            Some(remote_t) if remote_t.is_object() => merge_tab_libraries(&local_tabs, remote_t),
+            _ => (local_tabs, 0, 0),
+        };
+        local_summary.added_tabs = added_tabs;
+        local_summary.added_folders = added_folders;
+
+        if final_practice.is_object() {
+            let serialized = serde_json::to_string(&final_practice)
+                .map_err(|e| format!("Failed serializing merged practice: {e}"))?;
+            storage.write_document("practice", &serialized)?;
+        }
+        if final_tabs.is_object() {
+            let serialized = serde_json::to_string(&final_tabs)
+                .map_err(|e| format!("Failed serializing merged tab library: {e}"))?;
+            storage.write_document("tab-library", &serialized)?;
+        }
+
+        let synced_at = now_iso_utc();
+        cfg.last_sync_iso = Some(synced_at.clone());
+        let _ = write_sync_config(storage, &cfg);
+        let _ = app.emit("sync:data-updated", &local_summary);
+
+        Ok(TwoWaySyncResult {
+            synced_at_iso: synced_at,
+            computer_name,
+            summary: local_summary,
+        })
+    }
+
+    /// Lists all completed extracted songs available on the paired computer, marking those already synced locally.
+    pub fn list_remote_songs(
+        &self,
+        storage: &Arc<DesktopStorage>,
+    ) -> Result<Vec<RemoteSongSummary>, String> {
+        let cfg = read_sync_config(storage);
+        let host = cfg
+            .paired_host
+            .ok_or_else(|| "Pair with your computer first.".to_string())?;
+        let token = cfg
+            .paired_token
+            .ok_or_else(|| "Missing pairing token.".to_string())?;
+
+        let (code, resp) = http_json_request(&host, "GET", "/sync/songs", Some(&token), None)?;
+        if code != 200 {
+            let msg = resp
+                .get("detail")
+                .and_then(Value::as_str)
+                .unwrap_or("Could not list songs on computer");
+            return Err(msg.to_string());
+        }
+
+        let mut songs: Vec<RemoteSongSummary> =
+            serde_json::from_value(resp).map_err(|e| format!("Invalid remote songs list: {e}"))?;
+        let local_ids: HashSet<String> = load_synced_jobs(storage)
+            .into_iter()
+            .filter_map(|j| j.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        for song in &mut songs {
+            song.synced_locally = local_ids.contains(&song.id);
+        }
+        Ok(songs)
+    }
+
+    /// Downloads a song's manifest, stem audio files, cover artwork, and beat map to `<data_dir>/synced-tracks/`.
+    pub fn download_remote_song(
+        &self,
+        app: &AppHandle,
+        storage: &Arc<DesktopStorage>,
+        job_id: &str,
+    ) -> Result<Value, String> {
+        if !is_safe_segment(job_id) {
+            return Err("Invalid song id".to_string());
+        }
+        let cfg = read_sync_config(storage);
+        let host = cfg
+            .paired_host
+            .ok_or_else(|| "Pair with your computer first.".to_string())?;
+        let token = cfg
+            .paired_token
+            .ok_or_else(|| "Missing pairing token.".to_string())?;
+
+        let (code, manifest) = http_json_request(
+            &host,
+            "GET",
+            &format!("/sync/songs/{job_id}/manifest"),
+            Some(&token),
+            None,
+        )?;
+        if code != 200 {
+            return Err("Could not fetch song manifest from computer.".to_string());
+        }
+
+        let mut job = manifest
+            .get("job")
+            .cloned()
+            .ok_or_else(|| "Song manifest missing job metadata".to_string())?;
+        let song_title = job
+            .get("title")
+            .and_then(Value::as_str)
+            .or_else(|| job.get("originalFilename").and_then(Value::as_str))
+            .unwrap_or("Song")
+            .to_string();
+
+        let job_dir = storage.synced_tracks_dir().join(job_id);
+        let stems_dir = job_dir.join("stems");
+        fs::create_dir_all(&stems_dir)
+            .map_err(|e| format!("Failed creating synced stems folder: {e}"))?;
+
+        let stem_files = extract_stem_download_list(&job);
+        let total_files = stem_files.len().max(1);
+        let mut total_bytes = 0u64;
+
+        for (idx, (stem_key, filename)) in stem_files.iter().enumerate() {
+            let _ = app.emit(
+                "sync:song-progress",
+                &SongSyncProgressEvent {
+                    job_id: job_id.to_string(),
+                    song_title: song_title.clone(),
+                    current_file: filename.clone(),
+                    completed_files: idx,
+                    total_files,
+                    bytes_downloaded: total_bytes,
+                },
+            );
+            let dest = stems_dir.join(filename);
+            let downloaded = http_download_to_file(
+                &host,
+                &format!("/sync/songs/{job_id}/stems/{filename}"),
+                &token,
+                &dest,
+            )
+            .or_else(|_| {
+                http_download_to_file(
+                    &host,
+                    &format!("/sync/songs/{job_id}/stems/{stem_key}"),
+                    &token,
+                    &dest,
+                )
+            })?;
+            total_bytes += downloaded;
+        }
+
+        // Rewrite stem URLs in the saved job record to point at our local loopback media server routes.
+        if let Some(stems_arr) = job.get_mut("stems").and_then(Value::as_array_mut) {
+            for (i, stem) in stems_arr.iter_mut().enumerate() {
+                if let Some((_, filename)) = stem_files.get(i)
+                    && let Some(obj) = stem.as_object_mut()
+                {
+                    obj.insert(
+                        "url".to_string(),
+                        Value::String(format!("/jobs/{job_id}/stems/{filename}")),
+                    );
+                }
+            }
+        }
+
+        // Download artwork if available (non-fatal if missing).
+        let art_dest = job_dir.join("cover.jpg");
+        if http_download_to_file(
+            &host,
+            &format!("/sync/songs/{job_id}/artwork"),
+            &token,
+            &art_dest,
+        )
+        .is_ok()
+            && let Some(obj) = job.as_object_mut()
+        {
+            obj.insert("has_artwork".to_string(), Value::Bool(true));
+        }
+
+        // Save beat map JSON if present.
+        if let Some(beat_map) = manifest.get("beatMap").filter(|v| v.is_object())
+            && let Ok(serialized) = serde_json::to_string(beat_map)
+        {
+            let _ = fs::write(job_dir.join("beat-map.json"), serialized);
+        }
+
+        upsert_synced_job(storage, job.clone())?;
+        let _ = app.emit(
+            "sync:song-progress",
+            &SongSyncProgressEvent {
+                job_id: job_id.to_string(),
+                song_title,
+                current_file: "Done".to_string(),
+                completed_files: total_files,
+                total_files,
+                bytes_downloaded: total_bytes,
+            },
+        );
+        Ok(job)
+    }
+
+    pub fn remove_synced_song(
+        &self,
+        storage: &Arc<DesktopStorage>,
+        job_id: &str,
+    ) -> Result<DeviceSyncStatus, String> {
+        delete_synced_job(storage, job_id)?;
+        Ok(self.status(storage))
+    }
+
+    pub fn shutdown(&self) {
+        self.local_tracks_stop.store(true, Ordering::Relaxed);
+        if let Ok(mut guard) = self.lan_server.lock()
+            && let Some(handle) = guard.take()
+        {
+            handle.stop_flag.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+fn extract_stem_download_list(job: &Value) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if let Some(stems) = job.get("stems").and_then(Value::as_array) {
+        for stem in stems {
+            let name = stem
+                .get("name")
+                .and_then(Value::as_str)
+                .or_else(|| stem.get("id").and_then(Value::as_str))
+                .unwrap_or("stem");
+            let filename = stem
+                .get("filename")
+                .and_then(Value::as_str)
+                .filter(|s| is_safe_segment(s))
+                .map(str::to_string)
+                .or_else(|| {
+                    stem.get("url")
+                        .and_then(Value::as_str)
+                        .and_then(|u| u.rsplit('/').next())
+                        .filter(|s| is_safe_segment(s))
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| format!("{name}.mp3"));
+            if is_safe_segment(&filename) {
+                out.push((name.to_string(), filename));
+            }
+        }
+    }
+    out
+}
+
+/// Parses either plain `host:port` + `pin` OR a pasted `gt-pair://host:port?pin=123456` URI.
+pub fn parse_host_and_pin(host_input: &str, pin_input: &str) -> (String, String) {
+    let trimmed = host_input.trim();
+    if let Some(rest) = trimmed.strip_prefix("gt-pair://") {
+        let (host_part, query) = rest.split_once('?').unwrap_or((rest, ""));
+        let uri_pin = query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("pin="))
+            .unwrap_or("");
+        let pin = if pin_input.trim().is_empty() {
+            uri_pin
+        } else {
+            pin_input
+        };
+        return (
+            host_part.trim().to_string(),
+            pin.chars().filter(char::is_ascii_digit).collect(),
+        );
+    }
+    (
+        trimmed
+            .trim_start_matches("http://")
+            .trim_start_matches("https://")
+            .trim_end_matches('/')
+            .to_string(),
+        pin_input.chars().filter(char::is_ascii_digit).collect(),
+    )
+}
+
+fn read_sync_config(storage: &DesktopStorage) -> PersistedSyncConfig {
+    let path = storage.data_dir().join(SYNC_CONFIG_FILE);
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn write_sync_config(storage: &DesktopStorage, cfg: &PersistedSyncConfig) -> Result<(), String> {
+    let dir = storage.data_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed creating sync dir: {e}"))?;
+    let path = dir.join(SYNC_CONFIG_FILE);
+    let tmp = dir.join("sync-config.json.tmp");
+    let raw = serde_json::to_string_pretty(cfg)
+        .map_err(|e| format!("Failed serializing sync config: {e}"))?;
+    fs::write(&tmp, raw).map_err(|e| format!("Failed writing sync config: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("Failed saving sync config: {e}"))
+}
+
+fn default_device_name() -> String {
+    #[cfg(target_os = "ios")]
+    {
+        "iPhone".to_string()
+    }
+    #[cfg(target_os = "android")]
+    {
+        "Android Phone".to_string()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var("HOSTNAME")
+            .or_else(|_| std::env::var("USER").map(|u| format!("{u}'s Mac")))
+            .unwrap_or_else(|_| "Mac".to_string())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".to_string())
+    }
+    #[cfg(not(any(
+        target_os = "ios",
+        target_os = "android",
+        target_os = "macos",
+        target_os = "windows"
+    )))]
+    {
+        std::env::var("HOSTNAME").unwrap_or_else(|_| "Linux Desktop".to_string())
+    }
+}
+
+/// Constant-time byte comparison to prevent timing side-channels on PIN and Bearer token checks.
+pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+pub fn generate_six_digit_pin() -> Result<String, String> {
+    let mut bytes = [0u8; 4];
+    getrandom::fill(&mut bytes).map_err(|e| format!("RNG error: {e}"))?;
+    let val = u32::from_le_bytes(bytes) % 1_000_000;
+    Ok(format!("{val:06}"))
+}
+
+pub fn generate_hex_token() -> Result<String, String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| format!("RNG error: {e}"))?;
+    let mut hex = String::with_capacity(64);
+    for b in bytes {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    Ok(hex)
+}
+
+/// Returns an RFC-3339-like UTC timestamp string using only `std::time::SystemTime`.
+pub fn now_iso_utc() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let days = (secs / 86_400).cast_signed();
+    let rem = secs % 86_400;
+    let h = rem / 3_600;
+    let m = (rem % 3_600) / 60;
+    let s = rem % 60;
+    let (year, month, day) = civil_from_days(days);
+    format!("{year:04}-{month:02}-{day:02}T{h:02}:{m:02}:{s:02}Z")
+}
+
+/// Howard Hinnant's civil-from-days algorithm (exact proleptic Gregorian calendar).
+const fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097).cast_unsigned();
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe.cast_signed() + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    (year, m as u32, d as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        ct_eq, generate_hex_token, generate_six_digit_pin, http::is_safe_segment,
+        parse_host_and_pin,
+    };
+
+    #[test]
+    fn validates_pairing_uri_and_plain_inputs() {
+        let (h, p) = parse_host_and_pin("gt-pair://192.168.1.42:54321?pin=482917", "");
+        assert_eq!(h, "192.168.1.42:54321");
+        assert_eq!(p, "482917");
+
+        let (h2, p2) = parse_host_and_pin("http://10.0.0.5:9000/", "482 917");
+        assert_eq!(h2, "10.0.0.5:9000");
+        assert_eq!(p2, "482917");
+    }
+
+    #[test]
+    fn enforces_safe_segments_and_crypto_random_credentials() {
+        assert!(is_safe_segment("job-123_abc.mp3"));
+        assert!(!is_safe_segment("../secret.json"));
+        assert!(!is_safe_segment("a/b"));
+        assert!(!is_safe_segment(""));
+
+        let pin = generate_six_digit_pin().expect("pin");
+        assert_eq!(pin.len(), 6);
+        assert!(pin.chars().all(|c| c.is_ascii_digit()));
+
+        let tok = generate_hex_token().expect("token");
+        assert_eq!(tok.len(), 64);
+        assert!(ct_eq(tok.as_bytes(), tok.as_bytes()));
+        assert!(!ct_eq(b"123456", b"123457"));
+    }
+}

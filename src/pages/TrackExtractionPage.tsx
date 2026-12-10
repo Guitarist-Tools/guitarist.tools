@@ -35,6 +35,7 @@ import {
   EditTrackMetadataModal,
   type TrackArtworkChange,
 } from '../components/tracks/EditTrackMetadataModal';
+import { MobileSongsStudio } from '../components/tracks/MobileSongsStudio';
 import { StemMixer } from '../components/tracks/StemMixer';
 import { TrackExtractionWebGate } from '../components/tracks/TrackExtractionWebGate';
 import {
@@ -56,7 +57,10 @@ function upsertJob(jobs: readonly TrackJobRecord[], updated: TrackJobRecord): Tr
 }
 
 export default function TrackExtractionPage() {
-  const { isTrackExtractionAvailable } = getRuntimeCapabilities();
+  const { isTrackExtractionAvailable, isMobileNativeApp } = getRuntimeCapabilities();
+  if (isMobileNativeApp) {
+    return <MobileSongsStudio />;
+  }
   if (!isTrackExtractionAvailable) {
     return <TrackExtractionWebGate />;
   }

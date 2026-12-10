@@ -1,0 +1,525 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { useI18n } from '../../i18n/useI18n';
+import { formatStorageBytes, writeDesktopDocument } from '../../state/desktopStorage';
+import { usePractice } from '../../state/store';
+import { generateQrMatrix } from '../../sync/qrCodeSvg';
+import {
+  downloadRemoteSong,
+  formatSyncSummary,
+  getDeviceSyncStatus,
+  listRemoteSongs,
+  pairWithDesktop,
+  startDevicePairingServer,
+  stopDevicePairingServer,
+  subscribeSongSyncProgress,
+  syncProgressTwoWay,
+  unpairDesktop,
+  type DeviceSyncStatus,
+  type RemoteSongSummary,
+  type SongSyncProgressEvent,
+} from '../../sync/syncApi';
+import { showAppToast } from '../ui/AppToast';
+import { Badge, Button, Card } from '../ui/Primitives';
+import styles from './DeviceSyncCard.module.css';
+
+interface DeviceSyncCardProps {
+  /** Optional callback invoked after songs finish downloading (used by Mobile Songs Studio). */
+  readonly onSongsSynced?: () => void;
+  /** Shows the pairing/client flow even in browser preview for mobile testing & inspection. */
+  readonly forceMobileClientPreview?: boolean;
+}
+
+function QrCodeGraphic({ value }: { value: string }) {
+  const matrix = useMemo(() => generateQrMatrix(value), [value]);
+  if (!matrix) return null;
+  const n = matrix.length;
+  const quiet = 2;
+  const viewSize = n + quiet * 2;
+  return (
+    <div className={styles.qrWrap} aria-label="Pairing QR code">
+      <svg className={styles.qrSvg} viewBox={`0 0 ${viewSize} ${viewSize}`} role="img">
+        <rect width={viewSize} height={viewSize} fill="#ffffff" />
+        {matrix.map((row, r) =>
+          row.map((on, c) =>
+            on ? (
+              <rect
+                key={`${r}-${c}`}
+                x={c + quiet}
+                y={r + quiet}
+                width={1}
+                height={1}
+                fill="#09090b"
+              />
+            ) : null,
+          ),
+        )}
+      </svg>
+    </div>
+  );
+}
+
+function formatPinDisplay(pin: string): string {
+  return pin.length === 6 ? `${pin.slice(0, 3)} ${pin.slice(3)}` : pin;
+}
+
+function formatLastSync(iso: string | null): string | null {
+  if (!iso) return null;
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return null;
+  return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+export function DeviceSyncCard({
+  onSongsSynced,
+  forceMobileClientPreview = false,
+}: DeviceSyncCardProps) {
+  const { t } = useI18n();
+  const { data } = usePractice();
+  const caps = getRuntimeCapabilities();
+  const isNative = caps.isDesktopApp;
+  const isMobileRole = caps.isMobileNativeApp || forceMobileClientPreview;
+
+  const [status, setStatus] = useState<DeviceSyncStatus | null>(null);
+  const [hostInput, setHostInput] = useState('');
+  const [pinInput, setPinInput] = useState('');
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [remoteSongs, setRemoteSongs] = useState<RemoteSongSummary[]>([]);
+  const [songProgress, setSongProgress] = useState<SongSyncProgressEvent | null>(null);
+
+  const refreshStatus = useCallback(async () => {
+    if (!isNative) return;
+    try {
+      const next = await getDeviceSyncStatus();
+      setStatus(next);
+      if (next?.isPaired) {
+        const songs = await listRemoteSongs().catch(() => []);
+        setRemoteSongs(songs);
+      } else {
+        setRemoteSongs([]);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, [isNative]);
+
+  useEffect(() => {
+    if (!isNative) return;
+    let active = true;
+    void getDeviceSyncStatus()
+      .then(async (next) => {
+        if (!active) return;
+        setStatus(next);
+        if (next?.isPaired) {
+          const songs = await listRemoteSongs().catch(() => []);
+          if (active) setRemoteSongs(songs);
+        } else {
+          setRemoteSongs([]);
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [isNative]);
+
+  useEffect(() => {
+    if (!isNative) return;
+    let active = true;
+    let unsub: (() => void) | null = null;
+    void subscribeSongSyncProgress((ev) => {
+      if (active) setSongProgress(ev);
+    }).then((fn) => {
+      if (active) unsub = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [isNative]);
+
+  const handleStartHost = async () => {
+    setBusyAction('host');
+    setError(null);
+    try {
+      const next = await startDevicePairingServer();
+      setStatus(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleStopHost = async () => {
+    setBusyAction('host');
+    setError(null);
+    try {
+      const next = await stopDevicePairingServer();
+      setStatus(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handlePair = async () => {
+    if (!isNative) {
+      setError('Install the iOS or Desktop app to pair over local Wi-Fi.');
+      return;
+    }
+    setBusyAction('pair');
+    setError(null);
+    try {
+      const next = await pairWithDesktop(hostInput, pinInput);
+      setStatus(next);
+      setPinInput('');
+      showAppToast({
+        tone: 'success',
+        message: `Paired with ${next.pairedDeviceName ?? 'your computer'}!`,
+      });
+      const songs = await listRemoteSongs().catch(() => []);
+      setRemoteSongs(songs);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleUnpair = async () => {
+    setBusyAction('unpair');
+    setError(null);
+    try {
+      const next = await unpairDesktop();
+      setStatus(next);
+      setRemoteSongs([]);
+      showAppToast({ tone: 'info', message: 'Unpaired from computer.' });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleTwoWaySync = async () => {
+    setBusyAction('sync');
+    setError(null);
+    try {
+      // Flush latest in-memory statistics & progress to disk right before merging with Desktop.
+      await writeDesktopDocument('practice', JSON.stringify(data));
+      const result = await syncProgressTwoWay();
+      await refreshStatus();
+      showAppToast({
+        tone: 'success',
+        message: `Two-way sync complete (${formatSyncSummary(result.summary)})`,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDownloadSong = async (song: RemoteSongSummary) => {
+    setBusyAction(`song:${song.id}`);
+    setError(null);
+    try {
+      await downloadRemoteSong(song.id);
+      setSongProgress(null);
+      await refreshStatus();
+      onSongsSynced?.();
+      showAppToast({ tone: 'success', message: `Synced "${song.title}" for offline playback.` });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setSongProgress(null);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSyncAllSongs = async () => {
+    const unsynced = remoteSongs.filter((s) => !s.syncedLocally);
+    if (unsynced.length === 0) {
+      showAppToast({ tone: 'info', message: 'All computer songs are already synced.' });
+      return;
+    }
+    setBusyAction('songs-all');
+    setError(null);
+    try {
+      for (const song of unsynced) {
+        await downloadRemoteSong(song.id);
+      }
+      setSongProgress(null);
+      await refreshStatus();
+      onSongsSynced?.();
+      showAppToast({
+        tone: 'success',
+        message: `Synced ${unsynced.length} song${unsynced.length === 1 ? '' : 's'} to this device.`,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setSongProgress(null);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const lastSyncLabel = formatLastSync(status?.lastSyncIso ?? null);
+  const unsyncedCount = remoteSongs.filter((s) => !s.syncedLocally).length;
+
+  return (
+    <Card className={styles.card}>
+      <div className={styles.header}>
+        <div className={styles.headerCopy}>
+          <h2 className={styles.title}>{t('sync.title')}</h2>
+          <p className={styles.subtitle}>
+            {isMobileRole ? t('sync.mobileSubtitle') : t('sync.desktopSubtitle')}
+          </p>
+        </div>
+        {status?.isPaired ? (
+          <Badge tone="success">{t('sync.pairedBadge')}</Badge>
+        ) : status?.serverRunning ? (
+          <Badge tone="accent">{t('sync.listeningBadge')}</Badge>
+        ) : (
+          <Badge tone="neutral">{t('sync.localWifiBadge')}</Badge>
+        )}
+      </div>
+
+      {/* Desktop Host Mode: Allow iPhone / Android to pair and sync two-way */}
+      {!isMobileRole && isNative && (
+        <>
+          <div className={styles.actionsRow}>
+            {status?.serverRunning ? (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="refresh"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleStartHost()}
+                >
+                  {t('sync.newPin')}
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon="stop_circle"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleStopHost()}
+                >
+                  {t('sync.stopPairing')}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                icon="phonelink_setup"
+                disabled={busyAction !== null}
+                onClick={() => void handleStartHost()}
+              >
+                {t('sync.startPairing')}
+              </Button>
+            )}
+          </div>
+
+          {status?.serverRunning && status.serverHost && (
+            <div className={styles.hostPanel}>
+              {status.pairingUri && <QrCodeGraphic value={status.pairingUri} />}
+              <div className={styles.hostDetails}>
+                {status.pairingPin ? (
+                  <div className={styles.pinBox}>
+                    <span className={styles.pinLabel}>{t('sync.pinLabel')}</span>
+                    <span className={styles.pinCode}>{formatPinDisplay(status.pairingPin)}</span>
+                  </div>
+                ) : (
+                  <span className={styles.subtitle}>
+                    Device paired! Click &ldquo;{t('sync.newPin')}&rdquo; to pair another phone.
+                  </span>
+                )}
+                <div className={styles.addrRow}>
+                  <span className={styles.pinLabel}>{t('sync.addressLabel')}</span>
+                  <code className={styles.addrCode}>{status.serverHost}</code>
+                </div>
+                {status.pairedClients.length > 0 && (
+                  <span className={styles.subtitle}>
+                    Paired: {status.pairedClients.join(', ')}
+                    {lastSyncLabel ? ` · Last sync ${lastSyncLabel}` : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Mobile Client Mode: Pair with Computer + Two-Way Progress/Stats Sync + Download Songs */}
+      {isMobileRole && (
+        <>
+          {status?.isPaired ? (
+            <>
+              <div className={styles.pairedBanner}>
+                <div className={styles.pairedMeta}>
+                  <span className={styles.pairedName}>
+                    {status.pairedDeviceName ?? 'Desktop Computer'}
+                  </span>
+                  <span className={styles.pairedSub}>
+                    {status.pairedHost}
+                    {lastSyncLabel ? ` · Synced ${lastSyncLabel}` : ''}
+                  </span>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="link_off"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleUnpair()}
+                >
+                  {t('sync.unpair')}
+                </Button>
+              </div>
+
+              <div className={styles.actionsRow}>
+                <Button
+                  variant="primary"
+                  size="md"
+                  icon="sync"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleTwoWaySync()}
+                >
+                  {busyAction === 'sync' ? t('sync.syncing') : t('sync.syncNow')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="md"
+                  icon="refresh"
+                  disabled={busyAction !== null}
+                  onClick={() => void refreshStatus()}
+                >
+                  {t('sync.refreshSongs')}
+                </Button>
+              </div>
+
+              <div className={styles.songsSection}>
+                <div className={styles.songsHeader}>
+                  <h3 className={styles.songsTitle}>
+                    {t('sync.computerSongs')} ({remoteSongs.length})
+                  </h3>
+                  {unsyncedCount > 0 && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon="download"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleSyncAllSongs()}
+                    >
+                      {t('sync.syncAllSongs')} ({unsyncedCount})
+                    </Button>
+                  )}
+                </div>
+
+                {songProgress && (
+                  <div className={styles.field}>
+                    <span className={styles.songMeta}>
+                      {songProgress.songTitle}: {songProgress.currentFile} (
+                      {songProgress.completedFiles}/{songProgress.totalFiles})
+                    </span>
+                    <div className={styles.progressBar}>
+                      <div
+                        className={styles.progressFill}
+                        style={{
+                          inlineSize: `${Math.round(
+                            (songProgress.completedFiles / Math.max(1, songProgress.totalFiles)) *
+                              100,
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {remoteSongs.length === 0 ? (
+                  <p className={styles.subtitle}>{t('sync.noComputerSongs')}</p>
+                ) : (
+                  <div className={styles.songList}>
+                    {remoteSongs.map((song) => (
+                      <div key={song.id} className={styles.songRow}>
+                        <div className={styles.songInfo}>
+                          <span className={styles.songTitle}>{song.title}</span>
+                          <span className={styles.songMeta}>
+                            {song.artist ? `${song.artist} · ` : ''}
+                            {song.stemCount} stems · {formatStorageBytes(song.totalBytes)}
+                          </span>
+                        </div>
+                        {song.syncedLocally ? (
+                          <Badge tone="success">{t('sync.syncedBadge')}</Badge>
+                        ) : (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon="download"
+                            disabled={busyAction !== null}
+                            onClick={() => void handleDownloadSong(song)}
+                          >
+                            {t('sync.downloadSong')}
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={styles.formGrid}>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>{t('sync.addressLabel')}</span>
+                  <input
+                    type="text"
+                    inputMode="url"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    placeholder="192.168.1.42:51234"
+                    value={hostInput}
+                    onChange={(e) => setHostInput(e.target.value)}
+                  />
+                </label>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>{t('sync.pinLabel')}</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={7}
+                    placeholder="482 917"
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div className={styles.actionsRow}>
+                <Button
+                  variant="primary"
+                  size="md"
+                  icon="phonelink_ring"
+                  disabled={busyAction !== null || !hostInput.trim()}
+                  onClick={() => void handlePair()}
+                >
+                  {busyAction === 'pair' ? t('sync.pairing') : t('sync.pairButton')}
+                </Button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {error && <p className={styles.errorText}>{error}</p>}
+    </Card>
+  );
+}

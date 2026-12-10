@@ -52,5 +52,12 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Guitarist Tools uses your camera so you can preview and record videos of yourself playing guitar along with extracted tracks.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Guitarist Tools connects to your computer over your local Wi-Fi network to pair devices and sync songs, tabs, routines, and practice statistics.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

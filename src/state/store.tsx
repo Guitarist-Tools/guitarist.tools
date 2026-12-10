@@ -59,6 +59,7 @@ import { MASTERY_STAGES } from '../data/stages';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { listDesktopUserPresets } from '../audio/rigPresetsBridge';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
+import { SYNC_RELOAD_EVENT, subscribeSyncDataUpdated } from '../sync/syncApi';
 import {
   createInitialPracticeData,
   loadPracticeData,
@@ -214,6 +215,40 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     void hydrateDesktop();
     return () => {
       active = false;
+    };
+  }, []);
+
+  // Live reload when two-way LAN device sync merges new stats, routines, chords, or rigs on disk.
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    const reloadMergedPractice = async () => {
+      try {
+        const diskJson = await readDesktopDocument('practice');
+        if (!active || !diskJson) return;
+        const parsed = JSON.parse(diskJson) as Partial<PracticeData>;
+        const normalized = normalizePracticeData(parsed);
+        savePracticeData(normalized);
+        setData(normalized);
+      } catch {
+        // Ignore malformed disk read; keep in-memory state intact.
+      }
+    };
+    const onLocalReload = () => {
+      void reloadMergedPractice();
+    };
+    window.addEventListener(SYNC_RELOAD_EVENT, onLocalReload);
+    let unsubEvent: (() => void) | null = null;
+    void subscribeSyncDataUpdated(() => {
+      void reloadMergedPractice();
+    }).then((fn) => {
+      if (active) unsubEvent = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      window.removeEventListener(SYNC_RELOAD_EVENT, onLocalReload);
+      unsubEvent?.();
     };
   }, []);
 

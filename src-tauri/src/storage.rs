@@ -94,6 +94,10 @@ impl DesktopStorage {
         self.data_dir().join("tracks")
     }
 
+    pub fn synced_tracks_dir(&self) -> PathBuf {
+        self.data_dir().join("synced-tracks")
+    }
+
     pub fn models_cache_dir(&self) -> PathBuf {
         self.data_dir().join("models_cache")
     }

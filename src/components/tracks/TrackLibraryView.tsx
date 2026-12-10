@@ -1,4 +1,5 @@
 import { useI18n } from '../../i18n/useI18n';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { formatTrackFileSize, formatTrackTime } from '../../tracks/audioWaveforms';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
@@ -55,6 +56,7 @@ export function TrackLibraryView({
   onRequestDeleteJob,
 }: TrackLibraryViewProps) {
   const { locale } = useI18n();
+  const isPhone = useIsPhone();
   if (jobs.length === 0 && isLoading) {
     return (
       <Card className={styles.emptyCard}>
@@ -105,7 +107,9 @@ export function TrackLibraryView({
           <Badge tone="neutral">{jobs.length} {jobs.length === 1 ? 'song' : 'songs'}</Badge>
         </div>
         <span className={styles.listHint}>
-          Click any song to open full-screen · Right-click to edit song &amp; artist metadata
+          {isPhone
+            ? 'Tap any song to open the multi-stem mixer'
+            : 'Click any song to open full-screen · Right-click to edit song & artist metadata'}
         </span>
       </div>
 

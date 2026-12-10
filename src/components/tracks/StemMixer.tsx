@@ -23,6 +23,7 @@ import {
   MIN_SONG_PLAYBACK_RATE,
 } from '../../domain/trackStudioPrefs';
 import { revealDesktopDataDir } from '../../state/desktopStorage';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { usePractice } from '../../state/store';
 import { useTabLibrary } from '../../state/tabLibraryDb';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
@@ -2323,32 +2324,42 @@ export function StemMixer({
           </div>
         </div>
 
-        <div className={styles.headerActions}>
-          {onEditMetadata && (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="edit"
-              onClick={() => onEditMetadata(job)}
-            >
-              Edit Metadata
-            </Button>
-          )}
-          <Button
-            variant="secondary"
-            size="sm"
-            icon="folder_open"
-            onClick={() => void revealDesktopDataDir(job.id)}
-          >
-            Open Stems Folder
-          </Button>
-          <a href={downloadAllStemsUrl(apiBaseUrl, job.id)} download className={styles.releaseLink}>
-            <span className="material-symbols-outlined" aria-hidden="true">
-              download
-            </span>
-            <span>Export .zip</span>
-          </a>
-        </div>
+        {(!getRuntimeCapabilities().isMobileNativeApp || Boolean(onEditMetadata)) && (
+          <div className={styles.headerActions}>
+            {onEditMetadata && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="edit"
+                onClick={() => onEditMetadata(job)}
+              >
+                Edit Metadata
+              </Button>
+            )}
+            {!getRuntimeCapabilities().isMobileNativeApp && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="folder_open"
+                  onClick={() => void revealDesktopDataDir(job.id)}
+                >
+                  Open Stems Folder
+                </Button>
+                <a
+                  href={downloadAllStemsUrl(apiBaseUrl, job.id)}
+                  download
+                  className={styles.releaseLink}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    download
+                  </span>
+                  <span>Export .zip</span>
+                </a>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {audio.loadError && (

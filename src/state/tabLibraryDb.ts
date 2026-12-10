@@ -12,6 +12,7 @@ import {
 } from '../domain/tabLibraryMigration';
 import type { UploadedTabSong } from '../domain/tabModel';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
+import { SYNC_RELOAD_EVENT } from '../sync/syncApi';
 
 const DB_NAME = 'guitarist_tools_tab_library_v1';
 const STORE_NAME = 'library';
@@ -203,6 +204,31 @@ export function __resetTabLibraryCacheForTests(): void {
   latestRevision = 0;
   lastPersistedRevision = 0;
   persistInFlight = null;
+}
+
+/** Forces a fresh reload of `tab-library.json` from native disk after two-way device sync. */
+export async function reloadTabLibraryFromDisk(): Promise<TabLibraryState | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    const rawDisk = await readDesktopDocument('tab-library');
+    if (!rawDisk) return null;
+    const parsed: unknown = JSON.parse(rawDisk);
+    if (!isValidLibraryState(parsed)) return null;
+    const ensured = ensureSongsFolder(parsed);
+    memoryCache = ensured.library;
+    latestRevision += 1;
+    writeLocalFallback(JSON.stringify(ensured.library));
+    broadcastSync(ensured.library, latestRevision);
+    return ensured.library;
+  } catch {
+    return null;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(SYNC_RELOAD_EVENT, () => {
+    void reloadTabLibraryFromDisk();
+  });
 }
 
 /** Loads the nested folder & tabs collection from Desktop disk (or IndexedDB + localStorage on web). */

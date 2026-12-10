@@ -46,6 +46,10 @@ targets:
       properties:
         LSRequiresIPhoneOS: true
         NSMicrophoneUsageDescription: "Guitarist Tools reads ultra-low-latency audio input from your plugged-in USB-C/Lightning amp modeler, audio interface, or microphone for real-time note recognition, chromatic tuning, rhythm exercises, and live Neural Amp Modeling."
+        NSCameraUsageDescription: "Guitarist Tools uses your camera to scan pairing QR codes from your computer and record videos of yourself playing guitar along with extracted tracks."
+        NSLocalNetworkUsageDescription: "Guitarist Tools connects to your computer over your local Wi-Fi network to pair devices and sync songs, tabs, routines, and practice statistics."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         UIBackgroundModes:
           - audio
         UIFileSharingEnabled: true

@@ -1611,7 +1611,11 @@ fn resolve_validated_url(url_or_path: &str) -> Result<(String, bool), String> {
     if is_non_canonical_ip_host(authority.host()) {
         return Err("Refusing non-canonical IP host for TONE3000 request.".to_string());
     }
-    if let Ok(ip) = authority.host().trim_matches(['[', ']']).parse::<IpAddr>()
+    if let Ok(ip) = authority
+        .host()
+        .trim_matches(['[', ']'])
+        .trim_end_matches('.')
+        .parse::<IpAddr>()
         && is_forbidden_ip(ip)
     {
         return Err("Refusing loopback/private IP address for TONE3000 request.".to_string());
@@ -1962,6 +1966,8 @@ mod tests {
         );
         for bad_loc in [
             "http://127.0.0.1:8080/internal",
+            "https://127.0.0.1./internal",
+            "https://169.254.169.254./meta",
             "https://localhost./secret",
             "https://[::ffff:169.254.169.254]/latest",
             "//evil.example/foo",

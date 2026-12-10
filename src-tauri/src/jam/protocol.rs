@@ -52,15 +52,38 @@ pub fn write_json_frame<W: Write, T: Serialize>(
     write_frame(writer, msg_type, &bytes)
 }
 
+pub enum FrameRead {
+    Frame(u8, Vec<u8>),
+    Eof,
+    Timeout,
+}
+
 pub fn read_frame<R: Read>(reader: &mut R) -> Result<Option<(u8, Vec<u8>)>, String> {
+    match read_frame_or_timeout(reader)? {
+        FrameRead::Frame(msg_type, payload) => Ok(Some((msg_type, payload))),
+        FrameRead::Eof => Ok(None),
+        FrameRead::Timeout => Err("Timed out waiting for jam worker frame".to_string()),
+    }
+}
+
+pub fn read_frame_or_timeout<R: Read>(reader: &mut R) -> Result<FrameRead, String> {
     let mut header = [0u8; HEADER_LEN];
     let mut read_total = 0usize;
     while read_total < HEADER_LEN {
         match reader.read(&mut header[read_total..]) {
-            Ok(0) if read_total == 0 => return Ok(None),
+            Ok(0) if read_total == 0 => return Ok(FrameRead::Eof),
             Ok(0) => return Err("Unexpected EOF while reading jam frame header".to_string()),
             Ok(n) => read_total += n,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err)
+                if read_total == 0
+                    && matches!(
+                        err.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
+            {
+                return Ok(FrameRead::Timeout);
+            }
             Err(err) => return Err(format!("Failed reading jam frame header: {err}")),
         }
     }
@@ -73,14 +96,14 @@ pub fn read_frame<R: Read>(reader: &mut R) -> Result<Option<(u8, Vec<u8>)>, Stri
         ));
     }
     if payload_len == 0 {
-        return Ok(Some((msg_type, Vec::new())));
+        return Ok(FrameRead::Frame(msg_type, Vec::new()));
     }
 
     let mut payload = vec![0u8; payload_len];
     reader
         .read_exact(&mut payload)
         .map_err(|e| format!("Failed reading jam frame payload: {e}"))?;
-    Ok(Some((msg_type, payload)))
+    Ok(FrameRead::Frame(msg_type, payload))
 }
 
 pub fn encode_f32_pcm(samples: &[f32]) -> Vec<u8> {

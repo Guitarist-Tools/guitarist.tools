@@ -645,7 +645,7 @@ export async function selectToneInBrowserT3k(format: T3kFormatFilter): Promise<T
     format,
     preview: 'true',
   });
-  if (!toneId) return { user, tone: null, models: [] };
+  if (!toneId || !/^\d+$/.test(toneId)) return { user, tone: null, models: [] };
   const toneRes = await webAuthedFetch(`/api/v1/tones/${toneId}`);
   const tone = normalizeTone((await toneRes.json()) as RawToneApi);
   const models = await fetchT3kModels(tone.id, tone.a2_models_count > 0);

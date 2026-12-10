@@ -71,7 +71,7 @@ export function JamControlsPanel({
           </div>
         </div>
         <div className={styles.roleGrid} role="radiogroup" aria-label={t('jam.roleTitle')}>
-          {JAM_ROLE_OPTIONS.map((option) => {
+          {JAM_ROLE_OPTIONS.map((option, idx) => {
             const active = settings.role === option.id;
             return (
               <button
@@ -79,8 +79,30 @@ export function JamControlsPanel({
                 type="button"
                 role="radio"
                 aria-checked={active}
+                tabIndex={active ? 0 : -1}
                 className={`${styles.roleBtn} ${active ? styles.roleBtnActive : ''}`}
                 onClick={() => onUpdateSettings({ role: option.id })}
+                onKeyDown={(e) => {
+                  let nextIdx: number | null = null;
+                  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                    nextIdx = (idx + 1) % JAM_ROLE_OPTIONS.length;
+                  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                    nextIdx = (idx - 1 + JAM_ROLE_OPTIONS.length) % JAM_ROLE_OPTIONS.length;
+                  } else if (e.key === 'Home') {
+                    nextIdx = 0;
+                  } else if (e.key === 'End') {
+                    nextIdx = JAM_ROLE_OPTIONS.length - 1;
+                  }
+                  if (nextIdx === null) return;
+                  e.preventDefault();
+                  const nextOpt = JAM_ROLE_OPTIONS[nextIdx];
+                  if (nextOpt) {
+                    onUpdateSettings({ role: nextOpt.id });
+                    const parent = e.currentTarget.parentElement;
+                    const buttons = parent?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+                    buttons?.[nextIdx]?.focus();
+                  }
+                }}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
                   {option.icon}
@@ -126,6 +148,7 @@ export function JamControlsPanel({
               <button
                 key={preset.id}
                 type="button"
+                aria-pressed={isSelected}
                 className={`${styles.presetChip} ${isSelected ? styles.presetChipActive : ''}`}
                 onClick={() => selectPreset(preset.prompt, preset.suggestedRole)}
               >

@@ -19,9 +19,9 @@ use crate::storage::DesktopStorage;
 
 use super::audio_bridge::{JamAudioBridge, JamAudioParams};
 use super::protocol::{
-    MSG_AUDIO_IN, MSG_AUDIO_OUT, MSG_CONFIG, MSG_ERROR, MSG_METRICS, MSG_READY, MSG_RESET,
-    MSG_SHUTDOWN, MSG_STATUS, decode_f32_pcm, encode_f32_pcm, read_frame, write_frame,
-    write_json_frame,
+    FrameRead, MSG_AUDIO_IN, MSG_AUDIO_OUT, MSG_CONFIG, MSG_ERROR, MSG_METRICS, MSG_READY,
+    MSG_RESET, MSG_SHUTDOWN, MSG_STATUS, decode_f32_pcm, encode_f32_pcm, read_frame,
+    read_frame_or_timeout, write_frame, write_json_frame,
 };
 use super::setup::{
     extract_jam_log_error, find_ready_jam_python, pick_ephemeral_port, provision_jam_venv,
@@ -34,6 +34,7 @@ use super::{
 
 const WORKER_CONNECT_TIMEOUT_SECS: u64 = 15;
 const WORKER_READY_TIMEOUT_SECS: u64 = 120;
+const HANDSHAKE_POLL_INTERVAL_MS: u64 = 250;
 
 enum ControlCommand {
     Config(serde_json::Value),
@@ -87,6 +88,7 @@ struct WorkerStatusPayload {
 pub struct JamEngineManager {
     state: Arc<Mutex<ManagerState>>,
     lifecycle_lock: Mutex<()>,
+    startup_cancel: Arc<AtomicBool>,
     chip_name: Option<String>,
 }
 
@@ -95,6 +97,7 @@ impl JamEngineManager {
         Self {
             state: Arc::new(Mutex::new(ManagerState::default())),
             lifecycle_lock: Mutex::new(()),
+            startup_cancel: Arc::new(AtomicBool::new(false)),
             chip_name: detect_chip_name(),
         }
     }
@@ -206,6 +209,7 @@ impl JamEngineManager {
         }
 
         self.stop_locked(false);
+        self.startup_cancel.store(false, Ordering::Release);
         let port = self.ensure_worker_started(app, storage)?;
         let log_path = storage.jam_dir().join("jam-engine.log");
 
@@ -218,12 +222,17 @@ impl JamEngineManager {
             guard.last_error = None;
         }
 
-        let mut stream = match connect_with_retry(port, &log_path) {
+        let mut stream = match connect_with_retry(port, &log_path, &self.startup_cancel) {
             Ok(s) => s,
             Err(err) => return Err(self.fail_startup(err, true)),
         };
-        if let Err(err) = handshake_and_configure(app, &mut stream, &config, &log_path) {
+        if let Err(err) =
+            handshake_and_configure(app, &mut stream, &config, &log_path, &self.startup_cancel)
+        {
             return Err(self.fail_startup(err, true));
+        }
+        if self.startup_cancel.load(Ordering::Acquire) {
+            return Err(self.fail_startup("AI Jam startup canceled.".to_string(), false));
         }
 
         let audio_params = Arc::new(JamAudioParams::new(
@@ -356,6 +365,23 @@ impl JamEngineManager {
     }
 
     pub fn stop(&self, unload_model: bool) {
+        self.startup_cancel.store(true, Ordering::Release);
+        if unload_model {
+            // Immediately terminate any warm/starting worker without waiting on `lifecycle_lock`
+            // so app exit or explicit unload never blocks on a 120s MLX warmup handshake.
+            let worker_to_kill = {
+                let mut guard = self
+                    .state
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                guard.warming_up = false;
+                guard.worker.take()
+            };
+            if let Some(mut worker) = worker_to_kill {
+                let _ = worker.child.kill();
+                let _ = worker.child.wait();
+            }
+        }
         let _lifecycle = self
             .lifecycle_lock
             .lock()
@@ -478,9 +504,16 @@ fn prune_exited_worker(state: &mut ManagerState) {
     }
 }
 
-fn connect_with_retry(port: u16, log_path: &Path) -> Result<TcpStream, String> {
+fn connect_with_retry(
+    port: u16,
+    log_path: &Path,
+    cancel: &AtomicBool,
+) -> Result<TcpStream, String> {
     let deadline = Instant::now() + Duration::from_secs(WORKER_CONNECT_TIMEOUT_SECS);
     while Instant::now() < deadline {
+        if cancel.load(Ordering::Acquire) {
+            return Err("AI Jam startup canceled.".to_string());
+        }
         if let Ok(stream) = TcpStream::connect(("127.0.0.1", port)) {
             let _ = stream.set_nodelay(true);
             return Ok(stream);
@@ -516,14 +549,29 @@ fn handshake_and_configure(
     stream: &mut TcpStream,
     config: &JamStartConfig,
     log_path: &Path,
+    cancel: &AtomicBool,
 ) -> Result<(), String> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(WORKER_READY_TIMEOUT_SECS)));
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(HANDSHAKE_POLL_INTERVAL_MS)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    let deadline = Instant::now() + Duration::from_secs(WORKER_READY_TIMEOUT_SECS);
 
     loop {
-        let Some((msg_type, payload)) = read_frame(stream)? else {
+        if cancel.load(Ordering::Acquire) {
+            return Err("AI Jam startup canceled.".to_string());
+        }
+        if Instant::now() >= deadline {
             let detail = extract_jam_log_error(log_path).map_or_default(|l| format!(" — {l}"));
-            return Err(format!("Magenta MRT3 worker closed before ready{detail}"));
+            return Err(format!(
+                "Timed out waiting for Magenta MRT3 worker warmup{detail}"
+            ));
+        }
+        let (msg_type, payload) = match read_frame_or_timeout(stream)? {
+            FrameRead::Frame(msg_type, payload) => (msg_type, payload),
+            FrameRead::Timeout => continue,
+            FrameRead::Eof => {
+                let detail = extract_jam_log_error(log_path).map_or_default(|l| format!(" — {l}"));
+                return Err(format!("Magenta MRT3 worker closed before ready{detail}"));
+            }
         };
         match msg_type {
             MSG_STATUS => {
@@ -540,6 +588,7 @@ fn handshake_and_configure(
         }
     }
 
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let initial_cfg = json!({
         "prompt": config.prompt,
         "role": config.role,
@@ -780,5 +829,14 @@ mod tests {
         let guard = mgr.state.lock().expect("lock");
         assert!(!guard.warming_up);
         assert_eq!(guard.last_error.as_deref(), Some("handshake timed out"));
+    }
+
+    #[test]
+    fn connect_with_retry_aborts_promptly_when_canceled() {
+        let cancel = AtomicBool::new(true);
+        let started = Instant::now();
+        let err = connect_with_retry(1, Path::new("/nonexistent/jam.log"), &cancel).unwrap_err();
+        assert!(err.contains("canceled"));
+        assert!(started.elapsed() < Duration::from_secs(1));
     }
 }

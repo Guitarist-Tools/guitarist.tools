@@ -313,7 +313,9 @@ function DesktopJamStudio() {
                   ? t('jam.badgeLoading')
                   : isReady
                     ? t('jam.badgeReady')
-                    : t('jam.badgeSetupNeeded')}
+                    : status && !status.supported
+                      ? t('jam.desktopOnly')
+                      : t('jam.badgeSetupNeeded')}
             </Badge>
           </div>
           <p className={styles.subtitle}>{t('jam.subtitle')}</p>
@@ -358,7 +360,20 @@ function DesktopJamStudio() {
 
       {!status ? (
         <Card className={styles.setupCard}>
-          <p className={styles.setupDesc}>{t('jam.checkingEnv')}</p>
+          {error ? (
+            <>
+              <div className={styles.errorBanner} role="alert">
+                {error}
+              </div>
+              <div>
+                <Button variant="secondary" icon="refresh" onClick={() => void refreshStatus()}>
+                  {t('common.retry')}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <p className={styles.setupDesc}>{t('jam.checkingEnv')}</p>
+          )}
         </Card>
       ) : !isReady ? (
         <JamSetupCard

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PedalboardConfig } from '../../domain/pedalboard';
 import {
+  clearAuditionCaches,
   registerAuditionCabinetIr,
   registerAuditionNamJson,
   saveCabinetIrBytes,
@@ -157,8 +158,10 @@ export function Tone3000Modal({
   const [auditioning, setAuditioning] = useState<AuditionState>({});
 
   const boardRef = useRef(board);
+  const onChangeBoardRef = useRef(onChangeBoard);
   const openRef = useRef(open);
   const auditionRef = useRef(auditioning);
+  const authBusyRef = useRef(authBusy);
   const busyModelRef = useRef(false);
   const feedSeqRef = useRef(0);
   const modelsSeqRef = useRef(0);
@@ -166,9 +169,25 @@ export function Tone3000Modal({
 
   useEffect(() => {
     boardRef.current = board;
+    onChangeBoardRef.current = onChangeBoard;
     openRef.current = open;
     auditionRef.current = auditioning;
-  }, [auditioning, board, open]);
+    authBusyRef.current = authBusy;
+  }, [auditioning, authBusy, board, onChangeBoard, open]);
+
+  useEffect(() => {
+    return () => {
+      const current = auditionRef.current;
+      if (current.nam || current.ir) {
+        onChangeBoardRef.current(applyAuditionRevert(boardRef.current, current));
+        auditionRef.current = {};
+      }
+      clearAuditionCaches();
+      if (authBusyRef.current) {
+        void cancelT3kSignIn();
+      }
+    };
+  }, []);
 
   const loadModels = useCallback(
     async (tone: T3kTone) => {
@@ -281,11 +300,14 @@ export function Tone3000Modal({
     onChangeBoard(applyAuditionRevert(boardRef.current, current));
     auditionRef.current = {};
     setAuditioning({});
+    clearAuditionCaches();
   }, [onChangeBoard]);
 
   const handleClose = useCallback(() => {
     if (auditionRef.current.nam || auditionRef.current.ir) {
       handleRevertAudition();
+    } else {
+      clearAuditionCaches();
     }
     if (authBusy) {
       void cancelT3kSignIn();

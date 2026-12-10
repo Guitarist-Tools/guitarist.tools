@@ -16,6 +16,7 @@ import {
   syncMockDynamicTranslations,
 } from './landingMocks';
 import type { LandingInstrument } from './landingMockShell';
+import { initJamShowcase, initSyncInspectorToggle } from './landingJamShowcase';
 
 const THEME_KEY = 'color-scheme';
 const YOUTUBE_ID = 'UYn9fmuRc7U';
@@ -235,6 +236,7 @@ function initShowcaseTabs(): void {
     if (id !== 'songs') {
       stopLandingSongPlayback();
     }
+    document.dispatchEvent(new Event('gm:stop-jam-preview'));
 
     for (const panel of panels) {
       const isTarget = panel.dataset.heroMock === id;
@@ -345,6 +347,8 @@ function initYouTubeFacade(): void {
 
 // Mount interactive app mocks BEFORE language switcher so English snapshots cover mock labels too
 initAppMocks();
+initJamShowcase();
+initSyncInspectorToggle();
 initThemeToggle();
 initShowcaseTabs();
 initYouTubeFacade();

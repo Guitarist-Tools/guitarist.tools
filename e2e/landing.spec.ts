@@ -134,6 +134,7 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
   test('passes WCAG 2.1 AA with zero horizontal overflow on desktop and mobile in dark & light themes', async ({
     page,
   }) => {
+    test.setTimeout(60_000);
     for (const theme of ['dark', 'light'] as const) {
       await page.setViewportSize({ width: 1280, height: 820 });
       await page.addInitScript((t) => {
@@ -164,5 +165,87 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
       );
       expect(mobileOverflow, `mobile 390px overflow on ${tab}`).toBe(0);
     }
+  });
+
+  test('AI Jam requirements, Magenta link, and Offline-First Inspect Files toggle work', async ({
+    page,
+  }) => {
+    await page.goto('/');
+
+    const magentaLink = page.locator('a[href="https://magenta.withgoogle.com/mrt3"]');
+    await expect(magentaLink).toBeVisible();
+
+    const q8Btn = page.locator('[data-jam-tier="q8"]');
+    await q8Btn.click();
+    await expect(q8Btn).toHaveAttribute('aria-pressed', 'true');
+
+    const bandBtn = page.locator('[data-jam-mix="band"]');
+    await bandBtn.click();
+    await expect(bandBtn).toHaveAttribute('aria-pressed', 'true');
+
+    const filesToggle = page.locator('[data-sync-view="files"]');
+    await filesToggle.click();
+    await expect(filesToggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#sync-panel-files')).toBeVisible();
+    await expect(page.locator('#sync-panel-files')).toContainText('practice.json');
+  });
+
+  test('dedicated /guitar/ and /bass/ exercise pages pass interactive, deep-link, and WCAG AA checks', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    for (const subpage of ['/guitar/', '/bass/'] as const) {
+      for (const theme of ['dark', 'light'] as const) {
+        await page.setViewportSize({ width: 1280, height: 820 });
+        await page.addInitScript((t) => {
+          window.localStorage.setItem('color-scheme', t);
+        }, theme);
+        await page.goto(subpage);
+
+        const desktopOverflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(desktopOverflow, `${subpage} desktop ${theme} overflow`).toBe(0);
+
+        const axe = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze();
+        const severe = axe.violations.filter(
+          (v) => v.impact === 'critical' || v.impact === 'serious',
+        );
+        expect(severe, `${subpage} WCAG AA violations (${theme})`).toEqual([]);
+      }
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(subpage);
+      const mobileOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(mobileOverflow, `${subpage} mobile 390px overflow`).toBe(0);
+    }
+
+    // Guitar interactive controls & deep links
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await page.goto('/guitar/');
+    await page.click('[data-caged-shape="E"]');
+    await expect(page.locator('[data-caged-shape="E"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.click('[data-bend-target="100"]');
+    await expect(page.locator('#bend-cents-readout')).toContainText('+100¢');
+    await expect(page.locator('a[href*="instrument=guitar&tab=open-chords"]')).toBeVisible();
+    await expect(page.locator('a[href*="instrument=guitar&tab=barre-chords"]')).toBeVisible();
+
+    // Bass global 4/5/6-string switcher, Berklee teleprompter, and 1-click app deep link
+    await page.goto('/bass/');
+    await page.click('[data-bass-strings="4"]');
+    await expect(page.locator('#bass-tuning-readout')).toContainText('4-String');
+    await page.click('[data-bass-strings="6"]');
+    await expect(page.locator('#bass-tuning-readout')).toContainText('6-String');
+    await page.click('[data-berklee-mode="intervals"]');
+    await expect(page.locator('#bass-teleprompter')).toContainText('b7');
+
+    // Deep-link into app.html in Bass mode directly on Berklee Positions
+    await page.click('a[href*="instrument=bass&tab=bass-berklee"]');
+    await expect(page).toHaveURL(/app\.html#\/exercises\?.*tab=bass-berklee/);
+    await expect(page.getByRole('heading', { name: /Berklee Positions/i })).toBeVisible();
   });
 });

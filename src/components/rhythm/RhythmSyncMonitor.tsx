@@ -758,7 +758,7 @@ export function RhythmSyncMonitor({
               className={styles.startBtn}
               onClick={togglePlay}
             >
-              {isPlaying ? t('metronome.stopClick') : t('metronome.startClick')}
+              {isPlaying ? t('common.stop') : t('common.start')}
             </Button>
             <Button
               variant={justLogged ? 'primary' : 'secondary'}

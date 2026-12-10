@@ -1,0 +1,415 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import { gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
+
+test('Studio edits pulse states by keyboard and restores the pattern with the click stopped', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  const meter = deck.getByRole('combobox', { name: 'Time signature' });
+  const notes = deck.getByRole('combobox', { name: 'Note value' });
+  const accent = deck.getByRole('combobox', { name: 'Accent pattern' });
+  const pattern = deck.getByRole('group', { name: 'Pulse pattern' });
+  const dots = pattern.getByRole('button');
+  const start = deck.getByRole('button', { name: 'Start', exact: true });
+  await expect(start).toBeVisible();
+  expect(await notes.locator('option').evaluateAll((options) => options.map((opt) => opt.getAttribute('value')))).toEqual([
+    'half', 'dotted-quarter', 'quarter', 'dotted-eighth', 'eighth', 'dotted-sixteenth',
+    'eighth-triplet', 'sixteenth', 'sixteenth-triplet',
+  ]);
+  for (const signature of ['3/8', '7/8', '5/4', '12/8']) {
+    await expect(meter.getByRole('option', { name: signature, exact: true })).toHaveCount(1);
+  }
+
+  await meter.selectOption('7/4');
+  await notes.selectOption('quarter');
+  await expect(dots).toHaveCount(7);
+  await accent.selectOption('none');
+  await expect(pattern.locator('[data-state="accent"]')).toHaveCount(0);
+  for (const interval of [2, 3, 4, 5, 6]) {
+    await accent.selectOption(String(interval));
+    const states = await dots.evaluateAll((buttons) => buttons.map((btn) => btn.dataset.state));
+    expect(states).toEqual(Array.from({ length: 7 }, (_, i) => i % interval === 0 ? 'accent' : 'normal'));
+  }
+
+  await meter.selectOption('6/8');
+  await expect(notes).toHaveValue('dotted-quarter');
+  await accent.selectOption('bar');
+  await expect(deck.locator('[data-tempo-note="dotted-quarter"]')).toBeVisible();
+  await expect(pattern.locator('[data-state="off"]')).toHaveCount(4);
+  await notes.selectOption('eighth');
+  await expect(dots).toHaveCount(6);
+  await expect(pattern.locator('[data-state="off"]')).toHaveCount(0);
+  await expect(pattern.locator('[data-main="true"]')).toHaveCount(2);
+  await dots.first().focus();
+  const edited = dots.nth(1);
+  await page.keyboard.press('Tab');
+  await expect(edited).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dots.nth(2)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(edited).toBeFocused();
+  for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
+    await page.keyboard.press(key);
+    await expect(edited).toBeFocused();
+  }
+  await page.keyboard.press('Shift+Slash');
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(help.getByRole('heading', { name: 'Metronome', exact: true })).toBeVisible();
+  await expect(help.getByRole('heading', { name: 'Pulse pattern' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(edited).toBeFocused();
+  for (const [key, state] of [['Space', 'accent'], ['Enter', 'off'], ['Space', 'normal']] as const) {
+    await page.keyboard.press(key);
+    await expect(edited).toHaveAttribute('data-state', state);
+    await expect(edited).toHaveAccessibleName(new RegExp(state, 'i'));
+    await expect(start).toBeVisible();
+  }
+  await edited.click();
+  await edited.click();
+  await expect(edited).toHaveAttribute('data-state', 'off');
+  await accent.selectOption('3');
+  await expect(edited).toHaveAttribute('data-state', 'off');
+
+  await start.click();
+  await expect(deck.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(start).toBeVisible();
+  await expect(meter).toHaveValue('6/8');
+  await expect(notes).toHaveValue('eighth');
+  await expect(accent).toHaveValue('3');
+  await expect(edited).toHaveAttribute('data-state', 'off');
+  await expect(pattern.locator('[data-current="true"]')).toHaveCount(0);
+  await meter.selectOption('5/4');
+  await expect(notes).toHaveValue('eighth');
+  await expect(deck.locator('[data-tempo-note="quarter"]')).toBeVisible();
+});
+
+test('Every beat accents the main pulses and remembers a manually muted beat', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  const meter = deck.getByRole('combobox', { name: 'Time signature' });
+  const notes = deck.getByRole('combobox', { name: 'Note value' });
+  const accent = deck.getByRole('combobox', { name: 'Accent pattern' });
+  const pattern = deck.getByRole('group', { name: 'Pulse pattern' });
+  const accented = pattern.getByRole('button', { name: /, Accent$/ });
+  const normal = pattern.getByRole('button', { name: /, Normal$/ });
+  const rest = pattern.getByRole('button', { name: 'Pulse 4, Off', exact: true });
+
+  await meter.selectOption('4/4');
+  await notes.selectOption('quarter');
+  await accent.selectOption({ label: 'Every beat' });
+  await expect(accented).toHaveCount(4);
+
+  await meter.selectOption('6/8');
+  await notes.selectOption('eighth');
+  await expect(accented).toHaveCount(2);
+  await expect(normal).toHaveCount(4);
+  await expect(accented.nth(0)).toHaveAccessibleName('Pulse 1, Accent');
+  await expect(accented.nth(1)).toHaveAccessibleName('Pulse 4, Accent');
+  await accented.nth(1).click();
+  await expect(rest).toBeVisible();
+  await accent.selectOption('bar');
+  await accent.selectOption({ label: 'Every beat' });
+  await expect(rest).toBeVisible();
+  await page.reload();
+  await expect(accent.locator('option:checked')).toHaveText('Every beat');
+  await expect(accented).toHaveCount(1);
+  await expect(normal).toHaveCount(4);
+  await expect(rest).toBeVisible();
+
+  await deck.getByRole('button', { name: 'Start', exact: true }).click();
+  const litBeatGroup = pattern.locator('[data-pulse-group]:has([data-main="true"][data-lit="true"])');
+  await litBeatGroup.locator('[data-main="false"][data-lit="true"]').waitFor();
+  await rest.and(pattern.locator('[data-current="true"][data-lit="false"]')).waitFor();
+  await deck.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(pattern.locator('[data-lit="true"]')).toHaveCount(0);
+});
+
+test('12/8 keeps the pulse groups and all editable triplets within a narrow Studio card', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  await deck.getByRole('combobox', { name: 'Time signature' }).selectOption('12/8');
+  const notes = deck.getByRole('combobox', { name: 'Note value' });
+  const pattern = deck.getByRole('group', { name: 'Pulse pattern' });
+  for (const [value, count] of [['eighth-triplet', 24], ['sixteenth-triplet', 36]] as const) {
+    await notes.selectOption(value);
+    await expect(pattern.getByRole('button')).toHaveCount(count);
+    await expect(pattern.locator('[data-main="true"]')).toHaveCount(4);
+    const geometry = await pattern.evaluate((el) => {
+      const card = el.closest('section')!.getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        dotsFit: [...el.querySelectorAll('button')].every((button) => {
+          const dot = button.getBoundingClientRect();
+          return dot.width > 0 && dot.left >= card.left && dot.right <= card.right;
+        }),
+      };
+    });
+    expect(geometry.overflow).toBeLessThanOrEqual(1);
+    expect(geometry.dotsFit).toBe(true);
+  }
+  const audit = await new AxeBuilder({ page }).include('#studio-metronome')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(audit.violations.filter((issue) => issue.impact === 'serious' || issue.impact === 'critical')).toEqual([]);
+});
+
+test('Studio rounds live tempo multipliers to whole BPM and restores the rounded tempo', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  const half = deck.getByRole('button', { name: 'Halve tempo' });
+  const double = deck.getByRole('button', { name: 'Double tempo' });
+  const slider = deck.getByRole('slider', { name: 'Tempo slider in BPM' });
+  const start = deck.getByRole('button', { name: 'Start', exact: true });
+  await expect(slider).toHaveValue('120');
+  await start.click();
+  await half.click();
+  await expect(slider).toHaveValue('60');
+  await double.click();
+  await expect(slider).toHaveValue('120');
+  await deck.getByRole('button', { name: 'Increase tempo by 5 BPM' }).click();
+  await expect(slider).toHaveValue('125');
+  await half.click();
+  await expect(deck.getByText('63', { exact: true })).toBeVisible();
+  await half.click();
+  await expect(deck.getByText('32', { exact: true })).toBeVisible();
+  await expect(half).toBeDisabled();
+  await expect(deck.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(start).toBeVisible();
+  await expect(slider).toHaveValue('32');
+  await double.click();
+  await double.click();
+  await expect(slider).toHaveValue('128');
+
+  await slider.press('End');
+  await expect(slider).toHaveValue('300');
+  await expect(double).toBeDisabled();
+  await half.click();
+  await expect(slider).toHaveValue('150');
+  await expect(double).toBeEnabled();
+  await double.click();
+  await expect(slider).toHaveValue('300');
+  await page.reload();
+  await expect(slider).toHaveValue('300');
+  await half.click();
+  await deck.getByRole('button', { name: 'Increase tempo by 1 BPM' }).click();
+  await expect(slider).toHaveValue('151');
+  await expect(double).toBeDisabled();
+  await slider.press('Home');
+  await expect(slider).toHaveValue('30');
+  await expect(half).toBeDisabled();
+  await double.click();
+  await expect(slider).toHaveValue('60');
+  await expect(half).toBeEnabled();
+  await half.click();
+  await expect(slider).toHaveValue('30');
+  await double.click();
+  await deck.getByRole('button', { name: 'Decrease tempo by 1 BPM' }).click();
+  await expect(slider).toHaveValue('59');
+  await expect(half).toBeDisabled();
+});
+
+test('Studio changes the running tempo by ten percent within the full tempo range', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  const decrease = deck.getByRole('button', { name: 'Decrease tempo by 10 percent' });
+  const increase = deck.getByRole('button', { name: 'Increase tempo by 10 percent' });
+  const slider = deck.getByRole('slider');
+  await expect(decrease).toHaveText('−10%');
+  await expect(increase).toHaveText('+10%');
+  await expect(slider).toHaveValue('120');
+  await deck.getByRole('button', { name: 'Start', exact: true }).click();
+  await increase.click();
+  await expect(slider).toHaveValue('132');
+  await decrease.click();
+  await expect(slider).toHaveValue('119');
+  await expect(deck.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(slider).toHaveValue('119');
+
+  await slider.press('Home');
+  await expect(decrease).toBeDisabled();
+  await increase.click();
+  await expect(slider).toHaveValue('33');
+  await expect(decrease).toBeDisabled();
+  await deck.getByRole('button', { name: 'Increase tempo by 1 BPM' }).click();
+  await expect(slider).toHaveValue('34');
+  await decrease.click();
+  await expect(slider).toHaveValue('31');
+
+  await slider.press('End');
+  await expect(increase).toBeDisabled();
+  await decrease.click();
+  await expect(slider).toHaveValue('270');
+  const addOne = deck.getByRole('button', { name: 'Increase tempo by 1 BPM' });
+  await addOne.click();
+  await addOne.click();
+  await expect(increase).toBeEnabled();
+  await addOne.click();
+  await expect(slider).toHaveValue('273');
+  await expect(increase).toBeDisabled();
+});
+
+for (const bpm of [30, 300]) {
+  test(`Studio tap tempo accepts ${bpm} BPM`, async ({ page }) => {
+    await stubExternalNetwork(page);
+    await page.clock.install({ time: new Date('2026-01-01T12:00:00Z') });
+    await gotoAppRoute(page, '#/tools?tool=metronome');
+    const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+    const tap = deck.getByRole('button', { name: 'Tap', exact: true });
+    await tap.focus();
+    await page.clock.pauseAt(new Date('2026-01-01T12:01:00Z'));
+    await page.keyboard.press('Space');
+    await page.clock.runFor(60000 / bpm);
+    await page.keyboard.press('Space');
+    await expect(deck.getByRole('slider')).toHaveValue(String(bpm));
+  });
+}
+
+test('Studio tempo multipliers align with Note value on desktop and fit in a narrow card', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  await page.getByRole('button', { name: 'Tuner', exact: true }).click();
+  const tuner = page.getByRole('region', { name: 'Tuner', exact: true });
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  const note = deck.getByRole('combobox', { name: 'Note value' });
+  const half = deck.getByRole('button', { name: 'Halve tempo' });
+  const double = deck.getByRole('button', { name: 'Double tempo' });
+  const slower = deck.getByRole('button', { name: 'Decrease tempo by 1 BPM' });
+  const faster = deck.getByRole('button', { name: 'Increase tempo by 1 BPM' });
+  const leftControls = [deck.getByRole('button', { name: 'Decrease tempo by 10 percent' }),
+    deck.getByRole('button', { name: 'Decrease tempo by 5 BPM' }), slower];
+  const rightControls = [faster, deck.getByRole('button', { name: 'Increase tempo by 5 BPM' }),
+    deck.getByRole('button', { name: 'Increase tempo by 10 percent' })];
+  const number = deck.getByText('120', { exact: true });
+  await expect(half).toBeVisible();
+  await expect(half).toHaveText('÷2');
+  await expect(double).toHaveText('×2');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1440, 1280, 1056, 390, 320]) {
+    await page.setViewportSize({ width, height: 850 });
+    const [bounds, menu, halve, twice, nudgeDown, nudgeUp, bpm] = await Promise.all(
+      [deck, note, half, double, slower, faster, number].map((control) => control.boundingBox()),
+    );
+    if (!bounds || !menu || !halve || !twice || !nudgeDown || !nudgeUp || !bpm) {
+      throw new Error(`Missing Studio tempo control at ${width}px`);
+    }
+    expect(Math.abs(halve.x - menu.x), `÷2 left edge at ${width}px`).toBeLessThanOrEqual(1);
+    expect(Math.abs(twice.x + twice.width - menu.x - menu.width), `×2 right edge at ${width}px`).toBeLessThanOrEqual(1);
+    if (width >= 1056) {
+      expect(nudgeDown.x + nudgeDown.width).toBeLessThanOrEqual(halve.x + 1);
+      expect(twice.x + twice.width).toBeLessThanOrEqual(nudgeUp.x + 1);
+    } else {
+      expect(nudgeDown.y).toBeGreaterThanOrEqual(halve.y + halve.height);
+      expect(nudgeUp.y).toBeGreaterThanOrEqual(twice.y + twice.height);
+    }
+    expect(halve.x + halve.width).toBeLessThanOrEqual(bpm.x + 1);
+    expect(bpm.x + bpm.width).toBeLessThanOrEqual(twice.x + 1);
+    for (const button of [halve, twice, nudgeDown, nudgeUp]) {
+      expect(button.x).toBeGreaterThanOrEqual(Math.max(0, bounds.x) - 1);
+      expect(button.x + button.width).toBeLessThanOrEqual(Math.min(width, bounds.x + bounds.width) + 1);
+    }
+    const tunerBox = await tuner.boundingBox();
+    if (!tunerBox) throw new Error('Missing tuner card');
+    if (width === 1440) expect(tunerBox.y).toBeCloseTo(bounds.y, 1);
+    if (width <= 390) expect(tunerBox.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+    // Both nudge groups keep their reading order and fit inside the card.
+    for (const group of [leftControls, rightControls]) {
+      let previousRight = bounds.x;
+      for (const button of group) {
+        const box = await button.boundingBox();
+        if (!box) throw new Error(`Missing tempo nudge at ${width}px`);
+        expect(box.x, `nudge order at ${width}px`).toBeGreaterThanOrEqual(previousRight - 1);
+        previousRight = box.x + box.width;
+        const textFits = await button.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const text = range.getBoundingClientRect();
+          const bounds = element.getBoundingClientRect();
+          return text.left >= bounds.left - 1 && text.right <= bounds.right + 1;
+        });
+        expect(textFits, `nudge text at ${width}px`).toBe(true);
+      }
+      expect(previousRight).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    }
+    if (width <= 390) expect(nudgeDown.x + nudgeDown.width).toBeLessThanOrEqual(nudgeUp.x + 1);
+  }
+});
+
+test('a disabled Studio multiplier has no hover or pressed feedback and skips keyboard focus', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  const double = deck.getByRole('button', { name: 'Double tempo' });
+  for (const amount of [5, 5, 5, 1, 1]) {
+    await deck.getByRole('button', { name: `Decrease tempo by ${amount} BPM` }).click();
+  }
+  await double.click();
+  await expect(deck.getByRole('slider')).toHaveValue('206');
+  await expect(double).toBeDisabled();
+
+  await deck.getByRole('button', { name: 'Halve tempo' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(deck.getByRole('button', { name: 'Increase tempo by 1 BPM' })).toBeFocused();
+  await deck.getByRole('heading', { name: 'Metronome' }).hover();
+  const appearance = () => double.evaluate(async (button) => {
+    await Promise.all(button.getAnimations().map((animation) => animation.finished));
+    const style = getComputedStyle(button);
+    return [style.borderColor, style.backgroundColor, style.boxShadow, style.outline, style.transform];
+  });
+  const idle = await appearance();
+  const box = await double.boundingBox();
+  if (!box) throw new Error('Missing double tempo button');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  expect(await appearance()).toEqual(idle);
+  await page.mouse.down();
+  expect(await appearance()).toEqual(idle);
+  await page.mouse.up();
+  await expect(deck.getByRole('slider')).toHaveValue('206');
+});
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`Studio dots show accents in yellow and normal notes in purple at rest (${theme})`, async ({ page }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, theme);
+    await gotoAppRoute(page, '#/tools?tool=metronome');
+    const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+    const grid = deck.getByRole('group', { name: 'Pulse pattern' });
+    await deck.getByRole('combobox', { name: 'Time signature' }).selectOption('6/8');
+    await deck.getByRole('combobox', { name: 'Note value' }).selectOption('eighth');
+    const colors = await grid.evaluate((group) => {
+      const probe = group.appendChild(document.createElement('span'));
+      const resolve = (property: string) => {
+        probe.style.backgroundColor = `var(${property})`;
+        return getComputedStyle(probe).backgroundColor;
+      };
+      const tokens = {
+        yellow: resolve('--palette-amber-300'), purple: resolve('--status-purple'),
+        subdivision: resolve('--led-sub'),
+      };
+      probe.remove();
+      return tokens;
+    });
+    const accented = grid.locator('[data-tick="0"] > span');
+    const normalMain = grid.locator('[data-tick="36"] > span');
+    const subdivision = grid.locator('[data-tick="12"] > span');
+    await expect(grid.locator('button svg')).toHaveCount(0);
+    await expect(accented).toHaveCSS('background-color', colors.yellow);
+    await expect(normalMain).toHaveCSS('background-color', colors.purple);
+    await expect(subdivision).toHaveCSS('background-color', colors.purple);
+    await deck.getByRole('slider').press('Home');
+    await deck.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(grid.locator('[data-tick="0"][data-lit="true"] > span')).toHaveCSS('background-color', colors.yellow);
+    await expect(grid.locator('[data-main="false"][data-lit="true"] > span').first()).toHaveCSS('background-color', colors.subdivision);
+    await expect(grid.locator('[data-tick="36"][data-lit="true"] > span')).toHaveCSS('background-color', colors.purple);
+    await deck.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(accented).toHaveCSS('background-color', colors.yellow);
+    await expect(subdivision).toHaveCSS('background-color', colors.purple);
+  });
+}

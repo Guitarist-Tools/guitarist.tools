@@ -52,7 +52,7 @@ describe('exercisePrefs normalization', () => {
       },
       tools: {
         activeTool: 'metronome',
-        metronomeBpm: 165,
+        metronomeBpm: 62.5,
         metronomeBeatsPerBar: 3,
       },
       tabPlayer: {
@@ -81,8 +81,12 @@ describe('exercisePrefs normalization', () => {
     expect(normalized.legato.baseFret).toBe(12);
     expect(normalized.caged.labelMode).toBe('intervals');
     expect(normalized.tools.visiblePanels).toEqual(['metronome']);
-    expect(normalized.tools.metronomeBpm).toBe(165);
+    expect(normalized.tools.metronomeBpm).toBe(63);
     expect(normalized.tabPlayer.metronomeCountInBeats).toBe(8);
+  });
+
+  it('restores a saved 400 BPM Studio tempo at the current ceiling', () => {
+    expect(normalizeExercisePreferences({ tools: { metronomeBpm: 400 } }).tools.metronomeBpm).toBe(300);
   });
 
   it('restores independent Studio panels, including a deliberately empty layout', () => {

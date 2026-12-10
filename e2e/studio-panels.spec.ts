@@ -30,14 +30,17 @@ test('Studio keeps the click running across scale changes and restores panels wi
   const nav = page.locator('aside nav');
   await nav.getByRole('link', { name: 'Tools', exact: true }).click();
   const metro = page.getByRole('button', { name: 'Metronome', exact: true });
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  const start = deck.getByRole('button', { name: 'Start', exact: true });
+  const stop = deck.getByRole('button', { name: 'Stop', exact: true });
   const tuner = page.getByRole('button', { name: 'Tuner', exact: true });
   const explorer = page.getByRole('button', { name: 'Scale Explorer', exact: true });
   await expect(explorer).toHaveAttribute('aria-pressed', 'true');
   await metro.click();
-  await page.getByRole('button', { name: 'Start Click' }).click();
+  await start.click();
   await page.getByRole('radio', { name: 'Symmetric', exact: true }).click();
   await tuner.click();
-  await expect(page.getByRole('button', { name: 'Stop Click' })).toBeVisible();
+  await expect(stop).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start Tuner' })).toBeVisible();
   expect(await page.evaluate(() => window.studioMicRequests)).toBe(0);
 
@@ -47,14 +50,14 @@ test('Studio keeps the click running across scale changes and restores panels wi
   await expect.poll(() => page.evaluate(() => window.studioMicTrack?.readyState)).toBe('ended');
   await tuner.click();
   await expect(page.getByRole('button', { name: 'Start Tuner' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Stop Click' })).toBeVisible();
+  await expect(stop).toBeVisible();
 
   await page.getByRole('button', { name: 'Start Tuner' }).click();
   await expect(page.getByRole('button', { name: 'Stop Tuner' })).toBeVisible();
   await nav.getByRole('link', { name: 'Settings', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.studioMicTrack?.readyState)).toBe('ended');
   await nav.getByRole('link', { name: 'Tools', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Start Click' })).toBeVisible();
+  await expect(start).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start Tuner' })).toBeVisible();
   expect(await page.evaluate(() => window.studioMicRequests)).toBe(2);
 
@@ -62,7 +65,7 @@ test('Studio keeps the click running across scale changes and restores panels wi
   for (const panel of [explorer, metro, tuner]) {
     await expect(panel).toHaveAttribute('aria-pressed', 'true');
   }
-  await expect(page.getByRole('button', { name: 'Start Click' })).toBeVisible();
+  await expect(start).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start Tuner' })).toBeVisible();
   expect(await page.evaluate(() => window.studioMicRequests)).toBe(0);
 });

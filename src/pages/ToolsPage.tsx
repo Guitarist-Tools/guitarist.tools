@@ -5,6 +5,7 @@ import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
 import { ChromaticTuner } from '../components/tuner/ChromaticTuner';
 import { Button } from '../components/ui/Primitives';
 import { STUDIO_PANELS, type ToolsPanelId } from '../domain/exercisePrefs';
+import { subdivisionForStudioNote, type StudioMetronomePattern } from '../domain/studioMetronome';
 import { parseToolParam } from '../domain/toolsNav';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
@@ -35,6 +36,14 @@ export default function ToolsPage() {
       : mode.state.instrument === 'bass' ? t('tools.bassPatterns') : t('tools.cagedFretboard'),
     metronome: t('tools.metronome'),
     tuner: t('tools.tuner'),
+  };
+
+  const setStudioPattern = (metronomePattern: StudioMetronomePattern) => {
+    if (metronomePattern.note !== tools.metronomePattern.note) {
+      const shared = subdivisionForStudioNote(metronomePattern.note);
+      if (shared) setMetronomeSubdivision(shared);
+    }
+    updateExercisePrefs('tools', { metronomePattern });
   };
 
   const togglePanel = (panel: ToolsPanelId) => {
@@ -86,12 +95,11 @@ export default function ToolsPage() {
               <MetronomeDeck
                 title={labels.metronome}
                 bpm={tools.metronomeBpm}
-                beatsPerBar={tools.metronomeBeatsPerBar}
+                studioPattern={tools.metronomePattern}
+                onStudioPatternChange={setStudioPattern}
                 subdivision={data.metronomeSubdivision}
                 soundType={data.metronomeSound}
                 onBpmChange={(metronomeBpm) => updateExercisePrefs('tools', { metronomeBpm })}
-                onBeatsPerBarChange={(metronomeBeatsPerBar) =>
-                  updateExercisePrefs('tools', { metronomeBeatsPerBar })}
                 onSubdivisionChange={setMetronomeSubdivision}
                 onSoundChange={setMetronomeSound}
               />

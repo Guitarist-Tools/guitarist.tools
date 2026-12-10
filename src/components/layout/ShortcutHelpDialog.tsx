@@ -37,7 +37,7 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
         break;
       case 'metronome':
         groups.push({ title: t('tools.metronome'), items: [
-          { keys: 'Space', label: `${t('metronome.startClick')} / ${t('metronome.stopClick')}` },
+          { keys: 'Space', label: `${t('common.start')} / ${t('common.stop')}` },
         ] });
         break;
       case 'player':

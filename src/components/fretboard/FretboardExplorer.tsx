@@ -13,6 +13,7 @@ import type { PositionMaskKind } from '../../domain/modes/types';
 import { NOTES, SCALE_DEFINITIONS } from '../../domain/music';
 import {
   legacyScaleToHarmonicSelection,
+  resolveChordToneControls,
   resolveHarmonicCollection,
   type HarmonicSelection,
 } from '../../domain/scaleCatalog';
@@ -94,16 +95,21 @@ export function FretboardExplorer() {
     [activeHarmonic, isAdvanced, explorer.accidentalStyle],
   );
 
+  const { chips, highlightedDegrees } = useMemo(
+    () => resolveChordToneControls(activeCollection, explorer.highlightedDegrees),
+    [activeCollection, explorer.highlightedDegrees],
+  );
+
   const activeOverlay = useMemo<ToneOverlaySpec>(() => {
     if (isAdvanced) {
-      return { kind: 'chord-tones', highlightedDegrees: explorer.highlightedDegrees };
+      return { kind: 'chord-tones', highlightedDegrees };
     }
     return {
       kind: 'bass-guide',
       showRoot5thOctave: true,
       showGuideTones: bassPrefs.showGuideTones,
     };
-  }, [isAdvanced, explorer.highlightedDegrees, bassPrefs.showGuideTones]);
+  }, [isAdvanced, highlightedDegrees, bassPrefs.showGuideTones]);
 
   const unifiedGetNote = useMemo(
     () =>
@@ -338,9 +344,10 @@ export function FretboardExplorer() {
 
       {isAdvanced && (
         <ChordToneOverlayBar
-          highlightedDegrees={explorer.highlightedDegrees}
-          onChangeDegrees={(highlightedDegrees) =>
-            updateExercisePrefs('scaleExplorer', { highlightedDegrees })
+          chips={chips}
+          highlightedDegrees={highlightedDegrees}
+          onChangeDegrees={(degrees) =>
+            updateExercisePrefs('scaleExplorer', { highlightedDegrees: degrees })
           }
         />
       )}

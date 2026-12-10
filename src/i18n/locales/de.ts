@@ -850,6 +850,7 @@ export const de: TranslationDictionary = {
   'chords.editor.choose': "Griff wählen",
   'chords.editor.vSystem': "Ted Greenes V-System",
   'chords.editor.sourceShape': "Ausgangsgriff mit vier Tönen",
+  'chords.editor.sourcePanels': "Ausgangsgriffe mit vier Tönen",
   'chords.editor.otherShapes': "Weitere Griffe",
   'chords.editor.legend': "Von tief nach hoch · x = gedämpft · 0 = leer",
   'chords.editor.empty': "Kein spielbarer Griff in dieser Stimmung gefunden. Andere Umkehrung, Lage oder Akkordart versuchen.",

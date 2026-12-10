@@ -866,6 +866,7 @@ export const bg: TranslationDictionary = {
   'chords.editor.choose': "Изберете апликатура",
   'chords.editor.vSystem': "V-системата на Тед Грийн",
   'chords.editor.sourceShape': "Изходна апликатура с четири тона",
+  'chords.editor.sourcePanels': "Изходни апликатури с четири тона",
   'chords.editor.otherShapes': "Други апликатури",
   'chords.editor.legend': "От ниско към високо · x = заглушена · 0 = свободна",
   'chords.editor.empty': "Няма подходяща апликатура в този строй. Опитайте друго обръщение, разположение или вид акорд.",

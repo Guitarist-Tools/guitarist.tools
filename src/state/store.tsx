@@ -112,6 +112,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.exercisePrefs.strumming.practiceMode ||
       !rawData.exercisePrefs.bending ||
       !rawData.exercisePrefs.bending.curveShape ||
+      typeof rawData.exercisePrefs.chords?.showFourNoteSources !== 'boolean' ||
       !rawData.exercisePrefs.scaleExplorer ||
       !rawData.exercisePrefs.bassPatterns ||
       !Array.isArray(rawData.exercisePrefs.tools?.visiblePanels) ||

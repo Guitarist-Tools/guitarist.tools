@@ -8,7 +8,8 @@ import {
 } from '../../domain/chordVoicings';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
-import { Card } from '../ui/Primitives';
+import { usePractice } from '../../state/store';
+import { Button, Card } from '../ui/Primitives';
 import { ChordShapeDiagram } from './ChordShapeDiagram';
 import { ChordShapeThumbnail } from './ChordShapeThumbnail';
 import { chordDiagram } from './chordDiagram';
@@ -30,6 +31,10 @@ function stringSet(frets: Frets): string {
 
 function addedTones(extensions: string[]) {
   return extensions.length ? '+ ' + extensions.join(', ') : undefined;
+}
+
+function hasSourceVariations({ choices }: ShapeCluster) {
+  return choices.some(({ extensions }) => extensions.length > 0);
 }
 
 interface ShapeOptionProps {
@@ -73,10 +78,13 @@ interface PickerProps {
 /** Displays the active chord diagram and grouped selectable voicing thumbnails. */
 export function ChordShapePicker({ chord, tuning, frets, groups, selected, count, leftHanded, onChange }: PickerProps) {
   const { t } = useI18n();
+  const { data, updateExercisePrefs } = usePractice();
+  const { showFourNoteSources } = data.exercisePrefs.chords;
   const name = useId();
   const symbol = formatChordSymbol(chord);
   const selectedKey = frets?.join(',');
   const hasFamilies = groups.some(({ group }) => group !== null);
+  const hasSources = groups.some(({ clusters }) => clusters.some(hasSourceVariations));
   const greeneLabel = selected?.group
     ? [`V-${selected.group}`, addedTones(selected.extensions)].filter(Boolean).join(' ') : undefined;
 
@@ -87,8 +95,9 @@ export function ChordShapePicker({ chord, tuning, frets, groups, selected, count
     return alias ? `V-${group} · ${alias}` : `V-${group}`;
   }
 
-  function renderCluster({ parent, choices }: ShapeCluster) {
-    const related = !!parent && choices.some(({ extensions }) => extensions.length);
+  function renderCluster(cluster: ShapeCluster) {
+    const { parent, choices } = cluster;
+    const related = showFourNoteSources && !!parent && hasSourceVariations(cluster);
     const referenceOnly = related && choices.every(({ extensions }) => extensions.length);
     const cards = choices.map(({ shape, extensions }) => {
       const key = shape.frets.join(',');
@@ -147,14 +156,26 @@ export function ChordShapePicker({ chord, tuning, frets, groups, selected, count
         <fieldset className={styles.shapeField}>
           <legend>{t('chords.editor.choose')}</legend>
           {hasFamilies && (
-            <a
-              className={styles.systemLink}
-              href="https://www.tedgreene.com/teaching/v_system.asp"
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t('chords.editor.vSystem')}
-            </a>
+            <div className={styles.familyControls}>
+              <a
+                className={styles.systemLink}
+                href="https://www.tedgreene.com/teaching/v_system.asp"
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t('chords.editor.vSystem')}
+              </a>
+              {hasSources && (
+                <Button
+                  size="sm"
+                  variant={showFourNoteSources ? 'primary' : 'secondary'}
+                  aria-pressed={showFourNoteSources}
+                  onClick={() => updateExercisePrefs('chords', { showFourNoteSources: !showFourNoteSources })}
+                >
+                  {t('chords.editor.sourcePanels')}
+                </Button>
+              )}
+            </div>
           )}
           {groups.map(({ group, clusters }) => {
             const headingId = `${name}-${group ?? 'other'}`;

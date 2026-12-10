@@ -210,6 +210,7 @@ export interface ExercisePreferences {
   readonly bending: BendingExercisePrefs;
   readonly legato: LegatoExercisePrefs;
   readonly caged: CagedExercisePrefs;
+  readonly chords: { readonly showFourNoteSources: boolean };
   readonly scaleExplorer: ScaleExplorerPrefs;
   readonly bassPatterns: BassPatternsPrefs;
   readonly tools: ToolsPreferences;
@@ -300,6 +301,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     autoAdvance: false,
     heatmapScope: 'ALL',
   },
+  chords: { showFourNoteSources: true },
   scaleExplorer: {
     category: 'families',
     parentRootPc: 0,
@@ -868,6 +870,7 @@ export function normalizeExercisePreferences(raw: unknown, legacySubdivision: Su
           ? (c.heatmapScope as CagedShape | 'ALL')
           : DEFAULT_EXERCISE_PREFS.caged.heatmapScope,
     },
+    chords: { showFourNoteSources: src.chords?.showFourNoteSources !== false },
     scaleExplorer: normalizeScaleExplorerPrefs(src.scaleExplorer),
     bassPatterns: normalizeBassPatternsPrefs(src.bassPatterns),
     tools: {

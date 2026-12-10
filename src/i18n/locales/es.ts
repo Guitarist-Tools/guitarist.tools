@@ -850,6 +850,7 @@ export const es: TranslationDictionary = {
   'chords.editor.choose': "Elige una posición",
   'chords.editor.vSystem': "Sistema V de Ted Greene",
   'chords.editor.sourceShape': "Posición base de cuatro notas",
+  'chords.editor.sourcePanels': "Posiciones base de cuatro notas",
   'chords.editor.otherShapes': "Otras posiciones",
   'chords.editor.legend': "De grave a agudo · x = silenciada · 0 = al aire",
   'chords.editor.empty': "No se encontró una posición en esta afinación. Prueba otra inversión, disposición o tipo de acorde.",

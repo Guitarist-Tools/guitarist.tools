@@ -875,6 +875,7 @@ export const en = {
   'chords.editor.choose': "Choose a shape",
   'chords.editor.vSystem': "Ted Greene’s V-System",
   'chords.editor.sourceShape': "Four-note source",
+  'chords.editor.sourcePanels': "Four-note sources",
   'chords.editor.otherShapes': "Other shapes",
   'chords.editor.legend': "Low to high · x = mute · 0 = open",
   'chords.editor.empty': "No playable shape found in this tuning. Try another inversion, spacing, or quality.",

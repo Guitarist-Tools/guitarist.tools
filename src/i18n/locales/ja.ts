@@ -850,6 +850,7 @@ export const ja: TranslationDictionary = {
   'chords.editor.choose': "フォームを選択",
   'chords.editor.vSystem': "テッド・グリーンのVシステム",
   'chords.editor.sourceShape': "元の4音フォーム",
+  'chords.editor.sourcePanels': "元の4音フォーム",
   'chords.editor.otherShapes': "その他のフォーム",
   'chords.editor.legend': "低音から高音 · x = ミュート · 0 = 開放",
   'chords.editor.empty': "このチューニングで弾けるフォームが見つかりません。転回形、配置、コードタイプを変えてみてください。",

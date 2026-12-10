@@ -850,6 +850,7 @@ export const ru: TranslationDictionary = {
   'chords.editor.choose': "Выберите аппликатуру",
   'chords.editor.vSystem': "V-система Теда Грина",
   'chords.editor.sourceShape': "Исходная аппликатура из четырёх нот",
+  'chords.editor.sourcePanels': "Исходные аппликатуры из четырёх нот",
   'chords.editor.otherShapes': "Другие аппликатуры",
   'chords.editor.legend': "От низкой к высокой · x = заглушена · 0 = открыта",
   'chords.editor.empty': "Для этого строя аппликатура не найдена. Попробуйте другое обращение, расположение или вид аккорда.",

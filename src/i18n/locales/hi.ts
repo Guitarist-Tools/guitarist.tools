@@ -850,6 +850,7 @@ export const hi: TranslationDictionary = {
   'chords.editor.choose': "आकृति चुनें",
   'chords.editor.vSystem': "टेड ग्रीन का V-सिस्टम",
   'chords.editor.sourceShape': "चार स्वरों की मूल आकृति",
+  'chords.editor.sourcePanels': "चार स्वरों की मूल आकृतियाँ",
   'chords.editor.otherShapes': "अन्य आकृतियाँ",
   'chords.editor.legend': "नीचे से ऊपर · x = म्यूट · 0 = खुला तार",
   'chords.editor.empty': "इस ट्यूनिंग में बजाने योग्य आकृति नहीं मिली। दूसरा इन्वर्ज़न, स्वर अंतराल या कॉर्ड प्रकार आज़माएँ।",

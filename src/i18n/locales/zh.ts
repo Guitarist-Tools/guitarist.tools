@@ -850,6 +850,7 @@ export const zh: TranslationDictionary = {
   'chords.editor.choose': "选择指型",
   'chords.editor.vSystem': "泰德·格林的 V 系统",
   'chords.editor.sourceShape': "原始四音指型",
+  'chords.editor.sourcePanels': "原始四音指型",
   'chords.editor.otherShapes': "其他指型",
   'chords.editor.legend': "从低到高 · x = 闷音 · 0 = 空弦",
   'chords.editor.empty': "当前调弦未找到可弹奏的指型。请尝试其他转位、排列或和弦类型。",

@@ -17,6 +17,30 @@ async function diagramFrets(step: Locator) {
     strings.map(string => string.getAttribute('data-fret')).join(' '));
 }
 
+async function expectCompactVoicingFamilies(families: Locator) {
+  const layout = await families.evaluateAll(groups => groups.map(group => ({
+    bounds: group.getBoundingClientRect().toJSON(),
+    cards: Array.from(group.querySelectorAll('label'), card => card.getBoundingClientRect().toJSON()),
+  })));
+  expect(layout.length).toBeGreaterThan(1);
+  let previousBottom = -Infinity;
+  for (const { bounds, cards } of layout) {
+    expect(bounds.top).toBeGreaterThanOrEqual(previousBottom - 1);
+    previousBottom = bounds.bottom;
+    expect(cards.length).toBeGreaterThan(0);
+    for (const [i, card] of cards.entries()) {
+      const previous = cards[i - 1];
+      const sameRow = previous && Math.abs(previous.top - card.top) < 1;
+      const gap = card.left - (sameRow ? previous.right : bounds.left);
+      expect(gap).toBeGreaterThanOrEqual(-1);
+      expect(gap).toBeLessThan(card.width / 2);
+      if (previous && !sameRow) {
+        expect(bounds.right - previous.right).toBeLessThan(card.width);
+      }
+    }
+  }
+}
+
 test('transposes a cadence in position, chooses another voicing and reopens the saved result', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/chords');
@@ -216,6 +240,36 @@ test('keeps the seven-string sharp eleven beside its four-note V-2 source across
   await page.reload();
   await expect(variation.getByRole('radio')).toBeChecked();
   await expect(source.locator('code')).toHaveText(basic);
+
+  const picker = page.getByRole('group', { name: 'Choose a shape' });
+  const toggle = page.getByRole('button', { name: 'Four-note sources', exact: true });
+  const saved = page.getByRole('button', { name: 'Saved', exact: true });
+  const families = picker.getByRole('group', { name: /^(V-\d|Other shapes$)/ });
+  const familyTabs = () => families.evaluateAll(groups => groups.map(group => ({
+    family: group.querySelector('h3')?.textContent,
+    tabs: Array.from(group.querySelectorAll('label code'), tab => tab.textContent),
+  })));
+  const playable = await familyTabs();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(picker.getByText('Four-note source', { exact: true }).filter({ visible: true })).toHaveCount(0);
+  expect(await familyTabs()).toEqual(playable);
+  await expectCompactVoicingFamilies(families);
+  await expect(variation.getByRole('radio')).toBeChecked();
+  await expect(saved).toBeDisabled();
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(variation.getByRole('radio')).toBeChecked();
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(source.locator('code')).toHaveText(basic);
+  await expect(variation.getByRole('radio')).toBeChecked();
+  await expect(saved).toBeDisabled();
   await major9.click();
   await expect(original).toBeChecked();
 

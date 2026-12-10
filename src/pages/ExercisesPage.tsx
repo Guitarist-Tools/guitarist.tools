@@ -307,12 +307,13 @@ export default function ExercisesPage() {
           </div>
           <h1 className={styles.title}>{t(EXERCISE_LABEL_KEYS[activeSpec.id])}</h1>
           <p className={styles.subtitle}>{t(EXERCISE_DESC_KEYS[activeSpec.id])}</p>
-          {outsideCurrentMode && (
-            <p className={styles.subtitle} role="status">
-              {t('exercises.outsideMode.banner')}
-            </p>
-          )}
         </header>
+
+        {outsideCurrentMode && (
+          <p className={styles.outsideModeBanner} role="status">
+            {t('exercises.outsideMode.banner')}
+          </p>
+        )}
 
         <div className={styles.panel}>
           <Suspense fallback={<div aria-busy="true">{t('common.loading')}</div>}>

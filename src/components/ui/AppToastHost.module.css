@@ -52,13 +52,16 @@
   }
 
   .icon {
-    font-size: 1.05rem;
+    --icon-size: 1.05rem;
     flex-shrink: 0;
   }
 
   .message {
+    flex: 1;
+    min-inline-size: 0;
     font-weight: var(--weight-medium);
     color: var(--text-primary);
+    overflow-wrap: anywhere;
   }
 
   .actionBtn {
@@ -82,15 +85,14 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 1.4rem;
-    block-size: 1.4rem;
-    min-block-size: 1.4rem;
+    padding: 0;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    min-inline-size: 1.5rem;
+    min-block-size: 1.5rem;
     border-radius: var(--radius-xs);
     color: var(--text-muted);
-  }
-
-  .closeBtn :global(.material-symbols-outlined) {
-    font-size: 0.95rem;
+    --icon-size: 0.95rem;
   }
 
   .closeBtn:hover {
@@ -98,10 +100,26 @@
     color: var(--text-primary);
   }
 
+  @media (pointer: coarse) {
+    .closeBtn {
+      inline-size: var(--target-size);
+      block-size: var(--target-size);
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+      --icon-size: 1.1rem;
+    }
+
+    .actionBtn {
+      min-block-size: var(--target-size);
+      padding-inline: var(--space-3);
+    }
+  }
+
   @media (max-width: 760px) {
     .host {
-      inset-block-end: calc(var(--space-4) + 4.25rem);
-      inset-inline: var(--space-3);
+      inset-block-end: calc(var(--nav-mobile-height) + env(safe-area-inset-bottom, 0px) + var(--space-3));
+      inset-inline: max(var(--space-3), env(safe-area-inset-left, 0px))
+        max(var(--space-3), env(safe-area-inset-right, 0px));
       align-items: stretch;
       max-inline-size: none;
     }

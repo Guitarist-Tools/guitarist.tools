@@ -55,9 +55,12 @@
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
+    min-inline-size: 0;
     padding: var(--space-4) var(--space-5);
     border-inline-end: 1px solid var(--border-subtle);
     border-block-end: 1px solid var(--border-subtle);
+    margin-inline-end: -1px;
+    margin-block-end: -1px;
   }
 
   .statLabel {
@@ -226,9 +229,10 @@
 
   .searchInput,
   .selectInput {
-    min-block-size: 2.1rem;
+    min-block-size: max(2.1rem, var(--target-size));
+    max-inline-size: 100%;
     padding: 0.3rem 0.65rem;
-    border-radius: var(--radius-md);
+    border-radius: var(--control-radius);
     border: 1px solid var(--border-subtle);
     background: var(--surface-sunken);
     color: var(--text-primary);
@@ -236,7 +240,8 @@
   }
 
   .searchInput {
-    min-inline-size: 12rem;
+    min-inline-size: 10rem;
+    flex: 1 1 12rem;
   }
 
   .routineNameCell {
@@ -334,7 +339,7 @@
     border-radius: var(--radius-sm);
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .page {
       gap: var(--space-3);
     }
@@ -345,8 +350,8 @@
       padding-block-end: var(--space-3);
     }
 
-    .kicker,
-    .subtitle {
+    .header .kicker,
+    .header .subtitle {
       display: none;
     }
 
@@ -365,6 +370,24 @@
     .chartsGrid {
       grid-template-columns: 1fr;
       gap: var(--space-3);
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .header {
+      padding-block-end: var(--space-2);
+    }
+
+    .title {
+      font-size: var(--text-lg);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .rowTitleBtn {
+      min-block-size: var(--target-size);
+      display: inline-flex;
+      align-items: center;
     }
   }
 }

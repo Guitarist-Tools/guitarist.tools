@@ -3,7 +3,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.55rem;
-    min-block-size: 2rem;
+    min-block-size: max(2rem, var(--target-size));
     cursor: pointer;
     user-select: none;
     flex-shrink: 0;

@@ -31,6 +31,7 @@ interface RigBlockInspectorProps {
   selectedBlock: SelectedRigBlock;
   namStatus: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
   onChangeBoard: (next: PedalboardConfig) => void;
+  onRequestDeletePedal?: (pedalId: string, label: string) => void;
 }
 
 /**
@@ -54,6 +55,7 @@ export function RigBlockInspector({
   selectedBlock,
   namStatus,
   onChangeBoard,
+  onRequestDeletePedal,
 }: RigBlockInspectorProps) {
   const { t } = useI18n();
   const mode = useWorkspaceMode();
@@ -190,11 +192,17 @@ export function RigBlockInspector({
             onClick={() => onChangeBoard(movePedalInSlot(board, pedal.id, 1))}
           />
           <Button
-            variant="ghost"
+            variant="danger"
             size="sm"
             icon="delete"
             aria-label={`Remove ${spec.brand} ${spec.title}`}
-            onClick={() => onChangeBoard(removePedalFromBoard(board, pedal.id))}
+            onClick={() => {
+              if (onRequestDeletePedal) {
+                onRequestDeletePedal(pedal.id, `${spec.brand} ${spec.title}`);
+              } else {
+                onChangeBoard(removePedalFromBoard(board, pedal.id));
+              }
+            }}
           />
         </div>
       </div>

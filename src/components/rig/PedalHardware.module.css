@@ -899,15 +899,17 @@
     margin: 0;
     inset: auto;
     position-area: block-end span-inline-end;
-    position-try: flip-inline, flip-block, flip-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     padding: 0.28rem;
     min-inline-size: 12.25rem;
+    max-block-size: min(76dvh, calc(100dvb - 1rem));
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
-    background: var(--surface-elevated);
+    background: var(--surface-panel);
     box-shadow: var(--shadow-lg);
     color: var(--text-primary);
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .rigContextGroup {
@@ -939,10 +941,14 @@
     cursor: pointer;
   }
 
-  .rigContextItem:hover:not(:disabled),
+  .rigContextItem:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--text-primary) 8%, transparent);
+  }
+
   .rigContextItem:focus-visible:not(:disabled) {
     background: color-mix(in oklab, var(--text-primary) 8%, transparent);
-    outline: none;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .rigContextItem:disabled {

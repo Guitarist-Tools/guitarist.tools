@@ -252,6 +252,13 @@
     background: var(--surface-sunken);
   }
 
+  .songSyncedActions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-shrink: 0;
+  }
+
   .songInfo {
     display: flex;
     flex-direction: column;

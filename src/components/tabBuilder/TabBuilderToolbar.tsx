@@ -688,7 +688,9 @@ function DesktopTabBuilderToolbar({
                   onClick={onOpenCommandPalette}
                   title="Guitar Pro Command Palette — search any effect, bar tool, or fix (Cmd/Ctrl+E)"
                 >
-                  ⌘E
+                  {typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
+                    ? '⌘E'
+                    : 'Ctrl+E'}
                 </button>
               </div>
             </div>

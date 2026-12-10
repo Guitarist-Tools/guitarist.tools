@@ -137,8 +137,8 @@
     transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
   }
 
-  .autoRampToggle .material-symbols-outlined {
-    font-size: 1rem;
+  .autoRampToggle :global(.material-symbols-outlined) {
+    --icon-size: 1rem;
   }
 
   .autoRampToggleOn {
@@ -436,7 +436,7 @@
     border-style: solid;
     border-color: var(--status-danger);
     background: var(--status-danger);
-    color: #fff;
+    color: var(--status-danger-contrast);
     transform: scale(1.06);
     box-shadow: 0 0 12px color-mix(in oklch, var(--status-danger) 45%, transparent);
   }

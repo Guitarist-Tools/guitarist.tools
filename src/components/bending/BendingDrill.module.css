@@ -205,7 +205,7 @@
   }
 
   .helpTipPopover {
-    max-inline-size: 20rem;
+    max-inline-size: min(20rem, calc(100vi - 1.5rem));
     padding: 0.65rem 0.8rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);

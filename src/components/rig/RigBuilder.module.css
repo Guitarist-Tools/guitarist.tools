@@ -44,7 +44,8 @@
   }
 
   .namStatusBadge {
-    display: inline-block;
+    display: inline-flex;
+    justify-content: center;
     min-inline-size: 8.4rem;
     max-inline-size: 12rem;
     text-align: center;
@@ -75,7 +76,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
-    min-inline-size: 10.5rem;
+    min-inline-size: 0;
   }
 
   .fieldCol span {
@@ -87,6 +88,7 @@
   .fieldCol select,
   .fieldCol input[type='text'] {
     min-block-size: 1.8rem;
+    max-inline-size: 16rem;
     font-size: var(--text-xs);
     white-space: nowrap;
     overflow: hidden;
@@ -123,8 +125,12 @@
   }
 
   .chainStrip > span:last-child {
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-inline-size: 0;
+    max-inline-size: 52%;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* Dark Anodized Dual-Rail Studio Rack */
@@ -601,8 +607,8 @@
       padding-block-end: var(--space-3);
     }
 
-    .kicker,
-    .subtitle {
+    .header .kicker,
+    .header .subtitle {
       display: none;
     }
 

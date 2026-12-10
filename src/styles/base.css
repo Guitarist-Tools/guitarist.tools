@@ -182,14 +182,20 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
     padding: 0;
-    max-inline-size: min(38rem, calc(100vi - var(--space-8)));
-    max-block-size: min(86dvb, 48rem);
+    max-inline-size: min(
+      38rem,
+      calc(100vi - var(--space-8) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    );
+    max-block-size: min(
+      calc(86dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      48rem
+    );
     inline-size: 100%;
     box-shadow: var(--surface-highlight), var(--shadow-lg);
   }
 
   dialog::backdrop {
-    background: rgba(5, 6, 9, 0.74);
+    background: var(--backdrop-scrim);
     backdrop-filter: blur(8px);
     overflow: hidden;
     overscroll-behavior: contain;
@@ -203,7 +209,6 @@
     justify-content: center;
     inline-size: 1em;
     block-size: 1em;
-    font-size: 0.96rem;
     line-height: 1;
     user-select: none;
     flex-shrink: 0;

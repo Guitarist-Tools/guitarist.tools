@@ -125,6 +125,29 @@ export function MobileSongsStudio({
 
   const pendingDeleteTitle = pendingDelete ? getTrackDisplayMetadata(pendingDelete).title : '';
 
+  const deleteConfirmModal = (
+    <ModalDialog
+      open={Boolean(pendingDelete)}
+      title="Remove Song from Phone?"
+      onClose={() => setPendingDelete(null)}
+      footer={
+        <>
+          <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
+            {t('common.cancel')}
+          </Button>
+          <Button variant="danger" onClick={() => void handleConfirmDelete()}>
+            Remove Song
+          </Button>
+        </>
+      }
+    >
+      <p className={styles.modalText}>
+        Remove synced stems for <strong>{pendingDeleteTitle}</strong> from this phone? The copy on
+        your computer stays intact.
+      </p>
+    </ModalDialog>
+  );
+
   if (selectedJob && apiBaseUrl) {
     return (
       <>
@@ -135,25 +158,7 @@ export function MobileSongsStudio({
           onBackToLibrary={() => setSelectedJobId(null)}
           onRequestDelete={(job) => setPendingDelete(job)}
         />
-        <ModalDialog
-          open={Boolean(pendingDelete)}
-          title={t('common.delete')}
-          onClose={() => setPendingDelete(null)}
-          footer={
-            <>
-              <Button variant="danger" onClick={() => void handleConfirmDelete()}>
-                {t('common.delete')}
-              </Button>
-              <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
-                {t('common.cancel')}
-              </Button>
-            </>
-          }
-        >
-          <p className={styles.modalText}>
-            Remove synced stems for <strong>{pendingDeleteTitle}</strong> from this phone?
-          </p>
-        </ModalDialog>
+        {deleteConfirmModal}
       </>
     );
   }
@@ -216,6 +221,16 @@ export function MobileSongsStudio({
                     chevron_right
                   </span>
                 </button>
+                <button
+                  type="button"
+                  className={styles.songDeleteBtn}
+                  aria-label={`Remove ${meta.title} from phone`}
+                  onClick={() => setPendingDelete(job)}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    delete_outline
+                  </span>
+                </button>
               </div>
             );
           })}
@@ -239,25 +254,7 @@ export function MobileSongsStudio({
         />
       </MobileActionSheet>
 
-      <ModalDialog
-        open={Boolean(pendingDelete)}
-        title={t('common.delete')}
-        onClose={() => setPendingDelete(null)}
-        footer={
-          <>
-            <Button variant="danger" onClick={() => void handleConfirmDelete()}>
-              {t('common.delete')}
-            </Button>
-            <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
-              {t('common.cancel')}
-            </Button>
-          </>
-        }
-      >
-        <p className={styles.modalText}>
-          Remove synced stems for <strong>{pendingDeleteTitle}</strong> from this phone?
-        </p>
-      </ModalDialog>
+      {deleteConfirmModal}
     </div>
   );
 }

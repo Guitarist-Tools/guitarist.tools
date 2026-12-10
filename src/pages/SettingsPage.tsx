@@ -333,6 +333,10 @@ export default function SettingsPage() {
         {pendingImport && (
           <div className={styles.section}>
             <p className={styles.sectionSub}>
+              Importing this backup replaces your current routines, practice logs, and saved tabs on
+              this device.
+            </p>
+            <p className={styles.sectionSub}>
               <strong>{pendingImport.fileName}</strong>
             </p>
             <p className={styles.sectionSub}>

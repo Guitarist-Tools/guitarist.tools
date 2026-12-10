@@ -12,7 +12,7 @@
     font-weight: var(--weight-medium);
     color: var(--text-muted);
     flex-shrink: 0;
-    min-inline-size: 2.55rem;
+    min-inline-size: 3.3rem;
     text-align: center;
   }
 
@@ -78,11 +78,11 @@
     z-index: 2;
   }
 
-  /* Generous 36px touch-drag handles for A and B loop edges */
+  /* Generous 44px touch-drag handles for A and B loop edges */
   .loopHandle {
     position: absolute;
     inset-block: -0.42rem -0.15rem;
-    inline-size: 2.25rem;
+    inline-size: 2.75rem;
     transform: translateX(-50%);
     display: flex;
     flex-direction: column;
@@ -111,7 +111,7 @@
     padding-inline: 0.25rem;
     border-radius: 999px;
     background: var(--accent-primary);
-    color: #ffffff;
+    color: var(--accent-contrast);
     font-size: 0.62rem;
     font-weight: var(--weight-bold);
     line-height: 1;

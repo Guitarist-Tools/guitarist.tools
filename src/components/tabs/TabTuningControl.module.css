@@ -22,9 +22,8 @@
   }
 
   .inlineSelect select {
-    block-size: 1.7rem;
-    min-block-size: 1.7rem;
-    padding: 0 0.45rem;
+    min-block-size: max(1.7rem, var(--target-size));
+    padding: 0.15rem 0.45rem;
     border-radius: var(--radius-xs);
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
@@ -47,9 +46,8 @@
     align-items: center;
     justify-content: center;
     gap: 0.2rem;
-    block-size: 1.7rem;
-    min-block-size: 1.7rem;
-    padding: 0 0.42rem;
+    min-block-size: max(1.7rem, var(--target-size));
+    padding: 0.15rem 0.42rem;
     border-radius: var(--radius-xs);
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
@@ -59,7 +57,7 @@
   }
 
   .customBtn :global(.material-symbols-outlined) {
-    font-size: 0.9rem;
+    --icon-size: 0.9rem;
   }
 
   .customBtn:hover {

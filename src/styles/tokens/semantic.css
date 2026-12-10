@@ -59,12 +59,12 @@
     --accent-contrast-light: #ffffff;
     --accent-contrast-dark: #09090b;
 
-    --status-success-light: var(--palette-emerald-600);
+    --status-success-light: #065f46;
     --status-success-dark: var(--palette-emerald-400);
     --status-success-soft-light: rgba(4, 120, 87, 0.1);
     --status-success-soft-dark: rgba(52, 211, 153, 0.12);
 
-    --status-warning-light: var(--palette-amber-600);
+    --status-warning-light: #92400e;
     --status-warning-dark: var(--palette-amber-300);
     --status-warning-soft-light: rgba(217, 119, 6, 0.11);
     --status-warning-soft-dark: rgba(252, 211, 77, 0.13);
@@ -75,8 +75,11 @@
     --status-danger-contrast-dark: #09090b;
     --status-danger-soft-light: rgba(220, 38, 38, 0.09);
     --status-danger-soft-dark: rgba(248, 113, 113, 0.12);
-    --status-purple-light: #9333ea;
-    --status-purple-dark: #a855f7;
+    --status-purple-light: #7e22ce;
+    --status-purple-dark: #c084fc;
+
+    --backdrop-scrim-light: rgba(9, 9, 11, 0.42);
+    --backdrop-scrim-dark: rgba(5, 6, 9, 0.74);
 
     --status-info-light: #0369a1;
     --status-info-dark: var(--palette-sky-400);
@@ -120,8 +123,10 @@
     --status-info-soft: var(--status-info-soft-light);
     --scrollbar-track: var(--scrollbar-track-light);
     --scrollbar-thumb: var(--scrollbar-thumb-light);
+    --backdrop-scrim: var(--backdrop-scrim-light);
 
     @media (prefers-color-scheme: dark) {
+      --backdrop-scrim: var(--backdrop-scrim-dark);
       --surface-canvas: var(--surface-canvas-dark);
       --surface-panel: var(--surface-panel-dark);
       --surface-elevated: var(--surface-elevated-dark);
@@ -196,6 +201,7 @@
       --status-info-soft: light-dark(var(--status-info-soft-light), var(--status-info-soft-dark));
       --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
       --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+      --backdrop-scrim: light-dark(var(--backdrop-scrim-light), var(--backdrop-scrim-dark));
     }
 
     --surface-highlight: inset 0 1px 0 var(--surface-highlight-color);

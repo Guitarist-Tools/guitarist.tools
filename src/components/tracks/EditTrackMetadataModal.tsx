@@ -182,15 +182,16 @@ function EditTrackMetadataFormDialog({
   return (
     <ModalDialog
       open
+      dismissible={!isSaving}
       title="Edit Song Metadata"
       onClose={handleSafeClose}
       footer={
         <>
-          <Button type="submit" form={formId} variant="primary" disabled={isSaving}>
-            {isSaving ? 'Saving…' : 'Save Metadata'}
-          </Button>
           <Button variant="secondary" disabled={isSaving} onClick={handleSafeClose}>
             Cancel
+          </Button>
+          <Button type="submit" form={formId} variant="primary" disabled={isSaving}>
+            {isSaving ? 'Saving…' : 'Save Metadata'}
           </Button>
         </>
       }

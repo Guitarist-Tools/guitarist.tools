@@ -73,8 +73,10 @@
   .popoverPanel {
     box-sizing: border-box;
     inline-size: min(22rem, calc(100vi - 1.5rem));
+    max-block-size: calc(100dvb - 1rem);
     padding: var(--space-3);
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: var(--surface-panel);
@@ -196,7 +198,7 @@
 
   .presetRow {
     display: grid;
-    grid-template-columns: auto repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.25rem;
   }
 

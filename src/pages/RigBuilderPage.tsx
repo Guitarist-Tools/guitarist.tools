@@ -672,11 +672,11 @@ export default function RigBuilderPage() {
         onClose={() => setConfirmDeleteOpen(false)}
         footer={
           <>
-            <Button variant="danger" disabled={isPresetBusy} onClick={() => void handleConfirmDelete()}>
-              {t('rig.deleteRig')}
-            </Button>
             <Button variant="secondary" autoFocus onClick={() => setConfirmDeleteOpen(false)}>
               {t('common.cancel')}
+            </Button>
+            <Button variant="danger" disabled={isPresetBusy} onClick={() => void handleConfirmDelete()}>
+              {t('rig.deleteRig')}
             </Button>
           </>
         }

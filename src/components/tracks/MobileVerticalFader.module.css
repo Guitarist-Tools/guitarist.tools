@@ -160,9 +160,9 @@
     min-block-size: 2.35rem;
     padding: 0;
     border-radius: 999px;
-    border: 1.5px solid color-mix(in oklab, var(--stem-accent) 55%, var(--border-subtle));
-    background: color-mix(in oklab, var(--stem-accent) 14%, var(--surface-elevated));
-    color: var(--stem-accent);
+    border: 1.5px solid color-mix(in oklab, var(--stem-accent, var(--accent-primary)) 55%, var(--border-subtle));
+    background: color-mix(in oklab, var(--stem-accent, var(--accent-primary)) 14%, var(--surface-elevated));
+    color: color-mix(in oklab, var(--stem-accent, var(--accent-primary)) 72%, var(--text-primary));
     cursor: pointer;
     flex-shrink: 0;
     transition: transform 80ms ease, background-color var(--duration-fast) ease;
@@ -206,10 +206,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 2.1rem;
-    block-size: 1.6rem;
-    min-inline-size: 2.1rem;
-    min-block-size: 1.6rem;
+    inline-size: 2.25rem;
+    block-size: 1.9rem;
+    min-inline-size: 2.25rem;
+    min-block-size: 1.9rem;
     padding: 0;
     border-radius: var(--radius-xs);
     border: 1px solid var(--border-subtle);
@@ -222,9 +222,9 @@
   }
 
   .soloBtnActive {
-    border-color: var(--stem-accent);
-    background: var(--stem-accent);
-    color: #0b0e14;
+    border-color: var(--stem-accent, var(--accent-primary));
+    background: var(--stem-accent, var(--accent-primary));
+    color: #09090b;
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {

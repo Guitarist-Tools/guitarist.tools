@@ -595,13 +595,13 @@ function DesktopTrackExtractionStudio() {
         onClose={() => setPendingDelete(null)}
         footer={
           <>
+            <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
+              Cancel
+            </Button>
             <Button variant="danger" onClick={() => void handleConfirmDelete()}>
               {pendingDelete && pendingDelete.status !== 'completed' && pendingDelete.status !== 'failed'
                 ? 'Stop & Delete Track'
                 : 'Delete Track & Stems'}
-            </Button>
-            <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
-              Cancel
             </Button>
           </>
         }

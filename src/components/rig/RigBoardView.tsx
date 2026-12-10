@@ -382,6 +382,7 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
         selectedBlock={resolvedSelection}
         namStatus={namStatus}
         onChangeBoard={onChangeBoard}
+        onRequestDeletePedal={(pedalId, label) => setPendingDelete({ pedalId, label })}
       />
 
       <AddBlockModal
@@ -410,11 +411,11 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
         onClose={() => setPendingDelete(null)}
         footer={
           <>
-            <Button variant="danger" onClick={handleConfirmDeletePedal}>
-              Delete Block
-            </Button>
             <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
               Cancel
+            </Button>
+            <Button variant="danger" onClick={handleConfirmDeletePedal}>
+              Delete Block
             </Button>
           </>
         }

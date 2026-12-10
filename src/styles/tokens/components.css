@@ -52,8 +52,16 @@
     --fretboard-root-bg: var(--accent-primary);
     --fretboard-root-text: var(--accent-contrast);
     --fretboard-blue-bg: var(--status-info);
-    --fretboard-blue-text: light-dark(#ffffff, #09090b);
+    --fretboard-blue-text: #ffffff;
     --fretboard-chord-ring: var(--text-primary);
+
+    @media (prefers-color-scheme: dark) {
+      --fretboard-blue-text: #09090b;
+    }
+
+    @supports (color: light-dark(white, black)) {
+      --fretboard-blue-text: light-dark(#ffffff, #09090b);
+    }
 
     /* Metronome Telemetry LEDs */
     --led-idle: var(--border-subtle);

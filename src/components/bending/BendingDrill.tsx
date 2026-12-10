@@ -878,7 +878,6 @@ export function BendingDrill({
                 aria-label="What is Target Drone?"
                 aria-expanded={droneHelpOpen}
                 popoverTarget={droneHelpId}
-                popoverTargetAction="show"
                 {...({ interestfor: droneHelpId } as Record<string, string>)}
               >
                 ?

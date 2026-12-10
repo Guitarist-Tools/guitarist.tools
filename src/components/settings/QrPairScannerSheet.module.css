@@ -9,7 +9,7 @@
   .viewport {
     position: relative;
     inline-size: 100%;
-    max-inline-size: 20rem;
+    max-inline-size: min(20rem, 42dvh);
     aspect-ratio: 1 / 1;
     margin-inline: auto;
     border-radius: var(--radius-md);
@@ -128,7 +128,7 @@
   }
 
   .fallbackBox :global(.material-symbols-outlined) {
-    font-size: 2rem;
+    --icon-size: 2rem;
   }
 
   .hint {
@@ -146,6 +146,7 @@
 
   .footerActions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: var(--space-2);

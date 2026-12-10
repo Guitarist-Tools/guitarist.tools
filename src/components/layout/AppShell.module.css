@@ -460,17 +460,43 @@
     }
 
     .mobileLink {
-      min-block-size: 40px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
       gap: 0.08rem;
+      min-inline-size: 0;
+      min-block-size: 40px;
+      color: var(--text-secondary);
+      border-radius: var(--radius-sm);
       padding: 0.15rem;
     }
 
+    .mobileBarBtn {
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .mobileLink:focus-visible {
+      outline-offset: -2px;
+    }
+
+    .mobileLinkActive {
+      color: var(--accent-primary);
+    }
+
     .mobileLink :global(.material-symbols-outlined) {
-      font-size: 1.15rem;
+      --icon-size: 1.15rem;
     }
 
     .mobileLabel {
+      max-inline-size: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
       font-size: 0.58rem;
+      font-weight: var(--weight-medium);
       line-height: 1.05;
     }
 

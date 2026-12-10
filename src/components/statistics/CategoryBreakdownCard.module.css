@@ -40,11 +40,16 @@
     transition: background-color 0.14s ease, border-color 0.14s ease;
   }
 
-  .barRow:hover,
+  .barRow:hover {
+    background: var(--surface-elevated);
+    border-color: var(--border-subtle);
+  }
+
   .barRow:focus-visible {
     background: var(--surface-elevated);
     border-color: var(--border-subtle);
-    outline: none;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .barMeta {

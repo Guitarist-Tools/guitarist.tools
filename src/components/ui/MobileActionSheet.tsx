@@ -34,6 +34,7 @@ export function MobileActionSheet({
 }: MobileActionSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closedByPointerRef = useRef(false);
+  const pressedBackdropRef = useRef(false);
   const titleId = useId();
 
   useEffect(() => {
@@ -51,6 +52,8 @@ export function MobileActionSheet({
       if (closedByPointerRef.current || isCoarsePointer) {
         closedByPointerRef.current = false;
         window.requestAnimationFrame(() => {
+          // Do not steal focus if a follow-up confirmation modal opened after closing this sheet.
+          if (document.querySelector('dialog[open]')) return;
           const active = document.activeElement;
           if (active instanceof HTMLElement) {
             active.blur();
@@ -75,10 +78,14 @@ export function MobileActionSheet({
         closedByPointerRef.current = false;
         onClose();
       }}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) {
+      onPointerDown={(e) => {
+        pressedBackdropRef.current = e.target === dialogRef.current;
+      }}
+      onPointerUp={(e) => {
+        if (pressedBackdropRef.current && e.target === dialogRef.current) {
           closeFromPointer();
         }
+        pressedBackdropRef.current = false;
       }}
     >
       {open && (
@@ -102,43 +109,45 @@ export function MobileActionSheet({
             </button>
           </div>
 
-          {actions && actions.length > 0 && (
-            <div className={styles.actionList}>
-              {actions.map((action) => (
-                <button
-                  key={action.id}
-                  type="button"
-                  disabled={action.disabled}
-                  className={`${styles.actionRow} ${action.active ? styles.actionActive : ''} ${
-                    action.tone === 'danger'
-                      ? styles.actionDanger
-                      : action.tone === 'accent'
-                        ? styles.actionAccent
-                        : ''
-                  }`}
-                  onClick={() => {
-                    closeFromPointer();
-                    action.onSelect();
-                  }}
-                >
-                  <span className={`material-symbols-outlined ${styles.actionIcon}`} aria-hidden="true">
-                    {action.icon}
-                  </span>
-                  <span className={styles.actionCopy}>
-                    <span className={styles.actionLabel}>{action.label}</span>
-                    {action.subtitle && <span className={styles.actionSub}>{action.subtitle}</span>}
-                  </span>
-                  {action.active && (
-                    <span className={`material-symbols-outlined ${styles.activeCheck}`} aria-hidden="true">
-                      check
+          <div className={styles.scrollBody}>
+            {actions && actions.length > 0 && (
+              <div className={styles.actionList}>
+                {actions.map((action) => (
+                  <button
+                    key={action.id}
+                    type="button"
+                    disabled={action.disabled}
+                    className={`${styles.actionRow} ${action.active ? styles.actionActive : ''} ${
+                      action.tone === 'danger'
+                        ? styles.actionDanger
+                        : action.tone === 'accent'
+                          ? styles.actionAccent
+                          : ''
+                    }`}
+                    onClick={() => {
+                      closeFromPointer();
+                      action.onSelect();
+                    }}
+                  >
+                    <span className={`material-symbols-outlined ${styles.actionIcon}`} aria-hidden="true">
+                      {action.icon}
                     </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
+                    <span className={styles.actionCopy}>
+                      <span className={styles.actionLabel}>{action.label}</span>
+                      {action.subtitle && <span className={styles.actionSub}>{action.subtitle}</span>}
+                    </span>
+                    {action.active && (
+                      <span className={`material-symbols-outlined ${styles.activeCheck}`} aria-hidden="true">
+                        check
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
 
-          {children && <div className={styles.body}>{children}</div>}
+            {children && <div className={styles.body}>{children}</div>}
+          </div>
         </div>
       )}
     </dialog>

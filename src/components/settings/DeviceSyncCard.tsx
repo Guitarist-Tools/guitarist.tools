@@ -6,6 +6,7 @@ import { usePractice } from '../../state/store';
 import { generateQrMatrix } from '../../sync/qrCodeSvg';
 import type { ParsedPairingQr } from '../../sync/pairingQr';
 import {
+  deleteSyncedSong,
   downloadRemoteSong,
   formatSyncSummary,
   getDeviceSyncStatus,
@@ -261,6 +262,21 @@ export function DeviceSyncCard({
     }
   };
 
+  const handleRemoveSyncedSong = async (song: RemoteSongSummary) => {
+    setBusyAction(`remove:${song.id}`);
+    setError(null);
+    try {
+      await deleteSyncedSong(song.id);
+      await refreshStatus();
+      onSongsSynced?.();
+      showAppToast({ tone: 'info', message: `Removed "${song.title}" from this device.` });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleSyncAllSongs = async () => {
     const unsynced = remoteSongs.filter((s) => !s.syncedLocally);
     if (unsynced.length === 0) {
@@ -478,7 +494,17 @@ export function DeviceSyncCard({
                           </span>
                         </div>
                         {song.syncedLocally ? (
-                          <Badge tone="success">{t('sync.syncedBadge')}</Badge>
+                          <div className={styles.songSyncedActions}>
+                            <Badge tone="success">{t('sync.syncedBadge')}</Badge>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              icon="delete_outline"
+                              disabled={busyAction !== null}
+                              aria-label={`Remove ${song.title} from this device`}
+                              onClick={() => void handleRemoveSyncedSong(song)}
+                            />
+                          </div>
                         ) : (
                           <Button
                             variant="secondary"

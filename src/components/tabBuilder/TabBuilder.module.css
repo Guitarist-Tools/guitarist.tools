@@ -138,14 +138,17 @@
     margin-block-start: 0.35rem;
     padding: 0.28rem;
     min-inline-size: 14rem;
+    max-block-size: min(76dvh, calc(100dvb - 1rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
-    background: var(--surface-elevated);
-    box-shadow: 0 12px 32px rgb(0 0 0 / 0.42);
-    overflow: visible;
+    background: var(--surface-panel);
+    color: var(--text-primary);
+    box-shadow: var(--surface-highlight), var(--shadow-lg);
     inset: auto;
     position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-block, flip-inline;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   }
 
   .toolbarRow {
@@ -506,6 +509,8 @@
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
+    min-inline-size: 0;
+    max-inline-size: 100%;
     padding-inline: 0.25rem;
     font-size: var(--text-xs);
     color: var(--text-muted);
@@ -513,6 +518,8 @@
 
   .inlineSelect select {
     min-block-size: 1.75rem;
+    max-inline-size: min(11rem, 100%);
+    min-inline-size: 0;
     padding: 0.14rem 0.42rem;
     font-size: var(--text-xs);
     font-family: var(--font-mono);
@@ -1377,15 +1384,17 @@
     margin: 0;
     inset: auto;
     position-area: block-end span-inline-end;
-    position-try: flip-inline, flip-block, flip-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     padding: 0.28rem;
     min-inline-size: 11.75rem;
+    max-block-size: min(76dvh, calc(100dvb - 1rem));
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
-    background: var(--surface-elevated);
-    box-shadow: var(--shadow-lg);
+    background: var(--surface-panel);
+    box-shadow: var(--surface-highlight), var(--shadow-lg);
     color: var(--text-primary);
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .barContextMenuGroup {
@@ -1417,10 +1426,14 @@
     cursor: pointer;
   }
 
-  .barContextItem:hover:not(:disabled),
+  .barContextItem:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--text-primary) 8%, transparent);
+  }
+
   .barContextItem:focus-visible:not(:disabled) {
     background: color-mix(in oklab, var(--text-primary) 8%, transparent);
-    outline: none;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
   }
 
   .barContextItem:disabled {
@@ -1570,13 +1583,13 @@
   }
 
   .checkScoreWarn {
-    color: var(--status-warning, #f59e0b);
-    border-color: color-mix(in oklch, #f59e0b 45%, var(--border-subtle));
+    color: var(--status-warning);
+    border-color: color-mix(in oklab, var(--status-warning) 45%, var(--border-subtle));
   }
 
   .checkScoreError {
     color: var(--status-danger);
-    border-color: color-mix(in oklch, #ef4444 55%, var(--border-subtle));
+    border-color: color-mix(in oklab, var(--status-danger) 55%, var(--border-subtle));
   }
 
   .gpPopoverPanel {
@@ -1585,11 +1598,12 @@
     width: min(26rem, calc(100vw - 1.5rem));
     max-height: min(76vh, 36rem);
     overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: var(--radius-lg);
     border: 1px solid var(--border-strong);
-    background: var(--surface-elevated);
+    background: var(--surface-panel);
     color: var(--text-primary);
-    box-shadow: 0 18px 42px oklch(0% 0 0 / 0.42);
+    box-shadow: var(--surface-highlight), var(--shadow-lg);
     z-index: 60;
   }
 
@@ -1920,30 +1934,37 @@
     align-items: center;
     gap: 0.35rem;
     min-inline-size: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .mobileEssentialRow::-webkit-scrollbar {
+    display: none;
   }
 
   .mobilePlayBtn {
-    min-inline-size: 4.6rem;
-    min-block-size: 2.25rem;
+    min-inline-size: 4.4rem;
+    min-block-size: max(2.25rem, var(--target-size));
     padding-inline: 0.7rem;
+    flex-shrink: 0;
   }
 
   .mobileIconBtn {
-    min-inline-size: 2.25rem;
-    min-block-size: 2.25rem;
+    min-inline-size: max(2.25rem, var(--target-size));
+    min-block-size: max(2.25rem, var(--target-size));
     padding: 0;
     flex-shrink: 0;
   }
 
   .mobileCompactPill {
-    min-block-size: 2.25rem;
+    min-block-size: max(2.25rem, var(--target-size));
     padding-inline: 0.55rem;
     flex-shrink: 0;
   }
 
   .mobileExpandBtn {
     margin-inline-start: auto;
-    min-block-size: 2.25rem;
+    min-block-size: max(2.25rem, var(--target-size));
     padding-inline: 0.65rem;
     flex-shrink: 0;
   }
@@ -1967,7 +1988,7 @@
   }
 
   .mobileDrawerTab {
-    min-block-size: 1.9rem;
+    min-block-size: max(2.15rem, var(--target-size));
     padding-inline: 0.4rem;
     border-radius: var(--radius-xs);
     border: 0;
@@ -1987,7 +2008,18 @@
   .mobileDrawerBody {
     max-block-size: min(40dvh, 17rem);
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding-block-end: 0.15rem;
+  }
+
+  .mobileDrawerBody .inlineField input {
+    inline-size: 4.2rem;
+    min-block-size: max(2.25rem, var(--target-size));
+  }
+
+  .mobileDrawerBody .inlineSelect select {
+    max-inline-size: 100%;
+    min-block-size: max(2.25rem, var(--target-size));
   }
 
   .mobilePanelStack {
@@ -1998,6 +2030,7 @@
 
   .mobilePanelRow {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.4rem;
@@ -2038,7 +2071,7 @@
     }
 
     .mobileToolbarHost .tbBtn {
-      min-block-size: 2.15rem;
+      min-block-size: max(2.25rem, var(--target-size));
     }
   }
 

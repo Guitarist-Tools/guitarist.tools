@@ -196,6 +196,48 @@ test('stacks full-width chord panels and lets the page scroll through shapes on 
   }
 });
 
+test('groups sixths and ninths above elevenths and thirteenths with room for accidentals', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/chords');
+  await page.getByRole('combobox', { name: 'Root', exact: true }).selectOption('3');
+  await page.getByRole('radio', { name: 'Jazz', exact: true }).click();
+  await page.getByRole('radio', { name: 'Extensions', exact: true }).click();
+  const quality = page.getByRole('group', { name: 'Quality', exact: true });
+  const cards = quality.locator('label');
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const layout = await cards.evaluateAll(labels => labels.map(card => {
+      const symbol = card.querySelector('strong')!;
+      const bounds = card.getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(symbol);
+      return {
+        symbol: symbol.textContent!,
+        top: bounds.top,
+        bottom: bounds.bottom,
+        fits: [...text.getClientRects()].every(rect => rect.left >= bounds.left && rect.right <= bounds.right),
+      };
+    }));
+    const upperRow = layout.filter(card => !/11|13/.test(card.symbol));
+    const lowerRow = layout.filter(card => /11|13/.test(card.symbol));
+    expect(upperRow.map(card => card.symbol)).toContain('E♭6/9');
+    expect(lowerRow.map(card => card.symbol)).toContain('E♭maj9(♯11)');
+    expect(Math.max(...upperRow.map(card => card.bottom))).toBeLessThan(Math.min(...lowerRow.map(card => card.top)));
+    expect(layout.filter(card => !card.fits)).toEqual([]);
+    if (width === 1280) {
+      for (const row of [upperRow, lowerRow]) {
+        expect(new Set(row.map(card => card.top)).size).toBe(1);
+      }
+    }
+  }
+
+  const lastNinth = quality.getByRole('radio', { name: 'Dominant 9 sus4', exact: true });
+  await lastNinth.click();
+  await lastNinth.press('ArrowRight');
+  await expect(quality.getByRole('radio', { name: 'Dominant 11', exact: true })).toBeChecked();
+});
+
 test('keeps the seven-string sharp eleven beside its four-note V-2 source across edits and reload', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/chords');

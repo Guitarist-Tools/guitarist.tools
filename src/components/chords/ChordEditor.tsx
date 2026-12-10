@@ -92,6 +92,37 @@ function QualityPicker({
   const qualities = CHORD_QUALITIES.filter((quality) =>
     palette === 'classic' ? quality.classic || quality.id === value : quality.group === group,
   );
+  const higherExtensions = palette === 'jazz' && group === 'Extensions'
+    ? qualities.filter(({ intervals }) => intervals.some((interval) => interval >= 17))
+    : [];
+  const qualityGrid = higherExtensions.length ? `${styles.qualityGrid} ${styles.extensionGrid}` : styles.qualityGrid;
+
+  function renderQuality(quality: (typeof CHORD_QUALITIES)[number]) {
+    const qualityLabel = t(
+      quality.id === 'minor' || quality.id === 'major'
+        ? `chords.${quality.id}`
+        : `chords.quality.${quality.id}`,
+    );
+    return (
+      <label key={quality.id} className={styles.quality}>
+        <input
+          type="radio"
+          name={name}
+          checked={quality.id === value}
+          aria-label={qualityLabel}
+          onChange={() => {
+            setBrowsing(null);
+            onChange(quality.id);
+          }}
+        />
+        <strong>
+          {CHORD_NOTE_NAMES[rootPc]}
+          {quality.symbol}
+        </strong>
+        <span>{qualityLabel}</span>
+      </label>
+    );
+  }
 
   return (
     <fieldset className={styles.qualityField}>
@@ -104,34 +135,12 @@ function QualityPicker({
           options={QUALITY_GROUPS.map((item) => ({ value: item, label: t(`chords.editor.${item}`) }))}
         />
       )}
-      <div className={styles.qualityGrid}>
-        {qualities.map((quality) => {
-          const qualityLabel = t(
-            quality.id === 'minor' || quality.id === 'major'
-              ? `chords.${quality.id}`
-              : `chords.quality.${quality.id}`,
-          );
-          return (
-            <label key={quality.id} className={styles.quality}>
-              <input
-                type="radio"
-                name={name}
-                checked={quality.id === value}
-                aria-label={qualityLabel}
-                onChange={() => {
-                  setBrowsing(null);
-                  onChange(quality.id);
-                }}
-              />
-              <strong>
-                {CHORD_NOTE_NAMES[rootPc]}
-                {quality.symbol}
-              </strong>
-              <span>{qualityLabel}</span>
-            </label>
-          );
-        })}
+      <div className={qualityGrid}>
+        {qualities.filter((quality) => !higherExtensions.includes(quality)).map(renderQuality)}
       </div>
+      {higherExtensions.length > 0 && (
+        <div className={qualityGrid}>{higherExtensions.map(renderQuality)}</div>
+      )}
     </fieldset>
   );
 }

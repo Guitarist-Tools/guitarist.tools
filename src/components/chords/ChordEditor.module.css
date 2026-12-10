@@ -73,13 +73,23 @@
   }
 
   .qualityGrid {
+    --quality-card-width: 6.25rem;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.5rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--quality-card-width)), 1fr));
     gap: var(--space-1);
+  }
+
+  .extensionGrid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--quality-card-width)), 1fr));
   }
 
   .qualityField > div + .qualityGrid {
     margin-block-start: var(--space-2);
+  }
+
+  .qualityField > .qualityGrid + .qualityGrid {
+    --quality-card-width: 7rem;
+    margin-block-start: var(--space-1);
   }
 
   .quality,
@@ -98,6 +108,7 @@
     gap: 0.125rem;
     min-block-size: max(var(--target-size), 3rem);
     padding: var(--space-1) var(--space-2);
+    overflow-wrap: anywhere;
   }
 
   .quality strong {

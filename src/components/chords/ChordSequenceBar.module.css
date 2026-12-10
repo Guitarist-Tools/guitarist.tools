@@ -1,12 +1,12 @@
 @layer components {
-  .settings, .actions, .key, .stepHeading {
+  .settings, .actions, .transposeControls, .transposeTitle, .stepHeading {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-2);
   }
 
-  .key select, .name input {
+  .name input {
     min-block-size: max(var(--target-size), 1.85rem);
     min-width: 0;
     max-width: 100%;
@@ -22,6 +22,7 @@
   .sequence {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    container-type: inline-size;
     gap: var(--space-3);
     padding: var(--space-4);
     background: var(--surface-panel);
@@ -41,7 +42,7 @@
     min-width: 0;
   }
 
-  .field > span, .field > label, .name > span {
+  .field > span, .name > span {
     color: var(--text-secondary);
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
@@ -49,7 +50,70 @@
 
   .name { flex: 1 1 11rem; }
   .name input { width: 100%; }
-  .key { gap: var(--space-1); }
+
+  .transpose {
+    padding-block: var(--space-2);
+    border-block: 1px solid var(--border-subtle);
+  }
+
+  .transposeControls {
+    align-items: flex-end;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .transposeTitle {
+    align-self: center;
+    gap: var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  .helpButton, .alternativesButton {
+    display: grid;
+    place-items: center;
+    min-inline-size: max(1.5rem, var(--target-size));
+    padding: 0;
+    color: var(--text-secondary);
+  }
+
+  .helpButton {
+    min-block-size: max(1.5rem, var(--target-size));
+    border-radius: var(--control-radius);
+  }
+
+  .helpButton span, .alternativesButton span { font-size: 1rem; }
+
+  .popover {
+    margin: auto;
+    box-sizing: border-box;
+    inline-size: fit-content;
+    max-inline-size: min(calc(100vw - 2rem), 22rem);
+    max-block-size: min(65vh, 22rem);
+    overflow: auto;
+    padding: var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    background: var(--surface-panel);
+    box-shadow: var(--shadow-lg);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  @supports (position-area: block-end) {
+    .popover {
+      inset: auto;
+      margin: 0;
+      margin-block-start: var(--space-1);
+      position-area: block-end span-inline-end;
+      position-try-fallbacks: flip-inline, flip-block, flip-inline flip-block;
+    }
+  }
+
+  .status {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+  .status:not(:empty) { margin-block-start: var(--space-2); }
 
   .steps {
     display: flex;
@@ -60,33 +124,80 @@
     list-style: none;
   }
 
-  .steps li { display: flex; min-width: 0; max-width: 100%; }
+  .stepBlock {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--surface-elevated);
+  }
+
+  .stepBlock:hover { border-color: var(--border-strong); }
+  .stepBlock[data-active='true'] {
+    border-color: var(--accent-primary);
+    background: var(--accent-soft);
+  }
 
   .step {
     display: flex;
-    min-width: 7rem;
+    min-width: 0;
     max-width: 100%;
     flex-direction: column;
     align-items: flex-start;
     gap: 0.18rem;
     padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
-    background: var(--surface-elevated);
+    color: var(--text-primary);
+    background: transparent;
     text-align: start;
   }
 
-  .step:hover { border-color: var(--border-strong); }
+  .alternativesButton {
+    align-self: stretch;
+    border-inline-start: 1px solid var(--border-subtle);
+    border-start-end-radius: inherit;
+    border-end-end-radius: inherit;
+  }
 
-  .step[aria-current] {
-    border-color: var(--accent-primary);
-    background: var(--accent-soft);
+  .helpButton:hover, .alternativesButton:hover, .choices button:hover {
+    color: var(--text-primary);
+    background: var(--surface-raised);
+  }
+
+  .pickerTitle {
+    display: block;
+    margin-block-end: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .choices { display: grid; gap: var(--space-1); }
+  .choices button {
+    min-block-size: var(--target-size);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--control-radius);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    padding: var(--space-1) var(--space-2);
+    text-align: start;
+    font: var(--text-sm) var(--font-mono);
   }
 
   .stepHeading { flex-wrap: nowrap; }
   .stepHeading strong { color: var(--text-primary); font-size: var(--text-md); }
   .stepHeading > span, .scaleName, .frets { font-size: var(--text-xs); color: var(--text-secondary); }
   .stepHeading > span, .frets { font-family: var(--font-mono); }
+
+  @media (pointer: coarse) {
+    .transposeControls [role='radio'] {
+      min-block-size: var(--target-size);
+      min-inline-size: min(var(--target-size), calc((100cqi - 1rem) / 6));
+    }
+  }
+
+  @container (max-width: 18rem) {
+    .settings select { max-inline-size: 9rem; }
+  }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .sequence {

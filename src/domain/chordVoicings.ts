@@ -152,7 +152,8 @@ function scoreShape(
     + Math.abs(voices - (spec.lower ? 6 : 4)) * 0.6;
 }
 
-function handPosition(frets: readonly Fret[]): number {
+/** Lowest stopped fret. A shape made entirely of open strings uses first position. */
+export function handPosition(frets: readonly Fret[]): number {
   const stopped = frets.filter((fret): fret is number => fret !== null && fret > 0);
   return stopped.length ? Math.min(...stopped) : 1;
 }
@@ -212,6 +213,7 @@ function visitNearbyShapes(
   tuning: GuitarTuningConfig,
   fretCount: FretCountOption,
   reference: readonly Fret[],
+  handPositions: readonly number[],
   offer: ShapeOffer,
   maxMotion: () => number,
 ) {
@@ -224,7 +226,7 @@ function visitNearbyShapes(
   if (voicesNeeded > tuning.stringCount) return;
 
   const referencePosition = handPosition(reference);
-  const positions = Array.from({ length: fretCount }, (_, i) => i + 1)
+  const positions = [...handPositions]
     .sort((a, b) => Math.abs(a - referencePosition) - Math.abs(b - referencePosition));
   const frets: Fret[] = Array<Fret>(tuning.stringCount).fill(null);
 
@@ -326,12 +328,16 @@ export function findChordVoicings(
   limit = 16,
   fretCount: FretCountOption = NUM_FRETS,
   referenceFrets?: readonly Fret[] | null,
+  handPositions?: readonly number[],
 ): ChordShape[] {
   if (limit <= 0) return [];
+  const positions = handPositions ?? Array.from({ length: fretCount }, (_, i) => i + 1);
+  // Bounded searches need doubled voices too: adding a stop can put the hand inside the window.
+  const fallback = handPositions ? Array<Fret>(tuning.stringCount).fill(null) : null;
   const reference = referenceFrets?.length === tuning.stringCount
     && referenceFrets.some((f) => f !== null)
     && referenceFrets.every((f) => f === null || (Number.isInteger(f) && f >= 0 && f <= fretCount))
-    ? referenceFrets : null;
+    ? referenceFrets : fallback;
 
   const ranked: { shape: ChordShape; score: number; motion: number }[] = [];
   const seen = new Set<string>();
@@ -348,11 +354,13 @@ export function findChordVoicings(
   };
 
   preferredShapes(spec, tuning, fretCount).forEach(({ frets }, index) => {
-    offer(frets, index - 1000, reference ? chordShapeDistance(reference, frets) : 0);
+    if (positions.includes(handPosition(frets))) {
+      offer(frets, index - 1000, reference ? chordShapeDistance(reference, frets) : 0);
+    }
   });
 
   if (reference) {
-    visitNearbyShapes(spec, tuning, fretCount, reference, offer,
+    visitNearbyShapes(spec, tuning, fretCount, reference, positions, offer,
       () => (ranked.length < limit ? Infinity : ranked.at(-1)!.motion));
   } else {
     searchAllPositions(spec, tuning, fretCount, offer);

@@ -1,44 +1,77 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
-test('can save and reopen a progression with no fixed key', async ({ page }) => {
+function sequenceSteps(page: Page) {
+  return page.getByRole('list', { name: 'Sequence' }).getByRole('listitem').locator(':scope > button:first-child');
+}
+
+test('transposes a cadence in position, chooses another voicing and reopens the saved result', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/chords');
   const open = page.getByLabel('Open sequence');
-  const key = page.getByRole('combobox', { name: 'Key', exact: true });
-  const tonality = page.getByRole('combobox', { name: 'Tonality' });
-  const chords = page.getByRole('list', { name: 'Sequence' }).getByRole('button');
-  await expect(key.locator('option:checked')).toHaveText('Unset');
-  await open.selectOption('blank');
-  await expect(key).toHaveValue('');
-  await expect(tonality).toBeHidden();
-
   await open.selectOption('minor-ii-v');
-  await expect(chords).toHaveCount(2);
-  const originalShapesAndScales = await chords.allTextContents();
-  await key.selectOption('');
-  await key.selectOption('0');
-  await expect(tonality).toHaveValue('major');
-  await tonality.selectOption('minor');
-  await expect(key).toHaveValue('0');
-  await key.selectOption({ label: 'Unset' });
-  await expect(tonality).toBeHidden();
-  await page.getByRole('textbox', { name: 'Sequence' }).fill('Open harmony');
+  const steps = sequenceSteps(page);
+  const transpose = page.getByRole('group', { name: 'Transpose', exact: true });
+  await expect(page.getByRole('combobox', { name: 'Key', exact: true })).toHaveCount(0);
+  await expect(transpose.getByRole('radio', { name: 'Position' })).toBeChecked();
+  await transpose.getByRole('radio', { name: '3', exact: true }).click();
+  await expect(steps.first()).toContainText('G♯ Locrian ♮2');
+  await transpose.getByRole('button', { name: 'Up', exact: true }).click();
+  await expect(steps.first()).toContainText('B Locrian ♮2');
+  await expect(steps.last()).toContainText('E Altered');
+  const firstChord = await steps.first().textContent() ?? '';
+  const pickerName = /Other voicings for chord 2/;
+  const pickerButton = page.getByRole('button', { name: pickerName });
+  await pickerButton.click();
+  const picker = page.getByRole('group', { name: pickerName });
+  const alternative = picker.getByRole('button').first();
+  const chosen = (await alternative.innerText()).trim();
+  await alternative.click();
+  await expect(picker).toBeHidden();
+  await expect(pickerButton).toBeFocused();
+  await expect(steps.last()).toContainText(chosen);
+  await expect(steps.first()).toHaveText(firstChord);
+  await page.getByRole('textbox', { name: 'Sequence' }).fill('A minor cadence');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await open.selectOption('blank');
-  await open.selectOption({ label: 'Open harmony' });
+  await open.selectOption({ label: 'A minor cadence' });
   await page.reload();
-  await expect(key).toHaveValue('');
-  await expect(tonality).toBeHidden();
-  await expect(chords).toHaveText(originalShapesAndScales);
+  await expect(steps.first()).toHaveText(firstChord);
+  await expect(steps.last()).toContainText('E Altered');
+  await expect(steps.last()).toContainText(chosen);
 });
 
-test('restores the key, tuning, chosen shape and scale on each step of a minor ii–V', async ({ page }) => {
+test('shape mode moves a grip across the nut and position mode returns to the original fret area', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/chords');
+  const step = sequenceSteps(page).first();
+  const transpose = page.getByRole('group', { name: 'Transpose', exact: true });
+  const help = transpose.getByRole('button', { name: 'Transpose help' });
+  await help.focus();
+  await help.press('Enter');
+  await expect(page.getByText(/Choose an interval in half steps/)).toBeVisible();
+  await help.press('Enter');
+  await expect(step).toContainText('1 x x 2 3 x');
+  await transpose.getByRole('radio', { name: 'Shape', exact: true }).click();
+  await transpose.getByRole('radio', { name: '3', exact: true }).click();
+  await transpose.getByRole('button', { name: 'Down', exact: true }).click();
+  await expect(step).toContainText('Bm/D');
+  await expect(step).toContainText('10 x x 11 12 x');
+  await transpose.getByRole('radio', { name: 'Position', exact: true }).click();
+  await transpose.getByRole('button', { name: 'Up', exact: true }).click();
+  await expect(step).toContainText('Dm/F');
+  const tab = (await step.textContent())?.match(/(?:\d+|x)(?: (?:\d+|x)){5}/)?.[0];
+  expect(tab).toBeDefined();
+  const stops = tab!.split(' ').map(Number).filter(fret => fret > 0);
+  expect(Math.min(...stops)).toBeLessThanOrEqual(3);
+});
+
+test('restores the tuning, chosen shape and scale on each step of a minor ii–V', async ({ page }) => {
   await stubExternalNetwork(page);
   const errors = attachErrorWatchers(page);
   await gotoAppRoute(page, '#/chords');
-  const steps = page.getByRole('list', { name: 'Sequence' }).getByRole('button');
+  const steps = sequenceSteps(page);
   await expect(steps.first()).toContainText('1 x x 2 3 x');
   await page.getByLabel('Open sequence').selectOption('minor-ii-v');
   await expect(steps).toHaveCount(2);
@@ -48,7 +81,6 @@ test('restores the key, tuning, chosen shape and scale on each step of a minor i
 
   await page.getByRole('combobox', { name: 'Tuning', exact: true }).selectOption('6-drop-d');
   await page.getByRole('textbox', { name: 'Sequence' }).fill('Cadence in Drop D');
-  await page.getByRole('combobox', { name: 'Key', exact: true }).selectOption('1');
   const alternative = page.getByRole('group', { name: 'Choose a shape' }).locator('label').nth(1);
   const selectedShape = (await alternative.locator('code').innerText()).trim();
   await alternative.click();
@@ -68,8 +100,6 @@ test('restores the key, tuning, chosen shape and scale on each step of a minor i
 
   await expect(page.getByRole('textbox', { name: 'Sequence' })).toHaveValue('Cadence in Drop D');
   await expect(page.getByRole('combobox', { name: 'Tuning', exact: true })).toHaveValue('6-drop-d');
-  await expect(page.getByRole('combobox', { name: 'Key', exact: true })).toHaveValue('1');
-  await expect(page.getByLabel('Tonality')).toHaveValue('minor');
   await expect(steps.first()).toContainText(selectedShape);
   await expect(steps.first()).toContainText('G♯ Locrian ♮2');
   await steps.last().click();
@@ -179,7 +209,7 @@ test('builds and reorders a slash chord and a polychord from the Studio sidebar'
   await gotoAppRoute(page, '#/tools');
   await page.getByRole('link', { name: 'Chords', exact: true }).click();
   await page.getByLabel('Open sequence').selectOption('blank');
-  const steps = page.getByRole('list', { name: 'Sequence' }).getByRole('button');
+  const steps = sequenceSteps(page);
   await page.getByRole('radio', { name: 'Slash chord', exact: true }).click();
   await expect(steps.first()).toHaveAccessibleName(/^1 C\/B♭ /);
   await page.getByRole('button', { name: 'Add chord' }).click();

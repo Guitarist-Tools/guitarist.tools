@@ -2724,4 +2724,3 @@ impl GuiFrame<'_> {
         self.ui.show_add_pedal = open;
     }
 }
-

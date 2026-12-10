@@ -1,3 +1,5 @@
+use std::f32::consts::TAU;
+
 /// Channel selector for any single- or multi-channel USB audio interface or guitar amp modeler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelSelect {

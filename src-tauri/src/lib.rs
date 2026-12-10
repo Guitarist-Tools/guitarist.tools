@@ -616,6 +616,10 @@ fn configure_webkit_rendering() {
 const fn configure_webkit_rendering() {}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Tauri entry point wires plugins, managed state, and the full IPC command handler list"
+)]
 pub fn run() {
     configure_webkit_rendering();
 

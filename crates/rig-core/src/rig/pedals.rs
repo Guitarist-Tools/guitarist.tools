@@ -580,8 +580,9 @@ mod tests {
             for i in 0..n {
                 // Small-signal 41.2 Hz E1 sine keeps pre-HPF attenuation measurable before clipping saturation
                 let x = 0.015 * (2.0 * std::f32::consts::PI * 41.2 * i as f32 / SR as f32).sin();
-                let g = guitar_chain.process_pre(x);
-                let b = bass_chain.process_pre(x);
+                let tempo = TempoContext::default();
+                let g = guitar_chain.process_pre(x, tempo);
+                let b = bass_chain.process_pre(x, tempo);
                 if i >= 1200 {
                     guitar_sq += f64::from(g) * f64::from(g);
                     bass_sq += f64::from(b) * f64::from(b);

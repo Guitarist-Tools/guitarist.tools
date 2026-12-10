@@ -32,6 +32,9 @@ const MASTERY_LABELS: ExerciseMasteryLabels = {
     'scale-heatmap': 'Scale Heatmap',
     'bass-patterns': 'Bass Patterns',
     'bass-arpeggios': 'Bass Arpeggios',
+    'bass-3nps': 'Bass 3NPS & Octave Shifts',
+    'bass-horizontal': 'Bass Horizontal Runs',
+    'bass-berklee': 'Bass Berklee Positions',
   },
   categoryLabels: {
     rhythm: 'Rhythm & Picking',

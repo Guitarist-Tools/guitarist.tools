@@ -48,6 +48,9 @@ const EXERCISE_LABEL_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
   'scale-heatmap': 'exercises.tab.scaleHeatmap',
   'bass-patterns': 'exercises.tab.bassPatterns',
   'bass-arpeggios': 'exercises.tab.bassArpeggios',
+  'bass-3nps': 'exercises.tab.bass3nps',
+  'bass-horizontal': 'exercises.tab.bassHorizontal',
+  'bass-berklee': 'exercises.tab.bassBerklee',
 };
 
 const EXERCISE_DESC_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
@@ -62,6 +65,9 @@ const EXERCISE_DESC_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
   'scale-heatmap': 'exercises.desc.scaleHeatmap',
   'bass-patterns': 'exercises.desc.bassPatterns',
   'bass-arpeggios': 'exercises.desc.bassArpeggios',
+  'bass-3nps': 'exercises.desc.bass3nps',
+  'bass-horizontal': 'exercises.desc.bassHorizontal',
+  'bass-berklee': 'exercises.desc.bassBerklee',
 };
 
 interface CagedExercisePanelProps {
@@ -196,6 +202,9 @@ export default function ExercisesPage() {
     'scale-heatmap': () => <CagedExercisePanel drillMode="heatmap" />,
     'bass-patterns': () => <BassDrillPanel key="bass-patterns" mode="patterns" />,
     'bass-arpeggios': () => <BassDrillPanel key="bass-arpeggios" mode="arpeggios" />,
+    'bass-3nps': () => <BassDrillPanel key="bass-3nps" mode="3nps" />,
+    'bass-horizontal': () => <BassDrillPanel key="bass-horizontal" mode="horizontal" />,
+    'bass-berklee': () => <BassDrillPanel key="bass-berklee" mode="berklee" />,
   };
 
   return (

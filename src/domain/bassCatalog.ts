@@ -55,6 +55,12 @@ export interface BassDrillTarget {
   readonly intervalLabel: string;
   readonly isRoot: boolean;
   readonly isGuideTone: boolean;
+  /** Optional suggested left-hand finger (1–4) for 3NPS and Berklee drills. */
+  readonly finger?: number;
+  /** Optional 1-based position index (Berklee 4-fret hand positions). */
+  readonly positionIndex?: number;
+  /** Optional run direction marker for horizontal single-string drills. */
+  readonly direction?: 'up' | 'down';
 }
 
 export const BASS_PATTERNS: readonly BassPatternSpec[] = [

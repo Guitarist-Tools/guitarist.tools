@@ -15,7 +15,10 @@ export type ExerciseTabId =
   | 'caged-shapes'
   | 'scale-heatmap'
   | 'bass-patterns'
-  | 'bass-arpeggios';
+  | 'bass-arpeggios'
+  | 'bass-3nps'
+  | 'bass-horizontal'
+  | 'bass-berklee';
 
 export interface ExerciseCategorySpec {
   readonly id: ExerciseCategoryId;
@@ -134,6 +137,30 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     description: 'Outline Maj7, Min7, Dom7, m7b5 arpeggios and ii–V–I walking guide-tone lines across the bass neck.',
     requirement: { instruments: ['bass'] },
   },
+  {
+    id: 'bass-3nps',
+    category: 'fretboard',
+    label: 'Bass 3NPS & Octave Shifts',
+    icon: 'trending_up',
+    description: 'Diagonal three-notes-per-string cells with suggested fingering and octave-link shifts across 4, 5, or 6 strings.',
+    requirement: { instruments: ['bass'] },
+  },
+  {
+    id: 'bass-horizontal',
+    category: 'fretboard',
+    label: 'Bass Horizontal Runs',
+    icon: 'swap_horiz',
+    description: 'Single-string ascending and descending scale runs up to fret 15 to build horizontal neck fluency.',
+    requirement: { instruments: ['bass'] },
+  },
+  {
+    id: 'bass-berklee',
+    category: 'fretboard',
+    label: 'Bass Berklee Positions',
+    icon: 'view_week',
+    description: 'Contiguous four-fret closed hand positions tiling the neck with suggested fingering and position focus.',
+    requirement: { instruments: ['bass'] },
+  },
 ];
 
 /** Returns exercises grouped under each category in canonical display order. */
@@ -212,6 +239,12 @@ const EXERCISE_TAB_ALIASES: Readonly<Record<string, ExerciseTabId>> = {
   'bass-arpeggios': 'bass-arpeggios',
   'bass-walking': 'bass-arpeggios',
   'walking-bass': 'bass-arpeggios',
+  'bass-3nps': 'bass-3nps',
+  '3nps-bass': 'bass-3nps',
+  'bass-horizontal': 'bass-horizontal',
+  'horizontal-bass': 'bass-horizontal',
+  'bass-berklee': 'bass-berklee',
+  'berklee-bass': 'bass-berklee',
 };
 
 const VALID_RHYTHM_PATTERNS: ReadonlySet<RhythmPatternId> = new Set([

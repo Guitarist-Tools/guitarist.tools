@@ -498,10 +498,10 @@
     gap: var(--space-3);
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .wrapper,
     .controlGrid {
-      gap: var(--space-3);
+      gap: var(--space-2);
     }
 
     .patternHeader {
@@ -514,7 +514,7 @@
     }
 
     .controlCard {
-      gap: var(--space-3);
+      gap: var(--space-2);
     }
 
     .bpmRow {
@@ -523,7 +523,7 @@
     }
 
     .bpmDigits {
-      font-size: 2rem;
+      font-size: 1.85rem;
     }
   }
 

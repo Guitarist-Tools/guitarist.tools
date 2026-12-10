@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { resolveActiveTodayWorkout } from '../../domain/todayWorkout';
 import { SCALE_EXPLORER_NAV_TO } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
@@ -63,7 +64,9 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       { id: 'nav-stats', label: t('palette.goStats'), group: navGroup, icon: 'bar_chart', keywords: 'streak history bpm analytics statistics', run: () => go('/statistics') },
       { id: 'nav-rig', label: t('palette.goRig'), group: navGroup, icon: 'settings_input_component', keywords: 'amp nam pedalboard stompbox cab ir rig', run: () => go('/rig-builder') },
       { id: 'nav-songs', label: t('palette.goSongs'), group: navGroup, icon: 'album', keywords: 'stems tracks extraction recording songs', run: () => go('/track-extraction') },
-      { id: 'nav-jam', label: t('palette.goJam'), group: navGroup, icon: 'auto_awesome', keywords: 'ai jam magenta mrt3 accompaniment bass drums backing', run: () => go('/jam') },
+      ...(getRuntimeCapabilities().isMobileNativeApp
+        ? []
+        : [{ id: 'nav-jam', label: t('palette.goJam'), group: navGroup, icon: 'auto_awesome', keywords: 'ai jam magenta mrt3 accompaniment bass drums backing', run: () => go('/jam') }]),
       { id: 'nav-tools', label: t('palette.goTools'), group: navGroup, icon: 'straighten', keywords: 'caged fretboard scale explorer metronome tuner tools', run: () => go('/tools') },
       { id: 'nav-scale-explorer', label: t('palette.goScaleExplorer'), group: navGroup, icon: 'piano', keywords: 'scale explorer modes symmetric pentatonic bebop fretboard', run: () => go(SCALE_EXPLORER_NAV_TO) },
       { id: 'nav-settings', label: t('palette.goSettings'), group: navGroup, icon: 'settings', keywords: 'tuning backup json theme gemini api language settings mode', run: () => go('/settings') },

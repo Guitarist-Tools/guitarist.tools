@@ -243,25 +243,28 @@
     }
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .shell {
-      gap: var(--space-3);
+      gap: var(--space-2);
     }
 
     .main {
-      gap: var(--space-3);
+      gap: var(--space-2);
     }
 
     .header {
-      padding-block-end: var(--space-2);
-    }
-
-    .title {
-      font-size: var(--text-xl);
-    }
-
-    .subtitle {
       display: none;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .mobilePicker select {
+      height: 2.1rem;
+      font-size: var(--text-xs);
+    }
+
+    .cagedStack {
+      gap: var(--space-2);
     }
   }
 }

@@ -379,6 +379,12 @@
       padding-inline: 2px;
     }
 
+    .mobileBarBtn {
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+    }
+
     .mobileLinkActive {
       color: var(--accent-primary);
     }
@@ -390,6 +396,83 @@
       white-space: nowrap;
       font-size: 0.6875rem;
       font-weight: var(--weight-medium);
+    }
+
+    .shell[data-mobile-immersive='true'] .mobileHeader,
+    .shell[data-mobile-immersive='true'] .mobileBar {
+      display: none;
+    }
+
+    .shell[data-mobile-immersive='true'] .main,
+    .shell[data-mobile-immersive='true'] .mainFluid {
+      padding: 0;
+    }
+  }
+
+  /* ─── First-Class Phone Landscape Rail (e.g. iPhone 852×393 on a music stand) ─── */
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .sidebar,
+    .mobileHeader {
+      display: none;
+    }
+
+    .contentColumn {
+      padding-inline-start: calc(3.5rem + env(safe-area-inset-left, 0px));
+      padding-inline-end: env(safe-area-inset-right, 0px);
+    }
+
+    .main,
+    .mainFluid {
+      padding-block: max(var(--space-2), env(safe-area-inset-top, 0px))
+        max(var(--space-2), env(safe-area-inset-bottom, 0px));
+      padding-inline: var(--space-3);
+    }
+
+    .mobileBar {
+      position: fixed;
+      inset-block: 0;
+      inset-inline-start: 0;
+      inset-inline-end: auto;
+      inline-size: calc(3.5rem + env(safe-area-inset-left, 0px));
+      z-index: var(--z-nav);
+      display: grid;
+      grid-template-columns: 1fr;
+      grid-template-rows: repeat(5, minmax(0, 1fr));
+      align-items: center;
+      background: var(--surface-rail);
+      border-block-start: 0;
+      border-inline-end: 1px solid var(--border-subtle);
+      padding-block: max(var(--space-1), env(safe-area-inset-top, 0px))
+        max(var(--space-1), env(safe-area-inset-bottom, 0px));
+      padding-inline: env(safe-area-inset-left, 0px) 0;
+    }
+
+    .mobileLink {
+      min-block-size: 40px;
+      gap: 0.08rem;
+      padding: 0.15rem;
+    }
+
+    .mobileLink :global(.material-symbols-outlined) {
+      font-size: 1.15rem;
+    }
+
+    .mobileLabel {
+      font-size: 0.58rem;
+      line-height: 1.05;
+    }
+
+    .shell[data-mobile-immersive='true'] .contentColumn {
+      padding-inline: 0;
+    }
+
+    .shell[data-mobile-immersive='true'] .mobileBar {
+      display: none;
+    }
+
+    .shell[data-mobile-immersive='true'] .main,
+    .shell[data-mobile-immersive='true'] .mainFluid {
+      padding: 0;
     }
   }
 }

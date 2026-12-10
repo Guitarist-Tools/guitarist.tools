@@ -2,84 +2,159 @@
   .page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
-    min-inline-size: 0;
+    gap: var(--space-3);
   }
 
   .header {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     justify-content: space-between;
-    gap: var(--space-3);
-    flex-wrap: wrap;
+    gap: var(--space-2);
   }
 
-  .headerCopy {
+  .headerTitleRow {
     display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
+    align-items: center;
+    gap: var(--space-2);
     min-inline-size: 0;
-    flex: 1;
-  }
-
-  .kicker {
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    font-weight: var(--weight-semibold);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--accent-primary);
   }
 
   .title {
     margin: 0;
     font-size: var(--text-xl);
-    font-weight: var(--weight-bold);
+    font-weight: var(--weight-semibold);
     color: var(--text-primary);
-    text-wrap: balance;
   }
 
-  .subtitle {
-    margin: 0;
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-    line-height: 1.5;
+  .countPill {
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
   }
 
-  .headerActions {
+  .syncIconBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-block-size: 2.35rem;
+    padding-inline: 0.85rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in oklab, var(--accent-primary) 45%, var(--border-subtle));
+    background: color-mix(in oklab, var(--accent-primary) 12%, var(--surface-panel));
+    color: var(--accent-primary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+  }
+
+  .syncIconBtn :global(.material-symbols-outlined) {
+    font-size: 1rem;
+  }
+
+  .songGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .songCard {
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-panel);
+    overflow: hidden;
+  }
+
+  .songOpenBtn {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
-    flex-wrap: wrap;
+    gap: var(--space-3);
+    inline-size: 100%;
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: start;
+    cursor: pointer;
   }
 
-  .emptyCard {
+  .songOpenBtn:active {
+    background: var(--surface-elevated);
+  }
+
+  .songCopy {
+    flex: 1;
+    min-inline-size: 0;
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
-    text-align: left;
+    gap: 0.15rem;
   }
 
-  .emptyHint {
+  .songTitle {
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .songMeta {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chevron {
+    color: var(--text-muted);
+    font-size: 1.15rem;
+    flex-shrink: 0;
+  }
+
+  .emptyState {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--space-2);
+    padding: var(--space-7) var(--space-4);
+    border-radius: var(--radius-lg);
+    border: 1px dashed var(--border-subtle);
+    background: var(--surface-panel);
+  }
+
+  .emptyIcon {
+    font-size: 2.5rem;
+    color: var(--text-muted);
+  }
+
+  .emptyTitle {
     margin: 0;
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .emptyHint,
+  .modalText {
+    margin: 0;
+    max-inline-size: 24rem;
     font-size: var(--text-sm);
     color: var(--text-secondary);
-    line-height: 1.55;
+    line-height: 1.45;
   }
 
-  .featurePills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  @media (width <= 640px) {
-    .headerActions {
-      inline-size: 100%;
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .title {
+      font-size: var(--text-lg);
     }
 
-    .headerActions > * {
-      flex: 1 1 auto;
+    .songGrid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 }

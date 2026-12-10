@@ -171,4 +171,28 @@
     gap: var(--space-3);
     padding-block: var(--space-3) var(--space-1);
   }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .sheet {
+      margin: auto auto 0 auto;
+      max-inline-size: min(36rem, 88vw);
+      max-block-size: 92dvh;
+    }
+
+    .panel {
+      max-block-size: 92dvh;
+      padding-block-end: max(var(--space-2), env(safe-area-inset-bottom, 0px));
+    }
+
+    .actionList {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-1);
+    }
+
+    .actionRow {
+      min-block-size: 42px;
+      padding: var(--space-1) var(--space-2);
+    }
+  }
 }

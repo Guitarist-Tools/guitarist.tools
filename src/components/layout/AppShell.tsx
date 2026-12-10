@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
@@ -13,6 +13,7 @@ import { AppToastHost } from '../ui/AppToastHost';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
+import { MobileImmersiveContext } from './mobileImmersiveContext';
 import { useOpenShortcutHelp } from './shortcutHelpContext';
 import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
@@ -55,8 +56,24 @@ const NAV_GROUPS: readonly NavGroup[] = [
   },
 ];
 
-const MOBILE_TABS: readonly NavItem[] = [...NAV_GROUPS[0]!.items];
-const MOBILE_STUDIO_LINKS: readonly NavItem[] = [...NAV_GROUPS[1]!.items];
+const MOBILE_PRIMARY_TABS: readonly NavItem[] = [
+  { to: '/', labelKey: 'nav.today', icon: 'play_circle', end: true },
+  { to: '/exercises', labelKey: 'nav.exercises', icon: 'graphic_eq' },
+  { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album' },
+  { to: '/tabs', labelKey: 'nav.tabs', icon: 'queue_music' },
+];
+
+const MOBILE_MORE_LINKS: readonly NavItem[] = [
+  { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
+  { to: SCALE_EXPLORER_NAV_TO, labelKey: 'nav.scaleExplorer', icon: 'piano' },
+  { to: '/chords', labelKey: 'nav.chords', icon: 'grid_on' },
+  { to: '/rig-builder', labelKey: 'nav.rigBuilder', icon: 'settings_input_component' },
+  { to: '/workouts', labelKey: 'nav.builder', icon: 'tune' },
+  { to: '/statistics', labelKey: 'nav.statistics', icon: 'bar_chart' },
+  { to: '/settings', labelKey: 'nav.settings', icon: 'settings' },
+];
+
+const TABLET_HEADER_STUDIO_LINKS: readonly NavItem[] = NAV_GROUPS[1]!.items;
 
 const QUICK_JUMP_SHORTCUT = isMacKeyboard
   ? { label: '⌘K', accessibleLabel: 'Cmd+K' }
@@ -90,17 +107,39 @@ const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: 
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const { isDesktopApp, isTrackExtractionAvailable } = getRuntimeCapabilities();
+  const { isDesktopApp, isMobileNativeApp, isTrackExtractionAvailable } = getRuntimeCapabilities();
   const location = useLocation();
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [studioSheetOpen, setStudioSheetOpen] = useState(false);
+  const [mobileImmersive, setMobileImmersive] = useState(false);
   const isPhone = useIsPhone();
   const openShortcutHelp = useOpenShortcutHelp();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
+
+  const immersiveContextValue = useMemo(
+    () => ({ setImmersive: setMobileImmersive }),
+    [],
+  );
+
+  const visibleNavGroups = useMemo(
+    () =>
+      isMobileNativeApp
+        ? NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.to !== '/jam') }))
+        : NAV_GROUPS,
+    [isMobileNativeApp],
+  );
+
+  const tabletStudioLinks = useMemo(
+    () =>
+      isMobileNativeApp
+        ? TABLET_HEADER_STUDIO_LINKS.filter((i) => i.to !== '/jam')
+        : TABLET_HEADER_STUDIO_LINKS,
+    [isMobileNativeApp],
+  );
 
   const sidebarToggleLabel = t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar');
   const isFretboardScreen = location.pathname === '/tools' || location.pathname === SCALE_EXPLORER_NAV_TO;
@@ -170,34 +209,31 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const isOnStudioRoute = MOBILE_STUDIO_LINKS.some((item) =>
+  const isOnMoreRoute = MOBILE_MORE_LINKS.some((item) =>
     isSameNavTarget(item.to, location.pathname, location.search),
   );
-  const studioSheetActions: MobileSheetAction[] = [
-    ...MOBILE_STUDIO_LINKS.map((item) => ({
-      id: item.to,
-      label: t(item.to === '/tools' ? 'tools.title' : item.labelKey),
-      icon: item.icon,
-      active: isSameNavTarget(item.to, location.pathname, location.search),
-      onSelect: () => {
-        if (isSameNavTarget(item.to, location.pathname, location.search)) return;
-        if (hasDirtyGuard) {
-          guardAction(() => navigate(item.to));
-        } else {
-          navigate(item.to);
-        }
-      },
-    })),
-    {
-      id: 'quick-jump',
-      label: t('nav.quickJump'),
-      icon: 'search',
-      onSelect: () => setPaletteOpen(true),
+  const studioSheetActions: MobileSheetAction[] = MOBILE_MORE_LINKS.map((item) => ({
+    id: item.to,
+    label: t(item.to === '/tools' ? 'tools.title' : item.labelKey),
+    icon: item.icon,
+    active: isSameNavTarget(item.to, location.pathname, location.search),
+    onSelect: () => {
+      if (isSameNavTarget(item.to, location.pathname, location.search)) return;
+      if (hasDirtyGuard) {
+        guardAction(() => navigate(item.to));
+      } else {
+        navigate(item.to);
+      }
     },
-  ];
+  }));
 
   return (
-    <div className={styles.shell} data-sidebar-collapsed={sidebarCollapsed}>
+    <MobileImmersiveContext.Provider value={immersiveContextValue}>
+      <div
+        className={styles.shell}
+        data-sidebar-collapsed={sidebarCollapsed}
+        data-mobile-immersive={mobileImmersive || undefined}
+      >
       <a href="#main-content" className="skip-link">
         {t('nav.skipToContent')}
       </a>
@@ -237,7 +273,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </button>
 
         <nav id="primary-sidebar-nav" className={styles.sideNav} aria-label="Primary">
-          {NAV_GROUPS.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div key={group.labelKey} className={styles.navGroup}>
               <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
               <div className={styles.navGroupList}>
@@ -305,24 +341,28 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
           {isPhone ? (
             <div className={styles.mobileHeaderActions}>
-              <button
-                type="button"
-                className={styles.mobileSettingsBtn}
-                aria-label={t('nav.quickJump')}
-                onClick={() => setPaletteOpen(true)}
+              <NavLink
+                to="/tools?tool=tuner"
+                onClick={(e) => handleGuardedNavClick(e, '/tools?tool=tuner')}
+                className={({ isActive }) =>
+                  `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
+                }
+                aria-label={t('tools.tuner')}
+                title={t('tools.tuner')}
               >
-                <span className="material-symbols-outlined" aria-hidden="true">search</span>
-              </button>
-              <button
-                type="button"
-                className={`${styles.mobileStudioTrigger} ${isOnStudioRoute ? styles.mobileStudioTriggerActive : ''}`}
-                aria-haspopup="dialog"
-                aria-expanded={studioSheetOpen}
-                onClick={() => setStudioSheetOpen(true)}
+                <span className="material-symbols-outlined" aria-hidden="true">graphic_eq</span>
+              </NavLink>
+              <NavLink
+                to="/settings"
+                onClick={(e) => handleGuardedNavClick(e, '/settings')}
+                className={({ isActive }) =>
+                  `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
+                }
+                aria-label={t('nav.settings')}
+                title={t('nav.settings')}
               >
-                <span className="material-symbols-outlined" aria-hidden="true">apps</span>
-                <span>{t('nav.group.studio')}</span>
-              </button>
+                <span className="material-symbols-outlined" aria-hidden="true">settings</span>
+              </NavLink>
             </div>
           ) : (
             <div className={styles.mobileHeaderActions}>
@@ -334,7 +374,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
               </button>
-              {MOBILE_STUDIO_LINKS.map((item) => (
+              {tabletStudioLinks.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
@@ -362,7 +402,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <nav className={styles.mobileBar} aria-label="Mobile">
-        {MOBILE_TABS.map((item) => (
+        {MOBILE_PRIMARY_TABS.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -378,6 +418,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className={styles.mobileLabel}>{t(item.labelKey)}</span>
           </NavLink>
         ))}
+        <button
+          type="button"
+          className={`${styles.mobileLink} ${styles.mobileBarBtn} ${isOnMoreRoute ? styles.mobileLinkActive : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={studioSheetOpen}
+          onClick={() => setStudioSheetOpen(true)}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            apps
+          </span>
+          <span className={styles.mobileLabel}>{t('nav.group.studio')}</span>
+        </button>
       </nav>
       <MobileActionSheet
         open={studioSheetOpen}
@@ -387,6 +439,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       />
       {paletteOpen && <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />}
       <AppToastHost />
-    </div>
+      </div>
+    </MobileImmersiveContext.Provider>
   );
 }

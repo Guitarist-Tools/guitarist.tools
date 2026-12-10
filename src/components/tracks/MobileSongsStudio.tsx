@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { deleteSyncedSong, getDeviceSyncStatus, type DeviceSyncStatus } from '../../sync/syncApi';
+import { formatTrackTime } from '../../tracks/audioWaveforms';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import { listTrackJobs } from '../../tracks/tracksApi';
 import type { TrackJobRecord } from '../../tracks/types';
 import { DeviceSyncCard } from '../settings/DeviceSyncCard';
 import { showAppToast } from '../ui/AppToast';
-import { Badge, Button, Card, ModalDialog } from '../ui/Primitives';
-import { StemMixer } from './StemMixer';
-import { TrackLibraryView } from './TrackLibraryView';
+import { MobileActionSheet } from '../ui/MobileActionSheet';
+import { Button, ModalDialog } from '../ui/Primitives';
+import { MobileStemMixer } from './MobileStemMixer';
+import { TrackArtwork } from './TrackArtwork';
 import styles from './MobileSongsStudio.module.css';
 
 interface MobileSongsStudioProps {
@@ -17,6 +19,10 @@ interface MobileSongsStudioProps {
   readonly previewApiBaseUrl?: string;
 }
 
+/**
+ * Moises-inspired mobile Song Studio: clean offline library of desktop-separated songs
+ * that open into the full-bleed vertical-fader `MobileStemMixer`.
+ */
 export function MobileSongsStudio({
   previewJobs,
   previewApiBaseUrl,
@@ -25,7 +31,7 @@ export function MobileSongsStudio({
   const [syncStatus, setSyncStatus] = useState<DeviceSyncStatus | null>(null);
   const [jobs, setJobs] = useState<TrackJobRecord[]>(() => (previewJobs ? [...previewJobs] : []));
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
-  const [showSyncDrawer, setShowSyncDrawer] = useState(false);
+  const [syncSheetOpen, setSyncSheetOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<TrackJobRecord | null>(null);
   const [loading, setLoading] = useState(!previewJobs);
 
@@ -95,69 +101,113 @@ export function MobileSongsStudio({
 
   if (selectedJob && apiBaseUrl) {
     return (
-      <div className={styles.page}>
-        <StemMixer
+      <>
+        <MobileStemMixer
+          key={selectedJob.id}
           apiBaseUrl={apiBaseUrl}
           job={selectedJob}
           onBackToLibrary={() => setSelectedJobId(null)}
+          onRequestDelete={(job) => setPendingDelete(job)}
         />
-      </div>
+        <ModalDialog
+          open={Boolean(pendingDelete)}
+          title={t('common.delete')}
+          onClose={() => setPendingDelete(null)}
+          footer={
+            <>
+              <Button variant="danger" onClick={() => void handleConfirmDelete()}>
+                {t('common.delete')}
+              </Button>
+              <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
+                {t('common.cancel')}
+              </Button>
+            </>
+          }
+        >
+          <p className={styles.modalText}>
+            Remove synced stems for <strong>{pendingDeleteTitle}</strong> from this phone?
+          </p>
+        </ModalDialog>
+      </>
     );
   }
 
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <div className={styles.headerCopy}>
-          <span className={styles.kicker}>Mobile Song Studio</span>
+        <div className={styles.headerTitleRow}>
           <h1 className={styles.title}>{t('nav.songs')}</h1>
-          <p className={styles.subtitle}>{t('sync.mobileSongsSubtitle')}</p>
+          <span className={`${styles.countPill} mono-tabular`}>{jobs.length}</span>
         </div>
-        <div className={styles.headerActions}>
-          <Button
-            variant={showSyncDrawer ? 'secondary' : 'primary'}
-            size="sm"
-            icon="sync"
-            onClick={() => setShowSyncDrawer((prev) => !prev)}
-          >
-            {showSyncDrawer ? t('common.close') : t('sync.syncSongsBtn')}
-          </Button>
-        </div>
+        <button
+          type="button"
+          className={styles.syncIconBtn}
+          onClick={() => setSyncSheetOpen(true)}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">sync</span>
+          <span>Sync</span>
+        </button>
       </header>
 
-      {(showSyncDrawer || (!loading && jobs.length === 0)) && (
+      {!loading && jobs.length === 0 ? (
+        <div className={styles.emptyState}>
+          <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
+            album
+          </span>
+          <p className={styles.emptyTitle}>No songs on this phone</p>
+          <p className={styles.emptyHint}>
+            Separate songs on your computer, then sync them over Wi-Fi for offline stem playback.
+          </p>
+          <Button variant="primary" icon="sync" onClick={() => setSyncSheetOpen(true)}>
+            {t('sync.syncSongsBtn')}
+          </Button>
+        </div>
+      ) : (
+        <div className={styles.songGrid} role="list">
+          {jobs.map((job) => {
+            const meta = getTrackDisplayMetadata(job);
+            const bpm = job.median_bpm ? `${Math.round(job.median_bpm)} BPM` : null;
+            const dur = job.duration_seconds ? formatTrackTime(job.duration_seconds) : null;
+            const detail = [meta.artist, bpm, dur].filter(Boolean).join(' · ');
+            return (
+              <div key={job.id} className={styles.songCard} role="listitem">
+                <button
+                  type="button"
+                  className={styles.songOpenBtn}
+                  onClick={() => setSelectedJobId(job.id)}
+                >
+                  <TrackArtwork
+                    apiBaseUrl={apiBaseUrl}
+                    jobId={job.id}
+                    hasArtwork={job.has_artwork}
+                    size="sm"
+                  />
+                  <div className={styles.songCopy}>
+                    <span className={styles.songTitle}>{meta.title}</span>
+                    <span className={styles.songMeta}>{detail}</span>
+                  </div>
+                  <span className={`material-symbols-outlined ${styles.chevron}`} aria-hidden="true">
+                    chevron_right
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <MobileActionSheet
+        open={syncSheetOpen}
+        onClose={() => setSyncSheetOpen(false)}
+        title={t('sync.syncSongsBtn')}
+      >
         <DeviceSyncCard
           forceMobileClientPreview={Boolean(previewJobs)}
           onSongsSynced={() => {
             void loadLocalSongs();
           }}
         />
-      )}
-
-      {!loading && jobs.length === 0 ? (
-        <Card className={styles.emptyCard}>
-          <div className={styles.featurePills}>
-            <Badge tone="accent">8-Stem Mixer</Badge>
-            <Badge tone="neutral">Offline Playback</Badge>
-            <Badge tone="neutral">A–B Loop &amp; Speed</Badge>
-            <Badge tone="neutral">Smart Metronome</Badge>
-          </div>
-          <p className={styles.emptyHint}>{t('sync.mobileSongsEmpty')}</p>
-        </Card>
-      ) : (
-        apiBaseUrl && (
-          <TrackLibraryView
-            apiBaseUrl={apiBaseUrl}
-            jobs={jobs}
-            isEngineReady
-            isLoading={loading}
-            onAddNewTrack={() => setShowSyncDrawer(true)}
-            onOpenTrack={(jobId) => setSelectedJobId(jobId)}
-            onContextMenuTrack={() => {}}
-            onRequestDeleteJob={(job) => setPendingDelete(job)}
-          />
-        )
-      )}
+      </MobileActionSheet>
 
       <ModalDialog
         open={Boolean(pendingDelete)}
@@ -174,7 +224,7 @@ export function MobileSongsStudio({
           </>
         }
       >
-        <p className={styles.subtitle}>
+        <p className={styles.modalText}>
           Remove synced stems for <strong>{pendingDeleteTitle}</strong> from this phone?
         </p>
       </ModalDialog>

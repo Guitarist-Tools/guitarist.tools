@@ -1,0 +1,68 @@
+@layer components {
+  .wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .time {
+    font-size: 0.68rem;
+    font-weight: var(--weight-medium);
+    color: var(--text-muted);
+    flex-shrink: 0;
+    min-inline-size: 2.35rem;
+    text-align: center;
+  }
+
+  .track {
+    position: relative;
+    flex: 1;
+    min-inline-size: 0;
+    block-size: 2.65rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    overflow: hidden;
+    touch-action: none;
+    cursor: pointer;
+  }
+
+  .canvas {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    pointer-events: none;
+  }
+
+  .loopRegion {
+    position: absolute;
+    inset-block: 0;
+    background: color-mix(in oklab, var(--accent-primary) 16%, transparent);
+    border-inline: 2px solid color-mix(in oklab, var(--accent-primary) 65%, transparent);
+    pointer-events: none;
+  }
+
+  .loopRegionActive {
+    background: color-mix(in oklab, var(--accent-primary) 26%, transparent);
+    border-inline-color: var(--accent-primary);
+  }
+
+  .playhead {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0%;
+    inline-size: 2px;
+    background: var(--accent-primary);
+    box-shadow: 0 0 8px color-mix(in oklab, var(--accent-primary) 70%, transparent);
+    transform: translateX(-1px);
+    pointer-events: none;
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .track {
+      block-size: 2.1rem;
+    }
+  }
+}

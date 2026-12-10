@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { selectNamProfile, type PedalboardConfig } from '../../domain/pedalboard';
 import type { NamProfileMetadata } from '../../domain/namBuiltins';
 import {
@@ -10,7 +10,9 @@ import {
   saveUploadedNamFile,
   type StoredIrMeta,
 } from '../../audio/namLibraryDb';
+import type { T3kFormatFilter } from '../../audio/tone3000Client';
 import { Badge, Button } from '../ui/Primitives';
+import { Tone3000Modal } from './Tone3000Modal';
 import styles from './PedalboardModal.module.css';
 
 interface NamAmpPanelProps {
@@ -25,8 +27,18 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
   const [profiles, setProfiles] = useState<NamProfileMetadata[]>([]);
   const [irs, setIrs] = useState<StoredIrMeta[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [t3kModal, setT3kModal] = useState<{ open: boolean; format: T3kFormatFilter }>({
+    open: false,
+    format: 'nam',
+  });
   const namInputRef = useRef<HTMLInputElement | null>(null);
   const irInputRef = useRef<HTMLInputElement | null>(null);
+
+  const reloadLibrary = useCallback(async () => {
+    const [nextProfiles, nextIrs] = await Promise.all([listNamProfiles(), listCabinetIrs()]);
+    setProfiles(nextProfiles);
+    setIrs(nextIrs);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -39,6 +51,9 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
       active = false;
     };
   }, []);
+
+  const savedNamIds = useMemo(() => new Set(profiles.map((p) => p.id)), [profiles]);
+  const savedIrIds = useMemo(() => new Set(irs.map((ir) => ir.id)), [irs]);
 
   const updateNam = (patch: Partial<PedalboardConfig['nam']>) => {
     onChangeBoard({ ...board, nam: { ...nam, ...patch } });
@@ -56,6 +71,7 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
         enabled: true,
         activeProfileId: meta.id,
         activeProfileName: meta.name,
+        modelTone3000: null,
         cabEnabled: isFullRig ? false : nam.cabEnabled,
       });
     } catch (err) {
@@ -87,6 +103,7 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
         cabEnabled: true,
         activeIrId: saved.id,
         activeIrName: saved.name,
+        irTone3000: null,
       });
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : String(err));
@@ -148,6 +165,14 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
               e.target.value = '';
             }}
           />
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="cloud_download"
+            onClick={() => setT3kModal({ open: true, format: 'nam' })}
+          >
+            TONE3000…
+          </Button>
           <Button variant="primary" size="sm" icon="upload_file" onClick={() => namInputRef.current?.click()}>
             Load Custom .nam
           </Button>
@@ -182,7 +207,13 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
                 className={styles.namProfileBtn}
                 onClick={() =>
                   onChangeBoard(
-                    selectNamProfile(board, profile.id, profile.name, profile.defaultIrId),
+                    selectNamProfile(
+                      board,
+                      profile.id,
+                      profile.name,
+                      profile.defaultIrId,
+                      profile.tone3000 ?? null,
+                    ),
                   )
                 }
               >
@@ -334,9 +365,19 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
               e.target.value = '';
             }}
           />
-          <Button variant="secondary" size="sm" icon="speaker" onClick={() => irInputRef.current?.click()}>
-            Load Custom .wav IR
-          </Button>
+          <div className={styles.toolbarGroup}>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="cloud_download"
+              onClick={() => setT3kModal({ open: true, format: 'ir' })}
+            >
+              TONE3000…
+            </Button>
+            <Button variant="secondary" size="sm" icon="speaker" onClick={() => irInputRef.current?.click()}>
+              Load Custom .wav IR
+            </Button>
+          </div>
         </div>
 
         {nam.cabEnabled && (
@@ -349,7 +390,14 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
                     type="button"
                     className={`${styles.ampChip} ${active ? styles.ampChipActive : ''}`}
                     title={ir.character}
-                    onClick={() => updateNam({ cabEnabled: true, activeIrId: ir.id, activeIrName: ir.name })}
+                    onClick={() =>
+                      updateNam({
+                        cabEnabled: true,
+                        activeIrId: ir.id,
+                        activeIrName: ir.name,
+                        irTone3000: ir.tone3000 ?? null,
+                      })
+                    }
                   >
                     {ir.name}
                   </button>
@@ -375,6 +423,17 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
           {uploadError ?? engineStatus.message}
         </div>
       )}
+
+      <Tone3000Modal
+        open={t3kModal.open}
+        initialFormat={t3kModal.format}
+        board={board}
+        savedNamIds={savedNamIds}
+        savedIrIds={savedIrIds}
+        onChangeBoard={onChangeBoard}
+        onLibraryChanged={reloadLibrary}
+        onClose={() => setT3kModal((cur) => ({ ...cur, open: false }))}
+      />
     </div>
   );
 }

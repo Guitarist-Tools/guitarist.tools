@@ -10,6 +10,7 @@ use std::ptr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::thread::{self, JoinHandle};
+use std::time::Instant;
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use windows::Win32::Foundation::{RPC_E_CHANGED_MODE, S_FALSE, S_OK};
@@ -23,7 +24,9 @@ use windows::Win32::System::Registry::{
 use windows::core::{GUID, HRESULT, PCWSTR, PWSTR};
 
 use super::chain::{MAX_BLOCK, RigChain};
-use super::engine::{Garbage, LiveRigStartConfig, LiveRigStatus, Meters, RigCommand};
+use super::engine::{
+    Garbage, LiveRigStartConfig, LiveRigStatus, Meters, RigCommand, apply_rig_command,
+};
 use crate::devices::is_guitar_interface_or_modeler;
 
 // ASIO error codes
@@ -570,29 +573,7 @@ unsafe extern "C" fn asio_buffer_switch(double_buffer_index: i32, _direct_proces
     let total = state.buffer_frames;
 
     while let Ok(cmd) = state.rig_rx.try_recv() {
-        match cmd {
-            RigCommand::Params(p) => state.chain.set_params(p),
-            RigCommand::OutputOpen(open) => state.chain.set_output_open(open),
-            RigCommand::Model(m) => {
-                state
-                    .meters
-                    .model_loaded
-                    .store(m.is_some(), Ordering::Relaxed);
-                if let Some(old) = state.chain.set_model(m) {
-                    retire(&state.garbage_tx, Garbage::Model(old));
-                }
-            }
-            RigCommand::Ir(ir) => {
-                if let Some(old) = state.chain.set_ir(ir) {
-                    retire(&state.garbage_tx, Garbage::Ir(old));
-                }
-            }
-            RigCommand::Pedals(p) => {
-                if let Some(displaced) = state.chain.set_pedals(p) {
-                    retire(&state.garbage_tx, Garbage::Pedals(displaced));
-                }
-            }
-        }
+        apply_rig_command(&mut state.chain, &state.meters, &state.garbage_tx, cmd);
     }
 
     let in_ch = (state.meters.input_channel.load(Ordering::Relaxed) as usize)
@@ -616,13 +597,21 @@ unsafe extern "C" fn asio_buffer_switch(double_buffer_index: i32, _direct_proces
             state.left[..n].fill(0.0);
         }
 
+        state.meters.push_pitch_samples(&state.left[..n]);
+        let t0 = Instant::now();
         state
             .chain
             .process_stereo(&mut state.left[..n], &mut state.right[..n]);
         state
             .meters
+            .record_dsp_load(t0.elapsed(), n, state.chain.sample_rate());
+        state
+            .meters
             .input_gate_clamping
             .store(state.chain.is_input_gate_clamping(), Ordering::Relaxed);
+        state
+            .meters
+            .publish_metronome(state.chain.metronome_status());
         if let Some(old) = state.chain.take_retired_pedals() {
             retire(&state.garbage_tx, Garbage::Pedals(old));
         }

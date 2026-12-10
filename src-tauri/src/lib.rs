@@ -9,6 +9,7 @@ mod recording_audio;
 mod runtime_pack;
 mod sidecars;
 mod storage;
+mod tone3000;
 mod tracks;
 mod uv_bootstrap;
 mod webview_debug;
@@ -615,6 +616,10 @@ fn configure_webkit_rendering() {
 const fn configure_webkit_rendering() {}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "Tauri entry point wires plugins, managed state, and the full IPC command handler list"
+)]
 pub fn run() {
     configure_webkit_rendering();
 
@@ -666,6 +671,7 @@ pub fn run() {
         })
         .manage(Arc::new(CoreAudioEngine::new()))
         .manage(Arc::new(LiveRigEngine::new()))
+        .manage(Arc::new(tone3000::Tone3000Manager::new()))
         .manage(recording_manager)
         .manage(play_along_capture)
         .manage(tracks_manager)
@@ -688,6 +694,10 @@ pub fn run() {
             live_rig::live_rig_set_output_open,
             live_rig::live_rig_status,
             live_rig::live_rig_list_drivers,
+            live_rig::rig_list_user_presets,
+            live_rig::rig_save_new_user_preset,
+            live_rig::rig_overwrite_user_preset,
+            live_rig::rig_delete_user_preset,
             run_loopback_test,
             start_rhythm_diagnostics,
             stop_rhythm_diagnostics,
@@ -717,6 +727,16 @@ pub fn run() {
             list_local_models,
             download_local_model,
             delete_local_model,
+            tone3000::t3k_status,
+            tone3000::t3k_update_config,
+            tone3000::t3k_sign_in,
+            tone3000::t3k_cancel_sign_in,
+            tone3000::t3k_sign_out,
+            tone3000::t3k_select_tone,
+            tone3000::t3k_fetch_feed,
+            tone3000::t3k_fetch_models,
+            tone3000::t3k_toggle_favorite,
+            tone3000::t3k_download_model,
         ])
         .build(context)
     {

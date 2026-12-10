@@ -3,10 +3,19 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::Color32;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STD;
+use rig_core::metronome::{MetronomeConfig, NoteDuration};
 use rig_core::rig::chain::RigParams;
 use rig_core::rig::pedals::{PedalSpec, RigVoicing};
+use rig_core::rig::plugin_host::{
+    ExternalPluginDescriptor, ExternalPluginFormat, ExternalPluginParamInfo,
+    ExternalPluginPresetInfo, ExternalPluginSpec,
+};
 use serde::{Deserialize, Serialize};
+
+/// UI-agnostic 8-bit RGB color tuple converted by `egui` (`Color32`) or `ratatui` (`Color::Rgb`).
+pub type Rgb = [u8; 3];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -65,7 +74,7 @@ pub struct PedalDef {
 
 impl PedalDef {
     /// Vivid studio accent color tuned for high legibility on dark matte Quad Cortex tiles.
-    pub const fn tile_accent(self) -> Color32 {
+    pub const fn tile_accent(self) -> Rgb {
         const fn lift(c: u8) -> u8 {
             let v = c as u16;
             let boosted = if v < 120 {
@@ -76,7 +85,7 @@ impl PedalDef {
             if boosted > 255 { 255 } else { boosted as u8 }
         }
         let [r, g, b] = self.body_rgb;
-        Color32::from_rgb(lift(r), lift(g), lift(b))
+        [lift(r), lift(g), lift(b)]
     }
 }
 
@@ -384,8 +393,8 @@ const DELAY_KNOBS: &[KnobDef] = &[
     KnobDef {
         key: "time",
         label: "TIME",
-        min: 80.0,
-        max: 700.0,
+        min: 60.0,
+        max: 1500.0,
         default_value: 320.0,
         unit: "ms",
     },
@@ -584,6 +593,17 @@ pub fn find_pedal_def(kind: &str) -> &'static PedalDef {
         .unwrap_or(&PEDAL_CATALOG[0])
 }
 
+/// For pedals that support BPM tempo sync, returns `(knob_key_replaced_by_sync, default_duration)`.
+pub fn pedal_sync_meta(kind: &str) -> Option<(&'static str, NoteDuration)> {
+    match kind {
+        "delay" => Some(("time", NoteDuration::EighthDotted)),
+        "tremolo" => Some(("rate", NoteDuration::Eighth)),
+        "phaser" => Some(("speed", NoteDuration::Half)),
+        "chorus" => Some(("rate", NoteDuration::Bar)),
+        _ => None,
+    }
+}
+
 /// A pedal slot on the user's board (supports bypass without losing knob values).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PedalSlot {
@@ -620,14 +640,141 @@ impl PedalSlot {
     }
 }
 
-/// Complete serializable rig preset for Save/Load `.json`.
+/// An external VST3/AU plugin slot hosted in any cell on the user's signal grid.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSlot {
+    pub id: u64,
+    pub name: String,
+    pub manufacturer: String,
+    pub path: String,
+    pub unique_id: String,
+    pub format: ExternalPluginFormat,
+    pub position: PedalPosition,
+    pub enabled: bool,
+    #[serde(default)]
+    pub preset_number: Option<i32>,
+    /// Base64-encoded full VST3/AU binary state blob (component + controller) saved with presets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_b64: Option<String>,
+    #[serde(default)]
+    pub saved_params: Vec<(usize, f32)>,
+    #[serde(skip)]
+    pub loading: bool,
+    #[serde(skip)]
+    pub load_error: Option<String>,
+    #[serde(skip)]
+    pub input_channels: usize,
+    #[serde(skip)]
+    pub output_channels: usize,
+    #[serde(skip)]
+    pub params: Vec<ExternalPluginParamInfo>,
+    #[serde(skip)]
+    pub presets: Vec<ExternalPluginPresetInfo>,
+}
+
+impl PluginSlot {
+    pub fn from_descriptor(
+        id: u64,
+        desc: &ExternalPluginDescriptor,
+        position: PedalPosition,
+    ) -> Self {
+        Self {
+            id,
+            name: desc.name.clone(),
+            manufacturer: desc.manufacturer.clone(),
+            path: desc.path.clone(),
+            unique_id: desc.unique_id.clone(),
+            format: desc.format,
+            position,
+            enabled: true,
+            preset_number: None,
+            state_b64: None,
+            saved_params: Vec::new(),
+            loading: true,
+            load_error: None,
+            input_channels: 0,
+            output_channels: 0,
+            params: Vec::new(),
+            presets: Vec::new(),
+        }
+    }
+
+    pub fn to_engine_spec(&self) -> PedalSpec {
+        let mut params = HashMap::with_capacity(1);
+        params.insert("slotId".to_string(), self.id as f64);
+        PedalSpec {
+            kind: "plugin".to_string(),
+            position: self.position.as_str().to_string(),
+            params,
+            voicing: RigVoicing::Guitar,
+        }
+    }
+
+    pub fn to_external_spec(&self) -> ExternalPluginSpec {
+        let state_bytes = self
+            .state_b64
+            .as_deref()
+            .and_then(|b64| BASE64_STD.decode(b64).ok())
+            .filter(|b| !b.is_empty());
+        ExternalPluginSpec {
+            slot_id: self.id,
+            path: self.path.clone(),
+            unique_id: self.unique_id.clone(),
+            name: self.name.clone(),
+            manufacturer: self.manufacturer.clone(),
+            format: self.format,
+            preset_number: self.preset_number,
+            state_bytes,
+            params: self.saved_params.clone(),
+        }
+    }
+
+    pub fn encode_state_bytes(bytes: &[u8]) -> String {
+        BASE64_STD.encode(bytes)
+    }
+}
+
+/// TONE3000 cloud provenance metadata embedded in saved presets for downloaded NAM / IR assets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tone3000AssetRef {
+    pub tone_id: u64,
+    pub model_id: u64,
+    pub tone_title: String,
+    pub model_name: String,
+    pub creator: String,
+    /// `"nam"` or `"ir"`.
+    pub format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+}
+
+/// Complete serializable rig preset for Save/Load `.json` shared across standalone `rig`
+/// (`egui` / `ratatui`) and the Tauri/web Rig Builder.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RigPresetFile {
     pub name: String,
     pub params: RigParams,
     pub pedals: Vec<PedalSlot>,
+    #[serde(default)]
+    pub plugins: Vec<PluginSlot>,
     pub model_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_tone3000: Option<Tone3000AssetRef>,
     pub ir_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ir_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ir_tone3000: Option<Tone3000AssetRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pickup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub double_track: Option<bool>,
+    #[serde(default)]
+    pub metronome: MetronomeConfig,
 }
 
 #[derive(Debug, Clone)]
@@ -672,6 +819,18 @@ pub fn discover_bundled_assets() -> (Vec<DiscoveredAsset>, Vec<DiscoveredAsset>)
     (models, irs)
 }
 
+/// Scans the user's locally saved TONE3000 library directories (`models/*.nam`, `irs/*.wav|flac`).
+pub fn discover_user_library_assets(
+    models_dir: &Path,
+    irs_dir: &Path,
+) -> (Vec<DiscoveredAsset>, Vec<DiscoveredAsset>) {
+    let models = scan_dir_with_ext(models_dir, "nam");
+    let mut irs = scan_dir_with_ext(irs_dir, "wav");
+    irs.extend(scan_dir_with_ext(irs_dir, "flac"));
+    irs.sort_by(|a, b| a.label.cmp(&b.label));
+    (models, irs)
+}
+
 fn scan_dir_with_ext(dir: &Path, ext: &str) -> Vec<DiscoveredAsset> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -707,5 +866,51 @@ fn prettify_asset_name(stem: &str) -> String {
         "celestion" => "Celestion Greenback 4x12".to_string(),
         "eminence" => "Eminence 1x12 Open".to_string(),
         other => other.to_string(),
+    }
+}
+
+pub fn find_asset_by_stem(assets: &[DiscoveredAsset], stem_substr: &str) -> Option<PathBuf> {
+    let needle = stem_substr.to_ascii_lowercase();
+    assets
+        .iter()
+        .find(|a| {
+            a.path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+        })
+        .map(|a| a.path.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discovers_user_library_models_and_irs_sorted_and_filtered() {
+        let base =
+            std::env::temp_dir().join(format!("gt-rig-egui-lib-test-{}", std::process::id()));
+        let models_dir = base.join("models");
+        let irs_dir = base.join("irs");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&models_dir).expect("create models dir");
+        std::fs::create_dir_all(&irs_dir).expect("create irs dir");
+
+        std::fs::write(models_dir.join("zeta-amp.nam"), b"{}").expect("write zeta");
+        std::fs::write(models_dir.join("alpha-amp.NAM"), b"{}").expect("write alpha");
+        std::fs::write(models_dir.join("notes.txt"), b"ignore").expect("write txt");
+
+        std::fs::write(irs_dir.join("mesa-v30.wav"), b"RIFF").expect("write wav");
+        std::fs::write(irs_dir.join("greenback.flac"), b"fLaC").expect("write flac");
+        std::fs::write(irs_dir.join("readme.md"), b"ignore").expect("write md");
+
+        let (models, irs) = discover_user_library_assets(&models_dir, &irs_dir);
+        let model_labels: Vec<&str> = models.iter().map(|a| a.label.as_str()).collect();
+        let ir_labels: Vec<&str> = irs.iter().map(|a| a.label.as_str()).collect();
+
+        assert_eq!(model_labels, vec!["alpha-amp", "zeta-amp"]);
+        assert_eq!(ir_labels, vec!["greenback", "mesa-v30"]);
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

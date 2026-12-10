@@ -8,9 +8,13 @@ use std::thread;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use rig_core::ir::{DecodedIr, decode_ir_file, resample_ir};
+use rig_core::metronome::MetronomeConfig;
 use rig_core::rig::chain::RigParams;
 use rig_core::rig::engine::{LiveRigEngine, LiveRigStartConfig, LiveRigStatus};
 use rig_core::rig::pedals::PedalSpec;
+use rig_core::rig::plugin_host::{
+    ExternalPluginDescriptor, ExternalPluginMeta, ExternalPluginSpec, scan_external_plugins,
+};
 
 pub enum WorkerTask {
     Start(LiveRigStartConfig),
@@ -18,6 +22,9 @@ pub enum WorkerTask {
     LoadModel(Option<PathBuf>),
     LoadIr(Option<PathBuf>),
     SetPedals(Vec<PedalSpec>),
+    LoadPlugin(ExternalPluginSpec),
+    RemovePlugin(u64),
+    LoadPluginPreset { slot_id: u64, preset_number: i32 },
 }
 
 pub enum WorkerEvent {
@@ -32,12 +39,24 @@ pub enum WorkerEvent {
         result: Result<(), String>,
     },
     PedalsUpdated(Result<(), String>),
+    PluginsScanned(Result<Vec<ExternalPluginDescriptor>, String>),
+    PluginLoaded {
+        slot_id: u64,
+        result: Result<Box<ExternalPluginMeta>, String>,
+    },
 }
 
 pub struct RigController {
     engine: Arc<LiveRigEngine>,
     task_tx: Sender<WorkerTask>,
+    event_tx: Sender<WorkerEvent>,
     event_rx: Receiver<WorkerEvent>,
+}
+
+impl Default for RigController {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl RigController {
@@ -47,11 +66,13 @@ impl RigController {
         let (event_tx, event_rx) = unbounded::<WorkerEvent>();
 
         let worker_engine = Arc::clone(&engine);
-        thread::spawn(move || worker_loop(&worker_engine, &task_rx, &event_tx));
+        let worker_event_tx = event_tx.clone();
+        thread::spawn(move || worker_loop(&worker_engine, &task_rx, &worker_event_tx));
 
         Self {
             engine,
             task_tx,
+            event_tx,
             event_rx,
         }
     }
@@ -76,6 +97,59 @@ impl RigController {
         let _ = self.task_tx.send(WorkerTask::SetPedals(specs));
     }
 
+    /// Scans installed VST3/AU plugins on a detached background thread so audio commands never block.
+    pub fn scan_plugins(&self) {
+        let tx = self.event_tx.clone();
+        thread::spawn(move || {
+            let res = scan_external_plugins();
+            let _ = tx.send(WorkerEvent::PluginsScanned(res));
+        });
+    }
+
+    pub fn load_plugin(&self, spec: ExternalPluginSpec) {
+        let _ = self.task_tx.send(WorkerTask::LoadPlugin(spec));
+    }
+
+    pub fn remove_plugin(&self, slot_id: u64) {
+        let _ = self.task_tx.send(WorkerTask::RemovePlugin(slot_id));
+    }
+
+    pub fn set_plugin_param(&self, slot_id: u64, param_index: usize, value: f32) {
+        let _ = self
+            .engine
+            .set_external_plugin_param(slot_id, param_index, value);
+    }
+
+    pub fn load_plugin_preset(&self, slot_id: u64, preset_number: i32) {
+        let _ = self.task_tx.send(WorkerTask::LoadPluginPreset {
+            slot_id,
+            preset_number,
+        });
+    }
+
+    pub fn open_plugin_ui(&self, slot_id: u64) -> Result<(), String> {
+        self.engine.open_external_plugin_ui(slot_id)
+    }
+
+    pub fn close_plugin_ui(&self, slot_id: u64) {
+        self.engine.close_external_plugin_ui(slot_id);
+    }
+
+    #[must_use]
+    pub fn is_plugin_ui_open(&self, slot_id: u64) -> bool {
+        self.engine.is_external_plugin_ui_open(slot_id)
+    }
+
+    #[must_use]
+    pub fn drain_plugin_param_updates(&self) -> Vec<(u64, Vec<(usize, f32)>)> {
+        self.engine.drain_external_plugin_param_updates()
+    }
+
+    #[must_use]
+    pub fn snapshot_plugin_state(&self, slot_id: u64) -> Option<Vec<u8>> {
+        self.engine.snapshot_external_plugin_state(slot_id)
+    }
+
     pub fn set_params(&self, params: RigParams) {
         let _ = self.engine.set_params(params);
     }
@@ -90,6 +164,14 @@ impl RigController {
 
     pub fn set_output_open(&self, open: bool) {
         self.engine.set_output_open(open);
+    }
+
+    pub fn set_metronome(&self, config: MetronomeConfig) {
+        let _ = self.engine.set_metronome(config);
+    }
+
+    pub fn set_tuner_active(&self, active: bool) {
+        self.engine.set_tuner_active(active);
     }
 
     pub fn status(&self) -> LiveRigStatus {
@@ -168,6 +250,20 @@ fn worker_loop(
             WorkerTask::SetPedals(specs) => {
                 let result = engine.set_pedals(specs);
                 let _ = event_tx.send(WorkerEvent::PedalsUpdated(result));
+            }
+            WorkerTask::LoadPlugin(spec) => {
+                let slot_id = spec.slot_id;
+                let result = engine.load_external_plugin(spec).map(Box::new);
+                let _ = event_tx.send(WorkerEvent::PluginLoaded { slot_id, result });
+            }
+            WorkerTask::RemovePlugin(slot_id) => {
+                let _ = engine.remove_external_plugin(slot_id);
+            }
+            WorkerTask::LoadPluginPreset {
+                slot_id,
+                preset_number,
+            } => {
+                let _ = engine.load_external_plugin_preset(slot_id, preset_number);
             }
         }
     }

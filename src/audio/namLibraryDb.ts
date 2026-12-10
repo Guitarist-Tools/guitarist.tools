@@ -5,6 +5,7 @@ import {
   getBundledNamProfiles,
   parseNamProfileMetadata,
   type NamProfileMetadata,
+  type Tone3000AssetRef,
 } from '../domain/namBuiltins';
 
 const DB_NAME = 'guitarist_tools_nam_library';
@@ -25,6 +26,7 @@ export interface StoredIrMeta {
   character?: string;
   isBuiltIn?: boolean;
   byteLength?: number;
+  tone3000?: Tone3000AssetRef;
 }
 
 interface StoredIrRecord {
@@ -32,10 +34,31 @@ interface StoredIrRecord {
   name: string;
   byteLength: number;
   data: ArrayBuffer;
+  tone3000?: Tone3000AssetRef;
 }
 
 const bundledModelJsonCache = new Map<string, string>();
 const bundledIrBytesCache = new Map<string, ArrayBuffer>();
+const auditionModelCache = new Map<string, { meta: NamProfileMetadata; json: string }>();
+const auditionIrCache = new Map<string, ArrayBuffer>();
+
+/** Registers an in-memory `.nam` capture for live audition without persisting to IndexedDB. */
+export function registerAuditionNamJson(
+  id: string,
+  json: string,
+  fileName: string,
+  tone3000?: Tone3000AssetRef,
+): NamProfileMetadata {
+  const parsed = parseNamProfileMetadata(json, fileName, id);
+  const meta: NamProfileMetadata = tone3000 ? { ...parsed, tone3000 } : parsed;
+  auditionModelCache.set(id, { meta, json });
+  return meta;
+}
+
+/** Registers an in-memory `.wav` IR for live audition without persisting to IndexedDB. */
+export function registerAuditionCabinetIr(id: string, data: ArrayBuffer): void {
+  auditionIrCache.set(id, data.slice(0));
+}
 
 function resolvePublicAssetUrl(assetPath: string): string {
   const base = import.meta.env.BASE_URL || './';
@@ -68,11 +91,16 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-/** Saves an uploaded `.nam` capture file into IndexedDB and returns its parsed metadata. */
-export async function saveUploadedNamFile(file: File): Promise<NamProfileMetadata> {
-  const json = await file.text();
-  const id = makeId('nam');
-  const meta = parseNamProfileMetadata(json, file.name, id);
+/** Saves raw `.nam` JSON into IndexedDB (used by file upload and TONE3000 Save Locally). */
+export async function saveNamJson(
+  json: string,
+  fileName: string,
+  explicitId?: string,
+  tone3000?: Tone3000AssetRef,
+): Promise<NamProfileMetadata> {
+  const id = explicitId ?? makeId('nam');
+  const parsed = parseNamProfileMetadata(json, fileName, id);
+  const meta: NamProfileMetadata = tone3000 ? { ...parsed, tone3000 } : parsed;
   const db = await openNamDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_MODELS, 'readwrite');
@@ -82,6 +110,12 @@ export async function saveUploadedNamFile(file: File): Promise<NamProfileMetadat
   });
   db.close();
   return meta;
+}
+
+/** Saves an uploaded `.nam` capture file into IndexedDB and returns its parsed metadata. */
+export async function saveUploadedNamFile(file: File): Promise<NamProfileMetadata> {
+  const json = await file.text();
+  return saveNamJson(json, file.name);
 }
 
 /** Lists all available NAM profiles (user-uploaded captures + bundled MIT TONE3000 captures). */
@@ -105,8 +139,11 @@ export async function listNamProfiles(): Promise<NamProfileMetadata[]> {
   }
 }
 
-/** Retrieves the raw `.nam` JSON string for either a bundled TONE3000 capture or an IndexedDB capture. */
+/** Retrieves the raw `.nam` JSON string for an audition, bundled, or IndexedDB capture. */
 export async function loadNamModelJson(id: string): Promise<{ meta: NamProfileMetadata; json: string } | null> {
+  const audition = auditionModelCache.get(id);
+  if (audition) return audition;
+
   const bundled = findBundledNamProfile(id);
   if (bundled && bundled.assetPath) {
     let json = bundledModelJsonCache.get(id);
@@ -146,16 +183,21 @@ export async function deleteUploadedNamProfile(id: string): Promise<void> {
   db.close();
 }
 
-/** Saves an uploaded `.wav` speaker cabinet Impulse Response (IR) into IndexedDB. */
-export async function saveUploadedCabinetIr(file: File): Promise<StoredIrMeta> {
-  const data = await file.arrayBuffer();
-  const id = makeId('ir');
-  const cleanName = file.name.replace(/\.(wav|flac|aiff?)$/i, '');
+/** Saves raw `.wav` IR bytes into IndexedDB (used by file upload and TONE3000 Save Locally). */
+export async function saveCabinetIrBytes(
+  data: ArrayBuffer,
+  fileName: string,
+  explicitId?: string,
+  tone3000?: Tone3000AssetRef,
+): Promise<StoredIrMeta> {
+  const id = explicitId ?? makeId('ir');
+  const cleanName = fileName.replace(/\.(wav|flac|aiff?)$/i, '');
   const record: StoredIrRecord = {
     id,
     name: cleanName,
     byteLength: data.byteLength,
-    data,
+    data: data.slice(0),
+    ...(tone3000 ? { tone3000 } : {}),
   };
   const db = await openNamDb();
   await new Promise<void>((resolve, reject) => {
@@ -171,7 +213,14 @@ export async function saveUploadedCabinetIr(file: File): Promise<StoredIrMeta> {
     shortName: record.name.length > 16 ? `${record.name.slice(0, 15)}…` : record.name,
     byteLength: record.byteLength,
     isBuiltIn: false,
+    ...(record.tone3000 ? { tone3000: record.tone3000 } : {}),
   };
+}
+
+/** Saves an uploaded `.wav` speaker cabinet Impulse Response (IR) into IndexedDB. */
+export async function saveUploadedCabinetIr(file: File): Promise<StoredIrMeta> {
+  const data = await file.arrayBuffer();
+  return saveCabinetIrBytes(data, file.name);
 }
 
 /** Lists all speaker cabinet IRs (bundled real `.wav` IRs + user-uploaded `.wav` IRs). */
@@ -198,6 +247,7 @@ export async function listCabinetIrs(): Promise<StoredIrMeta[]> {
             shortName: r.name.length > 16 ? `${r.name.slice(0, 15)}…` : r.name,
             byteLength: r.byteLength,
             isBuiltIn: false,
+            ...(r.tone3000 ? { tone3000: r.tone3000 } : {}),
           })),
         );
       };
@@ -210,8 +260,11 @@ export async function listCabinetIrs(): Promise<StoredIrMeta[]> {
   }
 }
 
-/** Loads raw `.wav` bytes for a bundled or uploaded cabinet IR so Web Audio can decode it into a ConvolverNode. */
+/** Loads raw `.wav` bytes for an audition, bundled, or uploaded cabinet IR. */
 export async function loadCabinetIrBytes(id: string): Promise<ArrayBuffer | null> {
+  const audition = auditionIrCache.get(id);
+  if (audition) return audition.slice(0);
+
   const bundled = findBundledCabinetIr(id);
   if (bundled) {
     let cached = bundledIrBytesCache.get(id);

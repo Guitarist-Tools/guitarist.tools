@@ -1,16 +1,19 @@
-//! Standalone GPU-accelerated NeuralDSP / Quad Cortex-style NAM guitar rig (`egui` + `rig-core`).
+//! GPU-accelerated `egui` frontend backed by the shared headless `RigSession`.
 
-mod app;
-mod catalog;
-mod widgets;
-mod worker;
+pub mod app;
+pub mod tone3000_ui;
+pub mod widgets;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Stroke, Visuals,
 };
+use rig_session::RigSession;
+
+use crate::tone3000_vm::Tone3000State;
 
 fn load_system_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
@@ -93,32 +96,36 @@ fn configure_cortex_theme(ctx: &egui::Context) {
     ctx.set_visuals(visuals);
 }
 
-fn parse_screenshot_arg() -> Option<PathBuf> {
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        if arg == "--screenshot" {
-            return args.next().map(PathBuf::from);
-        }
-    }
-    None
-}
-
-fn main() -> eframe::Result {
-    let screenshot_path = parse_screenshot_arg();
+pub fn run_gui(
+    session: Arc<Mutex<RigSession>>,
+    tone3000: Arc<Mutex<Tone3000State>>,
+    shutdown: Arc<AtomicBool>,
+    screenshot_path: Option<PathBuf>,
+    dual_mode: bool,
+) -> eframe::Result {
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Guitarist.tools — NAM Rig")
-            .with_inner_size([1120.0, 520.0])
-            .with_min_inner_size([880.0, 460.0]),
+            .with_inner_size([1240.0, 740.0])
+            .with_min_inner_size([960.0, 580.0]),
         ..Default::default()
     };
 
-    eframe::run_native(
+    let shutdown_on_exit = Arc::clone(&shutdown);
+    let res = eframe::run_native(
         "Guitarist.tools — NAM Rig",
         native_options,
         Box::new(move |cc| {
             configure_cortex_theme(&cc.egui_ctx);
-            Ok(Box::new(app::RigApp::new(screenshot_path)))
+            Ok(Box::new(app::RigGuiApp::new(
+                session,
+                tone3000,
+                shutdown,
+                screenshot_path,
+                dual_mode,
+            )))
         }),
-    )
+    );
+    shutdown_on_exit.store(true, Ordering::Relaxed);
+    res
 }

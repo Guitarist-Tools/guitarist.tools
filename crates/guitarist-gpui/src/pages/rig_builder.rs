@@ -1,0 +1,340 @@
+//! NAM `Rig Builder` page matching `rig-builder-dark.png` 1:1 with live `rig-core` integration.
+
+use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px};
+use guitarist_core::rig::PedalRail;
+
+use crate::app::GuitaristGpuiApp;
+use crate::components::controls::{
+    danger_btn_visual, neutral_badge, primary_btn_visual, secondary_btn_visual, select_box_visual,
+    success_badge,
+};
+use crate::components::rig_hardware::{
+    render_add_slot, render_amp_head, render_speaker_cab, render_stompbox,
+};
+use crate::theme::{ThemeTokens, eyebrow_text, page_title, panel_card};
+
+/// Renders the NAM Rig Builder page with Saved Rig Presets bar, Signal Chain summary,
+/// TOP RAIL (Amp Head + Cab IR + Post FX), and BOTTOM RAIL (Pre-Amp Pedals).
+#[expect(
+    clippy::too_many_lines,
+    reason = "Declarative GPUI Rig Builder page tree"
+)]
+pub fn render_rig_builder_page(
+    t: &ThemeTokens,
+    app: &GuitaristGpuiApp,
+    cx: &Context<'_, GuitaristGpuiApp>,
+) -> Div {
+    let Some(rig) = app.store.active_rig() else {
+        return div().child("No rig presets available");
+    };
+    let audio = app.audio.snapshot();
+    let guitar_rigs_count = app
+        .store
+        .rig_presets
+        .iter()
+        .filter(|r| r.instrument == app.store.instrument)
+        .count();
+
+    let header = div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(eyebrow_text(t, "Studio · Signal Chain, Stompboxes & NAM Amp Rig"))
+        .child(page_title(t, "Rig Builder"))
+        .child(
+            div()
+                .text_size(px(13.0))
+                .text_color(t.text_secondary)
+                .child("Configure your iconic stompboxes, Neural Amp Modeler (NAM) captures, and Cabinet IRs. Saved rigs appear automatically everywhere you play tabs."),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.0))
+                .pt(px(4.0))
+                .child(neutral_badge(t, "NAM Ready"))
+                .child(secondary_btn_visual(t, "♪  Audition Chord"))
+                .child(primary_btn_visual(t, "▸  Audition Riff")),
+        );
+
+    // Live Play Banner (Desktop/Mobile live `rig-core` toggle vs Web constrained notice)
+    let live_banner = if app.capabilities.is_live_rig_available {
+        panel_card(t)
+            .py(px(12.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(if audio.running {
+                        success_badge(t, "Live Engine Active")
+                    } else {
+                        neutral_badge(
+                            t,
+                            format!("{} Ready", app.capabilities.platform.driver_label()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .text_size(px(12.5))
+                            .text_color(t.text_secondary)
+                            .child(SharedString::from(format!(
+                                "Input: {} · {} frames",
+                                audio.input_device_name, app.store.buffer_frames
+                            ))),
+                    ),
+            )
+            .child(
+                div()
+                    .id("rig-play-live-btn")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_live_audio(cx)))
+                    .child(primary_btn_visual(
+                        t,
+                        if audio.running {
+                            "■  Stop Live Rig"
+                        } else {
+                            "▷  Play Live"
+                        },
+                    )),
+            )
+    } else {
+        panel_card(t).py(px(14.0)).child(
+            div()
+                .text_size(px(13.0))
+                .text_color(t.text_secondary)
+                .child("Play Live, which runs your guitar through this rig, is available in the desktop & mobile apps."),
+        )
+    };
+
+    // Saved Rig Presets toolbar
+    let preset_bar = panel_card(t)
+        .py(px(12.0))
+        .flex()
+        .flex_row()
+        .items_end()
+        .gap(px(12.0))
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.text_secondary)
+                        .child(SharedString::from(format!(
+                            "Saved Rig Presets ({guitar_rigs_count})"
+                        ))),
+                )
+                .child(
+                    div()
+                        .id("rig-cycle-preset-btn")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| this.cycle_rig_preset(cx)))
+                        .child(select_box_visual(t, rig.name.clone())),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.text_secondary)
+                        .child("Rig Name"),
+                )
+                .child(
+                    div()
+                        .h(px(32.0))
+                        .px(px(10.0))
+                        .rounded(px(6.0))
+                        .bg(t.surface_sunken)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.5))
+                        .text_color(t.text_primary)
+                        .child(SharedString::from(rig.name.clone())),
+                ),
+        )
+        .child(primary_btn_visual(t, "Save Rig"))
+        .child(secondary_btn_visual(t, "Save As New"))
+        .child(danger_btn_visual(t, "× Delete"));
+
+    // Signal Chain summary bar
+    let chain_bar = panel_card(t)
+        .py(px(10.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .font_family("JetBrains Mono")
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.text_primary)
+                        .child("Signal Chain:"),
+                )
+                .child(
+                    div()
+                        .font_family("JetBrains Mono")
+                        .text_size(px(12.0))
+                        .text_color(t.text_secondary)
+                        .child(SharedString::from(rig.signal_chain_summary())),
+                ),
+        )
+        .child(
+            div()
+                .font_family("JetBrains Mono")
+                .text_size(px(11.0))
+                .text_color(t.text_muted)
+                .child("Click to edit · Click stompboxes to toggle bypass"),
+        );
+
+    // TOP RAIL: Amp Head -> Speaker Cab -> Post FX
+    let mut top_rail_items = div()
+        .w_full()
+        .min_h(px(196.0))
+        .p(px(18.0))
+        .rounded(px(8.0))
+        .bg(t.surface_sunken)
+        .border_1()
+        .border_color(t.border_subtle)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(14.0))
+        .child(
+            div()
+                .id("rig-amp-head-block")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_active_rig_amp(cx)))
+                .child(render_amp_head(t, rig, app.rig_selected_block == 0)),
+        )
+        .child(
+            div()
+                .text_size(px(15.0))
+                .text_color(t.text_muted)
+                .child("→"),
+        )
+        .child(
+            div()
+                .id("rig-cab-block")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_active_rig_cab(cx)))
+                .child(render_speaker_cab(t, rig, app.rig_selected_block == 1)),
+        );
+
+    for pedal in rig.pedals.iter().filter(|p| p.rail == PedalRail::PostFx) {
+        let pid = pedal.id.clone();
+        top_rail_items = top_rail_items
+            .child(
+                div()
+                    .text_size(px(15.0))
+                    .text_color(t.text_muted)
+                    .child("→"),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("rig-pedal-{}", pedal.id)))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.toggle_rig_pedal(&pid, cx);
+                    }))
+                    .child(render_stompbox(t, pedal, false)),
+            );
+    }
+    top_rail_items = top_rail_items.child(render_add_slot(t, "Add FX"));
+
+    // BOTTOM RAIL: Front of Amp Pre-Amp Pedals
+    let mut bottom_rail_items = div()
+        .w_full()
+        .min_h(px(196.0))
+        .p(px(18.0))
+        .rounded(px(8.0))
+        .bg(t.surface_sunken)
+        .border_1()
+        .border_color(t.border_subtle)
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(14.0));
+
+    for pedal in rig.pedals.iter().filter(|p| p.rail == PedalRail::PreAmp) {
+        let pid = pedal.id.clone();
+        bottom_rail_items = bottom_rail_items.child(
+            div()
+                .id(SharedString::from(format!("rig-pre-pedal-{}", pedal.id)))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.toggle_rig_pedal(&pid, cx);
+                }))
+                .child(render_stompbox(t, pedal, false)),
+        );
+    }
+    bottom_rail_items = bottom_rail_items.child(render_add_slot(t, "Add Pedal"));
+
+    let rails_card = panel_card(t)
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .justify_between()
+                .font_family("JetBrains Mono")
+                .text_size(px(10.5))
+                .text_color(t.text_muted)
+                .child("TOP RAIL · AMP HEAD, SPEAKER CABINET & FX LOOP (POST)")
+                .child("AMP HEAD → SPEAKER CAB → POST FX → STEREO OUT"),
+        )
+        .child(top_rail_items)
+        .child(
+            div()
+                .pt(px(6.0))
+                .flex()
+                .flex_row()
+                .justify_between()
+                .font_family("JetBrains Mono")
+                .text_size(px(10.5))
+                .text_color(t.text_muted)
+                .child("BOTTOM RAIL · FRONT OF AMP (PRE-AMP INPUT)")
+                .child("GUITAR IN → DYNAMICS / DRIVE → AMP INPUT"),
+        )
+        .child(bottom_rail_items);
+
+    div()
+        .w_full()
+        .max_w(px(1100.0))
+        .mx_auto()
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(header)
+        .child(live_banner)
+        .child(preset_bar)
+        .child(chain_bar)
+        .child(rails_card)
+}

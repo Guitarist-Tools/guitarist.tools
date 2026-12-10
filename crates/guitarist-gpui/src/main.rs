@@ -1,0 +1,140 @@
+//! Desktop binary entrypoint for `guitarist-gpui` with 2x Retina headless screenshot verification.
+
+use std::path::PathBuf;
+
+use guitarist_core::capabilities::PlatformKind;
+use guitarist_gpui::shell::Route;
+use guitarist_gpui::theme::ThemeMode;
+
+struct CliOptions {
+    route: Route,
+    theme: ThemeMode,
+    platform: PlatformKind,
+    screenshot: Option<PathBuf>,
+    width: f32,
+    height: f32,
+}
+
+fn parse_cli() -> CliOptions {
+    let mut opts = CliOptions {
+        route: Route::Today,
+        theme: ThemeMode::Dark,
+        platform: PlatformKind::current(),
+        screenshot: None,
+        width: 1280.0,
+        height: 860.0,
+    };
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--view" => {
+                if let Some(v) = args.next() {
+                    opts.route = Route::from_slug(&v);
+                }
+            }
+            "--theme" => {
+                if let Some(t) = args.next() {
+                    opts.theme = if t == "light" {
+                        ThemeMode::Light
+                    } else {
+                        ThemeMode::Dark
+                    };
+                }
+            }
+            "--platform" => {
+                if let Some(p) = args.next() {
+                    opts.platform = match p.as_str() {
+                        "web" => PlatformKind::WebWasm,
+                        "ios" | "mobile" => PlatformKind::MobileIos,
+                        "android" => PlatformKind::MobileAndroid,
+                        "windows" => PlatformKind::DesktopWindows,
+                        "linux" => PlatformKind::DesktopLinux,
+                        _ => PlatformKind::DesktopMac,
+                    };
+                }
+            }
+            "--screenshot" => {
+                opts.screenshot = args.next().map(PathBuf::from);
+            }
+            "--width" => {
+                if let Some(w) = args.next().and_then(|s| s.parse::<f32>().ok()) {
+                    opts.width = w.clamp(320.0, 2560.0);
+                }
+            }
+            "--height" => {
+                if let Some(h) = args.next().and_then(|s| s.parse::<f32>().ok()) {
+                    opts.height = h.clamp(500.0, 2200.0);
+                }
+            }
+            _ => {}
+        }
+    }
+    opts
+}
+
+#[cfg(all(
+    feature = "desktop-headless",
+    not(any(target_family = "wasm", target_os = "ios", target_os = "android"))
+))]
+fn run_headless_screenshot(opts: &CliOptions, out_path: &PathBuf) -> Result<(), String> {
+    use std::sync::Arc;
+
+    use gpui::{HeadlessAppContext, prelude::*, px, size};
+    use guitarist_gpui::app::GuitaristGpuiApp;
+
+    let text_system = gpui_platform::current_platform(true).text_system();
+    let mut cx = HeadlessAppContext::with_platform(
+        text_system,
+        Arc::new(()),
+        gpui_platform::current_headless_renderer,
+    );
+    cx.update(|cx| {
+        guitarist_gpui::register_bundled_fonts(cx.text_system());
+    });
+    let win_size = size(px(opts.width), px(opts.height));
+    let route = opts.route;
+    let theme = opts.theme;
+    let platform = opts.platform;
+    let win = cx
+        .open_window(win_size, move |_, cx| {
+            cx.new(|_| GuitaristGpuiApp::new(route, theme, platform))
+        })
+        .map_err(|e| format!("Failed to open headless GPUI window: {e}"))?;
+
+    cx.simulate_window_scale_factor_change(win.into(), 2.0);
+    let _ = cx.update_window(win.into(), |_, window, _| {
+        window.refresh();
+    });
+    cx.run_until_parked();
+
+    let img = cx
+        .capture_screenshot(win.into())
+        .map_err(|e| format!("Headless screenshot capture failed: {e}"))?;
+    img.save(out_path)
+        .map_err(|e| format!("Failed saving {}: {e}", out_path.display()))
+}
+
+fn main() -> Result<(), String> {
+    let opts = parse_cli();
+
+    #[cfg(all(
+        feature = "desktop-headless",
+        not(any(target_family = "wasm", target_os = "ios", target_os = "android"))
+    ))]
+    if let Some(ref path) = opts.screenshot {
+        return run_headless_screenshot(&opts, path);
+    }
+
+    #[cfg(not(any(target_family = "wasm", target_os = "android")))]
+    {
+        guitarist_gpui::launch_native(
+            opts.route,
+            opts.theme,
+            opts.platform,
+            opts.width,
+            opts.height,
+        );
+    }
+
+    Ok(())
+}

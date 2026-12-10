@@ -8,7 +8,7 @@ test('can save and reopen a progression with no fixed key', async ({ page }) => 
   const key = page.getByRole('combobox', { name: 'Key', exact: true });
   const tonality = page.getByRole('combobox', { name: 'Tonality' });
   const chords = page.getByRole('list', { name: 'Sequence' }).getByRole('button');
-  await expect(key.locator('option:checked')).toHaveText('No fixed key');
+  await expect(key.locator('option:checked')).toHaveText('Unset');
   await open.selectOption('blank');
   await expect(key).toHaveValue('');
   await expect(tonality).toBeHidden();
@@ -21,7 +21,7 @@ test('can save and reopen a progression with no fixed key', async ({ page }) => 
   await expect(tonality).toHaveValue('major');
   await tonality.selectOption('minor');
   await expect(key).toHaveValue('0');
-  await key.selectOption({ label: 'No fixed key' });
+  await key.selectOption({ label: 'Unset' });
   await expect(tonality).toBeHidden();
   await page.getByRole('textbox', { name: 'Sequence' }).fill('Open harmony');
   await page.getByRole('button', { name: 'Save', exact: true }).click();

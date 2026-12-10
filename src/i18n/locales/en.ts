@@ -83,7 +83,7 @@ export const en = {
   'chords.examples': "Examples",
   'chords.delete': "Delete sequence",
   'chords.key': "Key",
-  'chords.noFixedKey': "No fixed key",
+  'chords.noFixedKey': "Unset",
   'chords.tonality': "Tonality",
   'chords.major': "Major",
   'chords.minor': "Minor",

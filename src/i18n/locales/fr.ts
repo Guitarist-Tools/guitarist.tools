@@ -78,7 +78,7 @@ export const fr: TranslationDictionary = {
   'chords.examples': "Exemples",
   'chords.delete': "Supprimer la séquence",
   'chords.key': "Tonalité",
-  'chords.noFixedKey': "Sans tonalité fixe",
+  'chords.noFixedKey': "Non définie",
   'chords.tonality': "Mode",
   'chords.major': "Majeur",
   'chords.minor': "Mineur",

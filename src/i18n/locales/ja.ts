@@ -78,7 +78,7 @@ export const ja: TranslationDictionary = {
   'chords.examples': "例",
   'chords.delete': "コード進行を削除",
   'chords.key': "キー",
-  'chords.noFixedKey': "キーを固定しない",
+  'chords.noFixedKey': "未設定",
   'chords.tonality': "調性",
   'chords.major': "メジャー",
   'chords.minor': "マイナー",

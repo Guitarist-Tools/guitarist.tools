@@ -29,7 +29,7 @@ use super::setup::{
 };
 use super::{
     JamEngineStatus, JamMetricsEvent, JamParamPatch, JamStartConfig, detect_chip_name,
-    is_apple_silicon_macos, platform_support_note,
+    is_apple_silicon_macos, is_realtime_recommended_chip, platform_support_note,
 };
 
 const WORKER_CONNECT_TIMEOUT_SECS: u64 = 15;
@@ -118,6 +118,7 @@ impl JamEngineManager {
             supported: is_apple_silicon_macos(),
             platform_note: platform_support_note(),
             chip_name: self.chip_name.clone(),
+            realtime_recommended: is_realtime_recommended_chip(self.chip_name.as_deref()),
             python_ready,
             model_installed,
             model_bytes,
@@ -230,8 +231,8 @@ impl JamEngineManager {
             config.dry_monitor_level,
             config.accompaniment_level,
         ));
-        let (in_tx, in_rx) = bounded::<Vec<f32>>(8);
-        let (out_tx, out_rx) = bounded::<Vec<f32>>(12);
+        let (in_tx, in_rx) = bounded::<Vec<f32>>(2);
+        let (out_tx, out_rx) = bounded::<Vec<f32>>(4);
         let (control_tx, control_rx) = bounded::<ControlCommand>(32);
 
         let audio_bridge = match JamAudioBridge::start(
@@ -600,15 +601,18 @@ fn run_session_io_frames(
     control_rx: &crossbeam_channel::Receiver<ControlCommand>,
 ) -> Result<(), String> {
     while !stop_flag.load(Ordering::Relaxed) {
+        let mut merged_config: Option<serde_json::Map<String, serde_json::Value>> = None;
+        let mut pending_reset = false;
         while let Ok(cmd) = control_rx.try_recv() {
             match cmd {
-                ControlCommand::Config(val) => {
-                    write_json_frame(stream, MSG_CONFIG, &val)?;
-                    expect_status_ack(stream, "updating jam parameters")?;
+                ControlCommand::Config(serde_json::Value::Object(map)) => {
+                    merged_config
+                        .get_or_insert_with(serde_json::Map::new)
+                        .extend(map);
                 }
+                ControlCommand::Config(_) => {}
                 ControlCommand::Reset => {
-                    write_frame(stream, MSG_RESET, &[])?;
-                    expect_status_ack(stream, "resetting musical context")?;
+                    pending_reset = true;
                 }
                 ControlCommand::StopSession => return Ok(()),
                 ControlCommand::ShutdownWorker => {
@@ -617,10 +621,22 @@ fn run_session_io_frames(
                 }
             }
         }
+        if let Some(cfg_map) = merged_config {
+            write_json_frame(stream, MSG_CONFIG, &serde_json::Value::Object(cfg_map))?;
+            expect_status_ack(stream, "updating jam parameters")?;
+        }
+        if pending_reset {
+            write_frame(stream, MSG_RESET, &[])?;
+            expect_status_ack(stream, "resetting musical context")?;
+        }
 
-        let Ok(in_frame) = in_rx.recv_timeout(Duration::from_millis(50)) else {
+        let Ok(mut in_frame) = in_rx.recv_timeout(Duration::from_millis(50)) else {
             continue;
         };
+        // Freshness gate: drop any stale buffered input frames so MRT3 stays locked to live play.
+        while let Ok(newer) = in_rx.try_recv() {
+            in_frame = newer;
+        }
         let pcm_bytes = encode_f32_pcm(&in_frame);
         write_frame(stream, MSG_AUDIO_IN, &pcm_bytes)?;
         consume_audio_reply(app, stream, audio_params, out_tx)?;

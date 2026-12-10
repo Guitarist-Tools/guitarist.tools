@@ -973,4 +973,5 @@ export const es: TranslationDictionary = {
   'jam.readyToast': 'Modo Jam IA configurado y listo para tocar.',
   'jam.resetPhraseToast': 'Contexto musical reiniciado para una nueva frase.',
   'jam.unloadedToast': 'Magenta MRT3 liberado de la memoria.',
+  'jam.chipSlowWarning': '{chip} ejecuta Magenta MRT3 Base (2.3B) ligeramente por encima del presupuesto de 40 ms en tiempo real (~45–55 ms/cuadro), lo que puede causar cortes ocasionales. Google Magenta recomienda M4 Pro, M2 Max, M3 Max o M5 Max para transmisión sin cortes.',
 };

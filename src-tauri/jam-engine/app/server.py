@@ -78,6 +78,8 @@ class JamTcpServer:
                 with client_sock:
                     client_sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                     self._handle_client(client_sock)
+        if self._session is not None:
+            self._session.close()
 
     def _ensure_session(self, client_sock: socket.socket) -> JamInferenceSession:
         if self._session is not None:

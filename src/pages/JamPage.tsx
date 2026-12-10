@@ -59,6 +59,8 @@ function DesktopJamStudio() {
   const runningRef = useRef(false);
   const startingRef = useRef(false);
   const mountedRef = useRef(true);
+  const settingsRef = useRef(settings);
+  const saveTimerRef = useRef<number | null>(null);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -141,6 +143,11 @@ function DesktopJamStudio() {
     return () => {
       mountedRef.current = false;
       disposed = true;
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+        saveJamSettings(settingsRef.current);
+      }
       for (const fn of unlisteners) fn();
       if (runningRef.current || startingRef.current) {
         void stopJamSession(false);
@@ -266,11 +273,16 @@ function DesktopJamStudio() {
   };
 
   const handleUpdateSettings = (patch: Partial<JamSessionSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      saveJamSettings(next);
-      return next;
-    });
+    const next = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
+    setSettings(next);
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      saveJamSettings(settingsRef.current);
+    }, 200);
     if (runningRef.current) {
       void updateJamParams(patch);
     }
@@ -367,6 +379,17 @@ function DesktopJamStudio() {
             </span>
             <span>{t('jam.headphonesWarning')}</span>
           </div>
+
+          {!status.realtimeRecommended && (
+            <div className={styles.statusBanner} role="note">
+              <span className="material-symbols-outlined" aria-hidden="true">
+                speed
+              </span>
+              <span>
+                {t('jam.chipSlowWarning', { chip: status.chipName ?? 'This Mac' })}
+              </span>
+            </div>
+          )}
 
           {starting && metrics?.message && (
             <div className={styles.statusBanner} role="status" aria-live="polite">

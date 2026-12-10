@@ -973,4 +973,5 @@ export const ru: TranslationDictionary = {
   'jam.readyToast': 'Режим AI Джема настроен и готов к игре.',
   'jam.resetPhraseToast': 'Музыкальный контекст сброшен для новой фразы.',
   'jam.unloadedToast': 'Magenta MRT3 выгружена из памяти.',
+  'jam.chipSlowWarning': '{chip} выполняет Magenta MRT3 Base (2.3B) немного медленнее лимита 40 мс (~45–55 мс/кадр), из-за чего возможны редкие выпадения звука. Для плавной работы в реальном времени Google Magenta рекомендует M4 Pro, M2 Max, M3 Max или M5 Max.',
 };

@@ -15,8 +15,10 @@ use crate::audio::hal::device_nominal_sample_rate;
 use super::{MRT3_FRAME_FLOATS, MRT3_FRAME_SAMPLES, MRT3_SAMPLE_RATE};
 
 const TARGET_BUFFER_FRAMES: u32 = 256;
-const JITTER_PRIMING_FRAMES: usize = 2;
-const MAX_QUEUED_OUTPUT_FRAMES: usize = 12;
+const JITTER_PRIMING_FRAMES: usize = 1;
+const MAX_QUEUED_OUTPUT_FRAMES: usize = 3;
+const DRY_RING_MAX_FLOATS: usize = 1024; // ~10.6 ms stereo @ 48 kHz
+const UNDERRUN_RAMP_SAMPLES: f32 = 64.0; // ~1.3 ms micro-fade to avoid clicks without dropout gaps
 
 pub struct JamAudioParams {
     input_gain_bits: AtomicU32,
@@ -366,7 +368,7 @@ impl InputProcessor {
             && let Ok(mut ring) = self.dry_ring.try_lock()
         {
             ring.extend(dry_batch);
-            while ring.len() > MRT3_FRAME_FLOATS * 3 {
+            while ring.len() > DRY_RING_MAX_FLOATS {
                 ring.pop_front();
                 ring.pop_front();
             }
@@ -392,6 +394,8 @@ struct OutputMixer {
     current_frame: Vec<f32>,
     read_pos: usize,
     primed: bool,
+    underrun_active: bool,
+    underrun_fade: f32,
     resample_phase: f64,
     prev_ai: (f32, f32),
     cur_ai: (f32, f32),
@@ -417,6 +421,8 @@ impl OutputMixer {
             current_frame: Vec::new(),
             read_pos: 0,
             primed: false,
+            underrun_active: false,
+            underrun_fade: 0.0,
             resample_phase: 0.0,
             prev_ai: (0.0, 0.0),
             cur_ai: (0.0, 0.0),
@@ -448,14 +454,19 @@ impl OutputMixer {
             if let Some(next) = self.ai_queue.pop_front() {
                 self.current_frame = next;
                 self.read_pos = 0;
+                self.underrun_active = false;
             } else {
-                self.params.underruns.fetch_add(1, Ordering::Relaxed);
-                self.primed = false;
+                if !self.underrun_active {
+                    self.params.underruns.fetch_add(1, Ordering::Relaxed);
+                    self.underrun_active = true;
+                }
+                self.underrun_fade = 0.0;
                 return (0.0, 0.0);
             }
         }
-        let l = self.current_frame[self.read_pos];
-        let r = self.current_frame[self.read_pos + 1];
+        self.underrun_fade = (self.underrun_fade + (1.0 / UNDERRUN_RAMP_SAMPLES)).min(1.0);
+        let l = self.current_frame[self.read_pos] * self.underrun_fade;
+        let r = self.current_frame[self.read_pos + 1] * self.underrun_fade;
         self.read_pos += 2;
         (l, r)
     }
@@ -724,8 +735,8 @@ mod tests {
 
             let dry_len = dry_ring.lock().expect("dry lock").len();
             assert!(
-                dry_len >= MRT3_FRAME_FLOATS,
-                "rate {rate} should push 48 kHz dry monitor samples"
+                dry_len > 0 && dry_len <= DRY_RING_MAX_FLOATS,
+                "rate {rate} should cap dry monitor ring at low latency (got {dry_len})"
             );
         }
     }
@@ -773,10 +784,37 @@ mod tests {
         tx.send(frame).expect("prime 2");
 
         let mut mixer = OutputMixer::new(MRT3_SAMPLE_RATE, 1, params, rx, dry_ring);
-        let mut mono_out = vec![0.0_f32; 16];
+        let mut mono_out = vec![0.0_f32; 128];
         mixer.fill_f32(&mut mono_out);
 
+        // After the 64-sample micro-fade ramp completes, mono output matches stereo midpoint.
         let expected = f32::midpoint(0.0_f32.tanh(), 0.8_f32.tanh());
-        assert!((mono_out[0] - expected).abs() < 1e-4);
+        assert!((mono_out[100] - expected).abs() < 1e-4);
+    }
+
+    #[test]
+    fn output_mixer_resumes_immediately_after_single_underrun_without_repriming_gap() {
+        let params = Arc::new(JamAudioParams::new(0.0, 0.0, 1.0));
+        let (tx, rx) = bounded::<Vec<f32>>(4);
+        let dry_ring = Arc::new(Mutex::new(VecDeque::new()));
+        let frame = vec![0.5_f32; MRT3_FRAME_FLOATS];
+        tx.send(frame.clone()).expect("initial frame");
+
+        let mut mixer = OutputMixer::new(MRT3_SAMPLE_RATE, 2, Arc::clone(&params), rx, dry_ring);
+        // Consume initial frame plus 32 underrun stereo frames.
+        let mut out = vec![0.0_f32; (MRT3_FRAME_SAMPLES + 32) * 2];
+        mixer.fill_f32(&mut out);
+        assert_eq!(params.underruns(), 1);
+
+        // Sending just 1 recovery frame must resume immediately with a click-free ramp from 0.
+        tx.send(frame).expect("recovery frame");
+        let mut recovered = vec![0.0_f32; 128 * 2];
+        mixer.fill_f32(&mut recovered);
+        assert!(
+            recovered[0].abs() < 0.02,
+            "expected click-free micro-fade start near 0, got {}",
+            recovered[0]
+        );
+        assert!(recovered[200] > 0.4, "expected immediate audio recovery");
     }
 }

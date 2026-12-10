@@ -87,25 +87,30 @@ function QualityPicker({
 }) {
   const { t } = useI18n();
   const name = useId();
-  const symbolMeasure = useRef<HTMLSpanElement>(null);
+  const textMeasure = useRef<HTMLSpanElement>(null);
   const [browsing, setBrowsing] = useState<{ group: QualityGroup; from: ChordQualityId } | null>(null);
   const group = browsing?.from === value ? browsing.group : getChordQuality(value).group;
   const isExtensions = palette === 'jazz' && group === 'Extensions';
   const root = CHORD_NOTE_NAMES[rootPc];
-  const qualities = CHORD_QUALITIES.filter((quality) =>
-    palette === 'classic' ? quality.classic || quality.id === value : quality.group === group,
-  );
+  const qualities = CHORD_QUALITIES
+    .filter(quality => palette === 'classic' ? quality.classic || quality.id === value : quality.group === group)
+    .map(quality => ({
+      ...quality,
+      displayName: t(quality.id === 'minor' || quality.id === 'major'
+        ? `chords.${quality.id}`
+        : `chords.quality.${quality.id}`),
+    }));
   const higherExtensions = isExtensions
     ? qualities.filter(({ intervals }) => intervals.some((interval) => interval >= 17))
     : [];
 
   useLayoutEffect(() => {
-    const measure = symbolMeasure.current;
+    const measure = textMeasure.current;
     const picker = measure?.parentElement;
     if (!measure || !picker) return;
     const updateWidth = () => {
       const width = Math.ceil(measure.getBoundingClientRect().width);
-      picker.style.setProperty('--quality-symbol-width', `${width}px`);
+      picker.style.setProperty('--quality-text-width', `${width}px`);
     };
     updateWidth();
     const observer = new ResizeObserver(updateWidth);
@@ -113,26 +118,21 @@ function QualityPicker({
     return () => observer.disconnect();
   }, []);
 
-  function renderQuality(quality: (typeof CHORD_QUALITIES)[number]) {
-    const qualityLabel = t(
-      quality.id === 'minor' || quality.id === 'major'
-        ? `chords.${quality.id}`
-        : `chords.quality.${quality.id}`,
-    );
+  function renderQuality({ id, symbol, displayName }: (typeof qualities)[number]) {
     return (
-      <label key={quality.id} className={styles.quality}>
+      <label key={id} className={styles.quality}>
         <input
           type="radio"
           name={name}
-          checked={quality.id === value}
-          aria-label={qualityLabel}
+          checked={id === value}
+          aria-label={displayName}
           onChange={() => {
             setBrowsing(null);
-            onChange(quality.id);
+            onChange(id);
           }}
         />
-        <strong className={styles.qualitySymbol}>{root + quality.symbol}</strong>
-        <span>{qualityLabel}</span>
+        <strong className={styles.qualitySymbol}>{root + symbol}</strong>
+        <span className={styles.qualityName}>{displayName}</span>
       </label>
     );
   }
@@ -140,9 +140,14 @@ function QualityPicker({
   return (
     <fieldset className={isExtensions ? `${styles.qualityField} ${styles.extensionField}` : styles.qualityField}>
       <legend>{label}</legend>
-      <span ref={symbolMeasure} className={styles.qualityMeasure} aria-hidden="true">
-        {qualities.map(quality => (
-          <span key={quality.id} className={styles.qualitySymbol}>{root + quality.symbol}</span>
+      <span ref={textMeasure} className={styles.qualityMeasure} aria-hidden="true">
+        {qualities.map(({ id, symbol }) => (
+          <span key={`symbol-${id}`} className={styles.qualitySymbol}>
+            {CHORD_NOTE_NAMES.map(note => note + symbol).join('\n')}
+          </span>
+        ))}
+        {qualities.map(({ id, displayName }) => (
+          <span key={id} className={styles.qualityName}>{displayName}</span>
         ))}
       </span>
       {palette === 'jazz' && (

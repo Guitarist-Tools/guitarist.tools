@@ -80,6 +80,7 @@
 
   .extensionField {
     --quality-card-min-width: var(--target-size);
+    --quality-card-padding: var(--space-1);
   }
 
   .qualityMeasure {
@@ -90,7 +91,7 @@
     block-size: 0;
     overflow: hidden;
     visibility: hidden;
-    white-space: nowrap;
+    white-space: pre;
   }
 
   .qualityMeasure > span {
@@ -100,7 +101,7 @@
   .qualityGrid {
     --quality-card-width: max(
       var(--quality-card-min-width),
-      calc(var(--quality-symbol-width, 5.125rem) + 2 * var(--quality-card-padding) + 2px)
+      calc(var(--quality-text-width, 5.125rem) + 2 * var(--quality-card-padding) + 2px)
     );
     display: grid;
     grid-template-columns: repeat(auto-fill, min(100%, var(--quality-card-width)));
@@ -138,7 +139,7 @@
     font-size: var(--text-md);
     font-weight: bold;
   }
-  .quality span {
+  .qualityName {
     font-size: var(--text-2xs);
     color: var(--text-secondary);
     line-height: var(--leading-tight);

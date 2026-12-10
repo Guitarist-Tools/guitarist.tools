@@ -196,50 +196,65 @@ test('stacks full-width chord panels and lets the page scroll through shapes on 
   }
 });
 
-test('aligns both extension groups in compact columns with room for accidentals', async ({ page }) => {
+test('keeps extension columns fixed across roots and fits symbols and names on one line', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/chords');
-  await page.getByRole('combobox', { name: 'Root', exact: true }).selectOption('3');
+  const root = page.getByRole('combobox', { name: 'Root', exact: true });
+  const roots = await root.locator('option').allTextContents();
   await page.getByRole('radio', { name: 'Jazz', exact: true }).click();
   await page.getByRole('radio', { name: 'Extensions', exact: true }).click();
   const quality = page.getByRole('group', { name: 'Quality', exact: true });
   const cards = quality.locator('label');
+  const cardWidths = new Set<number>();
+  let widest = 0;
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    const layout = await cards.evaluateAll(labels => labels.map(card => {
-      const symbol = card.querySelector('strong')!;
-      const bounds = card.getBoundingClientRect();
-      const text = document.createRange();
-      text.selectNodeContents(symbol);
-      return {
-        symbol: symbol.textContent!,
-        left: bounds.left,
-        top: bounds.top,
-        bottom: bounds.bottom,
-        width: bounds.width,
-        neededWidth: text.getBoundingClientRect().width + bounds.width - symbol.getBoundingClientRect().width,
-        fits: [...text.getClientRects()].every(rect => rect.left >= bounds.left && rect.right <= bounds.right),
-      };
-    }));
-    const upperRow = layout.filter(card => !/11|13/.test(card.symbol));
-    const lowerRow = layout.filter(card => /11|13/.test(card.symbol));
-    expect(upperRow.map(card => card.symbol)).toContain('E♭6/9');
-    expect(lowerRow.map(card => card.symbol)).toContain('E♭maj9(♯11)');
-    expect(Math.max(...upperRow.map(card => card.bottom))).toBeLessThan(Math.min(...lowerRow.map(card => card.top)));
-    expect(layout.filter(card => !card.fits)).toEqual([]);
-    const widest = Math.max(...layout.map(card => card.neededWidth));
-    const columns = new Set(layout.filter(card => card.top === layout[0].top).map(card => card.left));
-    expect(new Set(layout.map(card => card.width)).size).toBe(1);
-    expect(layout[0].width).toBeGreaterThanOrEqual(widest);
-    expect(layout[0].width).toBeLessThan(widest + 1);
-    expect(layout.every(card => columns.has(card.left))).toBe(true);
-    if (width === 1280) {
-      for (const row of [upperRow, lowerRow]) {
-        expect(new Set(row.map(card => card.top)).size).toBe(1);
+    let startingColumns: number[] | undefined;
+    for (const note of roots) {
+      await root.selectOption({ label: note });
+      const layout = await cards.evaluateAll(labels => labels.map(card => {
+        const bounds = card.getBoundingClientRect();
+        const text = Array.from(card.querySelectorAll('strong, span'), element => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const rects = [...range.getClientRects()];
+          return {
+            neededWidth: range.getBoundingClientRect().width + bounds.width - element.getBoundingClientRect().width,
+            fits: rects.length === 1 && rects[0].left >= bounds.left && rects[0].right <= bounds.right,
+          };
+        });
+        return {
+          symbol: card.querySelector('strong')!.textContent!,
+          left: bounds.left,
+          top: bounds.top,
+          bottom: bounds.bottom,
+          width: bounds.width,
+          neededWidth: Math.max(...text.map(item => item.neededWidth)),
+          fits: text.every(item => item.fits),
+        };
+      }));
+      const upperRow = layout.filter(card => !/11|13/.test(card.symbol));
+      const lowerRow = layout.filter(card => /11|13/.test(card.symbol));
+      expect(upperRow.map(card => card.symbol)).toContain(`${note}6/9`);
+      expect(lowerRow.map(card => card.symbol)).toContain(`${note}maj9(♯11)`);
+      expect(Math.max(...upperRow.map(card => card.bottom))).toBeLessThan(Math.min(...lowerRow.map(card => card.top)));
+      expect(layout.filter(card => !card.fits)).toEqual([]);
+      widest = Math.max(widest, ...layout.map(card => card.neededWidth));
+      layout.forEach(card => cardWidths.add(card.width));
+      const columns = layout.map(card => card.left);
+      const firstRowColumns = new Set(layout.filter(card => card.top === layout[0].top).map(card => card.left));
+      expect(columns.every(column => firstRowColumns.has(column))).toBe(true);
+      startingColumns ??= columns;
+      expect(columns).toEqual(startingColumns);
+      if (width === 1280) {
+        for (const row of [upperRow, lowerRow]) {
+          expect(new Set(row.map(card => card.top)).size).toBe(1);
+        }
       }
     }
   }
+  expect([...cardWidths]).toEqual([Math.ceil(widest)]);
 
   const lastNinth = quality.getByRole('radio', { name: 'Dominant 9 sus4', exact: true });
   await lastNinth.click();

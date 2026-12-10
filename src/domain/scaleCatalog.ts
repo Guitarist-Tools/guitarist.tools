@@ -45,11 +45,13 @@ export const CHORD_TONE_CHIPS: readonly ChordToneChipSpec[] = [
   { id: '5', label: '5', semitone: 7, group: 'core' },
   { id: 'b5', label: '♭5', semitone: 6, group: 'core' },
   { id: '#5', label: '♯5', semitone: 8, group: 'core' },
+  { id: 'bb7', label: '♭♭7', semitone: 9, group: 'core' },
   { id: 'b7', label: '♭7', semitone: 10, group: 'core' },
   { id: '7', label: '7', semitone: 11, group: 'core' },
   { id: 'b9', label: '♭9', semitone: 1, group: 'extension' },
   { id: '9', label: '9', semitone: 2, group: 'extension' },
   { id: '#9', label: '♯9', semitone: 3, group: 'extension' },
+  { id: 'b11', label: '♭11', semitone: 4, group: 'extension' },
   { id: '11', label: '11', semitone: 5, group: 'extension' },
   { id: '#11', label: '♯11', semitone: 6, group: 'extension' },
   { id: 'b13', label: '♭13', semitone: 8, group: 'extension' },
@@ -519,6 +521,24 @@ export function resolveChordToneHighlightPitchClasses(
     }
   }
   return out;
+}
+
+const CHORD_EXTENSIONS: Readonly<Record<string, string>> = { '2': '9', '4': '11', '6': '13' };
+
+/** Keep scale spelling on the buttons and preserve the pitches of saved enharmonic selections. */
+export function resolveChordToneControls(
+  collection: ResolvedHarmonicCollection,
+  savedDegrees: readonly string[],
+) {
+  const chordLabels = new Set(Array.from(collection.degreeLabelByPc.values(), (label) =>
+    label.replace(/\d+$/, (degree) => CHORD_EXTENSIONS[degree] ?? degree),
+  ));
+  const chips = CHORD_TONE_CHIPS.filter((chip) => chordLabels.has(chip.label));
+  const selectedPitches = resolveChordToneHighlightPitchClasses(collection.rootPc, savedDegrees);
+  const highlightedDegrees = chips
+    .filter((chip) => selectedPitches.has((collection.rootPc + chip.semitone) % 12))
+    .map((chip) => chip.id);
+  return { chips, highlightedDegrees };
 }
 
 /** Sanitizes an untrusted persisted `HarmonicSelection` payload cleanly. */

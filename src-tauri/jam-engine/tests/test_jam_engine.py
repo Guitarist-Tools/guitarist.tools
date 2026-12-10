@@ -85,7 +85,7 @@ def test_config_validation_clamps_ranges_and_rejects_unknown_roles() -> None:
 
 def test_session_caches_style_embeddings_and_resets_stream_state() -> None:
     backend = FakeMrt3Backend()
-    session = JamInferenceSession(backend)
+    session = JamInferenceSession(backend, async_style_embed=False)
     assert len(backend.embedded_prompts) == 1
 
     # Changing role without changing prompt must not re-embed style.
@@ -107,6 +107,80 @@ def test_session_caches_style_embeddings_and_resets_stream_state() -> None:
 
     session.reset()
     assert session.frames_generated == 0
+    session.close()
+
+
+def test_session_embeds_uncached_prompt_asynchronously_without_blocking() -> None:
+    gate = threading.Event()
+
+    class SlowStyleBackend(FakeMrt3Backend):
+        def embed_style(self, prompt: str) -> list[int]:
+            if prompt == "slow ambient pads":
+                gate.wait(timeout=2.0)
+            return super().embed_style(prompt)
+
+    backend = SlowStyleBackend()
+    session = JamInferenceSession(backend, async_style_embed=True)
+    try:
+        # Must return immediately while embed_style waits on gate.
+        session.apply_config({"prompt": "slow ambient pads"})
+        assert "slow ambient pads" not in backend.embedded_prompts
+        gate.set()
+        for _ in range(50):
+            if "slow ambient pads" in backend.embedded_prompts:
+                break
+            threading.Event().wait(0.01)
+        assert "slow ambient pads" in backend.embedded_prompts
+    finally:
+        gate.set()
+        session.close()
+
+
+def test_session_serializes_concurrent_async_and_sync_embed_style_calls() -> None:
+    entered_async = threading.Event()
+    release_async = threading.Event()
+    active_calls = 0
+    max_concurrent = 0
+    counter_lock = threading.Lock()
+
+    class TrackingBackend(FakeMrt3Backend):
+        def embed_style(self, prompt: str) -> list[int]:
+            nonlocal active_calls, max_concurrent
+            with counter_lock:
+                active_calls += 1
+                max_concurrent = max(max_concurrent, active_calls)
+            try:
+                if prompt == "async prompt":
+                    entered_async.set()
+                    release_async.wait(timeout=2.0)
+                return super().embed_style(prompt)
+            finally:
+                with counter_lock:
+                    active_calls -= 1
+
+    backend = TrackingBackend()
+    session = JamInferenceSession(backend, async_style_embed=True)
+    try:
+        session.apply_config({"prompt": "async prompt"})
+        assert entered_async.wait(timeout=2.0)
+
+        sync_done = threading.Event()
+
+        def _run_reset_sync() -> None:
+            session.apply_config({"prompt": "sync reset prompt", "resetState": True})
+            sync_done.set()
+
+        t = threading.Thread(target=_run_reset_sync, daemon=True)
+        t.start()
+        threading.Event().wait(0.05)
+        assert not sync_done.is_set()
+        release_async.set()
+        t.join(timeout=2.0)
+        assert sync_done.is_set()
+        assert max_concurrent == 1
+    finally:
+        release_async.set()
+        session.close()
 
 
 def test_tcp_server_round_trips_config_audio_reset_and_shutdown() -> None:

@@ -86,6 +86,7 @@ export interface JamEngineStatus {
   readonly supported: boolean;
   readonly platformNote: string | null;
   readonly chipName: string | null;
+  readonly realtimeRecommended: boolean;
   readonly pythonReady: boolean;
   readonly modelInstalled: boolean;
   readonly modelBytes: number;

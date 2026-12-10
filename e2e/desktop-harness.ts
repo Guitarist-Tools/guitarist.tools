@@ -564,6 +564,7 @@ export async function installDesktopHarness(page: Page): Promise<void> {
             supported: true,
             platformNote: null,
             chipName: 'Apple M3 Max',
+            realtimeRecommended: true,
             pythonReady: false,
             modelInstalled: false,
             modelBytes: 0,

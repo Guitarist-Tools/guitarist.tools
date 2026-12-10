@@ -26,6 +26,7 @@ pub struct JamEngineStatus {
     pub supported: bool,
     pub platform_note: Option<String>,
     pub chip_name: Option<String>,
+    pub realtime_recommended: bool,
     pub python_ready: bool,
     pub model_installed: bool,
     pub model_bytes: u64,
@@ -113,5 +114,43 @@ pub fn detect_chip_name() -> Option<String> {
     #[cfg(not(target_os = "macos"))]
     {
         None
+    }
+}
+
+/// Returns true when the Apple Silicon GPU matches Magenta's `< 40 ms/frame` real-time tier
+/// for `mrt3_base` (Max/Ultra chips, or M4 Pro and newer).
+pub fn is_realtime_recommended_chip(chip_name: Option<&str>) -> bool {
+    let Some(raw) = chip_name else {
+        return false;
+    };
+    let lower = raw.to_ascii_lowercase();
+    if lower.contains("max") || lower.contains("ultra") {
+        return true;
+    }
+    // M4 Pro and M5+ Pro/Max meet real-time streaming per Magenta's benchmark matrix.
+    for generation in 4_u32..=9 {
+        let pro_tag = format!("m{generation} pro");
+        if lower.contains(&pro_tag) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_realtime_recommended_chip;
+
+    #[test]
+    fn classifies_apple_silicon_chips_against_mrt3_realtime_tier() {
+        assert!(!is_realtime_recommended_chip(Some("Apple M1 Pro")));
+        assert!(!is_realtime_recommended_chip(Some("Apple M2 Pro")));
+        assert!(!is_realtime_recommended_chip(Some("Apple M3")));
+        assert!(!is_realtime_recommended_chip(Some("Apple M4")));
+        assert!(is_realtime_recommended_chip(Some("Apple M2 Max")));
+        assert!(is_realtime_recommended_chip(Some("Apple M3 Max")));
+        assert!(is_realtime_recommended_chip(Some("Apple M4 Pro")));
+        assert!(is_realtime_recommended_chip(Some("Apple M5 Max")));
+        assert!(!is_realtime_recommended_chip(None));
     }
 }

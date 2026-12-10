@@ -475,12 +475,7 @@ impl DeviceSyncManager {
             .get("job")
             .cloned()
             .ok_or_else(|| "Song manifest missing job metadata".to_string())?;
-        let song_title = job
-            .get("title")
-            .and_then(Value::as_str)
-            .or_else(|| job.get("originalFilename").and_then(Value::as_str))
-            .unwrap_or("Song")
-            .to_string();
+        let song_title = resolve_song_title(&job);
 
         let job_dir = storage.synced_tracks_dir().join(job_id);
         let stems_dir = job_dir.join("stems");
@@ -588,6 +583,21 @@ impl DeviceSyncManager {
             handle.stop_flag.store(true, Ordering::Relaxed);
         }
     }
+}
+
+fn resolve_song_title(job: &Value) -> String {
+    job.get("song_title")
+        .or_else(|| job.get("title"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            job.get("original_filename")
+                .or_else(|| job.get("originalFilename"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or("Song")
+        .to_string()
 }
 
 fn extract_stem_download_list(job: &Value) -> Vec<(String, String)> {
@@ -759,9 +769,11 @@ const fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::{
-        ct_eq, generate_hex_token, generate_six_digit_pin, http::is_safe_segment,
-        parse_host_and_pin,
+        ct_eq, extract_stem_download_list, generate_hex_token, generate_six_digit_pin,
+        http::is_safe_segment, parse_host_and_pin, resolve_song_title,
     };
 
     #[test]
@@ -773,6 +785,51 @@ mod tests {
         let (h2, p2) = parse_host_and_pin("http://10.0.0.5:9000/", "482 917");
         assert_eq!(h2, "10.0.0.5:9000");
         assert_eq!(p2, "482917");
+    }
+
+    #[test]
+    fn resolves_snake_case_and_camel_case_song_titles() {
+        assert_eq!(
+            resolve_song_title(&json!({
+                "song_title": "The Trooper",
+                "original_filename": "trooper.mp4"
+            })),
+            "The Trooper"
+        );
+        assert_eq!(
+            resolve_song_title(&json!({
+                "song_title": "   ",
+                "original_filename": "Holy Diver.mp3"
+            })),
+            "Holy Diver.mp3"
+        );
+        assert_eq!(
+            resolve_song_title(&json!({
+                "title": "Run To The Hills"
+            })),
+            "Run To The Hills"
+        );
+        assert_eq!(resolve_song_title(&json!({})), "Song");
+    }
+
+    #[test]
+    fn extracts_tracks_engine_stem_download_list() {
+        let job = json!({
+            "stems": [
+                { "id": "lead_guitar", "filename": "lead_guitar.wav", "format": "wav" },
+                { "id": "rhythm_guitar", "filename": "rhythm_guitar.wav", "format": "wav" },
+                { "id": "bad", "filename": "../escape.wav" }
+            ]
+        });
+        let stems = extract_stem_download_list(&job);
+        assert_eq!(
+            stems,
+            vec![
+                ("lead_guitar".to_string(), "lead_guitar.wav".to_string()),
+                ("rhythm_guitar".to_string(), "rhythm_guitar.wav".to_string()),
+                ("bad".to_string(), "bad.mp3".to_string()),
+            ]
+        );
     }
 
     #[test]

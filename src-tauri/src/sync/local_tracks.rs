@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::storage::DesktopStorage;
 
 use super::http::{
-    content_type_for_name, is_safe_segment, percent_decode, read_http_request,
+    content_type_for_name, find_artwork_in_dir, is_safe_segment, percent_decode, read_http_request,
     stream_file_response, write_cors_preflight, write_json_response,
 };
 
@@ -198,11 +198,12 @@ fn handle_job_route(
             Err(err) => write_json_response(stream, 400, "Bad Request", &json!({ "detail": err })),
         },
         ("GET", 3) if segments[2] == "artwork" => {
-            if let Some(art_path) = find_artwork_file(&storage.synced_tracks_dir().join(&job_id)) {
+            if let Some(art_path) = find_artwork_in_dir(&storage.synced_tracks_dir().join(&job_id))
+            {
                 let name = art_path
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .unwrap_or("cover.jpg");
+                    .unwrap_or("artwork.jpg");
                 stream_file_response(stream, &art_path, content_type_for_name(name), range);
             } else {
                 write_json_response(
@@ -214,12 +215,13 @@ fn handle_job_route(
             }
         }
         ("GET", 3) if segments[2] == "beat-map" => {
-            let beat_path = storage
-                .synced_tracks_dir()
-                .join(&job_id)
-                .join("beat-map.json");
-            if beat_path.is_file() {
-                stream_file_response(stream, &beat_path, "application/json; charset=utf-8", None);
+            let job_dir = storage.synced_tracks_dir().join(&job_id);
+            let beat_path = ["beat-map.json", "beat_map.json"]
+                .iter()
+                .map(|name| job_dir.join(name))
+                .find(|path| path.is_file());
+            if let Some(path) = beat_path {
+                stream_file_response(stream, &path, "application/json; charset=utf-8", None);
             } else {
                 write_json_response(
                     stream,
@@ -278,16 +280,6 @@ fn resolve_local_stem(stems_dir: &Path, stem_key: &str) -> Option<PathBuf> {
         let candidate = stems_dir.join(format!("{stem_key}.{ext}"));
         if candidate.is_file() {
             return Some(candidate);
-        }
-    }
-    None
-}
-
-fn find_artwork_file(job_dir: &Path) -> Option<PathBuf> {
-    for candidate in ["cover.jpg", "cover.jpeg", "cover.png", "cover.webp"] {
-        let p = job_dir.join(candidate);
-        if p.is_file() {
-            return Some(p);
         }
     }
     None

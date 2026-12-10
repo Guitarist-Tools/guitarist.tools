@@ -20,8 +20,8 @@ use crate::storage::DesktopStorage;
 use crate::tracks::TracksEngineManager;
 
 use super::http::{
-    content_type_for_name, http_json_request, is_safe_segment, percent_decode, read_http_request,
-    stream_file_response, write_cors_preflight, write_json_response,
+    content_type_for_name, find_artwork_in_dir, http_json_request, is_safe_segment, percent_decode,
+    read_http_request, stream_file_response, write_cors_preflight, write_json_response,
 };
 use super::merge::{merge_practice_documents, merge_tab_libraries};
 use super::{ct_eq, generate_hex_token, generate_six_digit_pin};
@@ -391,6 +391,14 @@ fn verify_bearer(header: Option<&str>, state: &Mutex<LanServerState>) -> bool {
     })
 }
 
+fn fetch_jobs_from_tracks_api(api_url: &str) -> Result<Vec<Value>, String> {
+    let (code, val) = http_json_request(api_url, "GET", "/jobs", None, None)?;
+    if code != 200 {
+        return Err(format!("Tracks API /jobs returned HTTP {code}"));
+    }
+    Ok(val.as_array().cloned().unwrap_or_default())
+}
+
 fn fetch_tracks_api_jobs(
     app: &AppHandle,
     storage: &DesktopStorage,
@@ -400,13 +408,21 @@ fn fetch_tracks_api_jobs(
     let api_url = if status.running {
         status.api_url?
     } else {
-        tracks_mgr.ensure_started(app, storage).ok()?.api_url?
+        match tracks_mgr.ensure_started(app, storage) {
+            Ok(started) => started.api_url?,
+            Err(err) => {
+                eprintln!("[sync] Failed starting tracks engine for song sync: {err}");
+                return None;
+            }
+        }
     };
-    let (code, val) = http_json_request(&api_url, "GET", "/jobs", None, None).ok()?;
-    if code != 200 {
-        return None;
+    match fetch_jobs_from_tracks_api(&api_url) {
+        Ok(jobs) => Some((api_url, jobs)),
+        Err(err) => {
+            eprintln!("[sync] Failed fetching desktop songs from {api_url}: {err}");
+            None
+        }
     }
-    Some((api_url, val.as_array().cloned().unwrap_or_default()))
 }
 
 fn collect_desktop_songs(
@@ -417,79 +433,111 @@ fn collect_desktop_songs(
     let Some((_, jobs)) = fetch_tracks_api_jobs(app, storage, tracks_mgr) else {
         return Vec::new();
     };
-    let tracks_dir = storage.tracks_dir();
-    let mut out = Vec::new();
-    for job in jobs {
-        if job.get("status").and_then(Value::as_str) != Some("completed") {
-            continue;
-        }
-        let Some(id) = job.get("id").and_then(Value::as_str) else {
-            continue;
-        };
-        if !is_safe_segment(id) {
-            continue;
-        }
-        let title = job
-            .get("song_title")
-            .or_else(|| job.get("title"))
-            .and_then(Value::as_str)
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| {
-                job.get("original_filename")
-                    .or_else(|| job.get("originalFilename"))
-                    .and_then(Value::as_str)
-            })
-            .unwrap_or("Untitled Song")
-            .to_string();
-        let artist = job
-            .get("artist")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let duration_seconds = job
-            .get("duration_seconds")
-            .or_else(|| job.get("durationSeconds"))
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0);
-        let stems = job.get("stems").and_then(Value::as_array);
-        let stem_count = stems.map_or(0, Vec::len);
-        let job_dir = tracks_dir.join(id);
-        let total_bytes = dir_file_bytes(&job_dir.join("stems"));
-        let has_artwork = job
-            .get("has_artwork")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-            || find_file_in_dir(
-                &job_dir,
-                &["cover.jpg", "cover.jpeg", "cover.png", "cover.webp"],
-            )
-            .is_some();
-        let has_beat_map = job
-            .get("beat_map_status")
-            .and_then(Value::as_str)
-            .is_some_and(|s| s == "ready")
-            || job_dir.join("beat_map.json").is_file()
-            || job_dir.join("beat-map.json").is_file();
-        let mode = job
-            .get("mode")
-            .and_then(Value::as_str)
-            .unwrap_or("fast")
-            .to_string();
+    summarize_desktop_jobs(&jobs, &storage.tracks_dir())
+}
 
-        out.push(RemoteSongSummary {
-            id: id.to_string(),
-            title,
-            artist,
-            duration_seconds,
-            stem_count,
-            total_bytes,
-            has_artwork,
-            has_beat_map,
-            mode,
-            synced_locally: false,
-        });
+/// Converts raw `tracks-engine` job records and on-disk track directories into syncable song summaries.
+pub fn summarize_desktop_jobs(jobs: &[Value], tracks_dir: &Path) -> Vec<RemoteSongSummary> {
+    jobs.iter()
+        .filter_map(|job| summarize_single_job(job, tracks_dir))
+        .collect()
+}
+
+fn summarize_single_job(job: &Value, tracks_dir: &Path) -> Option<RemoteSongSummary> {
+    if job.get("status").and_then(Value::as_str) != Some("completed") {
+        return None;
     }
-    out
+    let id = job.get("id").and_then(Value::as_str)?;
+    if !is_safe_segment(id) {
+        return None;
+    }
+
+    let title = job
+        .get("song_title")
+        .or_else(|| job.get("title"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            job.get("original_filename")
+                .or_else(|| job.get("originalFilename"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or("Untitled Song")
+        .to_string();
+    let artist = job
+        .get("artist")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let duration_seconds = job
+        .get("duration_seconds")
+        .or_else(|| job.get("durationSeconds"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let stems = job.get("stems").and_then(Value::as_array);
+    let stem_count = stems.map_or(0, Vec::len);
+    let job_dir = tracks_dir.join(id);
+    let disk_bytes = dir_file_bytes(&job_dir.join("stems"));
+    let total_bytes = if disk_bytes > 0 {
+        disk_bytes
+    } else {
+        stems.map_or(0, |list| {
+            list.iter()
+                .filter_map(|s| s.get("size_bytes").and_then(Value::as_u64))
+                .sum()
+        })
+    };
+    let has_artwork = job
+        .get("has_artwork")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || find_artwork_in_dir(&job_dir).is_some();
+    let has_beat_map = job
+        .get("beat_map_status")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s == "ready")
+        || job_dir.join("beat_map.json").is_file()
+        || job_dir.join("beat-map.json").is_file();
+    let mode = job
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or("fast")
+        .to_string();
+
+    Some(RemoteSongSummary {
+        id: id.to_string(),
+        title,
+        artist,
+        duration_seconds,
+        stem_count,
+        total_bytes,
+        has_artwork,
+        has_beat_map,
+        mode,
+        synced_locally: false,
+    })
+}
+
+fn load_job_beat_map(api_url: &str, job_id: &str, job_dir: &Path) -> Option<Value> {
+    http_json_request(
+        api_url,
+        "GET",
+        &format!("/jobs/{job_id}/beat-map"),
+        None,
+        None,
+    )
+    .ok()
+    .filter(|(code, _)| *code == 200)
+    .map(|(_, v)| v)
+    .or_else(|| read_beat_map_from_disk(job_dir))
+}
+
+fn read_beat_map_from_disk(job_dir: &Path) -> Option<Value> {
+    ["beat_map.json", "beat-map.json"].iter().find_map(|name| {
+        let raw = fs::read_to_string(job_dir.join(name)).ok()?;
+        serde_json::from_str::<Value>(&raw).ok()
+    })
 }
 
 fn handle_song_subroute(
@@ -508,16 +556,7 @@ fn handle_song_subroute(
                     .into_iter()
                     .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
             {
-                let beat_map = http_json_request(
-                    &api_url,
-                    "GET",
-                    &format!("/jobs/{job_id}/beat-map"),
-                    None,
-                    None,
-                )
-                .ok()
-                .filter(|(code, _)| *code == 200)
-                .map(|(_, v)| v);
+                let beat_map = load_job_beat_map(&api_url, job_id, &job_dir);
                 write_json_response(
                     stream,
                     200,
@@ -534,14 +573,11 @@ fn handle_song_subroute(
             );
         }
         ["artwork"] => {
-            if let Some(art) = find_file_in_dir(
-                &job_dir,
-                &["cover.jpg", "cover.jpeg", "cover.png", "cover.webp"],
-            ) {
+            if let Some(art) = find_artwork_in_dir(&job_dir) {
                 let name = art
                     .file_name()
                     .and_then(|n| n.to_str())
-                    .unwrap_or("cover.jpg");
+                    .unwrap_or("artwork.jpg");
                 stream_file_response(stream, &art, content_type_for_name(name), None);
             } else {
                 write_json_response(
@@ -566,7 +602,11 @@ fn handle_song_subroute(
             let stem_path = resolve_stem_file(&job_dir, &stem_name);
             match stem_path {
                 Some(path) => {
-                    stream_file_response(stream, &path, content_type_for_name(&stem_name), None);
+                    let resolved_name = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&stem_name);
+                    stream_file_response(stream, &path, content_type_for_name(resolved_name), None);
                 }
                 None => write_json_response(
                     stream,
@@ -604,16 +644,6 @@ fn resolve_stem_file(job_dir: &Path, stem_name: &str) -> Option<PathBuf> {
     None
 }
 
-fn find_file_in_dir(dir: &Path, candidates: &[&str]) -> Option<PathBuf> {
-    for name in candidates {
-        let p = dir.join(name);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    None
-}
-
 fn dir_file_bytes(dir: &Path) -> u64 {
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
@@ -624,4 +654,216 @@ fn dir_file_bytes(dir: &Path) -> u64 {
         .filter(fs::Metadata::is_file)
         .map(|m| m.len())
         .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::net::TcpListener;
+    use std::thread;
+
+    use serde_json::json;
+
+    use super::{
+        fetch_jobs_from_tracks_api, load_job_beat_map, resolve_stem_file, summarize_desktop_jobs,
+    };
+    use crate::sync::http::{read_http_request, write_json_response};
+
+    fn make_temp_dir(prefix: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "{prefix}_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("time")
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn summarizes_completed_tracks_engine_jobs_with_artwork_stems_and_beat_map() {
+        let tracks_dir = make_temp_dir("gt_sync_songs");
+        let trooper_dir = tracks_dir.join("18f83bf0f054");
+        fs::create_dir_all(trooper_dir.join("stems")).expect("mkdir stems");
+        fs::write(trooper_dir.join("artwork.jpg"), b"fakejpg").expect("write artwork");
+        fs::write(trooper_dir.join("beat_map.json"), r#"{"median_bpm":160.0}"#)
+            .expect("write beat_map");
+        fs::write(trooper_dir.join("stems/lead_guitar.wav"), vec![0u8; 1024]).expect("write stem");
+        fs::write(trooper_dir.join("stems/drums.wav"), vec![0u8; 2048]).expect("write stem");
+
+        let jobs = vec![
+            json!({
+                "id": "18f83bf0f054",
+                "status": "completed",
+                "song_title": "The Trooper",
+                "artist": "Iron Maiden",
+                "original_filename": "Iron Maiden - The Trooper.mp4",
+                "duration_seconds": 252.5,
+                "mode": "ensemble",
+                "has_artwork": false,
+                "beat_map_status": "none",
+                "stems": [
+                    { "id": "lead_guitar", "filename": "lead_guitar.wav", "size_bytes": 1024 },
+                    { "id": "drums", "filename": "drums.wav", "size_bytes": 2048 }
+                ]
+            }),
+            json!({
+                "id": "fallback01",
+                "status": "completed",
+                "song_title": "   ",
+                "original_filename": "Holy Diver.mp3",
+                "duration_seconds": 351.0,
+                "mode": "fast_6stem",
+                "has_artwork": true,
+                "beat_map_status": "ready",
+                "stems": [
+                    { "id": "guitar", "filename": "guitar.mp3", "size_bytes": 4096 }
+                ]
+            }),
+            json!({
+                "id": "queued01",
+                "status": "queued",
+                "song_title": "Still Processing"
+            }),
+            json!({
+                "id": "../escape",
+                "status": "completed",
+                "song_title": "Unsafe"
+            }),
+        ];
+
+        let summaries = summarize_desktop_jobs(&jobs, &tracks_dir);
+        assert_eq!(summaries.len(), 2);
+
+        let first = &summaries[0];
+        assert_eq!(first.id, "18f83bf0f054");
+        assert_eq!(first.title, "The Trooper");
+        assert_eq!(first.artist, "Iron Maiden");
+        assert_eq!(first.stem_count, 2);
+        assert_eq!(first.total_bytes, 3072);
+        assert!(first.has_artwork);
+        assert!(first.has_beat_map);
+        assert_eq!(first.mode, "ensemble");
+        assert!(!first.synced_locally);
+
+        let second = &summaries[1];
+        assert_eq!(second.id, "fallback01");
+        assert_eq!(second.title, "Holy Diver.mp3");
+        assert_eq!(second.total_bytes, 4096);
+        assert!(second.has_artwork);
+        assert!(second.has_beat_map);
+
+        let _ = fs::remove_dir_all(&tracks_dir);
+    }
+
+    #[test]
+    fn fetch_jobs_from_tracks_api_hits_prefixed_api_jobs_endpoint() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock tracks-engine");
+        let port = listener.local_addr().expect("addr").port();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let req = read_http_request(&mut stream).expect("read req");
+            if req.path == "/api/jobs" {
+                write_json_response(
+                    &mut stream,
+                    200,
+                    "OK",
+                    &json!([
+                        {
+                            "id": "song1",
+                            "status": "completed",
+                            "song_title": "Paranoid",
+                            "artist": "Black Sabbath",
+                            "original_filename": "paranoid.mp3",
+                            "duration_seconds": 170.0,
+                            "mode": "ensemble",
+                            "stems": [{ "id": "guitar", "filename": "guitar.wav", "size_bytes": 512 }]
+                        }
+                    ]),
+                );
+            } else {
+                write_json_response(
+                    &mut stream,
+                    404,
+                    "Not Found",
+                    &json!({ "detail": format!("Unexpected path {}", req.path) }),
+                );
+            }
+        });
+
+        let api_url = format!("http://127.0.0.1:{port}/api");
+        let jobs = fetch_jobs_from_tracks_api(&api_url).expect("fetch from /api/jobs");
+        server.join().expect("server thread");
+
+        let tracks_dir = make_temp_dir("gt_sync_api_jobs");
+        let summaries = summarize_desktop_jobs(&jobs, &tracks_dir);
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].title, "Paranoid");
+        assert_eq!(summaries[0].artist, "Black Sabbath");
+        assert_eq!(summaries[0].total_bytes, 512);
+
+        let _ = fs::remove_dir_all(&tracks_dir);
+    }
+
+    #[test]
+    fn load_job_beat_map_uses_prefixed_api_and_falls_back_to_disk() {
+        let job_dir = make_temp_dir("gt_sync_beatmap");
+        fs::write(job_dir.join("beat_map.json"), r#"{"median_bpm":128.0}"#)
+            .expect("write beat_map.json");
+
+        // Case 1: API serves /api/jobs/{id}/beat-map -> returns API payload.
+        let listener_ok = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port_ok = listener_ok.local_addr().expect("addr").port();
+        let server_ok = thread::spawn(move || {
+            let (mut stream, _) = listener_ok.accept().expect("accept");
+            let req = read_http_request(&mut stream).expect("req");
+            assert_eq!(req.path, "/api/jobs/abc/beat-map");
+            write_json_response(&mut stream, 200, "OK", &json!({ "median_bpm": 144.0 }));
+        });
+        let from_api =
+            load_job_beat_map(&format!("http://127.0.0.1:{port_ok}/api"), "abc", &job_dir)
+                .expect("beat map from api");
+        server_ok.join().expect("join ok");
+        assert_eq!(from_api["median_bpm"], 144.0);
+
+        // Case 2: API returns 404 -> falls back to disk beat_map.json.
+        let listener_404 = TcpListener::bind("127.0.0.1:0").expect("bind 404");
+        let port_404 = listener_404.local_addr().expect("addr 404").port();
+        let server_404 = thread::spawn(move || {
+            let (mut stream, _) = listener_404.accept().expect("accept");
+            let _ = read_http_request(&mut stream).expect("req");
+            write_json_response(
+                &mut stream,
+                404,
+                "Not Found",
+                &json!({ "detail": "missing" }),
+            );
+        });
+        let from_disk =
+            load_job_beat_map(&format!("http://127.0.0.1:{port_404}/api"), "abc", &job_dir)
+                .expect("beat map from disk fallback");
+        server_404.join().expect("join 404");
+        assert_eq!(from_disk["median_bpm"], 128.0);
+
+        let _ = fs::remove_dir_all(&job_dir);
+    }
+
+    #[test]
+    fn resolve_stem_file_handles_exact_filename_and_logical_stem_id() {
+        let job_dir = make_temp_dir("gt_sync_stem_resolve");
+        fs::create_dir_all(job_dir.join("stems")).expect("mkdir");
+        fs::write(job_dir.join("stems/lead_guitar.wav"), b"wav").expect("write wav");
+
+        assert!(resolve_stem_file(&job_dir, "lead_guitar.wav").is_some());
+        assert_eq!(
+            resolve_stem_file(&job_dir, "lead_guitar")
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())),
+            Some("lead_guitar.wav".to_string())
+        );
+        assert!(resolve_stem_file(&job_dir, "missing_stem").is_none());
+
+        let _ = fs::remove_dir_all(&job_dir);
+    }
 }

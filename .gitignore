@@ -12,6 +12,8 @@ dist
 dist-ssr
 dist-portable
 dist-runtime
+dist-gpui-web
+dist-gpui-desktop
 playwright-report
 test-results
 src-tauri/target
@@ -20,6 +22,11 @@ src-tauri/gen/android/app/src/main/jniLibs/
 src-tauri/gen/android/app/src/main/assets/
 src-tauri/gen/apple/assets/
 src-tauri/gen/apple/Externals/
+mobile/android-gpui/.gradle/
+mobile/android-gpui/build/
+mobile/android-gpui/app/build/
+mobile/android-gpui/app/src/main/jniLibs/
+mobile/android-gpui/app/src/main/assets/gpui/
 src-tauri/appimage-libs/
 src-tauri/sidecars/*
 !src-tauri/sidecars/.gitkeep

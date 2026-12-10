@@ -1,0 +1,386 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0CF45E6D0D6F8689DD3FE075 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 582370A21B45E2D411021A7A /* CoreGraphics.framework */; };
+		421E41D45D8854DD093AC943 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 278E633C6086A535E0B3465A /* QuartzCore.framework */; };
+		4B6F2F33EAD27458A6001088 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A8809EF86808F106206EC5C /* AVFoundation.framework */; };
+		4F790137A5DE0EBC9B913ED1 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 13A077904AEFE25EF4981596 /* Foundation.framework */; };
+		61EC97E471E0EBAC7DAEC9F0 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8B8ABD25FE57E517750BDD47 /* UIKit.framework */; };
+		8DF78D4F3C876FFE6E7291F2 /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0A04C45356F2ED03E28CC854 /* CoreAudio.framework */; };
+		C119460706187C93696FB75D /* CoreFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4B692CB5239DEEB7C4BDA516 /* CoreFoundation.framework */; };
+		C2C542FEDB78CD1B96476727 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A15EF4D2C2A60F80235FD9FA /* Metal.framework */; };
+		CC7D299E020CA35B2A69E744 /* CoreVideo.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 819877D5BFCFC30C1DDD61ED /* CoreVideo.framework */; };
+		CFFFD6C20ABFA3B24989B8D7 /* libc++.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = FE336C2E547D8EA5770CD9A8 /* libc++.tbd */; };
+		D44403D655E365151A7F9FDE /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 95D609AC87255008CC65C45B /* Security.framework */; };
+		D65BAF24A92C2692C4A2D7F9 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB3A2CF653B5B71E5F364246 /* AudioToolbox.framework */; };
+		D71F746EF544A986BEE96ACE /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = F07201FD267FA36C9EBB2BF8 /* main.m */; };
+		E46776C55B92E85984331ACD /* CoreText.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EEFAC88AAC103B9D3C86A498 /* CoreText.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0A04C45356F2ED03E28CC854 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
+		13A077904AEFE25EF4981596 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		278E633C6086A535E0B3465A /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		4B692CB5239DEEB7C4BDA516 /* CoreFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreFoundation.framework; path = System/Library/Frameworks/CoreFoundation.framework; sourceTree = SDKROOT; };
+		582370A21B45E2D411021A7A /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		7A8809EF86808F106206EC5C /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		819877D5BFCFC30C1DDD61ED /* CoreVideo.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreVideo.framework; path = System/Library/Frameworks/CoreVideo.framework; sourceTree = SDKROOT; };
+		8B8ABD25FE57E517750BDD47 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		95D609AC87255008CC65C45B /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		A15EF4D2C2A60F80235FD9FA /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		BB3A2CF653B5B71E5F364246 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
+		D41D297DE6757BD50371D9E3 /* GuitaristToolsGPUI.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = GuitaristToolsGPUI.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		EEFAC88AAC103B9D3C86A498 /* CoreText.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreText.framework; path = System/Library/Frameworks/CoreText.framework; sourceTree = SDKROOT; };
+		F07201FD267FA36C9EBB2BF8 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		FE336C2E547D8EA5770CD9A8 /* libc++.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = "libc++.tbd"; path = "usr/lib/libc++.tbd"; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		9FE40CA07BA92246981E17D0 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				61EC97E471E0EBAC7DAEC9F0 /* UIKit.framework in Frameworks */,
+				4F790137A5DE0EBC9B913ED1 /* Foundation.framework in Frameworks */,
+				C2C542FEDB78CD1B96476727 /* Metal.framework in Frameworks */,
+				421E41D45D8854DD093AC943 /* QuartzCore.framework in Frameworks */,
+				0CF45E6D0D6F8689DD3FE075 /* CoreGraphics.framework in Frameworks */,
+				E46776C55B92E85984331ACD /* CoreText.framework in Frameworks */,
+				CC7D299E020CA35B2A69E744 /* CoreVideo.framework in Frameworks */,
+				C119460706187C93696FB75D /* CoreFoundation.framework in Frameworks */,
+				4B6F2F33EAD27458A6001088 /* AVFoundation.framework in Frameworks */,
+				D65BAF24A92C2692C4A2D7F9 /* AudioToolbox.framework in Frameworks */,
+				8DF78D4F3C876FFE6E7291F2 /* CoreAudio.framework in Frameworks */,
+				D44403D655E365151A7F9FDE /* Security.framework in Frameworks */,
+				CFFFD6C20ABFA3B24989B8D7 /* libc++.tbd in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1AE132177A793883B6FD8899 = {
+			isa = PBXGroup;
+			children = (
+				4A91117325566AF2E70434E0 /* Sources */,
+				E4F29CA5B5127E040DABBDCB /* Frameworks */,
+				FC71171225D73D2AEABA01E6 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4A91117325566AF2E70434E0 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				F07201FD267FA36C9EBB2BF8 /* main.m */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		E4F29CA5B5127E040DABBDCB /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				BB3A2CF653B5B71E5F364246 /* AudioToolbox.framework */,
+				7A8809EF86808F106206EC5C /* AVFoundation.framework */,
+				0A04C45356F2ED03E28CC854 /* CoreAudio.framework */,
+				4B692CB5239DEEB7C4BDA516 /* CoreFoundation.framework */,
+				582370A21B45E2D411021A7A /* CoreGraphics.framework */,
+				EEFAC88AAC103B9D3C86A498 /* CoreText.framework */,
+				819877D5BFCFC30C1DDD61ED /* CoreVideo.framework */,
+				13A077904AEFE25EF4981596 /* Foundation.framework */,
+				FE336C2E547D8EA5770CD9A8 /* libc++.tbd */,
+				A15EF4D2C2A60F80235FD9FA /* Metal.framework */,
+				278E633C6086A535E0B3465A /* QuartzCore.framework */,
+				95D609AC87255008CC65C45B /* Security.framework */,
+				8B8ABD25FE57E517750BDD47 /* UIKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		FC71171225D73D2AEABA01E6 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D41D297DE6757BD50371D9E3 /* GuitaristToolsGPUI.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		041700C6F5168CA5CF39459D /* GuitaristToolsGPUI */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 493ABDC91FF4215DA30CE694 /* Build configuration list for PBXNativeTarget "GuitaristToolsGPUI" */;
+			buildPhases = (
+				535C7B1EE7947950C9E2BBF9 /* Sources */,
+				9FE40CA07BA92246981E17D0 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GuitaristToolsGPUI;
+			packageProductDependencies = (
+			);
+			productName = GuitaristToolsGPUI;
+			productReference = D41D297DE6757BD50371D9E3 /* GuitaristToolsGPUI.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B823EF51A35E538A82D69C45 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					041700C6F5168CA5CF39459D = {
+						DevelopmentTeam = "";
+					};
+				};
+			};
+			buildConfigurationList = 16B50C0AB615512611243D9B /* Build configuration list for PBXProject "GuitaristToolsGPUI" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 1AE132177A793883B6FD8899;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FC71171225D73D2AEABA01E6 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				041700C6F5168CA5CF39459D /* GuitaristToolsGPUI */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		535C7B1EE7947950C9E2BBF9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D71F746EF544A986BEE96ACE /* main.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		3B34E9379B12FE569134C96B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 2.16.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "Guitarist Tools";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.9;
+			};
+			name = Release;
+		};
+		4C0D7C6DCEA41AAB5751CDEF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../../crates/guitarist-gpui/target/aarch64-apple-ios/release",
+					"$(PROJECT_DIR)/../../crates/guitarist-gpui/target/aarch64-apple-ios/debug",
+					"$(PROJECT_DIR)/../../crates/guitarist-gpui/target/aarch64-apple-ios-sim/debug",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lguitarist_gpui",
+					"-ObjC",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = tools.guitarist.gpui;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		815B6F86EC454C10D2DF1499 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_BITCODE = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 2.16.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "Guitarist Tools";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.9;
+			};
+			name = Debug;
+		};
+		E9833D92E660B8780CF80CF5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/../../crates/guitarist-gpui/target/aarch64-apple-ios/release",
+					"$(PROJECT_DIR)/../../crates/guitarist-gpui/target/aarch64-apple-ios/debug",
+					"$(PROJECT_DIR)/../../crates/guitarist-gpui/target/aarch64-apple-ios-sim/debug",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lguitarist_gpui",
+					"-ObjC",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = tools.guitarist.gpui;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		16B50C0AB615512611243D9B /* Build configuration list for PBXProject "GuitaristToolsGPUI" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				815B6F86EC454C10D2DF1499 /* Debug */,
+				3B34E9379B12FE569134C96B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		493ABDC91FF4215DA30CE694 /* Build configuration list for PBXNativeTarget "GuitaristToolsGPUI" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E9833D92E660B8780CF80CF5 /* Debug */,
+				4C0D7C6DCEA41AAB5751CDEF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = B823EF51A35E538A82D69C45 /* Project object */;
+}

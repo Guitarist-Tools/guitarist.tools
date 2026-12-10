@@ -1,0 +1,50 @@
+name: GuitaristToolsGPUI
+options:
+  bundleIdPrefix: tools.guitarist
+  deploymentTarget:
+    iOS: "15.0"
+  xcodeVersion: "15.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: ""
+    PRODUCT_NAME: "Guitarist Tools"
+    MARKETING_VERSION: "2.16.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.9"
+    ENABLE_BITCODE: NO
+targets:
+  GuitaristToolsGPUI:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Sources
+    info:
+      path: Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tools.guitarist.gpui
+        INFOPLIST_FILE: Info.plist
+        LIBRARY_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(PROJECT_DIR)/../../crates/guitarist-gpui/target/aarch64-apple-ios/release"
+          - "$(PROJECT_DIR)/../../crates/guitarist-gpui/target/aarch64-apple-ios/debug"
+          - "$(PROJECT_DIR)/../../crates/guitarist-gpui/target/aarch64-apple-ios-sim/debug"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lguitarist_gpui"
+          - "-ObjC"
+    dependencies:
+      - sdk: UIKit.framework
+      - sdk: Foundation.framework
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework
+      - sdk: CoreGraphics.framework
+      - sdk: CoreText.framework
+      - sdk: CoreVideo.framework
+      - sdk: CoreFoundation.framework
+      - sdk: AVFoundation.framework
+      - sdk: AudioToolbox.framework
+      - sdk: CoreAudio.framework
+      - sdk: Security.framework
+      - sdk: libc++.tbd

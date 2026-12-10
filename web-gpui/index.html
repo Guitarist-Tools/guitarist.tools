@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>guitarist.tools — Pure-Rust GPUI Web Studio</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0c0c0e;
+        color: #f4f4f5;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      #gpui-boot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: #0c0c0e;
+        z-index: 10;
+        transition: opacity 180ms ease;
+      }
+      #gpui-boot-splash.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .boot-title {
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .boot-sub {
+        font-size: 12px;
+        color: #a1a1aa;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="gpui-boot-splash" role="status" aria-live="polite">
+      <div class="boot-title">guitarist.tools</div>
+      <div class="boot-sub">Loading Pure-Rust GPUI WebAssembly Engine…</div>
+    </div>
+    <script type="module">
+      import init, { push_web_audio_pcm } from "./pkg/guitarist_gpui.js";
+      import { attachWebAudioBridge } from "./audio-bridge.js";
+
+      async function boot() {
+        try {
+          await init();
+          attachWebAudioBridge(push_web_audio_pcm);
+          const splash = document.getElementById("gpui-boot-splash");
+          if (splash) splash.classList.add("hidden");
+        } catch (err) {
+          console.error("Failed to initialize guitarist.tools GPUI WebAssembly:", err);
+          const sub = document.querySelector(".boot-sub");
+          if (sub) {
+            sub.textContent = `WebGPU/WebGL2 initialization error: ${err?.message ?? err}`;
+          }
+        }
+      }
+
+      boot();
+    </script>
+  </body>
+</html>

@@ -1,3 +1,4 @@
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { deriveAudioInputConfig } from '../../domain/dspConfig';
@@ -82,6 +83,7 @@ export function NativeCoreAudioSync({
   initialBpm?: number;
   workoutContext?: WorkoutContext;
 }) {
+  useScreenShortcuts('metronome');
   const {
     data,
     logBpm,

@@ -11,6 +11,7 @@ import { blocksAppShortcut, isMacKeyboard } from '../../utils/keyboardShortcuts'
 import { AppToastHost } from '../ui/AppToastHost';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
+import { useOpenShortcutHelp } from './shortcutHelpContext';
 import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
 
@@ -88,6 +89,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const openShortcutHelp = useOpenShortcutHelp();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
@@ -232,6 +234,17 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             className={styles.sideLink}
+            onClick={openShortcutHelp}
+            aria-label={t('shortcuts.title')}
+            title={`${t('shortcuts.title')} (?)`}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
+            <span className={styles.sideLinkLabel}>{t('shortcuts.title')}</span>
+            <kbd className={styles.quickJumpKbd} aria-hidden="true">?</kbd>
+          </button>
+          <button
+            type="button"
+            className={styles.sideLink}
             onClick={() => setSidebarCollapsed((prev) => !prev)}
             aria-label={sidebarToggleLabel}
             aria-expanded={!sidebarCollapsed}
@@ -257,6 +270,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className={styles.mobileWordmark}><BrandWordmark /></span>
           </div>
           <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
+            <button
+              type="button"
+              className={styles.mobileSettingsBtn}
+              aria-label={t('shortcuts.title')}
+              onClick={openShortcutHelp}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
+            </button>
             {MOBILE_STUDIO_LINKS.map((item) => (
               <NavLink
                 key={item.to}

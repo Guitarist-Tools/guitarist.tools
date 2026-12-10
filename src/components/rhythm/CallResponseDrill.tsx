@@ -1,3 +1,4 @@
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
@@ -62,6 +63,7 @@ const EMPTY_STATS: SessionStats = {
  * grading each hit's millisecond accuracy and tracking session timing tendencies.
  */
 export function CallResponseDrill() {
+  useScreenShortcuts('callResponse');
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
   const mode = useWorkspaceMode();

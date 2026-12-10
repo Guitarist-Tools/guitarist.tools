@@ -127,7 +127,7 @@ import { PedalboardModal } from '../tabs/PedalboardModal';
 import { BarContextMenu, type BarContextMenuState } from './BarContextMenu';
 import { TabBuilderToolbar, type TabSectionAnchor } from './TabBuilderToolbar';
 import { TabBuilderCanvas } from './TabBuilderCanvas';
-import { TabShortcutsModal } from './TabShortcutsModal';
+import { useOpenShortcutHelp, useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { TabEffectsPopover } from './TabEffectsPopover';
 import { TabToolsPopover } from './TabToolsPopover';
 import { TabValidationPopover } from './TabValidationPopover';
@@ -297,7 +297,8 @@ export function TabBuilderEditor({
     playCursorRef.current = playCursor;
   }, [playCursor]);
   const [pedalboardOpen, setPedalboardOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  useScreenShortcuts('editor');
+  const openShortcutHelp = useOpenShortcutHelp();
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [validationOpenSignal, setValidationOpenSignal] = useState(0);
   const [namStatus, setNamStatus] = useState<{
@@ -1444,7 +1445,7 @@ export function TabBuilderEditor({
         return;
       }
 
-      if (key === 'Insert') {
+      if (!mod && key === 'Insert') {
         e.preventDefault();
         handleRippleInsertBeat();
         return;
@@ -1484,11 +1485,8 @@ export function TabBuilderEditor({
         return;
       }
 
-      if (key === '?') {
-        e.preventDefault();
-        setShortcutsOpen((v) => !v);
-        return;
-      }
+      // Unhandled app or browser commands must not enter notes or articulations.
+      if (mod) return;
 
       if (key === 'Escape' && safeSelection) {
         e.preventDefault();
@@ -1953,7 +1951,7 @@ export function TabBuilderEditor({
         }
         onToggleGuitarInput={handleToggleGuitarInput}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenShortcuts={openShortcutHelp}
         onUndo={handleUndo}
         onRedo={handleRedo}
         effectsMenuSlot={
@@ -2110,10 +2108,6 @@ export function TabBuilderEditor({
           commands={paletteCommands}
           onClose={() => setCommandPaletteOpen(false)}
         />
-      )}
-
-      {shortcutsOpen && (
-        <TabShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       )}
 
       {pedalboardOpen && (

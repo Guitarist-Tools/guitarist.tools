@@ -1,3 +1,4 @@
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   barsToAsciiTab,
@@ -69,6 +70,7 @@ export function TabPlayer({
   disableActivityTracking = false,
   onUpdateTrack,
 }: TabPlayerProps) {
+  useScreenShortcuts('player');
   const { data, setPedalboard, setCountInEnabled, updateTrackStudioPrefs, updateExercisePrefs } = usePractice();
   const tabPrefs = data.exercisePrefs.tabPlayer;
   const safeTabZoom = clampSyncedTabZoom(data.trackStudio.syncedTabZoom);

@@ -1,3 +1,4 @@
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import {
   useCallback,
   useEffect,
@@ -149,6 +150,7 @@ export function StemMixer({
   onBeatMapDetected,
   workoutContext,
 }: StemMixerProps) {
+  useScreenShortcuts('mixer');
   const {
     data: practiceData,
     setCountInEnabled,

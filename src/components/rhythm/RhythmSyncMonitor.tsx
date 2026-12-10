@@ -1,3 +1,4 @@
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
@@ -65,6 +66,7 @@ export function RhythmSyncMonitor({
   initialBpm,
   workoutContext,
 }: RhythmSyncMonitorProps) {
+  useScreenShortcuts('metronome');
   const { t } = useI18n();
   const {
     data,

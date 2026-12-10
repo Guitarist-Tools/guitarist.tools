@@ -1,0 +1,86 @@
+import { useI18n } from '../../i18n/useI18n';
+import { isMacKeyboard } from '../../utils/keyboardShortcuts';
+import { TAB_SHORTCUT_GROUPS } from '../tabBuilder/tabEditorShortcuts';
+import { ModalDialog } from '../ui/Primitives';
+import type { ShortcutScope } from './shortcutHelpContext';
+import styles from './ShortcutHelpDialog.module.css';
+
+interface ShortcutGroup {
+  title: string;
+  items: readonly { keys: string; label: string; desktopOnly?: boolean }[];
+}
+
+function formatModifiers(text: string) {
+  return isMacKeyboard ? text : text.replaceAll('⌘', 'Ctrl+').replaceAll('⇧', 'Shift+').replaceAll('⌥', 'Alt+');
+}
+
+export default function ShortcutHelpDialog({ scopes, onClose }: {
+  scopes: readonly ShortcutScope[];
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const groups: ShortcutGroup[] = [{
+    title: t('shortcuts.general'),
+    items: [
+      { keys: '?', label: t('shortcuts.title') },
+      { keys: '⌘K', label: t('nav.quickJump') },
+      { keys: '⌘\\', label: t('shortcuts.sidebar'), desktopOnly: true },
+      { keys: 'Esc', label: t('common.close') },
+    ],
+  }];
+  const playPause = { keys: 'Space', label: `${t('common.play')} / ${t('common.pause')}` };
+  const editor = scopes.includes('editor');
+  for (const scope of scopes) {
+    switch (scope) {
+      case 'editor':
+        groups.push(...TAB_SHORTCUT_GROUPS);
+        break;
+      case 'metronome':
+        groups.push({ title: t('tools.metronome'), items: [
+          { keys: 'Space', label: `${t('metronome.startClick')} / ${t('metronome.stopClick')}` },
+        ] });
+        break;
+      case 'player':
+        groups.push({ title: t('nav.tabs'), items: [playPause] });
+        break;
+      case 'callResponse':
+        groups.push({ title: t('nav.exercises'), items: [{ keys: 'Space', label: t('callResp.tip') }] });
+        break;
+      case 'mixer':
+        groups.push({ title: t('nav.songs'), items: [
+          playPause,
+          { keys: 'L', label: t('common.loop') },
+          { keys: 'M', label: t('shortcuts.markerAdd') },
+          { keys: '1–9', label: t('shortcuts.markerJump') },
+          { keys: '⌥← / ⌥→', label: t('shortcuts.section') },
+          { keys: '+ / −', label: t('shortcuts.zoom') },
+          { keys: '0', label: t('shortcuts.zoomReset') },
+          { keys: '[ / ]', label: t('common.speed') },
+        ] });
+        break;
+    }
+  }
+  return (
+    // Keep the dialog's native Tab, scrolling, and Escape behavior. Screen bindings
+    // on window must not play audio or edit the score behind this dialog.
+    <div onKeyDown={(event) => event.stopPropagation()}>
+      <ModalDialog open title={t('shortcuts.title')} onClose={onClose} size={editor ? 'xl' : 'md'}>
+        <div className={`${styles.shortcutsGrid} ${editor ? styles.editorGroups : ''}`}>
+          {groups.map((group) => (
+            <section key={group.title} className={styles.shortcutGroup}>
+              <h3 className={styles.shortcutGroupTitle}>{group.title}</h3>
+              <dl className={styles.shortcutList}>
+                {group.items.map((item) => (
+                  <div key={item.keys} className={`${styles.shortcutRow} ${item.desktopOnly ? styles.desktopOnly : ''}`}>
+                    <dt><kbd>{formatModifiers(item.keys)}</kbd></dt>
+                    <dd>{formatModifiers(item.label)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
+      </ModalDialog>
+    </div>
+  );
+}

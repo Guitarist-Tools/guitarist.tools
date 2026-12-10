@@ -141,6 +141,52 @@ async function assertTabEditorGeometryInvariants(page: Page, contextLabel: strin
 }
 
 test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
+  test('shortcut help follows the editor and preserves typing and focus', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, '#/tabs');
+    const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    const editorGroup = dialog.getByRole('heading', { name: 'Note Entry & Rhythm' });
+    await page.keyboard.press('Shift+Slash');
+    await expect(dialog).toBeVisible();
+    await expect(editorGroup).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    const title = page.getByRole('textbox', { name: 'Tab title' });
+    await title.fill('My riff');
+    await title.press('End');
+    await title.press('Shift+Slash');
+    await expect(title).toHaveValue('My riff?');
+    await expect(dialog).toHaveCount(0);
+    await title.press('ControlOrMeta+k');
+    await expect(page.getByRole('dialog', { name: 'Quick Command Palette' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(title).toBeFocused();
+
+    const helpButton = page.getByRole('button', { name: 'Guitar Pro keyboard shortcuts' });
+    await helpButton.click();
+    await expect(editorGroup).toBeVisible();
+    await expect(dialog.getByText('Save tab', { exact: true })).toBeVisible();
+    await title.evaluate((el) => el.focus());
+    await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+e');
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(helpButton).toBeFocused();
+    await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
+    await title.press('ControlOrMeta+s');
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
+    await page.keyboard.press('ControlOrMeta+e');
+    await expect(page.getByRole('textbox', { name: 'Search tab commands' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Shift+Slash');
+    await expect(editorGroup).toBeVisible();
+    await expect(page.locator('dialog[open]')).toHaveCount(1);
+  });
+
   test('Full authoring workflow: fret entry, rhythm, articulations, multi-track, undo/redo, save & reload persistence', async ({
     page,
   }) => {

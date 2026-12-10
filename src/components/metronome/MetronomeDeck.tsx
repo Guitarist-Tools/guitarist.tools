@@ -3,6 +3,8 @@ import type { MetronomeSound, Subdivision } from '../../domain/types';
 import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
+import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { Button } from '../ui/Primitives';
 import styles from './MetronomeDeck.module.css';
 
@@ -51,6 +53,7 @@ export function MetronomeDeck({
   graduationBpm,
   enableSpaceShortcut = true,
 }: MetronomeDeckProps) {
+  useScreenShortcuts('metronome', enableSpaceShortcut);
   const engineRef = useRef<MetronomeEngine | null>(null);
   const tapTimesRef = useRef<number[]>([]);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -114,9 +117,9 @@ export function MetronomeDeck({
   useEffect(() => {
     if (!enableSpaceShortcut) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (blocksAppShortcut(e)) return;
+      if (e.target instanceof Element && e.target.closest('button, a[href], [role="button"], [role="radio"]')) return;
       e.preventDefault();
       togglePlay();
     };

@@ -3,6 +3,7 @@
 use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px};
 use guitarist_core::music::tuning_by_id;
 use guitarist_core::scales::{CagedShape, scale_by_id};
+use guitarist_core::workouts::RoutineWidgetKind;
 
 use crate::app::GuitaristGpuiApp;
 use crate::components::controls::{
@@ -114,11 +115,7 @@ pub fn render_session_page(
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.session_step_index = idx;
-                    this.metronome_bpm = this
-                        .store
-                        .active_routine()
-                        .and_then(|r| r.steps.get(idx))
-                        .map_or(120, |st| st.bpm);
+                    this.sync_session_step_defaults();
                     cx.notify();
                 }))
                 .text_size(px(12.0))
@@ -510,17 +507,43 @@ pub fn render_session_page(
                 live_midi_note: audio.pitch.as_ref().map(|p| p.midi_note),
                 shade_caged_box: true,
                 chord_tone_mask: None,
+                fret_window: None,
             },
         ));
 
-    div()
+    let mut page = div()
         .w_full()
         .flex()
         .flex_col()
         .gap(px(14.0))
         .child(top_header)
         .child(pills)
-        .child(timer_card)
-        .child(metro_card)
-        .child(drill_card)
+        .child(timer_card);
+
+    match step.kind {
+        RoutineWidgetKind::Gallop => {
+            page = page.child(crate::pages::exercises::render_gallop_sync_widget(
+                t, app, cx,
+            ));
+        }
+        RoutineWidgetKind::Bend => {
+            page = page.child(crate::pages::exercise_drills::render_bend_intonation_drill(
+                t, app, cx,
+            ));
+        }
+        RoutineWidgetKind::Chords => {
+            page = page.child(crate::pages::exercise_drills::render_open_chords_drill(
+                t, app, cx, false,
+            ));
+        }
+        RoutineWidgetKind::CagedShapes
+        | RoutineWidgetKind::CagedHeatmap
+        | RoutineWidgetKind::Legato
+        | RoutineWidgetKind::Song
+        | RoutineWidgetKind::BassGroove => {
+            page = page.child(metro_card).child(drill_card);
+        }
+    }
+
+    page
 }

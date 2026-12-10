@@ -11,6 +11,7 @@ struct CliOptions {
     theme: ThemeMode,
     platform: PlatformKind,
     screenshot: Option<PathBuf>,
+    run_parity: Option<PathBuf>,
     width: f32,
     height: f32,
     jam_ready: bool,
@@ -24,6 +25,7 @@ fn parse_cli() -> CliOptions {
         theme: ThemeMode::Dark,
         platform: PlatformKind::current(),
         screenshot: None,
+        run_parity: None,
         width: 1280.0,
         height: 860.0,
         jam_ready: false,
@@ -61,6 +63,9 @@ fn parse_cli() -> CliOptions {
             }
             "--screenshot" => {
                 opts.screenshot = args.next().map(PathBuf::from);
+            }
+            "--run-parity" => {
+                opts.run_parity = args.next().map(PathBuf::from);
             }
             "--width" => {
                 if let Some(w) = args.next().and_then(|s| s.parse::<f32>().ok()) {
@@ -157,6 +162,14 @@ fn run_headless_screenshot(opts: &CliOptions, out_path: &PathBuf) -> Result<(), 
 
 fn main() -> Result<(), String> {
     let opts = parse_cli();
+
+    #[cfg(all(
+        feature = "desktop-headless",
+        not(any(target_family = "wasm", target_os = "ios", target_os = "android"))
+    ))]
+    if let Some(ref dir) = opts.run_parity {
+        return guitarist_gpui::parity_runner::run_parity_suite(dir);
+    }
 
     #[cfg(all(
         feature = "desktop-headless",

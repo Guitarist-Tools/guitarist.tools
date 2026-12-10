@@ -24,9 +24,11 @@ pub struct FretboardOptions<'a> {
     pub show_blue_note: bool,
     pub live_midi_note: Option<i32>,
     pub shade_caged_box: bool,
-    /// Optional 7-bit chord-tone highlight mask (`bit 0=1, 1=3, 2=5, 3=7, 4=9, 5=11, 6=13`)
+    /// Optional 7- or 8-bit chord-tone highlight mask (`bit 0=1, 1=3, 2=5, 3=7, 4=9, 5=11, 6=13`)
     /// used by Scale Explorer to render filled indigo circles for active chord tones & extensions.
     pub chord_tone_mask: Option<u8>,
+    /// Optional explicit fret window `(min_fret, max_fret)` for 3NPS / Berklee / Horizontal / Fret Range masking.
+    pub fret_window: Option<(u8, u8)>,
 }
 
 const SINGLE_INLAYS: [u8; 8] = [3, 5, 7, 9, 15, 17, 19, 21];
@@ -34,6 +36,10 @@ const DOUBLE_INLAYS: [u8; 2] = [12, 24];
 
 /// Renders the full horizontal Studio Precision fretboard neck with inlays, nut, strings,
 /// scale/pentatonic/root/triad/blue-note pills, CAGED box shading, and live pitch highlight.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Declarative GPUI multi-string fretboard renderer with CAGED and fret-window overlays"
+)]
 pub fn render_fretboard(t: &ThemeTokens, opts: FretboardOptions<'_>) -> Div {
     let frets = opts.fret_count.clamp(15, 24);
     let strings = opts.tuning.open_midi_high_to_low.len();
@@ -73,18 +79,26 @@ pub fn render_fretboard(t: &ThemeTokens, opts: FretboardOptions<'_>) -> Div {
         );
 
         for fret in 0..=frets {
-            let in_box = is_fret_in_caged_box(fret, opts.key_root, opts.caged_shape);
+            let in_box = if let Some((min_f, max_f)) = opts.fret_window {
+                fret >= min_f && fret <= max_f
+            } else {
+                is_fret_in_caged_box(fret, opts.key_root, opts.caged_shape)
+            };
             let is_nut = fret == 0;
             let show_single_inlay = s_idx == strings / 2 && SINGLE_INLAYS.contains(&fret);
             let show_double_inlay =
                 (s_idx == 1 || s_idx == strings.saturating_sub(2)) && DOUBLE_INLAYS.contains(&fret);
 
-            let cell_bg: gpui::Hsla =
-                if opts.shade_caged_box && in_box && opts.caged_shape != CagedShape::All {
-                    rgba(0x7a85_ff14).into()
-                } else {
-                    rgba(0x0000_0000).into()
-                };
+            let should_shade = if opts.fret_window.is_some() {
+                in_box
+            } else {
+                opts.shade_caged_box && in_box && opts.caged_shape != CagedShape::All
+            };
+            let cell_bg: gpui::Hsla = if should_shade {
+                rgba(0x7a85_ff14).into()
+            } else {
+                rgba(0x0000_0000).into()
+            };
 
             let mut cell = div()
                 .relative()
@@ -120,9 +134,12 @@ pub fn render_fretboard(t: &ThemeTokens, opts: FretboardOptions<'_>) -> Div {
         neck_rows = neck_rows.child(row);
     }
 
-    // Fret numbers footer row (`0 1 2 ... 22`)
+    // Fret numbers footer row (`0 1 2 ... 24`)
     let mut fret_nums = div().w_full().flex().flex_row().px(px(4.0)).pt(px(6.0));
     for fret in 0..=frets {
+        let in_window = opts
+            .fret_window
+            .is_some_and(|(min_f, max_f)| fret >= min_f && fret <= max_f);
         fret_nums = fret_nums.child(
             div()
                 .flex_1()
@@ -130,7 +147,11 @@ pub fn render_fretboard(t: &ThemeTokens, opts: FretboardOptions<'_>) -> Div {
                 .justify_center()
                 .font_family("JetBrains Mono")
                 .text_size(px(10.0))
-                .text_color(t.text_muted)
+                .text_color(if in_window {
+                    t.accent_primary
+                } else {
+                    t.text_muted
+                })
                 .child(SharedString::from(fret.to_string())),
         );
     }
@@ -229,6 +250,8 @@ fn render_note_marker(t: &ThemeTokens, midi: u8, opts: FretboardOptions<'_>) -> 
 
     let label = if opts.show_notes {
         spell_note(pc, opts.key_root)
+    } else if rel == 0 && opts.chord_tone_mask.is_some() {
+        "1"
     } else {
         interval_label(rel)
     };

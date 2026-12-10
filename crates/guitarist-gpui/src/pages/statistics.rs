@@ -1,15 +1,20 @@
 //! Practice Analytics & Routine History (`Statistics`) page matching `statistics-dark.png` 1:1.
 
 use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px};
-use guitarist_core::statistics::{StatsRange, StatsTab, compute_pillar_mastery, summarize_stats};
+use guitarist_core::exercises::exercises_for_instrument;
+use guitarist_core::statistics::{
+    ActivityKind, StatsRange, StatsTab, compute_pillar_mastery, summarize_stats,
+};
 
 use crate::app::GuitaristGpuiApp;
 use crate::components::charts::{
     render_consistency_heatmap, render_practice_volume_chart, render_skill_radar,
 };
-use crate::components::controls::{kpi_cell, secondary_btn_visual, segment_item_visual};
+use crate::components::controls::{
+    kpi_cell, neutral_badge, primary_btn_visual, secondary_btn_visual, segment_item_visual,
+};
 use crate::shell::Route;
-use crate::theme::{ThemeTokens, divider_v, eyebrow_text, page_title, panel_card};
+use crate::theme::{MONO_FONT, ThemeTokens, divider_v, eyebrow_text, page_title, panel_card};
 
 /// Renders the full Statistics analytics dashboard with 6-column KPI bar, 5 tabs,
 /// Volume Over Time chart, 16-week Consistency Heatmap, and Skill Balance Radar.
@@ -413,6 +418,28 @@ pub fn render_statistics_page(
                 .child(pillar_rows),
         );
 
+    let tab_body: Div = match app.stats_tab {
+        StatsTab::Overview => div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .gap(px(14.0))
+                    .child(volume_card)
+                    .child(heatmap_card),
+            )
+            .child(radar_card),
+        StatsTab::Exercises => render_exercises_mastery_tab(t, app, cx),
+        StatsTab::TabsAndSongs => render_repertoire_tab(t, app, cx),
+        StatsTab::WorkoutsAndBpm => render_workouts_bpm_tab(t, app, cx),
+        StatsTab::ActivityLog => render_activity_log_tab(t, app),
+    };
+
     div()
         .w_full()
         .max_w(px(1120.0))
@@ -423,14 +450,392 @@ pub fn render_statistics_page(
         .child(header)
         .child(kpi_bar)
         .child(tabs_row)
+        .child(tab_body)
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "3-column All Exercises Mastery grid matching main StatisticsPage"
+)]
+fn render_exercises_mastery_tab(
+    t: &ThemeTokens,
+    app: &GuitaristGpuiApp,
+    cx: &Context<'_, GuitaristGpuiApp>,
+) -> Div {
+    let catalog = exercises_for_instrument(app.store.instrument);
+    let mut rows = div().w_full().flex().flex_col().gap(px(12.0));
+
+    for chunk in catalog.chunks(3) {
+        let mut row = div().w_full().flex().flex_row().gap(px(12.0));
+        for spec in chunk {
+            let ex_id = spec.id;
+            let runs: Vec<_> = app
+                .store
+                .activity_logs
+                .iter()
+                .filter(|l| l.kind == ActivityKind::Exercise && l.title == spec.title)
+                .collect();
+            let run_count = runs.len();
+            let best_bpm = runs.iter().filter_map(|l| l.bpm).max();
+            let score: u32 = if run_count == 0 {
+                0
+            } else {
+                let bpm_score =
+                    best_bpm.map_or(40, |b| ((b * 100) / spec.goal_bpm.max(1)).min(100));
+                (bpm_score + (run_count as u32 * 10).min(30)).min(100)
+            };
+            let status = if run_count == 0 {
+                "Not started".to_string()
+            } else if score >= 80 {
+                "Mastered".to_string()
+            } else {
+                format!("{run_count} runs")
+            };
+            let best_meta = best_bpm.map_or_else(|| "—".to_string(), |b| format!("Best {b} BPM"));
+
+            row = row.child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .p(px(14.0))
+                    .rounded(px(8.0))
+                    .bg(t.surface_elevated)
+                    .border_1()
+                    .border_color(t.border_subtle)
+                    .flex()
+                    .flex_col()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_start()
+                            .justify_between()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.5))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(t.text_primary)
+                                            .child(spec.title),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(11.5))
+                                            .text_color(t.text_muted)
+                                            .child(spec.pillar.radar_label()),
+                                    ),
+                            )
+                            .child(neutral_badge(t, status.clone())),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(5.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .justify_between()
+                                    .text_size(px(11.5))
+                                    .child(div().text_color(t.text_secondary).child("Mastery"))
+                                    .child(
+                                        div()
+                                            .font_family(MONO_FONT)
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(t.text_primary)
+                                            .child(SharedString::from(format!("{score}/100"))),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .w_full()
+                                    .h(px(4.0))
+                                    .rounded(px(2.0))
+                                    .bg(t.surface_sunken)
+                                    .child(
+                                        div()
+                                            .h_full()
+                                            .w(gpui::relative(
+                                                (score as f32 / 100.0).clamp(0.0, 1.0),
+                                            ))
+                                            .rounded(px(2.0))
+                                            .bg(t.accent_primary),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.text_muted)
+                            .child(SharedString::from(status)),
+                    )
+                    .child(
+                        div()
+                            .pt(px(6.0))
+                            .border_t_1()
+                            .border_color(t.border_subtle)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT)
+                                    .text_size(px(11.5))
+                                    .text_color(t.text_muted)
+                                    .child(SharedString::from(best_meta)),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("stats-ex-go-{ex_id:?}")))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.select_exercise(ex_id, cx);
+                                        this.set_route(Route::Exercises, cx);
+                                    }))
+                                    .child(primary_btn_visual(t, "▷  Practice")),
+                            ),
+                    ),
+            );
+        }
+        rows = rows.child(row);
+    }
+
+    panel_card(t)
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
         .child(
             div()
+                .flex()
+                .flex_col()
+                .gap(px(3.0))
+                .child(
+                    div()
+                        .text_size(px(15.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.text_primary)
+                        .child(SharedString::from(format!(
+                            "All {} Exercises Mastery",
+                            catalog.len()
+                        ))),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(t.text_secondary)
+                        .child("Track progression trends, clean tempo ceilings, and unexplored drills."),
+                ),
+        )
+        .child(rows)
+}
+
+fn render_repertoire_tab(
+    t: &ThemeTokens,
+    app: &GuitaristGpuiApp,
+    cx: &Context<'_, GuitaristGpuiApp>,
+) -> Div {
+    let items: Vec<_> = app
+        .store
+        .activity_logs
+        .iter()
+        .filter(|l| matches!(l.kind, ActivityKind::Tab | ActivityKind::Song))
+        .collect();
+
+    if items.is_empty() {
+        return panel_card(t)
+            .py(px(28.0))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .text_size(px(15.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.text_primary)
+                    .child("No Tabs or Songs logged yet"),
+            )
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(t.text_secondary)
+                    .child("Practice any tab or multi-track song to track loop passes, max speed, and session history."),
+            )
+            .child(
+                div()
+                    .id("stats-rep-open-tabs")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| this.set_route(Route::Tabs, cx)))
+                    .child(primary_btn_visual(t, "Open Tabs Library")),
+            );
+    }
+
+    let mut list = div().w_full().flex().flex_col().gap(px(8.0));
+    for log in items {
+        list = list.child(
+            div()
                 .w_full()
+                .p(px(12.0))
+                .rounded(px(7.0))
+                .bg(t.surface_elevated)
+                .border_1()
+                .border_color(t.border_subtle)
                 .flex()
                 .flex_row()
-                .gap(px(14.0))
-                .child(volume_card)
-                .child(heatmap_card),
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.text_primary)
+                        .child(SharedString::from(log.title.clone())),
+                )
+                .child(
+                    div()
+                        .font_family(MONO_FONT)
+                        .text_size(px(11.5))
+                        .text_color(t.text_muted)
+                        .child(SharedString::from(format!(
+                            "{}m · {}",
+                            (log.duration_secs / 60).max(1),
+                            log.bpm
+                                .map_or_else(|| "—".to_string(), |b| format!("{b} BPM"))
+                        ))),
+                ),
+        );
+    }
+    panel_card(t).child(list)
+}
+
+fn render_workouts_bpm_tab(
+    t: &ThemeTokens,
+    app: &GuitaristGpuiApp,
+    cx: &Context<'_, GuitaristGpuiApp>,
+) -> Div {
+    let mut rows = div().w_full().flex().flex_col().gap(px(10.0));
+    for r in app
+        .store
+        .routines
+        .iter()
+        .filter(|r| r.instrument == app.store.instrument)
+    {
+        let rid = r.id.clone();
+        rows = rows.child(
+            div()
+                .w_full()
+                .p(px(12.0))
+                .rounded(px(7.0))
+                .bg(t.surface_elevated)
+                .border_1()
+                .border_color(t.border_subtle)
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.text_primary)
+                                .child(SharedString::from(r.name.clone())),
+                        )
+                        .child(
+                            div()
+                                .font_family(MONO_FONT)
+                                .text_size(px(11.0))
+                                .text_color(t.text_muted)
+                                .child(SharedString::from(format!(
+                                    "{} exercises · {} min · {} plays",
+                                    r.steps.len(),
+                                    r.total_minutes(),
+                                    r.times_played
+                                ))),
+                        ),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("stats-wk-run-{}", r.id)))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.store.active_routine_id.clone_from(&rid);
+                            this.start_session_at(0, cx);
+                        }))
+                        .child(primary_btn_visual(t, "▷  Run")),
+                ),
+        );
+    }
+    panel_card(t)
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(
+            div()
+                .text_size(px(15.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.text_primary)
+                .child("Saved Routines & BPM Records"),
         )
-        .child(radar_card)
+        .child(rows)
+}
+
+fn render_activity_log_tab(t: &ThemeTokens, app: &GuitaristGpuiApp) -> Div {
+    if app.store.activity_logs.is_empty() {
+        return panel_card(t).py(px(24.0)).child(
+            div()
+                .text_size(px(13.0))
+                .text_color(t.text_secondary)
+                .child("No practice activity recorded yet. Complete an exercise, tab, or session to populate your log."),
+        );
+    }
+    let mut rows = div().w_full().flex().flex_col().gap(px(6.0));
+    for log in app.store.activity_logs.iter().rev().take(30) {
+        rows = rows.child(
+            div()
+                .w_full()
+                .px(px(12.0))
+                .py(px(9.0))
+                .rounded(px(6.0))
+                .bg(t.surface_elevated)
+                .border_1()
+                .border_color(t.border_subtle)
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.text_primary)
+                        .child(SharedString::from(log.title.clone())),
+                )
+                .child(
+                    div()
+                        .font_family(MONO_FONT)
+                        .text_size(px(11.5))
+                        .text_color(t.text_muted)
+                        .child(SharedString::from(format!(
+                            "{}m · {}",
+                            (log.duration_secs / 60).max(1),
+                            log.bpm
+                                .map_or_else(|| "—".to_string(), |b| format!("{b} BPM"))
+                        ))),
+                ),
+        );
+    }
+    panel_card(t).child(rows)
 }

@@ -198,6 +198,12 @@ pub fn render_rig_builder_page(
     };
 
     // Saved Rig Presets toolbar
+    let is_factory = !rig.id.starts_with("custom-rig-") && !rig.id.starts_with("imported-rig-");
+    let preset_dropdown_label = if is_factory {
+        rig.name.clone()
+    } else {
+        format!("★ {}", rig.name)
+    };
     let preset_bar = panel_card(t)
         .py(px(12.0))
         .flex()
@@ -207,6 +213,8 @@ pub fn render_rig_builder_page(
         .child(
             div()
                 .flex_1()
+                .min_w_0()
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
@@ -221,14 +229,18 @@ pub fn render_rig_builder_page(
                 .child(
                     div()
                         .id("rig-cycle-preset-btn")
+                        .w_full()
+                        .overflow_hidden()
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| this.cycle_rig_preset(cx)))
-                        .child(select_box_visual(t, rig.name.clone())),
+                        .child(select_box_visual(t, preset_dropdown_label)),
                 ),
         )
         .child(
             div()
                 .flex_1()
+                .min_w_0()
+                .overflow_hidden()
                 .flex()
                 .flex_col()
                 .gap(px(4.0))
@@ -246,6 +258,7 @@ pub fn render_rig_builder_page(
                         .bg(t.surface_sunken)
                         .border_1()
                         .border_color(t.border_subtle)
+                        .overflow_hidden()
                         .flex()
                         .items_center()
                         .text_size(px(12.5))
@@ -253,16 +266,24 @@ pub fn render_rig_builder_page(
                         .child(SharedString::from(rig.name.clone())),
                 ),
         )
-        .child(
+        .child(if is_factory {
             div()
                 .id("rig-save-btn")
+                .flex_shrink_0()
+                .opacity(0.45)
+                .child(secondary_btn_visual(t, "Save Rig"))
+        } else {
+            div()
+                .id("rig-save-btn")
+                .flex_shrink_0()
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| this.save_active_rig(cx)))
-                .child(secondary_btn_visual(t, "Save Rig")),
-        )
+                .child(primary_btn_visual(t, "Save Rig"))
+        })
         .child(
             div()
                 .id("rig-save-new-btn")
+                .flex_shrink_0()
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| this.save_rig_as_new(cx)))
                 .child(secondary_btn_visual(t, "Save As New")),
@@ -270,6 +291,7 @@ pub fn render_rig_builder_page(
         .child(
             div()
                 .id("rig-import-btn")
+                .flex_shrink_0()
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| this.import_rig_from_disk(cx)))
                 .child(secondary_btn_visual(t, "Import")),
@@ -277,17 +299,25 @@ pub fn render_rig_builder_page(
         .child(
             div()
                 .id("rig-export-btn")
+                .flex_shrink_0()
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| this.export_active_rig(cx)))
                 .child(secondary_btn_visual(t, "Export")),
         )
-        .child(
+        .child(if is_factory {
             div()
                 .id("rig-delete-btn")
+                .flex_shrink_0()
+                .opacity(0.45)
+                .child(danger_btn_visual(t, "Delete"))
+        } else {
+            div()
+                .id("rig-delete-btn")
+                .flex_shrink_0()
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _, _, cx| this.delete_active_rig(cx)))
-                .child(danger_btn_visual(t, "Delete")),
-        );
+                .child(danger_btn_visual(t, "Delete"))
+        });
 
     // Signal Chain summary bar
     let chain_bar = panel_card(t)
@@ -360,8 +390,21 @@ pub fn render_rig_builder_page(
                 .child(render_speaker_cab(t, rig, app.rig_selected_block == 1)),
         );
 
-    for pedal in rig.pedals.iter().filter(|p| p.rail == PedalRail::PostFx) {
+    let pre_count = rig
+        .pedals
+        .iter()
+        .filter(|p| p.rail == PedalRail::PreAmp)
+        .count();
+
+    for (post_idx, pedal) in rig
+        .pedals
+        .iter()
+        .filter(|p| p.rail == PedalRail::PostFx)
+        .enumerate()
+    {
         let pid = pedal.id.clone();
+        let block_idx = 2 + pre_count + post_idx;
+        let selected = app.rig_selected_block == block_idx;
         top_rail_items = top_rail_items
             .child(
                 div()
@@ -374,9 +417,10 @@ pub fn render_rig_builder_page(
                     .id(SharedString::from(format!("rig-pedal-{}", pedal.id)))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.rig_selected_block = block_idx;
                         this.toggle_rig_pedal(&pid, cx);
                     }))
-                    .child(render_stompbox(t, pedal, false)),
+                    .child(render_stompbox(t, pedal, selected)),
             );
     }
     top_rail_items = top_rail_items.child(render_add_slot(t, "Add FX"));
@@ -395,16 +439,24 @@ pub fn render_rig_builder_page(
         .items_center()
         .gap(px(14.0));
 
-    for pedal in rig.pedals.iter().filter(|p| p.rail == PedalRail::PreAmp) {
+    for (pre_idx, pedal) in rig
+        .pedals
+        .iter()
+        .filter(|p| p.rail == PedalRail::PreAmp)
+        .enumerate()
+    {
         let pid = pedal.id.clone();
+        let block_idx = 2 + pre_idx;
+        let selected = app.rig_selected_block == block_idx;
         bottom_rail_items = bottom_rail_items.child(
             div()
                 .id(SharedString::from(format!("rig-pre-pedal-{}", pedal.id)))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    this.rig_selected_block = block_idx;
                     this.toggle_rig_pedal(&pid, cx);
                 }))
-                .child(render_stompbox(t, pedal, false)),
+                .child(render_stompbox(t, pedal, selected)),
         );
     }
     bottom_rail_items = bottom_rail_items.child(render_add_slot(t, "Add Pedal"));

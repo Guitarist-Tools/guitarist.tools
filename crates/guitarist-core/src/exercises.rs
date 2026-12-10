@@ -235,7 +235,25 @@ impl RhythmPattern {
             Self::Gallop => "NWOBHM Gallop",
             Self::ReverseGallop => "Reverse Gallop",
             Self::Eighths => "Downpicked Eighths",
-            Self::Sixteenths => "Alternate 16ths",
+            Self::Sixteenths => "16th-Note Alternate Picking",
+        }
+    }
+
+    pub const fn default_bpm(self) -> u32 {
+        match self {
+            Self::Gallop => 135,
+            Self::ReverseGallop => 125,
+            Self::Eighths => 140,
+            Self::Sixteenths => 80,
+        }
+    }
+
+    pub const fn goal_bpm(self) -> u32 {
+        match self {
+            Self::Gallop => 165,
+            Self::ReverseGallop => 150,
+            Self::Eighths => 180,
+            Self::Sixteenths => 110,
         }
     }
 
@@ -246,9 +264,7 @@ impl RhythmPattern {
             }
             Self::ReverseGallop => "Two crisp 16ths on the beat followed by an accented 8th note.",
             Self::Eighths => "Relentless downpicked 8th-note stamina with zero pick-slant drift.",
-            Self::Sixteenths => {
-                "Continuous alternate-picked 16th-note stream locked across all 16 subdivisions."
-            }
+            Self::Sixteenths => "Continuous four-notes-per-beat alternate picking synchronization.",
         }
     }
 

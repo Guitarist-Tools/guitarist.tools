@@ -237,8 +237,12 @@ fn render_fretboard_panel(
                         }))
                         .child(segment_item_visual(
                             t,
-                            "Notes",
-                            app.fretboard_show_notes,
+                            if app.fretboard_show_notes {
+                                "Notes"
+                            } else {
+                                "Intervals"
+                            },
+                            !app.fretboard_show_notes,
                             false,
                         )),
                 )
@@ -304,6 +308,7 @@ fn render_fretboard_panel(
                 live_midi_note: audio.pitch.as_ref().map(|p| p.midi_note),
                 shade_caged_box: false,
                 chord_tone_mask: None,
+                fret_window: None,
             },
         ))
 }

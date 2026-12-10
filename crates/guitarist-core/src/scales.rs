@@ -106,6 +106,15 @@ pub const SCALE_CATALOG: &[ScaleDef] = &[
         blue_note: Some(3),
     },
     ScaleDef {
+        id: "locrian",
+        name: "Locrian",
+        category: ScaleCategory::Modes,
+        intervals: &[0, 1, 3, 5, 6, 8, 10],
+        pentatonic_subset: &[0, 3, 5, 6, 10],
+        triad_intervals: &[0, 3, 6],
+        blue_note: None,
+    },
+    ScaleDef {
         id: "harmonic-minor",
         name: "Harmonic Minor",
         category: ScaleCategory::HarmonicMelodic,
@@ -133,6 +142,15 @@ pub const SCALE_CATALOG: &[ScaleDef] = &[
         blue_note: None,
     },
     ScaleDef {
+        id: "harmonic-major",
+        name: "Harmonic Major",
+        category: ScaleCategory::HarmonicMelodic,
+        intervals: &[0, 2, 4, 5, 7, 8, 11],
+        pentatonic_subset: &[0, 2, 4, 7, 8],
+        triad_intervals: &[0, 4, 7],
+        blue_note: None,
+    },
+    ScaleDef {
         id: "altered",
         name: "Altered (Super Locrian)",
         category: ScaleCategory::SymmetricBebop,
@@ -143,11 +161,38 @@ pub const SCALE_CATALOG: &[ScaleDef] = &[
     },
     ScaleDef {
         id: "half-whole-dim",
-        name: "Half-Whole Diminished",
+        name: "Diminished (Half–Whole)",
         category: ScaleCategory::SymmetricBebop,
         intervals: &[0, 1, 3, 4, 6, 7, 9, 10],
         pentatonic_subset: &[0, 3, 6, 9],
+        triad_intervals: &[0, 4, 7],
+        blue_note: None,
+    },
+    ScaleDef {
+        id: "whole-half-dim",
+        name: "Diminished (Whole–Half)",
+        category: ScaleCategory::SymmetricBebop,
+        intervals: &[0, 2, 3, 5, 6, 8, 9, 11],
+        pentatonic_subset: &[0, 3, 6, 9],
         triad_intervals: &[0, 3, 6],
+        blue_note: None,
+    },
+    ScaleDef {
+        id: "whole-tone",
+        name: "Whole Tone",
+        category: ScaleCategory::SymmetricBebop,
+        intervals: &[0, 2, 4, 6, 8, 10],
+        pentatonic_subset: &[0, 2, 4, 6, 8],
+        triad_intervals: &[0, 4, 8],
+        blue_note: None,
+    },
+    ScaleDef {
+        id: "augmented",
+        name: "Augmented",
+        category: ScaleCategory::SymmetricBebop,
+        intervals: &[0, 3, 4, 7, 8, 11],
+        pentatonic_subset: &[0, 4, 8],
+        triad_intervals: &[0, 4, 8],
         blue_note: None,
     },
     ScaleDef {
@@ -157,6 +202,60 @@ pub const SCALE_CATALOG: &[ScaleDef] = &[
         intervals: &[0, 2, 4, 5, 7, 9, 10, 11],
         pentatonic_subset: &[0, 2, 4, 7, 9],
         triad_intervals: &[0, 4, 7],
+        blue_note: None,
+    },
+    ScaleDef {
+        id: "bebop-major",
+        name: "Bebop Major",
+        category: ScaleCategory::SymmetricBebop,
+        intervals: &[0, 2, 4, 5, 7, 8, 9, 11],
+        pentatonic_subset: &[0, 2, 4, 7, 9],
+        triad_intervals: &[0, 4, 7],
+        blue_note: None,
+    },
+    ScaleDef {
+        id: "major-blues",
+        name: "Major Blues",
+        category: ScaleCategory::Classic,
+        intervals: &[0, 2, 3, 4, 7, 9],
+        pentatonic_subset: &[0, 2, 4, 7, 9],
+        triad_intervals: &[0, 4, 7],
+        blue_note: Some(3),
+    },
+    ScaleDef {
+        id: "ryukyu",
+        name: "Ryukyu (Okinawan)",
+        category: ScaleCategory::SymmetricBebop,
+        intervals: &[0, 4, 5, 7, 11],
+        pentatonic_subset: &[0, 4, 5, 7, 11],
+        triad_intervals: &[0, 4, 7],
+        blue_note: None,
+    },
+    ScaleDef {
+        id: "inaka-bushi",
+        name: "Inaka-bushi (In Sen)",
+        category: ScaleCategory::SymmetricBebop,
+        intervals: &[0, 1, 5, 7, 8],
+        pentatonic_subset: &[0, 1, 5, 7, 8],
+        triad_intervals: &[0, 5, 7],
+        blue_note: None,
+    },
+    ScaleDef {
+        id: "iwato",
+        name: "Iwato",
+        category: ScaleCategory::SymmetricBebop,
+        intervals: &[0, 1, 5, 6, 10],
+        pentatonic_subset: &[0, 1, 5, 6, 10],
+        triad_intervals: &[0, 6, 10],
+        blue_note: None,
+    },
+    ScaleDef {
+        id: "kumoi",
+        name: "Kumoi",
+        category: ScaleCategory::SymmetricBebop,
+        intervals: &[0, 2, 3, 7, 9],
+        pentatonic_subset: &[0, 2, 3, 7, 9],
+        triad_intervals: &[0, 3, 7],
         blue_note: None,
     },
 ];
@@ -229,14 +328,15 @@ pub const fn caged_fret_window(key_root: u8, shape: CagedShape) -> Option<(u8, u
     Some((start, end))
 }
 
-/// Returns true if `fret` falls inside the primary or octave-up CAGED box window.
+/// Returns true if `fret` falls inside the primary, octave-down wrap, or octave-up CAGED box window.
 pub const fn is_fret_in_caged_box(fret: u8, key_root: u8, shape: CagedShape) -> bool {
     let Some((start, end)) = caged_fret_window(key_root, shape) else {
         return true;
     };
     let in_primary = fret >= start && fret <= end;
-    let in_octave = fret >= start + 12 && fret <= end + 12;
-    in_primary || in_octave
+    let in_octave_up = fret >= start + 12 && fret <= end + 12;
+    let in_octave_down = end >= 12 && fret <= end - 12;
+    in_primary || in_octave_up || in_octave_down
 }
 
 /// Human-readable interval degree label (`R`, `b2`, `2`, `b3`, `3`, `4`, `b5`, `5`, `b6`, `6`, `b7`, `7`).

@@ -4,23 +4,19 @@ use gpui::{Context, Div, FontWeight, SharedString, div, prelude::*, px};
 use guitarist_core::exercises::{
     ExerciseId, ExercisePillar, RhythmPattern, exercise_spec, exercises_for_instrument,
 };
-use guitarist_core::music::tuning_by_id;
-use guitarist_core::scales::{CagedShape, scale_by_id};
 
 use crate::app::GuitaristGpuiApp;
-use crate::components::charts::{render_tuner_gauge, render_waveform_metronome_grid};
+use crate::components::charts::render_waveform_metronome_grid;
 use crate::components::controls::{
     accent_badge, neutral_badge, primary_btn_visual, secondary_btn_visual, segment_item_visual,
     select_box_visual, slider_bar_visual,
 };
-use crate::components::fretboard::{FretboardOptions, render_fretboard};
+use crate::pages::exercise_drills::{
+    render_bend_intonation_drill, render_caged_drill_workspace, render_open_chords_drill,
+};
 use crate::theme::{ThemeTokens, eyebrow_text, page_title, panel_card};
 
 /// Renders the two-column Exercises workspace (nested pillar sidebar + interactive live audio drill).
-#[expect(
-    clippy::too_many_lines,
-    reason = "Declarative GPUI Exercises page tree"
-)]
 pub fn render_exercises_page(
     t: &ThemeTokens,
     app: &GuitaristGpuiApp,
@@ -28,7 +24,6 @@ pub fn render_exercises_page(
 ) -> Div {
     let active_spec = exercise_spec(app.active_exercise);
     let catalog = exercises_for_instrument(app.store.instrument);
-    let audio = app.audio.snapshot();
 
     // Left nested EXERCISES sidebar
     let pillars: &[ExercisePillar] = match app.store.instrument {
@@ -136,6 +131,56 @@ pub fn render_exercises_page(
                 .child(active_spec.subtitle),
         );
 
+    let drill_body = match app.active_exercise {
+        ExerciseId::OpenChords => render_open_chords_drill(t, app, cx, false),
+        ExerciseId::BarreChords => render_open_chords_drill(t, app, cx, true),
+        ExerciseId::BendIntonation => render_bend_intonation_drill(t, app, cx),
+        ExerciseId::CagedShapes => render_caged_drill_workspace(t, app, cx, false),
+        ExerciseId::ScaleHeatmap => render_caged_drill_workspace(t, app, cx, true),
+        _ => render_gallop_sync_widget(t, app, cx),
+    };
+
+    let main_col = div()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(header)
+        .child(drill_body);
+
+    div()
+        .w_full()
+        .max_w(px(1140.0))
+        .mx_auto()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(16.0))
+        .child(left_list)
+        .child(main_col)
+}
+
+/// Reusable Gallop & Rhythm Sync widget shared by Exercises and Active Session steps.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Declarative GPUI Gallop & Rhythm Sync drill widget"
+)]
+pub fn render_gallop_sync_widget(
+    t: &ThemeTokens,
+    app: &GuitaristGpuiApp,
+    cx: &Context<'_, GuitaristGpuiApp>,
+) -> Div {
+    let active_spec = exercise_spec(app.active_exercise);
+    let audio = app.audio.snapshot();
+    let is_gallop = app.active_exercise == ExerciseId::GallopRhythmSync
+        || app.route == crate::shell::Route::Session;
+    let goal_bpm = if is_gallop {
+        app.rhythm_pattern.goal_bpm()
+    } else {
+        active_spec.goal_bpm
+    };
+
     // Pattern selector hero card (for Rhythm Sync) or Exercise brief card
     let mut pattern_tabs = div()
         .flex()
@@ -154,8 +199,7 @@ pub fn render_exercises_page(
                 .id(SharedString::from(format!("rhythm-pat-{pat:?}")))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.rhythm_pattern = pat;
-                    cx.notify();
+                    this.select_rhythm_pattern(pat, cx);
                 }))
                 .child(segment_item_visual(t, pat.tab_label(), active, false)),
         );
@@ -177,19 +221,23 @@ pub fn render_exercises_page(
                         format!("Native Rust {}", app.capabilities.platform.driver_label()),
                     )
                 } else {
-                    accent_badge(t, active_spec.badge)
+                    accent_badge(
+                        t,
+                        if is_gallop {
+                            "Live Audio Rhythm Sync"
+                        } else {
+                            active_spec.badge
+                        },
+                    )
                 })
-                .child(neutral_badge(
-                    t,
-                    format!("Goal {} BPM", active_spec.goal_bpm),
-                )),
+                .child(neutral_badge(t, format!("Goal {goal_bpm} BPM"))),
         )
         .child(
             div()
                 .text_size(px(17.0))
                 .font_weight(FontWeight::BOLD)
                 .text_color(t.text_primary)
-                .child(if app.active_exercise == ExerciseId::GallopRhythmSync {
+                .child(if is_gallop {
                     app.rhythm_pattern.headline()
                 } else {
                     active_spec.title
@@ -199,13 +247,13 @@ pub fn render_exercises_page(
             div()
                 .text_size(px(12.5))
                 .text_color(t.text_secondary)
-                .child(if app.active_exercise == ExerciseId::GallopRhythmSync {
+                .child(if is_gallop {
                     app.rhythm_pattern.description()
                 } else {
                     active_spec.subtitle
                 }),
         )
-        .when(app.active_exercise == ExerciseId::GallopRhythmSync, |el| {
+        .when(is_gallop, |el| {
             el.child(div().pt(px(2.0)).child(pattern_tabs))
         });
 
@@ -636,83 +684,35 @@ pub fn render_exercises_page(
                 ),
         );
 
-    // Bottom live visualization card (context-aware per selected exercise!)
-    let visual_card = match app.active_exercise {
-        ExerciseId::CagedShapes | ExerciseId::ScaleHeatmap => {
-            let tuning = tuning_by_id(&app.store.tuning_id, app.store.instrument);
-            let scale = scale_by_id(&app.selected_scale_id);
-            panel_card(t)
-                .flex()
-                .flex_col()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .text_size(px(14.5))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(t.text_primary)
-                        .child("Live Fretboard Note Tracker"),
-                )
-                .child(render_fretboard(
-                    t,
-                    FretboardOptions {
-                        tuning,
-                        fret_count: app.store.fret_count,
-                        key_root: app.selected_key_root,
-                        scale,
-                        caged_shape: CagedShape::G,
-                        show_notes: true,
-                        highlight_pentatonic: true,
-                        highlight_triads: false,
-                        show_blue_note: false,
-                        live_midi_note: audio.pitch.as_ref().map(|p| p.midi_note),
-                        shade_caged_box: true,
-                        chord_tone_mask: None,
-                    },
-                ))
-        }
-        ExerciseId::BendIntonation => panel_card(t)
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .child(
-                div()
-                    .text_size(px(14.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.text_primary)
-                    .child("Live Pitch Bend Intonation Gauge"),
-            )
-            .child(render_tuner_gauge(t, audio.pitch.as_ref())),
-        _ => panel_card(t)
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .text_size(px(14.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.text_primary)
-                    .child("Waveform vs. Metronome Grid (1 Bar)"),
-            )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(t.text_secondary)
-                    .child("Watch your waveform peaks align on slots 1, &, and a — keep the gap after beat 1 clean and snappy."),
-            )
-            .child(render_waveform_metronome_grid(
-                t,
-                app.rhythm_pattern,
-                audio.rms,
-            )),
-    };
+    // Bottom Waveform vs Metronome Grid
+    let visual_card = panel_card(t)
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(
+            div()
+                .text_size(px(14.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.text_primary)
+                .child("Waveform vs. Metronome Grid (1 Bar)"),
+        )
+        .child(
+            div()
+                .text_size(px(12.0))
+                .text_color(t.text_secondary)
+                .child("Watch your waveform peaks align on slots 1, &, and a — keep the gap after beat 1 clean and snappy."),
+        )
+        .child(render_waveform_metronome_grid(
+            t,
+            app.rhythm_pattern,
+            audio.rms,
+        ));
 
-    let main_col = div()
-        .flex_1()
-        .min_w(px(0.0))
+    div()
+        .w_full()
         .flex()
         .flex_col()
         .gap(px(14.0))
-        .child(header)
         .child(hero_card)
         .child(
             div()
@@ -723,18 +723,7 @@ pub fn render_exercises_page(
                 .child(audio_card)
                 .child(metronome_card),
         )
-        .child(visual_card);
-
-    div()
-        .w_full()
-        .max_w(px(1140.0))
-        .mx_auto()
-        .flex()
-        .flex_row()
-        .items_start()
-        .gap(px(16.0))
-        .child(left_list)
-        .child(main_col)
+        .child(visual_card)
 }
 
 fn bpm_step_btn(

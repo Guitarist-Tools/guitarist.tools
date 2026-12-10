@@ -55,14 +55,27 @@ pub struct GuitaristGpuiApp {
     pub audio: AudioService,
     pub playback: PlaybackEngine,
     pub desktop_persistence: DesktopPersistenceState,
+    pub sandbox_mode: bool,
     pub ticker_active: bool,
     pub status_toast: Option<String>,
     pub sidebar_collapsed: bool,
     pub palette_open: bool,
+    pub palette_query: String,
+    pub palette_selected_idx: usize,
     pub shortcuts_open: bool,
+    pub builder_selected_routine_id: String,
     // Exercises & Metronome state
     pub active_exercise: ExerciseId,
     pub rhythm_pattern: RhythmPattern,
+    pub open_chords_prog_idx: usize,
+    pub open_chords_step_idx: usize,
+    pub open_chords_beats_per_chord: u8,
+    pub bend_mode_idx: usize,
+    pub bend_interval_idx: usize,
+    pub bend_string_filter: usize,
+    pub bend_target_idx: usize,
+    pub caged_drill_shape: CagedShape,
+    pub caged_drill_auto_next: bool,
     pub metronome_bpm: u32,
     pub metronome_playing: bool,
     pub metronome_beat: usize,
@@ -114,8 +127,19 @@ pub struct GuitaristGpuiApp {
     // Advanced 24-Fret Scale Explorer state
     pub scale_explorer_category: usize,
     pub scale_explorer_key: u8,
+    pub scale_explorer_family: usize,
     pub scale_explorer_mode: usize,
     pub scale_explorer_position: usize,
+    pub scale_explorer_pos_index: usize,
+    pub scale_explorer_show_notes: bool,
+    pub scale_explorer_sym_variant: usize,
+    pub scale_explorer_sym_collection: usize,
+    pub scale_explorer_sym_root_idx: usize,
+    pub scale_explorer_pent_variant: usize,
+    pub scale_explorer_pent_minor: bool,
+    pub scale_explorer_bebop_variant: usize,
+    pub scale_explorer_fret_min: u8,
+    pub scale_explorer_fret_max: u8,
     pub scale_chord_tone_mask: u8,
     // Exercises Play/Rest cycle
     pub exercise_cycle_idx: usize,
@@ -155,6 +179,7 @@ impl GuitaristGpuiApp {
         } else {
             hydrated.songs
         };
+        let builder_selected_routine_id = store.active_routine_id.clone();
 
         let mut app = Self {
             focus_handle: cx.focus_handle(),
@@ -165,13 +190,26 @@ impl GuitaristGpuiApp {
             audio: AudioService::new(),
             playback: PlaybackEngine::new(),
             desktop_persistence: hydrated.persistence,
+            sandbox_mode: false,
             ticker_active: false,
             status_toast: None,
             sidebar_collapsed: false,
             palette_open: false,
+            palette_query: String::new(),
+            palette_selected_idx: 0,
             shortcuts_open: false,
+            builder_selected_routine_id,
             active_exercise: ExerciseId::GallopRhythmSync,
             rhythm_pattern: RhythmPattern::Gallop,
+            open_chords_prog_idx: 0,
+            open_chords_step_idx: 0,
+            open_chords_beats_per_chord: 4,
+            bend_mode_idx: 0,
+            bend_interval_idx: 2,
+            bend_string_filter: 0,
+            bend_target_idx: 0,
+            caged_drill_shape: CagedShape::C,
+            caged_drill_auto_next: true,
             metronome_bpm: 135,
             metronome_playing: false,
             metronome_beat: 0,
@@ -214,8 +252,19 @@ impl GuitaristGpuiApp {
             chord_mode: ChordBuildMode::Chord,
             scale_explorer_category: 0,
             scale_explorer_key: 0, // C Ionian (Major)
+            scale_explorer_family: 0,
             scale_explorer_mode: 0,
             scale_explorer_position: 0,
+            scale_explorer_pos_index: 0,
+            scale_explorer_show_notes: true,
+            scale_explorer_sym_variant: 0,
+            scale_explorer_sym_collection: 0,
+            scale_explorer_sym_root_idx: 0,
+            scale_explorer_pent_variant: 0,
+            scale_explorer_pent_minor: false,
+            scale_explorer_bebop_variant: 0,
+            scale_explorer_fret_min: 5,
+            scale_explorer_fret_max: 9,
             scale_chord_tone_mask: 0b000_1111, // 1 3 5 7
             exercise_cycle_idx: 1,
         };
@@ -325,6 +374,8 @@ impl GuitaristGpuiApp {
         self.palette_open = !self.palette_open;
         if self.palette_open {
             self.shortcuts_open = false;
+            self.palette_query.clear();
+            self.palette_selected_idx = 0;
         }
         cx.notify();
     }
@@ -420,7 +471,19 @@ impl GuitaristGpuiApp {
 
     pub fn select_exercise(&mut self, id: ExerciseId, cx: &mut Context<'_, Self>) {
         self.active_exercise = id;
-        self.metronome_bpm = exercise_spec(id).default_bpm;
+        self.metronome_bpm = match id {
+            ExerciseId::GallopRhythmSync => self.rhythm_pattern.default_bpm(),
+            ExerciseId::OpenChords => 72,
+            ExerciseId::CagedShapes => 210,
+            _ => exercise_spec(id).default_bpm,
+        };
+        self.sync_metronome_engine(cx);
+        cx.notify();
+    }
+
+    pub fn select_rhythm_pattern(&mut self, pat: RhythmPattern, cx: &mut Context<'_, Self>) {
+        self.rhythm_pattern = pat;
+        self.metronome_bpm = pat.default_bpm();
         self.sync_metronome_engine(cx);
         cx.notify();
     }
@@ -599,7 +662,7 @@ impl GuitaristGpuiApp {
         cx.notify();
     }
 
-    fn sync_session_step_defaults(&mut self) {
+    pub fn sync_session_step_defaults(&mut self) {
         if let Some(step) = self
             .store
             .active_routine()
@@ -607,6 +670,9 @@ impl GuitaristGpuiApp {
         {
             self.metronome_bpm = step.bpm;
             self.session_remaining_secs = step.duration_min * 60;
+            if step.kind == guitarist_core::workouts::RoutineWidgetKind::Gallop {
+                self.rhythm_pattern = RhythmPattern::Gallop;
+            }
         }
     }
 
@@ -615,6 +681,7 @@ impl GuitaristGpuiApp {
         self.store.tuning_id = default_tuning_for(inst).id.to_string();
         if let Some(r) = self.store.routines.iter().find(|r| r.instrument == inst) {
             self.store.active_routine_id = r.id.clone();
+            self.builder_selected_routine_id = r.id.clone();
         }
         if let Some(rig) = self.store.rig_presets.iter().find(|r| r.instrument == inst) {
             self.store.active_rig_id = rig.id.clone();
@@ -627,25 +694,55 @@ impl GuitaristGpuiApp {
         cx.notify();
     }
 
+    /// Returns the routine currently selected in the Builder canvas (independent from Today's active routine).
+    pub fn builder_routine(&self) -> Option<&PracticeRoutine> {
+        self.store
+            .routines
+            .iter()
+            .find(|r| r.id == self.builder_selected_routine_id)
+            .or_else(|| self.store.active_routine())
+    }
+
     pub fn create_new_routine(&mut self, cx: &mut Context<'_, Self>) {
         let n = self.store.routines.len() + 1;
         let id = format!("custom-routine-{n}");
-        self.store.routines.push(PracticeRoutine {
-            id: id.clone(),
-            name: format!("Custom Practice Routine #{n}"),
-            instrument: self.store.instrument,
-            times_played: 0,
-            steps: vec![RoutineStep {
-                id: format!("custom-step-{n}-1"),
-                title: "NWOBHM Gallop Endurance".to_string(),
-                subtitle: "10m · Gallop (1 · & a) · 135 BPM".to_string(),
-                kind: guitarist_core::workouts::RoutineWidgetKind::Gallop,
-                duration_min: 10,
-                bpm: 135,
-                target_bpm: 165,
-            }],
-        });
-        self.store.active_routine_id = id;
+        self.store.routines.insert(
+            0,
+            PracticeRoutine {
+                id: id.clone(),
+                name: "New Practice Routine".to_string(),
+                instrument: self.store.instrument,
+                times_played: 0,
+                steps: Vec::new(),
+            },
+        );
+        self.builder_selected_routine_id = id;
+        cx.notify();
+    }
+
+    pub fn delete_builder_routine(&mut self, cx: &mut Context<'_, Self>) {
+        let target_id = self.builder_selected_routine_id.clone();
+        let same_inst_count = self
+            .store
+            .routines
+            .iter()
+            .filter(|r| r.instrument == self.store.instrument)
+            .count();
+        if same_inst_count <= 1 {
+            return;
+        }
+        self.store.routines.retain(|r| r.id != target_id);
+        if let Some(first) = self
+            .store
+            .routines
+            .iter()
+            .find(|r| r.instrument == self.store.instrument)
+        {
+            self.builder_selected_routine_id = first.id.clone();
+            if self.store.active_routine_id == target_id {
+                self.store.active_routine_id = first.id.clone();
+            }
+        }
         cx.notify();
     }
 
@@ -653,8 +750,8 @@ impl GuitaristGpuiApp {
         let Some(tmpl) = BUILDER_LIBRARY.iter().find(|t| t.id == tmpl_id) else {
             return;
         };
-        let active_id = self.store.active_routine_id.clone();
-        if let Some(r) = self.store.routines.iter_mut().find(|r| r.id == active_id) {
+        let target_id = self.builder_selected_routine_id.clone();
+        if let Some(r) = self.store.routines.iter_mut().find(|r| r.id == target_id) {
             let idx = r.steps.len() + 1;
             r.steps.push(RoutineStep {
                 id: format!("{}-{idx}", tmpl.id),
@@ -670,8 +767,8 @@ impl GuitaristGpuiApp {
     }
 
     pub fn move_routine_step(&mut self, idx: usize, dir: isize, cx: &mut Context<'_, Self>) {
-        let active_id = self.store.active_routine_id.clone();
-        if let Some(r) = self.store.routines.iter_mut().find(|r| r.id == active_id) {
+        let target_id = self.builder_selected_routine_id.clone();
+        if let Some(r) = self.store.routines.iter_mut().find(|r| r.id == target_id) {
             let target = idx.checked_add_signed(dir);
             if let Some(t_idx) = target
                 && t_idx < r.steps.len()
@@ -683,10 +780,9 @@ impl GuitaristGpuiApp {
     }
 
     pub fn remove_routine_step(&mut self, idx: usize, cx: &mut Context<'_, Self>) {
-        let active_id = self.store.active_routine_id.clone();
-        if let Some(r) = self.store.routines.iter_mut().find(|r| r.id == active_id)
+        let target_id = self.builder_selected_routine_id.clone();
+        if let Some(r) = self.store.routines.iter_mut().find(|r| r.id == target_id)
             && idx < r.steps.len()
-            && r.steps.len() > 1
         {
             r.steps.remove(idx);
         }
@@ -760,7 +856,7 @@ impl GuitaristGpuiApp {
     pub fn close_tab_editor(&mut self, cx: &mut Context<'_, Self>) {
         self.playback.stop_tab();
         self.tab_playing = false;
-        if !self.desktop_persistence.dirty_tab_ids.is_empty() {
+        if !self.sandbox_mode && !self.desktop_persistence.dirty_tab_ids.is_empty() {
             let _ = save_tab_library_atomic(
                 &self.store.tab_folders,
                 &self.store.tabs,
@@ -822,11 +918,13 @@ impl GuitaristGpuiApp {
             },
         );
         self.desktop_persistence.dirty_tab_ids.insert(id.clone());
-        let _ = save_tab_library_atomic(
-            &self.store.tab_folders,
-            &self.store.tabs,
-            &mut self.desktop_persistence,
-        );
+        if !self.sandbox_mode {
+            let _ = save_tab_library_atomic(
+                &self.store.tab_folders,
+                &self.store.tabs,
+                &mut self.desktop_persistence,
+            );
+        }
         self.status_toast =
             Some("Created new tab — click any cell and type 0–9 to edit".to_string());
         self.open_tab_document(id, window, cx);
@@ -1219,12 +1317,17 @@ impl GuitaristGpuiApp {
     }
 
     pub fn save_active_rig(&mut self, cx: &mut Context<'_, Self>) {
-        let name = self
-            .store
-            .active_rig()
-            .map_or_else(|| "Rig".to_string(), |r| r.name.clone());
+        let Some(rig) = self.store.active_rig() else {
+            return;
+        };
+        if !rig.id.starts_with("custom-rig-") && !rig.id.starts_with("imported-rig-") {
+            self.status_toast = Some("Factory presets are read-only — use Save As New".to_string());
+            cx.notify();
+            return;
+        }
+        let name = rig.name.clone();
         #[cfg(not(target_family = "wasm"))]
-        {
+        if !self.sandbox_mode {
             let _ = self.store.save_native();
         }
         self.status_toast = Some(format!("Saved rig preset \"{name}\""));
@@ -1237,26 +1340,33 @@ impl GuitaristGpuiApp {
         };
         let n = self.store.rig_presets.len() + 1;
         cloned.id = format!("custom-rig-{n}");
-        cloned.name = format!("{} (Copy {n})", cloned.name);
+        if !cloned.name.ends_with(" Custom") {
+            cloned.name = format!("{} Custom", cloned.name);
+        }
         let new_id = cloned.id.clone();
         let new_name = cloned.name.clone();
         self.store.rig_presets.push(cloned);
         self.store.active_rig_id = new_id;
         #[cfg(not(target_family = "wasm"))]
-        {
+        if !self.sandbox_mode {
             let _ = self.store.save_native();
         }
-        self.status_toast = Some(format!("Created preset \"{new_name}\""));
+        self.status_toast = Some(format!("Created new user preset \"{new_name}\"."));
         cx.notify();
     }
 
     pub fn delete_active_rig(&mut self, cx: &mut Context<'_, Self>) {
+        let active_id = self.store.active_rig_id.clone();
+        if !active_id.starts_with("custom-rig-") && !active_id.starts_with("imported-rig-") {
+            self.status_toast = Some("Factory presets cannot be deleted".to_string());
+            cx.notify();
+            return;
+        }
         if self.store.rig_presets.len() <= 1 {
             self.status_toast = Some("Cannot delete the last remaining rig preset".to_string());
             cx.notify();
             return;
         }
-        let active_id = self.store.active_rig_id.clone();
         self.store.rig_presets.retain(|r| r.id != active_id);
         if let Some(first) = self
             .store
@@ -1416,6 +1526,9 @@ impl GuitaristGpuiApp {
     // ── Chords Builder & Audition Controls ──────────────────────────────────────────────────────
 
     pub fn strum_active_chord(&mut self, cx: &mut Context<'_, Self>) {
+        if self.sandbox_mode {
+            return;
+        }
         let idx = self
             .active_chord_step
             .min(self.chord_sequence.steps.len().saturating_sub(1));
@@ -1615,6 +1728,63 @@ impl GuitaristGpuiApp {
             return;
         }
 
+        // Live Quick Command Palette search & arrow/Enter selection
+        if self.palette_open {
+            match key {
+                "backspace" => {
+                    self.palette_query.pop();
+                    self.palette_selected_idx = 0;
+                    cx.notify();
+                    return;
+                }
+                "up" => {
+                    self.palette_selected_idx = self.palette_selected_idx.saturating_sub(1);
+                    cx.notify();
+                    return;
+                }
+                "down" => {
+                    self.palette_selected_idx = (self.palette_selected_idx + 1).min(12);
+                    cx.notify();
+                    return;
+                }
+                "enter" => {
+                    self.palette_open = false;
+                    if self.palette_selected_idx == 0 && self.palette_query.is_empty() {
+                        self.start_session_at(0, cx);
+                    } else {
+                        let q = self.palette_query.to_lowercase();
+                        let matches: Vec<Route> = Route::ALL_PRIMARY
+                            .into_iter()
+                            .filter(|r| q.is_empty() || r.label().to_lowercase().contains(&q))
+                            .collect();
+                        let route_idx = if self.palette_query.is_empty() {
+                            self.palette_selected_idx.saturating_sub(1)
+                        } else {
+                            self.palette_selected_idx
+                        };
+                        if let Some(&target) = matches.get(route_idx).or_else(|| matches.first()) {
+                            self.set_route(target, cx);
+                        }
+                    }
+                    self.palette_query.clear();
+                    return;
+                }
+                _ => {
+                    if !mods.platform
+                        && !mods.control
+                        && key.len() == 1
+                        && let Some(ch) = key.chars().next()
+                        && (ch.is_alphanumeric() || ch == ' ')
+                    {
+                        self.palette_query.push(ch);
+                        self.palette_selected_idx = 0;
+                        cx.notify();
+                        return;
+                    }
+                }
+            }
+        }
+
         // Tab Editor keyboard editing (digits 0-9, arrows, Backspace/Delete/x, Space)
         if self.route == Route::Tabs && self.active_tab_id.is_some() {
             if key.len() == 1
@@ -1767,7 +1937,7 @@ impl Render for GuitaristGpuiApp {
                 )
             })
             .when(self.palette_open, |el| {
-                el.child(render_command_palette(&t, cx))
+                el.child(render_command_palette(&t, self, cx))
             })
             .when(self.shortcuts_open, |el| {
                 el.child(render_shortcuts_modal(&t, cx))

@@ -5,6 +5,11 @@ pub mod audio_service;
 pub mod components;
 pub mod desktop_data;
 pub mod pages;
+#[cfg(all(
+    feature = "desktop-headless",
+    not(any(target_family = "wasm", target_os = "ios", target_os = "android"))
+))]
+pub mod parity_runner;
 pub mod playback_engine;
 pub mod shell;
 pub mod theme;

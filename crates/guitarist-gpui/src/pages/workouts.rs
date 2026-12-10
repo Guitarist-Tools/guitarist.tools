@@ -51,6 +51,9 @@ pub fn render_workouts_page(
         );
 
     // Saved routines selector row
+    let selected_id = app
+        .builder_routine()
+        .map_or_else(String::new, |r| r.id.clone());
     let mut routine_pills = div().flex().flex_row().flex_wrap().gap(px(10.0));
     for r in app
         .store
@@ -58,7 +61,8 @@ pub fn render_workouts_page(
         .iter()
         .filter(|r| r.instrument == app.store.instrument)
     {
-        let active = r.id == app.store.active_routine_id;
+        let active = r.id == selected_id;
+        let is_today = r.id == app.store.active_routine_id;
         let rid = r.id.clone();
         routine_pills = routine_pills.child(
             div()
@@ -79,7 +83,7 @@ pub fn render_workouts_page(
                 })
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.store.active_routine_id.clone_from(&rid);
+                    this.builder_selected_routine_id.clone_from(&rid);
                     cx.notify();
                 }))
                 .flex()
@@ -91,7 +95,9 @@ pub fn render_workouts_page(
                         .flex_row()
                         .items_center()
                         .gap(px(6.0))
-                        .child(div().size(px(7.0)).rounded(px(3.5)).bg(t.status_success))
+                        .when(is_today, |el| {
+                            el.child(div().size(px(7.0)).rounded(px(3.5)).bg(t.status_success))
+                        })
                         .child(
                             div()
                                 .text_size(px(12.5))
@@ -105,19 +111,26 @@ pub fn render_workouts_page(
                         .font_family("JetBrains Mono")
                         .text_size(px(10.5))
                         .text_color(t.text_muted)
-                        .child(SharedString::from(format!(
-                            "{} min · {} plays · Today",
-                            r.total_minutes(),
-                            r.times_played
-                        ))),
+                        .child(SharedString::from(if is_today {
+                            format!(
+                                "{} min · {} plays · Today",
+                                r.total_minutes(),
+                                r.times_played
+                            )
+                        } else {
+                            format!("{} min · {} plays", r.total_minutes(), r.times_played)
+                        })),
                 ),
         );
     }
 
     // Left column: Active routine canvas
-    let left_canvas = app.store.active_routine().map_or_else(
+    let left_canvas = app.builder_routine().map_or_else(
         || panel_card(t).flex_1().child("Create a routine to begin"),
         |r| {
+            let is_today = r.id == app.store.active_routine_id;
+            let rid_for_today = r.id.clone();
+            let is_empty = r.steps.is_empty();
             let mut step_cards = div().w_full().flex().flex_col().gap(px(10.0));
             for (idx, step) in r.steps.iter().enumerate() {
                 let step_idx = idx;
@@ -249,17 +262,52 @@ pub fn render_workouts_page(
                                 .text_color(t.text_primary)
                                 .child(SharedString::from(r.name.clone())),
                         )
+                        .when(!is_today, |el| {
+                            el.child(
+                                div()
+                                    .id("builder-use-today-btn")
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.store.active_routine_id.clone_from(&rid_for_today);
+                                        cx.notify();
+                                    }))
+                                    .child(secondary_btn_visual(t, "Use Today")),
+                            )
+                        })
                         .child(
                             div()
                                 .id("builder-run-btn")
+                                .when(!is_empty, |el| {
+                                    el.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                        this.store
+                                            .active_routine_id
+                                            .clone_from(&this.builder_selected_routine_id);
+                                        this.start_session_at(0, cx);
+                                    }))
+                                })
+                                .child(if is_empty {
+                                    secondary_btn_visual(t, "▷  Run")
+                                } else {
+                                    primary_btn_visual(
+                                        t,
+                                        format!("▷  Run ({}m)", r.total_minutes()),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .id("builder-delete-routine-btn")
+                                .px(px(8.0))
+                                .py(px(6.0))
+                                .rounded(px(6.0))
                                 .cursor_pointer()
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.start_session_at(0, cx)),
-                                )
-                                .child(primary_btn_visual(
-                                    t,
-                                    format!("▷  Run ({}m)", r.total_minutes()),
-                                )),
+                                .text_size(px(13.0))
+                                .text_color(t.text_muted)
+                                .hover(|s| s.text_color(t.status_danger))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.delete_builder_routine(cx);
+                                }))
+                                .child("🗑"),
                         ),
                 )
                 .child(
@@ -280,9 +328,43 @@ pub fn render_workouts_page(
                                     r.times_played
                                 ))),
                         )
-                        .child(success_badge(t, "Active Today")),
+                        .when(is_today, |el| el.child(success_badge(t, "Active Today"))),
                 )
-                .child(step_cards)
+                .child(if is_empty {
+                    div()
+                        .w_full()
+                        .h(px(230.0))
+                        .rounded(px(8.0))
+                        .bg(t.surface_sunken)
+                        .border_1()
+                        .border_color(t.border_strong)
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(10.0))
+                        .child(
+                            div()
+                                .text_size(px(18.0))
+                                .text_color(t.text_muted)
+                                .child("✥"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(13.0))
+                                .text_color(t.text_secondary)
+                                .child("Drag exercises or songs from the Exercise Library on the right, or click + Add."),
+                        )
+                } else {
+                    step_cards
+                })
+                .child(
+                    div()
+                        .pt(px(4.0))
+                        .text_size(px(11.5))
+                        .text_color(t.text_muted)
+                        .child("Changes auto-save locally"),
+                )
         },
     );
 

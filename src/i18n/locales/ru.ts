@@ -974,4 +974,10 @@ export const ru: TranslationDictionary = {
   'jam.resetPhraseToast': 'Музыкальный контекст сброшен для новой фразы.',
   'jam.unloadedToast': 'Magenta MRT3 выгружена из памяти.',
   'jam.chipSlowWarning': '{chip} выполняет Magenta MRT3 Base (2.3B) немного медленнее лимита 40 мс (~45–55 мс/кадр), из-за чего возможны редкие выпадения звука. Для плавной работы в реальном времени Google Magenta рекомендует M4 Pro, M2 Max, M3 Max или M5 Max.',
+  'settings.experimental.badge': 'Экспериментально',
+  'settings.experimental.aiJamTitle': 'Режим AI Джем (Экспериментальный)',
+  'settings.experimental.aiJamSub': 'Показывает экспериментальный режим живого ИИ-аккомпанемента на базе Magenta RealTime 3 в меню Студия. Для плавной работы в реальном времени требуется Mac на Apple Silicon с высокой пропускной способностью памяти (M2 Max, M3 Max, M4 Pro и новее); на более старых чипах возможны задержки и прерывания.',
+  'jam.experimentalGateTitle': 'Режим AI Джем — экспериментальная функция',
+  'jam.experimentalGateDesc': 'Живой аккомпанемент на базе Google Magenta RealTime 3 (2.3B) скрыт по умолчанию, так как для плавного 40-мс стриминга в реальном времени требуется мощный Mac на Apple Silicon (M2 Max, M3 Max, M4 Pro и новее). Вы можете включить его сейчас или в любое время в Настройках.',
+  'jam.experimentalEnableBtn': 'Включить режим AI Джем',
 };

@@ -114,4 +114,23 @@ describe('backup (portable v2/v3 serialization)', () => {
     if (!restoredFalse.ok) return;
     expect(restoredFalse.data.leftHandedMode).toBe(false);
   });
+
+  it('defaults, normalizes, and round-trips experimentalAiJam across storage and backups', () => {
+    const initial = createInitialPracticeData();
+    expect(initial.experimentalAiJam).toBe(false);
+
+    const normalizedTrue = normalizePracticeData({ ...initial, experimentalAiJam: true });
+    expect(normalizedTrue.experimentalAiJam).toBe(true);
+
+    const normalizedCorrupt = normalizePracticeData({
+      ...initial,
+      experimentalAiJam: 'true' as unknown as boolean,
+    });
+    expect(normalizedCorrupt.experimentalAiJam).toBe(false);
+
+    const restored = parseBackup(serializeBackup(normalizedTrue), createInitialPracticeData());
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.data.experimentalAiJam).toBe(true);
+  });
 });

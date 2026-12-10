@@ -87,6 +87,7 @@ export interface PracticeContextValue {
   setLanguage: (locale: LocaleCode) => void;
   setCheckForUpdates: (enabled: boolean) => void;
   setLeftHandedMode: (enabled: boolean) => void;
+  setExperimentalAiJam: (enabled: boolean) => void;
   replaceAllData: (next: PracticeData) => void;
   resetStatisticsOnly: () => void;
   resetAllData: () => void;

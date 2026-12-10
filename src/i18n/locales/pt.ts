@@ -974,4 +974,10 @@ export const pt: TranslationDictionary = {
   'jam.resetPhraseToast': 'Contexto musical reiniciado para uma nova frase.',
   'jam.unloadedToast': 'Magenta MRT3 descarregado da memória.',
   'jam.chipSlowWarning': '{chip} executa o Magenta MRT3 Base (2,3B) um pouco acima do limite de 40 ms em tempo real (~45–55 ms/quadro), o que pode causar falhas ocasionais. O Google Magenta recomenda M4 Pro, M2 Max, M3 Max ou M5 Max para streaming ao vivo fluido.',
+  'settings.experimental.badge': 'Experimental',
+  'settings.experimental.aiJamTitle': 'Modo AI Jam (Experimental)',
+  'settings.experimental.aiJamSub': 'Exibe o modo experimental de acompanhamento por IA ao vivo com Magenta RealTime 3 na navegação do Estúdio. O streaming fluido em tempo real requer atualmente um Mac Apple Silicon de alta largura de banda (M2 Max, M3 Max, M4 Pro ou mais recente); chips anteriores podem apresentar atraso ou cortes.',
+  'jam.experimentalGateTitle': 'O Modo AI Jam é um recurso experimental',
+  'jam.experimentalGateDesc': 'O acompanhamento ao vivo com Google Magenta RealTime 3 (2.3B) fica oculto por padrão porque o streaming fluido em tempo real de 40 ms exige um Mac Apple Silicon de alto desempenho (M2 Max, M3 Max, M4 Pro ou mais recente). Você pode ativá-lo agora ou a qualquer momento nas Configurações.',
+  'jam.experimentalEnableBtn': 'Ativar Modo AI Jam',
 };

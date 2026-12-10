@@ -11,6 +11,7 @@ import {
 } from '../../audio/localModelsApi';
 import { getJamEngineStatus, setupJamEngine, subscribeJamSetupLogs } from '../../jam/jamApi';
 import type { JamEngineStatus } from '../../jam/types';
+import { usePractice } from '../../state/store';
 import { getTracksEngineStatus, setupTracksEngine } from '../../tracks/tracksApi';
 import type { TracksEngineStatus } from '../../tracks/types';
 import { showAppToast } from '../ui/AppToast';
@@ -118,6 +119,8 @@ function ModelRow({
  * download or remove offline stem-separation, beat-tracking, and Magenta MRT3 Jam models.
  */
 export function ModelManagerCard() {
+  const { data } = usePractice();
+  const experimentalAiJam = data.experimentalAiJam === true;
   const [summary, setSummary] = useState<StandaloneEnvironmentSummary | null>(null);
   const [engineStatus, setEngineStatus] = useState<TracksEngineStatus | null>(null);
   const [jamStatus, setJamStatus] = useState<JamEngineStatus | null>(null);
@@ -257,6 +260,8 @@ export function ModelManagerCard() {
   const isInstallingRuntime = busyId === 'studio-runtime-pack';
   const isInstallingJam = busyId === 'jam-runtime';
   const runtimeProgress = isInstallingRuntime && progress?.id === 'studio-runtime-pack' ? progress : null;
+  const hasInstalledJamModel = summary.models.some((m) => m.category === 'ai-jam' && m.installed);
+  const showJamSection = experimentalAiJam || hasInstalledJamModel;
 
   return (
     <Card className={settingsStyles.section}>
@@ -283,7 +288,7 @@ export function ModelManagerCard() {
                 ? 'Reinstall Separation Runtime'
                 : 'Install Studio Runtime Pack'}
           </Button>
-          {jamStatus?.supported && (
+          {experimentalAiJam && jamStatus?.supported && (
             <Button
               variant="secondary"
               size="sm"
@@ -311,7 +316,7 @@ export function ModelManagerCard() {
         <Badge tone={engineStatus?.pythonReady ? 'success' : 'neutral'}>
           AI Separation Runtime: {engineStatus?.pythonReady ? 'Ready' : 'Not Installed'}
         </Badge>
-        {jamStatus && (
+        {showJamSection && jamStatus && (
           <Badge tone={jamStatus.pythonReady ? 'success' : 'neutral'}>
             AI Jam Runtime:{' '}
             {!jamStatus.supported
@@ -358,6 +363,7 @@ export function ModelManagerCard() {
       )}
 
       {CATEGORY_ORDER.map((group) => {
+        if (group.id === 'ai-jam' && !showJamSection) return null;
         const groupModels = summary.models.filter((m) => m.category === group.id);
         if (groupModels.length === 0) return null;
         return (

@@ -974,4 +974,10 @@ export const ko: TranslationDictionary = {
   'jam.resetPhraseToast': '새 프레이즈를 위해 음악 컨텍스트를 초기화했습니다.',
   'jam.unloadedToast': 'Magenta MRT3를 메모리에서 해제했습니다.',
   'jam.chipSlowWarning': '{chip}에서는 Magenta MRT3 Base (2.3B)가 40 ms 실시간 예산을 다소 초과(~45–55 ms/프레임)하여 간헐적 끊김이 발생할 수 있습니다. 끊김 없는 라이브 스트리밍에는 M4 Pro, M2 Max, M3 Max 또는 M5 Max가 권장됩니다.',
+  'settings.experimental.badge': '실험적',
+  'settings.experimental.aiJamTitle': 'AI 잼 모드 (실험적)',
+  'settings.experimental.aiJamSub': '스튜디오 메뉴에 Magenta RealTime 3 기반의 실험적 실시간 AI 반주 화면을 표시합니다. 부드러운 실시간 스트리밍은 고대역폭 Apple Silicon Mac(M2 Max, M3 Max, M4 Pro 이상)이 필요하며, 이전 칩에서는 지연이나 끊김이 발생할 수 있습니다.',
+  'jam.experimentalGateTitle': 'AI 잼 모드는 실험적 기능입니다',
+  'jam.experimentalGateDesc': 'Google Magenta RealTime 3(2.3B) 기반 실시간 반주는 매끄러운 40 ms 실시간 스트리밍을 위해 고대역폭 Apple Silicon Mac(M2 Max, M3 Max, M4 Pro 이상)이 필요하므로 기본적으로 숨겨져 있습니다. 지금 활성화하거나 설정에서 언제든 켜고 끌 수 있습니다.',
+  'jam.experimentalEnableBtn': 'AI 잼 모드 활성화',
 };

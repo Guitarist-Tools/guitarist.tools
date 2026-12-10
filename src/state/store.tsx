@@ -702,6 +702,12 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     setData((prev) => (prev.leftHandedMode === enabled ? prev : { ...prev, leftHandedMode: enabled }));
   }, []);
 
+  const setExperimentalAiJam = useCallback((enabled: boolean) => {
+    setData((prev) =>
+      prev.experimentalAiJam === enabled ? prev : { ...prev, experimentalAiJam: enabled },
+    );
+  }, []);
+
   const replaceAllData = useCallback((next: PracticeData) => {
     setData(normalizePracticeData(next));
   }, []);
@@ -766,6 +772,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setLanguage,
       setCheckForUpdates,
       setLeftHandedMode,
+      setExperimentalAiJam,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,
@@ -812,6 +819,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setLanguage,
       setCheckForUpdates,
       setLeftHandedMode,
+      setExperimentalAiJam,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,

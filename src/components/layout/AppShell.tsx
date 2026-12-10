@@ -5,6 +5,7 @@ import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
+import { usePractice } from '../../state/store';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
 import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
@@ -21,6 +22,7 @@ interface NavItem {
   icon: string;
   end?: boolean;
   desktopOnly?: boolean;
+  experimentalFlag?: 'experimentalAiJam';
 }
 
 interface NavGroup {
@@ -46,7 +48,13 @@ const NAV_GROUPS: readonly NavGroup[] = [
       { to: '/chords', labelKey: 'nav.chords', icon: 'grid_on' },
       { to: '/rig-builder', labelKey: 'nav.rigBuilder', icon: 'settings_input_component' },
       { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album', desktopOnly: true },
-      { to: '/jam', labelKey: 'nav.jam', icon: 'auto_awesome', desktopOnly: true },
+      {
+        to: '/jam',
+        labelKey: 'nav.jam',
+        icon: 'auto_awesome',
+        desktopOnly: true,
+        experimentalFlag: 'experimentalAiJam',
+      },
       { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
       { to: '/settings', labelKey: 'nav.settings', icon: 'settings' },
     ],
@@ -88,6 +96,7 @@ const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: 
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
+  const { data } = usePractice();
   const { isDesktopApp } = getRuntimeCapabilities();
   const location = useLocation();
   const navigate = useNavigate();
@@ -97,6 +106,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
+
+  const experimentalAiJam = data.experimentalAiJam === true;
 
   const sidebarToggleLabel = t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar');
   const isFretboardScreen = location.pathname === '/tools' || location.pathname === SCALE_EXPLORER_NAV_TO;
@@ -211,7 +222,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div key={group.labelKey} className={styles.navGroup}>
               <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
               <div className={styles.navGroupList}>
-                {group.items.map((item) => (
+                {group.items
+                  .filter((item) => !item.experimentalFlag || experimentalAiJam)
+                  .map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}

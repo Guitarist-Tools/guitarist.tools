@@ -974,4 +974,10 @@ export const ja: TranslationDictionary = {
   'jam.resetPhraseToast': '新しいフレーズ向けに音楽コンテキストをリセットしました。',
   'jam.unloadedToast': 'Magenta MRT3 をメモリから解放しました。',
   'jam.chipSlowWarning': '{chip} では Magenta MRT3 Base (2.3B) が 40 ms のリアルタイム予算をやや上回るため（約 45〜55 ms/フレーム）、音切れが生じる場合があります。快適なリアルタイム演奏には M4 Pro / M2 Max / M3 Max / M5 Max が推奨されます。',
+  'settings.experimental.badge': '実験的',
+  'settings.experimental.aiJamTitle': 'AI ジャムモード（実験的）',
+  'settings.experimental.aiJamSub': 'スタジオナビゲーションに Magenta RealTime 3 を使った実験的なライブAI伴奏機能を表示します。滑らかなリアルタイム生成には高帯域の Apple Silicon Mac（M2 Max、M3 Max、M4 Pro 以降）が必要で、旧チップでは遅延や音切れが発生する場合があります。',
+  'jam.experimentalGateTitle': 'AI ジャムモードは実験的な機能です',
+  'jam.experimentalGateDesc': 'Google Magenta RealTime 3 (2.3B) によるライブ伴奏は、滑らかな 40 ms リアルタイム生成に高帯域 Apple Silicon Mac（M2 Max、M3 Max、M4 Pro 以降）を必要とするため既定で非表示です。今すぐ有効にするか、設定からいつでも切り替えられます。',
+  'jam.experimentalEnableBtn': 'AI ジャムモードを有効にする',
 };

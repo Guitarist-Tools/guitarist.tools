@@ -990,4 +990,10 @@ export const bg: TranslationDictionary = {
   'jam.resetPhraseToast': 'Музикалният контекст е нулиран за нова фраза.',
   'jam.unloadedToast': 'Magenta MRT3 е освободен от паметта.',
   'jam.chipSlowWarning': '{chip} изпълнява Magenta MRT3 Base (2.3B) малко над бюджета от 40 ms в реално време (~45–55 ms/кадър), което може да доведе до леки прекъсвания. Google Magenta препоръчва M4 Pro, M2 Max, M3 Max или M5 Max за напълно плавен стрийминг.',
+  'settings.experimental.badge': 'Експериментално',
+  'settings.experimental.aiJamTitle': 'AI Джем режим (Експериментален)',
+  'settings.experimental.aiJamSub': 'Показва експерименталния режим за AI акомпанимент на живо с Magenta RealTime 3 в менюто Студио. Плавният стрийминг в реално време изисква Apple Silicon Mac с висока пропускливост (M2 Max, M3 Max, M4 Pro или по-нов); на по-стари чипове може да има забавяне или прекъсвания.',
+  'jam.experimentalGateTitle': 'AI Джем режимът е експериментална функция',
+  'jam.experimentalGateDesc': 'Акомпаниментът на живо с Google Magenta RealTime 3 (2.3B) е скрит по подразбиране, тъй като плавният стрийминг от 40 ms в реално време изисква Apple Silicon Mac от висок клас (M2 Max, M3 Max, M4 Pro или по-нов). Можеш да го включиш сега или по всяко време в Настройки.',
+  'jam.experimentalEnableBtn': 'Включи AI Джем режим',
 };

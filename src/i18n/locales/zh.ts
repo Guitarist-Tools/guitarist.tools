@@ -974,4 +974,10 @@ export const zh: TranslationDictionary = {
   'jam.resetPhraseToast': '已重置 AI 音乐上下文，开启新乐句。',
   'jam.unloadedToast': '已从内存中卸载 Magenta MRT3。',
   'jam.chipSlowWarning': '{chip} 运行 Magenta MRT3 Base (2.3B) 略高于 40 ms 实时帧预算（约 45–55 ms/帧），可能会出现偶发断续。Google Magenta 建议使用 M4 Pro、M2 Max、M3 Max 或 M5 Max 以获得流畅的实时伴奏。',
+  'settings.experimental.badge': '实验性',
+  'settings.experimental.aiJamTitle': 'AI 即兴合奏模式（实验性）',
+  'settings.experimental.aiJamSub': '在工作室导航中显示基于 Magenta RealTime 3 的实验性实时 AI 伴奏功能。流畅的实时流式生成目前需要高带宽 Apple Silicon Mac（M2 Max、M3 Max、M4 Pro 或更新机型）；较旧芯片可能出现延迟或断音。',
+  'jam.experimentalGateTitle': 'AI 即兴合奏模式为实验性功能',
+  'jam.experimentalGateDesc': '基于 Google Magenta RealTime 3 (2.3B) 的实时伴奏默认隐藏，因为流畅的 40 ms 实时生成目前需要高带宽 Apple Silicon Mac（M2 Max、M3 Max、M4 Pro 或更新机型）。你可以立即启用，或随时在设置中切换。',
+  'jam.experimentalEnableBtn': '启用 AI 即兴合奏模式',
 };

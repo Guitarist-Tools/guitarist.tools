@@ -229,6 +229,8 @@ export interface PracticeData {
   checkForUpdates?: boolean;
   /** Mirror fretboard views horizontally (nut on the right, frets right-to-left) for left-handed players; defaults to `false`. */
   leftHandedMode?: boolean;
+  /** Opt-in flag enabling the experimental AI Jam Mode (Magenta RealTime 3) in Studio navigation & settings; defaults to `false`. */
+  experimentalAiJam?: boolean;
   metronomeSound: MetronomeSound;
   metronomeSubdivision: Subdivision;
   lastSubdivisionByExercise: Record<string, Subdivision>;

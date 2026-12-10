@@ -995,6 +995,12 @@ export const en = {
   'jam.resetPhraseToast': 'AI musical context reset for a fresh phrase.',
   'jam.unloadedToast': 'Magenta MRT3 unloaded from memory.',
   'jam.chipSlowWarning': '{chip} runs Magenta MRT3 Base (2.3B) slightly above the 40 ms real-time budget (~45–55 ms/frame), which may cause occasional dropouts. Google Magenta recommends M4 Pro, M2 Max, M3 Max, or M5 Max for glitch-free live streaming.',
+  'settings.experimental.badge': 'Experimental',
+  'settings.experimental.aiJamTitle': 'AI Jam Mode (Experimental)',
+  'settings.experimental.aiJamSub': 'Show the experimental Magenta RealTime 3 live AI accompaniment view in Studio navigation. Real-time streaming currently requires a high-bandwidth Apple Silicon Mac (M2 Max, M3 Max, M4 Pro or newer); older chips may experience lag or audio dropouts.',
+  'jam.experimentalGateTitle': 'AI Jam Mode is an experimental feature',
+  'jam.experimentalGateDesc': 'Live accompaniment powered by Google Magenta RealTime 3 (2.3B) is hidden by default because smooth 40 ms real-time streaming currently requires a high-bandwidth Apple Silicon Mac (M2 Max, M3 Max, M4 Pro or newer). You can enable it now or toggle it anytime in Settings.',
+  'jam.experimentalEnableBtn': 'Enable AI Jam Mode',
 } as const;
 
 export type TranslationKey = keyof typeof en;

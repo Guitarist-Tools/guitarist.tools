@@ -974,4 +974,10 @@ export const hi: TranslationDictionary = {
   'jam.resetPhraseToast': 'नए फ़्रेज़ के लिए संगीत संदर्भ रीसेट किया गया।',
   'jam.unloadedToast': 'Magenta MRT3 मेमोरी से हटा दिया गया।',
   'jam.chipSlowWarning': '{chip} पर Magenta MRT3 Base (2.3B) 40 ms रियल-टाइम बजट से थोड़ा अधिक (~45–55 ms/फ्रेम) लेता है, जिससे कभी-कभी रुकावट हो सकती है। बिना रुकावट लाइव स्ट्रीमिंग के लिए Google Magenta M4 Pro, M2 Max, M3 Max या M5 Max की अनुशंसा करता है।',
+  'settings.experimental.badge': 'प्रयोगात्मक',
+  'settings.experimental.aiJamTitle': 'AI जैम मोड (प्रयोगात्मक)',
+  'settings.experimental.aiJamSub': 'स्टूडियो नेविगेशन में Magenta RealTime 3 लाइव AI संगत सुविधा दिखाएँ। स्मूद रियल-टाइम स्ट्रीमिंग के लिए वर्तमान में हाई-बैंडविड्थ Apple Silicon Mac (M2 Max, M3 Max, M4 Pro या नया) आवश्यक है; पुराने चिप्स पर लैग या ऑडियो ड्रॉपआउट हो सकते हैं।',
+  'jam.experimentalGateTitle': 'AI जैम मोड एक प्रयोगात्मक सुविधा है',
+  'jam.experimentalGateDesc': 'Google Magenta RealTime 3 (2.3B) द्वारा संचालित लाइव संगत डिफ़ॉल्ट रूप से छिपी रहती है क्योंकि स्मूद 40 ms रियल-टाइम स्ट्रीमिंग के लिए हाई-बैंडविड्थ Apple Silicon Mac (M2 Max, M3 Max, M4 Pro या नया) चाहिए। आप इसे अभी या सेटिंग्स में कभी भी चालू कर सकते हैं।',
+  'jam.experimentalEnableBtn': 'AI जैम मोड चालू करें',
 };

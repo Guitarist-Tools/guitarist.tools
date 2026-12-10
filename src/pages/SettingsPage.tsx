@@ -20,6 +20,7 @@ import { showAppToast } from '../components/ui/AppToast';
 import { AppUpdatesSettingsCard } from '../components/settings/AppUpdatesSettingsCard';
 import { AudioInterfaceSettingsCard } from '../components/settings/AudioInterfaceSettingsCard';
 import { DesktopStorageCard } from '../components/settings/DesktopStorageCard';
+import { ExperimentalFeaturesCard } from '../components/settings/ExperimentalFeaturesCard';
 import { GeminiApiSettingsCard } from '../components/settings/GeminiApiSettingsCard';
 import { GuitarTuningCard } from '../components/settings/GuitarTuningCard';
 import { LeftHandedSettingsCard } from '../components/settings/LeftHandedSettingsCard';
@@ -179,6 +180,8 @@ export default function SettingsPage() {
       </Card>
 
       <AppUpdatesSettingsCard />
+
+      <ExperimentalFeaturesCard />
 
       {isDesktopApp && <ModelManagerCard />}
 

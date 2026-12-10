@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   downloadLocalModel,
   MAGENTA_MRT3_MODEL_ID,
@@ -34,14 +35,51 @@ import {
   updateJamParams,
 } from '../jam/jamApi';
 import type { JamEngineStatus, JamMetricsEvent, JamSessionSettings } from '../jam/types';
+import { usePractice } from '../state/store';
 import styles from './JamPage.module.css';
 
 export default function JamPage() {
+  const { data, setExperimentalAiJam } = usePractice();
   const { isTrackExtractionAvailable } = getRuntimeCapabilities();
+  if (data.experimentalAiJam !== true) {
+    return <JamExperimentalGate onEnable={() => setExperimentalAiJam(true)} />;
+  }
   if (!isTrackExtractionAvailable) {
     return <JamModeWebGate />;
   }
   return <DesktopJamStudio />;
+}
+
+function JamExperimentalGate({ onEnable }: { readonly onEnable: () => void }) {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  return (
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <div>
+          <span className={styles.kicker}>{t('jam.kicker')}</span>
+          <div className={styles.titleRow}>
+            <h1 className={styles.title}>{t('jam.title')}</h1>
+            <Badge tone="info">{t('settings.experimental.badge')}</Badge>
+          </div>
+          <p className={styles.subtitle}>{t('jam.subtitle')}</p>
+        </div>
+      </header>
+
+      <Card className={styles.setupCard}>
+        <h2 className={styles.panelTitle}>{t('jam.experimentalGateTitle')}</h2>
+        <p className={styles.setupDesc}>{t('jam.experimentalGateDesc')}</p>
+        <div className={styles.transportActions}>
+          <Button variant="primary" icon="science" onClick={onEnable}>
+            {t('jam.experimentalEnableBtn')}
+          </Button>
+          <Button variant="secondary" icon="settings" onClick={() => navigate('/settings')}>
+            {t('nav.settings')}
+          </Button>
+        </div>
+      </Card>
+    </div>
+  );
 }
 
 function DesktopJamStudio() {
@@ -306,6 +344,7 @@ function DesktopJamStudio() {
           <span className={styles.kicker}>{t('jam.kicker')}</span>
           <div className={styles.titleRow}>
             <h1 className={styles.title}>{t('jam.title')}</h1>
+            <Badge tone="info">{t('settings.experimental.badge')}</Badge>
             <Badge tone={isRunning ? 'success' : isReady ? 'accent' : 'neutral'}>
               {isRunning
                 ? t('jam.badgeLive')

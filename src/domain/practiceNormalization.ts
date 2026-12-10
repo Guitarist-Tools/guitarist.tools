@@ -135,6 +135,10 @@ export function normalizePracticeDataWithDefaults(
       typeof parsed.leftHandedMode === 'boolean'
         ? parsed.leftHandedMode
         : defaults.leftHandedMode,
+    experimentalAiJam:
+      typeof parsed.experimentalAiJam === 'boolean'
+        ? parsed.experimentalAiJam
+        : defaults.experimentalAiJam,
     metronomeSound:
       parsed.metronomeSound === 'synth' || parsed.metronomeSound === 'cowbell'
         ? parsed.metronomeSound

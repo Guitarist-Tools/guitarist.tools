@@ -399,6 +399,7 @@ export const hi: TranslationDictionary = {
   'tools.title': 'स्टूडियो उपकरण',
   'tools.cagedFretboard': 'CAGED फ़्रेटबोर्ड',
   'tools.metronome': 'मेट्रोनोम',
+  'tools.emptyLayout': 'खोलने के लिए कोई टूल चुनें।',
   'tools.tuner': 'ट्यूनर',
   'tools.fullNeck': 'पूरा नेक',
   'tools.shapeLabel': '{shape} शेप',

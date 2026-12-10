@@ -399,6 +399,7 @@ export const pt: TranslationDictionary = {
   'tools.title': 'Ferramentas de estúdio',
   'tools.cagedFretboard': 'Braço CAGED',
   'tools.metronome': 'Metrônomo',
+  'tools.emptyLayout': 'Selecione uma ferramenta para abri-la.',
   'tools.tuner': 'Afinador',
   'tools.fullNeck': 'Braço inteiro',
   'tools.shapeLabel': 'Desenho {shape}',

@@ -1,4 +1,4 @@
-import type { ToolsTabId } from './exercisePrefs';
+import type { ToolsPanelId } from './exercisePrefs';
 
 export const SCALE_EXPLORER_NAV_TO = '/tools?tool=fretboard';
 
@@ -6,7 +6,7 @@ export const SCALE_EXPLORER_NAV_TO = '/tools?tool=fretboard';
  * Parses the `?tool=` query parameter on `/tools`, preserving legacy `?tool=caged`
  * and `?tool=scales` bookmarks.
  */
-export function parseToolParam(raw: string | null): ToolsTabId | null {
+export function parseToolParam(raw: string | null): ToolsPanelId | null {
   if (!raw) return null;
   const norm = raw.trim().toLowerCase();
   if (norm === 'fretboard' || norm === 'caged' || norm === 'scales') return 'fretboard';

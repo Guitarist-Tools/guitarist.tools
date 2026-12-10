@@ -45,7 +45,8 @@ import type { CagedShape, ScaleType, Subdivision } from './types';
 import type { PositionMaskKind } from './modes/types';
 
 export type ClickSubdivision = '1/2' | '1/4' | '1/8' | '1/16';
-export type ToolsTabId = 'fretboard' | 'metronome' | 'tuner';
+export const STUDIO_PANELS = ['fretboard', 'metronome', 'tuner'] as const;
+export type ToolsPanelId = (typeof STUDIO_PANELS)[number];
 export type ScaleExplorerCategoryId = 'families' | 'symmetric' | 'pentatonic' | 'bebop-blues';
 export type ScaleExplorerFamilyId = 'major' | 'melodic-minor' | 'harmonic-minor';
 export type SymmetricScaleId = 'whole-tone' | 'diminished-hw' | 'diminished-wh';
@@ -110,7 +111,7 @@ export interface CagedExercisePrefs {
 }
 
 export interface ToolsPreferences {
-  readonly activeTool: ToolsTabId;
+  readonly visiblePanels: readonly ToolsPanelId[];
   readonly cagedKeyIndex: number;
   readonly cagedScaleType: ScaleType;
   readonly cagedShape: CagedShape | 'ALL';
@@ -319,7 +320,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     autoAdvance: false,
   },
   tools: {
-    activeTool: 'fretboard',
+    visiblePanels: ['fretboard'],
     cagedKeyIndex: 4,
     cagedScaleType: 'minor',
     cagedShape: 'G',
@@ -572,6 +573,14 @@ function normalizeBassPatternsPrefs(raw: unknown): BassPatternsPrefs {
   };
 }
 
+function normalizeStudioPanels(panels: unknown, legacyTab: unknown): readonly ToolsPanelId[] {
+  if (Array.isArray(panels)) {
+    const valid = STUDIO_PANELS.filter((panel) => panels.includes(panel));
+    if (valid.length || panels.length === 0) return valid;
+  }
+  return legacyTab === 'metronome' || legacyTab === 'tuner' ? [legacyTab] : ['fretboard'];
+}
+
 export function normalizeExercisePreferences(raw: unknown): ExercisePreferences {
   const src = raw && typeof raw === 'object' ? (raw as Partial<ExercisePreferences>) : {};
   const nav: Partial<ExercisesNavPrefs> =
@@ -604,7 +613,7 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
     src.legato && typeof src.legato === 'object' ? src.legato : {};
   const c: Partial<CagedExercisePrefs> =
     src.caged && typeof src.caged === 'object' ? src.caged : {};
-  const t: Partial<ToolsPreferences> =
+  const t: Partial<ToolsPreferences> & { activeTool?: unknown } =
     src.tools && typeof src.tools === 'object' ? src.tools : {};
   const tp: Partial<TabPlayerPreferences> =
     src.tabPlayer && typeof src.tabPlayer === 'object' ? src.tabPlayer : {};
@@ -838,8 +847,7 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
     scaleExplorer: normalizeScaleExplorerPrefs(src.scaleExplorer),
     bassPatterns: normalizeBassPatternsPrefs(src.bassPatterns),
     tools: {
-      activeTool:
-        t.activeTool === 'metronome' || t.activeTool === 'tuner' ? t.activeTool : 'fretboard',
+      visiblePanels: normalizeStudioPanels(t.visiblePanels, t.activeTool),
       cagedKeyIndex: Math.round(
         clampFinite(t.cagedKeyIndex, 0, 11, DEFAULT_EXERCISE_PREFS.tools.cagedKeyIndex),
       ),

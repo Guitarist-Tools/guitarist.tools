@@ -399,6 +399,7 @@ export const de: TranslationDictionary = {
   'tools.title': 'Studio-Werkzeuge',
   'tools.cagedFretboard': 'CAGED-Griffbrett',
   'tools.metronome': 'Metronom',
+  'tools.emptyLayout': 'Wähle ein Werkzeug aus, um es zu öffnen.',
   'tools.tuner': 'Stimmgerät',
   'tools.fullNeck': 'Ganzer Hals',
   'tools.shapeLabel': '{shape}-Form',

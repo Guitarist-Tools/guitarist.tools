@@ -20,6 +20,7 @@ const SOUNDS: readonly { value: MetronomeSound; labelKey: TranslationKey }[] = [
 ];
 
 export interface MetronomeDeckProps {
+  title?: string;
   bpm: number;
   subdivision: Subdivision;
   beatsPerBar?: number;
@@ -36,6 +37,7 @@ export interface MetronomeDeckProps {
 
 /** Precision studio metronome deck for both Workout Runner and standalone Tools view. */
 export function MetronomeDeck({
+  title,
   bpm,
   subdivision,
   beatsPerBar = 4,
@@ -154,6 +156,7 @@ export function MetronomeDeck({
 
   return (
     <div className={styles.deck}>
+      {title && <h2 className={styles.title}>{title}</h2>}
       <div className={styles.headerRow}>
         <div className={styles.ledStrip} aria-hidden="true">
           {Array.from({ length: beats }, (_, idx) => {

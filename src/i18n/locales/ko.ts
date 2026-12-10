@@ -399,6 +399,7 @@ export const ko: TranslationDictionary = {
   'tools.title': '스튜디오 도구',
   'tools.cagedFretboard': 'CAGED 프렛보드',
   'tools.metronome': '메트로놈',
+  'tools.emptyLayout': '열려는 도구를 선택하세요.',
   'tools.tuner': '튜너',
   'tools.fullNeck': '전체 지판',
   'tools.shapeLabel': '{shape} 폼',

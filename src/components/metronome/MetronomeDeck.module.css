@@ -17,6 +17,10 @@
     gap: var(--space-3);
   }
 
+  .title {
+    font-size: var(--text-xl);
+  }
+
   .ledStrip {
     display: flex;
     align-items: center;

@@ -399,6 +399,7 @@ export const ru: TranslationDictionary = {
   'tools.title': 'Студийные инструменты',
   'tools.cagedFretboard': 'Гриф CAGED',
   'tools.metronome': 'Метроном',
+  'tools.emptyLayout': 'Выберите инструмент, чтобы открыть его.',
   'tools.tuner': 'Тюнер',
   'tools.fullNeck': 'Весь гриф',
   'tools.shapeLabel': 'Форма {shape}',

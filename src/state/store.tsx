@@ -105,6 +105,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.exercisePrefs.bending.curveShape ||
       !rawData.exercisePrefs.scaleExplorer ||
       !rawData.exercisePrefs.bassPatterns ||
+      !Array.isArray(rawData.exercisePrefs.tools?.visiblePanels) ||
       !rawData.exercisePrefs.tabPlayer ||
       !rawData.exercisePrefs.tabPlayer.speedRamp ||
       !rawData.workspaceMode ||

@@ -80,8 +80,19 @@ describe('exercisePrefs normalization', () => {
     expect(normalized.bending.curveDurationMs).toBe(4000);
     expect(normalized.legato.baseFret).toBe(12);
     expect(normalized.caged.labelMode).toBe('intervals');
+    expect(normalized.tools.visiblePanels).toEqual(['metronome']);
     expect(normalized.tools.metronomeBpm).toBe(165);
     expect(normalized.tabPlayer.metronomeCountInBeats).toBe(8);
+  });
+
+  it('restores independent Studio panels, including a deliberately empty layout', () => {
+    const restore = (visiblePanels: unknown) =>
+      normalizeExercisePreferences({ tools: { activeTool: 'tuner', visiblePanels } }).tools.visiblePanels;
+
+    expect(restore(['tuner', 'fretboard', 'unknown', 'tuner'])).toEqual(['fretboard', 'tuner']);
+    expect(restore([])).toEqual([]);
+    expect(restore(['unknown'])).toEqual(['tuner']);
+    expect(restore(null)).toEqual(['tuner']);
   });
 
   it('normalizes subdivisions cleanly', () => {

@@ -414,6 +414,7 @@ export const bg: TranslationDictionary = {
   'tools.title': 'Студийни инструменти',
   'tools.cagedFretboard': 'CAGED гриф',
   'tools.metronome': 'Метроном',
+  'tools.emptyLayout': 'Изберете инструмент, за да го отворите.',
   'tools.tuner': 'Тунер',
   'tools.fullNeck': 'Целият гриф',
   'tools.shapeLabel': 'Форма {shape}',

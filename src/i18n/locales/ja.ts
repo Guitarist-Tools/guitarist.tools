@@ -399,6 +399,7 @@ export const ja: TranslationDictionary = {
   'tools.title': 'スタジオツール',
   'tools.cagedFretboard': 'CAGED 指板',
   'tools.metronome': 'メトロノーム',
+  'tools.emptyLayout': '表示するツールを選んでください。',
   'tools.tuner': 'チューナー',
   'tools.fullNeck': '全フレット',
   'tools.shapeLabel': '{shape} フォーム',

@@ -417,6 +417,7 @@ export const en = {
   'tools.title': 'Studio Tools',
   'tools.cagedFretboard': 'CAGED Fretboard',
   'tools.metronome': 'Metronome',
+  'tools.emptyLayout': 'Select a tool to open it.',
   'tools.tuner': 'Tuner',
   'tools.fullNeck': 'Full Neck',
   'tools.shapeLabel': '{shape} Shape',

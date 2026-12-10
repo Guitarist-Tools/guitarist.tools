@@ -399,6 +399,7 @@ export const zh: TranslationDictionary = {
   'tools.title': '工作室工具',
   'tools.cagedFretboard': 'CAGED 指板',
   'tools.metronome': '节拍器',
+  'tools.emptyLayout': '选择要打开的工具。',
   'tools.tuner': '调音器',
   'tools.fullNeck': '全指板',
   'tools.shapeLabel': '{shape} 指型',

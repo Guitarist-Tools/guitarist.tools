@@ -61,6 +61,7 @@ pub struct ExerciseSpec {
     pub pillar: ExercisePillar,
     pub instrument: InstrumentKind,
     pub title: &'static str,
+    pub icon: &'static str,
     pub eyebrow: &'static str,
     pub subtitle: &'static str,
     pub badge: &'static str,
@@ -74,40 +75,44 @@ pub const EXERCISE_CATALOG: &[ExerciseSpec] = &[
         pillar: ExercisePillar::ChordsAndStrumming,
         instrument: InstrumentKind::Guitar,
         title: "Open Chords",
-        eyebrow: "Chords & Strumming · Harmonic Detection",
-        subtitle: "Clean cowboy chord transitions (Em, G, C, D, Am, A, E) graded by polyphonic note lock.",
+        icon: "♪",
+        eyebrow: "Chords & Strumming · Real-Time Mic",
+        subtitle: "Most common open-chord progressions in beat with a metronome, live fretboard feedback, and auto-speed ramp.",
         badge: "Polyphonic Chord Lock",
         goal_bpm: 110,
-        default_bpm: 75,
+        default_bpm: 72,
     },
     ExerciseSpec {
         id: ExerciseId::BarreChords,
         pillar: ExercisePillar::ChordsAndStrumming,
         instrument: InstrumentKind::Guitar,
         title: "Barre Chords",
-        eyebrow: "Chords & Strumming · E- & A-Shape Movable Barres",
-        subtitle: "Build index-finger fretting stamina across F, Bm, Bb, and C#m movable shapes.",
+        icon: "▤",
+        eyebrow: "Chords & Strumming · Real-Time Mic",
+        subtitle: "Movable E-shape and A-shape barre chord progressions with live fretboard feedback and auto-speed ramp.",
         badge: "Movable Shapes",
         goal_bpm: 105,
-        default_bpm: 70,
+        default_bpm: 64,
     },
     ExerciseSpec {
         id: ExerciseId::StrummingPatterns,
         pillar: ExercisePillar::ChordsAndStrumming,
         instrument: InstrumentKind::Guitar,
         title: "Strumming Patterns",
-        eyebrow: "Chords & Strumming · Real-Time Groove",
-        subtitle: "Lock down/up strumming subdivisions (D DU UDU, syncopated 16ths) to the studio click.",
+        icon: "⇅",
+        eyebrow: "Chords & Strumming · Real-Time Mic",
+        subtitle: "Most common guitar strumming patterns across open or barre chord progressions with progressive speedup.",
         badge: "Strum Sync",
         goal_bpm: 120,
-        default_bpm: 88,
+        default_bpm: 84,
     },
     ExerciseSpec {
         id: ExerciseId::GallopRhythmSync,
         pillar: ExercisePillar::RhythmAndTiming,
         instrument: InstrumentKind::Guitar,
         title: "Gallop & Rhythm Sync",
-        eyebrow: "Rhythm & Timing · Real-Time Audio",
+        icon: "‖",
+        eyebrow: "Rhythm & Timing · Real-Time Mic",
         subtitle: "Real-time onset detection for gallops, reverse gallops, downpicking, and 16ths.",
         badge: "Live Audio Rhythm Sync",
         goal_bpm: 165,
@@ -118,19 +123,21 @@ pub const EXERCISE_CATALOG: &[ExerciseSpec] = &[
         pillar: ExercisePillar::RhythmAndTiming,
         instrument: InstrumentKind::Guitar,
         title: "Call & Response",
-        eyebrow: "Rhythm & Timing · Ear & Pocket Trainer",
-        subtitle: "Listen to a synthesized 1-bar rhythmic phrase, then answer back on the next bar.",
+        icon: "↻",
+        eyebrow: "Rhythm & Timing · Real-Time Mic",
+        subtitle: "Listen to a 1–2 bar rhythmic guitar motif and echo it back with millisecond timing grading.",
         badge: "Interactive Call/Response",
         goal_bpm: 130,
-        default_bpm: 95,
+        default_bpm: 96,
     },
     ExerciseSpec {
         id: ExerciseId::BendIntonation,
         pillar: ExercisePillar::LeadTechnique,
         instrument: InstrumentKind::Guitar,
         title: "Bend Intonation",
-        eyebrow: "Lead Technique · Sub-Cent Pitch Curve",
-        subtitle: "Hit half-step, full-step, and unison string bends within ±8 cents of target pitch.",
+        icon: "↗",
+        eyebrow: "Lead Technique · Real-Time Mic",
+        subtitle: "Live cent-accurate pitch tracker for regular, unison, and continuous bend curves.",
         badge: "Live Pitch Curve",
         goal_bpm: 100,
         default_bpm: 80,
@@ -140,8 +147,9 @@ pub const EXERCISE_CATALOG: &[ExerciseSpec] = &[
         pillar: ExercisePillar::LeadTechnique,
         instrument: InstrumentKind::Guitar,
         title: "Legato Practice",
-        eyebrow: "Lead Technique · Hammer-Ons, Pull-Offs & Trills",
-        subtitle: "Develop even left-hand articulation and 3-notes-per-string fluidity without pick attack.",
+        icon: "≈",
+        eyebrow: "Lead Technique · Real-Time Mic",
+        subtitle: "Hammer-on, pull-off, trill, and 3NPS legato purity and speed trainer.",
         badge: "Even Articulation",
         goal_bpm: 140,
         default_bpm: 105,
@@ -151,28 +159,31 @@ pub const EXERCISE_CATALOG: &[ExerciseSpec] = &[
         pillar: ExercisePillar::FretboardAndScales,
         instrument: InstrumentKind::Guitar,
         title: "CAGED Shapes",
-        eyebrow: "Fretboard & Scales · 5-Shape Neck Mastery",
-        subtitle: "Step sequentially through C → A → G → E → D boxes with real-time note recognition.",
+        icon: "⊞",
+        eyebrow: "Fretboard & Scales · Real-Time Mic",
+        subtitle: "Interactive 5-shape C → A → G → E → D fretboard stepper with live pitch recognition.",
         badge: "5-Shape Stepper",
-        goal_bpm: 180,
-        default_bpm: 110,
+        goal_bpm: 250,
+        default_bpm: 210,
     },
     ExerciseSpec {
         id: ExerciseId::ScaleHeatmap,
         pillar: ExercisePillar::FretboardAndScales,
         instrument: InstrumentKind::Guitar,
         title: "Scale Heatmap",
-        eyebrow: "Fretboard & Scales · Free-Play Note Density",
-        subtitle: "Improvise freely across the fretboard and visualize note coverage heat across all 24 frets.",
+        icon: "◉",
+        eyebrow: "Fretboard & Scales · Real-Time Mic",
+        subtitle: "Free-play live pitch density heatmap across the full neck or any CAGED box.",
         badge: "Live Pitch Heatmap",
-        goal_bpm: 120,
-        default_bpm: 96,
+        goal_bpm: 250,
+        default_bpm: 210,
     },
     ExerciseSpec {
         id: ExerciseId::BassGrooveLock,
         pillar: ExercisePillar::BassGroove,
         instrument: InstrumentKind::Bass,
         title: "Bass Groove Lock",
+        icon: "‖",
         eyebrow: "Bass · Low-End Pocket & 20 Hz Onset Sync",
         subtitle: "Lock root-fifth eighth-note and syncopated funk basslines with bass-voiced onset detection.",
         badge: "Bass Pocket Sync",
@@ -184,6 +195,7 @@ pub const EXERCISE_CATALOG: &[ExerciseSpec] = &[
         pillar: ExercisePillar::BassGroove,
         instrument: InstrumentKind::Bass,
         title: "Walking Basslines",
+        icon: "≈",
         eyebrow: "Bass · Chord-Tone Navigation",
         subtitle: "Connect ii–V–I arpeggios and chromatic approach tones across 4- and 5-string necks.",
         badge: "25 Hz Pitch Tracking",
@@ -195,6 +207,7 @@ pub const EXERCISE_CATALOG: &[ExerciseSpec] = &[
         pillar: ExercisePillar::BassGroove,
         instrument: InstrumentKind::Bass,
         title: "Slap & Pop Sync",
+        icon: "⇅",
         eyebrow: "Bass · Percussive Thumb & Pop Transients",
         subtitle: "Alternate octave thumb slaps and dead-note pops cleanly on the 16th-note grid.",
         badge: "Transient Sync",
@@ -251,7 +264,7 @@ impl RhythmPattern {
     pub const fn goal_bpm(self) -> u32 {
         match self {
             Self::Gallop => 165,
-            Self::ReverseGallop => 150,
+            Self::ReverseGallop => 160,
             Self::Eighths => 180,
             Self::Sixteenths => 110,
         }
@@ -262,9 +275,28 @@ impl RhythmPattern {
             Self::Gallop => {
                 "Iron Maiden signature gallop: Down (8th), then Down-Up (two 16ths) per beat."
             }
-            Self::ReverseGallop => "Two crisp 16ths on the beat followed by an accented 8th note.",
+            Self::ReverseGallop => {
+                "Thrash & Maiden gallop inversion: two 16ths followed by an 8th (D-U-D ·)."
+            }
             Self::Eighths => "Relentless downpicked 8th-note stamina with zero pick-slant drift.",
             Self::Sixteenths => "Continuous four-notes-per-beat alternate picking synchronization.",
+        }
+    }
+
+    pub const fn grid_hint(self) -> &'static str {
+        match self {
+            Self::Gallop => {
+                "Watch your waveform peaks align on slots 1, &, and a — keep the gap after beat 1 clean and snappy."
+            }
+            Self::ReverseGallop => {
+                "Snap the quick D-U pair right on the downbeat, then leave a crisp 16th-note pocket before the next beat."
+            }
+            Self::Eighths => {
+                "Keep every down-up 8th-note pair locked squarely on the beat and the &."
+            }
+            Self::Sixteenths => {
+                "Check that all four spikes per beat have equal spacing and height — zero lopsided triplet feel."
+            }
         }
     }
 

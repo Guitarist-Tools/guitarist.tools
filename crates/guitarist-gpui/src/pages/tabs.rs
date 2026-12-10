@@ -7,8 +7,10 @@ use guitarist_core::tabs::{NoteDuration, TabFolder, TabTechnique};
 use crate::app::{GuitaristGpuiApp, TAB_BARS_PER_PAGE};
 use crate::components::controls::{
     accent_badge, neutral_badge, primary_btn_visual, secondary_btn_visual, segment_item_visual,
+    select_box_visual, slider_bar_visual, success_badge,
 };
 use crate::components::tab_canvas::render_tab_sheet;
+use crate::shell::Route;
 use crate::theme::{MONO_FONT, ThemeTokens, eyebrow_text, page_title, panel_card};
 
 /// Renders either the Tabs Drive folder browser or the full Interactive Tab Editor.
@@ -283,21 +285,32 @@ fn render_tab_drive(
         );
     }
 
-    // Direct child folders of the currently opened folder!
-    let child_folders: Vec<&TabFolder> = match app.selected_tab_folder.as_str() {
-        "root" => app
-            .store
+    let query = app.tab_search_query.trim().to_lowercase();
+    let has_query = !query.is_empty();
+
+    // Direct child folders (or globally matching folders during search)
+    let child_folders: Vec<&TabFolder> = if has_query {
+        app.store
             .tab_folders
             .iter()
-            .filter(|f| f.parent_id.is_none())
-            .collect(),
-        "starred" => Vec::new(),
-        fid => app
-            .store
-            .tab_folders
-            .iter()
-            .filter(|f| f.parent_id.as_deref() == Some(fid))
-            .collect(),
+            .filter(|f| f.name.to_lowercase().contains(&query))
+            .collect()
+    } else {
+        match app.selected_tab_folder.as_str() {
+            "root" => app
+                .store
+                .tab_folders
+                .iter()
+                .filter(|f| f.parent_id.is_none())
+                .collect(),
+            "starred" => Vec::new(),
+            fid => app
+                .store
+                .tab_folders
+                .iter()
+                .filter(|f| f.parent_id.as_deref() == Some(fid))
+                .collect(),
+        }
     };
 
     let mut folder_grid = div().w_full().flex().flex_row().flex_wrap().gap(px(10.0));
@@ -375,128 +388,269 @@ fn render_tab_drive(
         );
     }
 
-    // Tabs strictly inside the active folder (`root` shows root-level tabs with empty folder_id!)
+    // Tabs strictly inside the active folder (or filtered by search query)
     let visible_tabs: Vec<_> = app
         .store
         .tabs
         .iter()
-        .filter(|tb| match app.selected_tab_folder.as_str() {
-            "root" => tb.folder_id.is_empty(),
-            "starred" => tb.starred,
-            fid => tb.folder_id == fid,
+        .filter(|tb| {
+            let folder_ok = match app.selected_tab_folder.as_str() {
+                "root" => tb.folder_id.is_empty(),
+                "starred" => tb.starred,
+                fid => tb.folder_id == fid,
+            };
+            if has_query {
+                folder_ok
+                    && (tb.title.to_lowercase().contains(&query)
+                        || tb.artist.to_lowercase().contains(&query))
+            } else {
+                folder_ok
+            }
         })
         .collect();
 
-    let mut tabs_area = div().w_full().flex().flex_col().gap(px(8.0));
+    let mut tabs_area = div().w_full().flex().flex_row().flex_wrap().gap(px(12.0));
     if visible_tabs.is_empty() {
-        tabs_area = tabs_area.child(
-            panel_card(t)
-                .py(px(32.0))
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(px(12.0))
-                .child(div().text_size(px(13.0)).text_color(t.text_secondary).child(
-                    "No tabs directly in this folder yet. Create a new tab or import one here.",
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .id("tabs-empty-new-btn")
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.create_and_open_tab(window, cx);
-                                }))
-                                .child(primary_btn_visual(t, "+ New Tab Here")),
-                        )
-                        .child(
-                            div()
-                                .id("tabs-empty-import-btn")
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.import_tab_from_disk(window, cx);
-                                }))
-                                .child(secondary_btn_visual(t, "⇧ Import Tab")),
-                        ),
-                ),
-        );
+        let mut empty_card = panel_card(t)
+            .py(px(32.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .text_size(px(16.0))
+                    .text_color(t.text_muted)
+                    .child("≡♪"),
+            )
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(t.text_secondary)
+                    .child(if has_query {
+                        "No tabs match that search."
+                    } else {
+                        "This folder is empty. Create a new tab or drag one into this folder."
+                    }),
+            );
+        if !has_query {
+            empty_card = empty_card.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .id("tabs-empty-new-btn")
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.create_and_open_tab(window, cx);
+                            }))
+                            .child(primary_btn_visual(t, "+  New Tab Here")),
+                    )
+                    .child(
+                        div()
+                            .id("tabs-empty-import-btn")
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.import_tab_from_disk(window, cx);
+                            }))
+                            .child(secondary_btn_visual(t, "⇧  Import Tab")),
+                    )
+                    .child(
+                        div()
+                            .id("tabs-empty-subfolder-btn")
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| this.create_tab_folder(cx)))
+                            .child(secondary_btn_visual(t, "▤  New Subfolder")),
+                    ),
+            );
+        }
+        tabs_area = tabs_area.child(empty_card);
     } else {
         for tb in visible_tabs {
             let tid = tb.id.clone();
+            let tid_btn = tb.id.clone();
             tabs_area = tabs_area.child(
                 div()
                     .id(SharedString::from(format!("open-tab-{}", tb.id)))
-                    .w_full()
-                    .p(px(12.0))
+                    .w(px(340.0))
+                    .p(px(14.0))
                     .rounded(px(8.0))
                     .bg(t.surface_panel)
                     .border_1()
                     .border_color(t.border_subtle)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_tab_document(tid.clone(), window, cx);
-                    }))
                     .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.0))
+                    .flex_col()
+                    .gap(px(10.0))
                     .child(
                         div()
-                            .flex_1()
-                            .min_w(px(0.0))
+                            .w_full()
                             .flex()
-                            .flex_col()
-                            .gap(px(3.0))
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
                             .child(
                                 div()
                                     .flex()
                                     .flex_row()
                                     .items_center()
                                     .gap(px(6.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(13.5))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(t.text_primary)
-                                            .child(SharedString::from(tb.title.clone())),
-                                    )
-                                    .when(tb.starred, |el| {
-                                        el.child(
-                                            div()
-                                                .text_size(px(12.0))
-                                                .text_color(t.status_warning)
-                                                .child("★"),
-                                        )
-                                    }),
+                                    .child(neutral_badge(
+                                        t,
+                                        format!(
+                                            "{} {}",
+                                            tb.measures.len(),
+                                            if tb.measures.len() == 1 {
+                                                "bar"
+                                            } else {
+                                                "bars"
+                                            }
+                                        ),
+                                    ))
+                                    .child(neutral_badge(t, format!("{} BPM", tb.bpm))),
                             )
                             .child(
                                 div()
-                                    .font_family(MONO_FONT)
-                                    .text_size(px(11.0))
-                                    .text_color(t.text_muted)
-                                    .child(SharedString::from(format!(
-                                        "{} · {} BPM · {} strings · {} {}",
-                                        tb.artist,
-                                        tb.bpm,
-                                        tb.string_labels.len(),
-                                        tb.measures.len(),
-                                        if tb.measures.len() == 1 {
-                                            "bar"
-                                        } else {
-                                            "bars"
-                                        }
-                                    ))),
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        div()
+                                            .text_size(px(13.0))
+                                            .text_color(if tb.starred {
+                                                t.accent_primary
+                                            } else {
+                                                t.text_muted
+                                            })
+                                            .child(if tb.starred { "★" } else { "☆" }),
+                                    )
+                                    .child(div().text_color(t.text_muted).child("⋮")),
                             ),
                     )
-                    .child(accent_badge(t, "Open Editor →")),
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(
+                                div()
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(t.text_primary)
+                                    .child(SharedString::from(tb.title.clone())),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(12.0))
+                                    .text_color(t.text_muted)
+                                    .child(SharedString::from(tb.artist.clone())),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .pt(px(8.0))
+                            .border_t_1()
+                            .border_color(t.border_subtle)
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        div()
+                                            .id(SharedString::from(format!(
+                                                "open-tab-btn-{}",
+                                                tb.id
+                                            )))
+                                            .cursor_pointer()
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.open_tab_document(tid_btn.clone(), window, cx);
+                                            }))
+                                            .child(primary_btn_visual(t, "✎  Open & Edit")),
+                                    )
+                                    .child(secondary_btn_visual(t, "PDF")),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("drag-hint-{}", tb.id)))
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_tab_document(tid.clone(), window, cx);
+                                    }))
+                                    .text_size(px(11.0))
+                                    .text_color(t.text_muted)
+                                    .child("Drag to move"),
+                            ),
+                    ),
             );
         }
     }
+
+    let search_box = div()
+        .w(px(250.0))
+        .h(px(32.0))
+        .px(px(10.0))
+        .rounded(px(6.0))
+        .bg(t.surface_sunken)
+        .border_1()
+        .border_color(if has_query {
+            t.accent_primary
+        } else {
+            t.border_subtle
+        })
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(6.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(t.text_muted)
+                        .child("⌕"),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(if has_query {
+                            t.text_primary
+                        } else {
+                            t.text_muted
+                        })
+                        .child(if has_query {
+                            SharedString::from(app.tab_search_query.clone())
+                        } else {
+                            SharedString::from("Search tabs & folders...")
+                        }),
+                ),
+        )
+        .when(has_query, |el| {
+            el.child(
+                div()
+                    .id("tabs-search-clear")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.tab_search_query.clear();
+                        cx.notify();
+                    }))
+                    .text_size(px(12.0))
+                    .text_color(t.text_muted)
+                    .child("×"),
+            )
+        });
 
     let mut drive_main = div()
         .flex_1()
@@ -514,13 +668,7 @@ fn render_tab_drive(
                 .justify_between()
                 .gap(px(10.0))
                 .child(breadcrumb_row)
-                .child(neutral_badge(
-                    t,
-                    format!(
-                        "{total_tabs} total tabs · {} folders",
-                        app.store.tab_folders.len()
-                    ),
-                )),
+                .child(search_box),
         );
 
     if !child_folders.is_empty() {
@@ -785,17 +933,149 @@ fn render_tab_editor(
                 ),
         );
 
-    div()
-        .w_full()
+    let is_dirty = app.desktop_persistence.dirty_tab_ids.contains(&doc.id);
+    let folder_path = if doc.folder_id.is_empty() {
+        "My Tabs (Root)".to_string()
+    } else {
+        folder_breadcrumbs(&app.store.tab_folders, &doc.folder_id)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect::<Vec<_>>()
+            .join(" / ")
+    };
+    let section_label = doc
+        .measures
+        .get(app.tab_cursor_measure)
+        .and_then(|m| m.section.clone())
+        .map_or_else(
+            || format!("Bar {}", app.tab_cursor_measure + 1),
+            |s| format!("{s} (Bar {})", app.tab_cursor_measure + 1),
+        );
+    let active_rig_name = app
+        .store
+        .active_rig()
+        .map_or_else(|| "Modern Metal (5150 III)".to_string(), |r| r.name.clone());
+
+    let editor_header_card = panel_card(t)
+        .py(px(10.0))
         .flex()
         .flex_col()
-        .gap(px(12.0))
+        .gap(px(10.0))
         .child(
             div()
                 .w_full()
                 .flex()
                 .flex_row()
-                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .id("tab-editor-back-btn")
+                                .flex_shrink_0()
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.close_tab_editor(cx);
+                                }))
+                                .child(secondary_btn_visual(t, "←  My Tabs")),
+                        )
+                        .child(
+                            div()
+                                .w(px(280.0))
+                                .h(px(32.0))
+                                .px(px(10.0))
+                                .rounded(px(6.0))
+                                .bg(t.surface_sunken)
+                                .border_1()
+                                .border_color(t.border_subtle)
+                                .overflow_hidden()
+                                .flex()
+                                .items_center()
+                                .text_size(px(13.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.text_primary)
+                                .child(SharedString::from(doc.title.clone())),
+                        )
+                        .child(
+                            div()
+                                .w(px(150.0))
+                                .h(px(32.0))
+                                .px(px(10.0))
+                                .rounded(px(6.0))
+                                .bg(t.surface_sunken)
+                                .border_1()
+                                .border_color(t.border_subtle)
+                                .overflow_hidden()
+                                .flex()
+                                .items_center()
+                                .text_size(px(12.5))
+                                .text_color(t.text_secondary)
+                                .child(SharedString::from(doc.artist.clone())),
+                        )
+                        .child(
+                            div()
+                                .id("tab-star-btn")
+                                .px(px(6.0))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.toggle_active_tab_star(cx);
+                                }))
+                                .text_size(px(15.0))
+                                .text_color(if doc.starred {
+                                    t.accent_primary
+                                } else {
+                                    t.text_muted
+                                })
+                                .child(if doc.starred { "★" } else { "☆" }),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(secondary_btn_visual(t, "↑  Export"))
+                        .when(is_dirty, |el| {
+                            el.child(accent_badge(t, "Unsaved"))
+                                .child(
+                                    div()
+                                        .id("tab-editor-discard")
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.close_tab_editor(cx);
+                                        }))
+                                        .text_size(px(12.0))
+                                        .text_color(t.text_secondary)
+                                        .child("Discard"),
+                                )
+                                .child(
+                                    div()
+                                        .id("tab-editor-save")
+                                        .cursor_pointer()
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.save_active_tab_now(cx);
+                                        }))
+                                        .child(primary_btn_visual(t, "Save")),
+                                )
+                        })
+                        .when(!is_dirty, |el| el.child(success_badge(t, "Saved"))),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
                 .items_center()
                 .justify_between()
                 .gap(px(10.0))
@@ -804,84 +1084,12 @@ fn render_tab_editor(
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(10.0))
-                        .child(
-                            div()
-                                .id("tab-editor-back-btn")
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.close_tab_editor(cx);
-                                }))
-                                .child(secondary_btn_visual(t, "← Drive")),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .text_size(px(18.0))
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(t.text_primary)
-                                        .child(SharedString::from(doc.title.clone())),
-                                )
-                                .child(
-                                    div()
-                                        .font_family(MONO_FONT)
-                                        .text_size(px(11.0))
-                                        .text_color(t.text_muted)
-                                        .child(SharedString::from(format!(
-                                            "{} · {} BPM · {}/{} · {} bars",
-                                            doc.artist,
-                                            doc.bpm,
-                                            doc.time_sig_num,
-                                            doc.time_sig_den,
-                                            total_bars
-                                        ))),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(
-                            div()
-                                .id("tab-bpm-down")
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.nudge_active_tab_bpm(-5, cx);
-                                }))
-                                .child(secondary_btn_visual(t, "−5 BPM")),
-                        )
-                        .child(
-                            div()
-                                .id("tab-bpm-up")
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.nudge_active_tab_bpm(5, cx);
-                                }))
-                                .child(secondary_btn_visual(t, "+5 BPM")),
-                        )
-                        .child(
-                            div()
-                                .id("tab-star-btn")
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_active_tab_star(cx);
-                                }))
-                                .child(secondary_btn_visual(
-                                    t,
-                                    if doc.starred {
-                                        "★ Starred"
-                                    } else {
-                                        "☆ Star"
-                                    },
-                                )),
-                        )
+                        .gap(px(8.0))
+                        .child(select_box_visual(
+                            t,
+                            format!("{}-Str", doc.string_labels.len()),
+                        ))
+                        .child(select_box_visual(t, "Standard E (E A D G B E)"))
                         .child(
                             div()
                                 .id("tab-editor-add-bar")
@@ -890,55 +1098,285 @@ fn render_tab_editor(
                                     this.append_measure_to_active_tab(cx);
                                 }))
                                 .child(secondary_btn_visual(t, "+ Add Bar")),
-                        )
-                        .child(
-                            div()
-                                .id("tab-editor-save")
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.save_active_tab_now(cx);
-                                }))
-                                .child(secondary_btn_visual(t, "Save")),
-                        )
-                        .child(
-                            div()
-                                .id("tab-editor-play")
-                                .cursor_pointer()
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_tab_playback(cx);
-                                }))
-                                .child(primary_btn_visual(
-                                    t,
-                                    if app.tab_playing {
-                                        "■ Stop"
-                                    } else {
-                                        "▷ Play Tab"
-                                    },
-                                )),
                         ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(t.text_muted)
+                                .child("Folder"),
+                        )
+                        .child(select_box_visual(t, folder_path)),
                 ),
-        )
+        );
+
+    let tracks_card = panel_card(t)
+        .py(px(8.0))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
         .child(
-            panel_card(t)
-                .py(px(10.0))
+            div()
+                .font_family(MONO_FONT)
+                .text_size(px(10.5))
+                .text_color(t.text_muted)
+                .child("TRACKS"),
+        )
+        .child(segment_item_visual(t, "Guitar 1", true, false))
+        .child(secondary_btn_visual(t, "+ Add Track"));
+
+    let transport_card = panel_card(t)
+        .py(px(10.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            div()
+                .w_full()
                 .flex()
-                .flex_col()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
                 .gap(px(8.0))
                 .child(
                     div()
-                        .w_full()
+                        .id("tab-editor-play")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_tab_playback(cx);
+                        }))
+                        .child(primary_btn_visual(
+                            t,
+                            if app.tab_playing {
+                                "■  Stop"
+                            } else {
+                                "▷  Play"
+                            },
+                        )),
+                )
+                .child(secondary_btn_visual(t, "□  Stop"))
+                .child(
+                    div()
+                        .id("tab-editor-loop")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.tab_loop_enabled = !this.tab_loop_enabled;
+                            cx.notify();
+                        }))
+                        .child(segment_item_visual(
+                            t,
+                            "⇄  Loop",
+                            app.tab_loop_enabled,
+                            false,
+                        )),
+                )
+                .child(
+                    div()
+                        .id("tab-editor-metro")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.tab_metronome_enabled = !this.tab_metronome_enabled;
+                            cx.notify();
+                        }))
+                        .child(segment_item_visual(
+                            t,
+                            "⏱  Metronome",
+                            app.tab_metronome_enabled,
+                            false,
+                        )),
+                )
+                .child(secondary_btn_visual(t, "Auto +4 ▾")),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
                         .flex()
                         .flex_row()
-                        .flex_wrap()
                         .items_center()
-                        .justify_between()
-                        .gap(px(8.0))
-                        .child(dur_bar)
-                        .child(tech_bar),
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(t.text_muted)
+                                .child("BPM"),
+                        )
+                        .child(
+                            div()
+                                .id("tab-bpm-down")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.nudge_active_tab_bpm(-5, cx);
+                                }))
+                                .child(secondary_btn_visual(t, "−")),
+                        )
+                        .child(
+                            div()
+                                .px(px(10.0))
+                                .py(px(5.0))
+                                .rounded(px(6.0))
+                                .bg(t.surface_sunken)
+                                .border_1()
+                                .border_color(t.border_subtle)
+                                .font_family(MONO_FONT)
+                                .text_size(px(12.0))
+                                .text_color(t.text_primary)
+                                .child(SharedString::from(doc.bpm.to_string())),
+                        )
+                        .child(
+                            div()
+                                .id("tab-bpm-up")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.nudge_active_tab_bpm(5, cx);
+                                }))
+                                .child(secondary_btn_visual(t, "+")),
+                        ),
                 )
-                .child(fret_pad),
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(t.text_muted)
+                                .child("Speed"),
+                        )
+                        .child(div().w(px(90.0)).child(slider_bar_visual(
+                            t,
+                            ((app.tab_speed_pct.saturating_sub(25)) as f32 / 125.0).clamp(0.0, 1.0),
+                        )))
+                        .child(
+                            div()
+                                .font_family(MONO_FONT)
+                                .text_size(px(11.5))
+                                .text_color(t.text_secondary)
+                                .child(SharedString::from(format!("{}%", app.tab_speed_pct))),
+                        ),
+                )
+                .child(secondary_btn_visual(t, "↗  Ramp ▾"))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.text_muted)
+                        .child("Time"),
+                )
+                .child(select_box_visual(
+                    t,
+                    format!("{}/{}", doc.time_sig_num, doc.time_sig_den),
+                ))
+                .child(select_box_visual(t, section_label)),
         )
-        .child(pagination_bar)
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.0))
+                .child(div().w(px(100.0)).child(slider_bar_visual(t, 0.8)))
+                .child(select_box_visual(t, active_rig_name))
+                .child(
+                    div()
+                        .id("tab-open-rig-btn")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set_route(Route::RigBuilder, cx);
+                        }))
+                        .child(secondary_btn_visual(t, "🎛  Rig")),
+                )
+                .child(secondary_btn_visual(t, "🎙  Match Guitar")),
+        )
+        .child(
+            div()
+                .w_full()
+                .pt(px(8.0))
+                .border_t_1()
+                .border_color(t.border_subtle)
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .font_family(MONO_FONT)
+                        .text_size(px(10.0))
+                        .text_color(t.text_muted)
+                        .child("RHYTHM"),
+                )
+                .child(dur_bar)
+                .child(
+                    div()
+                        .pl(px(6.0))
+                        .font_family(MONO_FONT)
+                        .text_size(px(10.0))
+                        .text_color(t.text_muted)
+                        .child("TECHNIQUE"),
+                )
+                .child(tech_bar),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(fret_pad)
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(success_badge(t, "✓ OK"))
+                        .child(secondary_btn_visual(t, "Auto →")),
+                ),
+        );
+
+    let shortcuts_footer = div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(10.0))
+        .font_family(MONO_FONT)
+        .text_size(px(10.5))
+        .text_color(t.text_muted)
+        .child("⌘E Command Palette · F4 Check Score · H Smart H/P · T Tap · G Grace · L Tie · ; Accent · A Chord · ⌥↑↓ Shift String · ? All Shortcuts");
+
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(editor_header_card)
+        .child(tracks_card)
+        .child(transport_card)
+        .when(total_bars > TAB_BARS_PER_PAGE, |el| {
+            el.child(pagination_bar)
+        })
         .child(render_tab_sheet(
             t,
             doc,
@@ -950,6 +1388,7 @@ fn render_tab_editor(
             app.tab_playing,
             cx,
         ))
+        .child(shortcuts_footer)
 }
 
 fn folder_tree_row(

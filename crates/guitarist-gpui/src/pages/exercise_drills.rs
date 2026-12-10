@@ -186,11 +186,11 @@ const OPEN_CHORD_PROGS: [(&str, &[ChordDiagSpec]); 3] = [
 ];
 
 const BARRE_CHORD_PROGS: [(&str, &[ChordDiagSpec]); 1] = [(
-    "1. F – Bb – C – Dm · Movable E & A Barres",
+    "1. F – C – Dm – Bb · I – V – vi – IV (Pop / Rock)",
     &[
         ChordDiagSpec {
             symbol: "F",
-            notes: "F · A · C",
+            notes: "C · F · A",
             frets_hi_to_lo: [
                 Some((1, "F")),
                 Some((1, "C")),
@@ -198,18 +198,6 @@ const BARRE_CHORD_PROGS: [(&str, &[ChordDiagSpec]); 1] = [(
                 Some((3, "F")),
                 Some((3, "C")),
                 Some((1, "F")),
-            ],
-        },
-        ChordDiagSpec {
-            symbol: "Bb",
-            notes: "Bb · D · F",
-            frets_hi_to_lo: [
-                Some((1, "F")),
-                Some((3, "D")),
-                Some((3, "Bb")),
-                Some((3, "F")),
-                Some((1, "Bb")),
-                None,
             ],
         },
         ChordDiagSpec {
@@ -236,8 +224,178 @@ const BARRE_CHORD_PROGS: [(&str, &[ChordDiagSpec]); 1] = [(
                 None,
             ],
         },
+        ChordDiagSpec {
+            symbol: "Bb",
+            notes: "Bb · D · F",
+            frets_hi_to_lo: [
+                Some((1, "F")),
+                Some((3, "D")),
+                Some((3, "Bb")),
+                Some((3, "F")),
+                Some((1, "Bb")),
+                None,
+            ],
+        },
     ],
 )];
+
+/// Reusable 4-fret horizontal open/barre chord diagram fretboard shared with Strumming Patterns.
+pub fn render_chord_box_only(t: &ThemeTokens, is_barre: bool, step_idx: usize) -> Div {
+    let progs: &[(&str, &[ChordDiagSpec])] = if is_barre {
+        &BARRE_CHORD_PROGS
+    } else {
+        &OPEN_CHORD_PROGS
+    };
+    let chords = progs[0].1;
+    render_chord_diagram_box(t, &chords[step_idx % chords.len()], is_barre)
+}
+
+fn render_chord_diagram_box(t: &ThemeTokens, current: &ChordDiagSpec, is_barre: bool) -> Div {
+    let string_names = ["e", "B", "G", "D", "A", "E"];
+    let mut diagram_rows = div()
+        .w_full()
+        .p(px(14.0))
+        .rounded(px(8.0))
+        .bg(t.fretboard_wood)
+        .border_1()
+        .border_color(t.border_subtle)
+        .flex()
+        .flex_col()
+        .gap(px(4.0));
+
+    let hdr_labels = if is_barre {
+        ["1FR", "1", "2", "3", "4"]
+    } else {
+        ["OPEN", "1", "2", "3", "4"]
+    };
+    let mut fret_hdr = div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .pb(px(4.0))
+        .child(div().w(px(36.0)));
+    for label in hdr_labels {
+        fret_hdr = fret_hdr.child(
+            div()
+                .flex_1()
+                .flex()
+                .justify_center()
+                .font_family(MONO_FONT)
+                .text_size(px(11.0))
+                .text_color(t.text_muted)
+                .child(label),
+        );
+    }
+    diagram_rows = diagram_rows.child(fret_hdr);
+
+    for (s_idx, s_name) in string_names.iter().enumerate() {
+        let entry = current.frets_hi_to_lo[s_idx];
+        let thickness = 1.0 + (s_idx as f32 / 5.0) * 1.4;
+        let mut s_row = div()
+            .relative()
+            .w_full()
+            .h(px(36.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .child(
+                div()
+                    .w(px(36.0))
+                    .flex()
+                    .justify_center()
+                    .font_family(MONO_FONT)
+                    .text_size(px(12.0))
+                    .text_color(t.text_muted)
+                    .child(*s_name),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(36.0))
+                    .right(px(0.0))
+                    .top(px((36.0 - thickness) * 0.5))
+                    .h(px(thickness))
+                    .bg(t.fretboard_string),
+            );
+
+        for fret in 0..=4u8 {
+            let is_nut = fret == 0;
+            let is_barre_col = is_barre && fret == 1;
+            let mut cell = div()
+                .relative()
+                .flex_1()
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .when(is_nut && !is_barre, |el| {
+                    el.border_r_2().border_color(t.fretboard_nut)
+                })
+                .when(is_nut && is_barre, |el| {
+                    el.border_r_1().border_color(t.fretboard_wire)
+                })
+                .when(!is_nut, |el| el.border_r_1().border_color(t.fretboard_wire));
+
+            if is_barre_col {
+                cell = cell.child(
+                    div()
+                        .absolute()
+                        .top(px(0.0))
+                        .bottom(px(0.0))
+                        .w(px(22.0))
+                        .bg(rgba(0x818c_f824))
+                        .border_l_1()
+                        .border_r_1()
+                        .border_color(rgba(0x818c_f866)),
+                );
+            }
+
+            if let Some((f, note_name)) = entry
+                && f == fret
+            {
+                cell = cell.child(
+                    div()
+                        .size(px(26.0))
+                        .rounded(px(13.0))
+                        .bg(if fret == 0 {
+                            t.surface_panel
+                        } else {
+                            t.accent_soft
+                        })
+                        .border_2()
+                        .border_color(t.accent_primary)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .font_family(MONO_FONT)
+                        .text_size(px(11.0))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(t.text_primary)
+                        .child(note_name),
+                );
+            }
+            s_row = s_row.child(cell);
+        }
+        diagram_rows = diagram_rows.child(s_row);
+    }
+
+    let footer_text = if is_barre {
+        format!("Barre Fret 1 · Notes: {}", current.notes)
+    } else {
+        format!("Notes: {}", current.notes)
+    };
+    diagram_rows.child(
+        div()
+            .pt(px(8.0))
+            .w_full()
+            .flex()
+            .justify_center()
+            .font_family(MONO_FONT)
+            .text_size(px(12.0))
+            .text_color(t.text_secondary)
+            .child(SharedString::from(footer_text)),
+    )
+}
 
 /// Renders the dedicated Open Chords / Barre Chords Progression Drill matching `main:OpenChordProgressionsDrill.tsx`.
 #[expect(
@@ -308,122 +466,8 @@ pub fn render_open_chords_drill(
         );
     }
 
-    // 4-fret horizontal open/barre chord diagram fretboard (`OPEN | 1 | 2 | 3 | 4`)
-    let string_names = ["e", "B", "G", "D", "A", "E"];
-    let mut diagram_rows = div()
-        .w_full()
-        .p(px(14.0))
-        .rounded(px(8.0))
-        .bg(t.fretboard_wood)
-        .border_1()
-        .border_color(t.border_subtle)
-        .flex()
-        .flex_col()
-        .gap(px(4.0));
-
-    // Fret header (`OPEN | 1 | 2 | 3 | 4`)
-    let mut fret_hdr = div()
-        .w_full()
-        .flex()
-        .flex_row()
-        .pb(px(4.0))
-        .child(div().w(px(36.0)));
-    for label in ["OPEN", "1", "2", "3", "4"] {
-        fret_hdr = fret_hdr.child(
-            div()
-                .flex_1()
-                .flex()
-                .justify_center()
-                .font_family(MONO_FONT)
-                .text_size(px(11.0))
-                .text_color(t.text_muted)
-                .child(label),
-        );
-    }
-    diagram_rows = diagram_rows.child(fret_hdr);
-
-    for (s_idx, s_name) in string_names.iter().enumerate() {
-        let entry = current.frets_hi_to_lo[s_idx];
-        let thickness = 1.0 + (s_idx as f32 / 5.0) * 1.4;
-        let mut s_row = div()
-            .relative()
-            .w_full()
-            .h(px(36.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .child(
-                div()
-                    .w(px(36.0))
-                    .flex()
-                    .justify_center()
-                    .font_family(MONO_FONT)
-                    .text_size(px(12.0))
-                    .text_color(t.text_muted)
-                    .child(*s_name),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(36.0))
-                    .right(px(0.0))
-                    .top(px((36.0 - thickness) * 0.5))
-                    .h(px(thickness))
-                    .bg(t.fretboard_string),
-            );
-
-        for fret in 0..=4u8 {
-            let is_nut = fret == 0;
-            let mut cell = div()
-                .relative()
-                .flex_1()
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(is_nut, |el| el.border_r_2().border_color(t.fretboard_nut))
-                .when(!is_nut, |el| el.border_r_1().border_color(t.fretboard_wire));
-
-            if let Some((f, note_name)) = entry
-                && f == fret
-            {
-                cell = cell.child(
-                    div()
-                        .size(px(26.0))
-                        .rounded(px(13.0))
-                        .bg(if fret == 0 {
-                            t.surface_panel
-                        } else {
-                            t.accent_soft
-                        })
-                        .border_2()
-                        .border_color(t.accent_primary)
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .font_family(MONO_FONT)
-                        .text_size(px(11.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(t.text_primary)
-                        .child(note_name),
-                );
-            }
-            s_row = s_row.child(cell);
-        }
-        diagram_rows = diagram_rows.child(s_row);
-    }
-
-    diagram_rows = diagram_rows.child(
-        div()
-            .pt(px(8.0))
-            .w_full()
-            .flex()
-            .justify_center()
-            .font_family(MONO_FONT)
-            .text_size(px(12.0))
-            .text_color(t.text_secondary)
-            .child(SharedString::from(format!("Notes: {}", current.notes))),
-    );
+    // 4-fret horizontal open/barre chord diagram fretboard
+    let diagram_rows = render_chord_diagram_box(t, current, is_barre);
 
     // Beat dots
     let mut beat_dots = div().flex().flex_row().justify_center().gap(px(8.0));
@@ -607,7 +651,11 @@ pub fn render_open_chords_drill(
             div()
                 .text_size(px(12.0))
                 .text_color(t.text_muted)
-                .child("•  Press Start to play open chords in beat with the metronome"),
+                .child(if is_barre {
+                    "•  Press Start to play barre chords in beat with the metronome"
+                } else {
+                    "•  Press Start to play open chords in beat with the metronome"
+                }),
         )
 }
 
@@ -759,16 +807,63 @@ pub fn render_bend_intonation_drill(
                 }),
         );
 
-    let targets = [
-        ("Bend D-15 (F4)", "G4", 3usize, 15u8),
-        ("Bend G-12 (G4)", "A4", 2usize, 12u8),
-        ("Bend B-15 (D5)", "E5", 1usize, 15u8),
-        ("Bend e-15 (G5)", "A5", 0usize, 15u8),
-    ];
-    let (src_lbl, dst_lbl, target_str, target_fret) = targets[app.bend_target_idx % targets.len()];
+    let mode_idx = app.bend_mode_idx % 3;
+    let (
+        eyebrow_prefix,
+        src_lbl,
+        dst_lbl,
+        target_str,
+        target_fret,
+        hold_note,
+        base_fret,
+        fret_span,
+        tip_text,
+    ) = match mode_idx {
+        1 => (
+            "UNISON DOUBLE-STOP BEND",
+            "Hold G-7 + Bend D-10",
+            "D4",
+            3usize,
+            10u8,
+            Some((2usize, 7u8)),
+            5u8,
+            8u8,
+            "Strike G-7 and D-10 together. Push the D string up full bend until the acoustic beat wobble completely disappears.",
+        ),
+        2 => (
+            "BEND CURVE",
+            "Bend G-14 (A4)",
+            "B4",
+            2usize,
+            14u8,
+            None,
+            12u8,
+            6u8,
+            "Bend smoothly up to pitch, hold briefly at the peak, then release with full control back to 0¢. Keep your live trace inside the shaded ±15¢ corridor.",
+        ),
+        _ => {
+            let targets = [
+                ("Bend D-15 (F4)", "G4", 3usize, 15u8),
+                ("Bend G-12 (G4)", "A4", 2usize, 12u8),
+                ("Bend B-15 (D5)", "E5", 1usize, 15u8),
+                ("Bend e-15 (G5)", "A5", 0usize, 15u8),
+            ];
+            let (s, d, ts, tf) = targets[app.bend_target_idx % targets.len()];
+            (
+                "SINGLE-STRING BEND",
+                s,
+                d,
+                ts,
+                tf,
+                None,
+                tf.saturating_sub(2),
+                6u8,
+                "Whole-step (+200¢) — the essential rock, blues & metal bend. Reinforce with 2–3 fingers behind the target fret and rotate from the wrist.",
+            )
+        }
+    };
 
-    // Compact 6-fret bend fretboard diagram
-    let base_fret = target_fret.saturating_sub(2);
+    // Compact bend fretboard diagram (6 or 8 frets)
     let mut bend_neck = div()
         .w_full()
         .p(px(10.0))
@@ -803,9 +898,10 @@ pub fn render_bend_intonation_drill(
                     .h(px(1.2))
                     .bg(t.fretboard_string),
             );
-        for offset in 0..6u8 {
+        for offset in 0..fret_span {
             let f = base_fret + offset;
             let is_target = s_idx == target_str && f == target_fret;
+            let is_hold = hold_note == Some((s_idx, f));
             let mut cell = div()
                 .flex_1()
                 .h_full()
@@ -814,7 +910,24 @@ pub fn render_bend_intonation_drill(
                 .flex()
                 .items_center()
                 .justify_center();
-            if is_target {
+            if is_hold {
+                cell = cell.child(
+                    div()
+                        .size(px(20.0))
+                        .rounded(px(10.0))
+                        .bg(rgba(0x38bd_f828))
+                        .border_2()
+                        .border_color(rgb(0x0038_bdf8))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .font_family(MONO_FONT)
+                        .text_size(px(9.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(rgb(0x0038_bdf8))
+                        .child(SharedString::from(f.to_string())),
+                );
+            } else if is_target {
                 cell = cell.child(
                     div()
                         .size(px(20.0))
@@ -840,7 +953,7 @@ pub fn render_bend_intonation_drill(
         .flex_row()
         .pt(px(4.0))
         .child(div().w(px(22.0)));
-    for offset in 0..6u8 {
+    for offset in 0..fret_span {
         fret_foot = fret_foot.child(
             div()
                 .flex_1()
@@ -878,7 +991,7 @@ pub fn render_bend_intonation_drill(
                                 .text_size(px(10.5))
                                 .text_color(t.text_muted)
                                 .child(SharedString::from(format!(
-                                    "SINGLE-STRING BEND · {iv_upper}"
+                                    "{eyebrow_prefix} · {iv_upper}"
                                 ))),
                         )
                         .child(
@@ -910,113 +1023,276 @@ pub fn render_bend_intonation_drill(
             div()
                 .text_size(px(12.0))
                 .text_color(t.text_secondary)
-                .child("Whole-step (+200¢) — the essential rock, blues & metal bend. Reinforce with 2–3 fingers behind the target fret and rotate from the wrist."),
+                .child(tip_text),
         );
 
-    let right_meter_card = panel_card(t)
-        .w_auto()
-        .flex_1()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(10.0))
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .px(px(10.0))
-                        .py(px(5.0))
-                        .rounded(px(6.0))
-                        .bg(t.surface_sunken)
-                        .border_1()
-                        .border_color(t.border_subtle)
-                        .text_size(px(12.0))
-                        .text_color(t.text_secondary)
-                        .child(if audio.running {
-                            "Tracking live pitch..."
-                        } else {
-                            "Click Start Listening to connect Mic"
-                        }),
-                )
-                .child(
-                    div()
-                        .text_size(px(18.0))
-                        .text_color(t.text_primary)
-                        .child("—"),
-                ),
-        )
-        .child(
-            div()
-                .w_full()
-                .h(px(160.0))
-                .flex()
-                .flex_row()
-                .gap(px(10.0))
-                .child(
-                    div()
-                        .w(px(54.0))
-                        .h_full()
-                        .rounded(px(6.0))
-                        .bg(t.surface_sunken)
-                        .border_1()
-                        .border_color(t.border_subtle)
-                        .p(px(6.0))
-                        .flex()
-                        .flex_col()
-                        .justify_between()
-                        .child(
+    let right_meter_card = if mode_idx == 2 {
+        panel_card(t)
+            .w_auto()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .px(px(10.0))
+                            .py(px(5.0))
+                            .rounded(px(6.0))
+                            .bg(t.surface_sunken)
+                            .border_1()
+                            .border_color(t.border_subtle)
+                            .text_size(px(12.0))
+                            .text_color(t.text_secondary)
+                            .child("Click Start Listening to track"),
+                    )
+                    .child(
+                        div()
+                            .font_family(MONO_FONT)
+                            .text_size(px(11.5))
+                            .text_color(t.text_muted)
+                            .child("—  ±15¢"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(5.0))
+                    .children(["Hold", "Bend + Rel", "Pre-Bend", "Vibrato"].into_iter().enumerate().map(
+                        |(idx, lbl)| {
                             div()
-                                .font_family(MONO_FONT)
-                                .text_size(px(10.0))
-                                .text_color(t.status_success)
-                                .child(SharedString::from(format!("+{target_cents}¢"))),
-                        )
-                        .child(
-                            div()
-                                .font_family(MONO_FONT)
-                                .text_size(px(10.0))
-                                .text_color(t.text_muted)
-                                .child("0¢"),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .h_full()
-                        .rounded(px(6.0))
-                        .bg(t.surface_sunken)
-                        .border_1()
-                        .border_color(t.border_subtle)
-                        .relative()
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(0.0))
-                                .right(px(0.0))
-                                .top(px(36.0))
-                                .h(px(18.0))
-                                .bg(rgba(0x22c5_5e18))
-                                .border_t_1()
-                                .border_b_1()
-                                .border_color(t.status_success),
-                        ),
-                ),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .justify_between()
-                .font_family(MONO_FONT)
-                .text_size(px(11.0))
-                .text_color(t.text_muted)
-                .child("Hold target steady to lock")
-                .child("±15¢"),
-        );
+                                .id(SharedString::from(format!("bend-curve-sh-{idx}")))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.bend_curve_shape_idx = idx;
+                                    cx.notify();
+                                }))
+                                .child(segment_item_visual(
+                                    t,
+                                    lbl,
+                                    app.bend_curve_shape_idx == idx,
+                                    false,
+                                ))
+                        },
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(5.0))
+                    .children(["2.2s", "3.0s", "4.0s"].into_iter().enumerate().map(|(idx, lbl)| {
+                        div()
+                            .id(SharedString::from(format!("bend-curve-dur-{idx}")))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.bend_curve_dur_idx = idx;
+                                cx.notify();
+                            }))
+                            .child(segment_item_visual(
+                                t,
+                                lbl,
+                                app.bend_curve_dur_idx == idx,
+                                false,
+                            ))
+                    })),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .h(px(140.0))
+                    .p(px(10.0))
+                    .rounded(px(6.0))
+                    .bg(t.surface_sunken)
+                    .border_1()
+                    .border_color(t.border_subtle)
+                    .flex()
+                    .flex_col()
+                    .justify_between()
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT)
+                                    .text_size(px(10.0))
+                                    .text_color(t.accent_primary)
+                                    .child(SharedString::from(format!("+{target_cents}¢"))),
+                            )
+                            .child(div().flex_1().h(px(1.0)).bg(rgba(0x818c_f844))),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(66.0))
+                            .px(px(28.0))
+                            .flex()
+                            .flex_row()
+                            .items_end()
+                            .gap(px(4.0))
+                            .children([10.0f32, 10.0, 26.0, 44.0, 62.0, 62.0, 62.0, 62.0, 44.0, 26.0, 10.0, 10.0].into_iter().map(|h| {
+                                div()
+                                    .flex_1()
+                                    .h(px(h))
+                                    .rounded_t(px(3.0))
+                                    .bg(rgba(0x818c_f828))
+                                    .border_t_2()
+                                    .border_color(t.accent_primary)
+                            })),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT)
+                                    .text_size(px(10.0))
+                                    .text_color(t.text_muted)
+                                    .child("0¢"),
+                            )
+                            .child(div().flex_1().h(px(1.0)).bg(t.border_subtle)),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(11.0))
+                            .text_color(t.text_muted)
+                            .child("Bend smoothly up to pitch, hold briefly at the peak, then release back to 0¢."),
+                    )
+                    .child(div().flex_shrink_0().child(secondary_btn_visual(t, "Reset Sweep"))),
+            )
+    } else {
+        panel_card(t)
+            .w_auto()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .px(px(10.0))
+                            .py(px(5.0))
+                            .rounded(px(6.0))
+                            .bg(t.surface_sunken)
+                            .border_1()
+                            .border_color(t.border_subtle)
+                            .text_size(px(12.0))
+                            .text_color(t.text_secondary)
+                            .child(if audio.running {
+                                "Tracking live pitch..."
+                            } else {
+                                "Click Start Listening to connect Mic"
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(18.0))
+                            .text_color(t.text_primary)
+                            .child("—"),
+                    ),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .h(px(160.0))
+                    .flex()
+                    .flex_row()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .w(px(54.0))
+                            .h_full()
+                            .rounded(px(6.0))
+                            .bg(t.surface_sunken)
+                            .border_1()
+                            .border_color(t.border_subtle)
+                            .p(px(6.0))
+                            .flex()
+                            .flex_col()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT)
+                                    .text_size(px(10.0))
+                                    .text_color(t.status_success)
+                                    .child(SharedString::from(format!("+{target_cents}¢"))),
+                            )
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT)
+                                    .text_size(px(10.0))
+                                    .text_color(t.text_muted)
+                                    .child("0¢"),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .h_full()
+                            .rounded(px(6.0))
+                            .bg(t.surface_sunken)
+                            .border_1()
+                            .border_color(t.border_subtle)
+                            .relative()
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(px(0.0))
+                                    .right(px(0.0))
+                                    .top(px(36.0))
+                                    .h(px(18.0))
+                                    .bg(rgba(0x22c5_5e18))
+                                    .border_t_1()
+                                    .border_b_1()
+                                    .border_color(t.status_success),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .justify_between()
+                    .font_family(MONO_FONT)
+                    .text_size(px(11.0))
+                    .text_color(t.text_muted)
+                    .child("Hold target steady to lock")
+                    .child("±15¢"),
+            )
+    };
 
     let stats_strip = panel_card(t)
         .py(px(10.0))
@@ -1279,16 +1555,33 @@ pub fn render_caged_drill_workspace(
                 ),
         );
 
-    // CAGED Stepper Pills
+    // CAGED Stepper Pills (`All` included in Heatmap mode!)
     let mut shape_pills = div().flex().flex_row().gap(px(5.0));
-    for sh in [
-        CagedShape::C,
-        CagedShape::A,
-        CagedShape::G,
-        CagedShape::E,
-        CagedShape::D,
-    ] {
-        let active = app.caged_drill_shape == sh;
+    let shapes_list: &[CagedShape] = if is_heatmap {
+        &[
+            CagedShape::All,
+            CagedShape::C,
+            CagedShape::A,
+            CagedShape::G,
+            CagedShape::E,
+            CagedShape::D,
+        ]
+    } else {
+        &[
+            CagedShape::C,
+            CagedShape::A,
+            CagedShape::G,
+            CagedShape::E,
+            CagedShape::D,
+        ]
+    };
+    let active_shape = if is_heatmap {
+        CagedShape::All
+    } else {
+        app.caged_drill_shape
+    };
+    for &sh in shapes_list {
+        let active = active_shape == sh;
         shape_pills = shape_pills.child(
             div()
                 .id(SharedString::from(format!("ex-caged-sh-{sh:?}")))
@@ -1323,7 +1616,7 @@ pub fn render_caged_drill_workspace(
                                 .text_size(px(11.0))
                                 .text_color(t.text_muted)
                                 .child(if is_heatmap {
-                                    "Scale Heatmap · Free-play pitch density across the neck"
+                                    "Scale Heatmap · Free Play · Full Neck"
                                 } else {
                                     "CAGED Shape Drill · 0/5 done · Play highlighted box (Frets 7–11)"
                                 }),
@@ -1351,49 +1644,62 @@ pub fn render_caged_drill_workspace(
                                         .child(SharedString::from(if is_heatmap {
                                             "Full Neck Heatmap".to_string()
                                         } else {
-                                            format!("{} (Frets 7–11)", app.caged_drill_shape.full_label())
+                                            format!(
+                                                "{} (Frets 7–11)",
+                                                app.caged_drill_shape.full_label()
+                                            )
                                         })),
                                 ),
                         ),
                 )
-                .when(!is_heatmap, |el| el.child(shape_pills)),
+                .child(shape_pills),
         )
         .child(
             div()
+                .w_full()
                 .flex()
                 .flex_row()
                 .flex_wrap()
                 .items_center()
+                .justify_between()
                 .gap(px(8.0))
                 .child(
                     div()
-                        .id("caged-audio-btn")
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_live_audio(cx)))
-                        .child(primary_btn_visual(
-                            t,
-                            if audio.running {
-                                "🎙  Listening..."
-                            } else {
-                                "🎙  Connect Audio"
-                            },
-                        )),
-                )
-                .child(accent_badge(t, "0/12 notes hit"))
-                .child(
-                    div()
-                        .id("caged-autonext-btn")
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.caged_drill_auto_next = !this.caged_drill_auto_next;
-                            cx.notify();
-                        }))
-                        .child(segment_item_visual(
-                            t,
-                            "Auto-Next Shape",
-                            app.caged_drill_auto_next,
-                            false,
-                        )),
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .id("caged-audio-btn")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_live_audio(cx)))
+                                .child(primary_btn_visual(
+                                    t,
+                                    if audio.running {
+                                        "🎙  Listening..."
+                                    } else {
+                                        "🎙  Connect Audio"
+                                    },
+                                )),
+                        )
+                        .when(!is_heatmap, |el| {
+                            el.child(accent_badge(t, "0/12 notes hit")).child(
+                                div()
+                                    .id("caged-autonext-btn")
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.caged_drill_auto_next = !this.caged_drill_auto_next;
+                                        cx.notify();
+                                    }))
+                                    .child(segment_item_visual(
+                                        t,
+                                        "Auto-Next Shape",
+                                        app.caged_drill_auto_next,
+                                        false,
+                                    )),
+                            )
+                        }),
                 )
                 .child(secondary_btn_visual(t, "↺ Clear")),
         )
@@ -1404,11 +1710,7 @@ pub fn render_caged_drill_workspace(
                 fret_count: 18,
                 key_root: app.selected_key_root,
                 scale,
-                caged_shape: if is_heatmap {
-                    CagedShape::All
-                } else {
-                    app.caged_drill_shape
-                },
+                caged_shape: active_shape,
                 show_notes: true,
                 highlight_pentatonic: true,
                 highlight_triads: false,
@@ -1418,7 +1720,68 @@ pub fn render_caged_drill_workspace(
                 chord_tone_mask: None,
                 fret_window: None,
             },
-        ));
+        ))
+        .when(is_heatmap, |el| {
+            el.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .gap(px(10.0))
+                    .children([
+                        ("NOTES PLAYED", "0", t.text_primary),
+                        ("IN SCALE", "0 (—)", t.status_success),
+                        ("OUTSIDE SCALE", "0", t.text_primary),
+                        ("SCALE COVERAGE", "0/5", t.text_primary),
+                    ].into_iter().map(|(lbl, val, col)| {
+                        div()
+                            .flex_1()
+                            .p(px(10.0))
+                            .rounded(px(7.0))
+                            .bg(t.surface_sunken)
+                            .border_1()
+                            .border_color(t.border_subtle)
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.0))
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT)
+                                    .text_size(px(9.5))
+                                    .text_color(t.text_muted)
+                                    .child(lbl),
+                            )
+                            .child(
+                                div()
+                                    .font_family(MONO_FONT)
+                                    .text_size(px(14.0))
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(col)
+                                    .child(val),
+                            )
+                    })),
+            )
+        })
+        .when(!is_heatmap, |el| {
+            el.child(
+                div()
+                    .w_full()
+                    .pt(px(4.0))
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(div().text_size(px(11.5)).text_color(t.text_muted).child("Key"))
+                    .child(select_box_visual(t, key_name))
+                    .child(div().text_size(px(11.5)).text_color(t.text_muted).child("Scale"))
+                    .child(select_box_visual(t, "Minor Pentatonic"))
+                    .child(secondary_btn_visual(t, "Notes"))
+                    .child(segment_item_visual(t, "Pentatonic", true, false))
+                    .child(secondary_btn_visual(t, "Triads"))
+                    .child(secondary_btn_visual(t, "b5 Blue")),
+            )
+        });
 
     div()
         .w_full()

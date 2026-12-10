@@ -177,7 +177,14 @@ pub fn render_session_page(
                         .id("session-done-next")
                         .cursor_pointer()
                         .on_click(cx.listener(|this, _, _, cx| this.advance_session_step(cx)))
-                        .child(primary_btn_visual(t, "✓  Done & Next")),
+                        .child(primary_btn_visual(
+                            t,
+                            if step_idx + 1 >= routine.steps.len() {
+                                "✓  Finish Session"
+                            } else {
+                                "✓  Done & Next"
+                            },
+                        )),
                 ),
         );
 
@@ -536,10 +543,18 @@ pub fn render_session_page(
                 t, app, cx, false,
             ));
         }
+        RoutineWidgetKind::Song => {
+            page = page.child(
+                crate::pages::exercise_drills_extra::render_session_song_step(
+                    t,
+                    metro_card,
+                    step.target_bpm,
+                ),
+            );
+        }
         RoutineWidgetKind::CagedShapes
         | RoutineWidgetKind::CagedHeatmap
         | RoutineWidgetKind::Legato
-        | RoutineWidgetKind::Song
         | RoutineWidgetKind::BassGroove => {
             page = page.child(metro_card).child(drill_card);
         }

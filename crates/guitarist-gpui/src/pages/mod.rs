@@ -1,5 +1,6 @@
 pub mod chords;
 pub mod exercise_drills;
+pub mod exercise_drills_extra;
 pub mod exercises;
 pub mod jam;
 pub mod rig_builder;

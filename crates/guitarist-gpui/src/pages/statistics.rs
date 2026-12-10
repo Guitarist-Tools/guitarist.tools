@@ -120,10 +120,23 @@ pub fn render_statistics_page(
         .child(div().flex_1().child(kpi_cell(
             t,
             "Practice Streak",
-            format!("{} days", summary.streak_days),
+            format!(
+                "{} {}",
+                summary.streak_days,
+                if summary.streak_days == 1 {
+                    "day"
+                } else {
+                    "days"
+                }
+            ),
             Some(SharedString::from(format!(
-                "Best streak: {} days",
-                summary.best_streak_days
+                "Best streak: {} {}",
+                summary.best_streak_days,
+                if summary.best_streak_days == 1 {
+                    "day"
+                } else {
+                    "days"
+                }
             ))),
         )))
         .child(divider_v(t, px(86.0)))
@@ -435,7 +448,7 @@ pub fn render_statistics_page(
             )
             .child(radar_card),
         StatsTab::Exercises => render_exercises_mastery_tab(t, app, cx),
-        StatsTab::TabsAndSongs => render_repertoire_tab(t, app, cx),
+        StatsTab::TabsAndSongs => render_repertoire_tab(t, app),
         StatsTab::WorkoutsAndBpm => render_workouts_bpm_tab(t, app, cx),
         StatsTab::ActivityLog => render_activity_log_tab(t, app),
     };
@@ -637,11 +650,7 @@ fn render_exercises_mastery_tab(
         .child(rows)
 }
 
-fn render_repertoire_tab(
-    t: &ThemeTokens,
-    app: &GuitaristGpuiApp,
-    cx: &Context<'_, GuitaristGpuiApp>,
-) -> Div {
+fn render_repertoire_tab(t: &ThemeTokens, app: &GuitaristGpuiApp) -> Div {
     let items: Vec<_> = app
         .store
         .activity_logs
@@ -651,30 +660,29 @@ fn render_repertoire_tab(
 
     if items.is_empty() {
         return panel_card(t)
-            .py(px(28.0))
             .flex()
             .flex_col()
             .items_start()
-            .gap(px(10.0))
+            .gap(px(8.0))
             .child(
                 div()
                     .text_size(px(15.0))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(t.text_primary)
-                    .child("No Tabs or Songs logged yet"),
+                    .child("Tabs & Songs (0)"),
             )
             .child(
                 div()
                     .text_size(px(12.5))
                     .text_color(t.text_secondary)
-                    .child("Practice any tab or multi-track song to track loop passes, max speed, and session history."),
+                    .child("Tabs and Songs Studio tracks practiced with speed progression, loop passes, and play-along accuracy."),
             )
             .child(
                 div()
-                    .id("stats-rep-open-tabs")
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _, _, cx| this.set_route(Route::Tabs, cx)))
-                    .child(primary_btn_visual(t, "Open Tabs Library")),
+                    .pt(px(6.0))
+                    .text_size(px(12.5))
+                    .text_color(t.text_muted)
+                    .child("No tab or song practice logged in this period yet. Play any tab or song stem mix to track progress automatically."),
             );
     }
 
@@ -716,90 +724,289 @@ fn render_repertoire_tab(
     panel_card(t).child(list)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Declarative GPUI Workouts & BPM Routine Play History table + BPM Personal Bests card"
+)]
 fn render_workouts_bpm_tab(
     t: &ThemeTokens,
     app: &GuitaristGpuiApp,
     cx: &Context<'_, GuitaristGpuiApp>,
 ) -> Div {
-    let mut rows = div().w_full().flex().flex_col().gap(px(10.0));
-    for r in app
+    let routines: Vec<_> = app
         .store
         .routines
         .iter()
         .filter(|r| r.instrument == app.store.instrument)
-    {
+        .collect();
+
+    let table_hdr = div()
+        .w_full()
+        .pb(px(8.0))
+        .border_b_1()
+        .border_color(t.border_subtle)
+        .flex()
+        .flex_row()
+        .items_center()
+        .text_size(px(11.5))
+        .text_color(t.text_muted)
+        .child(div().flex_1().min_w_0().child("Routine"))
+        .child(div().w(px(180.0)).child("Exact Duration"))
+        .child(div().w(px(105.0)).child("Times Played"))
+        .child(div().w(px(100.0)).child("Total Logged"))
+        .child(div().w(px(100.0)).child("Last Played ↓"))
+        .child(div().w(px(136.0)).flex().justify_end().child("Actions"));
+
+    let mut rows = div().w_full().flex().flex_col();
+    for r in &routines {
         let rid = r.id.clone();
+        let rid_edit = r.id.clone();
+        let is_today = r.id == app.store.active_routine_id;
         rows = rows.child(
             div()
                 .w_full()
-                .p(px(12.0))
-                .rounded(px(7.0))
-                .bg(t.surface_elevated)
-                .border_1()
+                .py(px(10.0))
+                .border_b_1()
                 .border_color(t.border_subtle)
                 .flex()
                 .flex_row()
                 .items_center()
-                .justify_between()
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .flex()
-                        .flex_col()
-                        .gap(px(2.0))
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
                         .child(
                             div()
-                                .text_size(px(13.5))
+                                .text_size(px(13.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.text_primary)
                                 .child(SharedString::from(r.name.clone())),
                         )
-                        .child(
-                            div()
-                                .font_family(MONO_FONT)
-                                .text_size(px(11.0))
-                                .text_color(t.text_muted)
-                                .child(SharedString::from(format!(
-                                    "{} exercises · {} min · {} plays",
-                                    r.steps.len(),
-                                    r.total_minutes(),
-                                    r.times_played
-                                ))),
-                        ),
+                        .when(is_today, |el| {
+                            el.child(crate::components::controls::success_badge(
+                                t,
+                                "Active Today",
+                            ))
+                        }),
                 )
                 .child(
                     div()
-                        .id(SharedString::from(format!("stats-wk-run-{}", r.id)))
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.store.active_routine_id.clone_from(&rid);
-                            this.start_session_at(0, cx);
-                        }))
-                        .child(primary_btn_visual(t, "▷  Run")),
+                        .w(px(180.0))
+                        .font_family(MONO_FONT)
+                        .text_size(px(11.5))
+                        .text_color(t.text_secondary)
+                        .child(SharedString::from(format!(
+                            "{} min ({} exercises)",
+                            r.total_minutes(),
+                            r.steps.len()
+                        ))),
+                )
+                .child(
+                    div()
+                        .w(px(105.0))
+                        .font_family(MONO_FONT)
+                        .text_size(px(11.5))
+                        .text_color(t.text_secondary)
+                        .child(SharedString::from(format!("{} plays", r.times_played))),
+                )
+                .child(
+                    div()
+                        .w(px(100.0))
+                        .font_family(MONO_FONT)
+                        .text_size(px(11.5))
+                        .text_color(t.text_muted)
+                        .child("—"),
+                )
+                .child(
+                    div()
+                        .w(px(100.0))
+                        .text_size(px(12.0))
+                        .text_color(t.text_muted)
+                        .child(if r.times_played > 0 { "Today" } else { "Never" }),
+                )
+                .child(
+                    div()
+                        .w(px(136.0))
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .gap(px(6.0))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("stats-wk-edit-{}", r.id)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.builder_selected_routine_id.clone_from(&rid_edit);
+                                    this.set_route(Route::Builder, cx);
+                                }))
+                                .child(secondary_btn_visual(t, "Edit")),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("stats-wk-run-{}", r.id)))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.store.active_routine_id.clone_from(&rid);
+                                    this.start_session_at(0, cx);
+                                }))
+                                .child(primary_btn_visual(t, "▷  Run")),
+                        ),
                 ),
         );
     }
-    panel_card(t)
+
+    let history_card = panel_card(t)
         .flex()
         .flex_col()
-        .gap(px(12.0))
+        .gap(px(10.0))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .child(
+                    div()
+                        .text_size(px(15.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.text_primary)
+                        .child(SharedString::from(format!(
+                            "Routine Play History ({})",
+                            routines.len()
+                        ))),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(t.text_secondary)
+                        .child("Exact duration, number of plays, and cumulative logged time for every routine."),
+                ),
+        )
+        .child(table_hdr)
+        .child(rows);
+
+    // BPM Personal Bests card
+    let mut best_by_title: Vec<(String, u32, u32, usize)> = Vec::new();
+    for log in &app.store.activity_logs {
+        if let Some(bpm) = log.bpm {
+            if let Some(entry) = best_by_title.iter_mut().find(|e| e.0 == log.title) {
+                entry.1 = entry.1.max(bpm);
+                entry.2 = bpm;
+                entry.3 += 1;
+            } else {
+                best_by_title.push((log.title.clone(), bpm, bpm, 1));
+            }
+        }
+    }
+    let mut pb_card = panel_card(t).flex().flex_col().gap(px(10.0)).child(
+        div()
+            .text_size(px(15.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(t.text_primary)
+            .child("BPM Personal Bests"),
+    );
+    if best_by_title.is_empty() {
+        pb_card = pb_card.child(div().text_size(px(12.5)).text_color(t.text_muted).child(
+            "Log any tempo run inside Exercises or Active Session to track personal bests here.",
+        ));
+    } else {
+        for (title, best, latest, count) in best_by_title {
+            pb_card = pb_card.child(
+                div()
+                    .w_full()
+                    .py(px(6.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.0))
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.text_primary)
+                            .child(SharedString::from(title)),
+                    )
+                    .child(
+                        div()
+                            .font_family(MONO_FONT)
+                            .text_size(px(11.5))
+                            .text_color(t.text_muted)
+                            .child(SharedString::from(format!(
+                                "PB {best} BPM · Latest {latest} BPM · {count}×"
+                            ))),
+                    ),
+            );
+        }
+    }
+
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(14.0))
+        .child(history_card)
+        .child(pb_card)
+}
+
+fn render_activity_log_tab(t: &ThemeTokens, app: &GuitaristGpuiApp) -> Div {
+    let header_bar = div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(10.0))
         .child(
             div()
                 .text_size(px(15.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(t.text_primary)
-                .child("Saved Routines & BPM Records"),
+                .child(SharedString::from(format!(
+                    "Activity Log ({})",
+                    app.store.activity_logs.len()
+                ))),
         )
-        .child(rows)
-}
-
-fn render_activity_log_tab(t: &ThemeTokens, app: &GuitaristGpuiApp) -> Div {
-    if app.store.activity_logs.is_empty() {
-        return panel_card(t).py(px(24.0)).child(
+        .child(
             div()
-                .text_size(px(13.0))
-                .text_color(t.text_secondary)
-                .child("No practice activity recorded yet. Complete an exercise, tab, or session to populate your log."),
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .w(px(210.0))
+                        .h(px(32.0))
+                        .px(px(10.0))
+                        .rounded(px(6.0))
+                        .bg(t.surface_sunken)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .flex()
+                        .items_center()
+                        .text_size(px(12.0))
+                        .text_color(t.text_muted)
+                        .child("Search exercises, tabs, songs..."),
+                )
+                .child(crate::components::controls::select_box_visual(
+                    t,
+                    "All Sources",
+                )),
         );
+
+    if app.store.activity_logs.is_empty() {
+        return panel_card(t)
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(header_bar)
+            .child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(t.text_secondary)
+                    .child("Finish your first practice session to start logging routine play counts and practice minutes."),
+            );
     }
     let mut rows = div().w_full().flex().flex_col().gap(px(6.0));
     for log in app.store.activity_logs.iter().rev().take(30) {
@@ -837,5 +1044,10 @@ fn render_activity_log_tab(t: &ThemeTokens, app: &GuitaristGpuiApp) -> Div {
                 ),
         );
     }
-    panel_card(t).child(rows)
+    panel_card(t)
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(header_bar)
+        .child(rows)
 }

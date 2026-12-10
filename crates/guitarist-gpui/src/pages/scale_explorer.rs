@@ -128,10 +128,14 @@ const PENT_SPECS: [(&str, &str, &str); 5] = [
 ];
 
 const BEBOP_SPECS: [(&str, &str, &str); 4] = [
-    ("Bebop Dominant", "1 2 3 4 5 6 b7 7", "bebop-dominant"),
+    ("Dominant Bebop", "1 2 3 4 5 6 b7 7", "bebop-dominant"),
     ("Bebop Major", "1 2 3 4 5 #5 6 7", "bebop-major"),
     ("Minor Blues", "1 b3 4 b5 5 b7", "blues"),
     ("Major Blues", "1 2 b3 3 5 6", "major-blues"),
+];
+
+const FLAT_NOTE_NAMES: [&str; 12] = [
+    "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B",
 ];
 
 /// Renders the Advanced 24-Fret Scale Explorer matching `main:ScaleExplorerPage.tsx` 1:1.
@@ -163,7 +167,7 @@ pub fn render_scale_explorer_page(
             let roots_per_col = (12 / usize::from(spec.step)).max(1);
             let root_slot = app.scale_explorer_sym_root_idx % roots_per_col;
             let root_pc = ((col as u8) + (root_slot as u8) * spec.step) % 12;
-            let root_name = CHROMATIC_SHARPS[usize::from(root_pc)];
+            let root_name = FLAT_NOTE_NAMES[usize::from(root_pc)];
             (
                 format!("{root_name} {}", spec.name),
                 Some(format!("Collection {} of {}", col + 1, spec.collections)),
@@ -218,7 +222,7 @@ pub fn render_scale_explorer_page(
                 formula,
                 sid,
                 parent_pc,
-                vec!["1", "3", "5", "b7", "9", "11", "13"],
+                vec!["1", "3", "5", "b7", "7", "9", "11", "13"],
             )
         }
         _ => {
@@ -321,7 +325,7 @@ pub fn render_scale_explorer_page(
             let roots_per_col = (12 / usize::from(spec.step)).max(1);
             let root_slot = app.scale_explorer_sym_root_idx % roots_per_col;
             let root_pc = ((col as u8) + (root_slot as u8) * spec.step) % 12;
-            let root_name = CHROMATIC_SHARPS[usize::from(root_pc)];
+            let root_name = FLAT_NOTE_NAMES[usize::from(root_pc)];
 
             let mut col_pills = div().flex().flex_row().gap(px(5.0));
             for c_idx in 0..spec.collections {
@@ -649,11 +653,6 @@ pub fn render_scale_explorer_page(
     }
 
     // Chord Tones & Extensions chips matching active scale intervals
-    let all_mask: u8 = if degree_labels.len() >= 8 {
-        0xFF
-    } else {
-        (1u8 << degree_labels.len()) - 1
-    };
     let mut degree_row = div().flex().flex_row().flex_wrap().gap(px(6.0));
     for (idx, label) in degree_labels.iter().enumerate() {
         let active = (app.scale_chord_tone_mask & (1 << idx)) != 0;
@@ -726,18 +725,17 @@ pub fn render_scale_explorer_page(
                 .id("scale-all-toggle")
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.scale_chord_tone_mask =
-                        if (this.scale_chord_tone_mask & all_mask) == all_mask {
-                            0b000_0101 // 1 + 5
-                        } else {
-                            all_mask
-                        };
+                    this.scale_chord_tone_mask = if this.scale_chord_tone_mask == 0 {
+                        0b000_1111
+                    } else {
+                        0
+                    };
                     cx.notify();
                 }))
                 .child(segment_item_visual(
                     t,
                     "All Scale",
-                    (app.scale_chord_tone_mask & all_mask) == all_mask,
+                    app.scale_chord_tone_mask == 0,
                     false,
                 )),
         );
@@ -819,7 +817,11 @@ pub fn render_scale_explorer_page(
                 show_blue_note: false,
                 live_midi_note: audio.pitch.as_ref().map(|p| p.midi_note),
                 shade_caged_box: false,
-                chord_tone_mask: Some(app.scale_chord_tone_mask),
+                chord_tone_mask: if app.scale_chord_tone_mask == 0 {
+                    None
+                } else {
+                    Some(app.scale_chord_tone_mask)
+                },
                 fret_window,
             },
         ));

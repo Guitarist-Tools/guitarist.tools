@@ -420,6 +420,11 @@ pub fn render_workouts_page(
         );
     }
 
+    let songs_count = if app.capabilities.is_track_extraction_available {
+        app.songs.len()
+    } else {
+        0
+    };
     let right_library = panel_card(t)
         .w(px(340.0))
         .flex_shrink_0()
@@ -444,8 +449,36 @@ pub fn render_workouts_page(
                         .flex()
                         .flex_row()
                         .gap(px(4.0))
-                        .child(segment_item_visual(t, "Exercises", true, false))
-                        .child(segment_item_visual(t, "Songs (0)", false, false)),
+                        .child(
+                            div()
+                                .id("builder-tab-exercises")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.builder_palette_tab = 0;
+                                    cx.notify();
+                                }))
+                                .child(segment_item_visual(
+                                    t,
+                                    "Exercises",
+                                    app.builder_palette_tab == 0,
+                                    false,
+                                )),
+                        )
+                        .child(
+                            div()
+                                .id("builder-tab-songs")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.builder_palette_tab = 1;
+                                    cx.notify();
+                                }))
+                                .child(segment_item_visual(
+                                    t,
+                                    format!("Songs ({songs_count})"),
+                                    app.builder_palette_tab == 1,
+                                    false,
+                                )),
+                        ),
                 ),
         )
         .child(
@@ -454,7 +487,36 @@ pub fn render_workouts_page(
                 .text_color(t.text_secondary)
                 .child("Drag any item into the routine canvas, or click + Add."),
         )
-        .child(lib_cards);
+        .child(if app.builder_palette_tab == 1 {
+            div()
+                .w_full()
+                .py(px(36.0))
+                .px(px(12.0))
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .text_color(t.text_muted)
+                        .child("No songs extracted yet in Songs."),
+                )
+                .child(
+                    div()
+                        .id("builder-open-songs-link")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.set_route(crate::shell::Route::Songs, cx);
+                        }))
+                        .text_size(px(12.5))
+                        .text_color(t.accent_primary)
+                        .child("Open Songs to add & extract tracks →"),
+                )
+        } else {
+            lib_cards
+        });
 
     div()
         .w_full()

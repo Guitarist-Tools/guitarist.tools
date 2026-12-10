@@ -64,16 +64,31 @@ pub struct GuitaristGpuiApp {
     pub palette_selected_idx: usize,
     pub shortcuts_open: bool,
     pub builder_selected_routine_id: String,
+    pub builder_palette_tab: usize,
     // Exercises & Metronome state
+    pub exercises_rail_collapsed: bool,
     pub active_exercise: ExerciseId,
     pub rhythm_pattern: RhythmPattern,
     pub open_chords_prog_idx: usize,
     pub open_chords_step_idx: usize,
     pub open_chords_beats_per_chord: u8,
+    pub strum_pattern_idx: usize,
+    pub strum_mode_idx: usize,
+    pub strum_barre: bool,
+    pub call_resp_diff_idx: usize,
+    pub call_resp_bars: usize,
+    pub call_resp_motif_idx: usize,
+    pub call_resp_click_pulse: bool,
+    pub call_resp_ear_mode: bool,
+    pub call_resp_auto_next: bool,
+    pub legato_pattern_idx: usize,
+    pub legato_position_fret: u8,
     pub bend_mode_idx: usize,
     pub bend_interval_idx: usize,
     pub bend_string_filter: usize,
     pub bend_target_idx: usize,
+    pub bend_curve_shape_idx: usize,
+    pub bend_curve_dur_idx: usize,
     pub caged_drill_shape: CagedShape,
     pub caged_drill_auto_next: bool,
     pub metronome_bpm: u32,
@@ -93,6 +108,7 @@ pub struct GuitaristGpuiApp {
     pub fretboard_show_blue_note: bool,
     // Tabs state
     pub selected_tab_folder: String,
+    pub tab_search_query: String,
     pub active_tab_id: Option<String>,
     pub tab_cursor_measure: usize,
     pub tab_cursor_beat: usize,
@@ -101,6 +117,9 @@ pub struct GuitaristGpuiApp {
     pub tab_active_duration: NoteDuration,
     pub tab_last_digit: Option<(Instant, u8)>,
     pub tab_playing: bool,
+    pub tab_loop_enabled: bool,
+    pub tab_metronome_enabled: bool,
+    pub tab_speed_pct: u32,
     // Rig Builder state
     pub rig_selected_block: usize,
     // Statistics state
@@ -199,15 +218,30 @@ impl GuitaristGpuiApp {
             palette_selected_idx: 0,
             shortcuts_open: false,
             builder_selected_routine_id,
+            builder_palette_tab: 0,
+            exercises_rail_collapsed: false,
             active_exercise: ExerciseId::GallopRhythmSync,
             rhythm_pattern: RhythmPattern::Gallop,
             open_chords_prog_idx: 0,
             open_chords_step_idx: 0,
             open_chords_beats_per_chord: 4,
+            strum_pattern_idx: 0,
+            strum_mode_idx: 2,
+            strum_barre: false,
+            call_resp_diff_idx: 1,
+            call_resp_bars: 1,
+            call_resp_motif_idx: 0,
+            call_resp_click_pulse: true,
+            call_resp_ear_mode: false,
+            call_resp_auto_next: true,
+            legato_pattern_idx: 0,
+            legato_position_fret: 7,
             bend_mode_idx: 0,
             bend_interval_idx: 2,
             bend_string_filter: 0,
             bend_target_idx: 0,
+            bend_curve_shape_idx: 1,
+            bend_curve_dur_idx: 1,
             caged_drill_shape: CagedShape::C,
             caged_drill_auto_next: true,
             metronome_bpm: 135,
@@ -225,6 +259,7 @@ impl GuitaristGpuiApp {
             fretboard_highlight_triads: false,
             fretboard_show_blue_note: false,
             selected_tab_folder: "root".to_string(),
+            tab_search_query: String::new(),
             active_tab_id: None,
             tab_cursor_measure: 0,
             tab_cursor_beat: 0,
@@ -233,6 +268,9 @@ impl GuitaristGpuiApp {
             tab_active_duration: NoteDuration::Eighth,
             tab_last_digit: None,
             tab_playing: false,
+            tab_loop_enabled: true,
+            tab_metronome_enabled: false,
+            tab_speed_pct: 100,
             rig_selected_block: 0,
             stats_range: StatsRange::Days30,
             stats_tab: StatsTab::Overview,
@@ -263,8 +301,8 @@ impl GuitaristGpuiApp {
             scale_explorer_pent_variant: 0,
             scale_explorer_pent_minor: false,
             scale_explorer_bebop_variant: 0,
-            scale_explorer_fret_min: 5,
-            scale_explorer_fret_max: 9,
+            scale_explorer_fret_min: 0,
+            scale_explorer_fret_max: 12,
             scale_chord_tone_mask: 0b000_1111, // 1 3 5 7
             exercise_cycle_idx: 1,
         };
@@ -474,7 +512,10 @@ impl GuitaristGpuiApp {
         self.metronome_bpm = match id {
             ExerciseId::GallopRhythmSync => self.rhythm_pattern.default_bpm(),
             ExerciseId::OpenChords => 72,
-            ExerciseId::CagedShapes => 210,
+            ExerciseId::BarreChords => 64,
+            ExerciseId::StrummingPatterns => 84,
+            ExerciseId::CallAndResponse => 96,
+            ExerciseId::CagedShapes | ExerciseId::ScaleHeatmap => 210,
             _ => exercise_spec(id).default_bpm,
         };
         self.sync_metronome_engine(cx);
@@ -672,6 +713,11 @@ impl GuitaristGpuiApp {
             self.session_remaining_secs = step.duration_min * 60;
             if step.kind == guitarist_core::workouts::RoutineWidgetKind::Gallop {
                 self.rhythm_pattern = RhythmPattern::Gallop;
+            }
+            if step.title.contains("G-Shape") {
+                self.session_caged_shape = CagedShape::G;
+            } else if step.kind == guitarist_core::workouts::RoutineWidgetKind::CagedShapes {
+                self.session_caged_shape = CagedShape::C;
             }
         }
     }

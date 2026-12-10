@@ -59,7 +59,15 @@ pub fn render_today_page(
         .child(div().flex_1().child(kpi_cell(
             t,
             "Practice Streak",
-            format!("{} days", summary.streak_days),
+            format!(
+                "{} {}",
+                summary.streak_days,
+                if summary.streak_days == 1 {
+                    "day"
+                } else {
+                    "days"
+                }
+            ),
             None,
         )))
         .child(divider_v(t, px(64.0)))

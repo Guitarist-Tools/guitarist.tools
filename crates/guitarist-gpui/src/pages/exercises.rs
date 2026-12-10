@@ -14,9 +14,16 @@ use crate::components::controls::{
 use crate::pages::exercise_drills::{
     render_bend_intonation_drill, render_caged_drill_workspace, render_open_chords_drill,
 };
+use crate::pages::exercise_drills_extra::{
+    render_call_response_drill, render_legato_drill, render_strumming_patterns_drill,
+};
 use crate::theme::{ThemeTokens, eyebrow_text, page_title, panel_card};
 
 /// Renders the two-column Exercises workspace (nested pillar sidebar + interactive live audio drill).
+#[expect(
+    clippy::too_many_lines,
+    reason = "Declarative GPUI two-column Exercises workspace with collapsible pillar rail"
+)]
 pub fn render_exercises_page(
     t: &ThemeTokens,
     app: &GuitaristGpuiApp,
@@ -59,6 +66,16 @@ pub fn render_exercises_page(
                 )
                 .child(
                     div()
+                        .id("ex-rail-collapse-btn")
+                        .px(px(5.0))
+                        .py(px(2.0))
+                        .rounded(px(4.0))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.surface_elevated))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.exercises_rail_collapsed = true;
+                            cx.notify();
+                        }))
                         .text_size(px(12.0))
                         .text_color(t.text_muted)
                         .child("◧"),
@@ -99,6 +116,17 @@ pub fn render_exercises_page(
                     }))
                     .child(
                         div()
+                            .w(px(14.0))
+                            .text_size(px(12.0))
+                            .text_color(if is_active {
+                                t.accent_primary
+                            } else {
+                                t.text_muted
+                            })
+                            .child(spec.icon),
+                    )
+                    .child(
+                        div()
                             .text_size(px(12.5))
                             .font_weight(if is_active {
                                 FontWeight::SEMIBOLD
@@ -118,11 +146,30 @@ pub fn render_exercises_page(
     }
 
     // Right main drill panel
+    let header_top = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
+        .when(app.exercises_rail_collapsed, |el| {
+            el.child(
+                div()
+                    .id("ex-rail-expand-btn")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.exercises_rail_collapsed = false;
+                        cx.notify();
+                    }))
+                    .child(secondary_btn_visual(t, "◧  Exercises")),
+            )
+        })
+        .child(eyebrow_text(t, active_spec.eyebrow));
+
     let header = div()
         .flex()
         .flex_col()
         .gap(px(4.0))
-        .child(eyebrow_text(t, active_spec.eyebrow))
+        .child(header_top)
         .child(page_title(t, active_spec.title))
         .child(
             div()
@@ -134,7 +181,10 @@ pub fn render_exercises_page(
     let drill_body = match app.active_exercise {
         ExerciseId::OpenChords => render_open_chords_drill(t, app, cx, false),
         ExerciseId::BarreChords => render_open_chords_drill(t, app, cx, true),
+        ExerciseId::StrummingPatterns => render_strumming_patterns_drill(t, app, cx),
+        ExerciseId::CallAndResponse => render_call_response_drill(t, app, cx),
         ExerciseId::BendIntonation => render_bend_intonation_drill(t, app, cx),
+        ExerciseId::LegatoPractice => render_legato_drill(t, app, cx),
         ExerciseId::CagedShapes => render_caged_drill_workspace(t, app, cx, false),
         ExerciseId::ScaleHeatmap => render_caged_drill_workspace(t, app, cx, true),
         _ => render_gallop_sync_widget(t, app, cx),
@@ -157,7 +207,7 @@ pub fn render_exercises_page(
         .flex_row()
         .items_start()
         .gap(px(16.0))
-        .child(left_list)
+        .when(!app.exercises_rail_collapsed, |el| el.child(left_list))
         .child(main_col)
 }
 
@@ -700,7 +750,7 @@ pub fn render_gallop_sync_widget(
             div()
                 .text_size(px(12.0))
                 .text_color(t.text_secondary)
-                .child("Watch your waveform peaks align on slots 1, &, and a — keep the gap after beat 1 clean and snappy."),
+                .child(app.rhythm_pattern.grid_hint()),
         )
         .child(render_waveform_metronome_grid(
             t,

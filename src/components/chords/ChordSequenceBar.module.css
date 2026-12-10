@@ -125,7 +125,9 @@
   }
 
   .stepBlock {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto 1fr;
     min-width: 0;
     max-width: 100%;
     border: 1px solid var(--border-subtle);
@@ -140,12 +142,12 @@
   }
 
   .step {
-    display: flex;
+    grid-area: 1 / 1 / -1 / -1;
+    display: grid;
+    grid-template-rows: subgrid;
     min-width: 0;
     max-width: 100%;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.18rem;
+    align-items: start;
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-sm);
     color: var(--text-primary);
@@ -153,11 +155,25 @@
     text-align: start;
   }
 
+  /* The chart shares the button's middle row and the entire card selects the step. */
+  .stepBlock > [role='img'] {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-self: start;
+    margin-inline: var(--space-3);
+    pointer-events: none;
+  }
+  .stepCaption {
+    grid-row: 3;
+    display: grid;
+    gap: 0.18rem;
+  }
+
   .alternativesButton {
-    align-self: stretch;
-    border-inline-start: 1px solid var(--border-subtle);
-    border-start-end-radius: inherit;
-    border-end-end-radius: inherit;
+    grid-area: 1 / 2;
+    position: relative;
+    align-self: start;
+    min-block-size: var(--target-size);
+    border-radius: var(--radius-sm);
   }
 
   .helpButton:hover, .alternativesButton:hover, .choices button:hover {
@@ -183,10 +199,11 @@
     font: var(--text-sm) var(--font-mono);
   }
 
-  .stepHeading { flex-wrap: nowrap; }
+  .stepHeading { flex-wrap: nowrap; padding-inline-end: var(--target-size); }
   .stepHeading strong { color: var(--text-primary); font-size: var(--text-md); }
   .stepHeading > span, .scaleName, .frets { font-size: var(--text-xs); color: var(--text-secondary); }
   .stepHeading > span, .frets { font-family: var(--font-mono); }
+  .scaleName { max-inline-size: 8.5rem; text-wrap: balance; }
 
   @media (pointer: coarse) {
     .transposeControls [role='radio'] {

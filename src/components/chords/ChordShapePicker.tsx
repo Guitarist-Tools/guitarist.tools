@@ -1,7 +1,6 @@
 import { Fragment, useId, type CSSProperties } from 'react';
 import type { locateChordShape, ShapeCluster, ShapeGroup } from '../../domain/chordShapeGroups';
 import {
-  computeFretWindow,
   formatChordSymbol,
   formatFretTab,
   type ChordShape,
@@ -11,6 +10,8 @@ import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { Card } from '../ui/Primitives';
 import { ChordShapeDiagram } from './ChordShapeDiagram';
+import { ChordShapeThumbnail } from './ChordShapeThumbnail';
+import { chordDiagram } from './chordDiagram';
 import styles from './ChordEditor.module.css';
 
 type Frets = ChordShape['frets'];
@@ -31,28 +32,24 @@ function addedTones(extensions: string[]) {
   return extensions.length ? '+ ' + extensions.join(', ') : undefined;
 }
 
-function ShapeOption({ frets, leftHanded, relation }: { frets: Frets; leftHanded: boolean; relation?: string }) {
+interface ShapeOptionProps {
+  readonly frets: Frets;
+  readonly tuning: GuitarTuningConfig;
+  readonly leftHanded: boolean;
+  readonly relation?: string;
+}
+
+function ShapeOption({ frets, tuning, leftHanded, relation }: ShapeOptionProps) {
   const { t } = useI18n();
-  const { min, max, start, rows } = computeFretWindow(frets);
+  const diagram = chordDiagram(frets, tuning, leftHanded);
+  const { min, max } = diagram;
   const position = min !== max
     ? t('chords.editor.fretRange', { from: min, to: max })
     : max ? t('chords.editor.fret', { fret: max }) : t('chords.editor.open');
-  const strings = leftHanded ? frets : [...frets].reverse();
   return (
     <>
       {relation && <b className={styles.relation}>{relation}</b>}
-      <span className={styles.thumbnail} aria-hidden="true">
-        {strings.map((fret, index) => (
-          <span className={styles.thumbString} key={index}>
-            <span className={styles.thumbMark}>{fret === null ? '×' : fret === 0 ? '○' : ''}</span>
-            <span className={styles.thumbFrets} data-nut={start === 1} style={{ backgroundSize: `100% ${100 / rows}%` }}>
-              {fret !== null && fret > 0 && (
-                <span className={styles.thumbDot} style={{ top: `${(fret - start + 0.5) * 100 / rows}%` }} />
-              )}
-            </span>
-          </span>
-        ))}
-      </span>
+      <ChordShapeThumbnail diagram={diagram} />
       <span className={styles.shapeDescription}>
         <strong>{position}</strong>
         <span>{t('chords.editor.stringSet', { strings: stringSet(frets) })}</span>
@@ -105,6 +102,7 @@ export function ChordShapePicker({ chord, tuning, frets, groups, selected, count
           />
           <ShapeOption
             frets={shape.frets}
+            tuning={tuning}
             leftHanded={leftHanded}
             relation={addedTones(extensions) ?? (related ? t('chords.editor.sourceShape') : undefined)}
           />
@@ -121,7 +119,7 @@ export function ChordShapePicker({ chord, tuning, frets, groups, selected, count
       >
         {referenceOnly && (
           <div className={styles.sourceChoice}>
-            <ShapeOption frets={parent.frets} leftHanded={leftHanded} relation={t('chords.editor.sourceShape')} />
+            <ShapeOption frets={parent.frets} tuning={tuning} leftHanded={leftHanded} relation={t('chords.editor.sourceShape')} />
           </div>
         )}
         {cards}

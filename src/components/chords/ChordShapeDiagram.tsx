@@ -1,13 +1,12 @@
 import {
-  CHORD_NOTE_NAMES,
-  computeFretWindow,
   formatFretTab,
   type ChordShape,
   type ChordSpec,
 } from '../../domain/chordVoicings';
-import { getTuningStringsLowToHigh, type GuitarTuningConfig } from '../../domain/tuning';
+import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { VoicingFamily } from './VoicingFamily';
+import { chordDiagram } from './chordDiagram';
 import styles from './ChordEditor.module.css';
 
 type Frets = ChordShape['frets'];
@@ -31,15 +30,8 @@ export function ChordShapeDiagram({
   leftHanded,
 }: ChordShapeDiagramProps) {
   const { t } = useI18n();
-  const strings = getTuningStringsLowToHigh(tuning);
-  if (leftHanded) strings.reverse();
-  const { start, rows: rowCount } = computeFretWindow(frets);
+  const { start, rows: rowCount, strings } = chordDiagram(frets, tuning, leftHanded);
   const rows = Array.from({ length: rowCount }, (_, i) => i + start);
-  const sounding = strings.flatMap(({ midi, stringIndex }) => {
-    const fret = frets[stringIndex];
-    return fret == null ? [] : [midi + fret];
-  });
-  const bass = Math.min(...sounding);
 
   return (
     <figure className={styles.diagram}>
@@ -61,8 +53,7 @@ export function ChordShapeDiagram({
             <th scope="row">
               <span className={styles.srOnly}>{t('chords.editor.openMuted')}</span>
             </th>
-            {strings.map(({ midi, stringIndex }) => {
-              const fret = frets[stringIndex];
+            {strings.map(({ fret, isBass, stringIndex }) => {
               return (
                 <td key={stringIndex} className={styles.openMark}>
                   {fret == null ? (
@@ -72,7 +63,7 @@ export function ChordShapeDiagram({
                     </>
                   ) : fret === 0 ? (
                     <>
-                      <span aria-hidden="true" data-bass={midi === bass}>○</span>
+                      <span aria-hidden="true" data-bass={isBass}>○</span>
                       <span className={styles.srOnly}>{t('chords.editor.open')}</span>
                     </>
                   ) : null}
@@ -87,11 +78,11 @@ export function ChordShapeDiagram({
               <th scope="row" aria-label={t('chords.editor.fret', { fret: row })}>
                 {row}
               </th>
-              {strings.map(({ stringIndex, midi }) => (
+              {strings.map(({ stringIndex, fret, isBass, note }) => (
                 <td key={stringIndex} className={styles.fretCell}>
-                  {frets[stringIndex] === row && (
-                    <span className={styles.dot} data-bass={midi + row === bass}>
-                      {CHORD_NOTE_NAMES[(midi + row) % 12]}
+                  {fret === row && (
+                    <span className={styles.dot} data-bass={isBass}>
+                      {note}
                     </span>
                   )}
                 </td>

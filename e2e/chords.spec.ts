@@ -1,9 +1,20 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
 function sequenceSteps(page: Page) {
   return page.getByRole('list', { name: 'Sequence' }).getByRole('listitem').locator(':scope > button:first-child');
+}
+
+function stepDiagram(step: Locator) {
+  return step.locator('..').getByRole('img');
+}
+
+async function diagramFrets(step: Locator) {
+  const diagram = stepDiagram(step);
+  await expect(diagram).toBeVisible();
+  return diagram.locator('[data-string]').evaluateAll(strings =>
+    strings.map(string => string.getAttribute('data-fret')).join(' '));
 }
 
 test('transposes a cadence in position, chooses another voicing and reopens the saved result', async ({ page }) => {
@@ -31,7 +42,10 @@ test('transposes a cadence in position, chooses another voicing and reopens the 
   await expect(picker).toBeHidden();
   await expect(pickerButton).toBeFocused();
   await expect(steps.last()).toContainText(chosen);
+  expect(await diagramFrets(steps.last())).toBe(chosen);
   await expect(steps.first()).toHaveText(firstChord);
+  await steps.last().click();
+  await expect(page.locator('figcaption code')).toHaveText(chosen);
   await page.getByRole('textbox', { name: 'Sequence' }).fill('A minor cadence');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await open.selectOption('blank');
@@ -40,6 +54,7 @@ test('transposes a cadence in position, chooses another voicing and reopens the 
   await expect(steps.first()).toHaveText(firstChord);
   await expect(steps.last()).toContainText('E Altered');
   await expect(steps.last()).toContainText(chosen);
+  expect(await diagramFrets(steps.last())).toBe(chosen);
 });
 
 test('shape mode moves a grip across the nut and position mode returns to the original fret area', async ({ page }) => {
@@ -58,6 +73,9 @@ test('shape mode moves a grip across the nut and position mode returns to the or
   await transpose.getByRole('button', { name: 'Down', exact: true }).click();
   await expect(step).toContainText('Bm/D');
   await expect(step).toContainText('10 x x 11 12 x');
+  expect(await diagramFrets(step)).toBe('10 x x 11 12 x');
+  await expect(stepDiagram(step)).toHaveAccessibleName('Bm/D chord shape');
+  await expect(stepDiagram(step)).toHaveAttribute('data-start-fret', '10');
   await transpose.getByRole('radio', { name: 'Position', exact: true }).click();
   await transpose.getByRole('button', { name: 'Up', exact: true }).click();
   await expect(step).toContainText('Dm/F');
@@ -65,6 +83,18 @@ test('shape mode moves a grip across the nut and position mode returns to the or
   expect(tab).toBeDefined();
   const stops = tab!.split(' ').map(Number).filter(fret => fret > 0);
   expect(Math.min(...stops)).toBeLessThanOrEqual(3);
+});
+
+test('mirrors the sequence diagram in left-handed mode and keeps the tab in reading order', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/settings');
+  await page.getByRole('switch', { name: 'Left-Handed Mode' }).check();
+  await page.getByRole('link', { name: 'Chords', exact: true }).click();
+  const step = sequenceSteps(page).first();
+  await expect(step).toContainText('1 x x 2 3 x');
+  expect(await diagramFrets(step)).toBe('x 3 2 x x 1');
+  const bassString = stepDiagram(step).locator('[data-string="6"]');
+  await expect(bassString.getByText('F', { exact: true })).toHaveAttribute('data-bass', 'true');
 });
 
 test('restores the tuning, chosen shape and scale on each step of a minor ii–V', async ({ page }) => {
@@ -163,6 +193,7 @@ test('keeps the seven-string sharp eleven beside its four-note V-2 source across
   const variation = family.locator('label').filter({ has: page.getByText(extended, { exact: true }) });
   const original = family.getByRole('radio', { name: new RegExp(basic) });
   await variation.click();
+  expect(await diagramFrets(sequenceSteps(page).first())).toBe(extended);
   await major9.click();
   await expect(original).toBeChecked();
   await expect(page.locator('figcaption')).toContainText('V-2 · Shell + 9 · Drop 2');

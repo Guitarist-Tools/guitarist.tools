@@ -181,6 +181,7 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
 
       <ChordSequenceBar
         sequence={sequence}
+        leftHanded={data.leftHandedMode === true}
         activeIndex={index}
         activeStepId={step?.id}
         onNameChange={(name) => setEdits({ ...sequence, name })}

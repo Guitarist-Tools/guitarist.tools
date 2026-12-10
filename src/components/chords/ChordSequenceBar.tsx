@@ -13,6 +13,7 @@ import styles from './ChordSequenceBar.module.css';
 
 interface ChordSequenceBarProps {
   readonly sequence: ChordSequence;
+  readonly leftHanded: boolean;
   readonly activeIndex: number;
   readonly activeStepId: string | undefined;
   readonly onNameChange: (name: string) => void;
@@ -29,6 +30,7 @@ interface ChordSequenceBarProps {
 
 export function ChordSequenceBar({
   sequence,
+  leftHanded,
   activeIndex,
   activeStepId,
   onNameChange,
@@ -84,6 +86,8 @@ export function ChordSequenceBar({
           <ChordSequenceStep
             key={chord.id}
             chord={chord}
+            tuning={sequence.tuning}
+            leftHanded={leftHanded}
             index={index}
             active={chord.id === activeStepId}
             onSelect={onSelectStep}

@@ -703,6 +703,7 @@ export const ru: TranslationDictionary = {
 
   // Workspace Modes & Scale Explorer
   'nav.scaleExplorer': 'Исследователь гамм',
+  'route.scaleExplorer': 'Исследователь гамм · guitarist.tools',
   'tools.scaleExplorer': 'Исследователь гамм',
   'tools.bassPatterns': 'Бас-паттерны',
   'tools.fretsCount': '{count} ладов',

@@ -5,6 +5,7 @@ import { I18nProvider } from './i18n/I18nProvider';
 import { NavigationGuardProvider } from './state/navigationGuard';
 import { AppShell } from './components/layout/AppShell';
 import { RouteErrorBoundary } from './components/layout/RouteErrorBoundary';
+import { SCALE_EXPLORER_NAV_TO } from './domain/toolsNav';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 
 const TodayPage = lazyWithRetry(() => import('./pages/TodayPage'), 'today');
@@ -16,6 +17,7 @@ const TabBuilderPage = lazyWithRetry(() => import('./pages/TabBuilderPage'), 'ta
 const RigBuilderPage = lazyWithRetry(() => import('./pages/RigBuilderPage'), 'rig-builder');
 const TrackExtractionPage = lazyWithRetry(() => import('./pages/TrackExtractionPage'), 'track-extraction');
 const ToolsPage = lazyWithRetry(() => import('./pages/ToolsPage'), 'tools');
+const ScaleExplorerPage = lazyWithRetry(() => import('./pages/ScaleExplorerPage'), 'scale-explorer');
 const SettingsPage = lazyWithRetry(() => import('./pages/SettingsPage'), 'settings');
 
 function TabBuilderRedirect() {
@@ -47,6 +49,7 @@ export function App() {
                   <Route path="/rig-builder" element={<RigBuilderPage />} />
                   <Route path="/track-extraction" element={<TrackExtractionPage />} />
                   <Route path="/tools" element={<ToolsPage />} />
+                  <Route path={SCALE_EXPLORER_NAV_TO} element={<ScaleExplorerPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>

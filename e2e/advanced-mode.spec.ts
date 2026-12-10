@@ -12,6 +12,23 @@ import {
 const THEMES: readonly ThemeMode[] = ['dark', 'light'];
 
 test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
+  test('Classic opens the standalone explorer and keeps its Studio CAGED fretboard', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, '#/tools');
+    await expect(page.getByRole('button', { name: 'CAGED Fretboard' })).toHaveAttribute('aria-pressed', 'true');
+
+    const nav = page.getByRole('navigation', { name: 'Primary' });
+    await nav.getByRole('link', { name: 'Scale Explorer' }).click();
+    await page.getByRole('radio', { name: 'Symmetric', exact: true }).click();
+    await expect(page.locator('main')).toContainText('24 Frets');
+
+    await nav.getByRole('link', { name: 'Settings' }).click();
+    await expect(page.getByRole('radio', { name: 'Classic' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('radio', { name: 'Advanced' }).click();
+    await nav.getByRole('link', { name: 'Tools', exact: true }).click();
+    await expect(page.getByRole('radio', { name: 'Symmetric', exact: true })).toHaveAttribute('aria-checked', 'true');
+  });
+
   for (const theme of THEMES) {
     test(`Advanced mode switches cleanly in Settings, renders Scale Explorer cleanly, and passes WCAG AA (${theme})`, async ({
       page,
@@ -26,12 +43,15 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
       await advancedRadio.click();
       await expect(advancedRadio).toHaveAttribute('aria-checked', 'true');
 
-      // 2. Verify dedicated Scale Explorer link appears in desktop sidebar
+      // 2. Open the standalone explorer from the sidebar
       const scaleExplorerLink = page.locator('aside nav a', { hasText: 'Scale Explorer' });
       await expect(scaleExplorerLink).toBeVisible();
 
-      // 3. Click Scale Explorer and verify mutually exclusive active state (Scale Explorer active, Tools NOT active)
+      // 3. Only the standalone destination is active
       await scaleExplorerLink.click();
+      await expect(page).toHaveURL(/#\/scale-explorer$/);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Scale Explorer');
+      await expect(page.getByRole('button', { name: 'Metronome', exact: true })).toHaveCount(0);
       await page.locator('h2', { hasText: 'C Ionian' }).waitFor({ state: 'visible' });
       await expect(scaleExplorerLink).toHaveAttribute('aria-current', 'page');
       const toolsLink = page.locator('aside nav').getByRole('link', { name: 'Tools', exact: true });
@@ -58,7 +78,7 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
       await assertLayoutAndControlGeometry(page, `Exercises Advanced (${theme})`);
 
       // 7. Return to Scale Explorer and verify zero critical/serious axe-core WCAG 2.1 AA violations
-      await gotoAppRoute(page, '#/tools?tool=fretboard');
+      await gotoAppRoute(page, '#/scale-explorer');
       await page.locator('h2').first().waitFor({ state: 'visible' });
       const axe = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -84,7 +104,7 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
     await gotoAppRoute(page, '#/settings');
     await page.getByRole('radio', { name: 'Advanced' }).click();
 
-    await gotoAppRoute(page, '#/tools?tool=fretboard');
+    await gotoAppRoute(page, '#/scale-explorer');
     for (const category of ['Modes & Families', 'Symmetric', 'Pentatonics', 'Bebop & Blues'] as const) {
       await page.getByRole('radio', { name: category }).click();
       await page.waitForTimeout(80);

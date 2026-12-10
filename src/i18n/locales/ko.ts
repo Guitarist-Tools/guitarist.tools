@@ -703,6 +703,7 @@ export const ko: TranslationDictionary = {
 
   // Workspace Modes & Scale Explorer
   'nav.scaleExplorer': '스케일 탐색기',
+  'route.scaleExplorer': '스케일 탐색기 · guitarist.tools',
   'tools.scaleExplorer': '스케일 탐색기',
   'tools.bassPatterns': '베이스 패턴',
   'tools.fretsCount': '{count}프렛',

@@ -1,16 +1,11 @@
-import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
-import {
-  SCALE_EXPLORER_NAV_TO,
-  isSameNavTarget,
-  isSidebarNavItemActive,
-} from '../../domain/toolsNav';
+import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
-import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { trackWebPageView } from '../../utils/analytics';
 import { AppToastHost } from '../ui/AppToastHost';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
@@ -45,6 +40,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
   {
     labelKey: 'nav.group.studio',
     items: [
+      { to: SCALE_EXPLORER_NAV_TO, labelKey: 'nav.scaleExplorer', icon: 'piano' },
       { to: '/rig-builder', labelKey: 'nav.rigBuilder', icon: 'settings_input_component' },
       { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album', desktopOnly: true },
       { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
@@ -54,6 +50,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
 ];
 
 const MOBILE_TABS: readonly NavItem[] = [...NAV_GROUPS[0]!.items];
+const MOBILE_STUDIO_LINKS = NAV_GROUPS[1]!.items.filter((item) => !item.desktopOnly);
 
 const QUICK_JUMP_SHORTCUT =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent)
@@ -70,34 +67,19 @@ const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: 
   { match: (p) => p.startsWith('/rig-builder'), titleKey: 'route.rigBuilder' },
   { match: (p) => p.startsWith('/track-extraction'), titleKey: 'route.songs' },
   { match: (p) => p.startsWith('/tools'), titleKey: 'route.tools' },
+  { match: (p) => p === SCALE_EXPLORER_NAV_TO, titleKey: 'route.scaleExplorer' },
   { match: (p) => p.startsWith('/settings'), titleKey: 'route.settings' },
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { isDesktopApp } = getRuntimeCapabilities();
-  const mode = useWorkspaceMode();
   const location = useLocation();
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
   const [paletteOpen, setPaletteOpen] = useState(false);
   useAppUpdateScheduler();
 
-  const navGroups = useMemo<readonly NavGroup[]>(() => {
-    if (!mode.profile.exposeScaleExplorerInSidebar) return NAV_GROUPS;
-    const scaleExplorerItem: NavItem = {
-      to: SCALE_EXPLORER_NAV_TO,
-      labelKey: 'nav.scaleExplorer',
-      icon: 'piano',
-    };
-    return [
-      NAV_GROUPS[0]!,
-      {
-        ...NAV_GROUPS[1]!,
-        items: [scaleExplorerItem, ...NAV_GROUPS[1]!.items],
-      },
-    ];
-  }, [mode.profile.exposeScaleExplorerInSidebar]);
   const isFullWidthStudio =
     location.pathname === '/track-extraction' ||
     location.pathname.startsWith('/session/') ||
@@ -190,36 +172,27 @@ export function AppShell({ children }: { children: ReactNode }) {
         </button>
 
         <nav className={styles.sideNav} aria-label="Primary">
-          {navGroups.map((group) => (
+          {NAV_GROUPS.map((group) => (
             <div key={group.labelKey} className={styles.navGroup}>
               <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
               <div className={styles.navGroupList}>
-                {group.items.map((item) => {
-                  const isActive = isSidebarNavItemActive(
-                    item.to,
-                    location.pathname,
-                    location.search,
-                    mode.profile.exposeScaleExplorerInSidebar,
-                    item.end,
-                  );
-                  return (
-                    <Link
-                      key={item.to}
-                      to={item.to}
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={(e) => handleGuardedNavClick(e, item.to)}
-                      className={`${styles.sideLink} ${isActive ? styles.sideLinkActive : ''}`}
-                    >
-                      <span className="material-symbols-outlined" aria-hidden="true">
-                        {item.icon}
-                      </span>
-                      <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
-                      {item.desktopOnly && !isDesktopApp && (
-                        <span className={styles.desktopTag}>{t('common.desktop')}</span>
-                      )}
-                    </Link>
-                  );
-                })}
+                {group.items.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={(e) => handleGuardedNavClick(e, item.to)}
+                    className={({ isActive }) => `${styles.sideLink} ${isActive ? styles.sideLinkActive : ''}`}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      {item.icon}
+                    </span>
+                    <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
+                    {item.desktopOnly && !isDesktopApp && (
+                      <span className={styles.desktopTag}>{t('common.desktop')}</span>
+                    )}
+                  </NavLink>
+                ))}
               </div>
             </div>
           ))}
@@ -235,42 +208,20 @@ export function AppShell({ children }: { children: ReactNode }) {
             <BrandWordmark />
           </div>
           <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
-            <NavLink
-              to="/rig-builder"
-              onClick={(e) => handleGuardedNavClick(e, '/rig-builder')}
-              className={({ isActive }) =>
-                `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-              }
-              aria-label={t('nav.rigBuilder')}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                settings_input_component
-              </span>
-            </NavLink>
-            <NavLink
-              to="/tools"
-              onClick={(e) => handleGuardedNavClick(e, '/tools')}
-              className={({ isActive }) =>
-                `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-              }
-              aria-label={t('tools.title')}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                straighten
-              </span>
-            </NavLink>
-            <NavLink
-              to="/settings"
-              onClick={(e) => handleGuardedNavClick(e, '/settings')}
-              className={({ isActive }) =>
-                `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-              }
-              aria-label={t('nav.settings')}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                settings
-              </span>
-            </NavLink>
+            {MOBILE_STUDIO_LINKS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={(e) => handleGuardedNavClick(e, item.to)}
+                className={({ isActive }) =>
+                  `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
+                }
+                aria-label={t(item.to === '/tools' ? 'tools.title' : item.labelKey)}
+                title={t(item.labelKey)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
+              </NavLink>
+            ))}
           </div>
         </header>
 

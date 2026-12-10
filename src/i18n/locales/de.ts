@@ -703,6 +703,7 @@ export const de: TranslationDictionary = {
 
   // Workspace Modes & Scale Explorer
   'nav.scaleExplorer': 'Skalen-Explorer',
+  'route.scaleExplorer': 'Skalen-Explorer · guitarist.tools',
   'tools.scaleExplorer': 'Skalen-Explorer',
   'tools.bassPatterns': 'Bass-Patterns',
   'tools.fretsCount': '{count} Bünde',

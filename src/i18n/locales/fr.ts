@@ -703,6 +703,7 @@ export const fr: TranslationDictionary = {
 
   // Workspace Modes & Scale Explorer
   'nav.scaleExplorer': 'Explorateur de gammes',
+  'route.scaleExplorer': 'Explorateur de gammes · guitarist.tools',
   'tools.scaleExplorer': 'Explorateur de gammes',
   'tools.bassPatterns': 'Motifs de basse',
   'tools.fretsCount': '{count} frettes',

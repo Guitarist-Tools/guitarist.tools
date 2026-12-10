@@ -9,7 +9,7 @@ import {
   createUnifiedFretNoteGetter,
   type ToneOverlaySpec,
 } from '../../domain/fretboardModel';
-import type { PositionMaskKind } from '../../domain/modes/types';
+import type { PositionMaskKind, PracticeProfileId } from '../../domain/modes/types';
 import { NOTES, SCALE_DEFINITIONS } from '../../domain/music';
 import {
   legacyScaleToHarmonicSelection,
@@ -44,10 +44,10 @@ const MASK_LABEL_KEYS: Readonly<Record<PositionMaskKind, TranslationKey>> = {
  * Adapts cleanly across Classic Guitar (CAGED), Advanced Guitar (Scale Explorer),
  * Classic Bass (Bass Patterns), and Advanced Bass (Scale Explorer + Bass Positions).
  */
-export function FretboardExplorer() {
+export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) {
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
-  const mode = useWorkspaceMode();
+  const mode = useWorkspaceMode(profile);
   const tuning = data.guitarTuning;
   const numFrets = mode.effectiveFretCount;
   const gaugeOffset = mode.instrument.stringGaugeOffset;

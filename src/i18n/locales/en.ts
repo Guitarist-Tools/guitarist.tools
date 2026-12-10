@@ -724,6 +724,7 @@ export const en = {
 
   // Workspace Modes & Scale Explorer
   'nav.scaleExplorer': 'Scale Explorer',
+  'route.scaleExplorer': 'Scale Explorer · guitarist.tools',
   'tools.scaleExplorer': 'Scale Explorer',
   'tools.bassPatterns': 'Bass Patterns',
   'tools.fretsCount': '{count} Frets',

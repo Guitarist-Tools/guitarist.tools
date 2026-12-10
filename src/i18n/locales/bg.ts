@@ -719,6 +719,7 @@ export const bg: TranslationDictionary = {
 
   // Workspace Modes & Scale Explorer
   'nav.scaleExplorer': 'Изследовател на гами',
+  'route.scaleExplorer': 'Изследовател на гами · guitarist.tools',
   'tools.scaleExplorer': 'Изследовател на гами',
   'tools.bassPatterns': 'Бас модели',
   'tools.fretsCount': '{count} прагчета',

@@ -703,6 +703,7 @@ export const ja: TranslationDictionary = {
 
   // Workspace Modes & Scale Explorer
   'nav.scaleExplorer': 'スケールエクスプローラー',
+  'route.scaleExplorer': 'スケールエクスプローラー · guitarist.tools',
   'tools.scaleExplorer': 'スケールエクスプローラー',
   'tools.bassPatterns': 'ベースパターン',
   'tools.fretsCount': '{count}フレット',

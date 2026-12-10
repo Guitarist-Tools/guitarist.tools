@@ -703,6 +703,7 @@ export const zh: TranslationDictionary = {
 
   // Workspace Modes & Scale Explorer
   'nav.scaleExplorer': '音阶探索器',
+  'route.scaleExplorer': '音阶探索器 · guitarist.tools',
   'tools.scaleExplorer': '音阶探索器',
   'tools.bassPatterns': '贝斯指型',
   'tools.fretsCount': '{count}品',

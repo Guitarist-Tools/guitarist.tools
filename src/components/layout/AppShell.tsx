@@ -235,7 +235,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             type="button"
             className={styles.sideLink}
             onClick={openShortcutHelp}
-            aria-label={t('shortcuts.title')}
+            aria-label={sidebarCollapsed ? t('shortcuts.title') : undefined}
             title={`${t('shortcuts.title')} (?)`}
           >
             <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
@@ -246,7 +246,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             type="button"
             className={styles.sideLink}
             onClick={() => setSidebarCollapsed((prev) => !prev)}
-            aria-label={sidebarToggleLabel}
+            aria-label={sidebarCollapsed ? sidebarToggleLabel : undefined}
             aria-expanded={!sidebarCollapsed}
             aria-controls="primary-sidebar-nav"
             aria-keyshortcuts={isMacKeyboard ? 'Meta+\\' : 'Control+\\'}

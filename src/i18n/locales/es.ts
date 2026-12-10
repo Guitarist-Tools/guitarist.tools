@@ -58,6 +58,7 @@ export const es: TranslationDictionary = {
   'shortcuts.section': 'Sección anterior / siguiente',
   'shortcuts.zoom': 'Acercar / alejar',
   'shortcuts.zoomReset': 'Restablecer zoom',
+  'shortcuts.tapResponse': 'Marcar pulso durante la respuesta',
   'nav.group.practice': 'Práctica',
   'nav.group.studio': 'Estudio',
   'nav.today': 'Hoy',

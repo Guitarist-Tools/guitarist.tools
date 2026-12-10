@@ -44,7 +44,7 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
         groups.push({ title: t('nav.tabs'), items: [playPause] });
         break;
       case 'callResponse':
-        groups.push({ title: t('nav.exercises'), items: [{ keys: 'Space', label: t('callResp.tip') }] });
+        groups.push({ title: t('nav.exercises'), items: [{ keys: 'Space', label: t('shortcuts.tapResponse') }] });
         break;
       case 'mixer':
         groups.push({ title: t('nav.songs'), items: [

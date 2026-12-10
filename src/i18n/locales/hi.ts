@@ -58,6 +58,7 @@ export const hi: TranslationDictionary = {
   'shortcuts.section': 'पिछला / अगला खंड',
   'shortcuts.zoom': 'ज़ूम इन / आउट',
   'shortcuts.zoomReset': 'ज़ूम रीसेट करें',
+  'shortcuts.tapResponse': 'जवाब के दौरान ताल टैप करें',
   'nav.group.practice': 'अभ्यास',
   'nav.group.studio': 'स्टूडियो',
   'nav.today': 'आज',

@@ -63,6 +63,7 @@ export const en = {
   'shortcuts.section': 'Previous / next section',
   'shortcuts.zoom': 'Zoom in / out',
   'shortcuts.zoomReset': 'Reset zoom',
+  'shortcuts.tapResponse': 'Tap beat during Response',
   'nav.group.practice': 'Practice',
   'nav.group.studio': 'Studio',
   'nav.today': 'Today',

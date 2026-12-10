@@ -7,7 +7,7 @@ import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
-import { blocksAppShortcut, isMacKeyboard } from '../../utils/keyboardShortcuts';
+import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { AppToastHost } from '../ui/AppToastHost';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
@@ -127,7 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         event.preventDefault();
         setSidebarCollapsed((prev) => !prev);
       } else if (event.key.toLowerCase() === 'k') {
-        if (!paletteOpen && document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+        if (!paletteOpen && hasOpenModalDialog()) return;
         event.preventDefault();
         setPaletteOpen((prev) => !prev);
       }

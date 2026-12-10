@@ -58,6 +58,7 @@ export const ko: TranslationDictionary = {
   'shortcuts.section': '이전 / 다음 구간',
   'shortcuts.zoom': '확대 / 축소',
   'shortcuts.zoomReset': '확대 비율 초기화',
+  'shortcuts.tapResponse': '응답 구간에서 박자 탭',
   'nav.group.practice': '연습',
   'nav.group.studio': '스튜디오',
   'nav.today': '오늘',

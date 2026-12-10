@@ -128,6 +128,7 @@ import { BarContextMenu, type BarContextMenuState } from './BarContextMenu';
 import { TabBuilderToolbar, type TabSectionAnchor } from './TabBuilderToolbar';
 import { TabBuilderCanvas } from './TabBuilderCanvas';
 import { useOpenShortcutHelp, useScreenShortcuts } from '../layout/shortcutHelpContext';
+import { hasOpenModalDialog } from '../../utils/keyboardShortcuts';
 import { TabEffectsPopover } from './TabEffectsPopover';
 import { TabToolsPopover } from './TabToolsPopover';
 import { TabValidationPopover } from './TabValidationPopover';
@@ -384,18 +385,19 @@ export function TabBuilderEditor({
       const inTextField =
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
+        if (!commandPaletteOpen && hasOpenModalDialog()) return;
         e.preventDefault();
         setCommandPaletteOpen((v) => !v);
         return;
       }
-      if (e.key === 'F4' && !inTextField) {
+      if (e.key === 'F4' && !inTextField && !hasOpenModalDialog()) {
         e.preventDefault();
         setValidationOpenSignal((n) => n + 1);
       }
     };
     window.addEventListener('keydown', onGlobalKey);
     return () => window.removeEventListener('keydown', onGlobalKey);
-  }, []);
+  }, [commandPaletteOpen]);
 
   const sections = useMemo<TabSectionAnchor[]>(() => {
     const out: TabSectionAnchor[] = [];

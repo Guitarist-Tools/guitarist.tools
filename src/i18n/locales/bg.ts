@@ -60,6 +60,7 @@ export const bg: TranslationDictionary = {
   'shortcuts.section': 'Предишен / следващ раздел',
   'shortcuts.zoom': 'Увеличаване / намаляване',
   'shortcuts.zoomReset': 'Възстановяване на мащаба',
+  'shortcuts.tapResponse': 'Отмерване по време на отговора',
   'nav.group.practice': 'Практика',
   'nav.group.studio': 'Студио',
   'nav.today': 'Днес',

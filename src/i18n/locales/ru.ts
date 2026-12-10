@@ -58,6 +58,7 @@ export const ru: TranslationDictionary = {
   'shortcuts.section': 'Предыдущий / следующий раздел',
   'shortcuts.zoom': 'Увеличить / уменьшить масштаб',
   'shortcuts.zoomReset': 'Сбросить масштаб',
+  'shortcuts.tapResponse': 'Отбивать долю во время ответа',
   'nav.group.practice': 'Практика',
   'nav.group.studio': 'Студия',
   'nav.today': 'Сегодня',

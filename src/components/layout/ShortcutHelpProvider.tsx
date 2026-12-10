@@ -9,7 +9,7 @@ export function ShortcutHelpProvider({ children }: { children: ReactNode }) {
   const { key: locationKey } = useLocation();
   const registrations = useRef(new Map<symbol, ShortcutScope>());
   const [help, setHelp] = useState<{ locationKey: string; scopes: ShortcutScope[] } | null>(null);
-  if (help && help.locationKey !== locationKey) setHelp(null);
+  const activeHelp = help && help.locationKey === locationKey ? help : null;
 
   const register = useCallback((scope: ShortcutScope) => {
     const id = Symbol(scope);
@@ -35,9 +35,9 @@ export function ShortcutHelpProvider({ children }: { children: ReactNode }) {
   return (
     <ShortcutHelpContext.Provider value={context}>
       {children}
-      {help && (
+      {activeHelp && (
         <Suspense fallback={null}>
-          <ShortcutHelpDialog scopes={help.scopes} onClose={() => setHelp(null)} />
+          <ShortcutHelpDialog scopes={activeHelp.scopes} onClose={() => setHelp(null)} />
         </Suspense>
       )}
     </ShortcutHelpContext.Provider>

@@ -58,6 +58,7 @@ export const zh: TranslationDictionary = {
   'shortcuts.section': '上一段 / 下一段',
   'shortcuts.zoom': '放大 / 缩小',
   'shortcuts.zoomReset': '重置缩放',
+  'shortcuts.tapResponse': '在回应阶段敲击节拍',
   'nav.group.practice': '练习',
   'nav.group.studio': '工作室',
   'nav.today': '今日',

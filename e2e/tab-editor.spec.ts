@@ -171,7 +171,13 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeFocused();
     await page.keyboard.press('ControlOrMeta+e');
     await page.keyboard.press('ControlOrMeta+s');
+    // Even after clicking non-focusable dialog text (dropping focus to body), window shortcuts stay blocked.
+    await editorGroup.click();
+    await page.keyboard.press('ControlOrMeta+e');
+    await page.keyboard.press('ControlOrMeta+s');
+    await page.keyboard.press('F4');
     await expect(page.locator('dialog[open]')).toHaveCount(1);
+    await expect(page.getByRole('textbox', { name: 'Search tab commands' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(helpButton).toBeFocused();
     await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();

@@ -58,6 +58,7 @@ export const fr: TranslationDictionary = {
   'shortcuts.section': 'Section précédente / suivante',
   'shortcuts.zoom': 'Zoom avant / arrière',
   'shortcuts.zoomReset': 'Réinitialiser le zoom',
+  'shortcuts.tapResponse': 'Taper le temps pendant la réponse',
   'nav.group.practice': 'Pratique',
   'nav.group.studio': 'Studio',
   'nav.today': "Aujourd'hui",

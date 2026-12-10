@@ -58,6 +58,7 @@ export const ja: TranslationDictionary = {
   'shortcuts.section': '前／次のセクション',
   'shortcuts.zoom': '拡大／縮小',
   'shortcuts.zoomReset': 'ズームをリセット',
+  'shortcuts.tapResponse': 'レスポンス中にビートをタップ',
   'nav.group.practice': '練習',
   'nav.group.studio': 'スタジオ',
   'nav.today': '今日',

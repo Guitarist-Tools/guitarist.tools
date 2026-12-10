@@ -413,3 +413,44 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(subdivision).toHaveCSS('background-color', colors.purple);
   });
 }
+
+test('Bar downbeat re-accents touched cross-bar downbeats and cycling a dot back clears overrides', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  const deck = page.getByRole('region', { name: 'Metronome', exact: true });
+  const meter = deck.getByRole('combobox', { name: 'Time signature' });
+  const notes = deck.getByRole('combobox', { name: 'Note value' });
+  const accent = deck.getByRole('combobox', { name: 'Accent pattern' });
+  const pattern = deck.getByRole('group', { name: 'Pulse pattern' });
+
+  // Cross-bar dotted-quarter in 4/4: touch beat 1 (accent -> off -> normal), then switch accent to Bar downbeat.
+  await meter.selectOption('4/4');
+  await notes.selectOption('dotted-quarter');
+  const downbeat = pattern.locator('[data-tick="0"]');
+  await downbeat.click();
+  await downbeat.click();
+  await expect(downbeat).toHaveAttribute('data-state', 'normal');
+  await accent.selectOption('none');
+  await accent.selectOption('bar');
+  await expect(downbeat).toHaveAttribute('data-state', 'accent');
+
+  // Cycling a dot 3 times back to default removes the override so exercise subdivision changes sync again.
+  await notes.selectOption('quarter');
+  const beatTwo = pattern.locator('[data-tick="24"]');
+  await beatTwo.click();
+  await beatTwo.click();
+  await beatTwo.click();
+  await expect(beatTwo).toHaveAttribute('data-state', 'normal');
+
+  await gotoAppRoute(page, '#/exercises?tab=caged');
+  await page.getByRole('radio', { name: '1/8', exact: true }).click();
+  await gotoAppRoute(page, '#/tools?tool=metronome');
+  await expect(notes).toHaveValue('eighth');
+
+  // Call & Response shortcut help shows the concise localized action label.
+  await gotoAppRoute(page, '#/exercises?tab=call-response');
+  await page.keyboard.press('Shift+Slash');
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(help.getByText('Tap beat during Response', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+});

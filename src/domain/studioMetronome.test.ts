@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_STUDIO_METRONOME_PATTERN, STUDIO_METERS, STUDIO_NOTES, STUDIO_NOTE_TICKS,
-  normalizeStudioPattern, studioBarTicks, studioNotesPerBeat, studioPulses, studioTempoNote, withStudioAccent,
+  normalizeStudioPattern, studioBarTicks, studioNotesPerBeat, studioPulses, studioTempoNote,
+  withStudioAccent, withStudioPulseState,
   type StudioMeter, type StudioMetronomePattern,
 } from './studioMetronome';
 
@@ -96,8 +97,51 @@ describe('Studio pulse grid', () => {
     const plain = withStudioAccent(steady, 'none');
     expect(plain.overrides).toEqual({ 0: 'off', 24: 'normal', 72: 'normal' });
     expect(studioPulses(plain).map((pulse) => pulse.state)).toEqual(['off', 'normal', 'normal', 'normal']);
-    const crossed = withStudioAccent(pattern({ note: 'dotted-quarter', overrides: { 0: 'accent' } }), 2);
-    expect(crossed.overrides).toEqual({ 0: 'normal' });
-    expect(studioPulses(crossed, 1)[0]?.state).toBe('normal');
+
+    // Bar-invariant accents ('bar' at tick 0, and interval 2 in 4/4) stay accented on manually touched cross-bar dots.
+    const downbeatCrossed = withStudioAccent(pattern({ note: 'dotted-quarter', accent: 'none', overrides: { 0: 'normal' } }), 'bar');
+    expect(downbeatCrossed.overrides).toEqual({ 0: 'accent' });
+    expect(studioPulses(downbeatCrossed, 0)[0]?.state).toBe('accent');
+    expect(studioPulses(downbeatCrossed, 1)[0]?.state).toBe('accent');
+
+    const evenCrossed = withStudioAccent(pattern({ note: 'dotted-quarter', overrides: { 0: 'normal', 24: 'accent' } }), 2);
+    expect(evenCrossed.overrides).toEqual({ 0: 'accent', 24: 'normal' });
+    expect(studioPulses(evenCrossed, 1)[0]?.state).toBe('accent');
+
+    // Bar-varying interval accents (2 in 3/4 half notes, or 3 in 4/4 dotted quarters) normalize touched cross-bar dots to normal.
+    const alternating = withStudioAccent(pattern({ meter: '3/4', note: 'half', overrides: { 0: 'accent' } }), 2);
+    expect(alternating.overrides).toEqual({ 0: 'normal' });
+    expect(studioPulses(alternating, 1)[0]?.state).toBe('normal');
+
+    const threeInFour = withStudioAccent(pattern({ meter: '4/4', note: 'dotted-quarter', overrides: { 0: 'accent' } }), 3);
+    expect(threeInFour.overrides).toEqual({ 0: 'normal' });
+
+    // Non-onset hand-enabled main beats also follow bar-invariant intervals (beat 4 in 6/4 half notes under interval 3).
+    const sixFour = withStudioAccent(pattern({ meter: '6/4', note: 'half', overrides: { 72: 'normal' } }), 3);
+    expect(sixFour.overrides).toEqual({ 72: 'accent' });
+  });
+
+  it('drops redundant overrides when a pulse is cycled back to its unedited state', () => {
+    const base = pattern({});
+    const accented = withStudioPulseState(base, 24, 'accent');
+    expect(accented.overrides).toEqual({ 24: 'accent' });
+    const muted = withStudioPulseState(accented, 24, 'off');
+    expect(muted.overrides).toEqual({ 24: 'off' });
+    const restored = withStudioPulseState(muted, 24, 'normal');
+    expect(restored.overrides).toEqual({});
+
+    // Off-beat default ('off' in 4/4 half notes) cleans up when returned to 'off'.
+    const halfEnabled = withStudioPulseState(pattern({ note: 'half' }), 24, 'normal');
+    expect(halfEnabled.overrides).toEqual({ 24: 'normal' });
+    expect(withStudioPulseState(halfEnabled, 24, 'off').overrides).toEqual({});
+
+    // Cross-bar note values and bar-varying accents keep explicit overrides because defaults vary across bars.
+    const crossed = withStudioPulseState(pattern({ note: 'dotted-quarter' }), 0, 'accent');
+    expect(crossed.overrides).toEqual({ 0: 'accent' });
+    const shiftingAccent = withStudioPulseState(pattern({ accent: 3 }), 0, 'accent');
+    expect(shiftingAccent.overrides).toEqual({ 0: 'accent' });
+
+    // Unknown ticks are ignored safely.
+    expect(withStudioPulseState(base, 999, 'off')).toBe(base);
   });
 });

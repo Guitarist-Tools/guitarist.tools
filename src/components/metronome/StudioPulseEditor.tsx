@@ -5,6 +5,7 @@ import {
   STUDIO_NOTES,
   studioTempoNote,
   withStudioAccent,
+  withStudioPulseState,
   type StudioPulse,
   type StudioMetronomePattern,
   type StudioNote,
@@ -76,7 +77,7 @@ export function StudioPulseEditor({ pattern, pulses, activeTick, onChange }: Stu
                   aria-label={label}
                   aria-current={tick === activeTick ? 'step' : undefined}
                   title={label}
-                  onClick={() => onChange({ ...pattern, overrides: { ...pattern.overrides, [tick]: NEXT_STATE[state] } })}
+                  onClick={() => onChange(withStudioPulseState(pattern, tick, NEXT_STATE[state]))}
                 >
                   <span className={styles.dot} aria-hidden="true" />
                 </button>

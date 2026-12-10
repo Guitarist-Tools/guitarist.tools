@@ -10,6 +10,9 @@ export const DEFAULT_NATIVE_BUFFER_FRAMES = 64;
 /** Safe default on Linux desktop (PipeWire/ALSA where 64–128 frames can trigger XRUN storms). */
 export const LINUX_DEFAULT_NATIVE_BUFFER_FRAMES = 256;
 
+/** Low-latency default on iOS CoreAudio and Android AAudio (~2.67 ms at 48 kHz). */
+export const MOBILE_DEFAULT_NATIVE_BUFFER_FRAMES = 128;
+
 /** Returns true when running on a Linux desktop environment (excluding Android). */
 export function isLinuxDesktopPlatform(platform?: string, userAgent?: string): boolean {
   const plat = platform ?? (typeof navigator !== 'undefined' ? navigator.platform : '');
@@ -18,11 +21,22 @@ export function isLinuxDesktopPlatform(platform?: string, userAgent?: string): b
   return /linux/i.test(plat) || /linux/i.test(ua);
 }
 
+/** Returns true when running on iOS or Android mobile platforms. */
+export function isMobilePlatform(platform?: string, userAgent?: string): boolean {
+  const plat = platform ?? (typeof navigator !== 'undefined' ? navigator.platform : '');
+  const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  return /iphone|ipad|ipod|android/i.test(ua) || /iphone|ipad|ipod/i.test(plat);
+}
+
 /**
  * Returns the recommended initial native audio buffer size for the host OS.
- * Linux defaults to 256 frames for PipeWire/ALSA stability; macOS/Windows default to 64 frames.
+ * Linux defaults to 256 frames, iOS/Android default to 128 frames (~2.67 ms at 48 kHz),
+ * and macOS/Windows default to 64 frames.
  */
 export function getDefaultNativeBufferFrames(platform?: string, userAgent?: string): number {
+  if (isMobilePlatform(platform, userAgent)) {
+    return MOBILE_DEFAULT_NATIVE_BUFFER_FRAMES;
+  }
   return isLinuxDesktopPlatform(platform, userAgent)
     ? LINUX_DEFAULT_NATIVE_BUFFER_FRAMES
     : DEFAULT_NATIVE_BUFFER_FRAMES;

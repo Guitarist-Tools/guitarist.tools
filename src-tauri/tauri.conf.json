@@ -48,6 +48,12 @@
       "entitlements": "Entitlements.plist",
       "hardenedRuntime": true
     },
+    "iOS": {
+      "minimumSystemVersion": "15.0"
+    },
+    "android": {
+      "minSdkVersion": 26
+    },
     "linux": {
       "appimage": {
         "bundleMediaFramework": true,

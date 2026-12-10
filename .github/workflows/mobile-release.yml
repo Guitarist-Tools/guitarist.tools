@@ -1,0 +1,73 @@
+name: Build Mobile Apps (iOS & Android)
+
+on:
+  push:
+    branches:
+      - mobile
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Build iOS App (CoreAudio Low-Latency)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - name: Install Rust iOS targets
+        run: |
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - name: Install frontend dependencies & build web assets
+        run: npm ci && npm run build
+      - name: Verify iOS Rust library compilation
+        run: |
+          cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios --lib
+          cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios-sim --lib
+      - name: Build iOS Simulator .app bundle
+        run: |
+          brew install xcodegen cocoapods
+          (cd src-tauri/gen/apple && xcodegen generate)
+          npx tauri ios build --target aarch64-sim --debug --ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guitarist-tools-ios-sim
+          path: src-tauri/gen/apple/build/**/*.app
+
+  build-android:
+    name: Build Android APK & AAB (AAudio Low-Latency)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK & Rust Android targets
+        run: |
+          sdkmanager --install "ndk;27.2.12479018" "platforms;android-36" "build-tools;36.0.0"
+          echo "NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup show active-toolchain
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - name: Install frontend dependencies & build web assets
+        run: npm ci && npm run build
+      - name: Build Android APK & AAB
+        run: npx tauri android build --apk --aab --target aarch64 --ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guitarist-tools-android
+          path: |
+            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+            src-tauri/gen/android/app/build/outputs/bundle/**/*.aab

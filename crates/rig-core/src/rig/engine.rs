@@ -662,6 +662,14 @@ fn open_rig_streams(
     meters: &Arc<Meters>,
     garbage_tx: Sender<Garbage>,
 ) -> Result<(Running, LiveRigStatus, Sender<RigCommand>), String> {
+    let mobile_session = crate::mobile_audio::configure_low_latency_session(
+        crate::mobile_audio::MobileAudioSessionConfig {
+            preferred_input_name: cfg.input_device.as_deref(),
+            sample_rate: 48_000,
+            buffer_frames: cfg.buffer_frames.max(64),
+        },
+    )?;
+
     let host = cpal::default_host();
     let input = select_device(
         host.input_devices().map_err(|e| e.to_string())?,
@@ -675,12 +683,26 @@ fn open_rig_streams(
         host.default_output_device(),
     )
     .ok_or_else(|| format!("No {} audio output found.", native_driver_name()))?;
-    let in_name = input
+    let raw_in_name = input
         .description()
         .map_or_else(|_| "Input".into(), |d| d.name().to_string());
-    let out_name = output
+    let raw_out_name = output
         .description()
         .map_or_else(|_| "Output".into(), |d| d.name().to_string());
+    let in_name = if !mobile_session.active_input_name.is_empty()
+        && raw_in_name.eq_ignore_ascii_case("Default Device")
+    {
+        mobile_session.active_input_name
+    } else {
+        raw_in_name
+    };
+    let out_name = if !mobile_session.active_output_name.is_empty()
+        && raw_out_name.eq_ignore_ascii_case("Default Device")
+    {
+        mobile_session.active_output_name
+    } else {
+        raw_out_name
+    };
 
     let mut in_spec = resolve_stream_spec(&input, true, cfg.buffer_frames)?;
     let mut out_spec = resolve_stream_spec(&output, false, cfg.buffer_frames)?;

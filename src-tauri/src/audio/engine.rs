@@ -775,6 +775,14 @@ fn recover_unstable_stream(
     );
 }
 
+fn resolve_device_label(raw_name: String, mobile_active: String) -> String {
+    if !mobile_active.is_empty() && raw_name.eq_ignore_ascii_case("Default Device") {
+        mobile_active
+    } else {
+        raw_name
+    }
+}
+
 fn open_streams(
     app: AppHandle,
     cfg: EngineStartConfig,
@@ -784,6 +792,14 @@ fn open_streams(
     cmd_tx: Sender<StreamCommand>,
     generation: u64,
 ) -> Result<(RunningStreams, ActiveMeta, EngineStatusSnapshot), String> {
+    let mobile_session = rig_core::mobile_audio::configure_low_latency_session(
+        rig_core::mobile_audio::MobileAudioSessionConfig {
+            preferred_input_name: cfg.input_device.as_deref(),
+            sample_rate: 48_000,
+            buffer_frames: cfg.buffer_frames.max(64),
+        },
+    )?;
+
     let host = cpal::default_host();
     let input_device = select_device(
         host.input_devices().map_err(|e| e.to_string())?,
@@ -799,12 +815,14 @@ fn open_streams(
     )
     .ok_or_else(|| format!("No {} audio output device found.", native_driver_name()))?;
 
-    let in_name = input_device
+    let raw_in = input_device
         .description()
         .map_or_else(|_| "Input".into(), |d| d.name().to_string());
-    let out_name = output_device
+    let raw_out = output_device
         .description()
         .map_or_else(|_| "Output".into(), |d| d.name().to_string());
+    let in_name = resolve_device_label(raw_in, mobile_session.active_input_name);
+    let out_name = resolve_device_label(raw_out, mobile_session.active_output_name);
 
     let mut in_spec = resolve_stream_spec(&input_device, true, cfg.buffer_frames)?;
     let mut out_spec = resolve_stream_spec(&output_device, false, cfg.buffer_frames)?;

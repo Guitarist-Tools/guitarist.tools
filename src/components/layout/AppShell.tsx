@@ -84,7 +84,7 @@ const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: 
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const { isDesktopApp } = getRuntimeCapabilities();
+  const { isDesktopApp, isTrackExtractionAvailable } = getRuntimeCapabilities();
   const location = useLocation();
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
@@ -221,7 +221,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       {item.icon}
                     </span>
                     <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
-                    {item.desktopOnly && !isDesktopApp && (
+                    {item.desktopOnly && !isTrackExtractionAvailable && (
                       <span className={styles.desktopTag}>{t('common.desktop')}</span>
                     )}
                   </NavLink>

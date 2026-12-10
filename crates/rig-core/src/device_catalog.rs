@@ -921,7 +921,8 @@ fn normalize_standard_side(
             side_direction
         };
         let is_fractal = is_fractal_device(&name);
-        let is_audio_interface = is_guitar_interface_or_modeler(&name);
+        let is_usb_interface = cand.extended.iter().any(|e| e == "usb-audio");
+        let is_audio_interface = is_usb_interface || is_guitar_interface_or_modeler(&name);
         list.push(CatalogAudioDevice {
             display_name: name.clone(),
             name,
@@ -993,8 +994,16 @@ fn detect_linux_audio_env() -> LinuxAudioEnv {
     }
 }
 
-/// Enumerates live OS audio devices via `cpal` and returns a clean, deduplicated catalog.
+/// Enumerates live OS audio devices via `cpal` (or `AVAudioSession` on iOS) and returns a clean,
+/// deduplicated catalog prioritizing connected USB amp modelers and audio interfaces.
 pub fn enumerate_audio_devices() -> AudioDeviceCatalog {
+    #[cfg(target_os = "ios")]
+    if let Some(ios_catalog) = crate::mobile_audio::enumerate_ios_audio_ports()
+        && (!ios_catalog.inputs.is_empty() || !ios_catalog.outputs.is_empty())
+    {
+        return ios_catalog;
+    }
+
     use cpal::traits::HostTrait;
 
     let host = cpal::default_host();
@@ -1070,11 +1079,15 @@ where
             dev.default_output_config().map_or(2, |c| c.channels())
         };
         let key = device_match_key(&dev);
+        let mut extended: Vec<String> = desc.extended().map(ToString::to_string).collect();
+        if matches!(desc.interface_type(), cpal::InterfaceType::Usb) {
+            extended.push("usb-audio".to_string());
+        }
         out.push(RawAudioDeviceCandidate {
             desc_name: desc.name().to_string(),
             driver_id,
             manufacturer: desc.manufacturer().map(ToString::to_string),
-            extended: desc.extended().map(ToString::to_string).collect(),
+            extended,
             channels,
             is_default: default_key.is_some() && key.as_deref() == default_key,
         });

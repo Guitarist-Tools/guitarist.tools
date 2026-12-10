@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 use std::process::Command;
 use std::sync::RwLock;
 
@@ -97,6 +98,7 @@ impl DesktopStorage {
         self.data_dir().join("models_cache")
     }
 
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     pub fn tracks_venv_dir(&self) -> PathBuf {
         self.data_dir().join("tracks-venv")
     }
@@ -214,7 +216,12 @@ pub fn reveal_path_in_os(path: &Path) -> Result<(), String> {
         Command::new("explorer").arg(path).status()
     };
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    ))]
     let status = {
         let target = if path.is_file() {
             path.parent().unwrap_or(path)
@@ -222,6 +229,15 @@ pub fn reveal_path_in_os(path: &Path) -> Result<(), String> {
             path
         };
         Command::new("xdg-open").arg(target).status()
+    };
+
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let status: std::io::Result<std::process::ExitStatus> = {
+        let _ = path;
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "Opening local folders is not supported on mobile",
+        ))
     };
 
     match status {

@@ -1,16 +1,30 @@
 use serde::Serialize;
 
-/// Returns the active OS native audio driver name (CoreAudio / WASAPI / ALSA).
+/// Returns the active OS native audio driver name
+/// (`CoreAudio` / `CoreAudio (iOS)` / `AAudio` / `WASAPI` / `ALSA`).
 pub const fn native_driver_name() -> &'static str {
     #[cfg(target_os = "macos")]
     {
         "CoreAudio"
     }
+    #[cfg(target_os = "ios")]
+    {
+        "CoreAudio (iOS)"
+    }
+    #[cfg(target_os = "android")]
+    {
+        "AAudio"
+    }
     #[cfg(target_os = "windows")]
     {
         "WASAPI"
     }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(all(
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android"),
+        not(target_os = "windows")
+    ))]
     {
         "ALSA"
     }
@@ -243,7 +257,7 @@ mod macos_hal {
     }
 }
 
-/// The device's current hardware sample rate, when the platform can report it (macOS).
+/// The device's current hardware sample rate, when the platform can report it (macOS / iOS).
 /// Opening a stream at any other rate makes CoreAudio re-clock the device for every app.
 #[allow(clippy::missing_const_for_fn)]
 pub fn device_nominal_sample_rate(device_name: &str) -> Option<u32> {
@@ -251,14 +265,21 @@ pub fn device_nominal_sample_rate(device_name: &str) -> Option<u32> {
     {
         macos_hal::nominal_sample_rate(device_name).map(|r| r.round() as u32)
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "ios")]
+    {
+        let _ = device_name;
+        crate::mobile_audio::query_ios_session_telemetry()
+            .map(|t| t.sample_rate)
+            .filter(|&sr| sr > 0)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     {
         let _ = device_name;
         None
     }
 }
 
-/// Queries CoreAudio HAL hardware latency & safety offsets for input and output devices.
+/// Queries OS hardware latency & safety offsets for input and output devices.
 pub fn query_hal_latency(
     input_device_name: &str,
     output_device_name: &str,
@@ -274,9 +295,29 @@ pub fn query_hal_latency(
     let (out_buf, out_dev, out_stream, out_safety) =
         macos_hal::query_device_scope(output_device_name, false, requested_buffer_frames);
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "ios")]
+    let (in_buf, in_dev, in_stream, in_safety, out_buf, out_dev, out_stream, out_safety) = {
+        let tel = crate::mobile_audio::query_ios_session_telemetry().unwrap_or_default();
+        let buf = if tel.io_buffer_frames > 0 {
+            tel.io_buffer_frames
+        } else {
+            requested_buffer_frames
+        };
+        (
+            buf,
+            tel.input_latency_frames,
+            0,
+            0,
+            buf,
+            tel.output_latency_frames,
+            0,
+            0,
+        )
+    };
+
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let (in_buf, in_dev, in_stream, in_safety) = (requested_buffer_frames, 0, 0, 0);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
     let (out_buf, out_dev, out_stream, out_safety) = (requested_buffer_frames, 0, 0, 0);
 
     let sr = f64::from(sample_rate.max(1));

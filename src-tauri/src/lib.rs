@@ -1,17 +1,30 @@
 mod audio;
 mod audio_decode;
 mod dropped_files;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+mod mobile_stubs;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod models_manager;
 mod portable;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod python_env;
 mod recording;
 mod recording_audio;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod runtime_pack;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod sidecars;
 mod storage;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod tracks;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod uv_bootstrap;
 mod webview_debug;
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use mobile_stubs as models_manager;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use mobile_stubs as tracks;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -206,10 +219,24 @@ fn open_url_in_system_browser(url: &str) -> Result<(), String> {
             .status()
     };
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    ))]
     let status = std::process::Command::new("xdg-open")
         .arg(safe_url)
         .status();
+
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let status: std::io::Result<std::process::ExitStatus> = {
+        let _ = safe_url;
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "External browser launch is handled by the mobile OS webview",
+        ))
+    };
 
     match status {
         Ok(exit) if exit.success() => Ok(()),
@@ -655,13 +682,18 @@ pub fn run() {
             )?);
             app.manage(Arc::clone(&storage));
 
-            // Pre-warm the local Songs sidecar in the background at app launch so opening Songs is instant.
-            let boot_handle = app.handle().clone();
-            let boot_storage = Arc::clone(&storage);
-            let boot_tracks = Arc::clone(&tracks_manager_for_boot);
-            std::thread::spawn(move || {
-                let _ = boot_tracks.ensure_started(&boot_handle, &boot_storage);
-            });
+            // Pre-warm the local Songs sidecar in the background on desktop so opening Songs is instant.
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            {
+                let boot_handle = app.handle().clone();
+                let boot_storage = Arc::clone(&storage);
+                let boot_tracks = Arc::clone(&tracks_manager_for_boot);
+                std::thread::spawn(move || {
+                    let _ = boot_tracks.ensure_started(&boot_handle, &boot_storage);
+                });
+            }
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            let _ = &tracks_manager_for_boot;
             Ok(())
         })
         .manage(Arc::new(CoreAudioEngine::new()))

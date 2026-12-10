@@ -4,10 +4,23 @@
  * on macOS, Windows, and Linux without relying on POSIX shell syntax.
  */
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { withCargoEnv } from './cargo-env.mjs';
 
 const env = withCargoEnv();
+
+if (process.platform === 'darwin') {
+  const macAndroidSdk = resolve(homedir(), 'Library', 'Android', 'sdk');
+  if ((!env.ANDROID_HOME || !existsSync(env.ANDROID_HOME)) && existsSync(macAndroidSdk)) {
+    env.ANDROID_HOME = macAndroidSdk;
+  }
+  const brewNdk = '/opt/homebrew/share/android-ndk';
+  if ((!env.NDK_HOME || !existsSync(env.NDK_HOME)) && existsSync(brewNdk)) {
+    env.NDK_HOME = brewNdk;
+  }
+}
 
 function requestedBundles(args) {
   for (let i = 0; i < args.length; i += 1) {

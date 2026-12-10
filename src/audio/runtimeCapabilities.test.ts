@@ -20,6 +20,16 @@ describe('runtimeCapabilities (Desktop Tauri+Rust vs Web fallback)', () => {
     expect(caps.inputShortLabel).toBe('Mic');
   });
 
+  it('enables native Rust audio on Mobile Tauri while keeping Desktop-only Python sidecar disabled', () => {
+    const caps = getRuntimeCapabilities(true, true);
+    expect(caps.isDesktopApp).toBe(true);
+    expect(caps.isMobileNativeApp).toBe(true);
+    expect(caps.audioBackend).toBe('native');
+    expect(caps.isTabUploadAvailable).toBe(true);
+    expect(caps.isTrackExtractionAvailable).toBe(false);
+    expect(caps.inputShortLabel).toBe('Interface');
+  });
+
   it('defaults to Web mode when __TAURI_INTERNALS__ is absent', () => {
     const caps = getRuntimeCapabilities();
     expect(caps.isDesktopApp).toBe(false);

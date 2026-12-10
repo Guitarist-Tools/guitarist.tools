@@ -12,8 +12,10 @@ import {
   getVisibleExercisePresets,
 } from './routineWidgets';
 import {
+  type HarmonicSelection,
   normalizeHarmonicSelection,
   PENTATONIC_SCALES,
+  resolveChordToneControls,
   resolveHarmonicCollection,
 } from './scaleCatalog';
 import {
@@ -28,6 +30,34 @@ import {
 } from './tuning';
 
 describe('scaleCatalog: parent-family modes, symmetric, pentatonics, bebop, and enharmonic spelling', () => {
+  it.each<{ scale: HarmonicSelection; expected: string[] }>([
+    { scale: { kind: 'family-mode', family: 'melodic-minor', modeDegree: 7, parentRootPc: 5 },
+      expected: ['1', '3', 'b5', 'b7', 'b9', '#9', 'b13'] },
+    { scale: { kind: 'family-mode', family: 'harmonic-minor', modeDegree: 7, parentRootPc: 3 },
+      expected: ['1', 'b3', 'b5', 'bb7', 'b9', 'b11', 'b13'] },
+    { scale: { kind: 'symmetric', variant: 'whole-tone', collectionIndex: 1 },
+      expected: ['1', '3', '#5', 'b7', '9', '#11'] },
+    { scale: { kind: 'pentatonic', variant: 'iwato', rootPc: 2 },
+      expected: ['1', 'b5', 'b7', 'b9', '11'] },
+    { scale: { kind: 'bebop-blues', variant: 'dominant-bebop', rootPc: 0 },
+      expected: ['1', '3', '5', 'b7', '7', '9', '11', '13'] },
+    { scale: { kind: 'bebop-blues', variant: 'major-blues', rootPc: 0 },
+      expected: ['1', 'b3', '3', '5', '9', '13'] },
+  ])('offers one chord button per spelled degree in $scale', ({ scale, expected }) => {
+    const collection = resolveHarmonicCollection(scale);
+    const { chips } = resolveChordToneControls(collection, []);
+    expect(chips.map((chip) => chip.id)).toEqual(expected);
+    expect(new Set(chips.map((chip) => chip.semitone))).toEqual(new Set(collection.intervals));
+  });
+
+  it('restores old selections using the available spelling and ignores unavailable pitches', () => {
+    const collection = resolveHarmonicCollection({
+      kind: 'family-mode', family: 'melodic-minor', modeDegree: 7, parentRootPc: 5,
+    });
+    expect(resolveChordToneControls(collection, ['b3', '#9', '5']).highlightedDegrees).toEqual(['#9']);
+    expect(resolveChordToneControls(collection, ['5']).highlightedDegrees).toEqual([]);
+  });
+
   it('rotates F Melodic Minor to its 7th mode (E Altered) on the exact same pitch classes with contextual spelling', () => {
     const fMelodic = resolveHarmonicCollection({
       kind: 'family-mode',

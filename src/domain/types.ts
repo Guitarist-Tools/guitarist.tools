@@ -13,6 +13,7 @@ import type {
   WorkspaceModeState,
 } from './modes/types';
 import type { LocaleCode } from '../i18n/catalog';
+import type { JamModelId } from '../audio/localModelsApi';
 
 export type CagedShape = 'C' | 'A' | 'G' | 'E' | 'D';
 
@@ -231,6 +232,8 @@ export interface PracticeData {
   leftHandedMode?: boolean;
   /** Opt-in flag enabling the experimental AI Jam Mode (Magenta RealTime 3) in Studio navigation & settings; defaults to `false`. */
   experimentalAiJam?: boolean;
+  /** Optional explicit Magenta RealTime 3 model variant (`magenta_mrt3_q4` or `magenta_mrt3_base`); omitted auto-selects per Apple Silicon chip. */
+  experimentalAiJamModel?: JamModelId;
   metronomeSound: MetronomeSound;
   metronomeSubdivision: Subdivision;
   lastSubdivisionByExercise: Record<string, Subdivision>;

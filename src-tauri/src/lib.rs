@@ -600,10 +600,7 @@ async fn delete_local_model(
     let storage = Arc::clone(storage.inner());
     let jam_mgr = Arc::clone(jam_mgr.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        if model_id
-            .trim()
-            .eq_ignore_ascii_case(models_manager::MAGENTA_MRT3_MODEL_ID)
-        {
+        if models_manager::is_jam_model_id(&model_id) {
             jam_mgr.stop(true);
         }
         models_manager::delete_local_model(&storage, &model_id)

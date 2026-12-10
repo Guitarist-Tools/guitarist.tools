@@ -3,6 +3,13 @@ import { isTauriRuntime } from './nativeRhythmBridge';
 export type LocalModelCategory = 'core-separation' | 'ultra-separation' | 'ai-jam';
 
 export const MAGENTA_MRT3_MODEL_ID = 'magenta_mrt3_base';
+export const MAGENTA_MRT3_Q4_MODEL_ID = 'magenta_mrt3_q4';
+
+export type JamModelId = typeof MAGENTA_MRT3_Q4_MODEL_ID | typeof MAGENTA_MRT3_MODEL_ID;
+
+export function isJamModelId(value: unknown): value is JamModelId {
+  return value === MAGENTA_MRT3_Q4_MODEL_ID || value === MAGENTA_MRT3_MODEL_ID;
+}
 
 export interface LocalModelStatus {
   readonly id: string;

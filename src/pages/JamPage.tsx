@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   downloadLocalModel,
+  isJamModelId,
   MAGENTA_MRT3_MODEL_ID,
+  MAGENTA_MRT3_Q4_MODEL_ID,
   subscribeModelDownloadProgress,
   type ModelDownloadProgress,
 } from '../audio/localModelsApi';
@@ -34,7 +36,12 @@ import {
   subscribeJamSetupLogs,
   updateJamParams,
 } from '../jam/jamApi';
-import type { JamEngineStatus, JamMetricsEvent, JamSessionSettings } from '../jam/types';
+import {
+  resolveSelectedJamModel,
+  type JamEngineStatus,
+  type JamMetricsEvent,
+  type JamSessionSettings,
+} from '../jam/types';
 import { usePractice } from '../state/store';
 import styles from './JamPage.module.css';
 
@@ -84,6 +91,7 @@ function JamExperimentalGate({ onEnable }: { readonly onEnable: () => void }) {
 
 function DesktopJamStudio() {
   const { t } = useI18n();
+  const { data, setExperimentalAiJamModel } = usePractice();
   const [status, setStatus] = useState<JamEngineStatus | null>(null);
   const [settings, setSettings] = useState<JamSessionSettings>(() => loadJamSettings());
   const [audioPrefs, setAudioPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
@@ -170,7 +178,7 @@ function DesktopJamStudio() {
     });
 
     void subscribeModelDownloadProgress((ev) => {
-      if (!disposed && ev.id === MAGENTA_MRT3_MODEL_ID) {
+      if (!disposed && isJamModelId(ev.id)) {
         setDownloadProgress(ev);
       }
     }).then((fn) => {
@@ -209,12 +217,15 @@ function DesktopJamStudio() {
     }
   };
 
+  const selectedModelId = resolveSelectedJamModel(data.experimentalAiJamModel, status);
+  const isSelectedModelInstalled = Boolean(status?.installedModels.includes(selectedModelId));
+
   const handleDownloadModel = async () => {
     setBusyStep('model');
     setError(null);
     setDownloadProgress(null);
     try {
-      await downloadLocalModel(MAGENTA_MRT3_MODEL_ID);
+      await downloadLocalModel(selectedModelId);
       await refreshStatus();
       showAppToast({ tone: 'success', message: t('jam.modelDownloadedToast') });
     } catch (err) {
@@ -235,9 +246,9 @@ function DesktopJamStudio() {
         const afterRuntime = await setupJamEngine();
         setStatus(afterRuntime);
       }
-      if (!status.modelInstalled) {
+      if (!isSelectedModelInstalled) {
         setSetupLog(null);
-        await downloadLocalModel(MAGENTA_MRT3_MODEL_ID);
+        await downloadLocalModel(selectedModelId);
       }
       await refreshStatus();
       showAppToast({ tone: 'success', message: t('jam.readyToast') });
@@ -264,6 +275,7 @@ function DesktopJamStudio() {
     setError(null);
     try {
       const next = await startJamSession({
+        modelId: selectedModelId,
         inputDevice: audioPrefs.inputDevice,
         outputDevice: audioPrefs.outputDevice,
         channelMode: audioPrefs.channelMode,
@@ -334,8 +346,19 @@ function DesktopJamStudio() {
     });
   };
 
-  const isReady = Boolean(status?.supported && status.pythonReady && status.modelInstalled);
+  const isReady = Boolean(status?.supported && status.pythonReady && isSelectedModelInstalled);
   const isRunning = Boolean(status?.running);
+  const isRealtimeForSelected = Boolean(
+    selectedModelId === MAGENTA_MRT3_Q4_MODEL_ID
+      ? status?.realtimeRecommendedQ4
+      : status?.realtimeRecommended,
+  );
+  const canSwitchToQ4ForRealtime = Boolean(
+    status &&
+      selectedModelId === MAGENTA_MRT3_MODEL_ID &&
+      !status.realtimeRecommended &&
+      status.realtimeRecommendedQ4,
+  );
 
   return (
     <div className={styles.page}>
@@ -417,10 +440,12 @@ function DesktopJamStudio() {
       ) : !isReady ? (
         <JamSetupCard
           status={status}
+          selectedModelId={selectedModelId}
           busyStep={busyStep}
           setupLog={setupLog}
           downloadProgress={downloadProgress}
           error={error}
+          onSelectModel={setExperimentalAiJamModel}
           onInstallAll={() => void handleInstallAll()}
           onInstallRuntime={() => void handleInstallRuntime()}
           onDownloadModel={() => void handleDownloadModel()}
@@ -434,14 +459,27 @@ function DesktopJamStudio() {
             <span>{t('jam.headphonesWarning')}</span>
           </div>
 
-          {!status.realtimeRecommended && (
+          {!isRealtimeForSelected && (
             <div className={styles.statusBanner} role="note">
               <span className="material-symbols-outlined" aria-hidden="true">
                 speed
               </span>
-              <span>
-                {t('jam.chipSlowWarning', { chip: status.chipName ?? 'This Mac' })}
+              <span className={styles.bannerMessage}>
+                {canSwitchToQ4ForRealtime
+                  ? t('jam.chipSwitchToQ4Warning', { chip: status.chipName ?? 'This Mac' })
+                  : t('jam.chipSlowWarning', { chip: status.chipName ?? 'This Mac' })}
               </span>
+              {canSwitchToQ4ForRealtime && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="bolt"
+                  disabled={isRunning || starting}
+                  onClick={() => setExperimentalAiJamModel(MAGENTA_MRT3_Q4_MODEL_ID)}
+                >
+                  {t('jam.switchToQ4Btn')}
+                </Button>
+              )}
             </div>
           )}
 
@@ -468,8 +506,11 @@ function DesktopJamStudio() {
           <JamControlsPanel
             settings={settings}
             running={isRunning || starting}
+            selectedModelId={selectedModelId}
+            recommendedModelId={status.recommendedModelId}
             devices={devices}
             audioPrefs={audioPrefs}
+            onSelectModel={setExperimentalAiJamModel}
             onUpdateSettings={handleUpdateSettings}
             onUpdateAudioPrefs={handleUpdateAudioPrefs}
             onRefreshDevices={() => void refreshDevices()}

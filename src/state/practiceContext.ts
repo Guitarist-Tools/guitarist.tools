@@ -26,6 +26,7 @@ import type {
   PracticeProfileId,
 } from '../domain/modes/types';
 import type { LocaleCode } from '../i18n/catalog';
+import type { JamModelId } from '../audio/localModelsApi';
 import type { SongPracticeMap } from '../tracks/songMarkersMath';
 
 export interface TrackMixPresetPatch {
@@ -88,6 +89,7 @@ export interface PracticeContextValue {
   setCheckForUpdates: (enabled: boolean) => void;
   setLeftHandedMode: (enabled: boolean) => void;
   setExperimentalAiJam: (enabled: boolean) => void;
+  setExperimentalAiJamModel: (model: JamModelId) => void;
   replaceAllData: (next: PracticeData) => void;
   resetStatisticsOnly: () => void;
   resetAllData: () => void;

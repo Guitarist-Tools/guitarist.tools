@@ -3,9 +3,15 @@ import {
   findRecommendedDeviceLabel,
   resolveMatchingDeviceValue,
 } from '../../audio/audioDeviceFormatting';
+import {
+  isJamModelId,
+  MAGENTA_MRT3_Q4_MODEL_ID,
+  type JamModelId,
+} from '../../audio/localModelsApi';
 import type { NativeAudioDeviceList, NativeAudioPreferences } from '../../audio/nativeRhythmBridge';
 import { useI18n } from '../../i18n/useI18n';
 import {
+  JAM_MODEL_OPTIONS,
   JAM_ROLE_OPTIONS,
   JAM_STYLE_PRESETS,
   type JamRole,
@@ -18,8 +24,11 @@ import styles from '../../pages/JamPage.module.css';
 interface JamControlsPanelProps {
   readonly settings: JamSessionSettings;
   readonly running: boolean;
+  readonly selectedModelId: JamModelId;
+  readonly recommendedModelId: JamModelId;
   readonly devices: NativeAudioDeviceList | null;
   readonly audioPrefs: NativeAudioPreferences;
+  readonly onSelectModel: (modelId: JamModelId) => void;
   readonly onUpdateSettings: (patch: Partial<JamSessionSettings>) => void;
   readonly onUpdateAudioPrefs: (patch: Partial<NativeAudioPreferences>) => void;
   readonly onRefreshDevices: () => void;
@@ -32,8 +41,11 @@ interface JamControlsPanelProps {
 export function JamControlsPanel({
   settings,
   running,
+  selectedModelId,
+  recommendedModelId,
   devices,
   audioPrefs,
+  onSelectModel,
   onUpdateSettings,
   onUpdateAudioPrefs,
   onRefreshDevices,
@@ -239,6 +251,33 @@ export function JamControlsPanel({
               <option value="ch2">Ch 2 Only</option>
               <option value="ch3">Ch 3 Only</option>
               <option value="ch4">Ch 4 Only</option>
+            </select>
+          </label>
+
+          <label className={styles.selectField}>
+            <span>{t('jam.modelLabel')}</span>
+            <select
+              disabled={running}
+              value={selectedModelId}
+              onChange={(e) => {
+                if (isJamModelId(e.target.value)) {
+                  onSelectModel(e.target.value);
+                }
+              }}
+            >
+              {JAM_MODEL_OPTIONS.map((opt) => {
+                const base =
+                  opt.id === MAGENTA_MRT3_Q4_MODEL_ID
+                    ? t('jam.modelQ4Label')
+                    : t('jam.modelBaseLabel');
+                return (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.id === recommendedModelId
+                      ? `${base} · ${t('jam.modelRecommendedTag')}`
+                      : base}
+                  </option>
+                );
+              })}
             </select>
           </label>
         </div>

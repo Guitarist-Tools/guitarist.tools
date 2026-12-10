@@ -31,6 +31,8 @@ ROLE_TO_INDEX: dict[str, int] = {name: idx for idx, name in enumerate(VALID_ROLE
 
 DEFAULT_PROMPT = "warm jazz trio, upright bass, brushed drums"
 DEFAULT_ROLE = "bass+drums"
+DEFAULT_MLXFN_NAME = "mrt3_base"
+VALID_MLXFN_NAMES: tuple[str, ...] = ("mrt3_base", "mrt3_base_q4_g64")
 STYLE_RVQ_LEVELS = 6
 AUDIO_RVQ_LEVELS = 8
 STYLE_NUM_TOKENS = 12
@@ -119,11 +121,17 @@ class RealMrt3Backend:
     def __init__(
         self,
         on_status: Callable[[str, str], None] | None = None,
+        mlxfn_name: str = DEFAULT_MLXFN_NAME,
     ) -> None:
+        if mlxfn_name not in VALID_MLXFN_NAMES:
+            raise ValueError(
+                f"Unsupported Magenta MRT3 model '{mlxfn_name}'. Expected one of {VALID_MLXFN_NAMES}."
+            )
+        self._mlxfn_name = mlxfn_name
         if on_status:
             on_status(
                 "loading_model",
-                "Loading Magenta RealTime 3 (mrt3_base) into Apple Silicon memory…",
+                f"Loading Magenta RealTime 3 ({mlxfn_name}) into Apple Silicon memory…",
             )
         import mlx.core as mx  # type: ignore[import-not-found]
         from magenta_rt import MagentaRTA2AMlxfn, audio  # type: ignore[import-not-found]
@@ -144,6 +152,7 @@ class RealMrt3Backend:
             on_status("warming_up", "Compiling and warming up MLX Metal kernels…")
         self._mrt = MagentaRTA2AMlxfn(
             size="mrt3_base",
+            mlxfn_name=mlxfn_name,
             temperature=1.0,
             top_k=30,
             cfg_scales={"musiccoca": 1.4, "audio": 0.6, "role": 3.6},

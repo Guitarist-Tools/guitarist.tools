@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
 
-use crate::models_manager::{MAGENTA_MRT3_MODEL_ID, find_model_spec, inspect_model_status};
+use crate::models_manager::{JAM_MODEL_IDS, find_model_spec, inspect_model_status};
 use crate::storage::DesktopStorage;
 
 use super::audio_bridge::{JamAudioBridge, JamAudioParams};
@@ -29,7 +29,8 @@ use super::setup::{
 };
 use super::{
     JamEngineStatus, JamMetricsEvent, JamParamPatch, JamStartConfig, detect_chip_name,
-    is_apple_silicon_macos, is_realtime_recommended_chip, platform_support_note,
+    is_apple_silicon_macos, is_realtime_recommended_chip, is_realtime_recommended_q4_chip,
+    platform_support_note, recommended_jam_model_id, resolve_jam_model,
 };
 
 const WORKER_CONNECT_TIMEOUT_SECS: u64 = 15;
@@ -46,6 +47,7 @@ enum ControlCommand {
 struct WarmWorker {
     child: Child,
     port: u16,
+    model_id: String,
 }
 
 struct ActiveSession {
@@ -110,11 +112,19 @@ impl JamEngineManager {
         prune_exited_worker(&mut guard);
 
         let models_dir = storage.models_cache_dir();
-        let (model_installed, model_bytes) =
-            find_model_spec(MAGENTA_MRT3_MODEL_ID).map_or((false, 0), |spec| {
+        let mut installed_models = Vec::new();
+        let mut model_bytes: u64 = 0;
+        for &model_id in JAM_MODEL_IDS {
+            if let Some(spec) = find_model_spec(model_id) {
                 let st = inspect_model_status(&models_dir, spec);
-                (st.installed, st.installed_bytes)
-            });
+                if st.installed {
+                    installed_models.push(model_id.to_string());
+                }
+                model_bytes = model_bytes.max(st.installed_bytes);
+            }
+        }
+        let model_installed = !installed_models.is_empty();
+        let active_model_id = guard.worker.as_ref().map(|w| w.model_id.clone());
         let python_ready = is_apple_silicon_macos() && find_ready_jam_python(storage).is_some();
 
         JamEngineStatus {
@@ -122,6 +132,10 @@ impl JamEngineManager {
             platform_note: platform_support_note(),
             chip_name: self.chip_name.clone(),
             realtime_recommended: is_realtime_recommended_chip(self.chip_name.as_deref()),
+            realtime_recommended_q4: is_realtime_recommended_q4_chip(self.chip_name.as_deref()),
+            recommended_model_id: recommended_jam_model_id(self.chip_name.as_deref()).to_string(),
+            installed_models,
+            active_model_id,
             python_ready,
             model_installed,
             model_bytes,
@@ -198,19 +212,20 @@ impl JamEngineManager {
                 return Err("AI Jam runtime setup is currently in progress.".to_string());
             }
         }
+        let (resolved_model_id, mlxfn_name) =
+            resolve_jam_model(config.model_id.as_deref(), self.chip_name.as_deref())?;
         let models_dir = storage.models_cache_dir();
-        let model_ready = find_model_spec(MAGENTA_MRT3_MODEL_ID)
+        let model_ready = find_model_spec(resolved_model_id)
             .is_some_and(|spec| inspect_model_status(&models_dir, spec).installed);
         if !model_ready {
-            return Err(
-                "Magenta RealTime 3 model weights are not downloaded yet. Download them in AI Jam or Settings."
-                    .to_string(),
-            );
+            return Err(format!(
+                "Selected Magenta RealTime 3 model ({resolved_model_id}) is not downloaded yet. Download it in AI Jam or Settings."
+            ));
         }
 
         self.stop_locked(false);
         self.startup_cancel.store(false, Ordering::Release);
-        let port = self.ensure_worker_started(app, storage)?;
+        let port = self.ensure_worker_started(app, storage, resolved_model_id, mlxfn_name)?;
         let log_path = storage.jam_dir().join("jam-engine.log");
 
         {
@@ -450,16 +465,27 @@ impl JamEngineManager {
         &self,
         app: &AppHandle,
         storage: &DesktopStorage,
+        model_id: &str,
+        mlxfn_name: &str,
     ) -> Result<u16, String> {
-        {
+        let stale_worker = {
             let mut guard = self
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             prune_exited_worker(&mut guard);
             if let Some(worker) = guard.worker.as_ref() {
-                return Ok(worker.port);
+                if worker.model_id == model_id {
+                    return Ok(worker.port);
+                }
+                guard.worker.take()
+            } else {
+                None
             }
+        };
+        if let Some(mut worker) = stale_worker {
+            let _ = worker.child.kill();
+            let _ = worker.child.wait();
         }
 
         let engine_dir = resolve_jam_engine_dir(app)
@@ -476,13 +502,18 @@ impl JamEngineManager {
             &storage.models_cache_dir(),
             &log_path,
             port,
+            mlxfn_name,
         )?;
 
         let mut guard = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.worker = Some(WarmWorker { child, port });
+        guard.worker = Some(WarmWorker {
+            child,
+            port,
+            model_id: model_id.to_string(),
+        });
         Ok(port)
     }
 }

@@ -55,6 +55,7 @@ import {
   switchInstrumentWorkspace,
 } from '../domain/modes/workspace';
 import { normalizeLocale, type LocaleCode } from '../i18n/catalog';
+import { isJamModelId, type JamModelId } from '../audio/localModelsApi';
 import { MASTERY_STAGES } from '../data/stages';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { listDesktopUserPresets } from '../audio/rigPresetsBridge';
@@ -708,6 +709,13 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  const setExperimentalAiJamModel = useCallback((model: JamModelId) => {
+    if (!isJamModelId(model)) return;
+    setData((prev) =>
+      prev.experimentalAiJamModel === model ? prev : { ...prev, experimentalAiJamModel: model },
+    );
+  }, []);
+
   const replaceAllData = useCallback((next: PracticeData) => {
     setData(normalizePracticeData(next));
   }, []);
@@ -773,6 +781,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setCheckForUpdates,
       setLeftHandedMode,
       setExperimentalAiJam,
+      setExperimentalAiJamModel,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,
@@ -820,6 +829,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setCheckForUpdates,
       setLeftHandedMode,
       setExperimentalAiJam,
+      setExperimentalAiJamModel,
       replaceAllData,
       resetStatisticsOnly,
       resetAllData,

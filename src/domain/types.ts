@@ -1,3 +1,4 @@
+import type { ChordSequence } from './chordSequence';
 import type { TabBar, UploadedTabSong } from './tabModel';
 import type { PedalboardConfig, SavedRigPreset } from './pedalboard';
 import type { PracticeActivityEntry } from './practiceActivity';
@@ -216,6 +217,7 @@ export interface PracticeData {
   /** Optional ID of the custom routine currently active as Today's workout. */
   activeTodayWorkoutId?: string;
   tabSongs: UploadedTabSong[];
+  chordSequences: readonly ChordSequence[];
   pedalboard: PedalboardConfig;
   savedRigs: SavedRigPreset[];
   dismissedFactoryRigIds?: string[];

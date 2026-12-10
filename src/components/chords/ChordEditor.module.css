@@ -1,0 +1,268 @@
+@layer components {
+  .editor {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .controls,
+  .result,
+  .lowerLayer {
+    display: grid;
+    gap: var(--space-4);
+    min-inline-size: 0;
+  }
+
+  .heading,
+  .resultHeading,
+  .controlRow,
+  .bottomControls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .heading,
+  .resultHeading {
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .heading h2 {
+    font-size: var(--text-xl);
+  }
+  .resultHeading h2 {
+    font-size: var(--text-2xl);
+  }
+  .resultHeading > span,
+  .diagram figcaption span {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .qualityField,
+  .shapeField {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .qualityField legend,
+  .shapeField legend,
+  .selectField {
+    font-weight: var(--weight-semibold);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .selectField {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-1);
+  }
+
+  .selectField select {
+    font-size: var(--text-sm);
+  }
+  .qualityField legend,
+  .shapeField legend {
+    margin-block-end: var(--space-2);
+  }
+
+  .qualityGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.8rem), 1fr));
+    gap: var(--space-1);
+  }
+
+  .qualityField > div + .qualityGrid {
+    margin-block-start: var(--space-2);
+  }
+
+  .quality,
+  .shapeChoice {
+    position: relative;
+    cursor: pointer;
+    background: var(--surface-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--control-radius);
+    min-block-size: var(--target-size);
+  }
+
+  .quality {
+    display: grid;
+    align-content: center;
+    gap: 0.125rem;
+    min-block-size: max(var(--target-size), 3rem);
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .quality strong {
+    font-size: var(--text-md);
+  }
+  .quality span {
+    font-size: var(--text-2xs);
+    color: var(--text-secondary);
+    line-height: var(--leading-tight);
+  }
+
+  .quality input {
+    position: absolute;
+    opacity: 0;
+    inset: 0;
+    margin: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    cursor: pointer;
+  }
+
+  .quality:hover,
+  .shapeChoice:hover {
+    border-color: var(--accent-primary);
+  }
+
+  .quality:has(input:checked),
+  .shapeChoice:has(input:checked) {
+    background: var(--accent-soft);
+    border-color: var(--accent-primary);
+    color: var(--accent-primary);
+  }
+
+  .quality:has(input:focus-visible),
+  .shapeChoice:has(input:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+  }
+
+  .lowerLayer,
+  .bottomControls {
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .diagram {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-3);
+    background: var(--surface-sunken);
+    border-radius: var(--card-radius);
+    font-family: var(--font-mono);
+  }
+
+  .diagram table {
+    width: min(100%, 19rem);
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin-inline: auto;
+    text-align: center;
+  }
+
+  .diagram th,
+  .diagram td {
+    padding: 0;
+  }
+  .diagram th {
+    color: var(--text-secondary);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-medium);
+    text-align: center;
+  }
+
+  .diagram th:first-child,
+  .diagram td:first-child {
+    width: 1.35rem;
+  }
+  .openMark {
+    height: 1.25rem;
+    vertical-align: middle;
+  }
+  .openMark [data-bass='true'] {
+    color: var(--accent-primary);
+    font-weight: bold;
+  }
+
+  .fretCell {
+    position: relative;
+    height: 1.65rem;
+    border-block: 1px solid var(--fretboard-wire);
+    background: linear-gradient(
+      to right,
+      transparent calc(50% - 0.6px),
+      var(--fretboard-string) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  }
+
+  .atNut tr:first-child .fretCell {
+    border-block-start: 3px solid var(--fretboard-nut);
+  }
+
+  .dot {
+    display: inline-grid;
+    place-items: center;
+    vertical-align: middle;
+    border-radius: 50%;
+    inline-size: 1.36rem;
+    block-size: 1.36rem;
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-semibold);
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
+  }
+
+  .dot[data-bass='true'] {
+    color: var(--accent-contrast);
+    background: var(--accent-primary);
+  }
+  .diagram figcaption {
+    text-align: center;
+    display: grid;
+    gap: var(--space-1);
+  }
+  .diagram figcaption code {
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+  }
+  .diagram figcaption span {
+    font-family: var(--font-sans);
+  }
+
+  .shapeChoices {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.4rem), 1fr));
+    gap: var(--space-1);
+    max-block-size: 10rem;
+    padding: 2px;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .shapeChoice {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .shapeChoice input {
+    margin: 0;
+  }
+  .shapeChoice code {
+    line-height: 1.35;
+  }
+  .empty {
+    color: var(--text-secondary);
+  }
+
+  .help {
+    margin-block-start: calc(-1 * var(--space-2));
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+}

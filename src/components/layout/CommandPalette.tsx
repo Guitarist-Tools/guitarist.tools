@@ -59,6 +59,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       { id: 'nav-exercises', label: t('palette.goExercises'), group: navGroup, icon: 'graphic_eq', keywords: 'gallop bend legato caged heatmap exercises', run: () => go('/exercises') },
       { id: 'nav-builder', label: t('palette.goBuilder'), group: navGroup, icon: 'tune', keywords: 'workouts routines drag drop builder', run: () => go('/workouts') },
       { id: 'nav-tabs', label: t('palette.goTabs'), group: navGroup, icon: 'queue_music', keywords: 'guitar pro editor pdf musicxml tabs', run: () => go('/tabs') },
+      { id: 'nav-chords', label: t('nav.chords'), group: navGroup, icon: 'grid_on', keywords: 'chords harmony sequence voicings inversions jazz slash polychords', run: () => go('/chords') },
       { id: 'nav-stats', label: t('palette.goStats'), group: navGroup, icon: 'bar_chart', keywords: 'streak history bpm analytics statistics', run: () => go('/statistics') },
       { id: 'nav-rig', label: t('palette.goRig'), group: navGroup, icon: 'settings_input_component', keywords: 'amp nam pedalboard stompbox cab ir rig', run: () => go('/rig-builder') },
       { id: 'nav-songs', label: t('palette.goSongs'), group: navGroup, icon: 'album', keywords: 'stems tracks extraction recording songs', run: () => go('/track-extraction') },

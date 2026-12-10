@@ -1,3 +1,4 @@
+import type { ChordSequence } from '../domain/chordSequence';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BpmLogEntry,
@@ -544,6 +545,23 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const saveChordSequence = useCallback((sequence: ChordSequence) => {
+    setData((prev) => {
+      const exists = prev.chordSequences.some((entry) => entry.id === sequence.id);
+      const chordSequences = exists
+        ? prev.chordSequences.map((entry) => entry.id === sequence.id ? sequence : entry)
+        : [sequence, ...prev.chordSequences];
+      return { ...prev, chordSequences };
+    });
+  }, []);
+
+  const deleteChordSequence = useCallback((sequenceId: string) => {
+    setData((prev) => ({
+      ...prev,
+      chordSequences: prev.chordSequences.filter((entry) => entry.id !== sequenceId),
+    }));
+  }, []);
+
   const setPedalboard = useCallback((pedalboard: PedalboardConfig) => {
     setData((prev) => ({ ...prev, pedalboard }));
   }, []);
@@ -678,6 +696,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       applyVoiceRoutine,
       upsertTabSong,
       deleteTabSong,
+      saveChordSequence,
+      deleteChordSequence,
       setPedalboard,
       selectRigPreset,
       saveRigPreset,
@@ -722,6 +742,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       applyVoiceRoutine,
       upsertTabSong,
       deleteTabSong,
+      saveChordSequence,
+      deleteChordSequence,
       setPedalboard,
       selectRigPreset,
       saveRigPreset,

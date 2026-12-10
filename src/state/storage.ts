@@ -41,6 +41,7 @@ export function createInitialPracticeData(): PracticeData {
     customWorkouts: defaultWorkouts,
     activeTodayWorkoutId: defaultWorkouts[0]?.id,
     tabSongs: [],
+    chordSequences: [],
     pedalboard: createDefaultPedalboard(),
     savedRigs: createDefaultSavedRigs(),
     activeRigId: 'metal-5153',

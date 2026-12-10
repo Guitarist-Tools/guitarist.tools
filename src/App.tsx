@@ -19,6 +19,7 @@ const RigBuilderPage = lazyWithRetry(() => import('./pages/RigBuilderPage'), 'ri
 const TrackExtractionPage = lazyWithRetry(() => import('./pages/TrackExtractionPage'), 'track-extraction');
 const ToolsPage = lazyWithRetry(() => import('./pages/ToolsPage'), 'tools');
 const ScaleExplorerPage = lazyWithRetry(() => import('./pages/ScaleExplorerPage'), 'scale-explorer');
+const ChordsPage = lazyWithRetry(() => import('./pages/ChordsPage'), 'chords');
 const SettingsPage = lazyWithRetry(() => import('./pages/SettingsPage'), 'settings');
 
 function TabBuilderRedirect() {
@@ -52,6 +53,7 @@ export function App() {
                     <Route path="/track-extraction" element={<TrackExtractionPage />} />
                     <Route path="/tools" element={<ToolsPage />} />
                     <Route path={SCALE_EXPLORER_NAV_TO} element={<ScaleExplorerPage />} />
+                    <Route path="/chords" element={<ChordsPage />} />
                     <Route path="/settings" element={<SettingsPage />} />
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>

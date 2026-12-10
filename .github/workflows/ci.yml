@@ -309,3 +309,9 @@ jobs:
       - name: Run tracks-engine pytest suite
         working-directory: src-tauri/tracks-engine
         run: pytest -q
+
+      - name: Run jam-engine pytest suite
+        working-directory: src-tauri/jam-engine
+        env:
+          PYTHONPATH: .
+        run: pytest -q

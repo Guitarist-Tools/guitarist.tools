@@ -1,0 +1,404 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  downloadLocalModel,
+  MAGENTA_MRT3_MODEL_ID,
+  subscribeModelDownloadProgress,
+  type ModelDownloadProgress,
+} from '../audio/localModelsApi';
+import {
+  hydrateNativeAudioPrefsFromDesktop,
+  listNativeAudioDevices,
+  loadNativeAudioPrefs,
+  saveNativeAudioPrefs,
+  type NativeAudioDeviceList,
+  type NativeAudioPreferences,
+} from '../audio/nativeRhythmBridge';
+import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
+import { JamControlsPanel } from '../components/jam/JamControlsPanel';
+import { JamMeterStrip } from '../components/jam/JamMeterStrip';
+import { JamModeWebGate } from '../components/jam/JamModeWebGate';
+import { JamSetupCard } from '../components/jam/JamSetupCard';
+import { showAppToast } from '../components/ui/AppToast';
+import { Badge, Button, Card } from '../components/ui/Primitives';
+import { useI18n } from '../i18n/useI18n';
+import {
+  getJamEngineStatus,
+  loadJamSettings,
+  resetJamContext,
+  saveJamSettings,
+  setupJamEngine,
+  startJamSession,
+  stopJamSession,
+  subscribeJamMetrics,
+  subscribeJamSetupLogs,
+  updateJamParams,
+} from '../jam/jamApi';
+import type { JamEngineStatus, JamMetricsEvent, JamSessionSettings } from '../jam/types';
+import styles from './JamPage.module.css';
+
+export default function JamPage() {
+  const { isTrackExtractionAvailable } = getRuntimeCapabilities();
+  if (!isTrackExtractionAvailable) {
+    return <JamModeWebGate />;
+  }
+  return <DesktopJamStudio />;
+}
+
+function DesktopJamStudio() {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<JamEngineStatus | null>(null);
+  const [settings, setSettings] = useState<JamSessionSettings>(() => loadJamSettings());
+  const [audioPrefs, setAudioPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
+  const [devices, setDevices] = useState<NativeAudioDeviceList | null>(null);
+  const [metrics, setMetrics] = useState<JamMetricsEvent | null>(null);
+  const [busyStep, setBusyStep] = useState<'runtime' | 'model' | 'all' | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [setupLog, setSetupLog] = useState<string | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<ModelDownloadProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const runningRef = useRef(false);
+  const startingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  const refreshStatus = useCallback(async () => {
+    try {
+      const snap = await getJamEngineStatus();
+      setStatus(snap);
+      runningRef.current = snap?.running ?? false;
+      if (snap?.error) setError(snap.error);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
+  const refreshDevices = useCallback(async () => {
+    try {
+      const list = await listNativeAudioDevices();
+      setDevices(list);
+    } catch {
+      // Non-fatal if OS audio subsystem is temporarily busy.
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      getJamEngineStatus().catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : String(err));
+        return null;
+      }),
+      listNativeAudioDevices().catch(() => null),
+      hydrateNativeAudioPrefsFromDesktop().catch(() => null),
+    ]).then(([snap, devList, hydratedPrefs]) => {
+      if (!active) return;
+      if (snap) {
+        setStatus(snap);
+        runningRef.current = snap.running;
+        if (snap.error) setError(snap.error);
+      }
+      if (devList) setDevices(devList);
+      if (hydratedPrefs) setAudioPrefs(hydratedPrefs);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+
+    void subscribeJamMetrics((ev) => {
+      if (disposed) return;
+      setMetrics(ev);
+      if (ev.stage === 'error') {
+        if (ev.message) setError(ev.message);
+        runningRef.current = false;
+        void refreshStatus();
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisteners.push(fn);
+    });
+
+    void subscribeJamSetupLogs((line) => {
+      if (!disposed) setSetupLog(line);
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisteners.push(fn);
+    });
+
+    void subscribeModelDownloadProgress((ev) => {
+      if (!disposed && ev.id === MAGENTA_MRT3_MODEL_ID) {
+        setDownloadProgress(ev);
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisteners.push(fn);
+    });
+
+    return () => {
+      mountedRef.current = false;
+      disposed = true;
+      for (const fn of unlisteners) fn();
+      if (runningRef.current || startingRef.current) {
+        void stopJamSession(false);
+      }
+    };
+  }, [refreshStatus]);
+
+  const handleInstallRuntime = async () => {
+    setBusyStep('runtime');
+    setError(null);
+    setSetupLog(t('jam.setupWorking'));
+    try {
+      const next = await setupJamEngine();
+      setStatus(next);
+      showAppToast({ tone: 'success', message: t('jam.runtimeInstalledToast') });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyStep(null);
+      setSetupLog(null);
+    }
+  };
+
+  const handleDownloadModel = async () => {
+    setBusyStep('model');
+    setError(null);
+    setDownloadProgress(null);
+    try {
+      await downloadLocalModel(MAGENTA_MRT3_MODEL_ID);
+      await refreshStatus();
+      showAppToast({ tone: 'success', message: t('jam.modelDownloadedToast') });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyStep(null);
+      setDownloadProgress(null);
+    }
+  };
+
+  const handleInstallAll = async () => {
+    if (!status) return;
+    setBusyStep('all');
+    setError(null);
+    try {
+      if (!status.pythonReady) {
+        setSetupLog(t('jam.setupWorking'));
+        const afterRuntime = await setupJamEngine();
+        setStatus(afterRuntime);
+      }
+      if (!status.modelInstalled) {
+        setSetupLog(null);
+        await downloadLocalModel(MAGENTA_MRT3_MODEL_ID);
+      }
+      await refreshStatus();
+      showAppToast({ tone: 'success', message: t('jam.readyToast') });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyStep(null);
+      setSetupLog(null);
+      setDownloadProgress(null);
+    }
+  };
+
+  const handleToggleJam = async () => {
+    if (status?.running) {
+      await stopJamSession(false);
+      runningRef.current = false;
+      setMetrics(null);
+      await refreshStatus();
+      return;
+    }
+
+    setStarting(true);
+    startingRef.current = true;
+    setError(null);
+    try {
+      const next = await startJamSession({
+        inputDevice: audioPrefs.inputDevice,
+        outputDevice: audioPrefs.outputDevice,
+        channelMode: audioPrefs.channelMode,
+        inputGainDb: settings.inputGainDb,
+        dryMonitorLevel: settings.dryMonitorLevel,
+        accompanimentLevel: settings.accompanimentLevel,
+        prompt: settings.prompt,
+        role: settings.role,
+        temperature: settings.temperature,
+        topK: settings.topK,
+        cfgMusiccoca: settings.cfgMusiccoca,
+        cfgAudio: settings.cfgAudio,
+        cfgRole: settings.cfgRole,
+      });
+      if (!mountedRef.current) {
+        void stopJamSession(false);
+        return;
+      }
+      setStatus(next);
+      runningRef.current = next.running;
+    } catch (err) {
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : String(err));
+        await refreshStatus();
+      }
+    } finally {
+      startingRef.current = false;
+      if (mountedRef.current) {
+        setStarting(false);
+      }
+    }
+  };
+
+  const handleResetPhrase = async () => {
+    await resetJamContext();
+    showAppToast({ tone: 'info', message: t('jam.resetPhraseToast') });
+  };
+
+  const handleUnloadModel = async () => {
+    await stopJamSession(true);
+    runningRef.current = false;
+    setMetrics(null);
+    await refreshStatus();
+    showAppToast({ tone: 'info', message: t('jam.unloadedToast') });
+  };
+
+  const handleUpdateSettings = (patch: Partial<JamSessionSettings>) => {
+    setSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveJamSettings(next);
+      return next;
+    });
+    if (runningRef.current) {
+      void updateJamParams(patch);
+    }
+  };
+
+  const handleUpdateAudioPrefs = (patch: Partial<NativeAudioPreferences>) => {
+    setAudioPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveNativeAudioPrefs(next);
+      return next;
+    });
+  };
+
+  const isReady = Boolean(status?.supported && status.pythonReady && status.modelInstalled);
+  const isRunning = Boolean(status?.running);
+
+  return (
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <div>
+          <span className={styles.kicker}>{t('jam.kicker')}</span>
+          <div className={styles.titleRow}>
+            <h1 className={styles.title}>{t('jam.title')}</h1>
+            <Badge tone={isRunning ? 'success' : isReady ? 'accent' : 'neutral'}>
+              {isRunning
+                ? t('jam.badgeLive')
+                : starting
+                  ? t('jam.badgeLoading')
+                  : isReady
+                    ? t('jam.badgeReady')
+                    : t('jam.badgeSetupNeeded')}
+            </Badge>
+          </div>
+          <p className={styles.subtitle}>{t('jam.subtitle')}</p>
+        </div>
+
+        {isReady && (
+          <div className={styles.transportActions}>
+            <Button
+              variant={isRunning ? 'danger' : 'primary'}
+              icon={isRunning ? 'stop' : 'play_arrow'}
+              disabled={starting}
+              onClick={() => void handleToggleJam()}
+            >
+              {starting
+                ? t('jam.startingBtn')
+                : isRunning
+                  ? t('jam.stopJamBtn')
+                  : t('jam.startJamBtn')}
+            </Button>
+            {isRunning && (
+              <Button
+                variant="secondary"
+                icon="restart_alt"
+                onClick={() => void handleResetPhrase()}
+              >
+                {t('jam.resetPhraseBtn')}
+              </Button>
+            )}
+            {!isRunning && status?.workerWarm && (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="memory"
+                onClick={() => void handleUnloadModel()}
+              >
+                {t('jam.unloadModelBtn')}
+              </Button>
+            )}
+          </div>
+        )}
+      </header>
+
+      {!status ? (
+        <Card className={styles.setupCard}>
+          <p className={styles.setupDesc}>{t('jam.checkingEnv')}</p>
+        </Card>
+      ) : !isReady ? (
+        <JamSetupCard
+          status={status}
+          busyStep={busyStep}
+          setupLog={setupLog}
+          downloadProgress={downloadProgress}
+          error={error}
+          onInstallAll={() => void handleInstallAll()}
+          onInstallRuntime={() => void handleInstallRuntime()}
+          onDownloadModel={() => void handleDownloadModel()}
+        />
+      ) : (
+        <>
+          <div className={styles.headphoneBanner} role="note">
+            <span className="material-symbols-outlined" aria-hidden="true">
+              headphones
+            </span>
+            <span>{t('jam.headphonesWarning')}</span>
+          </div>
+
+          {starting && metrics?.message && (
+            <div className={styles.statusBanner} role="status" aria-live="polite">
+              <span className="material-symbols-outlined" aria-hidden="true">
+                auto_awesome
+              </span>
+              <span>{metrics.message}</span>
+            </div>
+          )}
+
+          {error && (
+            <div className={styles.errorBanner} role="alert">
+              <span className="material-symbols-outlined" aria-hidden="true">
+                error
+              </span>
+              <span>{error}</span>
+            </div>
+          )}
+
+          <JamMeterStrip running={isRunning} metrics={metrics} />
+
+          <JamControlsPanel
+            settings={settings}
+            running={isRunning || starting}
+            devices={devices}
+            audioPrefs={audioPrefs}
+            onUpdateSettings={handleUpdateSettings}
+            onUpdateAudioPrefs={handleUpdateAudioPrefs}
+            onRefreshDevices={() => void refreshDevices()}
+          />
+        </>
+      )}
+    </div>
+  );
+}

@@ -10,22 +10,42 @@ use crate::runtime_pack::{DownloadProgressEvent, download_file_verified};
 use crate::sidecars;
 use crate::storage::DesktopStorage;
 
+pub const MAGENTA_MRT3_MODEL_ID: &str = "magenta_mrt3_base";
+
+const APPLE_SILICON_PLATFORM_NOTE: &str = "Requires an Apple Silicon Mac (M2 Max / M3 Max / M4 Pro or newer recommended for real-time streaming).";
+
 #[derive(Debug, Clone, Copy)]
 pub struct ModelFileSpec {
     pub rel_path: &'static str,
     pub url: Option<&'static str>,
     pub inline_content: Option<&'static str>,
+    pub approx_bytes: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct LocalModelSpec {
     pub id: &'static str,
     pub name: &'static str,
-    pub category: &'static str, // "core-separation" | "ultra-separation"
+    pub category: &'static str, // "core-separation" | "ultra-separation" | "ai-jam"
     pub description: &'static str,
     pub approx_size_mb: u64,
     pub recommended: bool,
+    pub apple_silicon_only: bool,
     pub files: &'static [ModelFileSpec],
+}
+
+impl LocalModelSpec {
+    pub const fn is_supported_on(&self, os: &str, arch: &str) -> bool {
+        if self.apple_silicon_only {
+            matches!((os.as_bytes(), arch.as_bytes()), (b"macos", b"aarch64"))
+        } else {
+            true
+        }
+    }
+
+    pub const fn is_supported_here(&self) -> bool {
+        self.is_supported_on(std::env::consts::OS, std::env::consts::ARCH)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -37,6 +57,8 @@ pub struct LocalModelStatus {
     pub description: String,
     pub approx_size_mb: u64,
     pub recommended: bool,
+    pub supported: bool,
+    pub platform_note: Option<String>,
     pub installed: bool,
     pub installed_bytes: u64,
 }
@@ -58,6 +80,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "Fast 6-stem separation (vocals, drums, bass, guitar, piano, other).",
         approx_size_mb: 53,
         recommended: true,
+        apple_silicon_only: false,
         files: &[
             ModelFileSpec {
                 rel_path: "5c90dfd2-34c22ccb.th",
@@ -65,11 +88,13 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
                     "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th",
                 ),
                 inline_content: None,
+                approx_bytes: 55_500_000,
             },
             ModelFileSpec {
                 rel_path: "htdemucs_6s.yaml",
                 url: None,
                 inline_content: Some("models: ['5c90dfd2']\n"),
+                approx_bytes: 24,
             },
         ],
     },
@@ -80,12 +105,14 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "CoreML/ONNX-accelerated vocal & instrumental isolation for Studio Ensemble mode.",
         approx_size_mb: 56,
         recommended: true,
+        apple_silicon_only: false,
         files: &[ModelFileSpec {
             rel_path: "UVR-MDX-NET-Inst_HQ_4.onnx",
             url: Some(
                 "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx",
             ),
             inline_content: None,
+            approx_bytes: 58_700_000,
         }],
     },
     LocalModelSpec {
@@ -95,10 +122,12 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "AI variable-tempo beat & downbeat detector for Smart Metronome and bar sync.",
         approx_size_mb: 78,
         recommended: true,
+        apple_silicon_only: false,
         files: &[ModelFileSpec {
             rel_path: "beat_this/beat_this-final0.ckpt",
             url: Some("https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt"),
             inline_content: None,
+            approx_bytes: 81_800_000,
         }],
     },
     LocalModelSpec {
@@ -108,13 +137,90 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "Highest-precision vocal isolation (heavier GPU/MPS workload).",
         approx_size_mb: 610,
         recommended: false,
+        apple_silicon_only: false,
         files: &[ModelFileSpec {
             rel_path: "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
             url: Some(
                 "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt",
             ),
             inline_content: None,
+            approx_bytes: 639_600_000,
         }],
+    },
+    LocalModelSpec {
+        id: MAGENTA_MRT3_MODEL_ID,
+        name: "Magenta RealTime 3 (MRT3 Base)",
+        category: "ai-jam",
+        description: "Google Magenta open-weights full-duplex AI accompaniment model (CC-BY-4.0) for live Bass, Drums, and Keys jamming.",
+        approx_size_mb: 3400,
+        recommended: false,
+        apple_silicon_only: true,
+        files: &[
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/resources/musiccoca/spm.model",
+                url: Some(
+                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/spm.model",
+                ),
+                inline_content: None,
+                approx_bytes: 500_000,
+            },
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/resources/musiccoca/pretrained_vector_quantizer.tflite",
+                url: Some(
+                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/pretrained_vector_quantizer.tflite",
+                ),
+                inline_content: None,
+                approx_bytes: 72_400_000,
+            },
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/resources/musiccoca/mapper.tflite",
+                url: Some(
+                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/mapper.tflite",
+                ),
+                inline_content: None,
+                approx_bytes: 86_200_000,
+            },
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/resources/musiccoca/text_encoder.tflite",
+                url: Some(
+                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/text_encoder.tflite",
+                ),
+                inline_content: None,
+                approx_bytes: 418_700_000,
+            },
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/resources/spectrostream/spectrostream_encoder_step_state.safetensors",
+                url: Some(
+                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step_state.safetensors",
+                ),
+                inline_content: None,
+                approx_bytes: 1_700_000,
+            },
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/resources/spectrostream/spectrostream_encoder_step.mlxfn",
+                url: Some(
+                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step.mlxfn",
+                ),
+                inline_content: None,
+                approx_bytes: 104_500_000,
+            },
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/models/mrt3_base/mrt3_base_state.safetensors",
+                url: Some(
+                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/models/mrt3_base/mrt3_base_state.safetensors",
+                ),
+                inline_content: None,
+                approx_bytes: 23_100_000,
+            },
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/models/mrt3_base/mrt3_base.mlxfn",
+                url: Some(
+                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/models/mrt3_base/mrt3_base.mlxfn",
+                ),
+                inline_content: None,
+                approx_bytes: 2_687_000_000,
+            },
+        ],
     },
 ];
 
@@ -141,6 +247,11 @@ pub fn inspect_model_status(models_dir: &Path, spec: &LocalModelSpec) -> LocalMo
         }
     }
 
+    let supported = spec.is_supported_here();
+    let platform_note = spec
+        .apple_silicon_only
+        .then(|| APPLE_SILICON_PLATFORM_NOTE.to_string());
+
     LocalModelStatus {
         id: spec.id.to_string(),
         name: spec.name.to_string(),
@@ -148,6 +259,8 @@ pub fn inspect_model_status(models_dir: &Path, spec: &LocalModelSpec) -> LocalMo
         description: spec.description.to_string(),
         approx_size_mb: spec.approx_size_mb,
         recommended: spec.recommended,
+        supported,
+        platform_note,
         installed,
         installed_bytes,
     }
@@ -179,9 +292,31 @@ pub fn download_local_model(
 ) -> Result<LocalModelStatus, String> {
     let spec = find_model_spec(model_id)
         .ok_or_else(|| format!("Unknown local model ID: '{model_id}'."))?;
+    if !spec.is_supported_here() {
+        return Err(format!(
+            "{} is not supported on this device. {APPLE_SILICON_PLATFORM_NOTE}",
+            spec.name
+        ));
+    }
+
     let models_dir = storage.models_cache_dir();
     fs::create_dir_all(&models_dir)
         .map_err(|e| format!("Failed to create models cache directory: {e}"))?;
+
+    download_spec_files(app, &models_dir, spec)?;
+    Ok(inspect_model_status(&models_dir, spec))
+}
+
+fn download_spec_files(
+    app: &AppHandle,
+    models_dir: &Path,
+    spec: &LocalModelSpec,
+) -> Result<(), String> {
+    let url_files: Vec<&ModelFileSpec> = spec.files.iter().filter(|f| f.url.is_some()).collect();
+    let url_count = url_files.len();
+    let total_estimated: u64 = url_files.iter().map(|f| f.approx_bytes).sum::<u64>().max(1);
+    let mut completed_before: u64 = 0;
+    let mut url_index: usize = 0;
 
     for file in spec.files {
         let dest = models_dir.join(file.rel_path);
@@ -194,30 +329,64 @@ pub fn download_local_model(
                 .map_err(|e| format!("Failed to write {}: {e}", file.rel_path))?;
             continue;
         }
-        if let Some(url) = file.url {
-            let app_clone = app.clone();
-            let id_owned = spec.id.to_string();
-            let name_owned = spec.name.to_string();
-            download_file_verified(url, &dest, None, |done, total| {
-                let pct = done
-                    .saturating_mul(100)
-                    .checked_div(total)
-                    .map(|p| p.min(100) as u8);
-                let _ = app_clone.emit(
-                    "models:download-progress",
-                    DownloadProgressEvent {
-                        id: id_owned.clone(),
-                        status: format!("Downloading {name_owned}"),
-                        completed: done,
-                        total,
-                        percent: pct,
-                    },
-                );
-            })?;
+        let Some(url) = file.url else { continue };
+        url_index += 1;
+
+        if let Ok(meta) = fs::metadata(&dest)
+            && meta.is_file()
+            && meta.len() > 0
+        {
+            completed_before = completed_before.saturating_add(meta.len().max(file.approx_bytes));
+            continue;
         }
+
+        let file_label =
+            format_file_download_status(spec.name, file.rel_path, url_index, url_count);
+        let prior = completed_before;
+        let est_file = file.approx_bytes;
+        let app_clone = app.clone();
+        let id_owned = spec.id.to_string();
+
+        download_file_verified(url, &dest, None, |done, total| {
+            let (agg_done, agg_total) = if url_count > 1 {
+                let effective_total =
+                    total_estimated.max(prior.saturating_add(total.max(est_file)));
+                (prior.saturating_add(done), effective_total)
+            } else {
+                (done, total)
+            };
+            let pct = agg_done
+                .saturating_mul(100)
+                .checked_div(agg_total)
+                .map(|p| p.min(100) as u8);
+            let _ = app_clone.emit(
+                "models:download-progress",
+                DownloadProgressEvent {
+                    id: id_owned.clone(),
+                    status: file_label.clone(),
+                    completed: agg_done,
+                    total: agg_total,
+                    percent: pct,
+                },
+            );
+        })?;
+
+        let actual_len = fs::metadata(&dest).map_or(est_file, |m| m.len());
+        completed_before = completed_before.saturating_add(actual_len.max(est_file));
     }
 
-    Ok(inspect_model_status(&models_dir, spec))
+    Ok(())
+}
+
+fn format_file_download_status(name: &str, rel_path: &str, index: usize, count: usize) -> String {
+    if count <= 1 {
+        return format!("Downloading {name}");
+    }
+    let file_name = Path::new(rel_path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(rel_path);
+    format!("Downloading {name} ({index}/{count}: {file_name})")
 }
 
 pub fn delete_local_model(
@@ -233,8 +402,22 @@ pub fn delete_local_model(
         if full.is_file() {
             let _ = fs::remove_file(&full);
         }
+        prune_empty_ancestors(full.parent(), &models_dir);
     }
     Ok(inspect_model_status(&models_dir, spec))
+}
+
+fn prune_empty_ancestors(start: Option<&Path>, stop_at: &Path) {
+    let mut current = start;
+    while let Some(dir) = current {
+        if dir == stop_at || !dir.starts_with(stop_at) {
+            break;
+        }
+        if fs::remove_dir(dir).is_err() {
+            break;
+        }
+        current = dir.parent();
+    }
 }
 
 #[cfg(test)]
@@ -256,26 +439,60 @@ mod tests {
             find_model_spec("bs_roformer").map(|s| s.id),
             Some("bs_roformer")
         );
-        assert!(find_model_spec("qwen3-4b").is_none());
+        assert_eq!(
+            find_model_spec(MAGENTA_MRT3_MODEL_ID).map(|s| s.id),
+            Some(MAGENTA_MRT3_MODEL_ID)
+        );
         assert!(find_model_spec("nonexistent").is_none());
     }
 
     #[test]
-    fn inspects_missing_and_present_model_files() {
-        let tmp = std::env::temp_dir().join(format!("gt-model-test-{}", std::process::id()));
+    fn restricts_apple_silicon_only_models_by_platform() {
+        let mrt3 = find_model_spec(MAGENTA_MRT3_MODEL_ID).expect("mrt3 spec");
+        assert!(mrt3.is_supported_on("macos", "aarch64"));
+        assert!(!mrt3.is_supported_on("macos", "x86_64"));
+        assert!(!mrt3.is_supported_on("windows", "x86_64"));
+        assert!(!mrt3.is_supported_on("linux", "aarch64"));
+
+        let demucs = find_model_spec("htdemucs_6s").expect("demucs spec");
+        assert!(demucs.is_supported_on("windows", "x86_64"));
+        assert!(demucs.is_supported_on("linux", "x86_64"));
+    }
+
+    #[test]
+    fn inspects_and_prunes_multi_file_mrt3_model() {
+        let tmp = std::env::temp_dir().join(format!("gt-mrt3-model-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
 
-        let spec = find_model_spec("mdx_hq4").unwrap();
-        let before = inspect_model_status(&tmp, spec);
-        assert!(!before.installed);
-        assert_eq!(before.installed_bytes, 0);
+        let spec = find_model_spec(MAGENTA_MRT3_MODEL_ID).unwrap();
+        assert!(!inspect_model_status(&tmp, spec).installed);
 
-        fs::write(tmp.join("UVR-MDX-NET-Inst_HQ_4.onnx"), b"fake-weights").unwrap();
-        let after = inspect_model_status(&tmp, spec);
-        assert!(after.installed);
-        assert_eq!(after.installed_bytes, 12);
+        // Partial install should still report installed = false
+        let first = tmp.join(spec.files[0].rel_path);
+        fs::create_dir_all(first.parent().unwrap()).unwrap();
+        fs::write(&first, b"partial").unwrap();
+        let partial = inspect_model_status(&tmp, spec);
+        assert!(!partial.installed);
+        assert_eq!(partial.installed_bytes, 7);
 
+        // Full install reports installed = true
+        for file in spec.files {
+            let full = tmp.join(file.rel_path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(&full, b"weights").unwrap();
+        }
+        let installed = inspect_model_status(&tmp, spec);
+        assert!(installed.installed);
+        assert_eq!(installed.installed_bytes, (spec.files.len() as u64) * 7);
+
+        // Delete removes all files and empty subdirectories
+        for file in spec.files {
+            let full = tmp.join(file.rel_path);
+            let _ = fs::remove_file(&full);
+            prune_empty_ancestors(full.parent(), &tmp);
+        }
+        assert!(!tmp.join("magenta-rt-v3").exists());
         let _ = fs::remove_dir_all(&tmp);
     }
 }

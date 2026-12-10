@@ -1,6 +1,8 @@
 import { isTauriRuntime } from './nativeRhythmBridge';
 
-export type LocalModelCategory = 'core-separation' | 'ultra-separation';
+export type LocalModelCategory = 'core-separation' | 'ultra-separation' | 'ai-jam';
+
+export const MAGENTA_MRT3_MODEL_ID = 'magenta_mrt3_base';
 
 export interface LocalModelStatus {
   readonly id: string;
@@ -9,6 +11,8 @@ export interface LocalModelStatus {
   readonly description: string;
   readonly approxSizeMb: number;
   readonly recommended: boolean;
+  readonly supported: boolean;
+  readonly platformNote: string | null;
   readonly installed: boolean;
   readonly installedBytes: number;
 }
@@ -33,7 +37,7 @@ async function getInvoke() {
   return invoke;
 }
 
-/** Lists all curated local audio separation models and bundled sidecar availability on Desktop. */
+/** Lists all curated local AI models and bundled sidecar availability on Desktop. */
 export async function listLocalModels(): Promise<StandaloneEnvironmentSummary | null> {
   if (!isTauriRuntime()) return null;
   const invoke = await getInvoke();

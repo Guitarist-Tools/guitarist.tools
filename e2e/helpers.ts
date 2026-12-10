@@ -10,6 +10,7 @@ export const APP_ROUTES = [
   { name: 'Statistics', hash: '#/statistics' },
   { name: 'Rig Builder', hash: '#/rig-builder' },
   { name: 'Songs', hash: '#/track-extraction' },
+  { name: 'AI Jam', hash: '#/jam' },
   { name: 'Tools', hash: '#/tools' },
   { name: 'Settings', hash: '#/settings' },
   { name: 'Scale Explorer', hash: '#/scale-explorer' },

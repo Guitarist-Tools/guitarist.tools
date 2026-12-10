@@ -17,6 +17,7 @@ const StatisticsPage = lazyWithRetry(() => import('./pages/StatisticsPage'), 'st
 const TabBuilderPage = lazyWithRetry(() => import('./pages/TabBuilderPage'), 'tabs');
 const RigBuilderPage = lazyWithRetry(() => import('./pages/RigBuilderPage'), 'rig-builder');
 const TrackExtractionPage = lazyWithRetry(() => import('./pages/TrackExtractionPage'), 'track-extraction');
+const JamPage = lazyWithRetry(() => import('./pages/JamPage'), 'jam');
 const ToolsPage = lazyWithRetry(() => import('./pages/ToolsPage'), 'tools');
 const ScaleExplorerPage = lazyWithRetry(() => import('./pages/ScaleExplorerPage'), 'scale-explorer');
 const ChordsPage = lazyWithRetry(() => import('./pages/ChordsPage'), 'chords');
@@ -51,6 +52,7 @@ export function App() {
                     <Route path="/tab-builder" element={<TabBuilderRedirect />} />
                     <Route path="/rig-builder" element={<RigBuilderPage />} />
                     <Route path="/track-extraction" element={<TrackExtractionPage />} />
+                    <Route path="/jam" element={<JamPage />} />
                     <Route path="/tools" element={<ToolsPage />} />
                     <Route path={SCALE_EXPLORER_NAV_TO} element={<ScaleExplorerPage />} />
                     <Route path="/chords" element={<ChordsPage />} />

@@ -33,7 +33,9 @@
       "sidecars/**/*",
       "tracks-engine/pyproject.toml",
       "tracks-engine/requirements.txt",
-      "tracks-engine/app/**/*.py"
+      "tracks-engine/app/**/*.py",
+      "jam-engine/requirements.txt",
+      "jam-engine/app/**/*.py"
     ],
     "icon": [
       "icons/32x32.png",

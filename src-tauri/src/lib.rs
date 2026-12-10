@@ -1,6 +1,7 @@
 mod audio;
 mod audio_decode;
 mod dropped_files;
+mod jam;
 mod models_manager;
 mod portable;
 mod python_env;
@@ -25,6 +26,7 @@ use audio::loopback::LoopbackTestResult;
 use audio::rig::commands as live_rig;
 use audio::rig::engine::LiveRigEngine;
 use dropped_files::DroppedFilesAllowlist;
+use jam::{JamEngineManager, JamEngineStatus, JamParamPatch, JamStartConfig};
 use models_manager::{LocalModelStatus, StandaloneEnvironmentSummary};
 use recording::{RecordingSaveResult, RecordingSessionStart, VideoRecordingManager};
 use recording_audio::{PlayAlongAudioCapture, PlayAlongCaptureInfo};
@@ -155,14 +157,17 @@ async fn write_desktop_document(
 async fn set_desktop_data_dir(
     storage: State<'_, Arc<DesktopStorage>>,
     tracks_mgr: State<'_, Arc<TracksEngineManager>>,
+    jam_mgr: State<'_, Arc<JamEngineManager>>,
     new_dir: Option<String>,
     migrate_existing: bool,
 ) -> Result<DesktopStorageInfo, String> {
     let storage = Arc::clone(storage.inner());
     let tracks_mgr = Arc::clone(tracks_mgr.inner());
+    let jam_mgr = Arc::clone(jam_mgr.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        // Stop sidecar first so SQLite locks are released before migrating or switching folders
+        // Stop sidecars first so locks & model memory are released before switching folders
         tracks_mgr.stop();
+        jam_mgr.stop(true);
         storage.set_custom_data_dir(new_dir, migrate_existing)
     })
     .await
@@ -589,14 +594,87 @@ async fn download_local_model(
 #[tauri::command]
 async fn delete_local_model(
     storage: State<'_, Arc<DesktopStorage>>,
+    jam_mgr: State<'_, Arc<JamEngineManager>>,
     model_id: String,
 ) -> Result<LocalModelStatus, String> {
     let storage = Arc::clone(storage.inner());
+    let jam_mgr = Arc::clone(jam_mgr.inner());
     tauri::async_runtime::spawn_blocking(move || {
+        if model_id
+            .trim()
+            .eq_ignore_ascii_case(models_manager::MAGENTA_MRT3_MODEL_ID)
+        {
+            jam_mgr.stop(true);
+        }
         models_manager::delete_local_model(&storage, &model_id)
     })
     .await
     .map_err(|e| format!("Failed to delete local model: {e}"))?
+}
+
+// ---------------------------------------------------------------------------
+// Live AI Jam Mode (Google Magenta RealTime 3)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn get_jam_engine_status(
+    storage: State<'_, Arc<DesktopStorage>>,
+    jam_mgr: State<'_, Arc<JamEngineManager>>,
+) -> Result<JamEngineStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let jam_mgr = Arc::clone(jam_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || jam_mgr.status(&storage))
+        .await
+        .map_err(|e| format!("Failed to inspect AI Jam engine status: {e}"))
+}
+
+#[tauri::command]
+async fn setup_jam_engine(
+    app: AppHandle,
+    storage: State<'_, Arc<DesktopStorage>>,
+    jam_mgr: State<'_, Arc<JamEngineManager>>,
+) -> Result<JamEngineStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let jam_mgr = Arc::clone(jam_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || jam_mgr.setup_engine(&app, &storage))
+        .await
+        .map_err(|e| format!("Failed to set up AI Jam engine: {e}"))?
+}
+
+#[tauri::command]
+async fn start_jam_session(
+    app: AppHandle,
+    storage: State<'_, Arc<DesktopStorage>>,
+    jam_mgr: State<'_, Arc<JamEngineManager>>,
+    config: JamStartConfig,
+) -> Result<JamEngineStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let jam_mgr = Arc::clone(jam_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || jam_mgr.start_session(&app, &storage, config))
+        .await
+        .map_err(|e| format!("Failed to start AI Jam session: {e}"))?
+}
+
+#[tauri::command]
+fn update_jam_params(jam_mgr: State<'_, Arc<JamEngineManager>>, patch: JamParamPatch) {
+    jam_mgr.update_params(patch);
+}
+
+#[tauri::command]
+fn reset_jam_context(jam_mgr: State<'_, Arc<JamEngineManager>>) {
+    jam_mgr.reset_context();
+}
+
+#[tauri::command]
+async fn stop_jam_session(
+    jam_mgr: State<'_, Arc<JamEngineManager>>,
+    unload_model: Option<bool>,
+) -> Result<(), String> {
+    let jam_mgr = Arc::clone(jam_mgr.inner());
+    let unload = unload_model.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || jam_mgr.stop(unload))
+        .await
+        .map_err(|e| format!("Failed to stop AI Jam session: {e}"))
 }
 
 #[cfg(all(target_os = "linux", webkit_needs_dmabuf_workaround))]
@@ -626,6 +704,8 @@ pub fn run() {
     let tracks_manager = Arc::new(TracksEngineManager::new());
     let tracks_manager_for_boot = Arc::clone(&tracks_manager);
     let tracks_manager_for_exit = Arc::clone(&tracks_manager);
+    let jam_manager = Arc::new(JamEngineManager::new());
+    let jam_manager_for_exit = Arc::clone(&jam_manager);
     let recording_manager = Arc::new(VideoRecordingManager::new());
     let recording_manager_for_exit = Arc::clone(&recording_manager);
     let play_along_capture = Arc::new(PlayAlongAudioCapture::new());
@@ -675,6 +755,7 @@ pub fn run() {
         .manage(recording_manager)
         .manage(play_along_capture)
         .manage(tracks_manager)
+        .manage(jam_manager)
         .manage(dropped_files)
         .invoke_handler(tauri::generate_handler![
             list_audio_devices,
@@ -737,6 +818,12 @@ pub fn run() {
             tone3000::t3k_fetch_models,
             tone3000::t3k_toggle_favorite,
             tone3000::t3k_download_model,
+            get_jam_engine_status,
+            setup_jam_engine,
+            start_jam_session,
+            update_jam_params,
+            reset_jam_context,
+            stop_jam_session,
         ])
         .build(context)
     {
@@ -754,6 +841,7 @@ pub fn run() {
             &play_along_capture_for_exit,
             &recording_manager_for_exit,
             &tracks_manager_for_exit,
+            &jam_manager_for_exit,
         );
     });
 }
@@ -764,6 +852,7 @@ fn handle_run_event(
     play_along_capture: &PlayAlongAudioCapture,
     recording_manager: &VideoRecordingManager,
     tracks_manager: &TracksEngineManager,
+    jam_manager: &JamEngineManager,
 ) {
     match event {
         RunEvent::WindowEvent {
@@ -780,6 +869,7 @@ fn handle_run_event(
             play_along_capture.stop();
             recording_manager.cancel_all();
             tracks_manager.stop();
+            jam_manager.stop(true);
         }
         _ => {}
     }

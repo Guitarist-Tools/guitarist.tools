@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CHORD_NOTE_NAMES,
   CHORD_QUALITIES,
@@ -87,15 +87,31 @@ function QualityPicker({
 }) {
   const { t } = useI18n();
   const name = useId();
+  const symbolMeasure = useRef<HTMLSpanElement>(null);
   const [browsing, setBrowsing] = useState<{ group: QualityGroup; from: ChordQualityId } | null>(null);
   const group = browsing?.from === value ? browsing.group : getChordQuality(value).group;
+  const isExtensions = palette === 'jazz' && group === 'Extensions';
+  const root = CHORD_NOTE_NAMES[rootPc];
   const qualities = CHORD_QUALITIES.filter((quality) =>
     palette === 'classic' ? quality.classic || quality.id === value : quality.group === group,
   );
-  const higherExtensions = palette === 'jazz' && group === 'Extensions'
+  const higherExtensions = isExtensions
     ? qualities.filter(({ intervals }) => intervals.some((interval) => interval >= 17))
     : [];
-  const qualityGrid = higherExtensions.length ? `${styles.qualityGrid} ${styles.extensionGrid}` : styles.qualityGrid;
+
+  useLayoutEffect(() => {
+    const measure = symbolMeasure.current;
+    const picker = measure?.parentElement;
+    if (!measure || !picker) return;
+    const updateWidth = () => {
+      const width = Math.ceil(measure.getBoundingClientRect().width);
+      picker.style.setProperty('--quality-symbol-width', `${width}px`);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(measure);
+    return () => observer.disconnect();
+  }, []);
 
   function renderQuality(quality: (typeof CHORD_QUALITIES)[number]) {
     const qualityLabel = t(
@@ -115,18 +131,20 @@ function QualityPicker({
             onChange(quality.id);
           }}
         />
-        <strong>
-          {CHORD_NOTE_NAMES[rootPc]}
-          {quality.symbol}
-        </strong>
+        <strong className={styles.qualitySymbol}>{root + quality.symbol}</strong>
         <span>{qualityLabel}</span>
       </label>
     );
   }
 
   return (
-    <fieldset className={styles.qualityField}>
+    <fieldset className={isExtensions ? `${styles.qualityField} ${styles.extensionField}` : styles.qualityField}>
       <legend>{label}</legend>
+      <span ref={symbolMeasure} className={styles.qualityMeasure} aria-hidden="true">
+        {qualities.map(quality => (
+          <span key={quality.id} className={styles.qualitySymbol}>{root + quality.symbol}</span>
+        ))}
+      </span>
       {palette === 'jazz' && (
         <SegmentedControl
           ariaLabel={t('chords.editor.family', { quality: label })}
@@ -135,11 +153,11 @@ function QualityPicker({
           options={QUALITY_GROUPS.map((item) => ({ value: item, label: t(`chords.editor.${item}`) }))}
         />
       )}
-      <div className={qualityGrid}>
+      <div className={styles.qualityGrid}>
         {qualities.filter((quality) => !higherExtensions.includes(quality)).map(renderQuality)}
       </div>
       {higherExtensions.length > 0 && (
-        <div className={qualityGrid}>{higherExtensions.map(renderQuality)}</div>
+        <div className={styles.qualityGrid}>{higherExtensions.map(renderQuality)}</div>
       )}
     </fieldset>
   );

@@ -72,15 +72,39 @@
     margin-block-end: var(--space-2);
   }
 
-  .qualityGrid {
-    --quality-card-width: 6.25rem;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--quality-card-width)), 1fr));
-    gap: var(--space-1);
+  .qualityField {
+    --quality-card-min-width: 6.25rem;
+    --quality-card-padding: var(--space-2);
+    position: relative;
   }
 
-  .extensionGrid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--quality-card-width)), 1fr));
+  .extensionField {
+    --quality-card-min-width: var(--target-size);
+  }
+
+  .qualityMeasure {
+    position: absolute;
+    inset-inline-start: 0;
+    display: grid;
+    inline-size: max-content;
+    block-size: 0;
+    overflow: hidden;
+    visibility: hidden;
+    white-space: nowrap;
+  }
+
+  .qualityMeasure > span {
+    grid-area: 1 / 1;
+  }
+
+  .qualityGrid {
+    --quality-card-width: max(
+      var(--quality-card-min-width),
+      calc(var(--quality-symbol-width, 5.125rem) + 2 * var(--quality-card-padding) + 2px)
+    );
+    display: grid;
+    grid-template-columns: repeat(auto-fill, min(100%, var(--quality-card-width)));
+    gap: var(--space-1);
   }
 
   .qualityField > div + .qualityGrid {
@@ -88,7 +112,6 @@
   }
 
   .qualityField > .qualityGrid + .qualityGrid {
-    --quality-card-width: 7rem;
     margin-block-start: var(--space-1);
   }
 
@@ -107,12 +130,13 @@
     align-content: center;
     gap: 0.125rem;
     min-block-size: max(var(--target-size), 3rem);
-    padding: var(--space-1) var(--space-2);
+    padding: var(--space-1) var(--quality-card-padding);
     overflow-wrap: anywhere;
   }
 
-  .quality strong {
+  .qualitySymbol {
     font-size: var(--text-md);
+    font-weight: bold;
   }
   .quality span {
     font-size: var(--text-2xs);

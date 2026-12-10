@@ -196,7 +196,7 @@ test('stacks full-width chord panels and lets the page scroll through shapes on 
   }
 });
 
-test('groups sixths and ninths above elevenths and thirteenths with room for accidentals', async ({ page }) => {
+test('aligns both extension groups in compact columns with room for accidentals', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/chords');
   await page.getByRole('combobox', { name: 'Root', exact: true }).selectOption('3');
@@ -214,8 +214,11 @@ test('groups sixths and ninths above elevenths and thirteenths with room for acc
       text.selectNodeContents(symbol);
       return {
         symbol: symbol.textContent!,
+        left: bounds.left,
         top: bounds.top,
         bottom: bounds.bottom,
+        width: bounds.width,
+        neededWidth: text.getBoundingClientRect().width + bounds.width - symbol.getBoundingClientRect().width,
         fits: [...text.getClientRects()].every(rect => rect.left >= bounds.left && rect.right <= bounds.right),
       };
     }));
@@ -225,6 +228,12 @@ test('groups sixths and ninths above elevenths and thirteenths with room for acc
     expect(lowerRow.map(card => card.symbol)).toContain('E♭maj9(♯11)');
     expect(Math.max(...upperRow.map(card => card.bottom))).toBeLessThan(Math.min(...lowerRow.map(card => card.top)));
     expect(layout.filter(card => !card.fits)).toEqual([]);
+    const widest = Math.max(...layout.map(card => card.neededWidth));
+    const columns = new Set(layout.filter(card => card.top === layout[0].top).map(card => card.left));
+    expect(new Set(layout.map(card => card.width)).size).toBe(1);
+    expect(layout[0].width).toBeGreaterThanOrEqual(widest);
+    expect(layout[0].width).toBeLessThan(widest + 1);
+    expect(layout.every(card => columns.has(card.left))).toBe(true);
     if (width === 1280) {
       for (const row of [upperRow, lowerRow]) {
         expect(new Set(row.map(card => card.top)).size).toBe(1);

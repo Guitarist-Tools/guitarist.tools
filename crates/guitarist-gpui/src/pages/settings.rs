@@ -252,6 +252,214 @@ pub fn render_settings_page(
                 .child("You are up to date (v2.16.0 · Pure-Rust GPUI)."),
         );
 
+    // Standalone Runtime & Local Models card (Desktop only, matching `main:ModelManagerCard.tsx`)
+    let models_card = if app.capabilities.is_track_extraction_available {
+        let jam_ready = app.jam_status.python_ready;
+        let mrt3_installed = app.jam_status.model_installed;
+        Some(
+            panel_card(t)
+                .flex()
+                .flex_col()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .text_size(px(15.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.text_primary)
+                                .child("Standalone Runtime & Local Models"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .text_color(t.text_secondary)
+                                .child("Zero host prerequisites required. Manage bundled audio/AI runtimes and download or remove offline stem-separation and Magenta MRT3 AI Jam models stored inside your Desktop data folder."),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(secondary_btn_visual(t, "↻ Reinstall Separation Runtime"))
+                        .child(
+                            div()
+                                .id("set-install-jam-rt")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.jam_status.python_ready = true;
+                                    cx.notify();
+                                }))
+                                .child(secondary_btn_visual(t, "✦ Install AI Jam Runtime")),
+                        )
+                        .child(secondary_btn_visual(t, "↻ Refresh")),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(8.0))
+                        .child(crate::components::controls::success_badge(
+                            t,
+                            "FFmpeg: Bundled",
+                        ))
+                        .child(crate::components::controls::success_badge(
+                            t,
+                            "AI Separation Runtime: Ready",
+                        ))
+                        .child(if jam_ready {
+                            crate::components::controls::success_badge(t, "AI Jam Runtime: Ready")
+                        } else {
+                            neutral_badge(t, "AI Jam Runtime: Not Installed")
+                        })
+                        .child(neutral_badge(
+                            t,
+                            if mrt3_installed {
+                                "Cached Models: 3.74 GB"
+                            } else {
+                                "Cached Models: 326 MB"
+                            },
+                        )),
+                )
+                .child(
+                    div()
+                        .font_family(crate::theme::MONO_FONT)
+                        .text_size(px(10.0))
+                        .text_color(t.text_muted)
+                        .child("CORE STEM SEPARATION & BEAT TRACKING"),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .p(px(12.0))
+                        .rounded(px(8.0))
+                        .bg(t.surface_elevated)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        .child(
+                                            div()
+                                                .text_size(px(13.5))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(t.text_primary)
+                                                .child("HT-Demucs 6-Stem"),
+                                        )
+                                        .child(crate::components::controls::success_badge(
+                                            t,
+                                            "Installed · 326 MB",
+                                        )),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(t.text_secondary)
+                                        .child("6-stem guitar/bass/drums/vocals/piano/other separation"),
+                                ),
+                        )
+                        .child(div().text_size(px(12.0)).text_color(t.text_muted).child("Remove")),
+                )
+                .child(
+                    div()
+                        .font_family(crate::theme::MONO_FONT)
+                        .text_size(px(10.0))
+                        .text_color(t.text_muted)
+                        .child("LIVE AI JAM ACCOMPANIMENT (MAGENTA MRT3)"),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .p(px(12.0))
+                        .rounded(px(8.0))
+                        .bg(t.surface_elevated)
+                        .border_1()
+                        .border_color(t.border_subtle)
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(3.0))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        .child(
+                                            div()
+                                                .text_size(px(13.5))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_color(t.text_primary)
+                                                .child("Magenta RealTime 3 (MRT3 Base)"),
+                                        )
+                                        .child(if mrt3_installed {
+                                            crate::components::controls::success_badge(
+                                                t,
+                                                "Installed · 3.40 GB",
+                                            )
+                                        } else {
+                                            neutral_badge(t, "~3.4 GB")
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.0))
+                                        .text_color(t.text_secondary)
+                                        .child("Google Magenta open-weights full-duplex AI accompaniment model."),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("set-download-mrt3-btn")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.jam_status.model_installed = !this.jam_status.model_installed;
+                                    this.jam_status.model_bytes = if this.jam_status.model_installed {
+                                        3_400_000_000
+                                    } else {
+                                        0
+                                    };
+                                    cx.notify();
+                                }))
+                                .child(secondary_btn_visual(
+                                    t,
+                                    if mrt3_installed {
+                                        "Remove"
+                                    } else {
+                                        "↓ Download"
+                                    },
+                                )),
+                        ),
+                ),
+        )
+    } else {
+        None
+    };
+
     // Gemini API Key card
     let gemini_card = panel_card(t)
         .flex()
@@ -495,6 +703,7 @@ pub fn render_settings_page(
         .child(appearance_card)
         .child(language_card)
         .child(updates_card)
+        .when_some(models_card, ParentElement::child)
         .child(gemini_card)
         .child(practice_mode_card)
 }

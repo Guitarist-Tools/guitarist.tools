@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::chords::{ChordSequence, default_dm_f_sequence};
 use crate::i18n::Locale;
+use crate::jam::JamSessionSettings;
 use crate::music::{InstrumentKind, WorkspaceMode};
 use crate::rig::{RigPreset, factory_rig_presets};
 use crate::statistics::{ActivityKind, PracticeActivityLog};
@@ -52,6 +54,10 @@ pub struct PracticeStore {
     pub tools_show_fretboard: bool,
     pub tools_show_metronome: bool,
     pub tools_show_tuner: bool,
+    #[serde(default)]
+    pub jam_settings: JamSessionSettings,
+    #[serde(default)]
+    pub chord_sequences: Vec<ChordSequence>,
 }
 
 impl Default for PracticeStore {
@@ -86,6 +92,8 @@ impl Default for PracticeStore {
             tools_show_fretboard: true,
             tools_show_metronome: false,
             tools_show_tuner: false,
+            jam_settings: JamSessionSettings::default(),
+            chord_sequences: vec![default_dm_f_sequence()],
         }
     }
 }

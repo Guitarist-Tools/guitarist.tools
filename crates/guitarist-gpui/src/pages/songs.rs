@@ -11,7 +11,7 @@ use crate::components::controls::{
 use crate::shell::Route;
 use crate::theme::{ThemeTokens, elevated_card, eyebrow_text, page_title, panel_card};
 
-/// Renders either the full Desktop Songs Studio stem mixer or the exact Web/Mobile constrained card.
+/// Renders either the Desktop Songs Library / 6-Stem Mixer or the Web/Mobile Desktop-Only gate.
 pub fn render_songs_page(
     t: &ThemeTokens,
     app: &GuitaristGpuiApp,
@@ -20,7 +20,268 @@ pub fn render_songs_page(
     if !app.capabilities.is_track_extraction_available {
         return render_desktop_only_songs_gate(t, cx);
     }
-    render_desktop_songs_studio(t, app, cx)
+    if app.songs_mixer_open {
+        return render_desktop_songs_studio(t, app, cx);
+    }
+    render_desktop_songs_library(t, app, cx)
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "Declarative GPUI Desktop Songs Library table"
+)]
+fn render_desktop_songs_library(
+    t: &ThemeTokens,
+    app: &GuitaristGpuiApp,
+    cx: &Context<'_, GuitaristGpuiApp>,
+) -> Div {
+    let song = &app.song_project;
+    let mins = (song.duration_secs as u32) / 60;
+    let secs = (song.duration_secs as u32) % 60;
+
+    let header = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(eyebrow_text(t, "Studio · Local AI Multi-Track Songs"))
+                .child(page_title(t, "Songs"))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(t.text_secondary)
+                        .child("Isolate vocals, drums, bass, full guitar, lead & rhythm guitar, piano, and other instruments directly on your machine with BS-RoFormer & HT-Demucs 6-Stem."),
+                ),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.0))
+                .child(crate::components::controls::success_badge(
+                    t,
+                    "MPS (Apple Silicon)",
+                ))
+                .child(accent_badge(t, "Beat This! final0"))
+                .child(secondary_btn_visual(t, "Folders"))
+                .child(
+                    div()
+                        .id("songs-add-song-btn")
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.songs_mixer_open = true;
+                            cx.notify();
+                        }))
+                        .child(primary_btn_visual(t, "+  Add Song")),
+                ),
+        );
+
+    let library_card = panel_card(t)
+        .p(px(0.0))
+        .overflow_hidden()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .w_full()
+                .px(px(16.0))
+                .py(px(12.0))
+                .border_b_1()
+                .border_color(t.border_subtle)
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(t.text_primary)
+                                .child("Songs Library"),
+                        )
+                        .child(crate::components::controls::neutral_badge(t, "1 song")),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.text_muted)
+                        .child("Click any song to open full-screen · Right-click to edit song & artist metadata"),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .px(px(16.0))
+                .py(px(8.0))
+                .border_b_1()
+                .border_color(t.border_subtle)
+                .flex()
+                .flex_row()
+                .font_family(crate::theme::MONO_FONT)
+                .text_size(px(10.0))
+                .text_color(t.text_muted)
+                .child(div().flex_1().min_w(px(220.0)).child("SONG"))
+                .child(div().w(px(210.0)).child("PIPELINE & STEMS"))
+                .child(div().w(px(140.0)).child("TEMPO & LENGTH"))
+                .child(div().w(px(140.0)).child("ADDED")),
+        )
+        .child(
+            div()
+                .id("songs-open-row-0")
+                .w_full()
+                .px(px(16.0))
+                .py(px(14.0))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.songs_mixer_open = true;
+                    cx.notify();
+                }))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(12.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(220.0))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(
+                            div()
+                                .size(px(52.0))
+                                .flex_shrink_0()
+                                .rounded(px(8.0))
+                                .bg(t.surface_elevated)
+                                .border_1()
+                                .border_color(t.border_subtle)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .size(px(18.0))
+                                        .rounded(px(9.0))
+                                        .border_2()
+                                        .border_color(t.text_muted),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.0))
+                                .child(
+                                    div()
+                                        .text_size(px(13.5))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(t.text_primary)
+                                        .child(SharedString::from(song.title.clone())),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(t.text_secondary)
+                                        .child("Guitarist Tools Studio · Desktop Multi-Track"),
+                                )
+                                .child(
+                                    div()
+                                        .flex()
+                                        .flex_row()
+                                        .gap(px(6.0))
+                                        .child(crate::components::controls::success_badge(t, "Ready"))
+                                        .child(crate::components::controls::neutral_badge(
+                                            t,
+                                            "Lead / Rhythm Split",
+                                        )),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(210.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.text_primary)
+                                .child("MDX-Net HQ4 + HT-Demucs 6s"),
+                        )
+                        .child(
+                            div()
+                                .font_family(crate::theme::MONO_FONT)
+                                .text_size(px(11.0))
+                                .text_color(t.text_muted)
+                                .child(SharedString::from(format!(
+                                    "{} stems · WAV",
+                                    song.stems.len()
+                                ))),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(140.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
+                        .child(
+                            div()
+                                .font_family(crate::theme::MONO_FONT)
+                                .text_size(px(12.5))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(t.text_primary)
+                                .child(SharedString::from(format!("{mins}:{secs:02}"))),
+                        )
+                        .child(
+                            div()
+                                .font_family(crate::theme::MONO_FONT)
+                                .text_size(px(11.0))
+                                .text_color(t.text_muted)
+                                .child(SharedString::from(format!("{} BPM · 4/4", song.bpm))),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(140.0))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .child(secondary_btn_visual(t, "↗ Open")),
+                ),
+        );
+
+    div()
+        .w_full()
+        .max_w(px(1120.0))
+        .mx_auto()
+        .flex()
+        .flex_col()
+        .gap(px(16.0))
+        .child(header)
+        .child(library_card)
 }
 
 #[expect(
@@ -302,13 +563,30 @@ fn render_desktop_songs_studio(
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .child(eyebrow_text(
-                            t,
-                            "Studio · Local Multi-Track Songs & Stem Mixer",
-                        ))
-                        .child(page_title(t, song.title.clone())),
+                        .flex_row()
+                        .items_center()
+                        .gap(px(12.0))
+                        .child(
+                            div()
+                                .id("songs-back-to-lib")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.songs_mixer_open = false;
+                                    cx.notify();
+                                }))
+                                .child(secondary_btn_visual(t, "← Back to Songs")),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.0))
+                                .child(eyebrow_text(
+                                    t,
+                                    "Studio · Local Multi-Track Songs & Stem Mixer",
+                                ))
+                                .child(page_title(t, song.title.clone())),
+                        ),
                 )
                 .child(
                     div()

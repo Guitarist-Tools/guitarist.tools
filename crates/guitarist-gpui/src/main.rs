@@ -13,6 +13,7 @@ struct CliOptions {
     screenshot: Option<PathBuf>,
     width: f32,
     height: f32,
+    jam_ready: bool,
 }
 
 fn parse_cli() -> CliOptions {
@@ -23,6 +24,7 @@ fn parse_cli() -> CliOptions {
         screenshot: None,
         width: 1280.0,
         height: 860.0,
+        jam_ready: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -66,6 +68,9 @@ fn parse_cli() -> CliOptions {
                     opts.height = h.clamp(500.0, 2200.0);
                 }
             }
+            "--jam-ready" => {
+                opts.jam_ready = true;
+            }
             _ => {}
         }
     }
@@ -95,9 +100,19 @@ fn run_headless_screenshot(opts: &CliOptions, out_path: &PathBuf) -> Result<(), 
     let route = opts.route;
     let theme = opts.theme;
     let platform = opts.platform;
+    let jam_ready = opts.jam_ready;
     let win = cx
         .open_window(win_size, move |_, cx| {
-            cx.new(|_| GuitaristGpuiApp::new(route, theme, platform))
+            cx.new(|_| {
+                let mut app = GuitaristGpuiApp::new(route, theme, platform);
+                if jam_ready {
+                    app.jam_status.python_ready = true;
+                    app.jam_status.model_installed = true;
+                    app.jam_status.model_bytes = 3_400_000_000;
+                    app.jam_status.worker_warm = true;
+                }
+                app
+            })
         })
         .map_err(|e| format!("Failed to open headless GPUI window: {e}"))?;
 

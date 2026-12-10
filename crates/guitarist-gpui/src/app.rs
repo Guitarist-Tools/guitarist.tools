@@ -3,7 +3,12 @@
 
 use gpui::{Context, Render, Window, div, prelude::*, px};
 use guitarist_core::capabilities::{PlatformKind, RuntimeCapabilities};
+use guitarist_core::chords::{
+    ChordBuildMode, ChordPalette, ChordSequence, ChordSpacing, default_dm_f_sequence,
+    example_minor_ii_v_sequence, generate_chord_shapes,
+};
 use guitarist_core::exercises::{ExerciseId, RhythmPattern, exercise_spec};
+use guitarist_core::jam::{JamEngineStatus, JamMetrics};
 use guitarist_core::music::{InstrumentKind, default_tuning_for};
 use guitarist_core::scales::{CagedShape, SCALE_CATALOG};
 use guitarist_core::songs::{SongProject, demo_song_project};
@@ -15,11 +20,11 @@ use guitarist_core::workouts::{BUILDER_LIBRARY, PracticeRoutine, RoutineStep};
 use crate::audio_service::AudioService;
 use crate::components::modals::{render_command_palette, render_shortcuts_modal};
 use crate::pages::{
-    exercises::render_exercises_page, rig_builder::render_rig_builder_page,
-    scale_explorer::render_scale_explorer_page, session::render_session_page,
-    settings::render_settings_page, songs::render_songs_page, statistics::render_statistics_page,
-    tabs::render_tabs_page, today::render_today_page, tools::render_tools_page,
-    workouts::render_workouts_page,
+    chords::render_chords_page, exercises::render_exercises_page, jam::render_jam_page,
+    rig_builder::render_rig_builder_page, scale_explorer::render_scale_explorer_page,
+    session::render_session_page, settings::render_settings_page, songs::render_songs_page,
+    statistics::render_statistics_page, tabs::render_tabs_page, today::render_today_page,
+    tools::render_tools_page, workouts::render_workouts_page,
 };
 use crate::shell::{Route, render_mobile_bottom_bar, render_mobile_header, render_sidebar};
 use crate::theme::{ThemeMode, ThemeTokens};
@@ -72,12 +77,31 @@ pub struct GuitaristGpuiApp {
     pub session_caged_shape: CagedShape,
     // Desktop Songs Studio state
     pub song_project: SongProject,
+    pub songs_mixer_open: bool,
+    // AI Jam Mode state (Google Magenta RealTime 3)
+    pub jam_status: JamEngineStatus,
+    pub jam_metrics: JamMetrics,
+    pub jam_advanced_open: bool,
+    // Chords Builder & Sequence state
+    pub chord_sequence: ChordSequence,
+    pub active_chord_step: usize,
+    pub chord_palette: ChordPalette,
+    pub chord_mode: ChordBuildMode,
+    // Advanced 24-Fret Scale Explorer state
+    pub scale_explorer_category: usize,
+    pub scale_explorer_key: u8,
+    pub scale_explorer_mode: usize,
+    pub scale_explorer_position: usize,
+    pub scale_chord_tone_mask: u8,
+    // Exercises Play/Rest cycle
+    pub exercise_cycle_idx: usize,
 }
 
 impl GuitaristGpuiApp {
     /// Creates a new `GuitaristGpuiApp` for the given initial route, theme, and platform profile.
     pub fn new(route: Route, theme_mode: ThemeMode, platform: PlatformKind) -> Self {
         let capabilities = RuntimeCapabilities::for_platform(platform);
+        let jam_status = JamEngineStatus::detect_local(capabilities.is_track_extraction_available);
         let store = PracticeStore {
             buffer_frames: capabilities.default_buffer_frames,
             appearance: match theme_mode {
@@ -123,6 +147,20 @@ impl GuitaristGpuiApp {
             session_remaining_secs: 600,
             session_caged_shape: CagedShape::C,
             song_project: demo_song_project(),
+            songs_mixer_open: false,
+            jam_status,
+            jam_metrics: JamMetrics::default(),
+            jam_advanced_open: false,
+            chord_sequence: default_dm_f_sequence(),
+            active_chord_step: 0,
+            chord_palette: ChordPalette::Classic,
+            chord_mode: ChordBuildMode::Chord,
+            scale_explorer_category: 0,
+            scale_explorer_key: 0, // C Ionian (Major)
+            scale_explorer_mode: 0,
+            scale_explorer_position: 0,
+            scale_chord_tone_mask: 0b000_1111, // 1 3 5 7
+            exercise_cycle_idx: 1,
         }
     }
 
@@ -449,6 +487,148 @@ impl GuitaristGpuiApp {
         self.selected_scale_id = SCALE_CATALOG[next].id.to_string();
         cx.notify();
     }
+
+    pub fn toggle_jam_running(&mut self, cx: &mut Context<'_, Self>) {
+        self.jam_status.running = !self.jam_status.running;
+        if self.jam_status.running {
+            self.jam_status.worker_warm = true;
+            self.jam_metrics = JamMetrics {
+                input_rms_db: -31.8,
+                output_rms_db: -18.4,
+                step_ms: 21.4,
+                rtf: 0.54,
+                frames_generated: 48,
+                underruns: 0,
+            };
+        } else {
+            self.jam_metrics = JamMetrics::default();
+        }
+        cx.notify();
+    }
+
+    pub fn cycle_chord_example(&mut self, cx: &mut Context<'_, Self>) {
+        if self.chord_sequence.id == "seq-dm-f" {
+            self.chord_sequence = example_minor_ii_v_sequence();
+        } else {
+            self.chord_sequence = default_dm_f_sequence();
+        }
+        self.active_chord_step = 0;
+        cx.notify();
+    }
+
+    pub fn save_chord_sequence(&mut self, cx: &mut Context<'_, Self>) {
+        let seq = self.chord_sequence.clone();
+        if let Some(existing) = self
+            .store
+            .chord_sequences
+            .iter_mut()
+            .find(|s| s.id == seq.id)
+        {
+            *existing = seq;
+        } else {
+            self.store.chord_sequences.push(seq);
+        }
+        cx.notify();
+    }
+
+    pub fn add_chord_step(&mut self, cx: &mut Context<'_, Self>) {
+        let idx = self
+            .active_chord_step
+            .min(self.chord_sequence.steps.len().saturating_sub(1));
+        if let Some(mut cloned) = self.chord_sequence.steps.get(idx).cloned() {
+            cloned.id = format!("step-{}", self.chord_sequence.steps.len() + 1);
+            self.chord_sequence.steps.insert(idx + 1, cloned);
+            self.active_chord_step = idx + 1;
+        }
+        cx.notify();
+    }
+
+    pub fn move_chord_step(&mut self, delta: isize, cx: &mut Context<'_, Self>) {
+        let len = self.chord_sequence.steps.len();
+        if len < 2 {
+            return;
+        }
+        let target = self.active_chord_step.saturating_add_signed(delta);
+        if target < len && target != self.active_chord_step {
+            self.chord_sequence
+                .steps
+                .swap(self.active_chord_step, target);
+            self.active_chord_step = target;
+        }
+        cx.notify();
+    }
+
+    pub fn remove_chord_step(&mut self, cx: &mut Context<'_, Self>) {
+        if self.chord_sequence.steps.len() < 2 {
+            return;
+        }
+        if self.active_chord_step < self.chord_sequence.steps.len() {
+            self.chord_sequence.steps.remove(self.active_chord_step);
+            self.active_chord_step = self
+                .active_chord_step
+                .min(self.chord_sequence.steps.len().saturating_sub(1));
+        }
+        cx.notify();
+    }
+
+    pub fn set_active_chord_quality(&mut self, quality_id: &str, cx: &mut Context<'_, Self>) {
+        let tuning_id = self.chord_sequence.tuning_id.clone();
+        if let Some(step) = self.chord_sequence.steps.get_mut(self.active_chord_step) {
+            step.quality_id = quality_id.to_string();
+            step.inversion = 0;
+            step.shape_index = 0;
+            let shapes = generate_chord_shapes(step, &tuning_id);
+            if let Some(first) = shapes.first() {
+                step.frets.clone_from(first);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn cycle_active_chord_root(&mut self, cx: &mut Context<'_, Self>) {
+        let tuning_id = self.chord_sequence.tuning_id.clone();
+        if let Some(step) = self.chord_sequence.steps.get_mut(self.active_chord_step) {
+            step.root_pc = (step.root_pc + 1) % 12;
+            step.shape_index = 0;
+            let shapes = generate_chord_shapes(step, &tuning_id);
+            if let Some(first) = shapes.first() {
+                step.frets.clone_from(first);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn cycle_active_chord_inversion(&mut self, cx: &mut Context<'_, Self>) {
+        let tuning_id = self.chord_sequence.tuning_id.clone();
+        if let Some(step) = self.chord_sequence.steps.get_mut(self.active_chord_step) {
+            step.inversion = (step.inversion + 1) % 3;
+            step.shape_index = 0;
+            let shapes = generate_chord_shapes(step, &tuning_id);
+            if let Some(first) = shapes.first() {
+                step.frets.clone_from(first);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn set_active_chord_spacing(&mut self, spacing: ChordSpacing, cx: &mut Context<'_, Self>) {
+        if let Some(step) = self.chord_sequence.steps.get_mut(self.active_chord_step) {
+            step.spacing = spacing;
+        }
+        cx.notify();
+    }
+
+    pub fn cycle_chord_shape(&mut self, cx: &mut Context<'_, Self>) {
+        let tuning_id = self.chord_sequence.tuning_id.clone();
+        if let Some(step) = self.chord_sequence.steps.get_mut(self.active_chord_step) {
+            let shapes = generate_chord_shapes(step, &tuning_id);
+            if !shapes.is_empty() {
+                step.shape_index = (step.shape_index + 1) % shapes.len();
+                step.frets.clone_from(&shapes[step.shape_index]);
+            }
+        }
+        cx.notify();
+    }
 }
 
 impl Render for GuitaristGpuiApp {
@@ -465,8 +645,10 @@ impl Render for GuitaristGpuiApp {
             Route::Tabs => render_tabs_page(&t, self, cx),
             Route::Statistics => render_statistics_page(&t, self, cx),
             Route::ScaleExplorer => render_scale_explorer_page(&t, self, cx),
+            Route::Chords => render_chords_page(&t, self, cx),
             Route::RigBuilder => render_rig_builder_page(&t, self, cx),
             Route::Songs => render_songs_page(&t, self, cx),
+            Route::Jam => render_jam_page(&t, self, cx),
             Route::Tools => render_tools_page(&t, self, cx),
             Route::Settings => render_settings_page(&t, self, cx),
             Route::Session => render_session_page(&t, self, cx),

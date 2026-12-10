@@ -6,7 +6,6 @@ use guitarist_core::rig::PedalRail;
 use crate::app::GuitaristGpuiApp;
 use crate::components::controls::{
     danger_btn_visual, neutral_badge, primary_btn_visual, secondary_btn_visual, select_box_visual,
-    success_badge,
 };
 use crate::components::rig_hardware::{
     render_add_slot, render_amp_head, render_speaker_cab, render_stompbox,
@@ -60,52 +59,123 @@ pub fn render_rig_builder_page(
                 .child(primary_btn_visual(t, "▸  Audition Riff")),
         );
 
-    // Live Play Banner (Desktop/Mobile live `rig-core` toggle vs Web constrained notice)
+    // Live Play Banner matching `main`'s compact single-row Desktop live strip vs Web constrained notice
     let live_banner = if app.capabilities.is_live_rig_available {
+        let latency_label = if audio.running {
+            format!("{:.1} ms", audio.round_trip_ms)
+        } else {
+            "— ms".to_string()
+        };
         panel_card(t)
-            .py(px(12.0))
+            .py(px(10.0))
             .flex()
             .flex_row()
+            .flex_wrap()
             .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(10.0))
-                    .child(if audio.running {
-                        success_badge(t, "Live Engine Active")
-                    } else {
-                        neutral_badge(
-                            t,
-                            format!("{} Ready", app.capabilities.platform.driver_label()),
-                        )
-                    })
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .text_color(t.text_secondary)
-                            .child(SharedString::from(format!(
-                                "Input: {} · {} frames",
-                                audio.input_device_name, app.store.buffer_frames
-                            ))),
-                    ),
-            )
+            .gap(px(12.0))
             .child(
                 div()
                     .id("rig-play-live-btn")
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_live_audio(cx)))
-                    .child(primary_btn_visual(
-                        t,
-                        if audio.running {
-                            "■  Stop Live Rig"
-                        } else {
-                            "▷  Play Live"
-                        },
-                    )),
+                    .child(if audio.running {
+                        primary_btn_visual(t, "■  Stop Live")
+                    } else {
+                        secondary_btn_visual(t, "▷  Play Live")
+                    }),
             )
+            .child(
+                div()
+                    .px(px(10.0))
+                    .py(px(4.0))
+                    .rounded(px(999.0))
+                    .bg(t.surface_sunken)
+                    .border_1()
+                    .border_color(t.border_subtle)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(div().size(px(6.0)).rounded(px(3.0)).bg(if audio.running {
+                        t.status_success
+                    } else {
+                        t.text_muted
+                    }))
+                    .child(
+                        div()
+                            .font_family(crate::theme::MONO_FONT)
+                            .text_size(px(11.0))
+                            .text_color(t.text_secondary)
+                            .child(SharedString::from(latency_label)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(120.0))
+                    .h(px(6.0))
+                    .rounded(px(3.0))
+                    .bg(t.surface_sunken)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .h_full()
+                            .w(gpui::relative((audio.rms * 4.0).clamp(0.02, 1.0)))
+                            .bg(t.status_warning),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.text_secondary)
+                            .child("Trim"),
+                    )
+                    .child(
+                        div()
+                            .w(px(86.0))
+                            .child(crate::components::controls::slider_bar_visual(t, 0.5)),
+                    )
+                    .child(
+                        div()
+                            .font_family(crate::theme::MONO_FONT)
+                            .text_size(px(11.0))
+                            .text_color(t.text_secondary)
+                            .child("0.0 dB"),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(div().size(px(6.0)).rounded(px(3.0)).bg(t.status_success))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(t.text_secondary)
+                            .child("Gate"),
+                    )
+                    .child(
+                        div()
+                            .w(px(86.0))
+                            .child(crate::components::controls::slider_bar_visual(t, 0.44)),
+                    )
+                    .child(
+                        div()
+                            .font_family(crate::theme::MONO_FONT)
+                            .text_size(px(11.0))
+                            .text_color(t.text_secondary)
+                            .child("-56 dB"),
+                    ),
+            )
+            .child(secondary_btn_visual(t, "Audio"))
     } else {
         panel_card(t).py(px(14.0)).child(
             div()
@@ -171,9 +241,11 @@ pub fn render_rig_builder_page(
                         .child(SharedString::from(rig.name.clone())),
                 ),
         )
-        .child(primary_btn_visual(t, "Save Rig"))
+        .child(secondary_btn_visual(t, "Save Rig"))
         .child(secondary_btn_visual(t, "Save As New"))
-        .child(danger_btn_visual(t, "× Delete"));
+        .child(secondary_btn_visual(t, "Import"))
+        .child(secondary_btn_visual(t, "Export"))
+        .child(danger_btn_visual(t, "Delete"));
 
     // Signal Chain summary bar
     let chain_bar = panel_card(t)

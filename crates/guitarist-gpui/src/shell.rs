@@ -19,8 +19,10 @@ pub enum Route {
     Tabs,
     Statistics,
     ScaleExplorer,
+    Chords,
     RigBuilder,
     Songs,
+    Jam,
     Tools,
     Settings,
     Session,
@@ -35,23 +37,27 @@ impl Route {
         Self::Statistics,
     ];
 
-    pub const STUDIO_GROUP: [Self; 5] = [
+    pub const STUDIO_GROUP: [Self; 7] = [
         Self::ScaleExplorer,
+        Self::Chords,
         Self::RigBuilder,
         Self::Songs,
+        Self::Jam,
         Self::Tools,
         Self::Settings,
     ];
 
-    pub const ALL_PRIMARY: [Self; 10] = [
+    pub const ALL_PRIMARY: [Self; 12] = [
         Self::Today,
         Self::Exercises,
         Self::Builder,
         Self::Tabs,
         Self::Statistics,
         Self::ScaleExplorer,
+        Self::Chords,
         Self::RigBuilder,
         Self::Songs,
+        Self::Jam,
         Self::Tools,
         Self::Settings,
     ];
@@ -63,8 +69,10 @@ impl Route {
             "tabs" | "tab-builder" => Self::Tabs,
             "statistics" | "stats" => Self::Statistics,
             "scale-explorer" | "scales" => Self::ScaleExplorer,
+            "chords" => Self::Chords,
             "rig" | "rig-builder" => Self::RigBuilder,
             "songs" | "track-extraction" => Self::Songs,
+            "jam" | "ai-jam" => Self::Jam,
             "tools" => Self::Tools,
             "settings" | "i18n" => Self::Settings,
             "session" => Self::Session,
@@ -80,8 +88,10 @@ impl Route {
             Self::Tabs => "tabs",
             Self::Statistics => "statistics",
             Self::ScaleExplorer => "scale-explorer",
+            Self::Chords => "chords",
             Self::RigBuilder => "rig-builder",
             Self::Songs => "songs",
+            Self::Jam => "jam",
             Self::Tools => "tools",
             Self::Settings => "settings",
             Self::Session => "session",
@@ -96,8 +106,10 @@ impl Route {
             Self::Tabs => "Tabs",
             Self::Statistics => "Statistics",
             Self::ScaleExplorer => "Scale Explorer",
+            Self::Chords => "Chords",
             Self::RigBuilder => "Rig Builder",
             Self::Songs => "Songs",
+            Self::Jam => "AI Jam",
             Self::Tools => "Tools",
             Self::Settings => "Settings",
             Self::Session => "Session",
@@ -112,8 +124,10 @@ impl Route {
             Self::Tabs => "nav.tabs",
             Self::Statistics => "nav.statistics",
             Self::ScaleExplorer => "nav.scaleExplorer",
+            Self::Chords => "nav.chords",
             Self::RigBuilder => "nav.rigBuilder",
             Self::Songs => "nav.songs",
+            Self::Jam => "nav.jam",
             Self::Tools => "nav.tools",
             Self::Settings => "nav.settings",
             Self::Session => "route.session",
@@ -129,9 +143,13 @@ impl Route {
             | Self::Tabs
             | Self::Statistics
             | Self::Session => "Practice",
-            Self::ScaleExplorer | Self::RigBuilder | Self::Songs | Self::Tools | Self::Settings => {
-                "Studio"
-            }
+            Self::ScaleExplorer
+            | Self::Chords
+            | Self::RigBuilder
+            | Self::Songs
+            | Self::Jam
+            | Self::Tools
+            | Self::Settings => "Studio",
         }
     }
 
@@ -143,9 +161,10 @@ impl Route {
             Self::Tabs => "♬",
             Self::Statistics => "▤",
             Self::ScaleExplorer => "▥",
+            Self::Chords | Self::Tools => "⊞",
             Self::RigBuilder => "⟐",
             Self::Songs => "◎",
-            Self::Tools => "⊞",
+            Self::Jam => "✦",
             Self::Settings => "⚙",
             Self::Session => "●",
         }
@@ -242,6 +261,46 @@ fn render_route_icon(route: Route, color: gpui::Hsla) -> Div {
                     .border_1()
                     .border_color(color),
             ),
+        Route::Chords => box16()
+            .flex_col()
+            .gap(px(1.5))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(1.5))
+                    .child(div().size(px(3.0)).bg(color).rounded(px(0.5)))
+                    .child(
+                        div()
+                            .size(px(3.0))
+                            .border_1()
+                            .border_color(color)
+                            .rounded(px(0.5)),
+                    )
+                    .child(div().size(px(3.0)).bg(color).rounded(px(0.5))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .gap(px(1.5))
+                    .child(
+                        div()
+                            .size(px(3.0))
+                            .border_1()
+                            .border_color(color)
+                            .rounded(px(0.5)),
+                    )
+                    .child(div().size(px(3.0)).bg(color).rounded(px(0.5)))
+                    .child(
+                        div()
+                            .size(px(3.0))
+                            .border_1()
+                            .border_color(color)
+                            .rounded(px(0.5)),
+                    ),
+            ),
+        Route::Jam => box16().text_size(px(13.0)).text_color(color).child("✦"),
         Route::Songs => box16().child(
             div()
                 .size(px(11.0))
@@ -655,7 +714,8 @@ fn render_nav_group(
     for &route in routes {
         let is_active = route == active;
         let id = SharedString::from(format!("nav-{}", route.slug()));
-        let show_badge = !collapsed && route == Route::Songs && show_desktop_badge_on_songs;
+        let show_badge =
+            !collapsed && matches!(route, Route::Songs | Route::Jam) && show_desktop_badge_on_songs;
 
         list = list.child(
             div()

@@ -1,6 +1,6 @@
-//! All 11 full-parity GPUI pages mirroring `src/pages/*.tsx`.
-
+pub mod chords;
 pub mod exercises;
+pub mod jam;
 pub mod rig_builder;
 pub mod scale_explorer;
 pub mod session;

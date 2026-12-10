@@ -8,7 +8,11 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 
 const LOCALES = ['en', 'bg', 'de', 'es', 'fr', 'hi', 'ja', 'ko', 'pt', 'ru', 'zh'];
-const SRC_DIR = resolve(process.cwd(), 'src/i18n/locales');
+const srcArgIdx = process.argv.indexOf('--src-dir');
+const SRC_DIR =
+  srcArgIdx !== -1 && process.argv[srcArgIdx + 1]
+    ? resolve(process.argv[srcArgIdx + 1])
+    : resolve(process.cwd(), 'src/i18n/locales');
 const OUT_DIR = resolve(process.cwd(), 'crates/guitarist-core/locales');
 
 mkdirSync(OUT_DIR, { recursive: true });

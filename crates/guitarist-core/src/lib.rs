@@ -5,8 +5,10 @@
 //! constrained GPUI WebAssembly app.
 
 pub mod capabilities;
+pub mod chords;
 pub mod exercises;
 pub mod i18n;
+pub mod jam;
 pub mod music;
 pub mod pitch;
 pub mod rig;

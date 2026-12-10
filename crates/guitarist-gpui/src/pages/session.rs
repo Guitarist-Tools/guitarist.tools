@@ -336,6 +336,46 @@ pub fn render_session_page(
                                 )
                                 .child(secondary_btn_visual(t, format!("Log {bpm}"))),
                         ),
+                ),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .justify_between()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .gap(px(4.0))
+                        .child(segment_item_visual(
+                            t,
+                            "1/4",
+                            app.metronome_subdiv == "1/4",
+                            false,
+                        ))
+                        .child(segment_item_visual(
+                            t,
+                            "1/8",
+                            app.metronome_subdiv == "1/8",
+                            false,
+                        ))
+                        .child(segment_item_visual(
+                            t,
+                            "1/8T",
+                            app.metronome_subdiv == "1/8T",
+                            false,
+                        ))
+                        .child(segment_item_visual(
+                            t,
+                            "1/16",
+                            app.metronome_subdiv == "1/16",
+                            false,
+                        )),
                 )
                 .child(
                     div()

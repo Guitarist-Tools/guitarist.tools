@@ -171,7 +171,14 @@ pub fn render_exercises_page(
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .child(accent_badge(t, active_spec.badge))
+                .child(if app.capabilities.is_native_audio {
+                    crate::components::controls::success_badge(
+                        t,
+                        format!("Native Rust {}", app.capabilities.platform.driver_label()),
+                    )
+                } else {
+                    accent_badge(t, active_spec.badge)
+                })
                 .child(neutral_badge(
                     t,
                     format!("Goal {} BPM", active_spec.goal_bpm),
@@ -213,6 +220,7 @@ pub fn render_exercises_page(
 
     let audio_card = panel_card(t)
         .flex_1()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
         .gap(px(12.0))
@@ -221,10 +229,14 @@ pub fn render_exercises_page(
                 .w_full()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_start()
                 .justify_between()
+                .gap(px(8.0))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w(px(140.0))
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
@@ -233,13 +245,21 @@ pub fn render_exercises_page(
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.text_primary)
-                                .child("Guitar Audio Input"),
+                                .child(if app.capabilities.is_native_audio {
+                                    "Audio Interface Routing"
+                                } else {
+                                    "Guitar Audio Input"
+                                }),
                         )
                         .child(
                             div()
                                 .text_size(px(11.5))
                                 .text_color(t.text_secondary)
-                                .child("Connect USB-C interface, amp modeler, or mic."),
+                                .child(if app.capabilities.is_native_audio {
+                                    "Direct native CoreAudio — works with any amp modeler or USB interface."
+                                } else {
+                                    "Connect USB-C interface, amp modeler, or mic."
+                                }),
                         ),
                 )
                 .child(
@@ -400,6 +420,7 @@ pub fn render_exercises_page(
     let bpm_frac = ((bpm.saturating_sub(30)) as f32 / 250.0).clamp(0.0, 1.0);
     let metronome_card = panel_card(t)
         .flex_1()
+        .min_w(px(0.0))
         .flex()
         .flex_col()
         .justify_between()
@@ -409,10 +430,14 @@ pub fn render_exercises_page(
                 .w_full()
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .items_start()
                 .justify_between()
+                .gap(px(8.0))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w(px(120.0))
                         .flex()
                         .flex_col()
                         .gap(px(2.0))
@@ -421,13 +446,21 @@ pub fn render_exercises_page(
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(t.text_primary)
-                                .child("Metronome Lock"),
+                                .child(if app.capabilities.is_native_audio {
+                                    "Hardware Metronome Lock"
+                                } else {
+                                    "Metronome Lock"
+                                }),
                         )
                         .child(
                             div()
                                 .text_size(px(11.5))
                                 .text_color(t.text_secondary)
-                                .child("Press Spacebar to start/stop click."),
+                                .child(if app.capabilities.is_native_audio {
+                                    "Rendered sample-accurately inside the native Rust audio callback."
+                                } else {
+                                    "Press Spacebar to start/stop click."
+                                }),
                         ),
                 )
                 .child(sound_pills),
@@ -491,6 +524,31 @@ pub fn render_exercises_page(
                         .child("Click Subdivision"),
                 )
                 .child(subdiv_pills),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .text_size(px(11.5))
+                        .text_color(t.text_secondary)
+                        .child("Play / Rest Cycle"),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap(px(5.0))
+                        .child(segment_item_visual(t, "Continuous", app.exercise_cycle_idx == 0, false))
+                        .child(segment_item_visual(t, "2 Play · 1 Rest", app.exercise_cycle_idx == 1, false))
+                        .child(segment_item_visual(t, "2 Play · 2 Rest", app.exercise_cycle_idx == 2, false))
+                        .child(segment_item_visual(t, "4 Play · 1 Rest", app.exercise_cycle_idx == 3, false)),
+                ),
         )
         .child(
             div()

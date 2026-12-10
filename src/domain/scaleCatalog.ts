@@ -127,7 +127,7 @@ export interface NamedScaleSpec {
   readonly distinctCollections?: number;
 }
 
-export const SYMMETRIC_SCALES: Readonly<Record<SymmetricScaleId, NamedScaleSpec>> = {
+export const SYMMETRIC_SCALES = {
   'whole-tone': {
     id: 'whole-tone',
     name: 'Whole Tone',
@@ -152,7 +152,17 @@ export const SYMMETRIC_SCALES: Readonly<Record<SymmetricScaleId, NamedScaleSpec>
     formula: '1 2 ♭3 4 ♭5 ♭6 6 7',
     distinctCollections: 3,
   },
-};
+} as const satisfies Readonly<Record<SymmetricScaleId, NamedScaleSpec>>;
+
+/** Roots that preserve both the collection's pitches and the selected interval pattern. */
+export function getSymmetricCollectionRoots(
+  variant: SymmetricScaleId,
+  collectionIndex: 0 | 1 | 2,
+): number[] {
+  const step = SYMMETRIC_SCALES[variant].distinctCollections;
+  const firstRoot = collectionIndex % step;
+  return Array.from({ length: 12 / step }, (_, i) => firstRoot + i * step);
+}
 
 export const PENTATONIC_SCALES: Readonly<Record<PentatonicVariantId, NamedScaleSpec>> = {
   major: {
@@ -252,6 +262,10 @@ export function formatPitchClassName(
   if (style === 'sharps') return SHARP_NAMES[norm]!;
   if (style === 'flats') return FLAT_NAMES[norm]!;
   return preferFlatsInAuto ? FLAT_NAMES[norm]! : SHARP_NAMES[norm]!;
+}
+
+export function formatSymmetricRootName(pc: number, style: AccidentalStyle = 'auto'): string {
+  return formatPitchClassName(pc, style, pc !== 6 && MAJOR_FLAT_ROOTS.has(pc));
 }
 
 function getLetterIndexForNoteName(name: string): number {
@@ -425,7 +439,7 @@ export function resolveHarmonicCollection(
 
     case 'symmetric': {
       const spec = SYMMETRIC_SCALES[selection.variant];
-      const maxCollections = spec.distinctCollections ?? 2;
+      const maxCollections = spec.distinctCollections;
       const colIdx = ((selection.collectionIndex % maxCollections) + maxCollections) % maxCollections;
       const rootPc = selection.rootPc !== undefined ? ((selection.rootPc % 12) + 12) % 12 : colIdx;
       const effectiveColIdx = selection.rootPc !== undefined ? rootPc % maxCollections : colIdx;
@@ -437,6 +451,7 @@ export function resolveHarmonicCollection(
         displayName: spec.name,
         formula: spec.formula,
         accidentalStyle,
+        rootNameOverride: formatSymmetricRootName(rootPc),
         parentTitle: `Collection ${effectiveColIdx + 1} of ${maxCollections}`,
       });
     }
@@ -544,7 +559,7 @@ export function normalizeHarmonicSelection(raw: unknown): HarmonicSelection {
   if (r.kind === 'symmetric') {
     const variant: SymmetricScaleId =
       r.variant === 'whole-tone' || r.variant === 'diminished-wh' ? r.variant : 'diminished-hw';
-    const maxCols = SYMMETRIC_SCALES[variant].distinctCollections ?? 2;
+    const maxCols = SYMMETRIC_SCALES[variant].distinctCollections;
     const rawCol = typeof r.collectionIndex === 'number' && Number.isFinite(r.collectionIndex) ? Math.round(r.collectionIndex) : 0;
     const collectionIndex = (((rawCol % maxCols) + maxCols) % maxCols) as 0 | 1 | 2;
     return {

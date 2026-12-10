@@ -14,6 +14,8 @@ import {
   SCALE_FAMILIES,
   SYMMETRIC_SCALES,
   formatPitchClassName,
+  formatSymmetricRootName,
+  getSymmetricCollectionRoots,
 } from '../../domain/scaleCatalog';
 import { useI18n } from '../../i18n/useI18n';
 import { ExplorerRadioGroup, type RadioOption } from './ExplorerRadioGroup';
@@ -23,17 +25,28 @@ interface PitchClassSelectProps {
   readonly label: string;
   readonly value: number;
   readonly accidentalStyle: AccidentalStyle;
+  readonly pitchClasses?: readonly number[];
+  readonly formatName?: (pc: number, style: AccidentalStyle) => string;
   readonly onChange: (pc: number) => void;
 }
 
-function PitchClassSelect({ label, value, accidentalStyle, onChange }: PitchClassSelectProps) {
+const CHROMATIC_PITCH_CLASSES = Array.from({ length: 12 }, (_, pc) => pc);
+
+function PitchClassSelect({
+  label,
+  value,
+  accidentalStyle,
+  pitchClasses = CHROMATIC_PITCH_CLASSES,
+  formatName = formatPitchClassName,
+  onChange,
+}: PitchClassSelectProps) {
   return (
     <label className={styles.selectField}>
       <span>{label}</span>
       <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
-        {Array.from({ length: 12 }, (_, pc) => (
+        {pitchClasses.map((pc) => (
           <option key={pc} value={pc}>
-            {formatPitchClassName(pc, accidentalStyle)}
+            {formatName(pc, accidentalStyle)}
           </option>
         ))}
       </select>
@@ -55,7 +68,7 @@ export function AdvancedHarmonicControls({
   onUpdateExplorer,
 }: AdvancedHarmonicControlsProps) {
   const { t } = useI18n();
-  const symmetricCount = SYMMETRIC_SCALES[explorer.symmetricVariant].distinctCollections ?? 2;
+  const symmetricCount = SYMMETRIC_SCALES[explorer.symmetricVariant].distinctCollections;
   const activeSymmetricCollection = (explorer.symmetricCollection % symmetricCount) as 0 | 1 | 2;
   const isPentMajMin =
     explorer.pentatonicVariant === 'major' || explorer.pentatonicVariant === 'minor';
@@ -126,6 +139,7 @@ export function AdvancedHarmonicControls({
                 onUpdateExplorer({
                   symmetricVariant: e.target.value as SymmetricScaleId,
                   symmetricCollection: 0,
+                  symmetricRootPc: undefined,
                 })
               }
             >
@@ -144,6 +158,14 @@ export function AdvancedHarmonicControls({
             onChange={(colIdx) =>
               onUpdateExplorer({ symmetricCollection: colIdx as 0 | 1 | 2 })
             }
+          />
+          <PitchClassSelect
+            label={t('fretboard.root')}
+            value={explorer.symmetricRootPc ?? activeSymmetricCollection}
+            pitchClasses={getSymmetricCollectionRoots(explorer.symmetricVariant, explorer.symmetricCollection)}
+            accidentalStyle={explorer.accidentalStyle}
+            formatName={formatSymmetricRootName}
+            onChange={(symmetricRootPc) => onUpdateExplorer({ symmetricRootPc })}
           />
         </>
       )}

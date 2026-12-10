@@ -27,6 +27,7 @@ import {
   OPEN_CHORDS,
 } from './openChords';
 import { RHYTHM_PATTERNS, type RhythmPatternId } from './rhythm';
+import { getSymmetricCollectionRoots } from './scaleCatalog';
 import {
   createDefaultBpmRampConfig,
   createDefaultPercentRampConfig,
@@ -129,6 +130,7 @@ export interface ScaleExplorerPrefs {
   readonly modeDegree: 1 | 2 | 3 | 4 | 5 | 6 | 7;
   readonly symmetricVariant: SymmetricScaleId;
   readonly symmetricCollection: 0 | 1 | 2;
+  readonly symmetricRootPc?: number;
   readonly pentatonicVariant: PentatonicVariantId;
   readonly pentatonicRelativeMinor: boolean;
   readonly bebopVariant: BebopBluesVariantId;
@@ -490,9 +492,15 @@ function normalizeScaleExplorerPrefs(raw: unknown): ScaleExplorerPrefs {
     | 5
     | 6
     | 7;
+  const symmetricVariant =
+    typeof s.symmetricVariant === 'string' && VALID_SYMMETRIC_SCALES.has(s.symmetricVariant)
+      ? s.symmetricVariant
+      : d.symmetricVariant;
   const symmetricCollection = Math.round(
     clampFinite(s.symmetricCollection, 0, 2, d.symmetricCollection),
   ) as 0 | 1 | 2;
+  const hasSymmetricRoot = s.symmetricRootPc !== undefined
+    && getSymmetricCollectionRoots(symmetricVariant, symmetricCollection).includes(s.symmetricRootPc);
   const fretMin = Math.round(clampFinite(s.fretMin, 0, 20, d.fretMin));
   const fretMax = Math.max(fretMin + 3, Math.round(clampFinite(s.fretMax, 3, 24, d.fretMax)));
   const highlightedDegrees = Array.isArray(s.highlightedDegrees)
@@ -516,11 +524,9 @@ function normalizeScaleExplorerPrefs(raw: unknown): ScaleExplorerPrefs {
         ? (s.family as ScaleExplorerFamilyId)
         : d.family,
     modeDegree: modeDegreeNum,
-    symmetricVariant:
-      typeof s.symmetricVariant === 'string' && VALID_SYMMETRIC_SCALES.has(s.symmetricVariant)
-        ? (s.symmetricVariant as SymmetricScaleId)
-        : d.symmetricVariant,
+    symmetricVariant,
     symmetricCollection,
+    ...(hasSymmetricRoot ? { symmetricRootPc: s.symmetricRootPc } : {}),
     pentatonicVariant:
       typeof s.pentatonicVariant === 'string' && VALID_PENTATONIC_VARIANTS.has(s.pentatonicVariant)
         ? (s.pentatonicVariant as PentatonicVariantId)

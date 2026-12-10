@@ -73,6 +73,42 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
     });
   }
 
+  test('choosing a symmetric root relabels the same frets and survives reload', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, '#/settings');
+    await page.getByRole('radio', { name: 'Advanced', exact: true }).click();
+    await gotoAppRoute(page, '#/tools?tool=fretboard');
+    await page.getByRole('radio', { name: 'Symmetric', exact: true }).click();
+
+    const root = page.getByRole('combobox', { name: /^Root\b/ });
+    const heading = page.getByRole('heading', { level: 2 });
+    const spelling = page.getByRole('combobox', { name: /^Spelling\b/ });
+    await page.getByRole('button', { name: 'Notes', exact: true }).click();
+    await expect(root.getByRole('option')).toHaveText(['C', 'E♭', 'F♯', 'A']);
+    await expect(page.getByTitle('F♯ (♯11) · fret 2').first()).toHaveText('♯11');
+
+    await root.selectOption({ label: 'F♯' });
+    await expect(heading).toContainText('F♯ Diminished (Half–Whole)');
+    await expect(heading).toContainText('Collection 1 of 3');
+    await expect(page.getByTitle('F♯ (1) · fret 2').first()).toHaveText('1');
+    await page.reload();
+    await expect(root).toHaveValue('6');
+    await expect(heading).toContainText('F♯ Diminished (Half–Whole)');
+
+    await spelling.selectOption('flats');
+    await expect(root.locator('option:checked')).toHaveText('G♭');
+    await expect(heading).toContainText('G♭ Diminished (Half–Whole)');
+    await expect(page.getByTitle('G♭ (1) · fret 2').first()).toHaveText('1');
+    await expect(page.getByTitle('C (♯11) · fret 8').first()).toHaveText('♯11');
+    await spelling.selectOption('sharps');
+    await page.getByRole('radio', { name: 'Collection 2', exact: true }).click();
+    await expect(root.getByRole('option')).toHaveText(['C♯', 'E', 'G', 'A♯']);
+    await expect(root).toHaveValue('1');
+    await page.getByRole('combobox', { name: /^Scale\b/ }).selectOption('whole-tone');
+    await expect(root.getByRole('option')).toHaveText(['C', 'D', 'E', 'F♯', 'G♯', 'A♯']);
+    await expect(root).toHaveValue('0');
+  });
+
   test('Advanced Scale Explorer maintains zero horizontal overflow on 390px mobile across all categories', async ({
     page,
   }) => {

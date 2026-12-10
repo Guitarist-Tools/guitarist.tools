@@ -1,0 +1,57 @@
+@layer components {
+  .panel {
+    display: grid;
+    min-inline-size: 0;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+  }
+
+  .panel h2 {
+    margin: 0;
+    font-size: var(--text-md);
+  }
+
+  .fields,
+  .caption {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: baseline;
+  }
+
+  .fields label {
+    display: grid;
+    gap: var(--space-1);
+    max-inline-size: 100%;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+
+  .fields select {
+    max-inline-size: 100%;
+    padding: var(--space-2);
+    color: var(--text-primary);
+    background: var(--control-bg);
+    border: 1px solid var(--control-border);
+    border-radius: var(--control-radius);
+    font-size: var(--text-sm);
+  }
+
+  .fields select:hover {
+    border-color: var(--border-strong);
+  }
+
+  .caption,
+  .legend {
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+
+  .caption strong {
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+}

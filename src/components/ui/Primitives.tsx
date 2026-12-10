@@ -99,11 +99,13 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   ariaLabel,
+  ariaDescribedBy,
 }: {
   options: readonly SegmentedOption<T>[];
   value: T;
   onChange: (next: T) => void;
   ariaLabel: string;
+  ariaDescribedBy?: string;
 }) {
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeIndex = Math.max(0, options.findIndex((o) => o.value === value));
@@ -117,7 +119,7 @@ export function SegmentedControl<T extends string>({
   };
 
   return (
-    <div className={styles.segmented} role="radiogroup" aria-label={ariaLabel}>
+    <div className={styles.segmented} role="radiogroup" aria-label={ariaLabel} aria-describedby={ariaDescribedBy}>
       {options.map((opt, idx) => {
         const isActive = opt.value === value;
         return (

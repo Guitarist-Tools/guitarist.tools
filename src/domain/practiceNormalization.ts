@@ -1,3 +1,4 @@
+import { normalizeChordSequences } from './chordSequence';
 import { normalizeLocale } from '../i18n/catalog';
 import { normalizeExercisePreferences, normalizeSubdivision, syncStudioSubdivision } from './exercisePrefs';
 import { normalizePracticeActivities } from './practiceActivity';
@@ -119,6 +120,7 @@ export function normalizePracticeDataWithDefaults(
         ? parsed.activeTodayWorkoutId
         : undefined,
     tabSongs: Array.isArray(parsed.tabSongs) ? parsed.tabSongs : defaults.tabSongs,
+    chordSequences: normalizeChordSequences(parsed.chordSequences),
     savedRigs: mergeSavedRigs(parsed.savedRigs, defaults.savedRigs, dismissedFactoryRigIds),
     dismissedFactoryRigIds,
     activeRigId:

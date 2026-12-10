@@ -43,6 +43,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
     labelKey: 'nav.group.studio',
     items: [
       { to: SCALE_EXPLORER_NAV_TO, labelKey: 'nav.scaleExplorer', icon: 'piano' },
+      { to: '/chords', labelKey: 'nav.chords', icon: 'grid_on' },
       { to: '/rig-builder', labelKey: 'nav.rigBuilder', icon: 'settings_input_component' },
       { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album', desktopOnly: true },
       { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
@@ -79,6 +80,7 @@ const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: 
   { match: (p) => p.startsWith('/track-extraction'), titleKey: 'route.songs' },
   { match: (p) => p.startsWith('/tools'), titleKey: 'route.tools' },
   { match: (p) => p === SCALE_EXPLORER_NAV_TO, titleKey: 'route.scaleExplorer' },
+  { match: (p) => p === '/chords', titleKey: 'route.chords' },
   { match: (p) => p.startsWith('/settings'), titleKey: 'route.settings' },
 ];
 

@@ -3,9 +3,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use rig_core::metronome::{MetronomeConfig, NoteDuration};
 use rig_core::rig::chain::RigParams;
 use rig_core::rig::pedals::{PedalSpec, RigVoicing};
+use rig_core::rig::plugin_host::{
+    ExternalPluginDescriptor, ExternalPluginFormat, ExternalPluginParamInfo,
+    ExternalPluginPresetInfo, ExternalPluginSpec,
+};
 use serde::{Deserialize, Serialize};
 
 /// UI-agnostic 8-bit RGB color tuple converted by `egui` (`Color32`) or `ratatui` (`Color::Rgb`).
@@ -634,14 +640,139 @@ impl PedalSlot {
     }
 }
 
-/// Complete serializable rig preset for Save/Load `.json`.
+/// An external VST3/AU plugin slot hosted in any cell on the user's signal grid.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSlot {
+    pub id: u64,
+    pub name: String,
+    pub manufacturer: String,
+    pub path: String,
+    pub unique_id: String,
+    pub format: ExternalPluginFormat,
+    pub position: PedalPosition,
+    pub enabled: bool,
+    #[serde(default)]
+    pub preset_number: Option<i32>,
+    /// Base64-encoded full VST3/AU binary state blob (component + controller) saved with presets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_b64: Option<String>,
+    #[serde(default)]
+    pub saved_params: Vec<(usize, f32)>,
+    #[serde(skip)]
+    pub loading: bool,
+    #[serde(skip)]
+    pub load_error: Option<String>,
+    #[serde(skip)]
+    pub input_channels: usize,
+    #[serde(skip)]
+    pub output_channels: usize,
+    #[serde(skip)]
+    pub params: Vec<ExternalPluginParamInfo>,
+    #[serde(skip)]
+    pub presets: Vec<ExternalPluginPresetInfo>,
+}
+
+impl PluginSlot {
+    pub fn from_descriptor(
+        id: u64,
+        desc: &ExternalPluginDescriptor,
+        position: PedalPosition,
+    ) -> Self {
+        Self {
+            id,
+            name: desc.name.clone(),
+            manufacturer: desc.manufacturer.clone(),
+            path: desc.path.clone(),
+            unique_id: desc.unique_id.clone(),
+            format: desc.format,
+            position,
+            enabled: true,
+            preset_number: None,
+            state_b64: None,
+            saved_params: Vec::new(),
+            loading: true,
+            load_error: None,
+            input_channels: 0,
+            output_channels: 0,
+            params: Vec::new(),
+            presets: Vec::new(),
+        }
+    }
+
+    pub fn to_engine_spec(&self) -> PedalSpec {
+        let mut params = HashMap::with_capacity(1);
+        params.insert("slotId".to_string(), self.id as f64);
+        PedalSpec {
+            kind: "plugin".to_string(),
+            position: self.position.as_str().to_string(),
+            params,
+            voicing: RigVoicing::Guitar,
+        }
+    }
+
+    pub fn to_external_spec(&self) -> ExternalPluginSpec {
+        let state_bytes = self
+            .state_b64
+            .as_deref()
+            .and_then(|b64| BASE64_STD.decode(b64).ok())
+            .filter(|b| !b.is_empty());
+        ExternalPluginSpec {
+            slot_id: self.id,
+            path: self.path.clone(),
+            unique_id: self.unique_id.clone(),
+            name: self.name.clone(),
+            manufacturer: self.manufacturer.clone(),
+            format: self.format,
+            preset_number: self.preset_number,
+            state_bytes,
+            params: self.saved_params.clone(),
+        }
+    }
+
+    pub fn encode_state_bytes(bytes: &[u8]) -> String {
+        BASE64_STD.encode(bytes)
+    }
+}
+
+/// TONE3000 cloud provenance metadata embedded in saved presets for downloaded NAM / IR assets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tone3000AssetRef {
+    pub tone_id: u64,
+    pub model_id: u64,
+    pub tone_title: String,
+    pub model_name: String,
+    pub creator: String,
+    /// `"nam"` or `"ir"`.
+    pub format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
+}
+
+/// Complete serializable rig preset for Save/Load `.json` shared across standalone `rig`
+/// (`egui` / `ratatui`) and the Tauri/web Rig Builder.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RigPresetFile {
     pub name: String,
     pub params: RigParams,
     pub pedals: Vec<PedalSlot>,
+    #[serde(default)]
+    pub plugins: Vec<PluginSlot>,
     pub model_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_tone3000: Option<Tone3000AssetRef>,
     pub ir_path: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ir_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ir_tone3000: Option<Tone3000AssetRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pickup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub double_track: Option<bool>,
     #[serde(default)]
     pub metronome: MetronomeConfig,
 }

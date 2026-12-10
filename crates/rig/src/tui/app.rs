@@ -10,6 +10,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::layout::Rect;
 use rig_core::metronome::{ClickSound, MAX_BPM, MIN_BPM, TimeSignature};
 use rig_core::rig::gate::{INPUT_GATE_MAX_DB, INPUT_GATE_MIN_DB};
+use rig_core::rig::plugin_host::{ExternalPluginDescriptor, plugins_supported};
 use rig_session::{
     AMP_NODE_ID, BUFFER_SIZES, CAB_NODE_ID, ChainBlock, GATE_NODE_ID, PEDAL_CATALOG, PedalCategory,
     PedalDef, PedalPosition, RigPresetFile, RigSession, find_pedal_def, pedal_sync_meta,
@@ -96,6 +97,7 @@ pub enum FocusPane {
 pub enum ModalOverlay {
     None,
     AddPedal,
+    AddPlugin,
     AudioSettings,
     Tuner,
     Presets,
@@ -232,6 +234,19 @@ pub struct ParamHit {
     pub bar_rect: Rect,
 }
 
+#[derive(Debug, Clone)]
+pub enum PresetRowKind {
+    OverwriteActive,
+    SaveAsNew,
+    UserPreset(std::path::PathBuf),
+    Starter(usize),
+    ImportJson,
+    ExportJson,
+    BrowseNam,
+    BrowseIr,
+    OpenTone3000,
+}
+
 pub struct TuiApp {
     /// 32-slot grid projection holding `ChainBlock::id()`s from `RigSession::chain`.
     pub slots: [Option<u64>; GRID_SLOTS],
@@ -267,9 +282,13 @@ pub struct TuiApp {
     pub add_pedal_filter: String,
     pub add_pedal_category: PedalCategoryFilter,
     pub add_pedal_sort: PedalSortMode,
+    pub add_plugin_cursor: usize,
+    pub add_plugin_filter: String,
     pub audio_cursor: usize,
     pub tuner_cursor: usize,
     pub preset_cursor: usize,
+    pub preset_naming: bool,
+    pub preset_name_input: String,
     pub t3k_ui: T3kTuiState,
 
     pub should_quit: bool,
@@ -305,9 +324,13 @@ impl TuiApp {
             add_pedal_filter: String::new(),
             add_pedal_category: PedalCategoryFilter::All,
             add_pedal_sort: PedalSortMode::Category,
+            add_plugin_cursor: 0,
+            add_plugin_filter: String::new(),
             audio_cursor: 0,
             tuner_cursor: 0,
             preset_cursor: 0,
+            preset_naming: false,
+            preset_name_input: String::new(),
             t3k_ui: T3kTuiState::default(),
             should_quit: false,
         };
@@ -464,6 +487,7 @@ impl TuiApp {
                     base
                 }
             }
+            Some(ChainBlock::Plugin(p)) => p.params.len().min(16),
             None => 0,
         }
     }
@@ -499,16 +523,19 @@ impl TuiApp {
         };
         if matches!(
             session.chain.iter().find(|b| b.id() == id),
-            Some(ChainBlock::Pedal(_))
+            Some(ChainBlock::Pedal(_) | ChainBlock::Plugin(_))
         ) {
             let name = session
                 .chain
                 .iter()
                 .find_map(|b| match b {
-                    ChainBlock::Pedal(p) if p.id == id => Some(find_pedal_def(&p.kind).name),
+                    ChainBlock::Pedal(p) if p.id == id => {
+                        Some(find_pedal_def(&p.kind).name.to_string())
+                    }
+                    ChainBlock::Plugin(p) if p.id == id => Some(p.name.clone()),
                     _ => None,
                 })
-                .unwrap_or("Pedal");
+                .unwrap_or_else(|| "Block".to_string());
             self.slots[self.cursor] = None;
             session.remove_pedal(id);
             self.last_synced_revision = session.revision;
@@ -544,6 +571,45 @@ impl TuiApp {
         self.commit_slot_order_to_session(session);
         let name = find_pedal_def(kind).name;
         session.set_toast(format!("Added {name} ({})", pos.as_str()));
+    }
+
+    pub fn insert_plugin_at_cursor(
+        &mut self,
+        session: &mut RigSession,
+        desc: &ExternalPluginDescriptor,
+    ) {
+        let target_slot = if self.slots[self.cursor].is_none() {
+            Some(self.cursor)
+        } else {
+            (self.cursor + 1..GRID_SLOTS)
+                .chain(0..self.cursor)
+                .find(|&i| self.slots[i].is_none())
+        };
+        let Some(slot_idx) = target_slot else {
+            session.set_toast("All 32 grid slots are full");
+            return;
+        };
+        let id = session.add_plugin_at(desc, session.chain.len());
+        self.slots[slot_idx] = Some(id);
+        self.cursor = slot_idx;
+        self.commit_slot_order_to_session(session);
+    }
+
+    pub fn filtered_plugins<'a>(
+        &self,
+        session: &'a RigSession,
+    ) -> Vec<&'a ExternalPluginDescriptor> {
+        let needle = self.add_plugin_filter.trim().to_lowercase();
+        session
+            .installed_plugins
+            .iter()
+            .filter(|d| {
+                needle.is_empty()
+                    || d.name.to_lowercase().contains(&needle)
+                    || d.manufacturer.to_lowercase().contains(&needle)
+                    || d.plugin_type.to_lowercase().contains(&needle)
+            })
+            .collect()
     }
 
     #[expect(
@@ -646,9 +712,19 @@ impl TuiApp {
                 }
                 _ => {}
             },
-            pedal_id => {
+            slot_id => {
+                if let Some(cur_val) = session.chain.iter().find_map(|b| match b {
+                    ChainBlock::Plugin(p) if p.id == slot_id => {
+                        p.params.get(param_idx).map(|pr| (pr.index, pr.value))
+                    }
+                    _ => None,
+                }) {
+                    let next = (cur_val.1 + (delta_steps as f32) * 0.04).clamp(0.0, 1.0);
+                    session.set_plugin_param(slot_id, cur_val.0, next);
+                    return;
+                }
                 let kind = session.chain.iter().find_map(|b| match b {
-                    ChainBlock::Pedal(p) if p.id == pedal_id => Some(p.kind.clone()),
+                    ChainBlock::Pedal(p) if p.id == slot_id => Some(p.kind.clone()),
                     _ => None,
                 });
                 let Some(kind) = kind else { return };
@@ -656,7 +732,7 @@ impl TuiApp {
                 let base_len = def.knobs.len();
                 if param_idx < base_len {
                     if let Some(ChainBlock::Pedal(p)) =
-                        session.chain.iter_mut().find(|b| b.id() == pedal_id)
+                        session.chain.iter_mut().find(|b| b.id() == slot_id)
                         && let Some(knob) = def.knobs.get(param_idx)
                     {
                         let cur = p
@@ -671,10 +747,10 @@ impl TuiApp {
                     }
                 } else if pedal_sync_meta(&kind).is_some() {
                     if param_idx == base_len {
-                        session.toggle_pedal_sync(pedal_id);
+                        session.toggle_pedal_sync(slot_id);
                     } else if param_idx == base_len + 1 {
                         let step = if delta_steps >= 0.0 { 1 } else { -1 };
-                        session.step_pedal_sync_duration(pedal_id, step);
+                        session.step_pedal_sync_duration(slot_id, step);
                     }
                 }
             }
@@ -718,9 +794,18 @@ impl TuiApp {
                 _ => {}
             },
             CAB_NODE_ID => {}
-            pedal_id => {
+            slot_id => {
+                if let Some(pidx) = session.chain.iter().find_map(|b| match b {
+                    ChainBlock::Plugin(p) if p.id == slot_id => {
+                        p.params.get(param_idx).map(|pr| pr.index)
+                    }
+                    _ => None,
+                }) {
+                    session.set_plugin_param(slot_id, pidx, t as f32);
+                    return;
+                }
                 if let Some(ChainBlock::Pedal(p)) =
-                    session.chain.iter_mut().find(|b| b.id() == pedal_id)
+                    session.chain.iter_mut().find(|b| b.id() == slot_id)
                 {
                     let def = find_pedal_def(&p.kind);
                     if let Some(knob) = def.knobs.get(param_idx) {
@@ -771,6 +856,10 @@ impl TuiApp {
         match self.modal {
             ModalOverlay::AddPedal => {
                 self.handle_add_pedal_key(key, session);
+                return;
+            }
+            ModalOverlay::AddPlugin => {
+                self.handle_add_plugin_key(key, session);
                 return;
             }
             ModalOverlay::AudioSettings => {
@@ -862,6 +951,55 @@ impl TuiApp {
         }
     }
 
+    fn handle_add_plugin_key(&mut self, key: KeyEvent, session: &mut RigSession) {
+        let len = self.filtered_plugins(session).len();
+        if len > 0 && self.add_plugin_cursor >= len {
+            self.add_plugin_cursor = len - 1;
+        }
+        match key.code {
+            KeyCode::Esc => {
+                self.modal = ModalOverlay::None;
+                self.add_plugin_filter.clear();
+            }
+            KeyCode::Up => {
+                if len > 0 {
+                    self.add_plugin_cursor = self.add_plugin_cursor.saturating_sub(1);
+                }
+            }
+            KeyCode::Down => {
+                if len > 0 {
+                    self.add_plugin_cursor = (self.add_plugin_cursor + 1).min(len - 1);
+                }
+            }
+            KeyCode::F(5) => {
+                if plugins_supported() {
+                    session.scan_installed_plugins();
+                }
+            }
+            KeyCode::Backspace => {
+                self.add_plugin_filter.pop();
+                self.add_plugin_cursor = 0;
+            }
+            KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.add_plugin_filter.push(c);
+                self.add_plugin_cursor = 0;
+            }
+            KeyCode::Enter => {
+                let picked = self
+                    .filtered_plugins(session)
+                    .get(self.add_plugin_cursor)
+                    .copied()
+                    .cloned();
+                if let Some(desc) = picked {
+                    self.modal = ModalOverlay::None;
+                    self.add_plugin_filter.clear();
+                    self.insert_plugin_at_cursor(session, &desc);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn handle_audio_settings_key(&mut self, key: KeyEvent, session: &mut RigSession) {
         const AUDIO_ROWS: usize = 6;
         match key.code {
@@ -884,20 +1022,140 @@ impl TuiApp {
         }
     }
 
+    pub fn preset_modal_rows(session: &RigSession) -> Vec<(String, String, PresetRowKind)> {
+        let mut rows = Vec::new();
+        let is_user = session.active_user_preset_path.is_some();
+        rows.push((
+            "Save".to_string(),
+            if is_user {
+                format!("Overwrite \"{}\"", session.preset_name)
+            } else {
+                "Save (Factory Read-Only — use Save As New)".to_string()
+            },
+            PresetRowKind::OverwriteActive,
+        ));
+        rows.push((
+            "New Preset".to_string(),
+            "Save As New User Preset...".to_string(),
+            PresetRowKind::SaveAsNew,
+        ));
+        for up in &session.user_presets {
+            let active = session.active_user_preset_path.as_ref() == Some(&up.path);
+            let label = if active {
+                format!("● {}  [d: del]", up.name)
+            } else {
+                format!("{}  [d: del]", up.name)
+            };
+            rows.push((
+                "User Preset".to_string(),
+                label,
+                PresetRowKind::UserPreset(up.path.clone()),
+            ));
+        }
+        rows.push((
+            "Factory".to_string(),
+            "5153 Modern High-Gain".to_string(),
+            PresetRowKind::Starter(0),
+        ));
+        rows.push((
+            "Factory".to_string(),
+            "JCM800 Classic Crunch".to_string(),
+            PresetRowKind::Starter(1),
+        ));
+        rows.push((
+            "Factory".to_string(),
+            "Deluxe Clean + Chorus".to_string(),
+            PresetRowKind::Starter(2),
+        ));
+        rows.push((
+            "Preset File".to_string(),
+            "Import Preset JSON...".to_string(),
+            PresetRowKind::ImportJson,
+        ));
+        rows.push((
+            "Preset File".to_string(),
+            "Export Preset JSON...".to_string(),
+            PresetRowKind::ExportJson,
+        ));
+        rows.push((
+            "Amp Model".to_string(),
+            "Browse .nam Capture...".to_string(),
+            PresetRowKind::BrowseNam,
+        ));
+        rows.push((
+            "Cabinet IR".to_string(),
+            "Browse .wav / .flac IR...".to_string(),
+            PresetRowKind::BrowseIr,
+        ));
+        rows.push((
+            "TONE3000".to_string(),
+            "Open Cloud Library & Live Audition...".to_string(),
+            PresetRowKind::OpenTone3000,
+        ));
+        rows
+    }
+
     fn handle_presets_key(
         &mut self,
         key: KeyEvent,
         session: &mut RigSession,
         t3k: &mut Tone3000State,
     ) {
-        const PRESET_ROWS: usize = 8;
+        if self.preset_naming {
+            match key.code {
+                KeyCode::Esc => {
+                    self.preset_naming = false;
+                    self.preset_name_input.clear();
+                }
+                KeyCode::Backspace => {
+                    self.preset_name_input.pop();
+                }
+                KeyCode::Enter => {
+                    let name = self.preset_name_input.trim().to_string();
+                    if !name.is_empty() {
+                        match session.save_as_new_user_preset(name) {
+                            Ok(_) => {
+                                self.preset_naming = false;
+                                self.preset_name_input.clear();
+                                self.modal = ModalOverlay::None;
+                            }
+                            Err(err) => session.last_error = Some(err),
+                        }
+                    }
+                }
+                KeyCode::Char(c)
+                    if !key.modifiers.contains(KeyModifiers::CONTROL)
+                        && !key.modifiers.contains(KeyModifiers::ALT)
+                        && self.preset_name_input.chars().count() < 48 =>
+                {
+                    self.preset_name_input.push(c);
+                }
+                _ => {}
+            }
+            return;
+        }
+
+        let rows = Self::preset_modal_rows(session);
+        let max_idx = rows.len().saturating_sub(1);
+        self.preset_cursor = self.preset_cursor.min(max_idx);
+
         match key.code {
             KeyCode::Esc | KeyCode::Char('f' | 'F') => self.modal = ModalOverlay::None,
             KeyCode::Up => {
                 self.preset_cursor = self.preset_cursor.saturating_sub(1);
             }
             KeyCode::Down => {
-                self.preset_cursor = (self.preset_cursor + 1).min(PRESET_ROWS - 1);
+                self.preset_cursor = (self.preset_cursor + 1).min(max_idx);
+            }
+            KeyCode::Char('d' | 'D') => {
+                if let Some((_, _, PresetRowKind::UserPreset(path))) = rows.get(self.preset_cursor)
+                {
+                    if let Err(err) = session.delete_user_preset(path) {
+                        session.last_error = Some(err);
+                    }
+                    let new_len = Self::preset_modal_rows(session).len();
+                    self.preset_cursor = self.preset_cursor.min(new_len.saturating_sub(1));
+                }
             }
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let idx = self.preset_cursor;
@@ -913,40 +1171,90 @@ impl TuiApp {
         session: &mut RigSession,
         t3k: &mut Tone3000State,
     ) {
-        self.modal = ModalOverlay::None;
-        match idx {
-            0 => session.load_starter_rig(
-                "5153 Modern High-Gain",
-                "5153",
-                "mesa",
-                &["ts808"],
-                &["delay", "reverb"],
-            ),
-            1 => session.load_starter_rig(
-                "JCM800 Classic Crunch",
-                "jcm",
-                "celestion",
-                &["klon"],
-                &["reverb"],
-            ),
-            2 => session.load_starter_rig(
-                "Deluxe Clean + Chorus",
-                "deluxe-a2",
-                "eminence",
-                &["comp"],
-                &["chorus", "reverb"],
-            ),
-            3 => browse_preset_json(session),
-            4 => save_preset_json(session),
-            5 => browse_nam_model(session),
-            6 => browse_cab_ir(session),
-            7 => {
-                self.open_tone3000(t3k, T3kFormatFilter::Nam);
-                return;
+        let rows = Self::preset_modal_rows(session);
+        let Some((_, _, kind)) = rows.into_iter().nth(idx) else {
+            return;
+        };
+        match kind {
+            PresetRowKind::OverwriteActive => {
+                if let Err(err) = session.overwrite_active_user_preset() {
+                    session.set_toast(err);
+                } else {
+                    self.modal = ModalOverlay::None;
+                }
             }
-            _ => {}
+            PresetRowKind::SaveAsNew => {
+                self.preset_naming = true;
+                self.preset_name_input = if session.active_user_preset_path.is_some() {
+                    format!("{} Copy", session.preset_name)
+                } else {
+                    format!("{} Custom", session.preset_name)
+                };
+            }
+            PresetRowKind::UserPreset(path) => {
+                self.modal = ModalOverlay::None;
+                if let Err(err) = session.load_user_preset(&path) {
+                    session.last_error = Some(err);
+                } else {
+                    self.sync_slots_from_session(session);
+                }
+            }
+            PresetRowKind::Starter(0) => {
+                self.modal = ModalOverlay::None;
+                session.load_starter_rig(
+                    "5153 Modern High-Gain",
+                    "5153",
+                    "mesa",
+                    &["ts808"],
+                    &["delay", "reverb"],
+                );
+                self.sync_slots_from_session(session);
+            }
+            PresetRowKind::Starter(1) => {
+                self.modal = ModalOverlay::None;
+                session.load_starter_rig(
+                    "JCM800 Classic Crunch",
+                    "jcm",
+                    "celestion",
+                    &["klon"],
+                    &["reverb"],
+                );
+                self.sync_slots_from_session(session);
+            }
+            PresetRowKind::Starter(_) => {
+                self.modal = ModalOverlay::None;
+                session.load_starter_rig(
+                    "Deluxe Clean + Chorus",
+                    "deluxe-a2",
+                    "eminence",
+                    &["comp"],
+                    &["chorus", "reverb"],
+                );
+                self.sync_slots_from_session(session);
+            }
+            PresetRowKind::ImportJson => {
+                self.modal = ModalOverlay::None;
+                browse_preset_json(session);
+                self.sync_slots_from_session(session);
+            }
+            PresetRowKind::ExportJson => {
+                self.modal = ModalOverlay::None;
+                save_preset_json(session);
+                self.sync_slots_from_session(session);
+            }
+            PresetRowKind::BrowseNam => {
+                self.modal = ModalOverlay::None;
+                browse_nam_model(session);
+            }
+            PresetRowKind::BrowseIr => {
+                self.modal = ModalOverlay::None;
+                browse_cab_ir(session);
+            }
+            PresetRowKind::OpenTone3000 => {
+                self.modal = ModalOverlay::None;
+                self.open_tone3000(t3k, T3kFormatFilter::Nam);
+            }
         }
-        self.sync_slots_from_session(session);
     }
 
     fn handle_tuner_key(&mut self, key: KeyEvent, session: &mut RigSession) {
@@ -1193,6 +1501,25 @@ impl TuiApp {
                 self.modal = ModalOverlay::AddPedal;
                 self.add_pedal_cursor = 0;
                 self.add_pedal_filter.clear();
+            }
+            KeyCode::Char('v' | 'V') => {
+                self.modal = ModalOverlay::AddPlugin;
+                self.add_plugin_cursor = 0;
+                self.add_plugin_filter.clear();
+                if plugins_supported() && !session.plugins_scanned_once && !session.scanning_plugins
+                {
+                    session.scan_installed_plugins();
+                }
+            }
+            KeyCode::Char('u' | 'U') => {
+                if let Some(id) = self.slots[self.cursor]
+                    && session
+                        .chain
+                        .iter()
+                        .any(|b| matches!(b, ChainBlock::Plugin(p) if p.id == id))
+                {
+                    session.open_plugin_ui(id);
+                }
             }
             KeyCode::Char('d' | 'D') | KeyCode::Delete | KeyCode::Backspace => {
                 self.remove_selected_pedal(session);
@@ -1677,6 +2004,8 @@ impl TuiApp {
                     if self.modal == ModalOverlay::Tuner {
                         self.close_tuner_modal(session);
                     } else {
+                        self.preset_naming = false;
+                        self.preset_name_input.clear();
                         self.modal = ModalOverlay::None;
                     }
                     return;
@@ -1711,6 +2040,15 @@ impl TuiApp {
                                 self.modal = ModalOverlay::None;
                                 self.add_pedal_filter.clear();
                                 self.insert_pedal_at_cursor(session, kind);
+                            }
+                        }
+                        ModalOverlay::AddPlugin => {
+                            let picked = self.filtered_plugins(session).get(idx).copied().cloned();
+                            if let Some(desc) = picked {
+                                self.add_plugin_cursor = idx;
+                                self.modal = ModalOverlay::None;
+                                self.add_plugin_filter.clear();
+                                self.insert_plugin_at_cursor(session, &desc);
                             }
                         }
                         ModalOverlay::AudioSettings => {
@@ -1755,6 +2093,9 @@ impl TuiApp {
                 ModalOverlay::AddPedal => {
                     self.add_pedal_cursor = self.add_pedal_cursor.saturating_sub(1);
                 }
+                ModalOverlay::AddPlugin => {
+                    self.add_plugin_cursor = self.add_plugin_cursor.saturating_sub(1);
+                }
                 ModalOverlay::AudioSettings => {
                     if let Some(&(idx, _)) = self
                         .modal_row_hits
@@ -1787,6 +2128,12 @@ impl TuiApp {
                         self.add_pedal_cursor = (self.add_pedal_cursor + 1) % n;
                     }
                 }
+                ModalOverlay::AddPlugin => {
+                    let n = self.filtered_plugins(session).len();
+                    if n > 0 {
+                        self.add_plugin_cursor = (self.add_plugin_cursor + 1) % n;
+                    }
+                }
                 ModalOverlay::AudioSettings => {
                     if let Some(&(idx, _)) = self
                         .modal_row_hits
@@ -1808,7 +2155,8 @@ impl TuiApp {
                     }
                 }
                 ModalOverlay::Presets => {
-                    self.preset_cursor = (self.preset_cursor + 1).min(7);
+                    let max_idx = Self::preset_modal_rows(session).len().saturating_sub(1);
+                    self.preset_cursor = (self.preset_cursor + 1).min(max_idx);
                 }
                 ModalOverlay::Help | ModalOverlay::Tone3000 | ModalOverlay::None => {}
             },
@@ -1846,14 +2194,13 @@ fn save_preset_json(session: &mut RigSession) {
         .and_then(|s| s.to_str())
         .unwrap_or("Preset")
         .to_string();
-    let preset = session.build_preset(name.clone());
+    let preset = session.build_preset(name);
     match serde_json::to_string_pretty(&preset)
         .map_err(|e| format!("Serialize error: {e}"))
         .and_then(|json| std::fs::write(&path, json).map_err(|e| format!("Write error: {e}")))
     {
         Ok(()) => {
-            session.preset_name = name;
-            session.set_toast(format!("Saved preset {}", path.display()));
+            session.set_toast(format!("Exported preset {}", path.display()));
         }
         Err(err) => session.last_error = Some(err),
     }

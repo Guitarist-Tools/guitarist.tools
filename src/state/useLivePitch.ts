@@ -433,6 +433,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           }));
         } catch (nativeErr) {
           if (cancelled) return;
+          nativeStartRequested = false;
           unsubEvents?.();
           unsubEvents = null;
           // Only fall back to Web Audio when getUserMedia actually exists; otherwise show the real native error

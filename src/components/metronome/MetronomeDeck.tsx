@@ -13,6 +13,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { Button } from '../ui/Primitives';
+import { MetronomeTempoControls } from './MetronomeTempoControls';
 import { StudioPulseEditor } from './StudioPulseEditor';
 import styles from './MetronomeDeck.module.css';
 
@@ -28,12 +29,6 @@ const SOUNDS: readonly { value: MetronomeSound; labelKey: TranslationKey }[] = [
   { value: 'synth', labelKey: 'metronome.click' },
   { value: 'cowbell', labelKey: 'metronome.bell' },
 ];
-
-const TEMPO_MARKS = {
-  quarter: { symbol: '♩', label: 'metronome.quarter' },
-  eighth: { symbol: '♪', label: 'metronome.eighth' },
-  'dotted-quarter': { symbol: '♩.', label: 'metronome.dottedQuarter' },
-} as const;
 
 const { min: minBpm, max: maxBpm } = METRONOME_BPM_RANGE;
 
@@ -147,12 +142,6 @@ export function MetronomeDeck({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [enableSpaceShortcut, togglePlay]);
 
-  const nudgeBpm = (delta: number) => {
-    onBpmChange(Math.max(minBpm, Math.min(maxBpm, bpm + delta)));
-  };
-  const tenPercentSlower = bpm * 9 / 10;
-  const tenPercentFaster = bpm * 11 / 10;
-
   const handleTap = () => {
     const now = performance.now();
     // Allow some timing variation when tapping at either end of the tempo range.
@@ -193,7 +182,7 @@ export function MetronomeDeck({
   const notesPerSec = (bpm * notesPerBeat / 60).toFixed(1);
 
   return (
-    <div className={studioPattern ? `${styles.deck} ${styles.studioDeck}` : styles.deck}>
+    <div className={isStudio ? `${styles.deck} ${styles.studioDeck}` : styles.deck}>
       {title && <h2 className={styles.title}>{title}</h2>}
       <div className={styles.headerRow}>
         {studioPattern ? (
@@ -227,84 +216,13 @@ export function MetronomeDeck({
         </div>
       </div>
 
-      <div className={studioPattern ? styles.studioBpmRow : styles.bpmRow}>
-        <div className={styles.nudgeGroup}>
-          {isStudio && (
-            <button
-              type="button"
-              className={styles.nudgeBtn}
-              aria-label={`−10% · ${t('metronome.decreaseTempoPercent')}`}
-              disabled={tenPercentSlower < minBpm}
-              onClick={() => onBpmChange(Math.round(tenPercentSlower))}
-            >
-              −10%
-            </button>
-          )}
-          <button type="button" className={styles.nudgeBtn} onClick={() => nudgeBpm(-5)} aria-label="Decrease tempo by 5 BPM">
-            −5
-          </button>
-          <button type="button" className={styles.nudgeBtn} onClick={() => nudgeBpm(-1)} aria-label="Decrease tempo by 1 BPM">
-            −1
-          </button>
-        </div>
-
-        <div className={studioPattern ? styles.tempoMultipliers : undefined}>
-          {studioPattern && (
-            <button
-              type="button"
-              className={styles.nudgeBtn}
-              aria-label={`÷2 · ${t('metronome.halveTempo')}`}
-              disabled={bpm / 2 < minBpm}
-              onClick={() => onBpmChange(Math.round(bpm / 2))}
-            >
-              ÷2
-            </button>
-          )}
-          <div className={styles.bpmDisplay}>
-            <span className={`${styles.bpmNumber} mono-tabular`}>{bpmLabel}</span>
-            <span className={styles.bpmUnit} data-tempo-note={studioPattern ? tempoNote : undefined}>
-              {studioPattern && (
-                <>
-                  <span aria-hidden="true">{TEMPO_MARKS[tempoNote].symbol} </span>
-                  <span className="sr-only">{t(TEMPO_MARKS[tempoNote].label)} </span>
-                </>
-              )}
-              BPM
-            </span>
-          </div>
-          {studioPattern && (
-            <button
-              type="button"
-              className={styles.nudgeBtn}
-              aria-label={`×2 · ${t('metronome.doubleTempo')}`}
-              disabled={bpm * 2 > maxBpm}
-              onClick={() => onBpmChange(bpm * 2)}
-            >
-              ×2
-            </button>
-          )}
-        </div>
-
-        <div className={styles.nudgeGroup}>
-          <button type="button" className={styles.nudgeBtn} onClick={() => nudgeBpm(1)} aria-label="Increase tempo by 1 BPM">
-            +1
-          </button>
-          <button type="button" className={styles.nudgeBtn} onClick={() => nudgeBpm(5)} aria-label="Increase tempo by 5 BPM">
-            +5
-          </button>
-          {isStudio && (
-            <button
-              type="button"
-              className={styles.nudgeBtn}
-              aria-label={`+10% · ${t('metronome.increaseTempoPercent')}`}
-              disabled={tenPercentFaster > maxBpm}
-              onClick={() => onBpmChange(Math.round(tenPercentFaster))}
-            >
-              +10%
-            </button>
-          )}
-        </div>
-      </div>
+      <MetronomeTempoControls
+        bpm={bpm}
+        bpmLabel={bpmLabel}
+        isStudio={isStudio}
+        tempoNote={tempoNote}
+        onBpmChange={onBpmChange}
+      />
 
       <input
         type="range"
@@ -345,7 +263,7 @@ export function MetronomeDeck({
       </div>
 
       <div className={styles.configRow}>
-        {!studioPattern && (
+        {!isStudio && (
           <div className={styles.chipGroup} role="radiogroup" aria-label={t('tools.metronome')}>
             {SUBDIVISIONS.map((sub) => (
               <button
@@ -364,7 +282,7 @@ export function MetronomeDeck({
         )}
 
         <div className={styles.rightConfig}>
-          {!studioPattern && (
+          {!isStudio && (
             <label className={styles.meterSelect}>
               <span className="sr-only">{t('tools.metronome')}</span>
               <select

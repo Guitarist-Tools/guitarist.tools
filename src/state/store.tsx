@@ -107,7 +107,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.exercisePrefs.scaleExplorer ||
       !rawData.exercisePrefs.bassPatterns ||
       !Array.isArray(rawData.exercisePrefs.tools?.visiblePanels) ||
-      !rawData.exercisePrefs.tools.metronomePattern ||
+      !rawData.exercisePrefs.tools?.metronomePattern ||
       !rawData.exercisePrefs.tabPlayer ||
       !rawData.exercisePrefs.tabPlayer.speedRamp ||
       !rawData.workspaceMode ||

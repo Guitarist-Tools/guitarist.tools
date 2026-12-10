@@ -218,14 +218,27 @@ export async function listNativeAudioDevices(): Promise<NativeAudioDeviceList> {
   return invoke<NativeAudioDeviceList>('list_audio_devices');
 }
 
-export async function startNativeAudioEngine(config: EngineStartConfig): Promise<NativeEngineStatus> {
-  const invoke = await getInvoke();
-  return invoke<NativeEngineStatus>('start_audio_engine', { config });
+// Starts and stops target one native engine and execute on separate worker threads.
+let pendingLifecycle: Promise<unknown> = Promise.resolve();
+
+function enqueueAudioLifecycle<T>(operation: () => Promise<T>): Promise<T> {
+  const request = pendingLifecycle.then(operation);
+  pendingLifecycle = request.catch(() => undefined);
+  return request;
 }
 
-export async function stopNativeAudioEngine(): Promise<void> {
-  const invoke = await getInvoke();
-  await invoke('stop_audio_engine');
+export function startNativeAudioEngine(config: EngineStartConfig): Promise<NativeEngineStatus> {
+  return enqueueAudioLifecycle(async () => {
+    const invoke = await getInvoke();
+    return invoke<NativeEngineStatus>('start_audio_engine', { config });
+  });
+}
+
+export function stopNativeAudioEngine(): Promise<void> {
+  return enqueueAudioLifecycle(async () => {
+    const invoke = await getInvoke();
+    await invoke('stop_audio_engine');
+  });
 }
 
 export async function setNativeMetronomeRunning(playing: boolean): Promise<void> {

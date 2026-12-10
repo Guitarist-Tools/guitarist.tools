@@ -1,3 +1,5 @@
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
+import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   barsToAsciiTab,
@@ -69,6 +71,7 @@ export function TabPlayer({
   disableActivityTracking = false,
   onUpdateTrack,
 }: TabPlayerProps) {
+  useScreenShortcuts('player');
   const { data, setPedalboard, setCountInEnabled, updateTrackStudioPrefs, updateExercisePrefs } = usePractice();
   const tabPrefs = data.exercisePrefs.tabPlayer;
   const safeTabZoom = clampSyncedTabZoom(data.trackStudio.syncedTabZoom);
@@ -275,9 +278,9 @@ export function TabPlayer({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
+      if (e.code !== 'Space' || blocksAppShortcut(e)) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      if (tag === 'BUTTON') return;
       e.preventDefault();
       togglePlay();
     };

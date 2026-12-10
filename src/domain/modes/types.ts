@@ -55,7 +55,6 @@ export interface InstrumentSpec {
 
 export interface PracticeProfileSpec {
   readonly id: PracticeProfileId;
-  readonly exposeScaleExplorerInSidebar: boolean;
   readonly hiddenPedagogyTags: readonly PedagogyTag[];
   readonly enableExtendedScaleFamilies: boolean;
   readonly enableChordToneOverlays: boolean;

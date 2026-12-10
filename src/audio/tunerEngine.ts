@@ -219,10 +219,8 @@ export class TunerEngine {
       this.stream = acquiredStream;
 
       const allDevices = await navigator.mediaDevices.enumerateDevices();
-      if (epoch !== this.connectEpoch) {
-        this.teardown();
-        return;
-      }
+      // Disconnect already released this stream. A newer lease may own another one.
+      if (epoch !== this.connectEpoch) return;
       const inputs = allDevices.filter((d) => d.kind === 'audioinput');
       let track = this.stream.getAudioTracks()[0];
       let activeId = track?.getSettings().deviceId ?? targetDeviceId;

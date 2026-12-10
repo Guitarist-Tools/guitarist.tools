@@ -1,14 +1,15 @@
-import { Suspense } from 'react';
+import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import type { ToolsTabId } from '../domain/exercisePrefs';
+import { FretboardExplorer } from '../components/fretboard/FretboardExplorer';
+import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
+import { ChromaticTuner } from '../components/tuner/ChromaticTuner';
+import { Button } from '../components/ui/Primitives';
+import { STUDIO_PANELS, type ToolsPanelId } from '../domain/exercisePrefs';
+import { subdivisionForStudioNote, type StudioMetronomePattern } from '../domain/studioMetronome';
 import { parseToolParam } from '../domain/toolsNav';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
-import { SegmentedControl } from '../components/ui/Primitives';
-import { FretboardExplorer } from '../components/fretboard/FretboardExplorer';
-import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
-import { ChromaticTuner } from '../components/tuner/ChromaticTuner';
 import styles from './ToolsPage.module.css';
 
 export default function ToolsPage() {
@@ -18,75 +19,99 @@ export default function ToolsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tools = data.exercisePrefs.tools;
 
-  const activeTool: ToolsTabId = parseToolParam(searchParams.get('tool')) ?? tools.activeTool;
-  const bpm = tools.metronomeBpm;
-  const beatsPerBar = tools.metronomeBeatsPerBar;
-  const subdivision = data.metronomeSubdivision;
+  const requestedPanel = parseToolParam(searchParams.get('tool'));
+  const visiblePanels = requestedPanel && !tools.visiblePanels.includes(requestedPanel)
+    ? [...tools.visiblePanels, requestedPanel]
+    : tools.visiblePanels;
 
-  const fretboardTabLabel = mode.profile.enableExtendedScaleFamilies
-    ? t('tools.scaleExplorer')
-    : mode.state.instrument === 'bass'
-      ? t('tools.bassPatterns')
-      : t('tools.cagedFretboard');
+  useEffect(() => {
+    if (requestedPanel) {
+      document.getElementById(`studio-${requestedPanel}`)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [requestedPanel]);
 
-  const handleToolChange = (nextTool: ToolsTabId) => {
-    updateExercisePrefs('tools', { activeTool: nextTool });
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set('tool', nextTool);
-        return next;
-      },
-      { replace: true },
-    );
+  const labels = {
+    fretboard: mode.profile.enableExtendedScaleFamilies
+      ? t('tools.scaleExplorer')
+      : mode.state.instrument === 'bass' ? t('tools.bassPatterns') : t('tools.cagedFretboard'),
+    metronome: t('tools.metronome'),
+    tuner: t('tools.tuner'),
+  };
+
+  const setStudioPattern = (metronomePattern: StudioMetronomePattern) => {
+    if (metronomePattern.note !== tools.metronomePattern.note) {
+      const shared = subdivisionForStudioNote(metronomePattern.note);
+      if (shared) setMetronomeSubdivision(shared);
+    }
+    updateExercisePrefs('tools', { metronomePattern });
+  };
+
+  const togglePanel = (panel: ToolsPanelId) => {
+    const nextPanels = visiblePanels.includes(panel)
+      ? visiblePanels.filter((id) => id !== panel)
+      : [...visiblePanels, panel];
+    updateExercisePrefs('tools', { visiblePanels: nextPanels });
+    if (searchParams.has('tool')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tool');
+      setSearchParams(next, { replace: true });
+    }
   };
 
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('tools.kicker')}</span>
-          <h1 className={styles.title}>{t('tools.title')}</h1>
+        <h1 className={styles.title}>{t('tools.title')}</h1>
+        <div className={styles.panelToggles} role="group" aria-label={t('tools.title')}>
+          {STUDIO_PANELS.map((panel) => {
+            const visible = visiblePanels.includes(panel);
+            return (
+              <Button
+                key={panel}
+                size="sm"
+                variant={visible ? 'primary' : 'secondary'}
+                aria-pressed={visible}
+                aria-controls={visible ? `studio-${panel}` : undefined}
+                onClick={() => togglePanel(panel)}
+              >
+                {labels[panel]}
+              </Button>
+            );
+          })}
         </div>
-
-        <SegmentedControl<ToolsTabId>
-          ariaLabel={t('tools.title')}
-          value={activeTool}
-          onChange={handleToolChange}
-          options={[
-            { value: 'fretboard', label: fretboardTabLabel },
-            { value: 'metronome', label: t('tools.metronome') },
-            { value: 'tuner', label: t('tools.tuner') },
-          ]}
-        />
       </header>
 
-      <Suspense fallback={<div aria-busy="true">{t('common.loading')}</div>}>
-        {activeTool === 'fretboard' && <FretboardExplorer />}
+      {visiblePanels.length === 0 && <p className={styles.empty}>{t('tools.emptyLayout')}</p>}
+      {visiblePanels.includes('fretboard') && (
+        <section id="studio-fretboard" aria-label={labels.fretboard}>
+          <FretboardExplorer />
+        </section>
+      )}
 
-        {activeTool === 'metronome' && (
-          <div className={styles.centeredTool}>
-            <MetronomeDeck
-              bpm={bpm}
-              subdivision={subdivision}
-              beatsPerBar={beatsPerBar}
-              soundType={data.metronomeSound}
-              onBpmChange={(nextBpm) => updateExercisePrefs('tools', { metronomeBpm: nextBpm })}
-              onSubdivisionChange={setMetronomeSubdivision}
-              onSoundChange={setMetronomeSound}
-              onBeatsPerBarChange={(nextBeats) =>
-                updateExercisePrefs('tools', { metronomeBeatsPerBar: nextBeats })
-              }
-            />
-          </div>
-        )}
-
-        {activeTool === 'tuner' && (
-          <div className={styles.centeredTool}>
-            <ChromaticTuner />
-          </div>
-        )}
-      </Suspense>
+      {(visiblePanels.includes('metronome') || visiblePanels.includes('tuner')) && (
+        <div className={styles.instruments}>
+          {visiblePanels.includes('metronome') && (
+            <section id="studio-metronome" aria-label={labels.metronome}>
+              <MetronomeDeck
+                title={labels.metronome}
+                bpm={tools.metronomeBpm}
+                studioPattern={tools.metronomePattern}
+                onStudioPatternChange={setStudioPattern}
+                subdivision={data.metronomeSubdivision}
+                soundType={data.metronomeSound}
+                onBpmChange={(metronomeBpm) => updateExercisePrefs('tools', { metronomeBpm })}
+                onSubdivisionChange={setMetronomeSubdivision}
+                onSoundChange={setMetronomeSound}
+              />
+            </section>
+          )}
+          {visiblePanels.includes('tuner') && (
+            <section id="studio-tuner" aria-label={labels.tuner}>
+              <ChromaticTuner />
+            </section>
+          )}
+        </div>
+      )}
     </div>
   );
 }

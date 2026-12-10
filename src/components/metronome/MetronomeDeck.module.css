@@ -9,12 +9,21 @@
     border: 1px solid var(--border-subtle);
   }
 
+  .studioDeck {
+    container: studio-deck / inline-size;
+    --studio-control-columns: repeat(auto-fit, minmax(min(100%, 7.75rem), 1fr));
+  }
+
   .headerRow {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
+  }
+
+  .title {
+    font-size: var(--text-xl);
   }
 
   .ledStrip {
@@ -89,6 +98,62 @@
     gap: var(--space-3);
   }
 
+  .studioBpmRow {
+    display: grid;
+    grid-template-columns: var(--studio-control-columns);
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .studioBpmRow .nudgeGroup {
+    justify-self: start;
+    inline-size: auto;
+  }
+
+  .studioBpmRow .nudgeGroup:last-child {
+    justify-self: end;
+  }
+
+  .tempoMultipliers {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    container-type: inline-size;
+  }
+
+  .tempoMultipliers .nudgeBtn {
+    min-inline-size: 1.75rem;
+    padding-inline: var(--space-1);
+  }
+
+  .tempoMultipliers .bpmNumber {
+    font-size: clamp(1.25rem, 18cqi, var(--text-display));
+  }
+
+  @container studio-deck (width < 28rem) {
+    .studioBpmRow .nudgeGroup {
+      gap: var(--space-1);
+    }
+
+    .studioBpmRow .nudgeGroup .nudgeBtn {
+      flex: none;
+      min-inline-size: 1.75rem;
+      padding-inline: var(--space-1);
+      white-space: nowrap;
+    }
+  }
+
+  @container studio-deck (width < 24.25rem) {
+    .studioBpmRow {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .tempoMultipliers {
+      grid-column: 1 / -1;
+      grid-row: 1;
+    }
+  }
+
   .nudgeGroup {
     display: flex;
     gap: var(--space-2);
@@ -107,10 +172,15 @@
     color: var(--text-secondary);
   }
 
-  .nudgeBtn:hover {
+  .nudgeBtn:enabled:hover {
     border-color: var(--border-strong);
     background: var(--surface-raised);
     color: var(--text-primary);
+  }
+
+  .nudgeBtn:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .bpmDisplay {

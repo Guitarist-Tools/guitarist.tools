@@ -39,6 +39,32 @@ describe('backup (portable v2/v3 serialization)', () => {
     expect(bad.ok).toBe(false);
   });
 
+  it('restores the old Studio meter and shared subdivision, then round-trips per-dot edits', () => {
+    const defaults = createInitialPracticeData();
+    expect(normalizePracticeData({ version: 2, metronomeSubdivision: 4 }).exercisePrefs.tools.metronomePattern.note)
+      .toBe('sixteenth');
+    const migrated = parseBackup(JSON.stringify({
+      app: 'guitarist.tools',
+      schemaVersion: 3,
+      data: {
+        version: 2,
+        metronomeSubdivision: 3,
+        exercisePrefs: { tools: { activeTool: 'metronome', metronomeBeatsPerBar: 5 } },
+      },
+    }), defaults);
+    expect(migrated.ok).toBe(true);
+    if (!migrated.ok) return;
+    const prefs = migrated.data.exercisePrefs;
+    expect(prefs.tools.metronomePattern).toEqual({ meter: '5/4', note: 'eighth-triplet', accent: 'bar', overrides: {} });
+    const metronomePattern = { meter: '7/8', note: 'sixteenth-triplet', accent: 3, overrides: { 0: 'off', 4: 'accent' } } as const;
+    const edited = {
+      ...migrated.data,
+      exercisePrefs: { ...prefs, tools: { ...prefs.tools, metronomePattern } },
+    };
+    const restored = parseBackup(serializeBackup(edited), defaults);
+    expect(restored.ok && restored.data.exercisePrefs.tools.metronomePattern).toEqual(metronomePattern);
+  });
+
   it('normalizes missing or legacy pedalboard.nam fields when restoring backups', () => {
     const fallback = createInitialPracticeData();
     const legacyBackup = JSON.stringify({

@@ -40,6 +40,7 @@ import {
 import { formatTuningShortName, normalizeGuitarTuning, type GuitarTuningConfig } from '../domain/tuning';
 import { customTabToPdfDocument } from '../domain/pdf/types';
 import { useI18n } from '../i18n/useI18n';
+import { hasOpenModalDialog } from '../utils/keyboardShortcuts';
 import { usePractice } from '../state/store';
 import { useNavigationGuard } from '../state/navigationGuard';
 import { useTabLibrary } from '../state/tabLibraryDb';
@@ -138,6 +139,7 @@ export default function TabBuilderPage() {
     if (!activeTab) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+        if (hasOpenModalDialog()) return;
         event.preventDefault();
         if (isDirty) handleSaveDraft();
       }

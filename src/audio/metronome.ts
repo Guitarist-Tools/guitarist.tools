@@ -1,4 +1,8 @@
 import type { MetronomeSound, Subdivision } from '../domain/types';
+import {
+  METRONOME_BPM_RANGE, STUDIO_NOTE_TICKS, studioBarTicks, studioPulses, studioTempoNote,
+  type StudioMetronomePattern, type StudioPulse,
+} from '../domain/studioMetronome';
 import { getSharedAudioContext } from './audioContext';
 import { triggerMetronomeClick } from './clickSynth';
 
@@ -12,6 +16,8 @@ export interface MetronomeTickInfo {
   isBeat: boolean;
   isSubdivision: boolean;
   beatIndex: number;
+  studioTick?: number;
+  barIndex?: number;
 }
 
 export interface MetronomeStepInfo {
@@ -62,6 +68,12 @@ export class MetronomeEngine {
   private nextNoteTime = 0;
   private timerId: number | null = null;
   private uiTimeouts = new Set<number>();
+  private studio: {
+    pattern: StudioMetronomePattern;
+    ticksPerTempoBeat: number;
+    barTicks: number;
+    pulses: Map<number, StudioPulse>;
+  } | null = null;
 
   public isPlaying = false;
   public tempo: number;
@@ -99,6 +111,7 @@ export class MetronomeEngine {
     this.isPlaying = true;
     this.currentTick = 0;
     this.barIndex = 0;
+    this.refreshStudioBar();
     this.nextNoteTime = this.audioContext.currentTime + 0.06;
     this.barStartAudioTime = this.nextNoteTime;
     this.scheduleLoop();
@@ -136,7 +149,8 @@ export class MetronomeEngine {
   }
 
   public setTempo(bpm: number): void {
-    this.tempo = Math.max(30, Math.min(300, Math.round(bpm)));
+    const tempo = Math.round(bpm);
+    this.tempo = Math.max(METRONOME_BPM_RANGE.min, Math.min(METRONOME_BPM_RANGE.max, tempo));
   }
 
   public setBeatsPerBar(beats: number): void {
@@ -145,6 +159,30 @@ export class MetronomeEngine {
 
   public setSubdivision(sub: Subdivision): void {
     this.subdivision = sub;
+  }
+
+  public setStudioPattern(pattern: StudioMetronomePattern | undefined): void {
+    if (pattern && !this.studio) this.setTempo(this.tempo);
+    if (this.studio?.pattern.meter !== pattern?.meter) {
+      this.currentTick = 0;
+      this.barIndex = 0;
+      this.barStartAudioTime = this.nextNoteTime;
+    }
+    this.studio = pattern ? {
+      pattern,
+      ticksPerTempoBeat: STUDIO_NOTE_TICKS[studioTempoNote(pattern.meter)],
+      barTicks: studioBarTicks(pattern.meter),
+      pulses: new Map(),
+    } : null;
+    this.refreshStudioBar();
+  }
+
+  private refreshStudioBar(): void {
+    if (!this.studio) return;
+    this.studio.pulses.clear();
+    for (const pulse of studioPulses(this.studio.pattern, this.barIndex)) {
+      this.studio.pulses.set(pulse.tick, pulse);
+    }
   }
 
   public setVolume(vol: number): void {
@@ -165,19 +203,22 @@ export class MetronomeEngine {
   }
 
   private advanceTick(): void {
-    this.nextNoteTime += 60 / this.tempo / TICKS_PER_BEAT;
+    const ticksPerBeat = this.studio?.ticksPerTempoBeat ?? TICKS_PER_BEAT;
+    this.nextNoteTime += 60 / this.tempo / ticksPerBeat;
     this.currentTick++;
-    if (this.currentTick >= this.beatsPerBar * TICKS_PER_BEAT) {
+    if (this.currentTick >= (this.studio?.barTicks ?? this.beatsPerBar * TICKS_PER_BEAT)) {
       this.currentTick = 0;
       this.barIndex++;
       this.barStartAudioTime = this.nextNoteTime;
+      this.refreshStudioBar();
     }
   }
 
   private scheduleTick(tick: number, audioTime: number): void {
     if (!this.audioContext) return;
 
-    const barDurationSec = (60 / this.tempo) * this.beatsPerBar;
+    const beats = this.studio ? this.studio.barTicks / this.studio.ticksPerTempoBeat : this.beatsPerBar;
+    const barDurationSec = (60 / this.tempo) * beats;
     this.onStep?.({
       tick,
       barIndex: this.barIndex,
@@ -185,6 +226,17 @@ export class MetronomeEngine {
       barStartAudioTime: this.barStartAudioTime,
       barDurationSec,
     });
+
+    if (this.studio) {
+      const pulse = this.studio.pulses.get(tick);
+      if (pulse) {
+        this.schedulePulse(audioTime, {
+          isAccent: pulse.state === 'accent', isBeat: pulse.main, isSubdivision: !pulse.main,
+          beatIndex: pulse.beatIndex, studioTick: tick, barIndex: this.barIndex,
+        }, pulse.state !== 'off');
+      }
+      return;
+    }
 
     const isBeat = tick % TICKS_PER_BEAT === 0;
     const isHalfBeat = tick % (TICKS_PER_BEAT * 2) === 0;
@@ -197,19 +249,24 @@ export class MetronomeEngine {
 
     const isAccent = tick === 0;
     const beatIndex = Math.floor(tick / TICKS_PER_BEAT);
+    this.schedulePulse(audioTime, { isAccent, isBeat, isSubdivision, beatIndex }, true);
+  }
 
-    if (this.onTick) {
+  private schedulePulse(audioTime: number, info: MetronomeTickInfo, audible: boolean): void {
+    if (this.onTick && this.audioContext) {
       const delayMs = Math.max(0, (audioTime - this.audioContext.currentTime) * 1000);
       const id = window.setTimeout(() => {
         this.uiTimeouts.delete(id);
-        this.onTick?.({ isAccent, isBeat, isSubdivision, beatIndex });
+        this.onTick?.(info);
       }, delayMs);
       this.uiTimeouts.add(id);
     }
 
-    if (this.volume <= 0) return;
-    const gain = isAccent ? this.volume : isBeat ? this.volume * 0.78 : this.volume * 0.38;
-    this.triggerClick(audioTime, gain, isAccent, isBeat);
+    if (!audible || this.volume <= 0) return;
+    // Studio gives every normal dot the same sound. Legacy exercise subdivisions are quieter.
+    const fullBeat = info.studioTick !== undefined || info.isBeat;
+    const gain = info.isAccent ? this.volume : fullBeat ? this.volume * 0.78 : this.volume * 0.38;
+    this.triggerClick(audioTime, gain, info.isAccent, fullBeat);
   }
 
   private triggerClick(time: number, gain: number, isAccent: boolean, isBeat: boolean): void {

@@ -1469,73 +1469,6 @@
     min-inline-size: 0;
   }
 
-  .shortcutsGrid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-4);
-  }
-
-  @media (max-width: 640px) {
-    .shortcutsGrid {
-      grid-template-columns: 1fr;
-    }
-  }
-
-  .shortcutGroup {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken);
-  }
-
-  .shortcutGroupTitle {
-    font-size: var(--text-xs);
-    font-weight: var(--weight-semibold);
-    color: var(--accent-primary);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  .shortcutList {
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    margin: 0;
-  }
-
-  .shortcutRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    font-size: var(--text-xs);
-    color: var(--text-secondary);
-  }
-
-  .shortcutRow dt {
-    flex-shrink: 0;
-  }
-
-  .shortcutRow dd {
-    margin: 0;
-    text-align: end;
-    color: var(--text-primary);
-  }
-
-  .shortcutRow kbd {
-    display: inline-block;
-    padding: 0.1rem 0.35rem;
-    border-radius: var(--radius-xs);
-    border: 1px solid var(--border-strong);
-    background: var(--surface-elevated);
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-    color: var(--text-primary);
-  }
-
   @media (pointer: coarse) {
     .tbBtn {
       min-inline-size: 2.5rem;
@@ -1964,16 +1897,5 @@
     text-align: center;
     color: var(--text-muted);
     font-size: 0.84rem;
-  }
-
-  .shortcutsFooterNote {
-    margin: 0.85rem 0 0;
-    padding: 0.65rem 0.8rem;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken);
-    font-size: 0.76rem;
-    line-height: 1.45;
-    color: var(--text-secondary);
   }
 }

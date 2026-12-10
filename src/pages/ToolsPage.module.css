@@ -8,20 +8,11 @@
   .header {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
     padding-block-end: var(--space-4);
     border-block-end: 1px solid var(--border-subtle);
-  }
-
-  .kicker {
-    display: inline-block;
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-medium);
-    color: var(--text-muted);
-    margin-block-end: 0.2rem;
   }
 
   .title {
@@ -29,9 +20,28 @@
     letter-spacing: -0.025em;
   }
 
-  .centeredTool {
-    max-inline-size: 42rem;
-    inline-size: 100%;
+  .panelToggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .empty {
+    color: var(--text-secondary);
+  }
+
+  .instruments {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 29rem), 1fr));
+    grid-auto-rows: 1fr;
+    gap: var(--space-4);
+  }
+
+  .instruments > section {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    inline-size: min(100%, 42rem);
+    min-inline-size: 0;
     margin-inline: auto;
   }
 }

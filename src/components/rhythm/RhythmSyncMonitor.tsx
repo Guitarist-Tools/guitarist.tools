@@ -1,3 +1,5 @@
+import { useScreenShortcuts } from '../layout/shortcutHelpContext';
+import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
@@ -65,6 +67,7 @@ export function RhythmSyncMonitor({
   initialBpm,
   workoutContext,
 }: RhythmSyncMonitorProps) {
+  useScreenShortcuts('metronome');
   const { t } = useI18n();
   const {
     data,
@@ -392,9 +395,9 @@ export function RhythmSyncMonitor({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
+      if (e.code !== 'Space' || blocksAppShortcut(e)) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      if (tag === 'BUTTON') return;
       e.preventDefault();
       togglePlay();
     };
@@ -756,7 +759,7 @@ export function RhythmSyncMonitor({
               className={styles.startBtn}
               onClick={togglePlay}
             >
-              {isPlaying ? t('metronome.stopClick') : t('metronome.startClick')}
+              {isPlaying ? t('common.stop') : t('common.start')}
             </Button>
             <Button
               variant={justLogged ? 'primary' : 'secondary'}

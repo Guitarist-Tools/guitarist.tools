@@ -20,6 +20,14 @@ import {
   type ExerciseTabId,
 } from './exercisesCatalog';
 import { LEGATO_DRILLS, type LegatoDrillId } from './legato';
+import {
+  DEFAULT_STUDIO_METRONOME_PATTERN,
+  METRONOME_BPM_RANGE,
+  normalizeStudioPattern,
+  studioNoteForSubdivision,
+  subdivisionForStudioNote,
+  type StudioMetronomePattern,
+} from './studioMetronome';
 import { SCALE_DEFINITIONS } from './music';
 import {
   DEFAULT_OPEN_CHORD_PROGRESSION_ID,
@@ -45,7 +53,8 @@ import type { CagedShape, ScaleType, Subdivision } from './types';
 import type { PositionMaskKind } from './modes/types';
 
 export type ClickSubdivision = '1/2' | '1/4' | '1/8' | '1/16';
-export type ToolsTabId = 'fretboard' | 'metronome' | 'tuner';
+export const STUDIO_PANELS = ['fretboard', 'metronome', 'tuner'] as const;
+export type ToolsPanelId = (typeof STUDIO_PANELS)[number];
 export type ScaleExplorerCategoryId = 'families' | 'symmetric' | 'pentatonic' | 'bebop-blues';
 export type ScaleExplorerFamilyId = 'major' | 'melodic-minor' | 'harmonic-minor';
 export type SymmetricScaleId = 'whole-tone' | 'diminished-hw' | 'diminished-wh';
@@ -110,7 +119,7 @@ export interface CagedExercisePrefs {
 }
 
 export interface ToolsPreferences {
-  readonly activeTool: ToolsTabId;
+  readonly visiblePanels: readonly ToolsPanelId[];
   readonly cagedKeyIndex: number;
   readonly cagedScaleType: ScaleType;
   readonly cagedShape: CagedShape | 'ALL';
@@ -119,7 +128,7 @@ export interface ToolsPreferences {
   readonly cagedShowChord: boolean;
   readonly cagedShowBluesNote: boolean;
   readonly metronomeBpm: number;
-  readonly metronomeBeatsPerBar: number;
+  readonly metronomePattern: StudioMetronomePattern;
 }
 
 export interface ScaleExplorerPrefs {
@@ -319,7 +328,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     autoAdvance: false,
   },
   tools: {
-    activeTool: 'fretboard',
+    visiblePanels: ['fretboard'],
     cagedKeyIndex: 4,
     cagedScaleType: 'minor',
     cagedShape: 'G',
@@ -328,7 +337,7 @@ export const DEFAULT_EXERCISE_PREFS: ExercisePreferences = {
     cagedShowChord: false,
     cagedShowBluesNote: false,
     metronomeBpm: 120,
-    metronomeBeatsPerBar: 4,
+    metronomePattern: DEFAULT_STUDIO_METRONOME_PATTERN,
   },
   tabPlayer: {
     metronomeEnabled: false,
@@ -572,7 +581,24 @@ function normalizeBassPatternsPrefs(raw: unknown): BassPatternsPrefs {
   };
 }
 
-export function normalizeExercisePreferences(raw: unknown): ExercisePreferences {
+function normalizeStudioPanels(panels: unknown, legacyTab: unknown): readonly ToolsPanelId[] {
+  if (Array.isArray(panels)) {
+    const valid = STUDIO_PANELS.filter((panel) => panels.includes(panel));
+    if (valid.length || panels.length === 0) return valid;
+  }
+  return legacyTab === 'metronome' || legacyTab === 'tuner' ? [legacyTab] : ['fretboard'];
+}
+
+/** Share the exercise's note value while retaining custom Studio notes and edited dots. */
+export function syncStudioSubdivision(prefs: ExercisePreferences, subdivision: Subdivision): ExercisePreferences {
+  const pattern = prefs.tools?.metronomePattern;
+  const note = studioNoteForSubdivision(subdivision);
+  if (!pattern || pattern.note === note || !subdivisionForStudioNote(pattern.note) ||
+      Object.keys(pattern.overrides).length > 0) return prefs;
+  return { ...prefs, tools: { ...prefs.tools, metronomePattern: { ...pattern, note } } };
+}
+
+export function normalizeExercisePreferences(raw: unknown, legacySubdivision: Subdivision = 1): ExercisePreferences {
   const src = raw && typeof raw === 'object' ? (raw as Partial<ExercisePreferences>) : {};
   const nav: Partial<ExercisesNavPrefs> =
     src.exercisesNav && typeof src.exercisesNav === 'object' ? src.exercisesNav : {};
@@ -604,7 +630,7 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
     src.legato && typeof src.legato === 'object' ? src.legato : {};
   const c: Partial<CagedExercisePrefs> =
     src.caged && typeof src.caged === 'object' ? src.caged : {};
-  const t: Partial<ToolsPreferences> =
+  const t: Partial<ToolsPreferences> & { activeTool?: unknown; metronomeBeatsPerBar?: number } =
     src.tools && typeof src.tools === 'object' ? src.tools : {};
   const tp: Partial<TabPlayerPreferences> =
     src.tabPlayer && typeof src.tabPlayer === 'object' ? src.tabPlayer : {};
@@ -838,8 +864,7 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
     scaleExplorer: normalizeScaleExplorerPrefs(src.scaleExplorer),
     bassPatterns: normalizeBassPatternsPrefs(src.bassPatterns),
     tools: {
-      activeTool:
-        t.activeTool === 'metronome' || t.activeTool === 'tuner' ? t.activeTool : 'fretboard',
+      visiblePanels: normalizeStudioPanels(t.visiblePanels, t.activeTool),
       cagedKeyIndex: Math.round(
         clampFinite(t.cagedKeyIndex, 0, 11, DEFAULT_EXERCISE_PREFS.tools.cagedKeyIndex),
       ),
@@ -864,17 +889,10 @@ export function normalizeExercisePreferences(raw: unknown): ExercisePreferences 
         typeof t.cagedShowBluesNote === 'boolean'
           ? t.cagedShowBluesNote
           : DEFAULT_EXERCISE_PREFS.tools.cagedShowBluesNote,
-      metronomeBpm: Math.round(
-        clampFinite(t.metronomeBpm, 30, 300, DEFAULT_EXERCISE_PREFS.tools.metronomeBpm),
-      ),
-      metronomeBeatsPerBar: Math.round(
-        clampFinite(
-          t.metronomeBeatsPerBar,
-          2,
-          7,
-          DEFAULT_EXERCISE_PREFS.tools.metronomeBeatsPerBar,
-        ),
-      ),
+      metronomeBpm: Math.round(clampFinite(
+        t.metronomeBpm, METRONOME_BPM_RANGE.min, METRONOME_BPM_RANGE.max, DEFAULT_EXERCISE_PREFS.tools.metronomeBpm,
+      )),
+      metronomePattern: normalizeStudioPattern(t.metronomePattern, t.metronomeBeatsPerBar, legacySubdivision),
     },
     tabPlayer: {
       metronomeEnabled:

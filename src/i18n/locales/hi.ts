@@ -48,6 +48,8 @@ export const hi: TranslationDictionary = {
 
   'nav.skipToContent': 'मुख्य सामग्री पर जाएं',
   'nav.quickJump': 'त्वरित खोज…',
+  'nav.collapseSidebar': 'साइडबार समेटें',
+  'nav.expandSidebar': 'साइडबार फैलाएँ',
   'nav.group.practice': 'अभ्यास',
   'nav.group.studio': 'स्टूडियो',
   'nav.today': 'आज',

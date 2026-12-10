@@ -48,6 +48,8 @@ export const zh: TranslationDictionary = {
 
   'nav.skipToContent': '跳转到正文',
   'nav.quickJump': '快速跳转…',
+  'nav.collapseSidebar': '折叠侧边栏',
+  'nav.expandSidebar': '展开侧边栏',
   'nav.group.practice': '练习',
   'nav.group.studio': '工作室',
   'nav.today': '今日',

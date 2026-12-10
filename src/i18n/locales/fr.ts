@@ -48,6 +48,8 @@ export const fr: TranslationDictionary = {
 
   'nav.skipToContent': 'Aller au contenu',
   'nav.quickJump': 'Accès rapide…',
+  'nav.collapseSidebar': 'Replier la barre latérale',
+  'nav.expandSidebar': 'Déplier la barre latérale',
   'nav.group.practice': 'Pratique',
   'nav.group.studio': 'Studio',
   'nav.today': "Aujourd'hui",

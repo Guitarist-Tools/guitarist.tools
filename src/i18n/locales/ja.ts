@@ -48,6 +48,8 @@ export const ja: TranslationDictionary = {
 
   'nav.skipToContent': 'メインコンテンツへスキップ',
   'nav.quickJump': 'クイック検索…',
+  'nav.collapseSidebar': 'サイドバーを折りたたむ',
+  'nav.expandSidebar': 'サイドバーを展開',
   'nav.group.practice': '練習',
   'nav.group.studio': 'スタジオ',
   'nav.today': '今日',

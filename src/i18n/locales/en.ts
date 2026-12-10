@@ -53,6 +53,8 @@ export const en = {
   // Navigation & AppShell
   'nav.skipToContent': 'Skip to content',
   'nav.quickJump': 'Quick jump…',
+  'nav.collapseSidebar': 'Collapse sidebar',
+  'nav.expandSidebar': 'Expand sidebar',
   'nav.group.practice': 'Practice',
   'nav.group.studio': 'Studio',
   'nav.today': 'Today',

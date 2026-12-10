@@ -48,6 +48,8 @@ export const ru: TranslationDictionary = {
 
   'nav.skipToContent': 'Перейти к содержимому',
   'nav.quickJump': 'Быстрый переход…',
+  'nav.collapseSidebar': 'Свернуть боковую панель',
+  'nav.expandSidebar': 'Развернуть боковую панель',
   'nav.group.practice': 'Практика',
   'nav.group.studio': 'Студия',
   'nav.today': 'Сегодня',

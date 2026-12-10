@@ -48,6 +48,8 @@ export const ko: TranslationDictionary = {
 
   'nav.skipToContent': '본문으로 건너뛰기',
   'nav.quickJump': '빠른 이동…',
+  'nav.collapseSidebar': '사이드바 접기',
+  'nav.expandSidebar': '사이드바 펼치기',
   'nav.group.practice': '연습',
   'nav.group.studio': '스튜디오',
   'nav.today': '오늘',

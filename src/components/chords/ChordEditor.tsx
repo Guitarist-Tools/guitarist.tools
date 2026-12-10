@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   CHORD_NOTE_NAMES,
   CHORD_QUALITIES,
@@ -329,8 +329,6 @@ export function ChordEditor({
 }: ChordEditorProps) {
   const { t } = useI18n();
   const shapeGroup = useId();
-  const choicesRef = useRef<HTMLDivElement>(null);
-  const selectedChoiceRef = useRef<HTMLLabelElement>(null);
   const [palette, setPalette] = useState<{ value: Palette; chord: ChordSpec } | null>(null);
   const needsJazz =
     !getChordQuality(chord.quality).classic || (chord.lower && !getChordQuality(chord.lower.quality).classic);
@@ -355,17 +353,6 @@ export function ChordEditor({
   const selectedText = frets && shapeText(frets);
   const choices =
     frets && !shapes.some((shape) => shapeText(shape.frets) === selectedText) ? [{ frets }, ...shapes] : shapes;
-
-  // Reveal the saved or matched card without moving the chord controls off screen.
-  useLayoutEffect(() => {
-    const list = choicesRef.current;
-    const card = selectedChoiceRef.current;
-    if (!list || !card) return;
-    const top = card.offsetTop;
-    const bottom = top + card.offsetHeight;
-    if (top < list.scrollTop) list.scrollTop = top;
-    else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight;
-  }, [chord, frets, numFrets, tuning]);
 
   const changeChord = (next: ChordSpec) => {
     const intervals = getChordQuality((next.lower ?? next).quality).intervals;
@@ -484,11 +471,11 @@ export function ChordEditor({
         {choices.length ? (
           <fieldset className={styles.shapeField}>
             <legend>{t('chords.editor.choose')}</legend>
-            <div className={styles.shapeChoices} ref={choicesRef}>
+            <div className={styles.shapeChoices}>
               {choices.map(({ frets: shape }) => {
                 const text = shapeText(shape);
                 return (
-                  <label key={text} className={styles.shapeChoice} ref={text === selectedText ? selectedChoiceRef : undefined}>
+                  <label key={text} className={styles.shapeChoice}>
                     <input
                       type="radio"
                       name={shapeGroup}

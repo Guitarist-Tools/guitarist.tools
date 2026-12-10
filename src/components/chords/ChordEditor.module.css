@@ -1,7 +1,7 @@
 @layer components {
   .editor {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
     align-items: start;
   }
@@ -237,15 +237,9 @@
   }
 
   .shapeChoices {
-    position: relative;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
-    gap: var(--space-1);
-    max-block-size: 15rem;
-    padding: 3px;
-    overflow: auto;
-    overflow-anchor: none;
-    overscroll-behavior: contain;
+    gap: var(--space-2);
   }
 
   .shapeChoice {

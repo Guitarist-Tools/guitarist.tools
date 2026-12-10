@@ -492,6 +492,41 @@
     font-weight: var(--weight-extrabold);
   }
 
+  .mobileDisclosureStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  @media (max-width: 640px) {
+    .wrapper,
+    .controlGrid {
+      gap: var(--space-3);
+    }
+
+    .patternHeader {
+      gap: var(--space-2);
+    }
+
+    .patternSub,
+    .cardHint {
+      display: none;
+    }
+
+    .controlCard {
+      gap: var(--space-3);
+    }
+
+    .bpmRow {
+      flex-wrap: nowrap;
+      gap: var(--space-1);
+    }
+
+    .bpmDigits {
+      font-size: 2rem;
+    }
+  }
+
   @media (max-width: 600px) {
     .stepGrid {
       grid-template-columns: repeat(8, minmax(0, 1fr));

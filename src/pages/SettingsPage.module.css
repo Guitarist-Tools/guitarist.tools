@@ -398,4 +398,38 @@
     flex-direction: column;
     gap: 0.25rem;
   }
+
+  .advancedStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+
+  @media (max-width: 640px) {
+    .page,
+    .advancedStack {
+      gap: var(--space-3);
+    }
+
+    .header {
+      padding-block-end: var(--space-3);
+    }
+
+    .kicker {
+      display: none;
+    }
+
+    .title {
+      font-size: var(--text-xl);
+    }
+
+    .rowBetween {
+      gap: var(--space-3);
+    }
+
+    .languageControl,
+    .languageSelect {
+      inline-size: 100%;
+    }
+  }
 }

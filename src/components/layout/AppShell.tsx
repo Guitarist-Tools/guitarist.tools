@@ -8,7 +8,9 @@ import { useNavigationGuard } from '../../state/navigationGuard';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
 import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { AppToastHost } from '../ui/AppToastHost';
+import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
 import { useOpenShortcutHelp } from './shortcutHelpContext';
@@ -89,6 +91,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [studioSheetOpen, setStudioSheetOpen] = useState(false);
+  const isPhone = useIsPhone();
   const openShortcutHelp = useOpenShortcutHelp();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -161,6 +165,32 @@ export function AppShell({ children }: { children: ReactNode }) {
       window.removeEventListener('contextmenu', suppressNativeContextMenu);
     };
   }, []);
+
+  const isOnStudioRoute = MOBILE_STUDIO_LINKS.some((item) =>
+    isSameNavTarget(item.to, location.pathname, location.search),
+  );
+  const studioSheetActions: MobileSheetAction[] = [
+    ...MOBILE_STUDIO_LINKS.map((item) => ({
+      id: item.to,
+      label: t(item.to === '/tools' ? 'tools.title' : item.labelKey),
+      icon: item.icon,
+      active: isSameNavTarget(item.to, location.pathname, location.search),
+      onSelect: () => {
+        if (isSameNavTarget(item.to, location.pathname, location.search)) return;
+        if (hasDirtyGuard) {
+          guardAction(() => navigate(item.to));
+        } else {
+          navigate(item.to);
+        }
+      },
+    })),
+    {
+      id: 'quick-jump',
+      label: t('nav.quickJump'),
+      icon: 'search',
+      onSelect: () => setPaletteOpen(true),
+    },
+  ];
 
   return (
     <div className={styles.shell} data-sidebar-collapsed={sidebarCollapsed}>
@@ -269,30 +299,53 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
             <span className={styles.mobileWordmark}><BrandWordmark /></span>
           </div>
-          <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
-            <button
-              type="button"
-              className={styles.mobileSettingsBtn}
-              aria-label={t('shortcuts.title')}
-              onClick={openShortcutHelp}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
-            </button>
-            {MOBILE_STUDIO_LINKS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={(e) => handleGuardedNavClick(e, item.to)}
-                className={({ isActive }) =>
-                  `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-                }
-                aria-label={t(item.to === '/tools' ? 'tools.title' : item.labelKey)}
-                title={t(item.labelKey)}
+          {isPhone ? (
+            <div className={styles.mobileHeaderActions}>
+              <button
+                type="button"
+                className={styles.mobileSettingsBtn}
+                aria-label={t('nav.quickJump')}
+                onClick={() => setPaletteOpen(true)}
               >
-                <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
-              </NavLink>
-            ))}
-          </div>
+                <span className="material-symbols-outlined" aria-hidden="true">search</span>
+              </button>
+              <button
+                type="button"
+                className={`${styles.mobileStudioTrigger} ${isOnStudioRoute ? styles.mobileStudioTriggerActive : ''}`}
+                aria-haspopup="dialog"
+                aria-expanded={studioSheetOpen}
+                onClick={() => setStudioSheetOpen(true)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">apps</span>
+                <span>{t('nav.group.studio')}</span>
+              </button>
+            </div>
+          ) : (
+            <div className={styles.mobileHeaderActions}>
+              <button
+                type="button"
+                className={styles.mobileSettingsBtn}
+                aria-label={t('shortcuts.title')}
+                onClick={openShortcutHelp}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
+              </button>
+              {MOBILE_STUDIO_LINKS.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={(e) => handleGuardedNavClick(e, item.to)}
+                  className={({ isActive }) =>
+                    `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
+                  }
+                  aria-label={t(item.to === '/tools' ? 'tools.title' : item.labelKey)}
+                  title={t(item.labelKey)}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
+                </NavLink>
+              ))}
+            </div>
+          )}
         </header>
 
         <UpdateBanner />
@@ -322,6 +375,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </NavLink>
         ))}
       </nav>
+      <MobileActionSheet
+        open={studioSheetOpen}
+        onClose={() => setStudioSheetOpen(false)}
+        title={t('nav.group.studio')}
+        actions={studioSheetActions}
+      />
       {paletteOpen && <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />}
       <AppToastHost />
     </div>

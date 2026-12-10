@@ -1,0 +1,99 @@
+@layer components {
+  .disclosure {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-panel);
+    overflow: hidden;
+  }
+
+  .summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-block-size: max(var(--target-size), 44px);
+    padding: var(--space-2) var(--space-3);
+    cursor: pointer;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    user-select: none;
+    -webkit-user-select: none;
+    transition: background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .summary:hover {
+    background: var(--surface-elevated);
+  }
+
+  .chevron {
+    font-size: 1.15rem;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    rotate: -90deg;
+  }
+
+  .disclosure[open] > .summary .chevron {
+    rotate: 0deg;
+    color: var(--accent-primary);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .chevron {
+      transition: rotate 0.2s var(--ease-standard), color 0.15s var(--ease-standard);
+    }
+
+    .disclosure::details-content {
+      interpolate-size: allow-keywords;
+      overflow: clip;
+      contain: layout;
+      transition: block-size 0.24s var(--ease-standard),
+        content-visibility 0.24s var(--ease-standard) allow-discrete;
+    }
+
+    .disclosure:not([open])::details-content {
+      block-size: 0;
+    }
+  }
+
+  .leadIcon {
+    font-size: 1rem;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+
+  .label {
+    flex: 1;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hint {
+    flex-shrink: 0;
+    max-inline-size: 46%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-xs);
+    padding: 0.14rem 0.42rem;
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+}

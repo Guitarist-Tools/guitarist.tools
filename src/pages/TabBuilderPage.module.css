@@ -745,4 +745,108 @@
     border-block-start: 1px solid var(--border-subtle);
     margin: 0.2rem 0.35rem;
   }
+
+  @media (max-width: 640px) {
+    .page {
+      gap: var(--space-3);
+    }
+
+    .header {
+      align-items: center;
+      flex-wrap: nowrap;
+      gap: var(--space-2);
+      padding-block-end: var(--space-3);
+    }
+
+    .kicker,
+    .subtitle,
+    .dragHintTag,
+    .driveSidebarHint {
+      display: none;
+    }
+
+    .title {
+      font-size: var(--text-xl);
+    }
+
+    .headerActions {
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
+
+    .driveLayout {
+      gap: var(--space-3);
+    }
+
+    .driveSidebar {
+      border: 0;
+      padding: 0;
+      background: transparent;
+    }
+
+    .driveTopBar {
+      gap: var(--space-2);
+      padding: var(--space-2);
+    }
+
+    .searchWrap {
+      inline-size: 100%;
+      min-inline-size: 0;
+    }
+
+    .folderGrid,
+    .tabGrid {
+      grid-template-columns: 1fr;
+      gap: var(--space-2);
+    }
+
+    .editorHeader {
+      padding: var(--space-2);
+      gap: var(--space-2);
+    }
+
+    .editorHeaderTop {
+      flex-wrap: nowrap;
+      gap: var(--space-1);
+    }
+
+    .editorHeaderLeft {
+      flex: 1;
+      min-inline-size: 0;
+      flex-wrap: nowrap;
+      gap: var(--space-1);
+    }
+
+    .editorHeaderRight {
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+      gap: var(--space-1);
+    }
+
+    .docTitleInput {
+      flex: 1;
+      min-inline-size: 0;
+      inline-size: 100%;
+    }
+
+    .docArtistInput {
+      inline-size: 100%;
+    }
+
+    .editorHeaderMeta {
+      padding-block-start: 0;
+      border-block-start: 0;
+      gap: var(--space-2);
+    }
+
+    .folderPickerLabel {
+      inline-size: 100%;
+      justify-content: space-between;
+    }
+
+    .folderPickerLabel select {
+      flex: 1;
+      min-inline-size: 0;
+    }
+  }
 }

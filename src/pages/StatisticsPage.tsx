@@ -39,6 +39,8 @@ import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { showAppToast } from '../components/ui/AppToast';
+import { MobileDisclosure } from '../components/ui/MobileDisclosure';
+import { useIsPhone } from '../hooks/useIsPhone';
 import { CategoryBreakdownCard } from '../components/statistics/CategoryBreakdownCard';
 import { ExerciseAnalyticsTab } from '../components/statistics/ExerciseAnalyticsTab';
 import { PracticeHeatmap } from '../components/statistics/PracticeHeatmap';
@@ -76,6 +78,7 @@ export default function StatisticsPage() {
   const { locale, t } = useI18n();
   const { data, setActiveTodayWorkout, upsertPracticeActivity, deletePracticeActivity } = usePractice();
   const mode = useWorkspaceMode();
+  const isPhone = useIsPhone();
   const navigate = useNavigate();
   const tabButtonRefs = useRef<Partial<Record<DashboardTabId, HTMLButtonElement | null>>>({});
 
@@ -437,86 +440,175 @@ export default function StatisticsPage() {
               { value: 'all', label: t('stats.range.all') },
             ]}
           />
-          <Button variant="secondary" icon="tune" onClick={() => navigate('/workouts')}>
-            {t('stats.openBuilder')}
-          </Button>
+          {!isPhone && (
+            <Button variant="secondary" icon="tune" onClick={() => navigate('/workouts')}>
+              {t('stats.openBuilder')}
+            </Button>
+          )}
         </div>
       </header>
 
-      <section className={styles.statsStrip} aria-label={t('stats.title')}>
-        <div className={styles.statCell}>
-          <span className={styles.statLabel}>{t('stats.totalPracticeTime')}</span>
-          <div className={styles.statValueRow}>
-            <span className={`${styles.statValue} mono-tabular`}>
-              {formatLoggedDuration(kpis.totalDurationSec)}
-            </span>
-            {kpis.durationDeltaPct !== null && (
-              <span
-                className={`${kpis.durationDeltaPct >= 0 ? styles.deltaPositive : styles.deltaNegative} mono-tabular`}
-              >
-                {kpis.durationDeltaPct >= 0 ? '+' : ''}
-                {kpis.durationDeltaPct}%
+      {isPhone ? (
+        <>
+          <section className={`${styles.statsStrip} ${styles.statsStripPrimary}`} aria-label={t('stats.title')}>
+            <div className={styles.statCell}>
+              <span className={styles.statLabel}>{t('stats.totalPracticeTime')}</span>
+              <div className={styles.statValueRow}>
+                <span className={`${styles.statValue} mono-tabular`}>
+                  {formatLoggedDuration(kpis.totalDurationSec)}
+                </span>
+                {kpis.durationDeltaPct !== null && (
+                  <span
+                    className={`${kpis.durationDeltaPct >= 0 ? styles.deltaPositive : styles.deltaNegative} mono-tabular`}
+                  >
+                    {kpis.durationDeltaPct >= 0 ? '+' : ''}
+                    {kpis.durationDeltaPct}%
+                  </span>
+                )}
+              </div>
+              <span className={styles.statHint}>
+                {t('stats.activeDaysHint', { days: kpis.activeDaysInPeriod })}
               </span>
-            )}
+            </div>
+
+            <div className={styles.statCell}>
+              <span className={styles.statLabel}>{t('today.streak')}</span>
+              <span className={`${styles.statValue} mono-tabular`}>
+                {kpis.currentStreakDays}{' '}
+                {kpis.currentStreakDays === 1 ? t('common.day') : t('common.days')}
+              </span>
+              <span className={styles.statHint}>
+                {t('stats.longestStreakHint', { days: kpis.longestStreakDays })}
+              </span>
+            </div>
+          </section>
+
+          <MobileDisclosure
+            label="More Metrics"
+            summaryHint={`${kpis.totalRuns} runs`}
+            icon="insights"
+          >
+            <section className={`${styles.statsStrip} ${styles.statsStripSecondary}`} aria-label="Additional metrics">
+              <div className={styles.statCell}>
+                <span className={styles.statLabel}>{t('stats.practiceRuns')}</span>
+                <span className={`${styles.statValue} mono-tabular`}>{kpis.totalRuns}</span>
+                <span className={`${styles.statHint} mono-tabular`}>
+                  {kpis.runsBySource.exercise} {t('stats.short.ex')} · {kpis.runsBySource.tab}{' '}
+                  {t('stats.short.tab')} · {kpis.runsBySource.song} {t('stats.short.song')} ·{' '}
+                  {kpis.runsBySource.workout} {t('stats.short.wk')}
+                </span>
+              </div>
+
+              <div className={styles.statCell}>
+                <span className={styles.statLabel}>{t('stats.avgAccuracy')}</span>
+                <span className={`${styles.statValue} mono-tabular`}>
+                  {kpis.avgAccuracyPct !== null ? `${Math.round(kpis.avgAccuracyPct)}%` : '—'}
+                </span>
+                <span className={styles.statHint}>
+                  {kpis.gradedRunCount > 0
+                    ? t('stats.gradedRunsHint', { count: kpis.gradedRunCount })
+                    : t('stats.noGradedHint')}
+                </span>
+              </div>
+
+              <div className={styles.statCell}>
+                <span className={styles.statLabel}>{t('stats.guitarInShare')}</span>
+                <span className={`${styles.statValue} mono-tabular`}>
+                  {kpis.guitarInRatioPct !== null ? `${kpis.guitarInRatioPct}%` : '—'}
+                </span>
+                <span className={styles.statHint}>{t('stats.guitarInHint')}</span>
+              </div>
+
+              <div className={styles.statCell}>
+                <span className={styles.statLabel}>{t('today.last7Days')}</span>
+                <span className={`${styles.statValue} mono-tabular`}>
+                  {formatLoggedDuration(weeklyMin * 60)}
+                </span>
+                <span className={styles.statHint}>
+                  {kpis.avgSessionSec > 0
+                    ? t('stats.avgRunHint', { dur: formatLoggedDuration(kpis.avgSessionSec) })
+                    : t('stats.last7Hint')}
+                </span>
+              </div>
+            </section>
+          </MobileDisclosure>
+        </>
+      ) : (
+        <section className={styles.statsStrip} aria-label={t('stats.title')}>
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>{t('stats.totalPracticeTime')}</span>
+            <div className={styles.statValueRow}>
+              <span className={`${styles.statValue} mono-tabular`}>
+                {formatLoggedDuration(kpis.totalDurationSec)}
+              </span>
+              {kpis.durationDeltaPct !== null && (
+                <span
+                  className={`${kpis.durationDeltaPct >= 0 ? styles.deltaPositive : styles.deltaNegative} mono-tabular`}
+                >
+                  {kpis.durationDeltaPct >= 0 ? '+' : ''}
+                  {kpis.durationDeltaPct}%
+                </span>
+              )}
+            </div>
+            <span className={styles.statHint}>
+              {t('stats.activeDaysHint', { days: kpis.activeDaysInPeriod })}
+            </span>
           </div>
-          <span className={styles.statHint}>
-            {t('stats.activeDaysHint', { days: kpis.activeDaysInPeriod })}
-          </span>
-        </div>
 
-        <div className={styles.statCell}>
-          <span className={styles.statLabel}>{t('today.streak')}</span>
-          <span className={`${styles.statValue} mono-tabular`}>
-            {kpis.currentStreakDays}{' '}
-            {kpis.currentStreakDays === 1 ? t('common.day') : t('common.days')}
-          </span>
-          <span className={styles.statHint}>
-            {t('stats.longestStreakHint', { days: kpis.longestStreakDays })}
-          </span>
-        </div>
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>{t('today.streak')}</span>
+            <span className={`${styles.statValue} mono-tabular`}>
+              {kpis.currentStreakDays}{' '}
+              {kpis.currentStreakDays === 1 ? t('common.day') : t('common.days')}
+            </span>
+            <span className={styles.statHint}>
+              {t('stats.longestStreakHint', { days: kpis.longestStreakDays })}
+            </span>
+          </div>
 
-        <div className={styles.statCell}>
-          <span className={styles.statLabel}>{t('stats.practiceRuns')}</span>
-          <span className={`${styles.statValue} mono-tabular`}>{kpis.totalRuns}</span>
-          <span className={`${styles.statHint} mono-tabular`}>
-            {kpis.runsBySource.exercise} {t('stats.short.ex')} · {kpis.runsBySource.tab}{' '}
-            {t('stats.short.tab')} · {kpis.runsBySource.song} {t('stats.short.song')} ·{' '}
-            {kpis.runsBySource.workout} {t('stats.short.wk')}
-          </span>
-        </div>
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>{t('stats.practiceRuns')}</span>
+            <span className={`${styles.statValue} mono-tabular`}>{kpis.totalRuns}</span>
+            <span className={`${styles.statHint} mono-tabular`}>
+              {kpis.runsBySource.exercise} {t('stats.short.ex')} · {kpis.runsBySource.tab}{' '}
+              {t('stats.short.tab')} · {kpis.runsBySource.song} {t('stats.short.song')} ·{' '}
+              {kpis.runsBySource.workout} {t('stats.short.wk')}
+            </span>
+          </div>
 
-        <div className={styles.statCell}>
-          <span className={styles.statLabel}>{t('stats.avgAccuracy')}</span>
-          <span className={`${styles.statValue} mono-tabular`}>
-            {kpis.avgAccuracyPct !== null ? `${Math.round(kpis.avgAccuracyPct)}%` : '—'}
-          </span>
-          <span className={styles.statHint}>
-            {kpis.gradedRunCount > 0
-              ? t('stats.gradedRunsHint', { count: kpis.gradedRunCount })
-              : t('stats.noGradedHint')}
-          </span>
-        </div>
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>{t('stats.avgAccuracy')}</span>
+            <span className={`${styles.statValue} mono-tabular`}>
+              {kpis.avgAccuracyPct !== null ? `${Math.round(kpis.avgAccuracyPct)}%` : '—'}
+            </span>
+            <span className={styles.statHint}>
+              {kpis.gradedRunCount > 0
+                ? t('stats.gradedRunsHint', { count: kpis.gradedRunCount })
+                : t('stats.noGradedHint')}
+            </span>
+          </div>
 
-        <div className={styles.statCell}>
-          <span className={styles.statLabel}>{t('stats.guitarInShare')}</span>
-          <span className={`${styles.statValue} mono-tabular`}>
-            {kpis.guitarInRatioPct !== null ? `${kpis.guitarInRatioPct}%` : '—'}
-          </span>
-          <span className={styles.statHint}>{t('stats.guitarInHint')}</span>
-        </div>
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>{t('stats.guitarInShare')}</span>
+            <span className={`${styles.statValue} mono-tabular`}>
+              {kpis.guitarInRatioPct !== null ? `${kpis.guitarInRatioPct}%` : '—'}
+            </span>
+            <span className={styles.statHint}>{t('stats.guitarInHint')}</span>
+          </div>
 
-        <div className={styles.statCell}>
-          <span className={styles.statLabel}>{t('today.last7Days')}</span>
-          <span className={`${styles.statValue} mono-tabular`}>
-            {formatLoggedDuration(weeklyMin * 60)}
-          </span>
-          <span className={styles.statHint}>
-            {kpis.avgSessionSec > 0
-              ? t('stats.avgRunHint', { dur: formatLoggedDuration(kpis.avgSessionSec) })
-              : t('stats.last7Hint')}
-          </span>
-        </div>
-      </section>
+          <div className={styles.statCell}>
+            <span className={styles.statLabel}>{t('today.last7Days')}</span>
+            <span className={`${styles.statValue} mono-tabular`}>
+              {formatLoggedDuration(weeklyMin * 60)}
+            </span>
+            <span className={styles.statHint}>
+              {kpis.avgSessionSec > 0
+                ? t('stats.avgRunHint', { dur: formatLoggedDuration(kpis.avgSessionSec) })
+                : t('stats.last7Hint')}
+            </span>
+          </div>
+        </section>
+      )}
 
       {selectedSummary ? (
         <PracticeItemDrilldown

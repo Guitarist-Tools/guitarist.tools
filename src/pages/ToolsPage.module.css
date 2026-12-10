@@ -44,4 +44,23 @@
     min-inline-size: 0;
     margin-inline: auto;
   }
+
+  @media (max-width: 640px) {
+    .page {
+      gap: var(--space-3);
+    }
+
+    .header {
+      gap: var(--space-2);
+      padding-block-end: var(--space-3);
+    }
+
+    .title {
+      font-size: var(--text-xl);
+    }
+
+    .panelToggles {
+      inline-size: 100%;
+    }
+  }
 }

@@ -268,4 +268,32 @@
     background: var(--surface-sunken);
     border: 1.5px dashed var(--border-strong);
   }
+
+  .mobileControlsStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .mobileCategoryWrap {
+    display: none;
+  }
+
+  @media (max-width: 640px) {
+    .explorerCard {
+      gap: var(--space-3);
+    }
+
+    .explorerTitle {
+      font-size: var(--text-lg);
+    }
+
+    .desktopCategoryWrap {
+      display: none;
+    }
+
+    .mobileCategoryWrap {
+      display: flex;
+    }
+  }
 }

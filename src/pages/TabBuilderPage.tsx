@@ -45,7 +45,10 @@ import { usePractice } from '../state/store';
 import { useNavigationGuard } from '../state/navigationGuard';
 import { useTabLibrary } from '../state/tabLibraryDb';
 import { Badge, Button, Card } from '../components/ui/Primitives';
+import { MobileDisclosure } from '../components/ui/MobileDisclosure';
+import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { showAppToast } from '../components/ui/AppToast';
+import { useIsPhone } from '../hooks/useIsPhone';
 import { TabTuningControl } from '../components/tabs/TabTuningControl';
 import { UploadTabModal } from '../components/tabs/UploadTabModal';
 import { FolderTreeSidebar, type DriveViewTarget } from '../components/tabBuilder/FolderTreeSidebar';
@@ -156,6 +159,9 @@ export default function TabBuilderPage() {
   const [dropZoneKey, setDropZoneKey] = useState<string | null>(null);
 
   // Right-click contextual menu & modal state (rename + delete confirmation + upload)
+  const isPhone = useIsPhone();
+  const [driveSheetOpen, setDriveSheetOpen] = useState(false);
+  const [editorSheetOpen, setEditorSheetOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<DriveContextMenuState | null>(null);
   const [nameModal, setNameModal] = useState<DriveNameModalState | null>(null);
   const [nameDraft, setNameDraft] = useState('');
@@ -379,6 +385,44 @@ export default function TabBuilderPage() {
       }
     };
 
+    const editorSheetActions: MobileSheetAction[] = [
+      {
+        id: 'star',
+        label: workingTab.starred ? 'Remove from Starred' : 'Star Tab',
+        icon: workingTab.starred ? 'star' : 'star_outline',
+        onSelect: () => updateDraftTab((cur) => ({ ...cur, starred: !cur.starred })),
+      },
+      {
+        id: 'pdf',
+        label: 'Export PDF',
+        icon: 'picture_as_pdf',
+        onSelect: () => void handleExportPdf(workingTab),
+      },
+      {
+        id: 'musicxml',
+        label: 'Export MusicXML',
+        icon: 'music_note',
+        onSelect: handleExportMusicXml,
+      },
+      {
+        id: 'ascii',
+        label: 'Copy ASCII Tab',
+        icon: 'content_copy',
+        onSelect: () => void handleCopyAscii(),
+      },
+      ...(isDirty
+        ? [
+            {
+              id: 'discard',
+              label: 'Discard Unsaved Changes',
+              icon: 'undo',
+              tone: 'danger' as const,
+              onSelect: handleDiscardDraft,
+            },
+          ]
+        : []),
+    ];
+
     return (
       <div className={styles.page}>
         <header className={styles.editorHeader}>
@@ -389,9 +433,10 @@ export default function TabBuilderPage() {
                 variant="secondary"
                 size="sm"
                 icon="arrow_back"
+                aria-label={t('tabs.myTabs')}
                 onClick={() => guardAction(closeEditor)}
               >
-                {t('tabs.myTabs')}
+                {isPhone ? null : t('tabs.myTabs')}
               </Button>
               <input
                 type="text"
@@ -400,77 +445,129 @@ export default function TabBuilderPage() {
                 onChange={(e) => updateDraftTab((cur) => ({ ...cur, title: e.target.value }))}
                 aria-label="Tab title"
               />
-              <input
-                type="text"
-                className={styles.docArtistInput}
-                value={workingTab.artist}
-                onChange={(e) => updateDraftTab((cur) => ({ ...cur, artist: e.target.value }))}
-                placeholder={t('tabs.artistNotes')}
-                aria-label={t('tabs.artistNotes')}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={workingTab.starred ? 'star' : 'star_outline'}
-                onClick={() => updateDraftTab((cur) => ({ ...cur, starred: !cur.starred }))}
-                aria-label={workingTab.starred ? 'Remove star' : 'Star tab'}
-                title={workingTab.starred ? 'Remove from Starred' : 'Star tab'}
-              />
+              {!isPhone && (
+                <>
+                  <input
+                    type="text"
+                    className={styles.docArtistInput}
+                    value={workingTab.artist}
+                    onChange={(e) => updateDraftTab((cur) => ({ ...cur, artist: e.target.value }))}
+                    placeholder={t('tabs.artistNotes')}
+                    aria-label={t('tabs.artistNotes')}
+                  />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon={workingTab.starred ? 'star' : 'star_outline'}
+                    onClick={() => updateDraftTab((cur) => ({ ...cur, starred: !cur.starred }))}
+                    aria-label={workingTab.starred ? 'Remove star' : 'Star tab'}
+                    title={workingTab.starred ? 'Remove from Starred' : 'Star tab'}
+                  />
+                </>
+              )}
             </div>
 
             <div className={styles.editorHeaderRight}>
-              <TabExportMenu
-                onExportPdf={() => void handleExportPdf(workingTab)}
-                onExportMusicXml={handleExportMusicXml}
-                onCopyAscii={() => void handleCopyAscii()}
-              />
-
-              {isDirty ? (
+              {isPhone ? (
                 <>
-                  <Badge tone="accent">{t('common.unsaved')}</Badge>
-                  <Button variant="ghost" size="sm" onClick={handleDiscardDraft}>
-                    Discard
-                  </Button>
+                  {isDirty && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon="save"
+                      onClick={handleSaveDraft}
+                      aria-label={t('common.save')}
+                    >
+                      {t('common.save')}
+                    </Button>
+                  )}
                   <Button
-                    variant="primary"
+                    variant="secondary"
                     size="sm"
-                    icon="save"
-                    onClick={handleSaveDraft}
-                    title="Save changes (Cmd/Ctrl+S)"
-                  >
-                    {t('common.save')}
-                  </Button>
+                    icon="more_horiz"
+                    aria-label="More tab actions"
+                    onClick={() => setEditorSheetOpen(true)}
+                  />
                 </>
               ) : (
-                <Badge tone="success">{t('common.saved')}</Badge>
+                <>
+                  <TabExportMenu
+                    onExportPdf={() => void handleExportPdf(workingTab)}
+                    onExportMusicXml={handleExportMusicXml}
+                    onCopyAscii={() => void handleCopyAscii()}
+                  />
+
+                  {isDirty ? (
+                    <>
+                      <Badge tone="accent">{t('common.unsaved')}</Badge>
+                      <Button variant="ghost" size="sm" onClick={handleDiscardDraft}>
+                        Discard
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon="save"
+                        onClick={handleSaveDraft}
+                        title="Save changes (Cmd/Ctrl+S)"
+                      >
+                        {t('common.save')}
+                      </Button>
+                    </>
+                  ) : (
+                    <Badge tone="success">{t('common.saved')}</Badge>
+                  )}
+                </>
               )}
             </div>
           </div>
 
-          <div className={styles.editorHeaderMeta}>
-            <TabTuningControl
-              value={activeTabTuning}
-              instrument={activeTrackInstrument}
-              onChange={handleChangeActiveTabTuning}
-            />
+          <MobileDisclosure
+            label="Details & Tuning"
+            summaryHint={formatTuningShortName(activeTabTuning)}
+            icon="tune"
+          >
+            <div className={styles.editorHeaderMeta}>
+              {isPhone && (
+                <input
+                  type="text"
+                  className={styles.docArtistInput}
+                  value={workingTab.artist}
+                  onChange={(e) => updateDraftTab((cur) => ({ ...cur, artist: e.target.value }))}
+                  placeholder={t('tabs.artistNotes')}
+                  aria-label={t('tabs.artistNotes')}
+                />
+              )}
+              <TabTuningControl
+                value={activeTabTuning}
+                instrument={activeTrackInstrument}
+                onChange={handleChangeActiveTabTuning}
+              />
 
-            <label className={styles.folderPickerLabel}>
-              <span>Folder</span>
-              <select
-                value={workingTab.folderId ?? ''}
-                onChange={(e) => updateDraftTab((cur) => ({ ...cur, folderId: e.target.value || null }))}
-                aria-label="Assign tab to folder"
-              >
-                <option value="">My Tabs (Root)</option>
-                {library.folders.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {formatFolderPath(library.folders, f.id)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+              <label className={styles.folderPickerLabel}>
+                <span>Folder</span>
+                <select
+                  value={workingTab.folderId ?? ''}
+                  onChange={(e) => updateDraftTab((cur) => ({ ...cur, folderId: e.target.value || null }))}
+                  aria-label="Assign tab to folder"
+                >
+                  <option value="">My Tabs (Root)</option>
+                  {library.folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {formatFolderPath(library.folders, f.id)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </MobileDisclosure>
         </header>
+
+        <MobileActionSheet
+          open={editorSheetOpen}
+          title={workingTab.title.trim() || 'Tab Actions'}
+          actions={editorSheetActions}
+          onClose={() => setEditorSheetOpen(false)}
+        />
 
         <TrackStrip
           tracks={docTracks}
@@ -534,6 +631,41 @@ export default function TabBuilderPage() {
     );
   }
 
+  const activeFolderLabel =
+    activeView.kind === 'starred'
+      ? t('tabs.starred')
+      : breadcrumbs.length > 0
+        ? breadcrumbs[breadcrumbs.length - 1]!.name
+        : t('tabs.myTabs');
+
+  const driveSheetActions: MobileSheetAction[] = [
+    {
+      id: 'upload-tab',
+      label: t('tabs.uploadTab'),
+      icon: 'upload_file',
+      onSelect: () => setUploadModalOpen(true),
+    },
+    {
+      id: 'new-folder',
+      label: t('tabs.newFolder'),
+      icon: 'create_new_folder',
+      onSelect: () => openCreateFolderModal(currentFolderId),
+    },
+    {
+      id: 'starred-toggle',
+      label: activeView.kind === 'starred' ? t('tabs.myTabs') : t('tabs.starred'),
+      icon: activeView.kind === 'starred' ? 'folder' : 'star',
+      onSelect: () => {
+        setActiveView(
+          activeView.kind === 'starred'
+            ? { kind: 'folder', folderId: null }
+            : { kind: 'starred' },
+        );
+        setSearchQuery('');
+      },
+    },
+  ];
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -544,36 +676,59 @@ export default function TabBuilderPage() {
         </div>
 
         <div className={styles.headerActions}>
-          <Button variant="secondary" size="sm" icon="upload_file" onClick={() => setUploadModalOpen(true)}>
-            {t('tabs.uploadTab')}
-          </Button>
-          <Button variant="secondary" size="sm" icon="create_new_folder" onClick={() => openCreateFolderModal(currentFolderId)}>
-            {t('tabs.newFolder')}
-          </Button>
-          <Button variant="primary" size="sm" icon="add" onClick={handleCreateTab}>
-            {t('tabs.newTab')}
-          </Button>
+          {isPhone ? (
+            <>
+              <Button variant="primary" size="sm" icon="add" onClick={handleCreateTab}>
+                {t('tabs.newTab')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="more_horiz"
+                aria-label="More tab library actions"
+                onClick={() => setDriveSheetOpen(true)}
+              />
+            </>
+          ) : (
+            <>
+              <Button variant="secondary" size="sm" icon="upload_file" onClick={() => setUploadModalOpen(true)}>
+                {t('tabs.uploadTab')}
+              </Button>
+              <Button variant="secondary" size="sm" icon="create_new_folder" onClick={() => openCreateFolderModal(currentFolderId)}>
+                {t('tabs.newFolder')}
+              </Button>
+              <Button variant="primary" size="sm" icon="add" onClick={handleCreateTab}>
+                {t('tabs.newTab')}
+              </Button>
+            </>
+          )}
         </div>
       </header>
 
       <div className={styles.driveLayout}>
-        <FolderTreeSidebar
-          folders={library.folders}
-          tabs={library.tabs}
-          activeView={activeView}
-          draggingItem={draggingItem}
-          onSelectView={(v) => {
-            setActiveView(v);
-            setSearchQuery('');
-          }}
-          onCreateFolder={openCreateFolderModal}
-          onDragStartItem={handleDragStartItem}
-          onDragEndItem={handleDragEndItem}
-          onDropOnFolder={handleDropOnFolder}
-          onOpenContextMenuFolder={(folder, x, y) =>
-            openContextMenuAtCoords({ kind: 'folder', item: folder }, x, y)
-          }
-        />
+        <MobileDisclosure
+          label={t('tabs.folders')}
+          summaryHint={activeFolderLabel}
+          icon="folder_open"
+        >
+          <FolderTreeSidebar
+            folders={library.folders}
+            tabs={library.tabs}
+            activeView={activeView}
+            draggingItem={draggingItem}
+            onSelectView={(v) => {
+              setActiveView(v);
+              setSearchQuery('');
+            }}
+            onCreateFolder={openCreateFolderModal}
+            onDragStartItem={handleDragStartItem}
+            onDragEndItem={handleDragEndItem}
+            onDropOnFolder={handleDropOnFolder}
+            onOpenContextMenuFolder={(folder, x, y) =>
+              openContextMenuAtCoords({ kind: 'folder', item: folder }, x, y)
+            }
+          />
+        </MobileDisclosure>
 
         <div className={styles.driveMain}>
           <div className={styles.driveTopBar}>
@@ -863,6 +1018,13 @@ export default function TabBuilderPage() {
         folders={library.folders}
         onClose={() => setUploadModalOpen(false)}
         onImported={handleImportedTab}
+      />
+
+      <MobileActionSheet
+        open={driveSheetOpen}
+        title={t('tabs.title')}
+        actions={driveSheetActions}
+        onClose={() => setDriveSheetOpen(false)}
       />
     </div>
   );

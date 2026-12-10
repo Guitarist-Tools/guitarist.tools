@@ -242,4 +242,26 @@
       display: block;
     }
   }
+
+  @media (max-width: 640px) {
+    .shell {
+      gap: var(--space-3);
+    }
+
+    .main {
+      gap: var(--space-3);
+    }
+
+    .header {
+      padding-block-end: var(--space-2);
+    }
+
+    .title {
+      font-size: var(--text-xl);
+    }
+
+    .subtitle {
+      display: none;
+    }
+  }
 }

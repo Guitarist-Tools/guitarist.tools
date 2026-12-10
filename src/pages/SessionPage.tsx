@@ -502,16 +502,21 @@ function SessionRunner({
         </div>
 
         <div className={styles.topRight}>
-          <Badge tone="accent">{getWidgetBadgeLabel(resolveBlockWidget(activeBlock), activeBlock)}</Badge>
+          <span className={styles.badgeDesktop}>
+            <Badge tone="accent">{getWidgetBadgeLabel(resolveBlockWidget(activeBlock), activeBlock)}</Badge>
+          </span>
           {wakeLock.isSupported && (
             <Button
               variant={wakeLock.isActive ? 'primary' : 'secondary'}
               size="sm"
               icon={wakeLock.isActive ? 'visibility' : 'bedtime'}
               onClick={wakeLock.toggle}
+              aria-label={wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
               title={t('session.wakeLock')}
             >
-              {wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
+              <span className={styles.wakeLabel}>
+                {wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
+              </span>
             </Button>
           )}
         </div>

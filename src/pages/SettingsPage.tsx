@@ -16,6 +16,7 @@ import { loadTabLibrary, saveTabLibrary } from '../state/tabLibraryDb';
 import { usePractice } from '../state/store';
 import { useTheme } from '../state/useTheme';
 import { Button, Card, ModalDialog, SegmentedControl } from '../components/ui/Primitives';
+import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { showAppToast } from '../components/ui/AppToast';
 import { AppUpdatesSettingsCard } from '../components/settings/AppUpdatesSettingsCard';
 import { AudioInterfaceSettingsCard } from '../components/settings/AudioInterfaceSettingsCard';
@@ -178,12 +179,6 @@ export default function SettingsPage() {
         </div>
       </Card>
 
-      <AppUpdatesSettingsCard />
-
-      {isDesktopApp && <ModelManagerCard />}
-
-      <GeminiApiSettingsCard />
-
       <WorkspaceModeCard showInstrumentSelector />
 
       <GuitarTuningCard />
@@ -191,62 +186,77 @@ export default function SettingsPage() {
       <LeftHandedSettingsCard />
 
       {isDesktopApp && <AudioInterfaceSettingsCard />}
-      {isDesktopApp && <DesktopStorageCard />}
 
-      <Card className={styles.section}>
-        <div className={styles.rowBetween}>
-          <div>
-            <h2 className={styles.sectionTitle}>{t('settings.backup.title')}</h2>
-            <p className={styles.sectionSub}>{t('settings.backup.sub')}</p>
-          </div>
+      <MobileDisclosure
+        label="AI, Backup & Data"
+        summaryHint="Advanced"
+        icon="tune"
+      >
+        <div className={styles.advancedStack}>
+          <AppUpdatesSettingsCard />
 
-          <div className={styles.btnGroup}>
-            <Button variant="primary" icon="download" onClick={() => void handleExport()}>
-              {t('settings.backup.exportBtn')}
-            </Button>
-            <Button variant="secondary" icon="upload" onClick={() => fileInputRef.current?.click()}>
-              {t('settings.backup.importBtn')}
-            </Button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json"
-              className="sr-only"
-              tabIndex={-1}
-              aria-label={t('settings.backup.importBtn')}
-              onChange={(e) => {
-                void handleImportFile(e.target.files?.[0]);
-                e.target.value = '';
-              }}
-            />
-          </div>
+          {isDesktopApp && <ModelManagerCard />}
+
+          <GeminiApiSettingsCard />
+
+          {isDesktopApp && <DesktopStorageCard />}
+
+          <Card className={styles.section}>
+            <div className={styles.rowBetween}>
+              <div>
+                <h2 className={styles.sectionTitle}>{t('settings.backup.title')}</h2>
+                <p className={styles.sectionSub}>{t('settings.backup.sub')}</p>
+              </div>
+
+              <div className={styles.btnGroup}>
+                <Button variant="primary" icon="download" onClick={() => void handleExport()}>
+                  {t('settings.backup.exportBtn')}
+                </Button>
+                <Button variant="secondary" icon="upload" onClick={() => fileInputRef.current?.click()}>
+                  {t('settings.backup.importBtn')}
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json"
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-label={t('settings.backup.importBtn')}
+                  onChange={(e) => {
+                    void handleImportFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </div>
+            </div>
+          </Card>
+
+          <Card className={styles.section}>
+            <div className={styles.rowBetween}>
+              <div>
+                <h2 className={styles.sectionTitle}>{t('settings.reset.title')}</h2>
+                <p className={styles.sectionSub}>{t('settings.reset.sub')}</p>
+              </div>
+              <div className={styles.btnGroup}>
+                <Button
+                  variant="secondary"
+                  icon="bar_chart"
+                  onClick={() => setConfirmResetStatsOpen(true)}
+                >
+                  {t('settings.reset.statsOnlyBtn')}
+                </Button>
+                <Button
+                  variant="danger"
+                  icon="restart_alt"
+                  onClick={() => setConfirmResetAllOpen(true)}
+                >
+                  {t('settings.reset.allBtn')}
+                </Button>
+              </div>
+            </div>
+          </Card>
         </div>
-      </Card>
-
-      <Card className={styles.section}>
-        <div className={styles.rowBetween}>
-          <div>
-            <h2 className={styles.sectionTitle}>{t('settings.reset.title')}</h2>
-            <p className={styles.sectionSub}>{t('settings.reset.sub')}</p>
-          </div>
-          <div className={styles.btnGroup}>
-            <Button
-              variant="secondary"
-              icon="bar_chart"
-              onClick={() => setConfirmResetStatsOpen(true)}
-            >
-              {t('settings.reset.statsOnlyBtn')}
-            </Button>
-            <Button
-              variant="danger"
-              icon="restart_alt"
-              onClick={() => setConfirmResetAllOpen(true)}
-            >
-              {t('settings.reset.allBtn')}
-            </Button>
-          </div>
-        </div>
-      </Card>
+      </MobileDisclosure>
 
       <ModalDialog
         open={confirmResetStatsOpen}

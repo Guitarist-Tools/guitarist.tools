@@ -708,6 +708,8 @@ pub fn run() {
     let jam_manager_for_exit = Arc::clone(&jam_manager);
     let recording_manager = Arc::new(VideoRecordingManager::new());
     let recording_manager_for_exit = Arc::clone(&recording_manager);
+    let tone3000_manager = Arc::new(tone3000::Tone3000Manager::new());
+    let tone3000_manager_for_exit = Arc::clone(&tone3000_manager);
     let play_along_capture = Arc::new(PlayAlongAudioCapture::new());
     let play_along_capture_for_exit = Arc::clone(&play_along_capture);
     let dropped_files = Arc::new(DroppedFilesAllowlist::new());
@@ -751,7 +753,7 @@ pub fn run() {
         })
         .manage(Arc::new(CoreAudioEngine::new()))
         .manage(Arc::new(LiveRigEngine::new()))
-        .manage(Arc::new(tone3000::Tone3000Manager::new()))
+        .manage(Arc::clone(&tone3000_manager))
         .manage(recording_manager)
         .manage(play_along_capture)
         .manage(tracks_manager)
@@ -842,6 +844,7 @@ pub fn run() {
             &recording_manager_for_exit,
             &tracks_manager_for_exit,
             &jam_manager_for_exit,
+            &tone3000_manager_for_exit,
         );
     });
 }
@@ -853,6 +856,7 @@ fn handle_run_event(
     recording_manager: &VideoRecordingManager,
     tracks_manager: &TracksEngineManager,
     jam_manager: &JamEngineManager,
+    tone3000_manager: &tone3000::Tone3000Manager,
 ) {
     match event {
         RunEvent::WindowEvent {
@@ -870,6 +874,7 @@ fn handle_run_event(
             recording_manager.cancel_all();
             tracks_manager.stop();
             jam_manager.stop(true);
+            tone3000_manager.cancel_sign_in();
         }
         _ => {}
     }

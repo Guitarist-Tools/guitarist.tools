@@ -254,7 +254,8 @@ function checkCrossPlatformBuildGuards() {
   const rustRoots = [
     resolve(ROOT_DIR, 'src-tauri/src'),
     resolve(ROOT_DIR, 'crates/rig-core/src'),
-    resolve(ROOT_DIR, 'crates/rig-egui/src'),
+    resolve(ROOT_DIR, 'crates/rig-session/src'),
+    resolve(ROOT_DIR, 'crates/rig/src'),
   ];
   for (const root of rustRoots) {
     if (!existsSync(root)) continue;

@@ -8,8 +8,8 @@ pub mod worker;
 
 pub use cache::{
     RigSettingsCache, SavedUserPreset, default_settings_cache_path, delete_user_preset_in,
-    list_user_presets, list_user_presets_in, overwrite_user_preset_in, save_new_user_preset_in,
-    user_presets_dir,
+    is_preset_file_in_dir, list_user_presets, list_user_presets_in, overwrite_user_preset_in,
+    save_new_user_preset_in, user_presets_dir,
 };
 pub use catalog::{
     DiscoveredAsset, KnobDef, PEDAL_CATALOG, PedalCategory, PedalDef, PedalPosition, PedalSlot,

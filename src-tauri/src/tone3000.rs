@@ -7,16 +7,17 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
-use reqwest::blocking::Client;
+use reqwest::Url;
+use reqwest::blocking::{Client, Response};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::State;
@@ -27,6 +28,9 @@ pub const DEFAULT_PUBLISHABLE_KEY: &str = "t3k_pub_GEG4qamWMa7h0NwM8zLG_Q3qTlYyW
 pub const DEFAULT_REDIRECT_URI: &str = "http://localhost:3001";
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(180);
 const REFRESH_MARGIN_MS: u64 = 60_000;
+const MAX_JSON_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_MODEL_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_LOOPBACK_REQUEST_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -251,17 +255,27 @@ struct Inner {
     client: Client,
     config: T3kConfig,
     tokens: Option<StoredTokens>,
+    auth_generation: u64,
 }
 
 pub struct Tone3000Manager {
     inner: Mutex<Inner>,
-    cancel_auth: AtomicBool,
+    active_auth_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl Tone3000Manager {
     pub fn new() -> Self {
         let client = Client::builder()
             .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 5 {
+                    return attempt.error("Too many redirects");
+                }
+                if let Err(msg) = validate_external_https_url(attempt.url()) {
+                    return attempt.error(msg);
+                }
+                attempt.follow()
+            }))
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {
@@ -269,9 +283,20 @@ impl Tone3000Manager {
                 client,
                 config: load_saved_config(),
                 tokens: load_saved_tokens(),
+                auth_generation: 0,
             }),
-            cancel_auth: AtomicBool::new(false),
+            active_auth_cancel: Mutex::new(None),
         }
+    }
+
+    fn begin_auth_cancel_token(&self) -> Arc<AtomicBool> {
+        let token = Arc::new(AtomicBool::new(false));
+        if let Ok(mut guard) = self.active_auth_cancel.lock()
+            && let Some(prev) = guard.replace(Arc::clone(&token))
+        {
+            prev.store(true, Ordering::SeqCst);
+        }
+        token
     }
 
     pub fn status(&self) -> Result<T3kStatusResponse, String> {
@@ -302,6 +327,7 @@ impl Tone3000Manager {
     }
 
     pub fn update_config(&self, cfg: T3kConfig) -> Result<T3kConfig, String> {
+        validate_redirect_uri(&cfg.redirect_uri)?;
         save_config(&cfg)?;
         let mut inner = self
             .inner
@@ -312,47 +338,63 @@ impl Tone3000Manager {
     }
 
     pub fn cancel_sign_in(&self) {
-        self.cancel_auth.store(true, Ordering::SeqCst);
+        if let Ok(guard) = self.active_auth_cancel.lock()
+            && let Some(token) = guard.as_ref()
+        {
+            token.store(true, Ordering::SeqCst);
+        }
     }
 
     pub fn sign_out(&self) -> Result<(), String> {
-        self.cancel_auth.store(true, Ordering::SeqCst);
+        self.cancel_sign_in();
         let mut inner = self
             .inner
             .lock()
             .map_err(|_| "TONE3000 lock poisoned".to_string())?;
+        inner.auth_generation = inner.auth_generation.saturating_add(1);
         inner.tokens = None;
         clear_saved_tokens();
         Ok(())
     }
 
     pub fn sign_in(&self) -> Result<T3kUser, String> {
-        self.cancel_auth.store(false, Ordering::SeqCst);
-        let (client, config) = {
+        let cancel = self.begin_auth_cancel_token();
+        let (client, config, start_gen) = {
             let inner = self
                 .inner
                 .lock()
                 .map_err(|_| "TONE3000 lock poisoned".to_string())?;
-            (inner.client.clone(), inner.config.clone())
+            (
+                inner.client.clone(),
+                inner.config.clone(),
+                inner.auth_generation,
+            )
         };
-        let (tokens, _) = run_oauth_flow(&client, &config, &self.cancel_auth, &[])?;
+        let (tokens, _) = run_oauth_flow(&client, &config, &cancel, &[])?;
         let mut inner = self
             .inner
             .lock()
             .map_err(|_| "TONE3000 lock poisoned".to_string())?;
-        let _ = save_tokens(&tokens);
+        if inner.auth_generation != start_gen || cancel.load(Ordering::SeqCst) {
+            return Err("Sign-in canceled.".to_string());
+        }
+        save_tokens(&tokens)?;
         inner.tokens = Some(tokens);
         authed_get_json::<T3kUser>(&mut inner, "/api/v1/user")
     }
 
     pub fn select_tone(&self, format: &str) -> Result<T3kSelectedToneResponse, String> {
-        self.cancel_auth.store(false, Ordering::SeqCst);
-        let (client, config) = {
+        let cancel = self.begin_auth_cancel_token();
+        let (client, config, start_gen) = {
             let inner = self
                 .inner
                 .lock()
                 .map_err(|_| "TONE3000 lock poisoned".to_string())?;
-            (inner.client.clone(), inner.config.clone())
+            (
+                inner.client.clone(),
+                inner.config.clone(),
+                inner.auth_generation,
+            )
         };
         let extra = vec![
             ("prompt", "select_tone".to_string()),
@@ -366,12 +408,15 @@ impl Tone3000Manager {
             ),
             ("preview", "true".to_string()),
         ];
-        let (tokens, tone_id_opt) = run_oauth_flow(&client, &config, &self.cancel_auth, &extra)?;
+        let (tokens, tone_id_opt) = run_oauth_flow(&client, &config, &cancel, &extra)?;
         let mut inner = self
             .inner
             .lock()
             .map_err(|_| "TONE3000 lock poisoned".to_string())?;
-        let _ = save_tokens(&tokens);
+        if inner.auth_generation != start_gen || cancel.load(Ordering::SeqCst) {
+            return Err("Sign-in canceled.".to_string());
+        }
+        save_tokens(&tokens)?;
         inner.tokens = Some(tokens);
         let user = authed_get_json::<T3kUser>(&mut inner, "/api/v1/user")?;
         if let Some(tone_id) = tone_id_opt.and_then(|s| s.parse::<u64>().ok()) {
@@ -462,7 +507,7 @@ impl Tone3000Manager {
             .inner
             .lock()
             .map_err(|_| "TONE3000 lock poisoned".to_string())?;
-        let bytes = authed_get_bytes(&mut inner, model_url)?;
+        let bytes = authed_get_bytes(&mut inner, model_url, MAX_MODEL_RESPONSE_BYTES)?;
         if bytes.is_empty() {
             return Err("Downloaded model file was empty.".to_string());
         }
@@ -555,9 +600,7 @@ fn refresh_session(inner: &mut Inner, refresh_token: &str) -> Result<String, Str
     if !(200..300).contains(&status) {
         return Err(format!("Token refresh failed (HTTP {status})."));
     }
-    let bytes = resp
-        .bytes()
-        .map_err(|e| format!("Failed reading token refresh body: {e}"))?;
+    let bytes = read_bounded_body(resp, MAX_JSON_RESPONSE_BYTES)?;
     let parsed: TokenResponse =
         serde_json::from_slice(&bytes).map_err(|e| format!("Invalid token JSON: {e}"))?;
     let next = StoredTokens {
@@ -565,22 +608,49 @@ fn refresh_session(inner: &mut Inner, refresh_token: &str) -> Result<String, Str
         refresh_token: parsed.refresh_token,
         expires_at_ms: now_ms().saturating_add(parsed.expires_in.saturating_mul(1000)),
     };
-    let _ = save_tokens(&next);
+    save_tokens(&next)?;
     inner.tokens = Some(next);
     Ok(parsed.access_token)
 }
 
-fn authed_get_bytes(inner: &mut Inner, url_or_path: &str) -> Result<Vec<u8>, String> {
-    let full_url = resolve_api_url(url_or_path);
-    let token = ensure_access_token(inner)?;
-    let mut resp = inner
-        .client
-        .get(&full_url)
-        .bearer_auth(&token)
+fn read_bounded_body(mut resp: Response, max_bytes: u64) -> Result<Vec<u8>, String> {
+    if let Some(len) = resp.content_length()
+        && len > max_bytes
+    {
+        return Err(format!(
+            "TONE3000 response exceeded size limit ({len} > {max_bytes} bytes)."
+        ));
+    }
+    let mut buf = Vec::new();
+    resp.by_ref()
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("Failed reading response body: {e}"))?;
+    if u64::try_from(buf.len()).unwrap_or(u64::MAX) > max_bytes {
+        return Err(format!(
+            "TONE3000 response exceeded size limit ({max_bytes} bytes)."
+        ));
+    }
+    Ok(buf)
+}
+
+fn authed_get_bytes(
+    inner: &mut Inner,
+    url_or_path: &str,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
+    let (full_url, attach_bearer) = resolve_validated_url(url_or_path)?;
+    let mut req = inner.client.get(&full_url);
+    if attach_bearer {
+        let token = ensure_access_token(inner)?;
+        req = req.bearer_auth(&token);
+    }
+    let mut resp = req
         .send()
         .map_err(|e| format!("TONE3000 request failed: {e}"))?;
 
-    if resp.status().as_u16() == 401
+    if attach_bearer
+        && resp.status().as_u16() == 401
         && let Some(refresh) = inner.tokens.as_ref().map(|t| t.refresh_token.clone())
     {
         let retry_token = refresh_session(inner, &refresh)?;
@@ -593,10 +663,7 @@ fn authed_get_bytes(inner: &mut Inner, url_or_path: &str) -> Result<Vec<u8>, Str
     }
 
     let status = resp.status().as_u16();
-    let bytes = resp
-        .bytes()
-        .map_err(|e| format!("Failed reading response body: {e}"))?
-        .to_vec();
+    let bytes = read_bounded_body(resp, max_bytes)?;
     if status == 429 {
         return Err("TONE3000 rate limit reached — wait a moment and try again.".to_string());
     }
@@ -616,7 +683,7 @@ fn authed_get_json<T: for<'de> Deserialize<'de>>(
     inner: &mut Inner,
     path: &str,
 ) -> Result<T, String> {
-    let bytes = authed_get_bytes(inner, path)?;
+    let bytes = authed_get_bytes(inner, path, MAX_JSON_RESPONSE_BYTES)?;
     serde_json::from_slice(&bytes).map_err(|e| format!("Failed parsing TONE3000 response: {e}"))
 }
 
@@ -665,6 +732,36 @@ struct OAuthCallback {
     canceled: bool,
 }
 
+fn bind_oauth_listener(configured_redirect: &str) -> Result<(TcpListener, String), String> {
+    validate_redirect_uri(configured_redirect)?;
+    let (listener, redirect_uri) = if configured_redirect.is_empty()
+        || configured_redirect.eq_ignore_ascii_case("auto")
+    {
+        let l = TcpListener::bind(("127.0.0.1", 0))
+            .map_err(|e| format!("Could not bind local loopback port: {e}"))?;
+        let port = l
+            .local_addr()
+            .map_err(|e| format!("Could not read loopback port: {e}"))?
+            .port();
+        (l, format!("http://127.0.0.1:{port}/callback"))
+    } else {
+        let port = parse_loopback_port(configured_redirect).ok_or_else(|| {
+            "Redirect URI must be 'auto' or http://localhost:<port> / http://127.0.0.1:<port>."
+                .to_string()
+        })?;
+        let l = TcpListener::bind(("127.0.0.1", port)).map_err(|e| {
+            format!(
+                "Could not bind local OAuth callback port {port} ({e}). Close any app using port {port} or set Redirect URI to auto."
+            )
+        })?;
+        (l, configured_redirect.to_string())
+    };
+    listener
+        .set_nonblocking(true)
+        .map_err(|e| format!("Failed configuring loopback listener: {e}"))?;
+    Ok((listener, redirect_uri))
+}
+
 fn run_oauth_flow(
     client: &Client,
     config: &T3kConfig,
@@ -682,29 +779,7 @@ fn run_oauth_flow(
         );
     }
 
-    let configured_redirect = config.redirect_uri.trim();
-    let (listener, redirect_uri) = if configured_redirect.is_empty()
-        || configured_redirect.eq_ignore_ascii_case("auto")
-    {
-        let l = TcpListener::bind(("127.0.0.1", 0))
-            .map_err(|e| format!("Could not bind local loopback port: {e}"))?;
-        let port = l
-            .local_addr()
-            .map_err(|e| format!("Could not read loopback port: {e}"))?
-            .port();
-        (l, format!("http://127.0.0.1:{port}/callback"))
-    } else {
-        let port = parse_loopback_port(configured_redirect).unwrap_or(3001);
-        let l = TcpListener::bind(("127.0.0.1", port)).map_err(|e| {
-            format!(
-                "Could not bind local OAuth callback port {port} ({e}). Close any app using port {port} or set Redirect URI to auto."
-            )
-        })?;
-        (l, configured_redirect.to_string())
-    };
-    listener
-        .set_nonblocking(true)
-        .map_err(|e| format!("Failed configuring loopback listener: {e}"))?;
+    let (listener, redirect_uri) = bind_oauth_listener(config.redirect_uri.trim())?;
 
     let mut verifier_bytes = [0u8; 32];
     let mut state_bytes = [0u8; 16];
@@ -741,7 +816,7 @@ fn run_oauth_flow(
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
-                if let Some(cb) = handle_loopback_connection(&mut stream) {
+                if let Some(cb) = handle_loopback_connection(&mut stream, &state) {
                     break cb;
                 }
             }
@@ -785,9 +860,7 @@ fn run_oauth_flow(
             "TONE3000 token exchange failed (HTTP {status}). Verify your publishable key and redirect URI."
         ));
     }
-    let bytes = resp
-        .bytes()
-        .map_err(|e| format!("Failed reading token body: {e}"))?;
+    let bytes = read_bounded_body(resp, MAX_JSON_RESPONSE_BYTES)?;
     let parsed: TokenResponse =
         serde_json::from_slice(&bytes).map_err(|e| format!("Invalid token JSON: {e}"))?;
     let tokens = StoredTokens {
@@ -798,15 +871,40 @@ fn run_oauth_flow(
     Ok((tokens, callback.tone_id))
 }
 
-fn handle_loopback_connection(stream: &mut TcpStream) -> Option<OAuthCallback> {
+fn read_loopback_request(stream: &mut TcpStream) -> Option<String> {
+    let mut buf = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 1024];
+    while buf.len() < MAX_LOOPBACK_REQUEST_BYTES {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                let take = n.min(MAX_LOOPBACK_REQUEST_BYTES - buf.len());
+                buf.extend_from_slice(&chunk[..take]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+        }
+    }
+    (!buf.is_empty()).then(|| String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn handle_loopback_connection(
+    stream: &mut TcpStream,
+    expected_state: &str,
+) -> Option<OAuthCallback> {
+    // macOS/BSD sockets inherit O_NONBLOCK from the listener; restore blocking mode before read.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let mut buf = [0u8; 4096];
-    let n = stream.read(&mut buf).ok()?;
-    let req = String::from_utf8_lossy(&buf[..n]);
+    let req = read_loopback_request(stream)?;
     let first_line = req.lines().next()?;
     let target = first_line.split_whitespace().nth(1)?;
-    if target.starts_with("/favicon.ico") {
-        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+    let path_only = target.split_once('?').map_or(target, |(p, _)| p);
+    if path_only != "/" && path_only != "/callback" {
+        let _ = stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let _ = stream.flush();
+        let _ = stream.shutdown(Shutdown::Write);
         return None;
     }
 
@@ -826,6 +924,16 @@ fn handle_loopback_connection(stream: &mut TcpStream) -> Option<OAuthCallback> {
         }
     }
 
+    // Reject stray or spoofed requests without matching state and keep listening for the real callback.
+    if cb.state.as_deref() != Some(expected_state) {
+        let _ = stream.write_all(
+            b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let _ = stream.flush();
+        let _ = stream.shutdown(Shutdown::Write);
+        return None;
+    }
+
     let ok = cb.code.is_some() && cb.error.is_none() && !cb.canceled;
     let body = if ok {
         "<!doctype html><html><body style='background:#0d0f14;color:#e8edf5;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='color:#22d3ee'>Connected to TONE3000</h2><p style='color:#9aa5b8'>You can close this tab and return to guitarist.tools.</p></div></body></html>"
@@ -838,6 +946,7 @@ fn handle_loopback_connection(stream: &mut TcpStream) -> Option<OAuthCallback> {
     );
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
+    let _ = stream.shutdown(Shutdown::Write);
     Some(cb)
 }
 
@@ -912,14 +1021,31 @@ fn load_saved_tokens() -> Option<StoredTokens> {
 fn save_tokens(tokens: &StoredTokens) -> Result<(), String> {
     let dir = t3k_state_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create token dir: {e}"))?;
-    let json = serde_json::to_string_pretty(tokens).map_err(|e| format!("Serialize error: {e}"))?;
-    let path = dir.join("tokens.json");
-    fs::write(&path, json).map_err(|e| format!("Write error: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("Could not secure token dir permissions: {e}"))?;
     }
+    let json = serde_json::to_string_pretty(tokens).map_err(|e| format!("Serialize error: {e}"))?;
+    let path = dir.join("tokens.json");
+    let tmp = dir.join("tokens.json.tmp");
+    let mut file = {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        opts.open(&tmp)
+            .map_err(|e| format!("Could not open temp token file: {e}"))?
+    };
+    file.write_all(json.as_bytes())
+        .map_err(|e| format!("Write error: {e}"))?;
+    file.flush().map_err(|e| format!("Flush error: {e}"))?;
+    drop(file);
+    fs::rename(&tmp, &path).map_err(|e| format!("Rename error: {e}"))?;
     Ok(())
 }
 
@@ -927,23 +1053,111 @@ fn clear_saved_tokens() {
     let _ = fs::remove_file(t3k_state_dir().join("tokens.json"));
 }
 
-fn parse_loopback_port(redirect_uri: &str) -> Option<u16> {
-    let without_scheme = redirect_uri
-        .strip_prefix("http://")
-        .or_else(|| redirect_uri.strip_prefix("https://"))?;
-    let host_port = without_scheme.split('/').next()?;
-    let (_, port_str) = host_port.rsplit_once(':')?;
-    port_str.parse::<u16>().ok()
+fn validate_redirect_uri(redirect_uri: &str) -> Result<(), String> {
+    let trimmed = redirect_uri.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+        return Ok(());
+    }
+    if parse_loopback_port(trimmed).is_some() {
+        return Ok(());
+    }
+    Err(
+        "Redirect URI must be 'auto' or an http://localhost:<port> / http://127.0.0.1:<port> loopback URL."
+            .to_string(),
+    )
 }
 
-fn resolve_api_url(url_or_path: &str) -> String {
-    if url_or_path.starts_with("https://") || url_or_path.starts_with("http://") {
-        url_or_path.to_string()
-    } else if url_or_path.starts_with('/') {
-        format!("{T3K_API_ORIGIN}{url_or_path}")
-    } else {
-        format!("{T3K_API_ORIGIN}/{url_or_path}")
+fn parse_loopback_port(redirect_uri: &str) -> Option<u16> {
+    let parsed = Url::parse(redirect_uri.trim()).ok()?;
+    if parsed.scheme() != "http" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return None;
     }
+    let host = parsed.host_str()?;
+    if !host.eq_ignore_ascii_case("localhost") && host != "127.0.0.1" {
+        return None;
+    }
+    let port = parsed.port()?;
+    (port >= 1).then_some(port)
+}
+
+const fn is_forbidden_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+        }
+    }
+}
+
+const fn is_t3k_api_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("www.tone3000.com") || host.eq_ignore_ascii_case("tone3000.com")
+}
+
+fn is_forbidden_hostname(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower
+            .rsplit('.')
+            .next()
+            .is_some_and(|tld| tld == "local" || tld == "internal")
+}
+
+fn validate_external_https_url(parsed: &Url) -> Result<bool, String> {
+    if parsed.scheme() != "https" {
+        return Err("Refusing non-HTTPS URL for TONE3000 request.".to_string());
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Refusing URL containing embedded credentials.".to_string());
+    }
+    if parsed.port().is_some() {
+        return Err("Refusing URL with non-standard port.".to_string());
+    }
+    let Some(host) = parsed.host_str() else {
+        return Err("TONE3000 URL is missing a host.".to_string());
+    };
+    if is_forbidden_hostname(host) {
+        return Err("Refusing local/internal host for TONE3000 request.".to_string());
+    }
+    if let Ok(ip) = host.trim_matches(['[', ']']).parse::<IpAddr>()
+        && is_forbidden_ip(ip)
+    {
+        return Err("Refusing loopback/private IP address for TONE3000 request.".to_string());
+    }
+    Ok(is_t3k_api_host(host))
+}
+
+fn resolve_validated_url(url_or_path: &str) -> Result<(String, bool), String> {
+    let trimmed = url_or_path.trim();
+    if trimmed.is_empty() {
+        return Err("Empty TONE3000 URL.".to_string());
+    }
+    let parsed = if trimmed.contains("://") {
+        Url::parse(trimmed).map_err(|e| format!("Invalid TONE3000 URL: {e}"))?
+    } else if trimmed.starts_with("//") {
+        return Err("Protocol-relative URLs are not allowed.".to_string());
+    } else {
+        let joined = if trimmed.starts_with('/') {
+            format!("{T3K_API_ORIGIN}{trimmed}")
+        } else {
+            format!("{T3K_API_ORIGIN}/{trimmed}")
+        };
+        Url::parse(&joined).map_err(|e| format!("Invalid TONE3000 path: {e}"))?
+    };
+    let send_auth = validate_external_https_url(&parsed)?;
+    Ok((parsed.into(), send_auth))
 }
 
 fn encode_query_pairs(pairs: &[(&str, String)]) -> String {
@@ -1047,49 +1261,51 @@ fn open_system_browser(url: &str) -> Result<(), String> {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub async fn t3k_status(
-    mgr: State<'_, std::sync::Arc<Tone3000Manager>>,
-) -> Result<T3kStatusResponse, String> {
-    let mgr = std::sync::Arc::clone(mgr.inner());
+pub async fn t3k_status(mgr: State<'_, Arc<Tone3000Manager>>) -> Result<T3kStatusResponse, String> {
+    let mgr = Arc::clone(mgr.inner());
     tauri::async_runtime::spawn_blocking(move || mgr.status())
         .await
         .map_err(|e| format!("TONE3000 status task failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn t3k_update_config(
-    mgr: State<'_, std::sync::Arc<Tone3000Manager>>,
+pub async fn t3k_update_config(
+    mgr: State<'_, Arc<Tone3000Manager>>,
     config: T3kConfig,
 ) -> Result<T3kConfig, String> {
-    mgr.update_config(config)
+    let mgr = Arc::clone(mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.update_config(config))
+        .await
+        .map_err(|e| format!("TONE3000 config update failed: {e}"))?
 }
 
 #[tauri::command]
-pub async fn t3k_sign_in(
-    mgr: State<'_, std::sync::Arc<Tone3000Manager>>,
-) -> Result<T3kUser, String> {
-    let mgr = std::sync::Arc::clone(mgr.inner());
+pub async fn t3k_sign_in(mgr: State<'_, Arc<Tone3000Manager>>) -> Result<T3kUser, String> {
+    let mgr = Arc::clone(mgr.inner());
     tauri::async_runtime::spawn_blocking(move || mgr.sign_in())
         .await
         .map_err(|e| format!("TONE3000 sign-in failed: {e}"))?
 }
 
 #[tauri::command]
-pub fn t3k_cancel_sign_in(mgr: State<'_, std::sync::Arc<Tone3000Manager>>) {
+pub fn t3k_cancel_sign_in(mgr: State<'_, Arc<Tone3000Manager>>) {
     mgr.cancel_sign_in();
 }
 
 #[tauri::command]
-pub fn t3k_sign_out(mgr: State<'_, std::sync::Arc<Tone3000Manager>>) -> Result<(), String> {
-    mgr.sign_out()
+pub async fn t3k_sign_out(mgr: State<'_, Arc<Tone3000Manager>>) -> Result<(), String> {
+    let mgr = Arc::clone(mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || mgr.sign_out())
+        .await
+        .map_err(|e| format!("TONE3000 sign-out failed: {e}"))?
 }
 
 #[tauri::command]
 pub async fn t3k_select_tone(
-    mgr: State<'_, std::sync::Arc<Tone3000Manager>>,
+    mgr: State<'_, Arc<Tone3000Manager>>,
     format: String,
 ) -> Result<T3kSelectedToneResponse, String> {
-    let mgr = std::sync::Arc::clone(mgr.inner());
+    let mgr = Arc::clone(mgr.inner());
     tauri::async_runtime::spawn_blocking(move || mgr.select_tone(&format))
         .await
         .map_err(|e| format!("TONE3000 select tone failed: {e}"))?
@@ -1097,10 +1313,10 @@ pub async fn t3k_select_tone(
 
 #[tauri::command]
 pub async fn t3k_fetch_feed(
-    mgr: State<'_, std::sync::Arc<Tone3000Manager>>,
+    mgr: State<'_, Arc<Tone3000Manager>>,
     query: T3kFeedQuery,
 ) -> Result<T3kPaginatedTones, String> {
-    let mgr = std::sync::Arc::clone(mgr.inner());
+    let mgr = Arc::clone(mgr.inner());
     tauri::async_runtime::spawn_blocking(move || mgr.fetch_feed(&query))
         .await
         .map_err(|e| format!("TONE3000 feed failed: {e}"))?
@@ -1108,11 +1324,11 @@ pub async fn t3k_fetch_feed(
 
 #[tauri::command]
 pub async fn t3k_fetch_models(
-    mgr: State<'_, std::sync::Arc<Tone3000Manager>>,
+    mgr: State<'_, Arc<Tone3000Manager>>,
     tone_id: u64,
     include_a2: bool,
 ) -> Result<Vec<T3kModel>, String> {
-    let mgr = std::sync::Arc::clone(mgr.inner());
+    let mgr = Arc::clone(mgr.inner());
     tauri::async_runtime::spawn_blocking(move || mgr.fetch_models(tone_id, include_a2))
         .await
         .map_err(|e| format!("TONE3000 models failed: {e}"))?
@@ -1120,11 +1336,11 @@ pub async fn t3k_fetch_models(
 
 #[tauri::command]
 pub async fn t3k_toggle_favorite(
-    mgr: State<'_, std::sync::Arc<Tone3000Manager>>,
+    mgr: State<'_, Arc<Tone3000Manager>>,
     tone_id: u64,
     favorite: bool,
 ) -> Result<bool, String> {
-    let mgr = std::sync::Arc::clone(mgr.inner());
+    let mgr = Arc::clone(mgr.inner());
     tauri::async_runtime::spawn_blocking(move || mgr.toggle_favorite(tone_id, favorite))
         .await
         .map_err(|e| format!("TONE3000 favorite failed: {e}"))?
@@ -1132,10 +1348,10 @@ pub async fn t3k_toggle_favorite(
 
 #[tauri::command]
 pub async fn t3k_download_model(
-    mgr: State<'_, std::sync::Arc<Tone3000Manager>>,
+    mgr: State<'_, Arc<Tone3000Manager>>,
     model_url: String,
 ) -> Result<T3kDownloadedFile, String> {
-    let mgr = std::sync::Arc::clone(mgr.inner());
+    let mgr = Arc::clone(mgr.inner());
     tauri::async_runtime::spawn_blocking(move || mgr.download_model(&model_url))
         .await
         .map_err(|e| format!("TONE3000 download failed: {e}"))?
@@ -1207,5 +1423,57 @@ mod tests {
         let models: PaginatedModels = serde_json::from_str(model_json).expect("parse models");
         assert_eq!(models.data[0].size, "");
         assert_eq!(models.data[0].architecture_version.as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn validates_urls_against_ssrf_and_restricts_bearer_auth_to_tone3000() {
+        let (api_url, api_auth) = resolve_validated_url("/api/v1/user").expect("relative path");
+        assert_eq!(api_url, "https://www.tone3000.com/api/v1/user");
+        assert!(api_auth);
+
+        let (cdn_url, cdn_auth) =
+            resolve_validated_url("https://cdn.example.com/files/model.nam").expect("https cdn");
+        assert_eq!(cdn_url, "https://cdn.example.com/files/model.nam");
+        assert!(!cdn_auth, "must never send bearer token to third-party CDN");
+
+        for bad in [
+            "",
+            "http://www.tone3000.com/api/v1/user",
+            "http://127.0.0.1:8000/internal",
+            "https://127.0.0.1/secret",
+            "https://169.254.169.254/latest/meta-data",
+            "https://192.168.1.1/admin",
+            "https://localhost/foo",
+            "https://user:pass@www.tone3000.com/api",
+            "https://www.tone3000.com:8443/api",
+            "//evil.example/x",
+        ] {
+            assert!(
+                resolve_validated_url(bad).is_err(),
+                "expected {bad:?} to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn validates_loopback_redirect_uris_strictly() {
+        assert_eq!(parse_loopback_port("http://localhost:3001"), Some(3001));
+        assert_eq!(
+            parse_loopback_port("http://127.0.0.1:4123/callback"),
+            Some(4123)
+        );
+        assert!(validate_redirect_uri("auto").is_ok());
+        assert!(validate_redirect_uri("").is_ok());
+        for bad in [
+            "https://localhost:3001",
+            "http://evil.example:3001/callback",
+            "http://localhost/no-port",
+            "http://127.0.0.1:0/callback",
+        ] {
+            assert!(
+                validate_redirect_uri(bad).is_err(),
+                "expected redirect {bad:?} to be rejected"
+            );
+        }
     }
 }

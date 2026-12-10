@@ -922,12 +922,30 @@ impl RigSession {
         }
         self.chain.clear();
         self.chain.push(ChainBlock::Gate);
+        let mut used_ids: std::collections::HashSet<u64> = [GATE_NODE_ID, AMP_NODE_ID, CAB_NODE_ID]
+            .into_iter()
+            .collect();
+        let mut next_free_id = FIRST_PEDAL_ID;
+        let mut alloc_id = |preferred: u64| -> u64 {
+            if preferred >= FIRST_PEDAL_ID && used_ids.insert(preferred) {
+                next_free_id = next_free_id.max(preferred.saturating_add(1));
+                return preferred;
+            }
+            while !used_ids.insert(next_free_id) {
+                next_free_id = next_free_id.saturating_add(1);
+            }
+            let assigned = next_free_id;
+            next_free_id = next_free_id.saturating_add(1);
+            assigned
+        };
         for p in preset
             .pedals
             .iter()
             .filter(|p| p.position == PedalPosition::Pre)
         {
-            self.chain.push(ChainBlock::Pedal(p.clone()));
+            let mut slot = p.clone();
+            slot.id = alloc_id(slot.id);
+            self.chain.push(ChainBlock::Pedal(slot));
         }
         for p in preset
             .plugins
@@ -935,6 +953,7 @@ impl RigSession {
             .filter(|p| p.position == PedalPosition::Pre)
         {
             let mut slot = p.clone();
+            slot.id = alloc_id(slot.id);
             slot.loading = true;
             self.controller.load_plugin(slot.to_external_spec());
             self.chain.push(ChainBlock::Plugin(slot));
@@ -946,7 +965,9 @@ impl RigSession {
             .iter()
             .filter(|p| p.position == PedalPosition::Post)
         {
-            self.chain.push(ChainBlock::Pedal(p.clone()));
+            let mut slot = p.clone();
+            slot.id = alloc_id(slot.id);
+            self.chain.push(ChainBlock::Pedal(slot));
         }
         for p in preset
             .plugins
@@ -954,17 +975,12 @@ impl RigSession {
             .filter(|p| p.position == PedalPosition::Post)
         {
             let mut slot = p.clone();
+            slot.id = alloc_id(slot.id);
             slot.loading = true;
             self.controller.load_plugin(slot.to_external_spec());
             self.chain.push(ChainBlock::Plugin(slot));
         }
-        self.next_pedal_id = self
-            .chain
-            .iter()
-            .map(ChainBlock::id)
-            .max()
-            .unwrap_or(FIRST_PEDAL_ID)
-            .saturating_add(1);
+        self.next_pedal_id = next_free_id;
         self.selected_id = AMP_NODE_ID;
         self.metronome = MetronomeConfig {
             playing: false,

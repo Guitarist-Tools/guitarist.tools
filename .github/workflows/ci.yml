@@ -69,7 +69,9 @@ jobs:
         uses: taiki-e/install-action@cargo-audit
 
       - name: Audit Rust dependencies against RustSec advisory database
-        run: cargo audit --file src-tauri/Cargo.lock
+        run: |
+          cargo audit --file src-tauri/Cargo.lock
+          cargo audit --file crates/rig/Cargo.lock
 
   rust:
     name: Rust Checks (${{ matrix.label }})

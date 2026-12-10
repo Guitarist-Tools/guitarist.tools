@@ -736,17 +736,27 @@ impl PluginSlot {
 }
 
 /// TONE3000 cloud provenance metadata embedded in saved presets for downloaded NAM / IR assets.
+///
+/// Serializes as canonical `snake_case` (matching `RigPresetFile` and the web Rig Builder) while
+/// accepting legacy `camelCase` aliases when reading existing files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Tone3000AssetRef {
+    #[serde(alias = "toneId")]
     pub tone_id: u64,
+    #[serde(alias = "modelId")]
     pub model_id: u64,
+    #[serde(alias = "toneTitle")]
     pub tone_title: String,
+    #[serde(alias = "modelName")]
     pub model_name: String,
     pub creator: String,
     /// `"nam"` or `"ir"`.
     pub format: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        alias = "downloadUrl"
+    )]
     pub download_url: Option<String>,
 }
 

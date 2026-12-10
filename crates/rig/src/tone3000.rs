@@ -6,7 +6,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +25,7 @@ pub const DEFAULT_PUBLISHABLE_KEY: &str = "t3k_pub_GEG4qamWMa7h0NwM8zLG_Q3qTlYyW
 pub const DEFAULT_REDIRECT_URI: &str = "http://localhost:3001";
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(180);
 const REFRESH_MARGIN_MS: u64 = 60_000;
+const MAX_LOOPBACK_REQUEST_BYTES: usize = 16 * 1024;
 
 /// Persistent TONE3000 client configuration (publishable key only — never a secret key).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -518,15 +519,33 @@ pub fn load_saved_tokens() -> Option<T3kTokens> {
 fn save_tokens(tokens: &T3kTokens) -> Result<(), String> {
     let dir = t3k_state_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create token dir: {e}"))?;
-    let json = serde_json::to_string_pretty(tokens)
-        .map_err(|e| format!("Could not serialize tokens: {e}"))?;
-    let path = dir.join("tokens.json");
-    fs::write(&path, json).map_err(|e| format!("Could not write tokens: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("Could not secure token dir permissions: {e}"))?;
     }
+    let json = serde_json::to_string_pretty(tokens)
+        .map_err(|e| format!("Could not serialize tokens: {e}"))?;
+    let path = dir.join("tokens.json");
+    let tmp = dir.join("tokens.json.tmp");
+    let mut file = {
+        let mut opts = fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        opts.open(&tmp)
+            .map_err(|e| format!("Could not open temp token file: {e}"))?
+    };
+    file.write_all(json.as_bytes())
+        .map_err(|e| format!("Could not write tokens: {e}"))?;
+    file.flush()
+        .map_err(|e| format!("Could not flush tokens: {e}"))?;
+    drop(file);
+    fs::rename(&tmp, &path).map_err(|e| format!("Could not commit tokens file: {e}"))?;
     Ok(())
 }
 
@@ -736,16 +755,24 @@ impl WorkerState {
     }
 
     fn authed_get_bytes(&mut self, url_or_path: &str) -> Result<Vec<u8>, (Option<u16>, String)> {
-        let full_url = resolve_api_url(url_or_path);
-        let token = self.ensure_access_token().map_err(|e| (None, e))?;
-        let mut resp = self
-            .agent
-            .get(&full_url)
-            .header("Authorization", &format!("Bearer {token}"))
-            .call()
-            .map_err(|e| (None, format!("Request failed: {e}")))?;
+        let (full_url, attach_bearer) =
+            resolve_validated_url(url_or_path).map_err(|e| (None, e))?;
+        let mut resp = if attach_bearer {
+            let token = self.ensure_access_token().map_err(|e| (None, e))?;
+            self.agent
+                .get(&full_url)
+                .header("Authorization", &format!("Bearer {token}"))
+                .call()
+                .map_err(|e| (None, format!("Request failed: {e}")))?
+        } else {
+            self.agent
+                .get(&full_url)
+                .call()
+                .map_err(|e| (None, format!("Request failed: {e}")))?
+        };
 
-        if resp.status().as_u16() == 401
+        if attach_bearer
+            && resp.status().as_u16() == 401
             && let Some(refresh) = self.tokens.as_ref().map(|t| t.refresh_token.clone())
         {
             let retry_token = self.refresh_session(&refresh).map_err(|e| (Some(401), e))?;
@@ -1083,7 +1110,15 @@ fn download_model_file(
         if bytes.is_empty() {
             return Err("Downloaded model file was empty.".to_string());
         }
-        fs::write(&cache_path, &bytes).map_err(|e| format!("Could not write cached model: {e}"))?;
+        validate_downloaded_payload(&bytes, is_ir, ext)?;
+        let tmp_path = cache_path.with_extension(format!("{ext}.tmp"));
+        fs::write(&tmp_path, &bytes)
+            .map_err(|e| format!("Could not write cached model temp file: {e}"))?;
+        if fs::rename(&tmp_path, &cache_path).is_err() {
+            fs::copy(&tmp_path, &cache_path)
+                .map_err(|e| format!("Could not commit cached model: {e}"))?;
+            let _ = fs::remove_file(&tmp_path);
+        }
     }
 
     match purpose {
@@ -1226,7 +1261,10 @@ fn run_oauth_flow(
             .port();
         (l, format!("http://127.0.0.1:{port}/callback"))
     } else {
-        let port = parse_loopback_port(configured_redirect).unwrap_or(3001);
+        let port = parse_loopback_port(configured_redirect).ok_or_else(|| {
+            "Redirect URI must be 'auto' or http://localhost:<port> / http://127.0.0.1:<port>."
+                .to_string()
+        })?;
         let l = TcpListener::bind(("127.0.0.1", port)).map_err(|e| {
             format!(
                 "Could not bind local OAuth callback port {port} ({e}). Close any app using port {port} or set Redirect URI to auto."
@@ -1252,7 +1290,7 @@ fn run_oauth_flow(
         }
         match listener.accept() {
             Ok((mut stream, _)) => {
-                if let Some(cb) = handle_loopback_connection(&mut stream) {
+                if let Some(cb) = handle_loopback_connection(&mut stream, &pkce.state) {
                     break cb;
                 }
             }
@@ -1313,21 +1351,54 @@ fn run_oauth_flow(
     Ok((user, callback.tone_id))
 }
 
-fn handle_loopback_connection(stream: &mut TcpStream) -> Option<OAuthCallback> {
+fn read_loopback_request(stream: &mut TcpStream) -> Option<String> {
+    let mut buf = Vec::with_capacity(2048);
+    let mut chunk = [0u8; 1024];
+    while buf.len() < MAX_LOOPBACK_REQUEST_BYTES {
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                let take = n.min(MAX_LOOPBACK_REQUEST_BYTES - buf.len());
+                buf.extend_from_slice(&chunk[..take]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                    break;
+                }
+            }
+        }
+    }
+    (!buf.is_empty()).then(|| String::from_utf8_lossy(&buf).into_owned())
+}
+
+fn handle_loopback_connection(
+    stream: &mut TcpStream,
+    expected_state: &str,
+) -> Option<OAuthCallback> {
+    // macOS/BSD sockets inherit O_NONBLOCK from the listener; restore blocking mode before read.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
-    let mut buf = [0u8; 4096];
-    let n = stream.read(&mut buf).ok()?;
-    let req = String::from_utf8_lossy(&buf[..n]);
+    let req = read_loopback_request(stream)?;
     let first_line = req.lines().next()?;
     let target = first_line.split_whitespace().nth(1)?;
+    let path_only = target.split_once('?').map_or(target, |(p, _)| p);
 
-    // Ignore browser favicon requests while waiting for the real OAuth redirect.
-    if target.starts_with("/favicon.ico") {
-        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+    if path_only != "/" && path_only != "/callback" {
+        let _ = stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        let _ = stream.flush();
+        let _ = stream.shutdown(Shutdown::Write);
         return None;
     }
 
     let cb = parse_oauth_callback_query(target);
+    if cb.state.as_deref() != Some(expected_state) {
+        let _ = stream.write_all(
+            b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let _ = stream.flush();
+        let _ = stream.shutdown(Shutdown::Write);
+        return None;
+    }
+
     let ok = cb.code.is_some() && cb.error.is_none() && !cb.canceled;
     let body = if ok {
         "<!doctype html><html><body style='background:#0d0f14;color:#e8edf5;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0'><div style='text-align:center'><h2 style='color:#22d3ee'>Connected to TONE3000</h2><p style='color:#9aa5b8'>You can close this tab and return to guitarist.tools.</p></div></body></html>"
@@ -1340,26 +1411,114 @@ fn handle_loopback_connection(stream: &mut TcpStream) -> Option<OAuthCallback> {
     );
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
+    let _ = stream.shutdown(Shutdown::Write);
     Some(cb)
 }
 
-fn parse_loopback_port(redirect_uri: &str) -> Option<u16> {
-    let without_scheme = redirect_uri
-        .strip_prefix("http://")
-        .or_else(|| redirect_uri.strip_prefix("https://"))?;
-    let host_port = without_scheme.split('/').next()?;
-    let (_, port_str) = host_port.rsplit_once(':')?;
-    port_str.parse::<u16>().ok()
+fn validate_downloaded_payload(bytes: &[u8], is_ir: bool, ext: &str) -> Result<(), String> {
+    let trimmed = bytes
+        .iter()
+        .position(|b| !b.is_ascii_whitespace())
+        .map_or(&[][..], |idx| &bytes[idx..]);
+    if trimmed.starts_with(b"<!") || trimmed.starts_with(b"<html") || trimmed.starts_with(b"<HTML")
+    {
+        return Err("Downloaded payload was HTML instead of an audio/model file.".to_string());
+    }
+    if !is_ir && ext.eq_ignore_ascii_case("nam") && !trimmed.starts_with(b"{") {
+        return Err("Downloaded .nam file did not contain valid JSON.".to_string());
+    }
+    Ok(())
 }
 
-fn resolve_api_url(url_or_path: &str) -> String {
-    if url_or_path.starts_with("https://") || url_or_path.starts_with("http://") {
-        url_or_path.to_string()
-    } else if url_or_path.starts_with('/') {
-        format!("{T3K_API_ORIGIN}{url_or_path}")
-    } else {
-        format!("{T3K_API_ORIGIN}/{url_or_path}")
+fn parse_loopback_port(redirect_uri: &str) -> Option<u16> {
+    let uri = redirect_uri.trim().parse::<ureq::http::Uri>().ok()?;
+    if uri.scheme_str()? != "http" {
+        return None;
     }
+    let authority = uri.authority()?;
+    if authority.as_str().contains('@') {
+        return None;
+    }
+    let host = authority.host();
+    if !host.eq_ignore_ascii_case("localhost") && host != "127.0.0.1" {
+        return None;
+    }
+    let port = authority.port_u16()?;
+    (port >= 1).then_some(port)
+}
+
+const fn is_forbidden_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+        }
+    }
+}
+
+fn is_forbidden_hostname(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    lower == "localhost"
+        || lower.ends_with(".localhost")
+        || lower
+            .rsplit('.')
+            .next()
+            .is_some_and(|tld| tld == "local" || tld == "internal")
+}
+
+fn resolve_validated_url(url_or_path: &str) -> Result<(String, bool), String> {
+    let trimmed = url_or_path.trim();
+    if trimmed.is_empty() {
+        return Err("Empty TONE3000 URL.".to_string());
+    }
+    if trimmed.starts_with("//") {
+        return Err("Protocol-relative URLs are not allowed.".to_string());
+    }
+    let full = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else if trimmed.starts_with('/') {
+        format!("{T3K_API_ORIGIN}{trimmed}")
+    } else {
+        format!("{T3K_API_ORIGIN}/{trimmed}")
+    };
+    let uri = full
+        .parse::<ureq::http::Uri>()
+        .map_err(|e| format!("Invalid TONE3000 URL: {e}"))?;
+    if uri.scheme_str() != Some("https") {
+        return Err("Refusing non-HTTPS URL for TONE3000 request.".to_string());
+    }
+    let Some(authority) = uri.authority() else {
+        return Err("TONE3000 URL is missing a host.".to_string());
+    };
+    if authority.as_str().contains('@') {
+        return Err("Refusing URL containing embedded credentials.".to_string());
+    }
+    if authority.port_u16().is_some() {
+        return Err("Refusing URL with non-standard port.".to_string());
+    }
+    if is_forbidden_hostname(authority.host()) {
+        return Err("Refusing local/internal host for TONE3000 request.".to_string());
+    }
+    if let Ok(ip) = authority.host().trim_matches(['[', ']']).parse::<IpAddr>()
+        && is_forbidden_ip(ip)
+    {
+        return Err("Refusing loopback/private IP address for TONE3000 request.".to_string());
+    }
+    let lower = authority.host().to_ascii_lowercase();
+    let send_auth = lower == "www.tone3000.com" || lower == "tone3000.com";
+    Ok((full, send_auth))
 }
 
 fn encode_query_pairs(pairs: &[(&str, String)]) -> String {
@@ -1623,17 +1782,23 @@ mod tests {
     #[test]
     fn resolves_relative_and_absolute_api_urls() {
         assert_eq!(
-            resolve_api_url("/api/v1/user"),
-            "https://www.tone3000.com/api/v1/user"
+            resolve_validated_url("/api/v1/user"),
+            Ok(("https://www.tone3000.com/api/v1/user".to_string(), true))
         );
         assert_eq!(
-            resolve_api_url("api/v1/tones/trending"),
-            "https://www.tone3000.com/api/v1/tones/trending"
+            resolve_validated_url("api/v1/tones/trending"),
+            Ok((
+                "https://www.tone3000.com/api/v1/tones/trending".to_string(),
+                true
+            ))
         );
         assert_eq!(
-            resolve_api_url("https://cdn.tone3000.com/files/a.nam"),
-            "https://cdn.tone3000.com/files/a.nam"
+            resolve_validated_url("https://cdn.tone3000.com/files/a.nam"),
+            Ok(("https://cdn.tone3000.com/files/a.nam".to_string(), false))
         );
+        assert!(resolve_validated_url("http://127.0.0.1:8080/internal").is_err());
+        assert!(resolve_validated_url("http://www.tone3000.com/api/v1/user").is_err());
+        assert!(resolve_validated_url("https://169.254.169.254/meta").is_err());
     }
 
     #[test]

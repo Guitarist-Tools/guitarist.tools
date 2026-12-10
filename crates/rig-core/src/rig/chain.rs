@@ -374,8 +374,10 @@ impl RigChain {
     /// Processes mono input in `left` (at most `MAX_BLOCK` samples); writes the stereo result to
     /// `left` and `right`.
     pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
-        debug_assert!(left.len() <= MAX_BLOCK && right.len() >= left.len());
-        let n = left.len();
+        let n = left.len().min(right.len()).min(MAX_BLOCK);
+        if n == 0 {
+            return;
+        }
         let met_cfg = self.metronome.config();
         let start_q = self.metronome.quarter_pos();
         let q_step = (met_cfg.bpm / 60.0) / f64::from(self.sample_rate.max(8_000.0));
@@ -398,23 +400,77 @@ impl RigChain {
         self.project_time_samples = self
             .project_time_samples
             .saturating_add(i64::try_from(n).unwrap_or(i64::MAX));
+
+        // When a pedal-chain swap is pending and its fade-down reaches zero mid-block, split
+        // the block at the zero-crossing so the new chain takes over at gain == 0.0 without
+        // a step discontinuity at the next block boundary.
+        let split = self.samples_until_swap_zero(n);
+        if let Some(cut) = split {
+            self.process_stereo_segment(
+                &mut left[..cut],
+                &mut right[..cut],
+                start_q,
+                q_step,
+                met_cfg,
+            );
+            let second_q = start_q + q_step * (cut as f64);
+            self.process_stereo_segment(
+                &mut left[cut..n],
+                &mut right[cut..n],
+                second_q,
+                q_step,
+                met_cfg,
+            );
+        } else {
+            self.process_stereo_segment(&mut left[..n], &mut right[..n], start_q, q_step, met_cfg);
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "steps_to_zero is bounded by n <= MAX_BLOCK (4096) after non-negative ceil"
+    )]
+    fn samples_until_swap_zero(&self, n: usize) -> Option<usize> {
+        if self.pending_pedals.is_none() || self.swap_down <= 0.0 {
+            return None;
+        }
+        let steps = (self.swap_gain / self.swap_down).ceil().max(1.0) as usize;
+        (steps < n).then_some(steps)
+    }
+
+    fn process_stereo_segment(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        start_q: f64,
+        q_step: f64,
+        met_cfg: MetronomeConfig,
+    ) {
+        if left.is_empty() {
+            return;
+        }
         self.process_mono_section(left, start_q, q_step);
-        self.pedals.process_post_block(
-            left,
-            &mut right[..n],
-            start_q,
-            q_step,
-            met_cfg,
-            &mut self.plugins,
-        );
-        for (l, r) in left.iter_mut().zip(right[..n].iter_mut()) {
+        self.pedals
+            .process_post_block(left, right, start_q, q_step, met_cfg, &mut self.plugins);
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             self.advance_swap();
             let (ll, lr) = self.limiter.process_stereo(*l, *r);
             self.gate_gain += (self.gate_target - self.gate_gain) * self.gate_coef;
             let g = self.master * self.gate_gain * self.swap_gain;
             let click = self.metronome.next_sample();
-            *l = (ll * g + click).clamp(-1.0, 1.0);
-            *r = (lr * g + click).clamp(-1.0, 1.0);
+            let out_l = ll * g + click;
+            let out_r = lr * g + click;
+            *l = if out_l.is_finite() {
+                out_l.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            *r = if out_r.is_finite() {
+                out_r.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
         }
     }
 
@@ -992,5 +1048,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn mid_block_pedal_swap_switches_at_zero_crossing_without_nan_leak() {
+        let sr = 48_000.0_f32;
+        let mut chain = RigChain::new(sr);
+        chain.set_output_open(true);
+        // Settle gate_gain to 1.0 first.
+        let mut warmup_l = vec![0.1_f32; 512];
+        let mut warmup_r = vec![0.0_f32; 512];
+        chain.process_stereo(&mut warmup_l, &mut warmup_r);
+
+        // Schedule a pedal swap and process a 512-sample block (> 192-sample dip).
+        chain.set_pedals(Box::new(PedalChain::build(&[], f64::from(sr))));
+        let mut left = vec![0.25_f32; 512];
+        let mut right = vec![0.0_f32; 512];
+        chain.process_stereo(&mut left, &mut right);
+
+        // The swap must complete mid-block and produce a zero crossing inside the block.
+        assert!(chain.take_retired_pedals().is_some());
+        let min_abs = left.iter().map(|s| s.abs()).fold(f32::INFINITY, f32::min);
+        assert!(
+            min_abs < 1e-4,
+            "expected dip-and-swap zero crossing mid-block, got min_abs={min_abs}"
+        );
+
+        // Non-finite inputs must never leak NaN to the output.
+        let mut nan_l = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.1];
+        let mut nan_r = vec![0.0_f32; 4];
+        chain.process_stereo(&mut nan_l, &mut nan_r);
+        assert!(nan_l.iter().all(|s| s.is_finite()));
+        assert!(nan_r.iter().all(|s| s.is_finite()));
     }
 }

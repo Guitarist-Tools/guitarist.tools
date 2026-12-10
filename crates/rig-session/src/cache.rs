@@ -174,18 +174,36 @@ fn sanitize_preset_slug(name: &str) -> String {
     }
 }
 
-fn is_path_in_dir(path: &Path, dir: &Path) -> bool {
+/// Validates that `path` is a direct `.json` file child of `dir` and not a symlink or directory.
+#[must_use]
+pub fn is_preset_file_in_dir(path: &Path, dir: &Path) -> bool {
     let Ok(canon_dir) = fs::canonicalize(dir) else {
         return false;
     };
-    let target = if path.exists() {
-        fs::canonicalize(path).ok()
-    } else {
-        path.parent()
-            .and_then(|p| fs::canonicalize(p).ok())
-            .and_then(|cp| path.file_name().map(|f| cp.join(f)))
+    let is_json = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+    if !is_json {
+        return false;
+    }
+    if let Ok(meta) = fs::symlink_metadata(path)
+        && (meta.file_type().is_symlink() || meta.is_dir())
+    {
+        return false;
+    }
+    let Some(file_name) = path.file_name() else {
+        return false;
     };
-    target.is_some_and(|t| t.starts_with(&canon_dir))
+    let Some(parent) = path.parent().and_then(|p| fs::canonicalize(p).ok()) else {
+        return false;
+    };
+    let candidate = parent.join(file_name);
+    candidate != canon_dir && candidate.parent() == Some(canon_dir.as_path())
+}
+
+fn is_path_in_dir(path: &Path, dir: &Path) -> bool {
+    is_preset_file_in_dir(path, dir)
 }
 
 /// Lists all valid user presets in `dir` sorted alphabetically by preset name.
@@ -377,6 +395,34 @@ mod tests {
 
         delete_user_preset_in(&presets_dir, &p2).expect("delete user preset");
         assert_eq!(list_user_presets_in(&presets_dir).len(), 1);
+
+        // Must reject directory itself, non-JSON files, and nested paths.
+        assert!(
+            !is_preset_file_in_dir(&presets_dir, &presets_dir),
+            "presets directory itself must not be treated as a preset file"
+        );
+        assert!(
+            !is_preset_file_in_dir(&presets_dir.join("notes.txt"), &presets_dir),
+            "non-JSON files must be rejected"
+        );
+        assert!(
+            overwrite_user_preset_in(&presets_dir, &presets_dir, &preset).is_err(),
+            "must refuse overwriting presets dir itself"
+        );
+
+        // Tone3000AssetRef serializes as snake_case and accepts legacy camelCase aliases.
+        let serialized = serde_json::to_string(&preset.model_tone3000).expect("serialize");
+        assert!(serialized.contains("\"tone_id\":99"));
+        assert!(serialized.contains("\"model_id\":420"));
+        let legacy_camel = r#"{"toneId":12,"modelId":34,"toneTitle":"Plexi","modelName":"Lead","creator":"alice","format":"nam","downloadUrl":"https://www.tone3000.com/x"}"#;
+        let parsed: Tone3000AssetRef =
+            serde_json::from_str(legacy_camel).expect("deserialize legacy camelCase");
+        assert_eq!(parsed.tone_id, 12);
+        assert_eq!(parsed.model_id, 34);
+        assert_eq!(
+            parsed.download_url.as_deref(),
+            Some("https://www.tone3000.com/x")
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

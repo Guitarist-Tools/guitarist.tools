@@ -467,6 +467,11 @@ impl EngineInner {
         if let Ok(mut slot) = self.rig_tx.lock() {
             *slot = None;
         }
+        if let Ok(mut map) = self.plugin_guis.lock() {
+            for (_, gui) in map.drain() {
+                gui.close();
+            }
+        }
         let (reply_tx, reply_rx) = bounded(1);
         if self
             .owner_tx
@@ -560,14 +565,22 @@ impl EngineInner {
         }
         self.send(RigCommand::Metronome(metronome));
         let sr = self.snapshot_status().sample_rate;
+        let plugin_sr = if sr > 0 { f64::from(sr) } else { 48_000.0 };
         for spec in &plugins {
-            if let Ok((hosted, _meta)) = HostedPlugin::load(spec, f64::from(sr.max(48_000))) {
-                if let Some(gui) = hosted.gui_handle()
-                    && let Ok(mut map) = self.plugin_guis.lock()
-                {
-                    map.insert(spec.slot_id, gui);
+            match HostedPlugin::load(spec, plugin_sr) {
+                Ok((hosted, _meta)) => {
+                    if let Some(gui) = hosted.gui_handle()
+                        && let Ok(mut map) = self.plugin_guis.lock()
+                    {
+                        map.insert(spec.slot_id, gui);
+                    }
+                    self.send(RigCommand::InstallPlugin(Box::new(hosted)));
                 }
-                self.send(RigCommand::InstallPlugin(Box::new(hosted)));
+                Err(_) => {
+                    if let Ok(mut map) = self.plugin_guis.lock() {
+                        map.remove(&spec.slot_id);
+                    }
+                }
             }
         }
         self.install_pedals(&pedals);
@@ -906,11 +919,15 @@ impl LiveRigEngine {
         {
             let mut st = self.inner.state.lock().map_err(|_| "lock poisoned")?;
             if let Some(spec) = st.plugins.iter_mut().find(|p| p.slot_id == slot_id) {
+                spec.state_bytes = None;
                 if let Some(entry) = spec.params.iter_mut().find(|(idx, _)| *idx == param_index) {
                     entry.1 = clamped;
                 } else {
                     spec.params.push((param_index, clamped));
                 }
+            }
+            if let Some(standby) = st.standby_plugins.get_mut(&slot_id) {
+                standby.set_parameter(param_index, clamped);
             }
         }
         self.inner.send(RigCommand::PluginParam {
@@ -930,8 +947,12 @@ impl LiveRigEngine {
         {
             let mut st = self.inner.state.lock().map_err(|_| "lock poisoned")?;
             if let Some(spec) = st.plugins.iter_mut().find(|p| p.slot_id == slot_id) {
+                spec.state_bytes = None;
                 spec.preset_number = Some(preset_number);
                 spec.params.clear();
+            }
+            if let Some(standby) = st.standby_plugins.get_mut(&slot_id) {
+                standby.load_preset(preset_number);
             }
         }
         self.inner.send(RigCommand::PluginPreset {

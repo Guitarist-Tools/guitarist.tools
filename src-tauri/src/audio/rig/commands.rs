@@ -4,11 +4,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use rig_core::metronome::MetronomeConfig;
 use rig_session::{
-    RigPresetFile, delete_user_preset_in, list_user_presets, overwrite_user_preset_in,
-    save_new_user_preset_in, user_presets_dir,
+    PedalSlot, PluginSlot, RigPresetFile, Tone3000AssetRef, delete_user_preset_in,
+    is_preset_file_in_dir, list_user_presets, overwrite_user_preset_in, save_new_user_preset_in,
+    user_presets_dir,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use super::chain::RigParams;
@@ -149,36 +151,93 @@ pub async fn rig_save_new_user_preset(
     .map_err(|e| format!("Failed to save new user preset: {e}"))?
 }
 
+/// Incoming overwrite payload from the web Rig Builder. `metronome` is optional so omitted web
+/// saves preserve standalone `rig` metronome configuration instead of resetting it to defaults.
+#[derive(Debug, Clone, Deserialize)]
+pub struct OverwriteRigPresetInput {
+    pub name: String,
+    pub params: RigParams,
+    pub pedals: Vec<PedalSlot>,
+    #[serde(default)]
+    pub plugins: Vec<PluginSlot>,
+    pub model_path: Option<PathBuf>,
+    #[serde(default)]
+    pub model_id: Option<String>,
+    #[serde(default)]
+    pub model_tone3000: Option<Tone3000AssetRef>,
+    pub ir_path: Option<PathBuf>,
+    #[serde(default)]
+    pub ir_id: Option<String>,
+    #[serde(default)]
+    pub ir_tone3000: Option<Tone3000AssetRef>,
+    #[serde(default)]
+    pub pickup: Option<String>,
+    #[serde(default)]
+    pub double_track: Option<bool>,
+    #[serde(default)]
+    pub metronome: Option<MetronomeConfig>,
+}
+
 /// Overwrites an existing user preset inside `user_presets_dir()`. Refuses any path outside the
 /// user presets folder so checked-in/factory presets can never be modified. Preserves VST3
-/// `plugins`, `model_path`, `ir_path`, and `metronome` from the existing file if the web UI
-/// sends an empty/omitted value.
+/// `plugins`, unchanged `model_path` / `ir_path`, and omitted `metronome` from the existing file.
 #[tauri::command]
 pub async fn rig_overwrite_user_preset(
     path: String,
-    mut preset: RigPresetFile,
+    preset: OverwriteRigPresetInput,
 ) -> Result<DesktopUserPresetEntry, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let dir = user_presets_dir();
         let target = PathBuf::from(&path);
-        if let Ok(raw) = std::fs::read_to_string(&target)
-            && let Ok(existing) = serde_json::from_str::<RigPresetFile>(&raw)
-        {
-            if preset.plugins.is_empty() && !existing.plugins.is_empty() {
-                preset.plugins = existing.plugins;
+        if !is_preset_file_in_dir(&target, &dir) {
+            return Err(format!(
+                "Refusing to overwrite preset outside user presets folder ({})",
+                dir.display()
+            ));
+        }
+        let existing = std::fs::read_to_string(&target)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<RigPresetFile>(&raw).ok());
+        let mut merged = RigPresetFile {
+            name: preset.name,
+            params: preset.params,
+            pedals: preset.pedals,
+            plugins: preset.plugins,
+            model_path: preset.model_path,
+            model_id: preset.model_id,
+            model_tone3000: preset.model_tone3000,
+            ir_path: preset.ir_path,
+            ir_id: preset.ir_id,
+            ir_tone3000: preset.ir_tone3000,
+            pickup: preset.pickup,
+            double_track: preset.double_track,
+            metronome: preset.metronome.unwrap_or_default(),
+        };
+        if let Some(prev) = existing {
+            if merged.plugins.is_empty() && !prev.plugins.is_empty() {
+                merged.plugins = prev.plugins;
             }
-            if preset.model_path.is_none() {
-                preset.model_path = existing.model_path;
+            if merged.model_path.is_none()
+                && merged.model_id == prev.model_id
+                && merged.model_tone3000 == prev.model_tone3000
+            {
+                merged.model_path = prev.model_path;
             }
-            if preset.ir_path.is_none() {
-                preset.ir_path = existing.ir_path;
+            if merged.ir_path.is_none()
+                && merged.ir_id == prev.ir_id
+                && merged.ir_tone3000 == prev.ir_tone3000
+            {
+                merged.ir_path = prev.ir_path;
+            }
+            if preset.metronome.is_none() {
+                merged.metronome = prev.metronome;
             }
         }
-        overwrite_user_preset_in(&dir, &target, &preset)?;
+        overwrite_user_preset_in(&dir, &target, &merged)?;
         Ok(DesktopUserPresetEntry {
             path,
-            name: preset.name.clone(),
-            preset,
+            name: merged.name.clone(),
+            preset: merged,
         })
     })
     .await

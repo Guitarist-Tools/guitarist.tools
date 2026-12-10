@@ -98,23 +98,22 @@ pub fn platform_support_note() -> Option<String> {
     }
 }
 
+#[cfg(target_os = "macos")]
 pub fn detect_chip_name() -> Option<String> {
-    #[cfg(target_os = "macos")]
-    {
-        let output = std::process::Command::new("sysctl")
-            .args(["-n", "machdep.cpu.brand_string"])
-            .output()
-            .ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if text.is_empty() { None } else { Some(text) }
+    let output = std::process::Command::new("sysctl")
+        .args(["-n", "machdep.cpu.brand_string"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        None
-    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if text.is_empty() { None } else { Some(text) }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub const fn detect_chip_name() -> Option<String> {
+    None
 }
 
 /// Returns true when the Apple Silicon GPU matches Magenta's `< 40 ms/frame` real-time tier

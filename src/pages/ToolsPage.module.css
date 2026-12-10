@@ -56,7 +56,8 @@
     }
 
     .title {
-      display: none;
+      font-size: var(--text-lg);
+      line-height: 1.2;
     }
 
     .phoneSegmented {

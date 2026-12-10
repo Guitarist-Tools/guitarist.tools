@@ -134,7 +134,7 @@
     min-block-size: 2.75rem;
     padding: 0.5rem 0.75rem;
     border-radius: var(--radius-sm);
-    border: 1px solid var(--border-default);
+    border: 1px solid var(--border-subtle);
     background: var(--surface-sunken);
     color: var(--text-primary);
     font-family: var(--font-mono);
@@ -257,7 +257,7 @@
   .progressBar {
     inline-size: 100%;
     block-size: 0.35rem;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-full);
     background: var(--surface-elevated);
     overflow: hidden;
   }

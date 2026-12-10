@@ -533,15 +533,11 @@
   }
 
   .headerTitleGroup {
-    display: flex;
-    flex-direction: column;
+    min-inline-size: 0;
   }
 
   .titleRow {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
+    display: block;
   }
 
   .phonePresetBar {
@@ -582,6 +578,18 @@
   }
 
   @media (max-width: 640px) {
+    .headerTitleGroup {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .titleRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+    }
+
     .page {
       gap: var(--space-3);
     }

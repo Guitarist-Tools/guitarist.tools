@@ -57,6 +57,7 @@ export function registerAuditionNamJson(
 
 /** Registers an in-memory `.wav` IR for live audition without persisting to IndexedDB. */
 export function registerAuditionCabinetIr(id: string, data: ArrayBuffer): void {
+  assertNotHtmlErrorPayload(data);
   auditionIrCache.set(id, data.slice(0));
 }
 

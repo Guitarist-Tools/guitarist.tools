@@ -364,13 +364,15 @@ async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Prom
 async function webRefreshTokens(refreshToken: string, clientId: string): Promise<WebTokens> {
   if (refreshInFlight) return refreshInFlight;
   const gen = webAuthGeneration;
+  const latestStored = readWebTokens();
+  const effectiveRefreshToken = latestStored?.refresh_token || refreshToken;
   const promise = (async () => {
     const res = await fetch(`${T3K_API_ORIGIN}/api/v1/oauth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'refresh_token',
-        refresh_token: refreshToken,
+        refresh_token: effectiveRefreshToken,
         client_id: clientId,
       }),
     });
@@ -421,10 +423,14 @@ async function webAuthedFetch(urlOrPath: string, init?: RequestInit): Promise<Re
     headers: buildHeaders(tokens.access_token),
   });
   if (attachBearer && res.status === 401) {
-    const refreshed = await webRefreshTokens(tokens.refresh_token, cfg.publishableKey);
+    const latest = readWebTokens();
+    const retryTokens =
+      latest && latest.access_token !== tokens.access_token
+        ? latest
+        : await webRefreshTokens(latest?.refresh_token ?? tokens.refresh_token, cfg.publishableKey);
     res = await fetch(fullUrl, {
       ...init,
-      headers: buildHeaders(refreshed.access_token),
+      headers: buildHeaders(retryTokens.access_token),
     });
   }
   if (res.status === 429) {
@@ -532,37 +538,53 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
   if (callback.error) throw new Error(`TONE3000 sign-in error: ${callback.error}`);
   if (!callback.code) throw new Error('Missing authorization code from TONE3000.');
 
-  const tokenRes = await fetch(`${T3K_API_ORIGIN}/api/v1/oauth/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      code: callback.code,
-      code_verifier: verifier,
-      redirect_uri: cfg.redirectUri,
-      client_id: cfg.publishableKey,
-    }),
-  });
-  if (!tokenRes.ok) {
-    throw new Error(`TONE3000 token exchange failed (HTTP ${tokenRes.status}). Check your Redirect URI.`);
-  }
-  const tokenData = (await tokenRes.json()) as {
-    access_token: string;
-    refresh_token: string;
-    expires_in: number;
-  };
-  if (gen !== webAuthGeneration) {
-    throw new Error('Sign-in canceled.');
-  }
-  writeWebTokens({
-    access_token: tokenData.access_token,
-    refresh_token: tokenData.refresh_token,
-    expires_at: Date.now() + tokenData.expires_in * 1000,
-  });
+  const exchangeAbort = new AbortController();
+  const cancelExchange = () => exchangeAbort.abort();
+  activeWebAuthCancel = cancelExchange;
 
-  const userRes = await webAuthedFetch('/api/v1/user');
-  const user = (await userRes.json()) as T3kUser;
-  return { user, toneId: callback.tone_id };
+  try {
+    const tokenRes = await fetch(`${T3K_API_ORIGIN}/api/v1/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: exchangeAbort.signal,
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: callback.code,
+        code_verifier: verifier,
+        redirect_uri: cfg.redirectUri,
+        client_id: cfg.publishableKey,
+      }),
+    });
+    if (!tokenRes.ok) {
+      throw new Error(`TONE3000 token exchange failed (HTTP ${tokenRes.status}). Check your Redirect URI.`);
+    }
+    const tokenData = (await tokenRes.json()) as {
+      access_token: string;
+      refresh_token: string;
+      expires_in: number;
+    };
+    if (gen !== webAuthGeneration || exchangeAbort.signal.aborted) {
+      throw new Error('Sign-in canceled.');
+    }
+    writeWebTokens({
+      access_token: tokenData.access_token,
+      refresh_token: tokenData.refresh_token,
+      expires_at: Date.now() + tokenData.expires_in * 1000,
+    });
+
+    const userRes = await webAuthedFetch('/api/v1/user', { signal: exchangeAbort.signal });
+    const user = (await userRes.json()) as T3kUser;
+    return { user, toneId: callback.tone_id };
+  } catch (err) {
+    if (exchangeAbort.signal.aborted) {
+      throw new Error('Sign-in canceled.', { cause: err });
+    }
+    throw err;
+  } finally {
+    if (activeWebAuthCancel === cancelExchange) {
+      activeWebAuthCancel = null;
+    }
+  }
 }
 
 export async function getT3kStatus(): Promise<T3kStatus> {

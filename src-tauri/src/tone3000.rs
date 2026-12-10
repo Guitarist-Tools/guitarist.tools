@@ -1030,9 +1030,10 @@ fn save_tokens(tokens: &StoredTokens) -> Result<(), String> {
     let json = serde_json::to_string_pretty(tokens).map_err(|e| format!("Serialize error: {e}"))?;
     let path = dir.join("tokens.json");
     let tmp = dir.join("tokens.json.tmp");
+    let _ = fs::remove_file(&tmp);
     let mut file = {
         let mut opts = fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -1080,18 +1081,42 @@ fn parse_loopback_port(redirect_uri: &str) -> Option<u16> {
     (port >= 1).then_some(port)
 }
 
+const fn is_forbidden_v4(v4: std::net::Ipv4Addr) -> bool {
+    let octets = v4.octets();
+    let is_this_network = octets[0] == 0;
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+    is_this_network
+        || is_cgnat
+        || v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_broadcast()
+        || v4.is_documentation()
+        || v4.is_unspecified()
+        || v4.is_multicast()
+}
+
 const fn is_forbidden_ip(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.is_multicast()
-        }
+        IpAddr::V4(v4) => is_forbidden_v4(v4),
         IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_forbidden_v4(v4);
+            }
+            let segs = v6.segments();
+            if segs[0] == 0
+                && segs[1] == 0
+                && segs[2] == 0
+                && segs[3] == 0
+                && segs[4] == 0
+                && segs[5] == 0
+            {
+                let [a, b] = segs[6].to_be_bytes();
+                let [c, d] = segs[7].to_be_bytes();
+                if is_forbidden_v4(std::net::Ipv4Addr::new(a, b, c, d)) {
+                    return true;
+                }
+            }
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
@@ -1106,10 +1131,13 @@ const fn is_t3k_api_host(host: &str) -> bool {
 }
 
 fn is_forbidden_hostname(host: &str) -> bool {
-    let lower = host.to_ascii_lowercase();
-    lower == "localhost"
-        || lower.ends_with(".localhost")
-        || lower
+    let trimmed = host.trim_end_matches('.').to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return true;
+    }
+    trimmed == "localhost"
+        || trimmed.ends_with(".localhost")
+        || trimmed
             .rsplit('.')
             .next()
             .is_some_and(|tld| tld == "local" || tld == "internal")
@@ -1443,7 +1471,14 @@ mod tests {
             "https://127.0.0.1/secret",
             "https://169.254.169.254/latest/meta-data",
             "https://192.168.1.1/admin",
+            "https://0.1.2.3/this-network",
+            "https://100.64.0.1/cgnat",
+            "https://[::ffff:127.0.0.1]/v4-mapped",
+            "https://[::ffff:169.254.169.254]/v4-mapped-meta",
             "https://localhost/foo",
+            "https://localhost./foo",
+            "https://service.local./foo",
+            "https://metadata.google.internal./foo",
             "https://user:pass@www.tone3000.com/api",
             "https://www.tone3000.com:8443/api",
             "//evil.example/x",

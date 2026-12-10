@@ -6,10 +6,10 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Write};
-use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -26,6 +26,7 @@ pub const DEFAULT_REDIRECT_URI: &str = "http://localhost:3001";
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(180);
 const REFRESH_MARGIN_MS: u64 = 60_000;
 const MAX_LOOPBACK_REQUEST_BYTES: usize = 16 * 1024;
+const MAX_REDIRECT_HOPS: usize = 5;
 
 /// Persistent TONE3000 client configuration (publishable key only — never a secret key).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -380,9 +381,12 @@ pub enum DownloadPurpose {
 
 pub enum T3kTask {
     UpdateConfig(T3kConfig),
-    SignIn,
+    SignIn {
+        cancel: Arc<AtomicBool>,
+    },
     SelectToneInBrowser {
         format: T3kFormatFilter,
+        cancel: Arc<AtomicBool>,
     },
     SignOut,
     FetchMe,
@@ -529,9 +533,10 @@ fn save_tokens(tokens: &T3kTokens) -> Result<(), String> {
         .map_err(|e| format!("Could not serialize tokens: {e}"))?;
     let path = dir.join("tokens.json");
     let tmp = dir.join("tokens.json.tmp");
+    let _ = fs::remove_file(&tmp);
     let mut file = {
         let mut opts = fs::OpenOptions::new();
-        opts.write(true).create(true).truncate(true);
+        opts.write(true).create_new(true);
         #[cfg(unix)]
         {
             use std::os::unix::fs::OpenOptionsExt;
@@ -595,31 +600,33 @@ pub fn sanitize_filename(raw: &str) -> String {
 pub struct T3kController {
     task_tx: Sender<T3kTask>,
     event_rx: Receiver<T3kEvent>,
-    cancel_auth: Arc<AtomicBool>,
+    active_auth_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl T3kController {
     pub fn new(initial_config: T3kConfig, initial_tokens: Option<T3kTokens>) -> Self {
         let (task_tx, task_rx) = unbounded::<T3kTask>();
         let (event_tx, event_rx) = unbounded::<T3kEvent>();
-        let cancel_auth = Arc::new(AtomicBool::new(false));
-        let worker_cancel = Arc::clone(&cancel_auth);
 
         thread::spawn(move || {
-            worker_loop(
-                initial_config,
-                initial_tokens,
-                &task_rx,
-                &event_tx,
-                &worker_cancel,
-            );
+            worker_loop(initial_config, initial_tokens, &task_rx, &event_tx);
         });
 
         Self {
             task_tx,
             event_rx,
-            cancel_auth,
+            active_auth_cancel: Mutex::new(None),
         }
+    }
+
+    fn start_auth_cancel_token(&self) -> Arc<AtomicBool> {
+        let next = Arc::new(AtomicBool::new(false));
+        if let Ok(mut guard) = self.active_auth_cancel.lock()
+            && let Some(prev) = guard.replace(Arc::clone(&next))
+        {
+            prev.store(true, Ordering::SeqCst);
+        }
+        next
     }
 
     pub fn update_config(&self, cfg: T3kConfig) {
@@ -627,23 +634,29 @@ impl T3kController {
     }
 
     pub fn sign_in(&self) {
-        self.cancel_auth.store(false, Ordering::SeqCst);
-        let _ = self.task_tx.send(T3kTask::SignIn);
+        let cancel = self.start_auth_cancel_token();
+        let _ = self.task_tx.send(T3kTask::SignIn { cancel });
     }
 
     /// Opens TONE3000's native `select_tone` catalog in the browser (works on all free API keys)
     /// and returns the selected tone + its models straight to the app for live audition & saving.
     pub fn select_tone_in_browser(&self, format: T3kFormatFilter) {
-        self.cancel_auth.store(false, Ordering::SeqCst);
-        let _ = self.task_tx.send(T3kTask::SelectToneInBrowser { format });
+        let cancel = self.start_auth_cancel_token();
+        let _ = self
+            .task_tx
+            .send(T3kTask::SelectToneInBrowser { format, cancel });
     }
 
     pub fn cancel_sign_in(&self) {
-        self.cancel_auth.store(true, Ordering::SeqCst);
+        if let Ok(guard) = self.active_auth_cancel.lock()
+            && let Some(token) = guard.as_ref()
+        {
+            token.store(true, Ordering::SeqCst);
+        }
     }
 
     pub fn sign_out(&self) {
-        self.cancel_auth.store(true, Ordering::SeqCst);
+        self.cancel_sign_in();
         let _ = self.task_tx.send(T3kTask::SignOut);
     }
 
@@ -695,6 +708,8 @@ impl WorkerState {
     fn new(config: T3kConfig, tokens: Option<T3kTokens>) -> Self {
         let http_cfg = ureq::Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(30)))
+            .https_only(true)
+            .max_redirects(0)
             .http_status_as_error(false)
             .build();
         Self {
@@ -755,35 +770,67 @@ impl WorkerState {
     }
 
     fn authed_get_bytes(&mut self, url_or_path: &str) -> Result<Vec<u8>, (Option<u16>, String)> {
-        let (full_url, attach_bearer) =
+        let (mut current_url, mut attach_bearer) =
             resolve_validated_url(url_or_path).map_err(|e| (None, e))?;
-        let mut resp = if attach_bearer {
-            let token = self.ensure_access_token().map_err(|e| (None, e))?;
-            self.agent
-                .get(&full_url)
-                .header("Authorization", &format!("Bearer {token}"))
-                .call()
-                .map_err(|e| (None, format!("Request failed: {e}")))?
-        } else {
-            self.agent
-                .get(&full_url)
-                .call()
-                .map_err(|e| (None, format!("Request failed: {e}")))?
-        };
 
-        if attach_bearer
-            && resp.status().as_u16() == 401
-            && let Some(refresh) = self.tokens.as_ref().map(|t| t.refresh_token.clone())
-        {
-            let retry_token = self.refresh_session(&refresh).map_err(|e| (Some(401), e))?;
-            resp = self
-                .agent
-                .get(&full_url)
-                .header("Authorization", &format!("Bearer {retry_token}"))
-                .call()
-                .map_err(|e| (None, format!("Request retry failed: {e}")))?;
+        let mut resp = None;
+        for hop in 0..=MAX_REDIRECT_HOPS {
+            let mut attempt = if attach_bearer {
+                let token = self.ensure_access_token().map_err(|e| (None, e))?;
+                self.agent
+                    .get(&current_url)
+                    .header("Authorization", &format!("Bearer {token}"))
+                    .call()
+                    .map_err(|e| (None, format!("Request failed: {e}")))?
+            } else {
+                self.agent
+                    .get(&current_url)
+                    .call()
+                    .map_err(|e| (None, format!("Request failed: {e}")))?
+            };
+
+            if attach_bearer
+                && attempt.status().as_u16() == 401
+                && let Some(refresh) = self.tokens.as_ref().map(|t| t.refresh_token.clone())
+            {
+                let retry_token = self.refresh_session(&refresh).map_err(|e| (Some(401), e))?;
+                attempt = self
+                    .agent
+                    .get(&current_url)
+                    .header("Authorization", &format!("Bearer {retry_token}"))
+                    .call()
+                    .map_err(|e| (None, format!("Request retry failed: {e}")))?;
+            }
+
+            let status = attempt.status().as_u16();
+            if matches!(status, 301 | 302 | 303 | 307 | 308) {
+                if hop == MAX_REDIRECT_HOPS {
+                    return Err((
+                        Some(status),
+                        "Too many redirects from TONE3000.".to_string(),
+                    ));
+                }
+                let location = attempt
+                    .headers()
+                    .get("location")
+                    .and_then(|v| v.to_str().ok())
+                    .ok_or_else(|| {
+                        (
+                            Some(status),
+                            "Redirect response missing valid Location header.".to_string(),
+                        )
+                    })?;
+                let (next_url, next_bearer) =
+                    resolve_redirect_url(&current_url, location).map_err(|e| (Some(status), e))?;
+                current_url = next_url;
+                attach_bearer = next_bearer;
+                continue;
+            }
+            resp = Some(attempt);
+            break;
         }
 
+        let resp = resp.ok_or_else(|| (None, "Too many redirects from TONE3000.".to_string()))?;
         let status = resp.status().as_u16();
         let bytes = resp
             .into_body()
@@ -855,7 +902,6 @@ fn worker_loop(
     initial_tokens: Option<T3kTokens>,
     task_rx: &Receiver<T3kTask>,
     event_tx: &Sender<T3kEvent>,
-    cancel_auth: &Arc<AtomicBool>,
 ) {
     let mut state = WorkerState::new(initial_config, initial_tokens);
 
@@ -870,9 +916,9 @@ fn worker_loop(
                 clear_saved_tokens();
                 let _ = event_tx.send(T3kEvent::SignedOut);
             }
-            T3kTask::SignIn => {
+            T3kTask::SignIn { cancel } => {
                 let _ = event_tx.send(T3kEvent::AuthStarted);
-                match run_oauth_flow(&mut state, cancel_auth, &[]) {
+                match run_oauth_flow(&mut state, &cancel, &[]) {
                     Ok((user, _)) => {
                         let _ = event_tx.send(T3kEvent::SignedIn { user });
                     }
@@ -881,14 +927,14 @@ fn worker_loop(
                     }
                 }
             }
-            T3kTask::SelectToneInBrowser { format } => {
+            T3kTask::SelectToneInBrowser { format, cancel } => {
                 let _ = event_tx.send(T3kEvent::AuthStarted);
                 let extra: Vec<(&str, String)> = vec![
                     ("prompt", "select_tone".to_string()),
                     ("format", format.as_api_str().to_string()),
                     ("preview", "true".to_string()),
                 ];
-                match run_oauth_flow(&mut state, cancel_auth, &extra) {
+                match run_oauth_flow(&mut state, &cancel, &extra) {
                     Ok((user, Some(tone_id_str))) => match tone_id_str.parse::<u64>() {
                         Ok(tone_id) => {
                             let tone_res = state
@@ -1342,6 +1388,9 @@ fn run_oauth_flow(
         refresh_token: body.refresh_token,
         expires_at_ms: now_ms().saturating_add(body.expires_in.saturating_mul(1000)),
     };
+    if cancel.load(Ordering::SeqCst) {
+        return Err("Sign-in canceled.".to_string());
+    }
     let _ = save_tokens(&tokens);
     state.tokens = Some(tokens);
 
@@ -1447,18 +1496,42 @@ fn parse_loopback_port(redirect_uri: &str) -> Option<u16> {
     (port >= 1).then_some(port)
 }
 
+const fn is_forbidden_v4(v4: Ipv4Addr) -> bool {
+    let octets = v4.octets();
+    let is_this_network = octets[0] == 0;
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64;
+    is_this_network
+        || is_cgnat
+        || v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_broadcast()
+        || v4.is_documentation()
+        || v4.is_unspecified()
+        || v4.is_multicast()
+}
+
 const fn is_forbidden_ip(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v4) => {
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_broadcast()
-                || v4.is_documentation()
-                || v4.is_unspecified()
-                || v4.is_multicast()
-        }
+        IpAddr::V4(v4) => is_forbidden_v4(v4),
         IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_forbidden_v4(v4);
+            }
+            let segs = v6.segments();
+            if segs[0] == 0
+                && segs[1] == 0
+                && segs[2] == 0
+                && segs[3] == 0
+                && segs[4] == 0
+                && segs[5] == 0
+            {
+                let [a, b] = segs[6].to_be_bytes();
+                let [c, d] = segs[7].to_be_bytes();
+                if is_forbidden_v4(Ipv4Addr::new(a, b, c, d)) {
+                    return true;
+                }
+            }
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
@@ -1469,13 +1542,37 @@ const fn is_forbidden_ip(ip: IpAddr) -> bool {
 }
 
 fn is_forbidden_hostname(host: &str) -> bool {
-    let lower = host.to_ascii_lowercase();
-    lower == "localhost"
-        || lower.ends_with(".localhost")
-        || lower
+    let trimmed = host.trim_end_matches('.').to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return true;
+    }
+    trimmed == "localhost"
+        || trimmed.ends_with(".localhost")
+        || trimmed
             .rsplit('.')
             .next()
             .is_some_and(|tld| tld == "local" || tld == "internal")
+}
+
+/// Rejects integer (`2130706433`), octal (`0177.0.0.1`), hex (`0x7f.0.0.1`), and shorthand
+/// (`127.1`) IPv4 literals that `ureq::http::Uri` does not canonicalize before DNS lookup.
+fn is_non_canonical_ip_host(host: &str) -> bool {
+    let trimmed = host.trim_end_matches('.');
+    if trimmed.is_empty() || trimmed.starts_with('[') {
+        return false;
+    }
+    let Some(last_label) = trimmed.rsplit('.').next() else {
+        return true;
+    };
+    if last_label.is_empty() {
+        return true;
+    }
+    let hex_suffix = last_label
+        .strip_prefix("0x")
+        .or_else(|| last_label.strip_prefix("0X"));
+    let looks_numeric = last_label.bytes().all(|b| b.is_ascii_digit())
+        || hex_suffix.is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit()));
+    looks_numeric && trimmed.parse::<Ipv4Addr>().is_err()
 }
 
 fn resolve_validated_url(url_or_path: &str) -> Result<(String, bool), String> {
@@ -1511,6 +1608,9 @@ fn resolve_validated_url(url_or_path: &str) -> Result<(String, bool), String> {
     if is_forbidden_hostname(authority.host()) {
         return Err("Refusing local/internal host for TONE3000 request.".to_string());
     }
+    if is_non_canonical_ip_host(authority.host()) {
+        return Err("Refusing non-canonical IP host for TONE3000 request.".to_string());
+    }
     if let Ok(ip) = authority.host().trim_matches(['[', ']']).parse::<IpAddr>()
         && is_forbidden_ip(ip)
     {
@@ -1519,6 +1619,32 @@ fn resolve_validated_url(url_or_path: &str) -> Result<(String, bool), String> {
     let lower = authority.host().to_ascii_lowercase();
     let send_auth = lower == "www.tone3000.com" || lower == "tone3000.com";
     Ok((full, send_auth))
+}
+
+fn resolve_redirect_url(current_url: &str, location: &str) -> Result<(String, bool), String> {
+    let trimmed = location.trim();
+    if trimmed.is_empty() {
+        return Err("Redirect response had an empty Location header.".to_string());
+    }
+    let target = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else if trimmed.starts_with("//") {
+        return Err("Refusing protocol-relative redirect target.".to_string());
+    } else {
+        let current = current_url
+            .parse::<ureq::http::Uri>()
+            .map_err(|e| format!("Invalid current URL during redirect: {e}"))?;
+        let authority = current
+            .authority()
+            .ok_or_else(|| "Current URL missing authority during redirect.".to_string())?;
+        if trimmed.starts_with('/') {
+            format!("https://{authority}{trimmed}")
+        } else {
+            let prefix = current.path().rsplit_once('/').map_or("", |(dir, _)| dir);
+            format!("https://{authority}{prefix}/{trimmed}")
+        }
+    };
+    resolve_validated_url(&target)
 }
 
 fn encode_query_pairs(pairs: &[(&str, String)]) -> String {
@@ -1796,9 +1922,56 @@ mod tests {
             resolve_validated_url("https://cdn.tone3000.com/files/a.nam"),
             Ok(("https://cdn.tone3000.com/files/a.nam".to_string(), false))
         );
-        assert!(resolve_validated_url("http://127.0.0.1:8080/internal").is_err());
-        assert!(resolve_validated_url("http://www.tone3000.com/api/v1/user").is_err());
-        assert!(resolve_validated_url("https://169.254.169.254/meta").is_err());
+        for bad in [
+            "http://127.0.0.1:8080/internal",
+            "http://www.tone3000.com/api/v1/user",
+            "https://169.254.169.254/meta",
+            "https://[::ffff:127.0.0.1]/secret",
+            "https://[::ffff:169.254.169.254]/meta",
+            "https://0.1.2.3/foo",
+            "https://100.64.0.1/cgnat",
+            "https://localhost./foo",
+            "https://printer.local./foo",
+            "https://metadata.google.internal./foo",
+            "https://2130706433/int-loopback",
+            "https://0177.0.0.1/octal-loopback",
+            "https://0x7f.0.0.1/hex-loopback",
+            "https://0x7f000001/hex-int",
+            "https://127.1/shorthand",
+        ] {
+            assert!(
+                resolve_validated_url(bad).is_err(),
+                "expected {bad:?} to be rejected"
+            );
+        }
+
+        // Redirect resolution: relative stays on host, cross-host strips Bearer, unsafe targets fail.
+        assert_eq!(
+            resolve_redirect_url(
+                "https://www.tone3000.com/api/v1/models/1",
+                "/files/model.nam"
+            ),
+            Ok(("https://www.tone3000.com/files/model.nam".to_string(), true))
+        );
+        assert_eq!(
+            resolve_redirect_url(
+                "https://www.tone3000.com/api/v1/models/1",
+                "https://cdn.example.com/presigned.nam"
+            ),
+            Ok(("https://cdn.example.com/presigned.nam".to_string(), false))
+        );
+        for bad_loc in [
+            "http://127.0.0.1:8080/internal",
+            "https://localhost./secret",
+            "https://[::ffff:169.254.169.254]/latest",
+            "//evil.example/foo",
+            "",
+        ] {
+            assert!(
+                resolve_redirect_url("https://www.tone3000.com/api/v1/models/1", bad_loc).is_err(),
+                "expected redirect {bad_loc:?} to be rejected"
+            );
+        }
     }
 
     #[test]

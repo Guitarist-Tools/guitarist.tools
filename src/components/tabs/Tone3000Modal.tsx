@@ -75,12 +75,14 @@ interface AuditionNamSlot {
   prevProfileId: string | null;
   prevProfileName: string | null;
   prevModelTone3000: PedalboardConfig['nam']['modelTone3000'];
+  mutatedCabEnabled: boolean;
   prevCabEnabled: boolean;
 }
 
 interface AuditionIrSlot {
   modelId: number;
   label: string;
+  mutatedCabEnabled: boolean;
   prevCabEnabled: boolean;
   prevIrId: string | null;
   prevIrName: string | null;
@@ -101,7 +103,7 @@ function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): 
       activeProfileId: audition.nam.prevProfileId,
       activeProfileName: audition.nam.prevProfileName,
       modelTone3000: audition.nam.prevModelTone3000,
-      cabEnabled: audition.nam.prevCabEnabled,
+      ...(audition.nam.mutatedCabEnabled ? { cabEnabled: audition.nam.prevCabEnabled } : {}),
     };
   }
   if (audition.ir) {
@@ -110,7 +112,7 @@ function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): 
       activeIrId: audition.ir.prevIrId,
       activeIrName: audition.ir.prevIrName,
       irTone3000: audition.ir.prevIrTone3000,
-      ...(audition.nam ? {} : { cabEnabled: audition.ir.prevCabEnabled }),
+      ...(audition.ir.mutatedCabEnabled ? { cabEnabled: audition.ir.prevCabEnabled } : {}),
     };
   }
   return { ...board, nam: nextNam };
@@ -248,20 +250,25 @@ export function Tone3000Modal({
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void getT3kStatus().then((st) => {
-      if (!active) return;
-      setTab('search');
-      setAuthError(null);
-      setFeedError(null);
-      setModelsError(null);
-      setFormat(initialFormat);
-      setPage(1);
-      setConfig(st.config);
-      setUser(st.signedIn ? st.user : null);
-      if (st.signedIn && st.user) {
-        void runFeed({ nextTab: 'search', nextPage: 1, nextFormat: initialFormat });
-      }
-    });
+    void getT3kStatus()
+      .then((st) => {
+        if (!active) return;
+        setTab('search');
+        setAuthError(null);
+        setFeedError(null);
+        setModelsError(null);
+        setFormat(initialFormat);
+        setPage(1);
+        setConfig(st.config);
+        setUser(st.signedIn ? st.user : null);
+        if (st.signedIn && st.user) {
+          void runFeed({ nextTab: 'search', nextPage: 1, nextFormat: initialFormat });
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setAuthError(err instanceof Error ? err.message : String(err));
+      });
     return () => {
       active = false;
     };
@@ -303,11 +310,14 @@ export function Tone3000Modal({
     try {
       await updateT3kConfig(config);
       const u = await signInT3k();
+      if (!openRef.current) return;
       setUser(u);
       setShowSettings(false);
       void runFeed({ nextTab: tab, nextPage: 1 });
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : String(err));
+      if (openRef.current) {
+        setAuthError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -319,6 +329,7 @@ export function Tone3000Modal({
     try {
       await updateT3kConfig(config);
       const res = await selectToneInBrowserT3k(format);
+      if (!openRef.current) return;
       setUser(res.user);
       if (res.tone) {
         const picked = res.tone;
@@ -327,7 +338,9 @@ export function Tone3000Modal({
         setSelectedToneId(picked.id);
       }
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : String(err));
+      if (openRef.current) {
+        setAuthError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -398,6 +411,7 @@ export function Tone3000Modal({
               ir: {
                 modelId: model.id,
                 label: displayName,
+                mutatedCabEnabled: prev.ir?.mutatedCabEnabled || !latestBoard.nam.cabEnabled,
                 prevCabEnabled: prev.ir?.prevCabEnabled ?? latestBoard.nam.cabEnabled,
                 prevIrId: prev.ir?.prevIrId ?? latestBoard.nam.activeIrId,
                 prevIrName: prev.ir?.prevIrName ?? latestBoard.nam.activeIrName,
@@ -443,7 +457,15 @@ export function Tone3000Modal({
             },
           });
           setAuditioning((prev) => {
-            const next: AuditionState = prev.ir ? { ir: prev.ir } : {};
+            const next: AuditionState = {
+              ...(prev.ir
+                ? {
+                    ir: fullRig
+                      ? { ...prev.ir, mutatedCabEnabled: false }
+                      : prev.ir,
+                  }
+                : {}),
+            };
             auditionRef.current = next;
             return next;
           });
@@ -460,6 +482,7 @@ export function Tone3000Modal({
                 prevProfileId: prev.nam?.prevProfileId ?? latestBoard.nam.activeProfileId,
                 prevProfileName: prev.nam?.prevProfileName ?? latestBoard.nam.activeProfileName,
                 prevModelTone3000: prev.nam ? prev.nam.prevModelTone3000 : latestBoard.nam.modelTone3000,
+                mutatedCabEnabled: prev.nam?.mutatedCabEnabled || (fullRig && latestBoard.nam.cabEnabled),
                 prevCabEnabled: prev.nam?.prevCabEnabled ?? latestBoard.nam.cabEnabled,
               },
             };
@@ -533,7 +556,7 @@ export function Tone3000Modal({
                 type="button"
                 role="tab"
                 aria-selected={tab === t.id}
-                aria-controls="t3k-tabpanel"
+                aria-controls={user ? 't3k-tabpanel' : undefined}
                 tabIndex={tab === t.id ? 0 : -1}
                 className={`${styles.tabBtn} ${tab === t.id ? styles.tabBtnActive : ''}`}
                 onClick={() => selectTab(t.id)}

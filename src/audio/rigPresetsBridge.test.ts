@@ -162,5 +162,14 @@ describe('rigPresetsBridge', () => {
 
     expect(() => parseRigPresetJson('[]')).toThrow(/must be an object/i);
     expect(() => parseRigPresetJson(JSON.stringify({ name: 'Bad', params: [] }))).toThrow(/missing required/i);
+
+    const nullT3k = parseRigPresetJson(
+      JSON.stringify({
+        name: 'Null T3K IDs',
+        params: { namEnabled: true },
+        model_tone3000: { tone_id: null, model_id: '' },
+      }),
+    );
+    expect(nullT3k.model_tone3000).toBeNull();
   });
 });

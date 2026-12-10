@@ -633,9 +633,17 @@ impl RigSession {
         }
     }
 
+    fn alloc_next_id(&mut self) -> u64 {
+        let mut candidate = self.next_pedal_id.max(FIRST_PEDAL_ID);
+        while self.chain.iter().any(|b| b.id() == candidate) {
+            candidate = candidate.checked_add(1).unwrap_or(FIRST_PEDAL_ID);
+        }
+        self.next_pedal_id = candidate.checked_add(1).unwrap_or(FIRST_PEDAL_ID);
+        candidate
+    }
+
     pub fn add_pedal_at(&mut self, kind: &str, insert_index: usize) -> u64 {
-        let id = self.next_pedal_id;
-        self.next_pedal_id += 1;
+        let id = self.alloc_next_id();
         let idx = insert_index.clamp(1, self.chain.len());
         let amp_idx = self
             .chain
@@ -665,8 +673,7 @@ impl RigSession {
     }
 
     pub fn add_plugin_at(&mut self, desc: &ExternalPluginDescriptor, insert_index: usize) -> u64 {
-        let id = self.next_pedal_id;
-        self.next_pedal_id += 1;
+        let id = self.alloc_next_id();
         let idx = insert_index.clamp(1, self.chain.len());
         let amp_idx = self
             .chain
@@ -927,15 +934,15 @@ impl RigSession {
             .collect();
         let mut next_free_id = FIRST_PEDAL_ID;
         let mut alloc_id = |preferred: u64| -> u64 {
-            if preferred >= FIRST_PEDAL_ID && used_ids.insert(preferred) {
-                next_free_id = next_free_id.max(preferred.saturating_add(1));
+            if (FIRST_PEDAL_ID..u64::MAX).contains(&preferred) && used_ids.insert(preferred) {
                 return preferred;
             }
-            while !used_ids.insert(next_free_id) {
-                next_free_id = next_free_id.saturating_add(1);
+            while used_ids.contains(&next_free_id) {
+                next_free_id = next_free_id.checked_add(1).unwrap_or(FIRST_PEDAL_ID);
             }
             let assigned = next_free_id;
-            next_free_id = next_free_id.saturating_add(1);
+            used_ids.insert(assigned);
+            next_free_id = next_free_id.checked_add(1).unwrap_or(FIRST_PEDAL_ID);
             assigned
         };
         for p in preset
@@ -979,6 +986,9 @@ impl RigSession {
             slot.loading = true;
             self.controller.load_plugin(slot.to_external_spec());
             self.chain.push(ChainBlock::Plugin(slot));
+        }
+        while used_ids.contains(&next_free_id) {
+            next_free_id = next_free_id.checked_add(1).unwrap_or(FIRST_PEDAL_ID);
         }
         self.next_pedal_id = next_free_id;
         self.selected_id = AMP_NODE_ID;
@@ -1250,5 +1260,37 @@ mod tests {
         );
         assert_eq!(preset.ir_tone3000.as_ref().map(|r| r.tone_id), Some(5100));
         assert_eq!(preset.ir_tone3000.as_ref().map(|r| r.model_id), Some(7777));
+    }
+
+    #[test]
+    fn apply_preset_sanitizes_reserved_duplicate_and_max_u64_pedal_ids() {
+        let mut s = RigSession::new();
+        let mut preset = s.build_preset("Crafted IDs".to_string());
+        preset.pedals = vec![
+            PedalSlot::new(0, "ts808", Some(PedalPosition::Pre)),
+            PedalSlot::new(2, "chorus", Some(PedalPosition::Pre)),
+            PedalSlot::new(10, "delay", Some(PedalPosition::Post)),
+            PedalSlot::new(10, "reverb", Some(PedalPosition::Post)),
+            PedalSlot::new(u64::MAX, "rat", Some(PedalPosition::Pre)),
+            PedalSlot::new(u64::MAX, "fuzz", Some(PedalPosition::Post)),
+        ];
+
+        s.apply_preset(preset);
+
+        let mut seen = std::collections::HashSet::new();
+        for block in &s.chain {
+            let id = block.id();
+            assert!(seen.insert(id), "duplicate block ID {id} in chain");
+            if matches!(block, ChainBlock::Pedal(_) | ChainBlock::Plugin(_)) {
+                assert!(
+                    (FIRST_PEDAL_ID..u64::MAX).contains(&id),
+                    "sanitized pedal ID {id} out of safe range"
+                );
+            }
+        }
+        // Adding another pedal after applying a preset with u64::MAX must never panic or collide.
+        let added_id = s.add_pedal_at("compressor", 1);
+        assert!(added_id >= FIRST_PEDAL_ID);
+        assert!(seen.insert(added_id));
     }
 }

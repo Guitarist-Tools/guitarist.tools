@@ -488,7 +488,7 @@ impl RigChain {
     fn advance_swap(&mut self) {
         if self.pending_pedals.is_some() {
             self.swap_gain -= self.swap_down;
-            if self.swap_gain <= 0.0 {
+            if self.swap_gain <= 1e-6 {
                 self.swap_gain = 0.0;
                 if let Some(next) = self.pending_pedals.take() {
                     let old = std::mem::replace(&mut self.pedals, next);

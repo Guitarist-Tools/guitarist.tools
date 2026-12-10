@@ -111,11 +111,17 @@ function resolveBundledIrByPath(pathStr: string | null | undefined) {
 export function normalizeTone3000AssetRef(raw: unknown): Tone3000AssetRef | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
-  const rawToneId = obj.tone_id ?? obj.toneId;
-  const rawModelId = obj.model_id ?? obj.modelId;
-  const toneId = typeof rawToneId === 'number' ? rawToneId : Number(rawToneId);
-  const modelId = typeof rawModelId === 'number' ? rawModelId : Number(rawModelId);
-  if (!Number.isFinite(toneId) || !Number.isFinite(modelId) || toneId < 0 || modelId < 0) {
+  const parseNonNegInt = (val: unknown): number | null => {
+    if (typeof val === 'number') return Number.isFinite(val) && val >= 0 ? val : null;
+    if (typeof val === 'string' && val.trim() !== '') {
+      const n = Number(val);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    }
+    return null;
+  };
+  const toneId = parseNonNegInt(obj.tone_id ?? obj.toneId);
+  const modelId = parseNonNegInt(obj.model_id ?? obj.modelId);
+  if (toneId === null || modelId === null) {
     return null;
   }
   const rawToneTitle = obj.tone_title ?? obj.toneTitle;

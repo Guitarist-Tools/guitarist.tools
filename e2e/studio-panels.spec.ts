@@ -5,6 +5,7 @@ declare global {
   interface Window {
     studioMicRequests: number;
     studioMicTrack?: MediaStreamTrack;
+    finishStudioDeviceScan?: () => void;
   }
 }
 
@@ -64,6 +65,30 @@ test('Studio keeps the click running across scale changes and restores panels wi
   await expect(page.getByRole('button', { name: 'Start Click' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start Tuner' })).toBeVisible();
   expect(await page.evaluate(() => window.studioMicRequests)).toBe(0);
+});
+
+test('finishing an old device scan keeps a newly opened tuner running', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await stubMicrophone(page);
+  await gotoAppRoute(page, '#/tools?tool=tuner');
+  await page.evaluate(() => {
+    navigator.mediaDevices.enumerateDevices = async () => {
+      if (window.studioMicRequests === 1 && !window.finishStudioDeviceScan) {
+        await new Promise<void>((resolve) => { window.finishStudioDeviceScan = resolve; });
+      }
+      return [];
+    };
+  });
+  const tuner = page.getByRole('button', { name: 'Tuner', exact: true });
+  const start = page.getByRole('button', { name: 'Start Tuner' });
+  await start.click();
+  await expect.poll(() => page.evaluate(() => Boolean(window.finishStudioDeviceScan))).toBe(true);
+  await tuner.click();
+  await tuner.click();
+  await start.click();
+  await expect(page.getByRole('button', { name: 'Stop Tuner' })).toBeVisible();
+  await page.evaluate(() => window.finishStudioDeviceScan!());
+  expect(await page.evaluate(() => window.studioMicTrack?.readyState)).toBe('live');
 });
 
 test('a Studio deep link opens its panel alongside the saved layout and can be toggled off', async ({ page }) => {

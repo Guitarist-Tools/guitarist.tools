@@ -276,7 +276,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
     if (isTauriRuntime()) {
       usingWebFallbackRef.current = false;
       let unsubEvents: (() => void) | null = null;
-      let startedByUs = false;
+      let nativeStartRequested = false;
       let lastLevelEmitMs = 0;
 
       const bootNative = async () => {
@@ -395,6 +395,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           unsubEvents = unsub;
 
           const activeDsp = dspConfigRef.current;
+          nativeStartRequested = true;
           const status = await startNativeAudioEngine({
             inputDevice: recIn,
             outputDevice: recOut,
@@ -408,11 +409,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             minPitchHz: activeDsp.minPitchHz,
             onsetProfile: activeDsp.onsetProfile,
           });
-          if (cancelled) {
-            void stopNativeAudioEngine().catch(() => {});
-            return;
-          }
-          startedByUs = true;
+          if (cancelled) return;
 
           liveInputLatencyMs = status.hal?.inputTotalMs ?? 4.0;
           livePitchCompMs = liveInputLatencyMs + 16;
@@ -458,7 +455,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       return () => {
         cancelled = true;
         unsubEvents?.();
-        if (startedByUs) {
+        if (nativeStartRequested) {
           void stopNativeAudioEngine().catch(() => {});
         }
         releaseWebFallback?.();

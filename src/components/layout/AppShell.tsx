@@ -105,6 +105,33 @@ const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: 
   { match: (p) => p.startsWith('/settings'), titleKey: 'route.settings' },
 ];
 
+function TuningForkIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 3v7a3 3 0 0 0 6 0V3" />
+      <path d="M12 13v8" />
+      <circle cx="12" cy="21" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function matchesMoreNavItem(itemTo: string, pathname: string, search: string): boolean {
+  if (itemTo.includes('?')) {
+    return isSameNavTarget(itemTo, pathname, search);
+  }
+  return pathname === itemTo || pathname.startsWith(`${itemTo}/`);
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { isDesktopApp, isMobileNativeApp, isTrackExtractionAvailable } = getRuntimeCapabilities();
@@ -156,6 +183,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     const title = entry ? t(entry.titleKey) : 'guitarist.tools — Studio Precision Practice';
     document.title = title;
     trackWebPageView(location.pathname, location.search, title);
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest('nav[aria-label="Mobile"]')) {
+      active.blur();
+    }
   }, [location.pathname, location.search, t]);
 
   useEffect(() => {
@@ -209,14 +240,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const isTunerActive = isSameNavTarget('/tools?tool=tuner', location.pathname, location.search);
   const isOnMoreRoute = MOBILE_MORE_LINKS.some((item) =>
-    isSameNavTarget(item.to, location.pathname, location.search),
+    matchesMoreNavItem(item.to, location.pathname, location.search),
   );
   const studioSheetActions: MobileSheetAction[] = MOBILE_MORE_LINKS.map((item) => ({
     id: item.to,
     label: t(item.to === '/tools' ? 'tools.title' : item.labelKey),
     icon: item.icon,
-    active: isSameNavTarget(item.to, location.pathname, location.search),
+    active: matchesMoreNavItem(item.to, location.pathname, location.search),
     onSelect: () => {
       if (isSameNavTarget(item.to, location.pathname, location.search)) return;
       if (hasDirtyGuard) {
@@ -344,13 +376,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <NavLink
                 to="/tools?tool=tuner"
                 onClick={(e) => handleGuardedNavClick(e, '/tools?tool=tuner')}
-                className={({ isActive }) =>
-                  `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-                }
+                className={`${styles.mobileSettingsBtn} ${isTunerActive ? styles.mobileLinkActive : ''}`}
                 aria-label={t('tools.tuner')}
                 title={t('tools.tuner')}
               >
-                <span className="material-symbols-outlined" aria-hidden="true">graphic_eq</span>
+                <TuningForkIcon />
               </NavLink>
               <NavLink
                 to="/settings"
@@ -418,9 +448,20 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className={styles.mobileLabel}>{t(item.labelKey)}</span>
           </NavLink>
         ))}
+        <NavLink
+          to="/tools?tool=tuner"
+          onClick={(e) => handleGuardedNavClick(e, '/tools?tool=tuner')}
+          className={`${styles.mobileLink} ${styles.landscapeOnlyLink} ${
+            isTunerActive ? styles.mobileLinkActive : ''
+          }`}
+          aria-label={t('tools.tuner')}
+        >
+          <TuningForkIcon />
+          <span className={styles.mobileLabel}>{t('tools.tuner')}</span>
+        </NavLink>
         <button
           type="button"
-          className={`${styles.mobileLink} ${styles.mobileBarBtn} ${isOnMoreRoute ? styles.mobileLinkActive : ''}`}
+          className={`${styles.mobileLink} ${styles.mobileBarBtn} ${isOnMoreRoute && !isTunerActive ? styles.mobileLinkActive : ''}`}
           aria-haspopup="dialog"
           aria-expanded={studioSheetOpen}
           onClick={() => setStudioSheetOpen(true)}

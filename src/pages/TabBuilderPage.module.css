@@ -50,7 +50,7 @@
     align-items: start;
   }
 
-  @media (max-width: 820px) {
+  @media (max-width: 820px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .driveLayout {
       grid-template-columns: 1fr;
     }
@@ -473,6 +473,7 @@
   .emptyActions {
     display: flex;
     flex-wrap: wrap;
+    justify-content: center;
     gap: var(--space-2);
   }
 

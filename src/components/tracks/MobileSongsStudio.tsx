@@ -202,6 +202,7 @@ export function MobileSongsStudio({
         title={t('sync.syncSongsBtn')}
       >
         <DeviceSyncCard
+          embedded
           forceMobileClientPreview={Boolean(previewJobs)}
           onSongsSynced={() => {
             void loadLocalSongs();

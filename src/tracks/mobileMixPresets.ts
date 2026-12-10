@@ -24,11 +24,11 @@ export interface StemVisualMeta {
 }
 
 const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
-  lead_guitar: { shortLabel: 'Lead', icon: 'music_note', accent: '#f97316', order: 0 },
+  lead_guitar: { shortLabel: 'Lead', icon: 'electric_bolt', accent: '#f97316', order: 0 },
   rhythm_guitar: { shortLabel: 'Rhythm', icon: 'music_note', accent: '#eab308', order: 1 },
   guitar: { shortLabel: 'Guitar', icon: 'music_note', accent: '#f59e0b', order: 0 },
   vocals: { shortLabel: 'Vocals', icon: 'mic', accent: '#a855f7', order: 2 },
-  drums: { shortLabel: 'Drums', icon: 'radio_button_checked', accent: '#ef4444', order: 3 },
+  drums: { shortLabel: 'Drums', icon: 'album', accent: '#ef4444', order: 3 },
   bass: { shortLabel: 'Bass', icon: 'graphic_eq', accent: '#06b6d4', order: 4 },
   piano: { shortLabel: 'Keys', icon: 'piano', accent: '#10b981', order: 5 },
   other: { shortLabel: 'Other', icon: 'layers', accent: '#94a3b8', order: 6 },

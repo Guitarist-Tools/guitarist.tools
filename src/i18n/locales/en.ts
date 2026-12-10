@@ -684,7 +684,7 @@ export const en = {
   'fretboard.scaleNote': 'Scale Note',
   'fretboard.blueNote': 'Blue Note (b5)',
   'fretboard.triad': 'Triad (1-3-5)',
-  'tuner.audioIdle': 'Audio idle — click Start Tuner to tune your guitar',
+  'tuner.audioIdle': 'Audio idle — press Start Tuner to tune your guitar',
   'stats.direction.early': 'early',
   'stats.direction.late': 'late',
   'stats.tag.guitarIn': 'Guitar In',

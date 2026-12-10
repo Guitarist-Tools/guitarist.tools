@@ -35,6 +35,7 @@
     justify-content: center;
     inline-size: 2.5rem;
     block-size: 2.5rem;
+    min-block-size: 2.5rem;
     border-radius: 999px;
     border: 0;
     background: transparent;
@@ -47,8 +48,10 @@
     display: none;
   }
 
-  .iconBtn:hover {
-    background: var(--surface-elevated);
+  @media (hover: hover) {
+    .iconBtn:hover {
+      background: var(--surface-elevated);
+    }
   }
 
   .titleBlock {
@@ -99,8 +102,9 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    padding: 0.32rem 0.65rem;
-    min-block-size: 2rem;
+    padding: 0.25rem 0.65rem;
+    block-size: 2.1rem;
+    min-block-size: 2.1rem;
     border-radius: 999px;
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
@@ -116,7 +120,7 @@
   }
 
   .presetPill :global(.material-symbols-outlined) {
-    font-size: 0.92rem;
+    --icon-size: 0.95rem;
   }
 
   .presetPillActive {
@@ -156,19 +160,29 @@
 
   .pinBtn,
   .pinClearBtn {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-inline-size: 1.9rem;
-    block-size: 2rem;
-    padding-inline: 0.35rem;
+    inline-size: 2.15rem;
+    block-size: 2.15rem;
+    min-inline-size: 2.15rem;
+    min-block-size: 2.15rem;
+    padding: 0;
     border-radius: var(--radius-xs);
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
     color: var(--text-secondary);
-    font-size: 0.72rem;
+    font-size: 0.74rem;
     font-weight: var(--weight-bold);
     cursor: pointer;
+  }
+
+  .pinBtn::after,
+  .pinClearBtn::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
   }
 
   .pinBtnSet {
@@ -177,7 +191,7 @@
   }
 
   .pinClearBtn :global(.material-symbols-outlined) {
-    font-size: 0.95rem;
+    --icon-size: 1rem;
   }
 
   .transportDock {
@@ -210,7 +224,7 @@
   }
 
   .dockPill :global(.material-symbols-outlined) {
-    font-size: 1rem;
+    --icon-size: 1.05rem;
   }
 
   .dockPillActive {
@@ -226,16 +240,24 @@
   }
 
   .secondaryTransportBtn {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     inline-size: 2.65rem;
     block-size: 2.65rem;
+    min-inline-size: 2.65rem;
+    min-block-size: 2.65rem;
+    padding: 0;
     border-radius: 999px;
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
     color: var(--text-primary);
     cursor: pointer;
+  }
+
+  .secondaryTransportBtn :global(.material-symbols-outlined) {
+    --icon-size: 1.3rem;
   }
 
   .secondaryTransportActive {
@@ -250,6 +272,9 @@
     justify-content: center;
     inline-size: 3.6rem;
     block-size: 3.6rem;
+    min-inline-size: 3.6rem;
+    min-block-size: 3.6rem;
+    padding: 0;
     border-radius: 999px;
     border: 0;
     background: var(--accent-primary);
@@ -268,7 +293,12 @@
   }
 
   .playBtn :global(.material-symbols-outlined) {
-    font-size: 1.9rem;
+    --icon-size: 2.05rem;
+    font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+  }
+
+  .playIconOptical {
+    transform: translateX(1.5px);
   }
 
   /* ─── Bottom Sheet Controls ─── */
@@ -399,9 +429,18 @@
     }
 
     .presetPill {
-      min-block-size: 1.75rem;
+      block-size: 1.85rem;
+      min-block-size: 1.85rem;
       padding: 0.15rem 0.5rem;
       font-size: 0.66rem;
+    }
+
+    .pinBtn,
+    .pinClearBtn {
+      inline-size: 2rem;
+      block-size: 2rem;
+      min-inline-size: 2rem;
+      min-block-size: 2rem;
     }
 
     .timelineSection {
@@ -440,18 +479,23 @@
       order: -1;
       inline-size: 3.25rem;
       block-size: 3.25rem;
+      min-inline-size: 3.25rem;
+      min-block-size: 3.25rem;
     }
 
     .secondaryTransportBtn {
-      inline-size: 2.25rem;
-      block-size: 2.25rem;
+      inline-size: 2.3rem;
+      block-size: 2.3rem;
+      min-inline-size: 2.3rem;
+      min-block-size: 2.3rem;
     }
 
     .dockPill,
     .dockPill:last-child {
       justify-self: stretch;
       inline-size: 100%;
-      min-block-size: 2rem;
+      block-size: 2.1rem;
+      min-block-size: 2.1rem;
       font-size: 0.7rem;
     }
   }

@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { FretboardExplorer } from '../components/fretboard/FretboardExplorer';
 import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
 import { ChromaticTuner } from '../components/tuner/ChromaticTuner';
-import { Button } from '../components/ui/Primitives';
+import { Button, SegmentedControl } from '../components/ui/Primitives';
 import { STUDIO_PANELS, type ToolsPanelId } from '../domain/exercisePrefs';
 import { subdivisionForStudioNote, type StudioMetronomePattern } from '../domain/studioMetronome';
 import { parseToolParam } from '../domain/toolsNav';
@@ -80,23 +80,37 @@ export default function ToolsPage() {
     <div className={styles.page}>
       <header className={styles.header}>
         <h1 className={styles.title}>{t('tools.title')}</h1>
-        <div className={styles.panelToggles} role="group" aria-label={t('tools.title')}>
-          {STUDIO_PANELS.map((panel) => {
-            const visible = visiblePanels.includes(panel);
-            return (
-              <Button
-                key={panel}
-                size="sm"
-                variant={visible ? 'primary' : 'secondary'}
-                aria-pressed={visible}
-                aria-controls={visible ? `studio-${panel}` : undefined}
-                onClick={() => togglePanel(panel)}
-              >
-                {labels[panel]}
-              </Button>
-            );
-          })}
-        </div>
+        {isPhone ? (
+          <div className={styles.phoneSegmented}>
+            <SegmentedControl<ToolsPanelId>
+              ariaLabel={t('tools.title')}
+              value={activePhonePanel}
+              onChange={togglePanel}
+              options={STUDIO_PANELS.map((panel) => ({
+                value: panel,
+                label: labels[panel],
+              }))}
+            />
+          </div>
+        ) : (
+          <div className={styles.panelToggles} role="group" aria-label={t('tools.title')}>
+            {STUDIO_PANELS.map((panel) => {
+              const visible = visiblePanels.includes(panel);
+              return (
+                <Button
+                  key={panel}
+                  size="sm"
+                  variant={visible ? 'primary' : 'secondary'}
+                  aria-pressed={visible}
+                  aria-controls={visible ? `studio-${panel}` : undefined}
+                  onClick={() => togglePanel(panel)}
+                >
+                  {labels[panel]}
+                </Button>
+              );
+            })}
+          </div>
+        )}
       </header>
 
       {visiblePanels.length === 0 && <p className={styles.empty}>{t('tools.emptyLayout')}</p>}

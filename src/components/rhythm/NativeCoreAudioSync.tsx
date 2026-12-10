@@ -1,6 +1,7 @@
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { deriveAudioInputConfig } from '../../domain/dspConfig';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
@@ -95,6 +96,7 @@ export function NativeCoreAudioSync({
     updateExercisePrefs,
   } = usePractice();
   const savedGallop = data.exercisePrefs.gallop;
+  const isPhone = useIsPhone();
   const activeInstrument = data.workspaceMode?.instrument ?? 'guitar';
   const dspConfig = useMemo(
     () => deriveAudioInputConfig(activeInstrument, data.guitarTuning),
@@ -771,9 +773,11 @@ export function NativeCoreAudioSync({
         <div className={styles.patternHeader}>
           <div>
             <div className={styles.badges}>
-              <Badge tone="success">
-                Native Rust {hal?.driverBackend ?? devices?.driverBackend ?? 'Audio'}
-              </Badge>
+              {!isPhone && (
+                <Badge tone="success">
+                  Native Rust {hal?.driverBackend ?? devices?.driverBackend ?? 'Audio'}
+                </Badge>
+              )}
               <Badge tone="neutral">Goal {pattern.graduationBpm} BPM</Badge>
               {exerciseStats.bestBpm && <Badge tone="accent">PB {exerciseStats.bestBpm} BPM</Badge>}
             </div>
@@ -784,7 +788,10 @@ export function NativeCoreAudioSync({
             ariaLabel="Rhythm pattern"
             value={patternId}
             onChange={handleSelectPattern}
-            options={RHYTHM_PATTERNS.map((p) => ({ value: p.id, label: p.shortLabel }))}
+            options={RHYTHM_PATTERNS.map((p) => ({
+              value: p.id,
+              label: isPhone ? p.shortLabel.replace(/\s*\(.*\)$/, '') : p.shortLabel,
+            }))}
           />
         </div>
       </Card>
@@ -995,7 +1002,7 @@ export function NativeCoreAudioSync({
           />
 
           <MobileDisclosure
-            label="Click, Ramp & Play/Rest Cycle"
+            label="Click, Ramp & Cycle"
             summaryHint={`${clickSubdivision} · ${playBars}/${restBars}`}
             icon="speed"
           >
@@ -1095,15 +1102,17 @@ export function NativeCoreAudioSync({
             >
               {isPlaying ? 'Stop Sync' : 'Start Sync'}
             </Button>
-            <Button
-              variant={diagRecording ? 'danger' : 'secondary'}
-              size="md"
-              icon={diagRecording ? 'stop_circle' : 'bug_report'}
-              disabled={isConnecting || !engineRunning}
-              onClick={() => void handleToggleDiagnostics()}
-            >
-              {diagRecording ? `Stop Debug (${diagCountdown}s)` : 'Capture 10s Debug'}
-            </Button>
+            {!isPhone && (
+              <Button
+                variant={diagRecording ? 'danger' : 'secondary'}
+                size="md"
+                icon={diagRecording ? 'stop_circle' : 'bug_report'}
+                disabled={isConnecting || !engineRunning}
+                onClick={() => void handleToggleDiagnostics()}
+              >
+                {diagRecording ? `Stop Debug (${diagCountdown}s)` : 'Capture 10s Debug'}
+              </Button>
+            )}
             <Button
               variant={justLogged ? 'primary' : 'secondary'}
               size="md"

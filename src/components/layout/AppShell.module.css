@@ -385,6 +385,14 @@
       cursor: pointer;
     }
 
+    .landscapeOnlyLink {
+      display: none;
+    }
+
+    .mobileLink:focus-visible {
+      outline-offset: -2px;
+    }
+
     .mobileLinkActive {
       color: var(--accent-primary);
     }
@@ -437,7 +445,7 @@
       z-index: var(--z-nav);
       display: grid;
       grid-template-columns: 1fr;
-      grid-template-rows: repeat(5, minmax(0, 1fr));
+      grid-template-rows: repeat(6, minmax(0, 1fr));
       align-items: center;
       background: var(--surface-rail);
       border-block-start: 0;
@@ -445,6 +453,10 @@
       padding-block: max(var(--space-1), env(safe-area-inset-top, 0px))
         max(var(--space-1), env(safe-area-inset-bottom, 0px));
       padding-inline: env(safe-area-inset-left, 0px) 0;
+    }
+
+    .landscapeOnlyLink {
+      display: flex;
     }
 
     .mobileLink {

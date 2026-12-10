@@ -732,7 +732,7 @@ export function CallResponseDrill() {
                 : difficulty === 'intermediate'
                   ? t('callResp.intermediate')
                   : t('callResp.advanced')}{' '}
-              · {bars === 1 ? t('callResp.oneBar') : t('callResp.twoBars')} · {pattern.slots.length}
+              · {bars === 1 ? t('callResp.oneBar') : t('callResp.twoBars')} · {pattern.slots.length} hits
             </span>
             <h2 className={styles.stageTitle}>{pattern.name}</h2>
           </div>

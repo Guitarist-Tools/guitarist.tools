@@ -405,7 +405,7 @@
     gap: var(--space-5);
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .page,
     .advancedStack {
       gap: var(--space-3);

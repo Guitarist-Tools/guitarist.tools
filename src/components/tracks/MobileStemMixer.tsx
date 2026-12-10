@@ -76,7 +76,7 @@ export function MobileStemMixer({
     job.dominant_beats_per_bar,
   );
 
-  const effectiveDuration = audio.duration > 0 ? audio.duration : (job.duration_seconds ?? 180);
+  const effectiveDuration = Math.max(audio.duration, job.duration_seconds ?? 0) || 180;
   const visibleStems = useMemo(
     () => getVisibleMobileStems(job.stems, audio.hasSplitGuitar, audio.guitarMode),
     [job.stems, audio.hasSplitGuitar, audio.guitarMode],
@@ -336,7 +336,10 @@ export function MobileStemMixer({
             disabled={audio.isLoading}
             onClick={audio.togglePlay}
           >
-            <span className="material-symbols-outlined" aria-hidden="true">
+            <span
+              className={`material-symbols-outlined ${!audio.isPlaying ? styles.playIconOptical : ''}`}
+              aria-hidden="true"
+            >
               {audio.isPlaying ? 'pause' : 'play_arrow'}
             </span>
           </button>

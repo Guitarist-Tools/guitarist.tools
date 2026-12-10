@@ -9,9 +9,10 @@
     align-items: center;
     justify-content: center;
     gap: 0.28rem;
-    min-block-size: 1.75rem;
-    padding: 0.18rem 0.5rem;
-    border-radius: var(--radius-sm);
+    min-block-size: var(--toolbar-h, 2.1rem);
+    block-size: var(--toolbar-h, auto);
+    padding: 0.18rem 0.55rem;
+    border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
     color: var(--text-secondary);

@@ -16,8 +16,8 @@ const MAX_GAIN = 1.5;
 
 /**
  * Moises-inspired vertical stem fader channel strip.
- * Built on a native accessible `<input type="range">` with vertical touch drag,
- * one-tap icon mute, and compact solo toggle.
+ * Keeps a native accessible `<input type="range">` as a full-strip invisible hit layer
+ * while rendering a geometrically locked vertical fill bar and console fader cap (0px drift).
  */
 export function MobileVerticalFader({
   stem,
@@ -31,11 +31,13 @@ export function MobileVerticalFader({
   const isDimmed = state.isMuted || isSilencedBySolo;
   const effectiveVolume = isDimmed ? 0 : state.volume;
   const pct = Math.round(state.volume * 100);
-  const fillPct = Math.max(0, Math.min(100, (effectiveVolume / MAX_GAIN) * 100));
+  const thumbRatio = Math.max(0, Math.min(1, state.volume / MAX_GAIN));
+  const fillRatio = Math.max(0, Math.min(1, effectiveVolume / MAX_GAIN));
 
   const stripStyle = {
     '--stem-accent': meta.accent,
-    '--fader-fill': `${fillPct.toFixed(1)}%`,
+    '--thumb-ratio': thumbRatio.toFixed(4),
+    '--fill-ratio': fillRatio.toFixed(4),
   } as CSSProperties;
 
   return (
@@ -51,8 +53,14 @@ export function MobileVerticalFader({
 
       <div className={styles.faderTrackWrap}>
         <div className={styles.faderRail} aria-hidden="true">
-          <div className={styles.faderFill} />
+          <div className={`${styles.faderFill} ${isDimmed || effectiveVolume <= 0.001 ? styles.faderFillEmpty : ''}`} />
           <span className={styles.unityMark} />
+        </div>
+        <div
+          className={`${styles.faderThumb} ${isDimmed ? styles.faderThumbMuted : ''}`}
+          aria-hidden="true"
+        >
+          <span className={styles.faderThumbLine} />
         </div>
         <input
           type="range"

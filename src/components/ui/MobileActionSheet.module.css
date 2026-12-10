@@ -75,9 +75,15 @@
     cursor: pointer;
   }
 
-  .closeBtn:hover {
-    background: var(--surface-elevated);
-    color: var(--text-primary);
+  @media (hover: hover) {
+    .closeBtn:hover {
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+    }
+
+    .actionRow:hover:not(:disabled) {
+      background: var(--surface-elevated);
+    }
   }
 
   .actionList {
@@ -101,10 +107,6 @@
     text-align: start;
     cursor: pointer;
     transition: background-color var(--duration-fast) var(--ease-standard);
-  }
-
-  .actionRow:hover:not(:disabled) {
-    background: var(--surface-elevated);
   }
 
   .actionRow:disabled {

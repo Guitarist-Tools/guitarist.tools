@@ -211,6 +211,24 @@
     box-shadow: var(--surface-highlight);
   }
 
+  @media (max-width: 640px) {
+    .segmented {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      max-inline-size: 100%;
+      scrollbar-width: none;
+    }
+
+    .segmented::-webkit-scrollbar {
+      display: none;
+    }
+
+    .segmentBtn {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+  }
+
   .modal[open] {
     display: flex;
     flex-direction: column;

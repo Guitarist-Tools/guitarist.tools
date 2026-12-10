@@ -22,7 +22,8 @@ export interface MobileActionSheetProps {
 
 /**
  * Accessible mobile bottom sheet built on native `<dialog>` with backdrop light-dismiss,
- * `Esc` / hardware-back dismissal, safe-area inset padding, and >= 48px touch targets.
+ * `Esc` / hardware-back dismissal, safe-area inset padding, and pointer-aware focus cleanup
+ * so touch dismissals never leave sticky `:focus-visible` outlines on tab-bar triggers.
  */
 export function MobileActionSheet({
   open,
@@ -32,17 +33,37 @@ export function MobileActionSheet({
   children,
 }: MobileActionSheetProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const closedByPointerRef = useRef(false);
   const titleId = useId();
 
   useEffect(() => {
     const el = dialogRef.current;
     if (!el) return;
     if (open && !el.open) {
+      closedByPointerRef.current = false;
       el.showModal();
     } else if (!open && el.open) {
       el.close();
+      const isCoarsePointer =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches;
+      if (closedByPointerRef.current || isCoarsePointer) {
+        closedByPointerRef.current = false;
+        window.requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (active instanceof HTMLElement) {
+            active.blur();
+          }
+        });
+      }
     }
   }, [open]);
+
+  const closeFromPointer = () => {
+    closedByPointerRef.current = true;
+    onClose();
+  };
 
   return (
     <dialog
@@ -51,11 +72,12 @@ export function MobileActionSheet({
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();
+        closedByPointerRef.current = false;
         onClose();
       }}
       onClick={(e) => {
         if (e.target === dialogRef.current) {
-          onClose();
+          closeFromPointer();
         }
       }}
     >
@@ -70,7 +92,7 @@ export function MobileActionSheet({
           <button
             type="button"
             className={styles.closeBtn}
-            onClick={onClose}
+            onClick={closeFromPointer}
             aria-label="Close"
           >
             <span className="material-symbols-outlined" aria-hidden="true">
@@ -95,7 +117,7 @@ export function MobileActionSheet({
                       : ''
                 }`}
                 onClick={() => {
-                  onClose();
+                  closeFromPointer();
                   action.onSelect();
                 }}
               >

@@ -59,16 +59,26 @@
       display: none;
     }
 
-    .panelToggles {
+    .phoneSegmented {
+      inline-size: 100%;
+    }
+
+    .phoneSegmented > div {
       inline-size: 100%;
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: var(--space-1);
     }
 
-    .panelToggles > button {
+    .phoneSegmented button {
       justify-content: center;
       min-inline-size: 0;
+      min-block-size: 2.35rem;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .phoneSegmented button {
+      min-block-size: 2rem;
     }
   }
 }

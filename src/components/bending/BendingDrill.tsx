@@ -780,7 +780,7 @@ export function BendingDrill({
   const hasConnectionError = listenEnabled && Boolean(pitch.error) && !pitch.isListening;
 
   const statusText = !listenEnabled
-    ? `Click Start Listening to connect ${inputShortLabel}`
+    ? `Start Listening to connect ${inputShortLabel}`
     : pitch.isConnecting
       ? `Connecting ${inputShortLabel}…`
       : hasConnectionError
@@ -825,12 +825,12 @@ export function BendingDrill({
           <div className={styles.actionGroup}>
             <button
               type="button"
-              className={`${styles.toolBtn} ${isConnected ? styles.toolBtnPrimary : ''}`}
+              className={`${styles.toolBtn} ${!isConnected ? styles.toolBtnPrimary : styles.toolBtnActive}`}
               aria-pressed={isConnected}
               onClick={toggleListen}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
-                {isConnected ? 'mic' : 'mic_off'}
+                {isConnected ? 'graphic_eq' : 'mic'}
               </span>
               <span>
                 {pitch.isConnecting

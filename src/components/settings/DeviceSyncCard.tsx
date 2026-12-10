@@ -28,6 +28,8 @@ interface DeviceSyncCardProps {
   readonly onSongsSynced?: () => void;
   /** Shows the pairing/client flow even in browser preview for mobile testing & inspection. */
   readonly forceMobileClientPreview?: boolean;
+  /** Strips outer card border and duplicate title when rendered inside a bottom sheet. */
+  readonly embedded?: boolean;
 }
 
 function QrCodeGraphic({ value }: { value: string }) {
@@ -73,6 +75,7 @@ function formatLastSync(iso: string | null): string | null {
 export function DeviceSyncCard({
   onSongsSynced,
   forceMobileClientPreview = false,
+  embedded = false,
 }: DeviceSyncCardProps) {
   const { t } = useI18n();
   const { data } = usePractice();
@@ -273,23 +276,25 @@ export function DeviceSyncCard({
   const lastSyncLabel = formatLastSync(status?.lastSyncIso ?? null);
   const unsyncedCount = remoteSongs.filter((s) => !s.syncedLocally).length;
 
-  return (
-    <Card className={styles.card}>
-      <div className={styles.header}>
-        <div className={styles.headerCopy}>
-          <h2 className={styles.title}>{t('sync.title')}</h2>
-          <p className={styles.subtitle}>
-            {isMobileRole ? t('sync.mobileSubtitle') : t('sync.desktopSubtitle')}
-          </p>
+  const cardContent = (
+    <>
+      {!embedded && (
+        <div className={styles.header}>
+          <div className={styles.headerCopy}>
+            <h2 className={styles.title}>{t('sync.title')}</h2>
+            <p className={styles.subtitle}>
+              {isMobileRole ? t('sync.mobileSubtitle') : t('sync.desktopSubtitle')}
+            </p>
+          </div>
+          {status?.isPaired ? (
+            <Badge tone="success">{t('sync.pairedBadge')}</Badge>
+          ) : status?.serverRunning ? (
+            <Badge tone="accent">{t('sync.listeningBadge')}</Badge>
+          ) : (
+            <Badge tone="neutral">{t('sync.localWifiBadge')}</Badge>
+          )}
         </div>
-        {status?.isPaired ? (
-          <Badge tone="success">{t('sync.pairedBadge')}</Badge>
-        ) : status?.serverRunning ? (
-          <Badge tone="accent">{t('sync.listeningBadge')}</Badge>
-        ) : (
-          <Badge tone="neutral">{t('sync.localWifiBadge')}</Badge>
-        )}
-      </div>
+      )}
 
       {/* Desktop Host Mode: Allow iPhone / Android to pair and sync two-way */}
       {!isMobileRole && isNative && (
@@ -520,6 +525,12 @@ export function DeviceSyncCard({
       )}
 
       {error && <p className={styles.errorText}>{error}</p>}
-    </Card>
+    </>
   );
+
+  if (embedded) {
+    return <div className={styles.embeddedWrap}>{cardContent}</div>;
+  }
+
+  return <Card className={styles.card}>{cardContent}</Card>;
 }

@@ -136,64 +136,82 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     latestDataRef.current = data;
   }, [data]);
 
-  // On Desktop, hydrate from portable practice.json (or migrate existing WebView storage to disk on first launch)
+  // On Desktop, hydrate from portable practice.json first, then reconcile shared user presets
+  // from `%LOCALAPPDATA%/guitarist-tools/presets/` so disk presets are never overwritten by
+  // practice.json hydration and presets deleted in standalone `rig` do not linger as ghosts.
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
-    void readDesktopDocument('practice')
-      .then((raw) => {
+    const hydrateDesktop = async () => {
+      try {
+        const raw = await readDesktopDocument('practice');
         if (!active) return;
         desktopHydratedRef.current = true;
         if (raw) {
           try {
             const parsed = JSON.parse(raw) as Partial<PracticeData>;
             setData(normalizePracticeData(parsed));
-            return;
           } catch {
-            // Fall through to re-write valid local snapshot
+            void writeDesktopDocument('practice', JSON.stringify(loadPracticeData())).catch(() => {});
           }
+        } else {
+          void writeDesktopDocument('practice', JSON.stringify(loadPracticeData())).catch(() => {});
         }
-        void writeDesktopDocument('practice', JSON.stringify(loadPracticeData())).catch(() => {});
-      })
-      .catch(() => {
+      } catch {
         desktopHydratedRef.current = true;
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+      }
 
-  // Merge user presets from the shared `%LOCALAPPDATA%/guitarist-tools/presets/` folder on Tauri
-  // so presets created in standalone `rig` (egui / TUI) appear automatically in the desktop web app.
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    let active = true;
-    void listDesktopUserPresets()
-      .then((diskPresets) => {
-        if (!active || diskPresets.length === 0) return;
+      if (!active) return;
+      try {
+        const diskPresets = await listDesktopUserPresets();
+        if (!active) return;
         setData((prev) => {
           const normPath = (p?: string | null) =>
             p ? p.replace(/\\/g, '/').toLowerCase() : '';
           const byPath = new Map(diskPresets.map((p) => [normPath(p.externalPresetPath), p]));
           const seenPaths = new Set<string>();
           const merged: SavedRigPreset[] = [];
+          let changed = false;
+
           for (const existing of prev.savedRigs) {
             const key = normPath(existing.externalPresetPath);
-            if (key && byPath.has(key)) {
-              const fresh = byPath.get(key)!;
+            if (!key) {
+              merged.push(existing);
+              continue;
+            }
+            const fresh = byPath.get(key);
+            if (fresh) {
               merged.push({ ...fresh, id: existing.id });
               seenPaths.add(key);
+              changed = true;
             } else {
-              merged.push(existing);
+              // Preset was deleted on disk (e.g. from standalone `rig`) — drop ghost entry.
+              changed = true;
             }
           }
+
           const added = diskPresets.filter((p) => !seenPaths.has(normPath(p.externalPresetPath)));
-          return added.length > 0 || merged.some((m, i) => m !== prev.savedRigs[i])
-            ? { ...prev, savedRigs: [...added, ...merged] }
-            : prev;
+          if (added.length === 0 && !changed) return prev;
+
+          const nextSavedRigs = [...added, ...merged];
+          const activeStillPresent = nextSavedRigs.some((r) => r.id === prev.activeRigId);
+          const fallbackActive = activeStillPresent ? null : (nextSavedRigs[0] ?? null);
+          return {
+            ...prev,
+            savedRigs: nextSavedRigs,
+            ...(fallbackActive
+              ? {
+                  activeRigId: fallbackActive.id,
+                  pedalboard: clonePedalboardConfig(fallbackActive.board),
+                }
+              : {}),
+          };
         });
-      })
-      .catch(() => {});
+      } catch {
+        // Non-fatal: keep hydrated presets if disk preset scan fails
+      }
+    };
+    void hydrateDesktop();
     return () => {
       active = false;
     };
@@ -649,18 +667,19 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       if (!target || target.isFactory) return prev;
       const targetVoicing = target.voicing ?? target.board.voicing ?? 'guitar';
       const remaining = prev.savedRigs.filter((r) => r.id !== rigId);
+      if (remaining.length === 0) return prev;
       const remainingSameVoicing = remaining.filter(
         (r) => (r.voicing ?? r.board.voicing ?? 'guitar') === targetVoicing,
       );
-      if (remainingSameVoicing.length === 0) return prev;
-      const nextActive =
+      const nextTarget =
         prev.activeRigId === rigId
-          ? (remainingSameVoicing[0]?.id ?? remaining[0]?.id)
-          : prev.activeRigId;
+          ? (remainingSameVoicing[0] ?? remaining[0])
+          : undefined;
       return {
         ...prev,
         savedRigs: remaining,
-        activeRigId: nextActive,
+        activeRigId: nextTarget ? nextTarget.id : prev.activeRigId,
+        ...(nextTarget ? { pedalboard: clonePedalboardConfig(nextTarget.board) } : {}),
         parkedWorkspaces: scrubDeletedRigFromParked(prev.parkedWorkspaces, rigId, remaining),
       };
     });

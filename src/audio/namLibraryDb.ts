@@ -87,6 +87,28 @@ function openNamDb(): Promise<IDBDatabase> {
   });
 }
 
+async function withNamDb<T>(fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  const db = await openNamDb();
+  try {
+    return await fn(db);
+  } finally {
+    db.close();
+  }
+}
+
+function assertNotHtmlErrorPayload(data: ArrayBuffer): void {
+  if (data.byteLength === 0) {
+    throw new Error('Cabinet IR file is empty.');
+  }
+  const probe = new TextDecoder('utf-8', { fatal: false })
+    .decode(new Uint8Array(data, 0, Math.min(data.byteLength, 64)))
+    .trimStart()
+    .toLowerCase();
+  if (probe.startsWith('<!') || probe.startsWith('<html')) {
+    throw new Error('Downloaded file is an HTML page, not a valid cabinet IR audio file.');
+  }
+}
+
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -101,14 +123,16 @@ export async function saveNamJson(
   const id = explicitId ?? makeId('nam');
   const parsed = parseNamProfileMetadata(json, fileName, id);
   const meta: NamProfileMetadata = tone3000 ? { ...parsed, tone3000 } : parsed;
-  const db = await openNamDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_MODELS, 'readwrite');
-    tx.objectStore(STORE_MODELS).put({ id, meta, json } satisfies StoredNamRecord);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Failed to save .nam profile.'));
-  });
-  db.close();
+  await withNamDb(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_MODELS, 'readwrite');
+        tx.objectStore(STORE_MODELS).put({ id, meta, json } satisfies StoredNamRecord);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to save .nam profile.'));
+        tx.onabort = () => reject(tx.error ?? new Error('Saving .nam profile was aborted.'));
+      }),
+  );
   return meta;
 }
 
@@ -122,17 +146,19 @@ export async function saveUploadedNamFile(file: File): Promise<NamProfileMetadat
 export async function listNamProfiles(): Promise<NamProfileMetadata[]> {
   const builtIns = [...getBundledNamProfiles()];
   try {
-    const db = await openNamDb();
-    const custom = await new Promise<NamProfileMetadata[]>((resolve, reject) => {
-      const tx = db.transaction(STORE_MODELS, 'readonly');
-      const req = tx.objectStore(STORE_MODELS).getAll();
-      req.onsuccess = () => {
-        const records = (req.result as StoredNamRecord[]) ?? [];
-        resolve(records.map((r) => r.meta));
-      };
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
+    const custom = await withNamDb(
+      (db) =>
+        new Promise<NamProfileMetadata[]>((resolve, reject) => {
+          const tx = db.transaction(STORE_MODELS, 'readonly');
+          const req = tx.objectStore(STORE_MODELS).getAll();
+          req.onsuccess = () => {
+            const records = (req.result as StoredNamRecord[]) ?? [];
+            resolve(records.map((r) => r.meta));
+          };
+          req.onerror = () => reject(req.error ?? new Error('Failed to list .nam profiles.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Listing .nam profiles was aborted.'));
+        }),
+    );
     return [...custom, ...builtIns];
   } catch {
     return builtIns;
@@ -157,14 +183,16 @@ export async function loadNamModelJson(id: string): Promise<{ meta: NamProfileMe
   }
 
   try {
-    const db = await openNamDb();
-    const record = await new Promise<StoredNamRecord | undefined>((resolve, reject) => {
-      const tx = db.transaction(STORE_MODELS, 'readonly');
-      const req = tx.objectStore(STORE_MODELS).get(id);
-      req.onsuccess = () => resolve(req.result as StoredNamRecord | undefined);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
+    const record = await withNamDb(
+      (db) =>
+        new Promise<StoredNamRecord | undefined>((resolve, reject) => {
+          const tx = db.transaction(STORE_MODELS, 'readonly');
+          const req = tx.objectStore(STORE_MODELS).get(id);
+          req.onsuccess = () => resolve(req.result as StoredNamRecord | undefined);
+          req.onerror = () => reject(req.error ?? new Error('Failed to load .nam profile.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Loading .nam profile was aborted.'));
+        }),
+    );
     return record ? { meta: record.meta, json: record.json } : null;
   } catch {
     return null;
@@ -173,14 +201,16 @@ export async function loadNamModelJson(id: string): Promise<{ meta: NamProfileMe
 
 /** Deletes a user-uploaded `.nam` capture from IndexedDB. */
 export async function deleteUploadedNamProfile(id: string): Promise<void> {
-  const db = await openNamDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_MODELS, 'readwrite');
-    tx.objectStore(STORE_MODELS).delete(id);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
+  await withNamDb(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_MODELS, 'readwrite');
+        tx.objectStore(STORE_MODELS).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to delete .nam profile.'));
+        tx.onabort = () => reject(tx.error ?? new Error('Deleting .nam profile was aborted.'));
+      }),
+  );
 }
 
 /** Saves raw `.wav` IR bytes into IndexedDB (used by file upload and TONE3000 Save Locally). */
@@ -190,6 +220,7 @@ export async function saveCabinetIrBytes(
   explicitId?: string,
   tone3000?: Tone3000AssetRef,
 ): Promise<StoredIrMeta> {
+  assertNotHtmlErrorPayload(data);
   const id = explicitId ?? makeId('ir');
   const cleanName = fileName.replace(/\.(wav|flac|aiff?)$/i, '');
   const record: StoredIrRecord = {
@@ -199,14 +230,16 @@ export async function saveCabinetIrBytes(
     data: data.slice(0),
     ...(tone3000 ? { tone3000 } : {}),
   };
-  const db = await openNamDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_IRS, 'readwrite');
-    tx.objectStore(STORE_IRS).put(record);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error('Failed to save cabinet IR.'));
-  });
-  db.close();
+  await withNamDb(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_IRS, 'readwrite');
+        tx.objectStore(STORE_IRS).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to save cabinet IR.'));
+        tx.onabort = () => reject(tx.error ?? new Error('Saving cabinet IR was aborted.'));
+      }),
+  );
   return {
     id: record.id,
     name: record.name,
@@ -234,26 +267,28 @@ export async function listCabinetIrs(): Promise<StoredIrMeta[]> {
   }));
 
   try {
-    const db = await openNamDb();
-    const custom = await new Promise<StoredIrMeta[]>((resolve, reject) => {
-      const tx = db.transaction(STORE_IRS, 'readonly');
-      const req = tx.objectStore(STORE_IRS).getAll();
-      req.onsuccess = () => {
-        const recs = (req.result as StoredIrRecord[]) ?? [];
-        resolve(
-          recs.map((r) => ({
-            id: r.id,
-            name: r.name,
-            shortName: r.name.length > 16 ? `${r.name.slice(0, 15)}…` : r.name,
-            byteLength: r.byteLength,
-            isBuiltIn: false,
-            ...(r.tone3000 ? { tone3000: r.tone3000 } : {}),
-          })),
-        );
-      };
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
+    const custom = await withNamDb(
+      (db) =>
+        new Promise<StoredIrMeta[]>((resolve, reject) => {
+          const tx = db.transaction(STORE_IRS, 'readonly');
+          const req = tx.objectStore(STORE_IRS).getAll();
+          req.onsuccess = () => {
+            const recs = (req.result as StoredIrRecord[]) ?? [];
+            resolve(
+              recs.map((r) => ({
+                id: r.id,
+                name: r.name,
+                shortName: r.name.length > 16 ? `${r.name.slice(0, 15)}…` : r.name,
+                byteLength: r.byteLength,
+                isBuiltIn: false,
+                ...(r.tone3000 ? { tone3000: r.tone3000 } : {}),
+              })),
+            );
+          };
+          req.onerror = () => reject(req.error ?? new Error('Failed to list cabinet IRs.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Listing cabinet IRs was aborted.'));
+        }),
+    );
     return [...custom, ...builtIns];
   } catch {
     return builtIns;
@@ -278,14 +313,16 @@ export async function loadCabinetIrBytes(id: string): Promise<ArrayBuffer | null
   }
 
   try {
-    const db = await openNamDb();
-    const rec = await new Promise<StoredIrRecord | undefined>((resolve, reject) => {
-      const tx = db.transaction(STORE_IRS, 'readonly');
-      const req = tx.objectStore(STORE_IRS).get(id);
-      req.onsuccess = () => resolve(req.result as StoredIrRecord | undefined);
-      req.onerror = () => reject(req.error);
-    });
-    db.close();
+    const rec = await withNamDb(
+      (db) =>
+        new Promise<StoredIrRecord | undefined>((resolve, reject) => {
+          const tx = db.transaction(STORE_IRS, 'readonly');
+          const req = tx.objectStore(STORE_IRS).get(id);
+          req.onsuccess = () => resolve(req.result as StoredIrRecord | undefined);
+          req.onerror = () => reject(req.error ?? new Error('Failed to load cabinet IR.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Loading cabinet IR was aborted.'));
+        }),
+    );
     return rec ? rec.data.slice(0) : null;
   } catch {
     return null;
@@ -293,12 +330,14 @@ export async function loadCabinetIrBytes(id: string): Promise<ArrayBuffer | null
 }
 
 export async function deleteCabinetIr(id: string): Promise<void> {
-  const db = await openNamDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_IRS, 'readwrite');
-    tx.objectStore(STORE_IRS).delete(id);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-  db.close();
+  await withNamDb(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_IRS, 'readwrite');
+        tx.objectStore(STORE_IRS).delete(id);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error ?? new Error('Failed to delete cabinet IR.'));
+        tx.onabort = () => reject(tx.error ?? new Error('Deleting cabinet IR was aborted.'));
+      }),
+  );
 }

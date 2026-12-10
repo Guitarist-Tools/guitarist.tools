@@ -8,9 +8,12 @@ export const DEFAULT_T3K_PUBLISHABLE_KEY =
 
 const STORAGE_WEB_CONFIG = 'gt_t3k_web_config';
 const STORAGE_WEB_TOKENS = 'gt_t3k_web_tokens';
-const STORAGE_POPUP_FLAG = 'gt_t3k_popup_mode';
 const OAUTH_CHANNEL = 'gt_t3k_oauth';
 const REFRESH_MARGIN_MS = 60_000;
+
+let activeWebAuthCancel: (() => void) | null = null;
+let refreshInFlight: Promise<WebTokens> | null = null;
+let webAuthGeneration = 0;
 
 export type T3kTabId = 'search' | 'trending' | 'latest' | 'favorites' | 'downloaded';
 export type T3kFormatFilter = 'nam' | 'ir';
@@ -280,14 +283,15 @@ function clearWebTokens(): void {
 
 /**
  * Call once at startup in `src/main.tsx`. If the current page load is a TONE3000 OAuth popup
- * callback (`?code=...&state=...`), relays the params back to the opener and closes the popup.
+ * callback (`?code=...&state=...`), relays the params back to the opener, scrubs OAuth query
+ * params from browser history, and attempts to close the popup.
  */
 export function handleWebOAuthCallbackIfPresent(): boolean {
   if (typeof window === 'undefined' || isTauriRuntime()) return false;
   const params = new URLSearchParams(window.location.search);
   const hasOAuth = params.has('code') || params.has('error') || params.get('canceled') === 'true';
   if (!hasOAuth) return false;
-  const isPopup = Boolean(window.opener) || window.sessionStorage.getItem(STORAGE_POPUP_FLAG) === '1';
+  const isPopup = window.name === OAUTH_CHANNEL || Boolean(window.opener);
   if (!isPopup) return false;
 
   const payload = {
@@ -298,6 +302,18 @@ export function handleWebOAuthCallbackIfPresent(): boolean {
     tone_id: params.get('tone_id'),
     canceled: params.get('canceled') === 'true',
   };
+
+  // Scrub OAuth parameters from the URL so codes/errors do not linger in browser history.
+  try {
+    const cleanUrl = new URL(window.location.href);
+    for (const key of ['code', 'state', 'error', 'tone_id', 'canceled']) {
+      cleanUrl.searchParams.delete(key);
+    }
+    window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+  } catch {
+    // Ignore history API restrictions
+  }
+
   try {
     window.opener?.postMessage(payload, window.location.origin);
   } catch {
@@ -314,57 +330,101 @@ export function handleWebOAuthCallbackIfPresent(): boolean {
   return true;
 }
 
+/** Validates a TONE3000 API path or HTTPS download URL and indicates whether Bearer auth is allowed. */
+export function resolveValidatedT3kUrl(urlOrPath: string): { url: string; attachBearer: boolean } {
+  const trimmed = urlOrPath.trim();
+  if (!trimmed) {
+    throw new Error('Missing TONE3000 URL.');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, T3K_API_ORIGIN);
+  } catch (err) {
+    throw new Error(`Invalid TONE3000 URL: ${err instanceof Error ? err.message : String(err)}`, {
+      cause: err,
+    });
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`Blocked non-HTTPS TONE3000 URL (${parsed.protocol}).`);
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Blocked TONE3000 URL with embedded credentials.');
+  }
+  return {
+    url: parsed.toString(),
+    attachBearer: parsed.origin === T3K_API_ORIGIN,
+  };
+}
+
 async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<T>(cmd, args);
 }
 
 async function webRefreshTokens(refreshToken: string, clientId: string): Promise<WebTokens> {
-  const res = await fetch(`${T3K_API_ORIGIN}/api/v1/oauth/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'refresh_token',
-      refresh_token: refreshToken,
-      client_id: clientId,
-    }),
-  });
-  if (res.status === 400 || res.status === 401) {
-    clearWebTokens();
-    throw new Error('TONE3000 session expired. Please sign in again.');
+  if (refreshInFlight) return refreshInFlight;
+  const gen = webAuthGeneration;
+  const promise = (async () => {
+    const res = await fetch(`${T3K_API_ORIGIN}/api/v1/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+        client_id: clientId,
+      }),
+    });
+    if (res.status === 400 || res.status === 401) {
+      if (gen === webAuthGeneration) clearWebTokens();
+      throw new Error('TONE3000 session expired. Please sign in again.');
+    }
+    if (!res.ok) throw new Error(`TONE3000 token refresh failed (HTTP ${res.status}).`);
+    const data = (await res.json()) as { access_token: string; refresh_token: string; expires_in: number };
+    const next: WebTokens = {
+      access_token: data.access_token,
+      refresh_token: data.refresh_token,
+      expires_at: Date.now() + data.expires_in * 1000,
+    };
+    if (gen !== webAuthGeneration) {
+      throw new Error('Signed out of TONE3000.');
+    }
+    writeWebTokens(next);
+    return next;
+  })();
+
+  refreshInFlight = promise;
+  try {
+    return await promise;
+  } finally {
+    if (refreshInFlight === promise) {
+      refreshInFlight = null;
+    }
   }
-  if (!res.ok) throw new Error(`TONE3000 token refresh failed (HTTP ${res.status}).`);
-  const data = (await res.json()) as { access_token: string; refresh_token: string; expires_in: number };
-  const next: WebTokens = {
-    access_token: data.access_token,
-    refresh_token: data.refresh_token,
-    expires_at: Date.now() + data.expires_in * 1000,
-  };
-  writeWebTokens(next);
-  return next;
 }
 
 async function webAuthedFetch(urlOrPath: string, init?: RequestInit): Promise<Response> {
+  const { url: fullUrl, attachBearer } = resolveValidatedT3kUrl(urlOrPath);
   const cfg = readWebConfig();
   let tokens = readWebTokens();
   if (!tokens) throw new Error('Not signed in to TONE3000.');
-  if (Date.now() + REFRESH_MARGIN_MS >= tokens.expires_at) {
+  if (attachBearer && Date.now() + REFRESH_MARGIN_MS >= tokens.expires_at) {
     tokens = await webRefreshTokens(tokens.refresh_token, cfg.publishableKey);
   }
-  const fullUrl =
-    urlOrPath.startsWith('https://') || urlOrPath.startsWith('http://')
-      ? urlOrPath
-      : `${T3K_API_ORIGIN}${urlOrPath.startsWith('/') ? urlOrPath : `/${urlOrPath}`}`;
+
+  const buildHeaders = (accessToken: string): HeadersInit | undefined => {
+    if (!attachBearer) return init?.headers;
+    return { ...init?.headers, Authorization: `Bearer ${accessToken}` };
+  };
 
   let res = await fetch(fullUrl, {
     ...init,
-    headers: { ...init?.headers, Authorization: `Bearer ${tokens.access_token}` },
+    headers: buildHeaders(tokens.access_token),
   });
-  if (res.status === 401) {
+  if (attachBearer && res.status === 401) {
     const refreshed = await webRefreshTokens(tokens.refresh_token, cfg.publishableKey);
     res = await fetch(fullUrl, {
       ...init,
-      headers: { ...init?.headers, Authorization: `Bearer ${refreshed.access_token}` },
+      headers: buildHeaders(refreshed.access_token),
     });
   }
   if (res.status === 429) {
@@ -378,12 +438,16 @@ async function webAuthedFetch(urlOrPath: string, init?: RequestInit): Promise<Re
 }
 
 async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ user: T3kUser; toneId: string | null }> {
+  // Cancel any in-flight popup flow so concurrent sign-ins never race.
+  activeWebAuthCancel?.();
+
   const cfg = readWebConfig();
   if (!cfg.publishableKey) throw new Error('Enter your TONE3000 publishable key (t3k_pub_...) first.');
   if (cfg.publishableKey.startsWith('t3k_cs_')) {
     throw new Error('Use the Publishable Key (t3k_pub_...), never the Secret Key (t3k_cs_...).');
   }
 
+  const gen = webAuthGeneration;
   const verifier = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)));
   const state = base64UrlEncode(crypto.getRandomValues(new Uint8Array(16)));
   const challenge = await sha256Base64Url(verifier);
@@ -397,13 +461,11 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
   url.searchParams.set('state', state);
   for (const [k, v] of Object.entries(extra)) url.searchParams.set(k, v);
 
-  window.sessionStorage.setItem(STORAGE_POPUP_FLAG, '1');
   const popup = window.open(
     url.toString(),
-    'gt_t3k_oauth',
+    OAUTH_CHANNEL,
     'width=520,height=720,resizable=yes,scrollbars=yes',
   );
-  window.sessionStorage.removeItem(STORAGE_POPUP_FLAG);
   if (!popup) throw new Error('Popup blocked — allow popups for this site to sign in to TONE3000.');
 
   const callback = await new Promise<{
@@ -415,11 +477,28 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
   }>((resolve, reject) => {
     let settled = false;
     const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel(OAUTH_CHANNEL) : null;
+    let cancelFn: (() => void) | null = null;
     const cleanup = () => {
       window.removeEventListener('message', onMsg);
       bc?.close();
       window.clearInterval(pollClosed);
+      if (activeWebAuthCancel === cancelFn) {
+        activeWebAuthCancel = null;
+      }
     };
+    cancelFn = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        popup.close();
+      } catch {
+        // Ignore cross-origin close errors
+      }
+      reject(new Error('Sign-in canceled.'));
+    };
+    activeWebAuthCancel = cancelFn;
+
     const handlePayload = (data: unknown) => {
       if (settled || !data || typeof data !== 'object') return;
       const d = data as Record<string, unknown>;
@@ -472,6 +551,9 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
     refresh_token: string;
     expires_in: number;
   };
+  if (gen !== webAuthGeneration) {
+    throw new Error('Sign-in canceled.');
+  }
   writeWebTokens({
     access_token: tokenData.access_token,
     refresh_token: tokenData.refresh_token,
@@ -516,7 +598,9 @@ export async function signInT3k(): Promise<T3kUser> {
 export async function cancelT3kSignIn(): Promise<void> {
   if (isTauriRuntime()) {
     await invokeTauri('t3k_cancel_sign_in');
+    return;
   }
+  activeWebAuthCancel?.();
 }
 
 export async function signOutT3k(): Promise<void> {
@@ -524,6 +608,9 @@ export async function signOutT3k(): Promise<void> {
     await invokeTauri('t3k_sign_out');
     return;
   }
+  webAuthGeneration += 1;
+  activeWebAuthCancel?.();
+  refreshInFlight = null;
   clearWebTokens();
 }
 
@@ -618,11 +705,15 @@ export async function toggleT3kFavorite(toneId: number, favorite: boolean): Prom
 }
 
 export async function downloadT3kModelBytes(modelUrl: string): Promise<ArrayBuffer> {
+  const trimmed = modelUrl.trim();
+  if (!trimmed) {
+    throw new Error('This TONE3000 model does not have a download URL.');
+  }
   if (isTauriRuntime()) {
-    const file = await invokeTauri<{ bytesBase64: string }>('t3k_download_model', { modelUrl });
+    const file = await invokeTauri<{ bytesBase64: string }>('t3k_download_model', { modelUrl: trimmed });
     const bytes = base64ToBytes(file.bytesBase64);
     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   }
-  const res = await webAuthedFetch(modelUrl);
+  const res = await webAuthedFetch(trimmed);
   return res.arrayBuffer();
 }

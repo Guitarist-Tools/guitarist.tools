@@ -70,7 +70,7 @@ describe('rigPresetsBridge', () => {
       ],
       plugins: [],
       model_path: 'D:/code/repos/guitarist.tools/public/nam/models/5153.nam',
-      ir_path: 'D:/code/repos/guitarist.tools/public/nam/irs/mesa-4x12.wav',
+      ir_path: 'D:/code/repos/guitarist.tools/public/nam/irs/mesa.wav',
     });
 
     const parsed = parseRigPresetJson(standaloneJson);
@@ -79,5 +79,88 @@ describe('rigPresetsBridge', () => {
     expect(imported.board.nam.activeProfileId).toBe('nam-5153');
     expect(imported.board.nam.activeIrId).toBe('ir-mesa');
     expect(imported.board.pedals.map((p) => p.type)).toEqual(['ts808', 'delay']);
+  });
+
+  it('does not misclassify custom captures or IRs via loose substring matching', () => {
+    const customJson = JSON.stringify({
+      name: 'Custom JCM900 Rig',
+      params: {
+        trimDb: 0,
+        inputGateDb: -56,
+        namEnabled: true,
+        inputDb: 0,
+        outputDb: 0,
+        normalize: true,
+        gateThresholdDb: -80,
+        eqEnabled: false,
+        bass: 50,
+        mid: 50,
+        treble: 50,
+        cabEnabled: true,
+        volume: 0.8,
+        voicing: 'guitar',
+      },
+      pedals: [],
+      model_path: 'C:/Users/me/Captures/JCM900.nam',
+      ir_path: 'C:/Users/me/IRs/mesa-oversized-v30.wav',
+    });
+
+    const parsed = parseRigPresetJson(customJson);
+    const imported = rigPresetFileToSavedRig(parsed);
+    expect(imported.board.nam.activeProfileId).toBeNull();
+    expect(imported.board.nam.activeProfileName).toBe('jcm900');
+    expect(imported.board.nam.activeIrId).toBeNull();
+    expect(imported.board.nam.activeIrName).toBe('mesa-oversized-v30');
+  });
+
+  it('accepts legacy camelCase Tone3000AssetRef fields and rejects malformed preset shapes', () => {
+    const legacyJson = JSON.stringify({
+      name: 'Legacy CamelCase Preset',
+      params: {
+        trimDb: 0,
+        inputGateDb: -56,
+        namEnabled: true,
+        inputDb: 0,
+        outputDb: 0,
+        normalize: true,
+        gateThresholdDb: -80,
+        eqEnabled: false,
+        bass: 50,
+        mid: 50,
+        treble: 50,
+        cabEnabled: false,
+        volume: 0.8,
+        voicing: 'guitar',
+      },
+      pedals: [null, 'bad', { id: 10, kind: 'ts808', enabled: true, position: 'pre', params: { drive: 30 } }],
+      model_path: null,
+      ir_path: null,
+      model_tone3000: {
+        toneId: 123,
+        modelId: 456,
+        toneTitle: 'Twin Reverb',
+        modelName: 'Bright',
+        creator: 'studio',
+        format: 'nam',
+        downloadUrl: 'https://www.tone3000.com/dl/456.nam',
+      },
+    });
+
+    const parsed = parseRigPresetJson(legacyJson);
+    const imported = rigPresetFileToSavedRig(parsed);
+    expect(imported.board.nam.modelTone3000).toEqual({
+      tone_id: 123,
+      model_id: 456,
+      tone_title: 'Twin Reverb',
+      model_name: 'Bright',
+      creator: 'studio',
+      format: 'nam',
+      download_url: 'https://www.tone3000.com/dl/456.nam',
+    });
+    expect(imported.board.nam.activeProfileId).toBe('t3k-nam-456');
+    expect(imported.board.pedals.map((p) => p.type)).toEqual(['ts808']);
+
+    expect(() => parseRigPresetJson('[]')).toThrow(/must be an object/i);
+    expect(() => parseRigPresetJson(JSON.stringify({ name: 'Bad', params: [] }))).toThrow(/missing required/i);
   });
 });

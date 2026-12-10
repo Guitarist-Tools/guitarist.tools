@@ -89,7 +89,8 @@ function resolveBundledNamByPath(pathStr: string | null | undefined) {
   if (!stem) return undefined;
   return BUNDLED_NAM_PROFILES.find((p) => {
     const pStem = fileStem(p.fileName);
-    return pStem === stem || p.id.toLowerCase().includes(stem) || (pStem && stem.includes(pStem));
+    const idLower = p.id.toLowerCase();
+    return pStem === stem || idLower === stem || idLower === `nam-${stem}`;
   });
 }
 
@@ -98,8 +99,37 @@ function resolveBundledIrByPath(pathStr: string | null | undefined) {
   if (!stem) return undefined;
   return BUNDLED_CABINET_IRS.find((ir) => {
     const irStem = fileStem(ir.fileName);
-    return irStem === stem || ir.id.toLowerCase().includes(stem) || (irStem && stem.includes(irStem));
+    const idLower = ir.id.toLowerCase();
+    return irStem === stem || idLower === stem || idLower === `ir-${stem}`;
   });
+}
+
+/**
+ * Normalizes a TONE3000 asset reference from either canonical `snake_case` or legacy `camelCase`
+ * wire format into the canonical `Tone3000AssetRef`.
+ */
+export function normalizeTone3000AssetRef(raw: unknown): Tone3000AssetRef | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const rawToneId = obj.tone_id ?? obj.toneId;
+  const rawModelId = obj.model_id ?? obj.modelId;
+  const toneId = typeof rawToneId === 'number' ? rawToneId : Number(rawToneId);
+  const modelId = typeof rawModelId === 'number' ? rawModelId : Number(rawModelId);
+  if (!Number.isFinite(toneId) || !Number.isFinite(modelId) || toneId < 0 || modelId < 0) {
+    return null;
+  }
+  const rawToneTitle = obj.tone_title ?? obj.toneTitle;
+  const rawModelName = obj.model_name ?? obj.modelName;
+  const rawDownloadUrl = obj.download_url ?? obj.downloadUrl;
+  return {
+    tone_id: toneId,
+    model_id: modelId,
+    tone_title: typeof rawToneTitle === 'string' ? rawToneTitle : '',
+    model_name: typeof rawModelName === 'string' ? rawModelName : '',
+    creator: typeof obj.creator === 'string' ? obj.creator : '',
+    format: typeof obj.format === 'string' ? obj.format : '',
+    download_url: typeof rawDownloadUrl === 'string' ? rawDownloadUrl : null,
+  };
 }
 
 /** Converts a web `PedalboardConfig` into the cross-app `RigPresetFile` JSON format. */
@@ -158,7 +188,7 @@ export function rigPresetFileToSavedRig(
   // Resolve active NAM profile
   const byModelId = file.model_id ? findBundledNamProfile(file.model_id) : undefined;
   const byModelPath = resolveBundledNamByPath(file.model_path);
-  const modelT3k = file.model_tone3000 ?? null;
+  const modelT3k = normalizeTone3000AssetRef(file.model_tone3000);
   let activeProfileId: string | null = file.model_id ?? null;
   let activeProfileName: string | null = null;
   if (byModelId) {
@@ -180,7 +210,7 @@ export function rigPresetFileToSavedRig(
   // Resolve active Cabinet IR
   const byIrId = file.ir_id ? findBundledCabinetIr(file.ir_id) : undefined;
   const byIrPath = resolveBundledIrByPath(file.ir_path);
-  const irT3k = file.ir_tone3000 ?? null;
+  const irT3k = normalizeTone3000AssetRef(file.ir_tone3000);
   let activeIrId: string | null = file.ir_id ?? null;
   let activeIrName: string | null = null;
   if (byIrId) {
@@ -200,7 +230,9 @@ export function rigPresetFileToSavedRig(
   }
 
   const pedals: PedalInstance[] = (file.pedals ?? [])
-    .filter((slot) => VALID_PEDAL_TYPES.has(slot.kind))
+    .filter((slot): slot is RigPresetPedalSlot =>
+      Boolean(slot && typeof slot === 'object' && !Array.isArray(slot) && VALID_PEDAL_TYPES.has(slot.kind)),
+    )
     .map((slot, idx) => {
       const kind = slot.kind as PedalTypeId;
       const item = getPedalCatalogItem(kind);
@@ -285,24 +317,30 @@ export function parseRigPresetJson(raw: string): RigPresetFileJson {
       cause: err,
     });
   }
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Preset JSON must be an object.');
   }
   const obj = parsed as Partial<RigPresetFileJson>;
-  if (typeof obj.name !== 'string' || !obj.params || typeof obj.params !== 'object') {
+  if (typeof obj.name !== 'string' || !obj.params || typeof obj.params !== 'object' || Array.isArray(obj.params)) {
     throw new Error('Preset JSON is missing required "name" or "params" fields.');
   }
+  const pedals = Array.isArray(obj.pedals)
+    ? obj.pedals.filter(
+        (slot): slot is RigPresetPedalSlot =>
+          Boolean(slot && typeof slot === 'object' && !Array.isArray(slot) && typeof slot.kind === 'string'),
+      )
+    : [];
   return {
     name: obj.name,
     params: obj.params,
-    pedals: Array.isArray(obj.pedals) ? obj.pedals : [],
+    pedals,
     plugins: Array.isArray(obj.plugins) ? obj.plugins : [],
     model_path: typeof obj.model_path === 'string' ? obj.model_path : null,
     model_id: typeof obj.model_id === 'string' ? obj.model_id : null,
-    model_tone3000: obj.model_tone3000 ?? null,
+    model_tone3000: normalizeTone3000AssetRef(obj.model_tone3000),
     ir_path: typeof obj.ir_path === 'string' ? obj.ir_path : null,
     ir_id: typeof obj.ir_id === 'string' ? obj.ir_id : null,
-    ir_tone3000: obj.ir_tone3000 ?? null,
+    ir_tone3000: normalizeTone3000AssetRef(obj.ir_tone3000),
     pickup: obj.pickup ?? null,
     double_track: typeof obj.double_track === 'boolean' ? obj.double_track : null,
     metronome: obj.metronome,

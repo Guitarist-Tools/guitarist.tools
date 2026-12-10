@@ -3,8 +3,16 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    min-inline-size: min(52rem, 84vw);
+    inline-size: min(52rem, 100%);
+    min-inline-size: 0;
     max-inline-size: 100%;
+  }
+
+  .tabPanel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-block-size: 0;
   }
 
   .headerBar {
@@ -37,7 +45,7 @@
   .tabBtnActive {
     border-color: var(--accent-primary);
     background: var(--accent-primary);
-    color: var(--text-on-accent, #ffffff);
+    color: var(--accent-contrast);
   }
 
   .accountRow {
@@ -77,7 +85,7 @@
   .textInput {
     padding: 0.4rem 0.6rem;
     border-radius: var(--radius-sm);
-    border: 1px solid var(--border-default, var(--border-subtle));
+    border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
     color: var(--text-primary);
     font-size: var(--text-sm);
@@ -169,13 +177,6 @@
     min-block-size: 20rem;
   }
 
-  @media (max-width: 720px) {
-    .panes {
-      grid-template-columns: 1fr;
-      block-size: auto;
-    }
-  }
-
   .leftPane,
   .rightPane {
     display: flex;
@@ -188,6 +189,20 @@
   .rightPane {
     padding-inline-start: var(--space-3);
     border-inline-start: 1px solid var(--border-subtle);
+  }
+
+  @media (max-width: 720px) {
+    .panes {
+      grid-template-columns: 1fr;
+      block-size: auto;
+    }
+
+    .rightPane {
+      padding-inline-start: 0;
+      border-inline-start: none;
+      padding-block-start: var(--space-3);
+      border-block-start: 1px solid var(--border-subtle);
+    }
   }
 
   .scrollList {

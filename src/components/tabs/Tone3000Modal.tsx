@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PedalboardConfig } from '../../domain/pedalboard';
 import {
   registerAuditionCabinetIr,
@@ -68,6 +68,54 @@ const SORTS: Array<{ id: T3kSortOption; label: string }> = [
   { id: 'newest', label: 'Newest' },
 ];
 
+interface AuditionNamSlot {
+  modelId: number;
+  label: string;
+  prevEnabled: boolean;
+  prevProfileId: string | null;
+  prevProfileName: string | null;
+  prevModelTone3000: PedalboardConfig['nam']['modelTone3000'];
+  prevCabEnabled: boolean;
+}
+
+interface AuditionIrSlot {
+  modelId: number;
+  label: string;
+  prevCabEnabled: boolean;
+  prevIrId: string | null;
+  prevIrName: string | null;
+  prevIrTone3000: PedalboardConfig['nam']['irTone3000'];
+}
+
+interface AuditionState {
+  nam?: AuditionNamSlot;
+  ir?: AuditionIrSlot;
+}
+
+function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): PedalboardConfig {
+  let nextNam = { ...board.nam };
+  if (audition.nam) {
+    nextNam = {
+      ...nextNam,
+      enabled: audition.nam.prevEnabled,
+      activeProfileId: audition.nam.prevProfileId,
+      activeProfileName: audition.nam.prevProfileName,
+      modelTone3000: audition.nam.prevModelTone3000,
+      cabEnabled: audition.nam.prevCabEnabled,
+    };
+  }
+  if (audition.ir) {
+    nextNam = {
+      ...nextNam,
+      activeIrId: audition.ir.prevIrId,
+      activeIrName: audition.ir.prevIrName,
+      irTone3000: audition.ir.prevIrTone3000,
+      ...(audition.nam ? {} : { cabEnabled: audition.ir.prevCabEnabled }),
+    };
+  }
+  return { ...board, nam: nextNam };
+}
+
 export function Tone3000Modal({
   open,
   initialFormat,
@@ -104,25 +152,40 @@ export function Tone3000Modal({
   const [modelsError, setModelsError] = useState<string | null>(null);
 
   const [busyModelId, setBusyModelId] = useState<number | null>(null);
-  const [auditioning, setAuditioning] = useState<{
-    modelId: number;
-    label: string;
-    prevNam: PedalboardConfig['nam'];
-  } | null>(null);
+  const [auditioning, setAuditioning] = useState<AuditionState>({});
+
+  const boardRef = useRef(board);
+  const openRef = useRef(open);
+  const auditionRef = useRef(auditioning);
+  const busyModelRef = useRef(false);
+  const feedSeqRef = useRef(0);
+  const modelsSeqRef = useRef(0);
+  const tabButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    boardRef.current = board;
+    openRef.current = open;
+    auditionRef.current = auditioning;
+  }, [auditioning, board, open]);
 
   const loadModels = useCallback(
     async (tone: T3kTone) => {
       setSelectedToneId(tone.id);
       setModelsError(null);
       if (modelsByTone[tone.id]) return;
+      const reqId = ++modelsSeqRef.current;
       setLoadingModelsId(tone.id);
       try {
         const list = await fetchT3kModels(tone.id, tone.a2_models_count > 0);
+        if (!openRef.current || reqId !== modelsSeqRef.current) return;
         setModelsByTone((prev) => ({ ...prev, [tone.id]: list }));
       } catch (err) {
+        if (!openRef.current || reqId !== modelsSeqRef.current) return;
         setModelsError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoadingModelsId((cur) => (cur === tone.id ? null : cur));
+        if (reqId === modelsSeqRef.current) {
+          setLoadingModelsId((cur) => (cur === tone.id ? null : cur));
+        }
       }
     },
     [modelsByTone],
@@ -145,6 +208,7 @@ export function Tone3000Modal({
       const s = opts?.nextSort ?? sort;
       const a2 = opts?.nextA2 ?? a2Only;
       const q = opts?.nextQuery ?? query;
+      const reqId = ++feedSeqRef.current;
       setLoadingFeed(true);
       setFeedError(null);
       try {
@@ -158,6 +222,7 @@ export function Tone3000Modal({
           page: p,
           pageSize: 20,
         });
+        if (!openRef.current || reqId !== feedSeqRef.current) return;
         setTones(res.data);
         setPage(res.page);
         setTotalPages(Math.max(1, res.total_pages));
@@ -169,9 +234,12 @@ export function Tone3000Modal({
           setSelectedToneId(null);
         }
       } catch (err) {
+        if (!openRef.current || reqId !== feedSeqRef.current) return;
         setFeedError(err instanceof Error ? err.message : String(err));
       } finally {
-        setLoadingFeed(false);
+        if (reqId === feedSeqRef.current) {
+          setLoadingFeed(false);
+        }
       }
     },
     [a2Only, format, gear, loadModels, page, query, sort, tab],
@@ -182,6 +250,10 @@ export function Tone3000Modal({
     let active = true;
     void getT3kStatus().then((st) => {
       if (!active) return;
+      setTab('search');
+      setAuthError(null);
+      setFeedError(null);
+      setModelsError(null);
       setFormat(initialFormat);
       setPage(1);
       setConfig(st.config);
@@ -195,6 +267,24 @@ export function Tone3000Modal({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialFormat, open]);
+
+  const handleRevertAudition = useCallback(() => {
+    const current = auditionRef.current;
+    if (!current.nam && !current.ir) return;
+    onChangeBoard(applyAuditionRevert(boardRef.current, current));
+    auditionRef.current = {};
+    setAuditioning({});
+  }, [onChangeBoard]);
+
+  const handleClose = useCallback(() => {
+    if (auditionRef.current.nam || auditionRef.current.ir) {
+      handleRevertAudition();
+    }
+    if (authBusy) {
+      void cancelT3kSignIn();
+    }
+    onClose();
+  }, [authBusy, handleRevertAudition, onClose]);
 
   const handleSaveConfig = async () => {
     setAuthError(null);
@@ -249,13 +339,17 @@ export function Tone3000Modal({
     setTones([]);
     setSelectedToneId(null);
     setModelsByTone({});
+    setAuthError(null);
   };
 
   const handleAuditionOrSave = async (tone: T3kTone, model: T3kModel, savePermanently: boolean) => {
+    if (busyModelRef.current) return;
+    busyModelRef.current = true;
     setBusyModelId(model.id);
     setModelsError(null);
     try {
       const bytes = await downloadT3kModelBytes(model.model_url);
+      if (!openRef.current) return;
       const isIr = isToneIr(tone);
       const displayName = `${tone.title} — ${model.name}`;
       const assetRef = {
@@ -267,6 +361,7 @@ export function Tone3000Modal({
         format: tone.format || (isIr ? 'ir' : 'nam'),
         download_url: model.model_url || null,
       };
+      const latestBoard = boardRef.current;
 
       if (isIr) {
         if (savePermanently) {
@@ -277,29 +372,45 @@ export function Tone3000Modal({
             assetRef,
           );
           await onLibraryChanged();
+          if (!openRef.current) return;
+          const currentBoard = boardRef.current;
           onChangeBoard({
-            ...board,
+            ...currentBoard,
             nam: {
-              ...board.nam,
+              ...currentBoard.nam,
               cabEnabled: true,
               activeIrId: saved.id,
               activeIrName: saved.name,
               irTone3000: assetRef,
             },
           });
-          setAuditioning(null);
+          setAuditioning((prev) => {
+            const next: AuditionState = prev.nam ? { nam: prev.nam } : {};
+            auditionRef.current = next;
+            return next;
+          });
         } else {
           const auditionId = `t3k-audition-ir-${model.id}`;
           registerAuditionCabinetIr(auditionId, bytes);
-          setAuditioning((prev) => ({
-            modelId: model.id,
-            label: displayName,
-            prevNam: prev?.prevNam ?? board.nam,
-          }));
+          setAuditioning((prev) => {
+            const next: AuditionState = {
+              ...prev,
+              ir: {
+                modelId: model.id,
+                label: displayName,
+                prevCabEnabled: prev.ir?.prevCabEnabled ?? latestBoard.nam.cabEnabled,
+                prevIrId: prev.ir?.prevIrId ?? latestBoard.nam.activeIrId,
+                prevIrName: prev.ir?.prevIrName ?? latestBoard.nam.activeIrName,
+                prevIrTone3000: prev.ir ? prev.ir.prevIrTone3000 : latestBoard.nam.irTone3000,
+              },
+            };
+            auditionRef.current = next;
+            return next;
+          });
           onChangeBoard({
-            ...board,
+            ...latestBoard,
             nam: {
-              ...board.nam,
+              ...latestBoard.nam,
               cabEnabled: true,
               activeIrId: auditionId,
               activeIrName: displayName,
@@ -318,50 +429,64 @@ export function Tone3000Modal({
             assetRef,
           );
           await onLibraryChanged();
+          if (!openRef.current) return;
+          const currentBoard = boardRef.current;
           onChangeBoard({
-            ...board,
+            ...currentBoard,
             nam: {
-              ...board.nam,
+              ...currentBoard.nam,
               enabled: true,
               activeProfileId: meta.id,
               activeProfileName: meta.name,
               modelTone3000: assetRef,
-              cabEnabled: fullRig ? false : board.nam.cabEnabled,
+              cabEnabled: fullRig ? false : currentBoard.nam.cabEnabled,
             },
           });
-          setAuditioning(null);
+          setAuditioning((prev) => {
+            const next: AuditionState = prev.ir ? { ir: prev.ir } : {};
+            auditionRef.current = next;
+            return next;
+          });
         } else {
           const auditionId = `t3k-audition-nam-${model.id}`;
           const meta = registerAuditionNamJson(auditionId, json, `${displayName}.nam`, assetRef);
-          setAuditioning((prev) => ({
-            modelId: model.id,
-            label: displayName,
-            prevNam: prev?.prevNam ?? board.nam,
-          }));
+          setAuditioning((prev) => {
+            const next: AuditionState = {
+              ...prev,
+              nam: {
+                modelId: model.id,
+                label: displayName,
+                prevEnabled: prev.nam?.prevEnabled ?? latestBoard.nam.enabled,
+                prevProfileId: prev.nam?.prevProfileId ?? latestBoard.nam.activeProfileId,
+                prevProfileName: prev.nam?.prevProfileName ?? latestBoard.nam.activeProfileName,
+                prevModelTone3000: prev.nam ? prev.nam.prevModelTone3000 : latestBoard.nam.modelTone3000,
+                prevCabEnabled: prev.nam?.prevCabEnabled ?? latestBoard.nam.cabEnabled,
+              },
+            };
+            auditionRef.current = next;
+            return next;
+          });
           onChangeBoard({
-            ...board,
+            ...latestBoard,
             nam: {
-              ...board.nam,
+              ...latestBoard.nam,
               enabled: true,
               activeProfileId: meta.id,
               activeProfileName: displayName,
               modelTone3000: assetRef,
-              cabEnabled: fullRig ? false : board.nam.cabEnabled,
+              cabEnabled: fullRig ? false : latestBoard.nam.cabEnabled,
             },
           });
         }
       }
     } catch (err) {
-      setModelsError(err instanceof Error ? err.message : String(err));
+      if (openRef.current) {
+        setModelsError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
+      busyModelRef.current = false;
       setBusyModelId(null);
     }
-  };
-
-  const handleRevertAudition = () => {
-    if (!auditioning) return;
-    onChangeBoard({ ...board, nam: auditioning.prevNam });
-    setAuditioning(null);
   };
 
   const handleToggleFavorite = async (tone: T3kTone) => {
@@ -383,25 +508,47 @@ export function Tone3000Modal({
     }
   };
 
+  const selectTab = (nextTab: T3kTabId) => {
+    setTab(nextTab);
+    setPage(1);
+    if (user) void runFeed({ nextTab, nextPage: 1 });
+  };
+
   const selectedTone = tones.find((t) => t.id === selectedToneId) ?? null;
   const selectedModels = selectedTone ? (modelsByTone[selectedTone.id] ?? []) : [];
+  const auditionLabels = [auditioning.nam?.label, auditioning.ir?.label].filter(Boolean);
 
   return (
-    <ModalDialog open={open} title="TONE3000 Library" size="xl" onClose={onClose}>
+    <ModalDialog open={open} title="TONE3000 Library" size="xl" onClose={handleClose}>
       <div className={styles.shell}>
         <div className={styles.headerBar}>
           <div className={styles.tabs} role="tablist" aria-label="TONE3000 views">
-            {TABS.map((t) => (
+            {TABS.map((t, idx) => (
               <button
                 key={t.id}
+                ref={(el) => {
+                  tabButtonRefs.current[idx] = el;
+                }}
+                id={`t3k-tab-${t.id}`}
                 type="button"
                 role="tab"
                 aria-selected={tab === t.id}
+                aria-controls="t3k-tabpanel"
+                tabIndex={tab === t.id ? 0 : -1}
                 className={`${styles.tabBtn} ${tab === t.id ? styles.tabBtnActive : ''}`}
-                onClick={() => {
-                  setTab(t.id);
-                  setPage(1);
-                  if (user) void runFeed({ nextTab: t.id, nextPage: 1 });
+                onClick={() => selectTab(t.id)}
+                onKeyDown={(e) => {
+                  let nextIdx: number | null = null;
+                  if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
+                  else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length;
+                  else if (e.key === 'Home') nextIdx = 0;
+                  else if (e.key === 'End') nextIdx = TABS.length - 1;
+                  if (nextIdx !== null) {
+                    e.preventDefault();
+                    const targetTab = TABS[nextIdx]!;
+                    selectTab(targetTab.id);
+                    tabButtonRefs.current[nextIdx]?.focus();
+                  }
                 }}
               >
                 {t.label}
@@ -431,7 +578,12 @@ export function Tone3000Modal({
                 Sign In
               </Button>
             )}
-            <Button variant="ghost" size="sm" onClick={() => setShowSettings((v) => !v)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={showSettings}
+              onClick={() => setShowSettings((v) => !v)}
+            >
               API Key
             </Button>
           </div>
@@ -463,9 +615,15 @@ export function Tone3000Modal({
           </div>
         )}
 
-        {auditioning && (
+        {user && authError && (
+          <div className={styles.errorBar} role="alert">
+            {authError}
+          </div>
+        )}
+
+        {auditionLabels.length > 0 && (
           <div className={styles.auditionBanner}>
-            <span>Auditioning Live: {auditioning.label}</span>
+            <span>Auditioning Live: {auditionLabels.join(' + ')}</span>
             <Button variant="secondary" size="sm" onClick={handleRevertAudition}>
               Revert to Previous
             </Button>
@@ -488,7 +646,12 @@ export function Tone3000Modal({
             </Button>
           </div>
         ) : (
-          <>
+          <div
+            role="tabpanel"
+            id="t3k-tabpanel"
+            aria-labelledby={`t3k-tab-${tab}`}
+            className={styles.tabPanel}
+          >
             {tab === 'search' && (
               <div className={styles.filterBar}>
                 <form
@@ -515,6 +678,7 @@ export function Tone3000Modal({
                       <button
                         key={fmt}
                         type="button"
+                        aria-pressed={format === fmt}
                         className={`${styles.pill} ${format === fmt ? styles.pillActive : ''}`}
                         onClick={() => {
                           setFormat(fmt);
@@ -553,6 +717,7 @@ export function Tone3000Modal({
                         <button
                           key={g.id}
                           type="button"
+                          aria-pressed={gear === g.id}
                           className={`${styles.pill} ${gear === g.id ? styles.pillActive : ''}`}
                           onClick={() => {
                             setGear(g.id);
@@ -624,6 +789,7 @@ export function Tone3000Modal({
                       <button
                         key={tone.id}
                         type="button"
+                        aria-pressed={selectedToneId === tone.id}
                         className={`${styles.toneCard} ${selectedToneId === tone.id ? styles.toneCardSelected : ''}`}
                         onClick={() => void loadModels(tone)}
                       >
@@ -681,6 +847,7 @@ export function Tone3000Modal({
                       <Button
                         variant="ghost"
                         size="sm"
+                        aria-pressed={selectedTone.is_favorite}
                         onClick={() => void handleToggleFavorite(selectedTone)}
                       >
                         {selectedTone.is_favorite ? '★ Favorited' : '☆ Favorite'}
@@ -718,7 +885,10 @@ export function Tone3000Modal({
                       ) : (
                         selectedModels.map((model) => {
                           const isBusy = busyModelId === model.id;
-                          const isAud = auditioning?.modelId === model.id;
+                          const anyBusy = busyModelId !== null;
+                          const isAud = isToneIr(selectedTone)
+                            ? auditioning.ir?.modelId === model.id
+                            : auditioning.nam?.modelId === model.id;
                           const isSaved = isToneIr(selectedTone)
                             ? savedIrIds.has(tone3000SavedIrId(model.id))
                             : savedNamIds.has(tone3000SavedNamId(model.id));
@@ -741,7 +911,7 @@ export function Tone3000Modal({
                                 <Button
                                   variant={isAud ? 'primary' : 'secondary'}
                                   size="sm"
-                                  disabled={isBusy}
+                                  disabled={anyBusy}
                                   onClick={() => void handleAuditionOrSave(selectedTone, model, false)}
                                 >
                                   {isBusy ? 'Loading…' : isAud ? 'Auditioning' : 'Audition'}
@@ -749,7 +919,7 @@ export function Tone3000Modal({
                                 <Button
                                   variant={isSaved ? 'ghost' : 'primary'}
                                   size="sm"
-                                  disabled={isBusy}
+                                  disabled={anyBusy}
                                   onClick={() => void handleAuditionOrSave(selectedTone, model, true)}
                                 >
                                   {isSaved ? 'Saved ✓' : 'Save'}
@@ -764,7 +934,7 @@ export function Tone3000Modal({
                 )}
               </div>
             </div>
-          </>
+          </div>
         )}
       </div>
     </ModalDialog>

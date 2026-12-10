@@ -80,15 +80,21 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
   };
 
   const handleDeleteNam = async (profile: NamProfileMetadata) => {
-    await deleteUploadedNamProfile(profile.id);
-    const updated = await listNamProfiles();
-    setProfiles(updated);
-    if (nam.activeProfileId === profile.id) {
-      const fallback = updated[0] ?? null;
-      updateNam({
-        activeProfileId: fallback?.id ?? null,
-        activeProfileName: fallback?.name ?? null,
-      });
+    setUploadError(null);
+    try {
+      await deleteUploadedNamProfile(profile.id);
+      const updated = await listNamProfiles();
+      setProfiles(updated);
+      if (nam.activeProfileId === profile.id) {
+        const fallback = updated[0] ?? null;
+        updateNam({
+          activeProfileId: fallback?.id ?? null,
+          activeProfileName: fallback?.name ?? null,
+          modelTone3000: fallback?.tone3000 ?? null,
+        });
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -111,15 +117,21 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
   };
 
   const handleDeleteIr = async (ir: StoredIrMeta) => {
-    await deleteCabinetIr(ir.id);
-    const updated = await listCabinetIrs();
-    setIrs(updated);
-    if (nam.activeIrId === ir.id) {
-      const nextIr = updated[0] ?? null;
-      updateNam({
-        activeIrId: nextIr?.id ?? null,
-        activeIrName: nextIr?.name ?? null,
-      });
+    setUploadError(null);
+    try {
+      await deleteCabinetIr(ir.id);
+      const updated = await listCabinetIrs();
+      setIrs(updated);
+      if (nam.activeIrId === ir.id) {
+        const nextIr = updated[0] ?? null;
+        updateNam({
+          activeIrId: nextIr?.id ?? null,
+          activeIrName: nextIr?.name ?? null,
+          irTone3000: nextIr?.tone3000 ?? null,
+        });
+      }
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -169,6 +181,7 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
             variant="secondary"
             size="sm"
             icon="cloud_download"
+            aria-label="Browse TONE3000 NAM amp captures"
             onClick={() => setT3kModal({ open: true, format: 'nam' })}
           >
             TONE3000…
@@ -370,6 +383,7 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
               variant="secondary"
               size="sm"
               icon="cloud_download"
+              aria-label="Browse TONE3000 cabinet IRs"
               onClick={() => setT3kModal({ open: true, format: 'ir' })}
             >
               TONE3000…

@@ -6,8 +6,17 @@ import { handleWebOAuthCallbackIfPresent } from './audio/tone3000Client';
 import './styles/index.css';
 import App from './App';
 
-if (!handleWebOAuthCallbackIfPresent()) {
-  createRoot(document.getElementById('root')!).render(
+const rootEl = document.getElementById('root');
+if (handleWebOAuthCallbackIfPresent()) {
+  if (rootEl) {
+    const msg = document.createElement('p');
+    msg.style.padding = '2rem';
+    msg.style.fontFamily = 'system-ui, sans-serif';
+    msg.textContent = 'TONE3000 authentication complete. You may close this window.';
+    rootEl.replaceChildren(msg);
+  }
+} else if (rootEl) {
+  createRoot(rootEl).render(
     <StrictMode>
       <HashRouter>
         <App />

@@ -1,18 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   loadCabinetIrBytes,
   loadNamModelJson,
   registerAuditionCabinetIr,
   registerAuditionNamJson,
+  saveCabinetIrBytes,
 } from './namLibraryDb';
 import {
   buildSearchQueryString,
   DEFAULT_T3K_PUBLISHABLE_KEY,
+  downloadT3kModelBytes,
   formatGearBadge,
   isToneFullRig,
   isToneIr,
   normalizeModel,
   normalizeTone,
+  resolveValidatedT3kUrl,
   tone3000SavedIrId,
   tone3000SavedNamId,
 } from './tone3000Client';
@@ -117,5 +120,41 @@ describe('tone3000Client', () => {
     registerAuditionCabinetIr('t3k-audition-ir-888', irBytes);
     const loadedIr = await loadCabinetIrBytes('t3k-audition-ir-888');
     expect(loadedIr ? Array.from(new Uint8Array(loadedIr)) : []).toEqual([1, 2, 3, 4]);
+  });
+
+  it('validates TONE3000 URLs and restricts Bearer auth strictly to tone3000.com', () => {
+    expect(resolveValidatedT3kUrl('/api/v1/user')).toEqual({
+      url: 'https://www.tone3000.com/api/v1/user',
+      attachBearer: true,
+    });
+    expect(resolveValidatedT3kUrl('https://www.tone3000.com/dl/model.nam')).toEqual({
+      url: 'https://www.tone3000.com/dl/model.nam',
+      attachBearer: true,
+    });
+    expect(resolveValidatedT3kUrl('https://cdn.r2.example.com/presigned.nam')).toEqual({
+      url: 'https://cdn.r2.example.com/presigned.nam',
+      attachBearer: false,
+    });
+
+    expect(() => resolveValidatedT3kUrl('')).toThrow(/Missing TONE3000 URL/i);
+    expect(() => resolveValidatedT3kUrl('http://www.tone3000.com/dl/model.nam')).toThrow(/non-HTTPS/i);
+    expect(() => resolveValidatedT3kUrl('javascript:alert(1)')).toThrow(/non-HTTPS/i);
+    expect(() => resolveValidatedT3kUrl('https://user:pass@www.tone3000.com/api/v1/user')).toThrow(/credentials/i);
+  });
+
+  it('rejects empty model download URLs and HTML error payloads for IRs', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    await expect(downloadT3kModelBytes('   ')).rejects.toThrow(/does not have a download URL/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const htmlBuf = new TextEncoder().encode('<!DOCTYPE html><html><body>404</body></html>').buffer;
+    await expect(saveCabinetIrBytes(htmlBuf, 'bad.wav')).rejects.toThrow(/HTML page/i);
+    await expect(saveCabinetIrBytes(new ArrayBuffer(0), 'empty.wav')).rejects.toThrow(/empty/i);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 });

@@ -973,6 +973,7 @@ export const zh: TranslationDictionary = {
   'jam.readyToast': 'AI 即兴模式已就绪，可以开始演奏。',
   'jam.resetPhraseToast': '已重置 AI 音乐上下文，开启新乐句。',
   'jam.unloadedToast': '已从内存中卸载 Magenta MRT3。',
+  'jam.chipSlowWarning': '{chip} 运行 Magenta MRT3 Base (2.3B) 略高于 40 ms 实时帧预算（约 45–55 ms/帧），可能会出现偶发断续。Google Magenta 建议使用 M4 Pro、M2 Max、M3 Max 或 M5 Max 以获得流畅的实时伴奏。',
 
   // Device Pairing & Two-Way Sync (Desktop <-> Mobile)
   "sync.title": "与电脑配对和同步",

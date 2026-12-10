@@ -989,6 +989,7 @@ export const bg: TranslationDictionary = {
   'jam.readyToast': 'AI Джем режимът е настроен и готов за свирене.',
   'jam.resetPhraseToast': 'Музикалният контекст е нулиран за нова фраза.',
   'jam.unloadedToast': 'Magenta MRT3 е освободен от паметта.',
+  'jam.chipSlowWarning': '{chip} изпълнява Magenta MRT3 Base (2.3B) малко над бюджета от 40 ms в реално време (~45–55 ms/кадър), което може да доведе до леки прекъсвания. Google Magenta препоръчва M4 Pro, M2 Max, M3 Max или M5 Max за напълно плавен стрийминг.',
 
   // Device Pairing & Two-Way Sync (Desktop <-> Mobile)
   "sync.title": "Сдвояване и синхронизация с компютър",

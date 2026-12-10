@@ -994,6 +994,7 @@ export const en = {
   'jam.readyToast': 'AI Jam Mode is set up and ready to play.',
   'jam.resetPhraseToast': 'AI musical context reset for a fresh phrase.',
   'jam.unloadedToast': 'Magenta MRT3 unloaded from memory.',
+  'jam.chipSlowWarning': '{chip} runs Magenta MRT3 Base (2.3B) slightly above the 40 ms real-time budget (~45–55 ms/frame), which may cause occasional dropouts. Google Magenta recommends M4 Pro, M2 Max, M3 Max, or M5 Max for glitch-free live streaming.',
 
   // Device Pairing & Two-Way Sync (Desktop <-> Mobile)
   'sync.title': 'Pair & Sync with Computer',

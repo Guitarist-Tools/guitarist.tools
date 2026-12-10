@@ -973,6 +973,7 @@ export const ja: TranslationDictionary = {
   'jam.readyToast': 'AIジャムモードのセットアップが完了しました。',
   'jam.resetPhraseToast': '新しいフレーズ向けに音楽コンテキストをリセットしました。',
   'jam.unloadedToast': 'Magenta MRT3 をメモリから解放しました。',
+  'jam.chipSlowWarning': '{chip} では Magenta MRT3 Base (2.3B) が 40 ms のリアルタイム予算をやや上回るため（約 45〜55 ms/フレーム）、音切れが生じる場合があります。快適なリアルタイム演奏には M4 Pro / M2 Max / M3 Max / M5 Max が推奨されます。',
 
   // Device Pairing & Two-Way Sync (Desktop <-> Mobile)
   "sync.title": "パソコンとペアリング・同期",

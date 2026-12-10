@@ -973,6 +973,7 @@ export const de: TranslationDictionary = {
   'jam.readyToast': 'KI-Jam-Modus ist eingerichtet und spielbereit.',
   'jam.resetPhraseToast': 'Musikalischer Kontext für eine neue Phrase zurückgesetzt.',
   'jam.unloadedToast': 'Magenta MRT3 aus dem Speicher entladen.',
+  'jam.chipSlowWarning': '{chip} führt Magenta MRT3 Base (2,3B) leicht über dem 40-ms-Echtzeitbudget aus (~45–55 ms/Frame), was gelegentliche Aussetzer verursachen kann. Google Magenta empfiehlt M4 Pro, M2 Max, M3 Max oder M5 Max für störungsfreies Live-Streaming.',
 
   // Device Pairing & Two-Way Sync (Desktop <-> Mobile)
   "sync.title": "Mit Computer koppeln & synchronisieren",

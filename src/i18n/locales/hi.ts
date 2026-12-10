@@ -973,6 +973,7 @@ export const hi: TranslationDictionary = {
   'jam.readyToast': 'AI जैम मोड सेट अप और खेलने के लिए तैयार है।',
   'jam.resetPhraseToast': 'नए फ़्रेज़ के लिए संगीत संदर्भ रीसेट किया गया।',
   'jam.unloadedToast': 'Magenta MRT3 मेमोरी से हटा दिया गया।',
+  'jam.chipSlowWarning': '{chip} पर Magenta MRT3 Base (2.3B) 40 ms रियल-टाइम बजट से थोड़ा अधिक (~45–55 ms/फ्रेम) लेता है, जिससे कभी-कभी रुकावट हो सकती है। बिना रुकावट लाइव स्ट्रीमिंग के लिए Google Magenta M4 Pro, M2 Max, M3 Max या M5 Max की अनुशंसा करता है।',
 
   // Device Pairing & Two-Way Sync (Desktop <-> Mobile)
   "sync.title": "कंप्यूटर से पेयर और सिंक करें",

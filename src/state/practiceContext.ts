@@ -1,3 +1,4 @@
+import type { ChordSequence } from '../domain/chordSequence';
 import { createContext, useContext } from 'react';
 import type {
   BpmLogEntry,
@@ -76,6 +77,8 @@ export interface PracticeContextValue {
   applyVoiceRoutine: (workout: Workout) => void;
   upsertTabSong: (song: UploadedTabSong) => void;
   deleteTabSong: (songId: string) => void;
+  saveChordSequence: (sequence: ChordSequence) => void;
+  deleteChordSequence: (sequenceId: string) => void;
   setPedalboard: (board: PedalboardConfig) => void;
   selectRigPreset: (rigId: string) => void;
   saveRigPreset: (rig: SavedRigPreset) => void;

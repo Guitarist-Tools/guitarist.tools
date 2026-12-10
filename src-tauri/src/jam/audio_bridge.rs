@@ -1,0 +1,782 @@
+//! Native `cpal` duplex audio bridge for 48 kHz / 40 ms Magenta MRT3 streaming.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{SampleFormat, Stream, StreamConfig};
+use crossbeam_channel::{Receiver, Sender, bounded};
+
+use crate::audio::devices::{buffer_fallback_candidates, resolve_stream_spec, select_device};
+use crate::audio::hal::device_nominal_sample_rate;
+
+use super::{MRT3_FRAME_FLOATS, MRT3_FRAME_SAMPLES, MRT3_SAMPLE_RATE};
+
+const TARGET_BUFFER_FRAMES: u32 = 256;
+const JITTER_PRIMING_FRAMES: usize = 2;
+const MAX_QUEUED_OUTPUT_FRAMES: usize = 12;
+
+pub struct JamAudioParams {
+    input_gain_bits: AtomicU32,
+    dry_monitor_bits: AtomicU32,
+    accompaniment_bits: AtomicU32,
+    input_rms_db_bits: AtomicU32,
+    output_rms_db_bits: AtomicU32,
+    underruns: AtomicU64,
+    buffered_frames: AtomicU64,
+}
+
+impl JamAudioParams {
+    pub fn new(input_gain_db: f32, dry_monitor: f32, accompaniment: f32) -> Self {
+        Self {
+            input_gain_bits: AtomicU32::new(db_to_linear(input_gain_db).to_bits()),
+            dry_monitor_bits: AtomicU32::new(dry_monitor.clamp(0.0, 1.5).to_bits()),
+            accompaniment_bits: AtomicU32::new(accompaniment.clamp(0.0, 1.5).to_bits()),
+            input_rms_db_bits: AtomicU32::new((-96.0_f32).to_bits()),
+            output_rms_db_bits: AtomicU32::new((-96.0_f32).to_bits()),
+            underruns: AtomicU64::new(0),
+            buffered_frames: AtomicU64::new(0),
+        }
+    }
+
+    pub fn set_input_gain_db(&self, db: f32) {
+        self.input_gain_bits
+            .store(db_to_linear(db).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn set_dry_monitor(&self, level: f32) {
+        self.dry_monitor_bits
+            .store(level.clamp(0.0, 1.5).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn set_accompaniment_level(&self, level: f32) {
+        self.accompaniment_bits
+            .store(level.clamp(0.0, 1.5).to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn input_rms_db(&self) -> f32 {
+        f32::from_bits(self.input_rms_db_bits.load(Ordering::Relaxed))
+    }
+
+    pub fn output_rms_db(&self) -> f32 {
+        f32::from_bits(self.output_rms_db_bits.load(Ordering::Relaxed))
+    }
+
+    pub fn underruns(&self) -> u64 {
+        self.underruns.load(Ordering::Relaxed)
+    }
+
+    pub fn buffered_frames(&self) -> usize {
+        self.buffered_frames.load(Ordering::Relaxed) as usize
+    }
+
+    fn input_gain(&self) -> f32 {
+        f32::from_bits(self.input_gain_bits.load(Ordering::Relaxed))
+    }
+
+    fn dry_monitor(&self) -> f32 {
+        f32::from_bits(self.dry_monitor_bits.load(Ordering::Relaxed))
+    }
+
+    fn accompaniment_level(&self) -> f32 {
+        f32::from_bits(self.accompaniment_bits.load(Ordering::Relaxed))
+    }
+}
+
+pub struct JamAudioBridge {
+    stop_flag: Arc<AtomicBool>,
+    owner_join: Option<thread::JoinHandle<()>>,
+}
+
+impl JamAudioBridge {
+    pub fn start(
+        input_device: Option<String>,
+        output_device: Option<String>,
+        channel_mode: String,
+        params: Arc<JamAudioParams>,
+        in_frame_tx: Sender<Vec<f32>>,
+        out_frame_rx: Receiver<Vec<f32>>,
+    ) -> Result<Self, String> {
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_clone = Arc::clone(&stop_flag);
+        let (init_tx, init_rx) = bounded::<Result<(), String>>(1);
+
+        let handle = thread::spawn(move || {
+            let opened = open_duplex_streams(
+                input_device.as_deref(),
+                output_device.as_deref(),
+                &channel_mode,
+                params,
+                in_frame_tx,
+                out_frame_rx,
+            );
+            match opened {
+                Ok((_in_stream, _out_stream)) => {
+                    let _ = init_tx.send(Ok(()));
+                    while !stop_clone.load(Ordering::Relaxed) {
+                        thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                }
+                Err(err) => {
+                    let _ = init_tx.send(Err(err));
+                }
+            }
+        });
+
+        let init_res = init_rx
+            .recv()
+            .map_err(|_| "Jam audio worker terminated during startup.".to_string())?;
+        if let Err(err) = init_res {
+            stop_flag.store(true, Ordering::Relaxed);
+            let _ = handle.join();
+            return Err(err);
+        }
+
+        Ok(Self {
+            stop_flag,
+            owner_join: Some(handle),
+        })
+    }
+
+    pub fn stop(&mut self) {
+        self.stop_flag.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.owner_join.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for JamAudioBridge {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn open_duplex_streams(
+    input_name: Option<&str>,
+    output_name: Option<&str>,
+    channel_mode: &str,
+    params: Arc<JamAudioParams>,
+    in_frame_tx: Sender<Vec<f32>>,
+    out_frame_rx: Receiver<Vec<f32>>,
+) -> Result<(Stream, Stream), String> {
+    let host = cpal::default_host();
+    let inputs = host
+        .input_devices()
+        .map_err(|e| format!("Could not enumerate audio inputs: {e}"))?;
+    let in_device = select_device(inputs, input_name, host.default_input_device())
+        .ok_or_else(|| "No audio input device available for Jam Mode.".to_string())?;
+    let outputs = host
+        .output_devices()
+        .map_err(|e| format!("Could not enumerate audio outputs: {e}"))?;
+    let out_device = select_device(outputs, output_name, host.default_output_device())
+        .ok_or_else(|| "No audio output device available for Jam Mode.".to_string())?;
+
+    let dry_ring = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(
+        MRT3_FRAME_FLOATS * 4,
+    )));
+    let in_stream = open_input_stream(
+        &in_device,
+        channel_mode,
+        Arc::clone(&params),
+        in_frame_tx,
+        Arc::clone(&dry_ring),
+    )?;
+    let out_stream = open_output_stream(&out_device, params, out_frame_rx, dry_ring)?;
+    Ok((in_stream, out_stream))
+}
+
+fn open_input_stream(
+    device: &cpal::Device,
+    channel_mode: &str,
+    params: Arc<JamAudioParams>,
+    frame_tx: Sender<Vec<f32>>,
+    dry_ring: Arc<Mutex<VecDeque<f32>>>,
+) -> Result<Stream, String> {
+    let hal_name = device
+        .description()
+        .map_or_else(|_| "Audio Input".to_string(), |d| d.name().to_string());
+    let mut spec = resolve_stream_spec(device, true, TARGET_BUFFER_FRAMES)?;
+    if let Some(rate) = device_nominal_sample_rate(&hal_name) {
+        spec.config.sample_rate = rate;
+    }
+
+    let candidates =
+        buffer_fallback_candidates(spec.config.buffer_size, spec.effective_buffer_frames);
+    let mut last_err = String::from("Failed opening native jam input stream.");
+    for (buf_size, _) in candidates {
+        let cfg = StreamConfig {
+            buffer_size: buf_size,
+            ..spec.config
+        };
+        let processor = InputProcessor::new(
+            cfg.sample_rate,
+            cfg.channels as usize,
+            channel_mode,
+            Arc::clone(&params),
+            frame_tx.clone(),
+            Arc::clone(&dry_ring),
+        );
+        match build_input_stream(device, &cfg, spec.sample_format, processor) {
+            Ok(stream) => {
+                if let Err(err) = stream.play() {
+                    last_err = format!("Failed starting jam input stream: {err}");
+                    continue;
+                }
+                return Ok(stream);
+            }
+            Err(err) => last_err = err,
+        }
+    }
+    Err(last_err)
+}
+
+fn open_output_stream(
+    device: &cpal::Device,
+    params: Arc<JamAudioParams>,
+    frame_rx: Receiver<Vec<f32>>,
+    dry_ring: Arc<Mutex<VecDeque<f32>>>,
+) -> Result<Stream, String> {
+    let hal_name = device
+        .description()
+        .map_or_else(|_| "Audio Output".to_string(), |d| d.name().to_string());
+    let mut spec = resolve_stream_spec(device, false, TARGET_BUFFER_FRAMES)?;
+    if let Some(rate) = device_nominal_sample_rate(&hal_name) {
+        spec.config.sample_rate = rate;
+    }
+
+    let candidates =
+        buffer_fallback_candidates(spec.config.buffer_size, spec.effective_buffer_frames);
+    let mut last_err = String::from("Failed opening native jam output stream.");
+    for (buf_size, _) in candidates {
+        let cfg = StreamConfig {
+            buffer_size: buf_size,
+            ..spec.config
+        };
+        let player = OutputMixer::new(
+            cfg.sample_rate,
+            cfg.channels as usize,
+            Arc::clone(&params),
+            frame_rx.clone(),
+            Arc::clone(&dry_ring),
+        );
+        match build_output_stream(device, &cfg, spec.sample_format, player) {
+            Ok(stream) => {
+                if let Err(err) = stream.play() {
+                    last_err = format!("Failed starting jam output stream: {err}");
+                    continue;
+                }
+                return Ok(stream);
+            }
+            Err(err) => last_err = err,
+        }
+    }
+    Err(last_err)
+}
+
+struct InputProcessor {
+    src_rate: u32,
+    channels: usize,
+    left_ch: usize,
+    right_ch: usize,
+    params: Arc<JamAudioParams>,
+    frame_tx: Sender<Vec<f32>>,
+    dry_ring: Arc<Mutex<VecDeque<f32>>>,
+    resample_phase: f64,
+    prev_l: f32,
+    prev_r: f32,
+    pending_48k: Vec<f32>,
+}
+
+impl InputProcessor {
+    fn new(
+        src_rate: u32,
+        channels: usize,
+        channel_mode: &str,
+        params: Arc<JamAudioParams>,
+        frame_tx: Sender<Vec<f32>>,
+        dry_ring: Arc<Mutex<VecDeque<f32>>>,
+    ) -> Self {
+        let ch = channels.max(1);
+        let (left_ch, right_ch) = resolve_channel_pair(channel_mode, ch);
+        Self {
+            src_rate: src_rate.max(8_000),
+            channels: ch,
+            left_ch,
+            right_ch,
+            params,
+            frame_tx,
+            dry_ring,
+            resample_phase: 0.0,
+            prev_l: 0.0,
+            prev_r: 0.0,
+            pending_48k: Vec::with_capacity(MRT3_FRAME_FLOATS * 2),
+        }
+    }
+
+    fn process_f32(&mut self, data: &[f32]) {
+        let gain = self.params.input_gain();
+        let dry_enabled = self.params.dry_monitor() > 0.001;
+        let step = f64::from(self.src_rate) / f64::from(MRT3_SAMPLE_RATE);
+
+        let mut dry_batch: Vec<f32> = if dry_enabled {
+            Vec::with_capacity(data.len() / self.channels * 2 + 16)
+        } else {
+            Vec::new()
+        };
+
+        for frame in data.chunks_exact(self.channels) {
+            let l = (frame[self.left_ch] * gain).clamp(-1.0, 1.0);
+            let r = (frame[self.right_ch] * gain).clamp(-1.0, 1.0);
+            if self.src_rate == MRT3_SAMPLE_RATE {
+                self.pending_48k.push(l);
+                self.pending_48k.push(r);
+                if dry_enabled {
+                    dry_batch.push(l);
+                    dry_batch.push(r);
+                }
+            } else {
+                let emit_count = if self.resample_phase < 1.0 {
+                    ((1.0 - self.resample_phase) / step).ceil().max(0.0) as usize
+                } else {
+                    0
+                };
+                for _ in 0..emit_count {
+                    let t = self.resample_phase.clamp(0.0, 1.0) as f32;
+                    let sl = self.prev_l + (l - self.prev_l) * t;
+                    let sr = self.prev_r + (r - self.prev_r) * t;
+                    self.pending_48k.push(sl);
+                    self.pending_48k.push(sr);
+                    if dry_enabled {
+                        dry_batch.push(sl);
+                        dry_batch.push(sr);
+                    }
+                    self.resample_phase += step;
+                }
+                self.resample_phase -= 1.0;
+            }
+            self.prev_l = l;
+            self.prev_r = r;
+        }
+
+        if dry_enabled
+            && !dry_batch.is_empty()
+            && let Ok(mut ring) = self.dry_ring.try_lock()
+        {
+            ring.extend(dry_batch);
+            while ring.len() > MRT3_FRAME_FLOATS * 3 {
+                ring.pop_front();
+                ring.pop_front();
+            }
+        }
+
+        while self.pending_48k.len() >= MRT3_FRAME_FLOATS {
+            let block: Vec<f32> = self.pending_48k.drain(..MRT3_FRAME_FLOATS).collect();
+            self.params
+                .input_rms_db_bits
+                .store(compute_rms_db(&block).to_bits(), Ordering::Relaxed);
+            let _ = self.frame_tx.try_send(block);
+        }
+    }
+}
+
+struct OutputMixer {
+    dst_rate: u32,
+    channels: usize,
+    params: Arc<JamAudioParams>,
+    frame_rx: Receiver<Vec<f32>>,
+    dry_ring: Arc<Mutex<VecDeque<f32>>>,
+    ai_queue: VecDeque<Vec<f32>>,
+    current_frame: Vec<f32>,
+    read_pos: usize,
+    primed: bool,
+    resample_phase: f64,
+    prev_ai: (f32, f32),
+    cur_ai: (f32, f32),
+    prev_dry: (f32, f32),
+    cur_dry: (f32, f32),
+}
+
+impl OutputMixer {
+    fn new(
+        dst_rate: u32,
+        channels: usize,
+        params: Arc<JamAudioParams>,
+        frame_rx: Receiver<Vec<f32>>,
+        dry_ring: Arc<Mutex<VecDeque<f32>>>,
+    ) -> Self {
+        Self {
+            dst_rate: dst_rate.max(8_000),
+            channels: channels.max(1),
+            params,
+            frame_rx,
+            dry_ring,
+            ai_queue: VecDeque::with_capacity(MAX_QUEUED_OUTPUT_FRAMES),
+            current_frame: Vec::new(),
+            read_pos: 0,
+            primed: false,
+            resample_phase: 0.0,
+            prev_ai: (0.0, 0.0),
+            cur_ai: (0.0, 0.0),
+            prev_dry: (0.0, 0.0),
+            cur_dry: (0.0, 0.0),
+        }
+    }
+
+    fn drain_incoming(&mut self) {
+        while let Ok(frame) = self.frame_rx.try_recv() {
+            if self.ai_queue.len() >= MAX_QUEUED_OUTPUT_FRAMES {
+                self.ai_queue.pop_front();
+            }
+            self.ai_queue.push_back(frame);
+        }
+        if !self.primed && self.ai_queue.len() >= JITTER_PRIMING_FRAMES {
+            self.primed = true;
+        }
+        self.params
+            .buffered_frames
+            .store(self.ai_queue.len() as u64, Ordering::Relaxed);
+    }
+
+    fn next_48k_ai_pair(&mut self) -> (f32, f32) {
+        if !self.primed {
+            return (0.0, 0.0);
+        }
+        if self.read_pos + 1 >= self.current_frame.len() {
+            if let Some(next) = self.ai_queue.pop_front() {
+                self.current_frame = next;
+                self.read_pos = 0;
+            } else {
+                self.params.underruns.fetch_add(1, Ordering::Relaxed);
+                self.primed = false;
+                return (0.0, 0.0);
+            }
+        }
+        let l = self.current_frame[self.read_pos];
+        let r = self.current_frame[self.read_pos + 1];
+        self.read_pos += 2;
+        (l, r)
+    }
+
+    fn fill_f32(&mut self, output: &mut [f32]) {
+        self.drain_incoming();
+        let ai_gain = self.params.accompaniment_level();
+        let dry_gain = self.params.dry_monitor();
+        let ratio = f64::from(MRT3_SAMPLE_RATE) / f64::from(self.dst_rate);
+        let dry_ring_ref = if dry_gain > 0.001 {
+            Some(Arc::clone(&self.dry_ring))
+        } else {
+            None
+        };
+        let mut dry_guard = dry_ring_ref.as_ref().and_then(|ring| ring.try_lock().ok());
+
+        let mut sum_sq = 0.0_f64;
+        let mut count = 0usize;
+
+        for out_frame in output.chunks_exact_mut(self.channels) {
+            let ((ai_l, ai_r), (dry_l, dry_r)) = if self.dst_rate == MRT3_SAMPLE_RATE {
+                let ai = self.next_48k_ai_pair();
+                let dry = pop_dry_pair(dry_guard.as_deref_mut());
+                (ai, dry)
+            } else {
+                self.resample_phase += ratio;
+                let steps = self.resample_phase.floor().max(0.0) as usize;
+                for _ in 0..steps {
+                    self.prev_ai = self.cur_ai;
+                    self.cur_ai = self.next_48k_ai_pair();
+                    self.prev_dry = self.cur_dry;
+                    self.cur_dry = pop_dry_pair(dry_guard.as_deref_mut());
+                }
+                self.resample_phase -= steps as f64;
+                let t = self.resample_phase.clamp(0.0, 1.0) as f32;
+                (
+                    lerp_pair(self.prev_ai, self.cur_ai, t),
+                    lerp_pair(self.prev_dry, self.cur_dry, t),
+                )
+            };
+
+            let mix_l = (ai_l * ai_gain + dry_l * dry_gain).tanh();
+            let mix_r = (ai_r * ai_gain + dry_r * dry_gain).tanh();
+            sum_sq += f64::from(ai_l * ai_gain).powi(2) + f64::from(ai_r * ai_gain).powi(2);
+            count += 2;
+
+            if self.channels == 1 {
+                out_frame[0] = f32::midpoint(mix_l, mix_r);
+            } else {
+                out_frame[0] = mix_l;
+                out_frame[1] = mix_r;
+                for extra in out_frame.iter_mut().skip(2) {
+                    *extra = 0.0;
+                }
+            }
+        }
+
+        if count > 0 {
+            let rms = (sum_sq / count as f64).sqrt() as f32;
+            self.params
+                .output_rms_db_bits
+                .store(linear_to_db(rms).to_bits(), Ordering::Relaxed);
+        }
+    }
+}
+
+fn pop_dry_pair(ring: Option<&mut VecDeque<f32>>) -> (f32, f32) {
+    ring.map_or((0.0, 0.0), |buf| {
+        let l = buf.pop_front().unwrap_or(0.0);
+        let r = buf.pop_front().unwrap_or(0.0);
+        (l, r)
+    })
+}
+
+fn lerp_pair(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
+    (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+}
+
+fn build_input_stream(
+    device: &cpal::Device,
+    cfg: &StreamConfig,
+    fmt: SampleFormat,
+    mut proc: InputProcessor,
+) -> Result<Stream, String> {
+    let err_fn = |err| eprintln!("[jam-audio] input error: {err}");
+    match fmt {
+        SampleFormat::F32 => device
+            .build_input_stream(*cfg, move |d: &[f32], _| proc.process_f32(d), err_fn, None)
+            .map_err(|e| format!("Failed building f32 jam input stream: {e}")),
+        SampleFormat::I16 => {
+            let mut scratch = Vec::with_capacity(MRT3_FRAME_SAMPLES * 2);
+            device
+                .build_input_stream(
+                    *cfg,
+                    move |d: &[i16], _| {
+                        scratch.clear();
+                        scratch.extend(d.iter().map(|&s| f32::from(s) / 32768.0));
+                        proc.process_f32(&scratch);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| format!("Failed building i16 jam input stream: {e}"))
+        }
+        SampleFormat::I32 => {
+            let mut scratch = Vec::with_capacity(MRT3_FRAME_SAMPLES * 2);
+            device
+                .build_input_stream(
+                    *cfg,
+                    move |d: &[i32], _| {
+                        scratch.clear();
+                        scratch.extend(
+                            d.iter()
+                                .map(|&s| (f64::from(s) / (f64::from(i32::MAX) + 1.0)) as f32),
+                        );
+                        proc.process_f32(&scratch);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| format!("Failed building i32 jam input stream: {e}"))
+        }
+        SampleFormat::U16 => {
+            let mut scratch = Vec::with_capacity(MRT3_FRAME_SAMPLES * 2);
+            device
+                .build_input_stream(
+                    *cfg,
+                    move |d: &[u16], _| {
+                        scratch.clear();
+                        scratch.extend(d.iter().map(|&s| (f32::from(s) - 32768.0) / 32768.0));
+                        proc.process_f32(&scratch);
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| format!("Failed building u16 jam input stream: {e}"))
+        }
+        other => Err(format!("Unsupported jam input sample format: {other:?}")),
+    }
+}
+
+fn build_output_stream(
+    device: &cpal::Device,
+    cfg: &StreamConfig,
+    fmt: SampleFormat,
+    mut mixer: OutputMixer,
+) -> Result<Stream, String> {
+    let err_fn = |err| eprintln!("[jam-audio] output error: {err}");
+    match fmt {
+        SampleFormat::F32 => device
+            .build_output_stream(
+                *cfg,
+                move |d: &mut [f32], _| mixer.fill_f32(d),
+                err_fn,
+                None,
+            )
+            .map_err(|e| format!("Failed building f32 jam output stream: {e}")),
+        SampleFormat::I16 => {
+            let mut scratch = Vec::with_capacity(MRT3_FRAME_SAMPLES * 2);
+            device
+                .build_output_stream(
+                    *cfg,
+                    move |d: &mut [i16], _| {
+                        scratch.resize(d.len(), 0.0);
+                        mixer.fill_f32(&mut scratch);
+                        for (dst, &src) in d.iter_mut().zip(scratch.iter()) {
+                            *dst = (src.clamp(-1.0, 1.0) * 32767.0) as i16;
+                        }
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| format!("Failed building i16 jam output stream: {e}"))
+        }
+        SampleFormat::I32 => {
+            let mut scratch = Vec::with_capacity(MRT3_FRAME_SAMPLES * 2);
+            device
+                .build_output_stream(
+                    *cfg,
+                    move |d: &mut [i32], _| {
+                        scratch.resize(d.len(), 0.0);
+                        mixer.fill_f32(&mut scratch);
+                        for (dst, &src) in d.iter_mut().zip(scratch.iter()) {
+                            *dst = (f64::from(src.clamp(-1.0, 1.0)) * f64::from(i32::MAX)) as i32;
+                        }
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| format!("Failed building i32 jam output stream: {e}"))
+        }
+        SampleFormat::U16 => {
+            let mut scratch = Vec::with_capacity(MRT3_FRAME_SAMPLES * 2);
+            device
+                .build_output_stream(
+                    *cfg,
+                    move |d: &mut [u16], _| {
+                        scratch.resize(d.len(), 0.0);
+                        mixer.fill_f32(&mut scratch);
+                        for (dst, &src) in d.iter_mut().zip(scratch.iter()) {
+                            *dst = ((src.clamp(-1.0, 1.0) + 1.0) * 32767.5) as u16;
+                        }
+                    },
+                    err_fn,
+                    None,
+                )
+                .map_err(|e| format!("Failed building u16 jam output stream: {e}"))
+        }
+        other => Err(format!("Unsupported jam output sample format: {other:?}")),
+    }
+}
+
+fn resolve_channel_pair(mode: &str, channels: usize) -> (usize, usize) {
+    let max_idx = channels.saturating_sub(1);
+    let clamp = |idx: usize| idx.min(max_idx);
+    match mode {
+        "ch1" | "ch1-mono" => (0, 0),
+        "ch2" | "ch2-mono" => (clamp(1), clamp(1)),
+        "ch3" => (clamp(2), clamp(2)),
+        "ch4" => (clamp(3), clamp(3)),
+        "ch3-4" => (clamp(2), clamp(3)),
+        "ch5-6" => (clamp(4), clamp(5)),
+        "ch7-8" => (clamp(6), clamp(7)),
+        _ => (0, clamp(1)),
+    }
+}
+
+fn db_to_linear(db: f32) -> f32 {
+    10.0_f32.powf(db.clamp(-24.0, 30.0) / 20.0)
+}
+
+fn linear_to_db(rms: f32) -> f32 {
+    20.0 * rms.max(1e-5).log10()
+}
+
+fn compute_rms_db(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return -96.0;
+    }
+    let sum_sq: f64 = samples.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+    let rms = (sum_sq / samples.len() as f64).sqrt() as f32;
+    linear_to_db(rms)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_processor_resamples_44k_48k_and_96k_into_48k_blocks() {
+        for (rate, input_frames) in [(44_100_u32, 3_600_usize), (48_000, 3_840), (96_000, 7_680)] {
+            let params = Arc::new(JamAudioParams::new(0.0, 0.5, 1.0));
+            let (tx, rx) = bounded(8);
+            let dry_ring = Arc::new(Mutex::new(VecDeque::new()));
+            let mut proc = InputProcessor::new(rate, 2, "ch1-2", params, tx, Arc::clone(&dry_ring));
+
+            let input: Vec<f32> = vec![0.25; input_frames * 2];
+            proc.process_f32(&input);
+
+            let block = rx
+                .try_recv()
+                .expect("should emit at least one 48 kHz block");
+            assert_eq!(block.len(), MRT3_FRAME_FLOATS);
+            let tail = block[block.len() - 2];
+            assert!((tail - 0.25).abs() < 0.02, "rate {rate} tail={tail}");
+
+            let dry_len = dry_ring.lock().expect("dry lock").len();
+            assert!(
+                dry_len >= MRT3_FRAME_FLOATS,
+                "rate {rate} should push 48 kHz dry monitor samples"
+            );
+        }
+    }
+
+    #[test]
+    fn output_mixer_rate_locks_dry_monitor_across_44k_48k_and_96k() {
+        for dst_rate in [44_100_u32, 48_000, 96_000] {
+            let params = Arc::new(JamAudioParams::new(0.0, 0.5, 0.0));
+            let (_tx, rx) = bounded::<Vec<f32>>(4);
+            let dry_ring = Arc::new(Mutex::new(VecDeque::from(vec![0.4_f32; 4_800 * 2])));
+            let mut mixer = OutputMixer::new(dst_rate, 2, params, rx, Arc::clone(&dry_ring));
+
+            // Render 50 ms of output at dst_rate -> should consume ~2400 stereo frames (4800 floats) at 48 kHz.
+            let out_frames = (dst_rate as usize) / 20;
+            let mut out = vec![0.0_f32; out_frames * 2];
+            mixer.fill_f32(&mut out);
+
+            let remaining_pairs = dry_ring.lock().expect("dry lock").len() / 2;
+            let consumed_pairs = 4_800 - remaining_pairs;
+            assert!(
+                (2_380..=2_420).contains(&consumed_pairs),
+                "dst_rate {dst_rate} consumed {consumed_pairs} 48k pairs (expected ~2400)"
+            );
+            let expected = (0.4_f32 * 0.5).tanh();
+            let mid = out[out.len() / 2];
+            assert!(
+                (mid - expected).abs() < 0.02,
+                "dst_rate {dst_rate} mid={mid} expected={expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn output_mixer_downmixes_stereo_to_mono_on_single_channel_devices() {
+        let params = Arc::new(JamAudioParams::new(0.0, 0.0, 1.0));
+        let (tx, rx) = bounded::<Vec<f32>>(4);
+        let dry_ring = Arc::new(Mutex::new(VecDeque::new()));
+        // Frame with L=0.0, R=0.8 so discarding R would output 0.0 while downmix outputs ~0.33.
+        let mut frame = Vec::with_capacity(MRT3_FRAME_FLOATS);
+        for _ in 0..MRT3_FRAME_SAMPLES {
+            frame.push(0.0);
+            frame.push(0.8);
+        }
+        tx.send(frame.clone()).expect("prime 1");
+        tx.send(frame).expect("prime 2");
+
+        let mut mixer = OutputMixer::new(MRT3_SAMPLE_RATE, 1, params, rx, dry_ring);
+        let mut mono_out = vec![0.0_f32; 16];
+        mixer.fill_f32(&mut mono_out);
+
+        let expected = f32::midpoint(0.0_f32.tanh(), 0.8_f32.tanh());
+        assert!((mono_out[0] - expected).abs() < 1e-4);
+    }
+}

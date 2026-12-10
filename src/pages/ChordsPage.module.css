@@ -1,0 +1,38 @@
+@layer components {
+  .page {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .header, .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .header {
+    justify-content: space-between;
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .header h1 {
+    font-size: var(--text-2xl);
+    letter-spacing: -0.03em;
+  }
+
+  .header select {
+    min-block-size: max(var(--target-size), 1.85rem);
+    min-width: 0;
+    max-width: min(52vw, 18rem);
+    border: 1px solid var(--control-border);
+    border-radius: var(--control-radius);
+    background: var(--control-bg);
+    color: var(--text-primary);
+    padding-inline: 0.55rem;
+    font: inherit;
+    font-size: var(--text-sm);
+  }
+}

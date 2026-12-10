@@ -6,6 +6,14 @@ import {
   type SavedRigPreset,
 } from '../domain/pedalboard';
 import { TabPlaybackEngine } from '../audio/guitarSynth';
+import {
+  deleteDesktopUserPreset,
+  overwriteDesktopUserPreset,
+  parseRigPresetJson,
+  pedalboardToRigPresetFile,
+  rigPresetFileToSavedRig,
+  saveNewDesktopUserPreset,
+} from '../audio/rigPresetsBridge';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
@@ -53,15 +61,20 @@ export default function RigBuilderPage() {
   const activeSavedRig = visibleRigs.find((r) => r.id === data.activeRigId) ?? visibleRigs[0] ?? null;
   const activeSavedRigId = activeSavedRig?.id ?? null;
   const activeRigVoicing = activeSavedRig ? getRigVoicing(activeSavedRig) : activeInstrument;
-  const canDeleteActiveRig =
-    Boolean(activeSavedRig) &&
-    (activeRigVoicing === 'bass' ? bassRigs.length > 1 : guitarRigs.length > 1);
+  const isFactoryActive = Boolean(activeSavedRig?.isFactory);
+  const canOverwriteActiveRig = Boolean(activeSavedRig && !isFactoryActive);
+  const canDeleteActiveRig = Boolean(activeSavedRig && !isFactoryActive);
+  const visibleUserRigs = useMemo(() => visibleRigs.filter((r) => !r.isFactory), [visibleRigs]);
+  const visibleFactoryRigs = useMemo(() => visibleRigs.filter((r) => r.isFactory), [visibleRigs]);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
   const isPhone = useIsPhone();
   const [trackedRigId, setTrackedRigId] = useState<string | null>(activeSavedRigId);
   const [rigNameDraft, setRigNameDraft] = useState(activeSavedRig?.name ?? 'My Custom Rig');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [presetSheetOpen, setPresetSheetOpen] = useState(false);
   const [phoneRenameOpen, setPhoneRenameOpen] = useState(false);
+  const [isPresetBusy, setIsPresetBusy] = useState(false);
+  const presetBusyRef = useRef(false);
 
   if (trackedRigId !== activeSavedRigId) {
     setTrackedRigId(activeSavedRigId);
@@ -96,87 +109,222 @@ export default function RigBuilderPage() {
     if (chosen) setRigNameDraft(chosen.name);
   };
 
-  const handleSaveCurrent = () => {
-    const trimmed = rigNameDraft.trim() || 'Untitled Rig';
-    const targetId = activeSavedRig?.id ?? `rig-${Date.now().toString(36)}`;
-    const voicing = getRigVoicing(data.pedalboard);
-    const next: SavedRigPreset = {
-      id: targetId,
-      name: trimmed,
-      tagline: formatChainSummary(data.pedalboard),
-      isFactory: activeSavedRig?.isFactory,
-      voicing,
-      board: { ...clonePedalboardConfig(data.pedalboard), voicing },
-      updatedAt: new Date().toISOString(),
-    };
-    saveRigPreset(next);
-    showAppToast({
-      tone: 'success',
-      message: `Saved "${trimmed}" — available across Tab Builder and Tab Player.`,
-    });
-  };
-
-  const handleSaveAsNew = () => {
-    const baseName = rigNameDraft.trim() || 'Custom Rig';
-    const existingNames = new Set(data.savedRigs.map((r) => r.name.trim().toLowerCase()));
-    let uniqueName = baseName;
-    if (existingNames.has(uniqueName.toLowerCase())) {
-      const copyBase = baseName.replace(/\s+Copy(\s+\d+)?$/i, '');
-      uniqueName = `${copyBase} Copy`;
-      let suffix = 2;
-      while (existingNames.has(uniqueName.toLowerCase())) {
-        uniqueName = `${copyBase} Copy ${suffix}`;
-        suffix += 1;
+  const handleSaveCurrent = async () => {
+    if (presetBusyRef.current) return;
+    if (!activeSavedRig || activeSavedRig.isFactory) {
+      showAppToast({
+        tone: 'info',
+        message: 'Factory presets are read-only — use Save As New to create your own preset.',
+      });
+      return;
+    }
+    presetBusyRef.current = true;
+    setIsPresetBusy(true);
+    try {
+      const trimmed = rigNameDraft.trim() || 'Untitled Rig';
+      const voicing = getRigVoicing(data.pedalboard);
+      const boardClone = { ...clonePedalboardConfig(data.pedalboard), voicing };
+      let externalPresetPath = activeSavedRig.externalPresetPath ?? null;
+      try {
+        if (externalPresetPath) {
+          await overwriteDesktopUserPreset(externalPresetPath, trimmed, boardClone);
+        } else {
+          const entry = await saveNewDesktopUserPreset(trimmed, boardClone);
+          if (entry) externalPresetPath = entry.path;
+        }
+      } catch (err) {
+        showAppToast({
+          tone: 'danger',
+          message: err instanceof Error ? err.message : String(err),
+        });
+        return;
       }
+      const next: SavedRigPreset = {
+        id: activeSavedRig.id,
+        name: trimmed,
+        tagline: formatChainSummary(boardClone),
+        isFactory: false,
+        voicing,
+        board: boardClone,
+        updatedAt: new Date().toISOString(),
+        ...(externalPresetPath ? { externalPresetPath } : {}),
+      };
+      saveRigPreset(next);
+      showAppToast({
+        tone: 'success',
+        message: `Saved "${trimmed}" — synced with User Presets.`,
+      });
+    } finally {
+      presetBusyRef.current = false;
+      setIsPresetBusy(false);
     }
-    const voicing = getRigVoicing(data.pedalboard);
-    const next: SavedRigPreset = {
-      id: `rig-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      name: uniqueName,
-      tagline: formatChainSummary(data.pedalboard),
-      isFactory: false,
-      voicing,
-      board: { ...clonePedalboardConfig(data.pedalboard), voicing },
-      updatedAt: new Date().toISOString(),
-    };
-    saveRigPreset(next);
-    setRigNameDraft(uniqueName);
-    showAppToast({ tone: 'success', message: `Created new rig "${uniqueName}".` });
   };
 
-  const handleConfirmDelete = () => {
-    if (!activeSavedRig || !canDeleteActiveRig) return;
-    const deletedName = activeSavedRig.name;
-    const sameVoicingRemaining = data.savedRigs.filter(
-      (r) => r.id !== activeSavedRig.id && getRigVoicing(r) === activeRigVoicing,
-    );
-    deleteRigPreset(activeSavedRig.id);
-    if (sameVoicingRemaining[0]) {
-      selectRigPreset(sameVoicingRemaining[0].id);
-      setRigNameDraft(sameVoicingRemaining[0].name);
+  const handleSaveAsNew = async () => {
+    if (presetBusyRef.current) return;
+    presetBusyRef.current = true;
+    setIsPresetBusy(true);
+    try {
+      const baseName = rigNameDraft.trim() || 'Custom Rig';
+      const existingNames = new Set(data.savedRigs.map((r) => r.name.trim().toLowerCase()));
+      let uniqueName = baseName;
+      if (existingNames.has(uniqueName.toLowerCase())) {
+        const copyBase = baseName.replace(/\s+(Custom|Copy)(\s+\d+)?$/i, '');
+        uniqueName = `${copyBase} Custom`;
+        let suffix = 2;
+        while (existingNames.has(uniqueName.toLowerCase())) {
+          uniqueName = `${copyBase} Custom ${suffix}`;
+          suffix += 1;
+        }
+      }
+      const voicing = getRigVoicing(data.pedalboard);
+      const boardClone = { ...clonePedalboardConfig(data.pedalboard), voicing };
+      let externalPresetPath: string | null = null;
+      try {
+        const entry = await saveNewDesktopUserPreset(uniqueName, boardClone);
+        if (entry) externalPresetPath = entry.path;
+      } catch (err) {
+        showAppToast({
+          tone: 'danger',
+          message: err instanceof Error ? err.message : String(err),
+        });
+        return;
+      }
+      const next: SavedRigPreset = {
+        id: `rig-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name: uniqueName,
+        tagline: formatChainSummary(boardClone),
+        isFactory: false,
+        voicing,
+        board: boardClone,
+        updatedAt: new Date().toISOString(),
+        ...(externalPresetPath ? { externalPresetPath } : {}),
+      };
+      saveRigPreset(next);
+      setRigNameDraft(uniqueName);
+      showAppToast({ tone: 'success', message: `Created new user preset "${uniqueName}".` });
+    } finally {
+      presetBusyRef.current = false;
+      setIsPresetBusy(false);
     }
-    setConfirmDeleteOpen(false);
-    showAppToast({ tone: 'info', message: `Deleted rig "${deletedName}".` });
+  };
+
+  const handleExportJson = () => {
+    const exportName = rigNameDraft.trim() || activeSavedRig?.name || 'Custom Rig';
+    const presetFile = pedalboardToRigPresetFile(exportName, data.pedalboard);
+    const json = JSON.stringify(presetFile, null, 2);
+    const slug = exportName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'guitarist-rig';
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showAppToast({ tone: 'success', message: `Exported "${exportName}.json" (with TONE3000 IDs).` });
+  };
+
+  const handleImportJson = async (file: File | null) => {
+    if (!file || presetBusyRef.current) return;
+    presetBusyRef.current = true;
+    setIsPresetBusy(true);
+    try {
+      const text = await file.text();
+      const parsed = parseRigPresetJson(text);
+      const imported = rigPresetFileToSavedRig(parsed);
+      const diskEntry = await saveNewDesktopUserPreset(imported.name, imported.board);
+      const finalPreset: SavedRigPreset = diskEntry
+        ? { ...imported, externalPresetPath: diskEntry.path }
+        : imported;
+      saveRigPreset(finalPreset);
+      setRigNameDraft(finalPreset.name);
+      showAppToast({ tone: 'success', message: `Imported preset "${finalPreset.name}".` });
+    } catch (err) {
+      showAppToast({
+        tone: 'danger',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      presetBusyRef.current = false;
+      setIsPresetBusy(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (presetBusyRef.current || !activeSavedRig || !canDeleteActiveRig) return;
+    presetBusyRef.current = true;
+    setIsPresetBusy(true);
+    try {
+      const deletedName = activeSavedRig.name;
+      const diskPath = activeSavedRig.externalPresetPath;
+      if (diskPath) {
+        try {
+          await deleteDesktopUserPreset(diskPath);
+        } catch (err) {
+          showAppToast({
+            tone: 'danger',
+            message: err instanceof Error ? err.message : String(err),
+          });
+          return;
+        }
+      }
+      const sameVoicingRemaining = data.savedRigs.filter(
+        (r) => r.id !== activeSavedRig.id && getRigVoicing(r) === activeRigVoicing,
+      );
+      deleteRigPreset(activeSavedRig.id);
+      if (sameVoicingRemaining[0]) {
+        selectRigPreset(sameVoicingRemaining[0].id);
+        setRigNameDraft(sameVoicingRemaining[0].name);
+      }
+      setConfirmDeleteOpen(false);
+      showAppToast({ tone: 'info', message: `Deleted user preset "${deletedName}".` });
+    } finally {
+      presetBusyRef.current = false;
+      setIsPresetBusy(false);
+    }
   };
 
   const presetSheetActions: MobileSheetAction[] = [
-    {
-      id: 'save',
-      label: t('rig.saveRig'),
-      icon: 'save',
-      onSelect: handleSaveCurrent,
-    },
+    ...(canOverwriteActiveRig
+      ? [
+          {
+            id: 'save',
+            label: t('rig.saveRig'),
+            icon: 'save',
+            onSelect: () => {
+              void handleSaveCurrent();
+            },
+          },
+        ]
+      : []),
     {
       id: 'save-as-new',
       label: t('rig.saveAsNew'),
       icon: 'content_copy',
-      onSelect: handleSaveAsNew,
+      onSelect: () => {
+        void handleSaveAsNew();
+      },
     },
     {
       id: 'rename',
       label: t('rig.rigName'),
       icon: 'edit',
       onSelect: () => setPhoneRenameOpen((prev) => !prev),
+    },
+    {
+      id: 'import',
+      label: 'Import Rig JSON',
+      icon: 'upload_file',
+      onSelect: () => importInputRef.current?.click(),
+    },
+    {
+      id: 'export',
+      label: 'Export Rig JSON',
+      icon: 'download',
+      onSelect: handleExportJson,
     },
     ...(canDeleteActiveRig
       ? [
@@ -294,11 +442,24 @@ export default function RigBuilderPage() {
                   onChange={(e) => handleSelectRig(e.target.value)}
                   aria-label={t('rig.presets')}
                 >
-                  {visibleRigs.map((rig) => (
-                    <option key={rig.id} value={rig.id}>
-                      {rig.name}
-                    </option>
-                  ))}
+                  {visibleUserRigs.length > 0 && (
+                    <optgroup label="User Presets">
+                      {visibleUserRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          ★ {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {visibleFactoryRigs.length > 0 && (
+                    <optgroup label="Factory Presets (Read-Only)">
+                      {visibleFactoryRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </label>
               <Button
@@ -321,7 +482,11 @@ export default function RigBuilderPage() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      handleSaveCurrent();
+                      if (canOverwriteActiveRig) {
+                        void handleSaveCurrent();
+                      } else {
+                        void handleSaveAsNew();
+                      }
                       setPhoneRenameOpen(false);
                     }
                   }}
@@ -330,8 +495,13 @@ export default function RigBuilderPage() {
                   variant="primary"
                   size="sm"
                   icon="check"
+                  disabled={isPresetBusy}
                   onClick={() => {
-                    handleSaveCurrent();
+                    if (canOverwriteActiveRig) {
+                      void handleSaveCurrent();
+                    } else {
+                      void handleSaveAsNew();
+                    }
                     setPhoneRenameOpen(false);
                   }}
                 >
@@ -344,16 +514,31 @@ export default function RigBuilderPage() {
           <div className={styles.presetBar}>
             <div className={styles.presetFields}>
               <label className={styles.fieldCol}>
-                <span>{t('rig.presets')} ({visibleRigs.length})</span>
+                <span>
+                  {t('rig.presets')} ({visibleRigs.length})
+                </span>
                 <select
                   value={activeSavedRig?.id ?? ''}
                   onChange={(e) => handleSelectRig(e.target.value)}
                 >
-                  {visibleRigs.map((rig) => (
-                    <option key={rig.id} value={rig.id}>
-                      {rig.name}
-                    </option>
-                  ))}
+                  {visibleUserRigs.length > 0 && (
+                    <optgroup label="User Presets">
+                      {visibleUserRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          ★ {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {visibleFactoryRigs.length > 0 && (
+                    <optgroup label="Factory Presets (Read-Only)">
+                      {visibleFactoryRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </label>
 
@@ -367,7 +552,11 @@ export default function RigBuilderPage() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
-                      handleSaveCurrent();
+                      if (canOverwriteActiveRig) {
+                        void handleSaveCurrent();
+                      } else {
+                        void handleSaveAsNew();
+                      }
                     }
                   }}
                 />
@@ -375,22 +564,91 @@ export default function RigBuilderPage() {
             </div>
 
             <div className={styles.presetActions}>
-              <Button variant="primary" size="sm" icon="save" onClick={handleSaveCurrent}>
+              <Button
+                variant="primary"
+                size="sm"
+                icon="save"
+                disabled={!canOverwriteActiveRig || isPresetBusy}
+                title={
+                  canOverwriteActiveRig
+                    ? `Overwrite user preset "${activeSavedRig?.name}"`
+                    : 'Factory presets are read-only — use Save As New'
+                }
+                onClick={() => void handleSaveCurrent()}
+              >
                 {t('rig.saveRig')}
               </Button>
-              <Button variant="secondary" size="sm" icon="content_copy" onClick={handleSaveAsNew}>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="content_copy"
+                disabled={isPresetBusy}
+                onClick={() => void handleSaveAsNew()}
+              >
                 {t('rig.saveAsNew')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="upload_file"
+                disabled={isPresetBusy}
+                title="Import a Rig Preset JSON (compatible with standalone rig)"
+                onClick={() => importInputRef.current?.click()}
+              >
+                Import
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="download"
+                title="Export Rig Preset JSON (embeds TONE3000 IDs)"
+                onClick={handleExportJson}
+              >
+                Export
               </Button>
               <Button
                 variant="danger"
                 size="sm"
                 icon="delete"
-                disabled={!canDeleteActiveRig}
+                disabled={!canDeleteActiveRig || isPresetBusy}
+                title={
+                  canDeleteActiveRig
+                    ? 'Delete this user preset'
+                    : 'Factory presets cannot be deleted'
+                }
                 onClick={() => setConfirmDeleteOpen(true)}
               >
                 {t('common.delete')}
               </Button>
             </div>
+          </div>
+        )}
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="Import Rig Preset JSON file"
+          onChange={(e) => {
+            void handleImportJson(e.target.files?.[0] ?? null);
+            e.target.value = '';
+          }}
+        />
+        {(data.pedalboard.nam.modelTone3000 || data.pedalboard.nam.irTone3000) && (
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+            {data.pedalboard.nam.modelTone3000 && (
+              <Badge tone="accent">
+                TONE3000 Amp #{data.pedalboard.nam.modelTone3000.tone_id} / Model #
+                {data.pedalboard.nam.modelTone3000.model_id}
+              </Badge>
+            )}
+            {data.pedalboard.nam.irTone3000 && (
+              <Badge tone="accent">
+                TONE3000 IR #{data.pedalboard.nam.irTone3000.tone_id} / Model #
+                {data.pedalboard.nam.irTone3000.model_id}
+              </Badge>
+            )}
           </div>
         )}
       </Card>
@@ -414,7 +672,7 @@ export default function RigBuilderPage() {
         onClose={() => setConfirmDeleteOpen(false)}
         footer={
           <>
-            <Button variant="danger" onClick={handleConfirmDelete}>
+            <Button variant="danger" disabled={isPresetBusy} onClick={() => void handleConfirmDelete()}>
               {t('rig.deleteRig')}
             </Button>
             <Button variant="secondary" autoFocus onClick={() => setConfirmDeleteOpen(false)}>

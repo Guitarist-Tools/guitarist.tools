@@ -18,7 +18,7 @@ use tauri::{AppHandle, Emitter};
 use crate::storage::DesktopStorage;
 
 const DEFAULT_RELEASE_REPO: &str = "Guitarist-Tools/guitarist.tools";
-const DOWNLOAD_TIMEOUT_SECS: u64 = 1800;
+const DOWNLOAD_TIMEOUT_SECS: u64 = 7200;
 const CONNECT_TIMEOUT_SECS: u64 = 20;
 const PROGRESS_EMIT_INTERVAL_MS: u64 = 180;
 const CHUNK_SIZE_BYTES: usize = 64 * 1024;

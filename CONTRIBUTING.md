@@ -171,13 +171,29 @@ npm test
 npm run lint
 npm run build
 
-# 2. Rust desktop backend format, clippy, and unit tests
+# 2. Browser E2E, WCAG 2.1 AA accessibility, and layout consistency checks
+npm run test:e2e
+
+# 3. Rust desktop backend format, clippy, and unit tests
 npm run rust:check
 # (Equivalent to: cargo fmt --check, cargo clippy --all-targets -- -D warnings, cargo test)
 
-# 3. Python sidecar tests (if touching src-tauri/tracks-engine)
-cd src-tauri/tracks-engine && pytest -q
+# 4. Python sidecar tests (if touching src-tauri/tracks-engine or src-tauri/jam-engine)
+(cd src-tauri/tracks-engine && pytest -q)
+(cd src-tauri/jam-engine && PYTHONPATH=. pytest -q)
 ```
+
+### CI Checks, Fork Pull Requests & Release Gates
+
+- **Fork pull requests wait for maintainer approval:** GitHub Actions holds `pull_request` workflow runs from first-time or external fork contributors until a maintainer clicks **Approve and run**. Because of that safeguard, a newly opened fork PR initially shows no running jobs—this does not mean CI is absent. You can run the local checklist above before opening the PR, and full CI will execute as soon as a maintainer approves the run.
+- **Checks required before merging to `main`** (`.github/workflows/ci.yml`, aggregated by `CI Gate`):
+  - `Web Checks` — lint, TypeScript typecheck, Vitest unit tests, production Vite build, and preflight audit
+  - `E2E, A11y & Design Consistency` — Playwright functional, axe-core WCAG 2.1 AA (light & dark mode), and responsive layout checks
+  - `Security & Supply-Chain Audit` — `npm audit --omit=dev --audit-level=high` and `cargo audit` (`src-tauri` and `crates/rig`)
+  - `Rust Checks` — `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and `cargo check --release` across Linux, macOS, and Windows
+  - `Desktop Binary E2E` — real compiled Tauri desktop binary E2E on Linux (WebKitGTK) and Windows (WebView2), plus Windows sidecar, portable ZIP, Portable Mode E2E, and runtime-pack smoke tests
+  - `Python Tracks Engine Tests` — pytest suites for `src-tauri/tracks-engine` and `src-tauri/jam-engine`
+- **Desktop release gate (`.github/workflows/release.yml`):** Tagged releases (`vX.Y.Z`) run the entire `ci.yml` suite on the exact tagged commit before building installers. Platform bundles, macOS signature checks, Windows portable ZIPs, and standalone AI runtime packs are uploaded to a **draft** release first and are only published once all CI checks and all four platform builds (`macOS ARM64`, `macOS Intel`, `Windows x64`, `Linux x64`) succeed.
 
 ### Pull Request Guidelines
 - For any new feature, link to the approved GitHub Discussion or issue where the design was agreed upon first.

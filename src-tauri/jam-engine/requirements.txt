@@ -1,0 +1,4 @@
+# Isolated Python 3.12 runtime dependencies for live AI Jam Mode (Apple Silicon MLX).
+# Installed on demand into <app_data_dir>/jam-venv via Astral uv so it never conflicts
+# with the Track Extraction (PyTorch / Demucs) virtual environment.
+magenta-rt[mlx]==3.0.0

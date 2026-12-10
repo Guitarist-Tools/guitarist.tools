@@ -15,14 +15,15 @@ use crate::audio::engine::CoreAudioEngine;
 use crate::audio::rig::commands as live_rig;
 use crate::audio::rig::engine::LiveRigEngine;
 use crate::dropped_files::DroppedFilesAllowlist;
+use crate::jam::JamEngineManager;
 use crate::portable;
 use crate::storage::{DesktopStorage, DesktopStorageInfo};
 use crate::tracks::TracksEngineManager;
 use crate::{
-    get_audio_status, get_desktop_storage_info, list_audio_devices, open_release_url,
-    read_desktop_document, read_dropped_file, reveal_desktop_data_dir, set_desktop_data_dir,
-    set_metronome_running, stop_audio_engine, stop_tracks_engine, update_audio_params,
-    write_desktop_document,
+    get_audio_status, get_desktop_storage_info, get_jam_engine_status, list_audio_devices,
+    open_release_url, read_desktop_document, read_dropped_file, reveal_desktop_data_dir,
+    set_desktop_data_dir, set_metronome_running, stop_audio_engine, stop_jam_session,
+    stop_tracks_engine, update_audio_params, write_desktop_document,
 };
 
 struct TempTestDir {
@@ -62,6 +63,7 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
         .manage(Arc::new(CoreAudioEngine::new()))
         .manage(Arc::new(LiveRigEngine::new()))
         .manage(Arc::new(TracksEngineManager::new()))
+        .manage(Arc::new(JamEngineManager::new()))
         .manage(Arc::new(DroppedFilesAllowlist::new()))
         .invoke_handler(tauri::generate_handler![
             list_audio_devices,
@@ -88,6 +90,8 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
             reveal_desktop_data_dir,
             stop_tracks_engine,
             read_dropped_file,
+            get_jam_engine_status,
+            stop_jam_session,
         ])
         .build(mock_context(noop_assets()))
         .expect("mock Tauri app should build cleanly");
@@ -456,4 +460,18 @@ fn dropped_file_ipc_enforces_os_drop_allowlist() {
             panic!("expected raw binary response from read_dropped_file, got JSON: {other}")
         }
     }
+}
+
+#[test]
+fn jam_engine_ipc_reports_idle_status_and_handles_stop() {
+    let temp = TempTestDir::new("jam-ipc");
+    let (_app, webview) = build_test_app(&temp);
+
+    let jam_status = invoke_ipc(&webview, "get_jam_engine_status", json!({}))
+        .expect("get_jam_engine_status should succeed");
+    assert_eq!(jam_status["running"], false);
+    assert_eq!(jam_status["modelInstalled"], false);
+
+    invoke_ipc(&webview, "stop_jam_session", json!({ "unloadModel": true }))
+        .expect("stop_jam_session should succeed even when idle");
 }

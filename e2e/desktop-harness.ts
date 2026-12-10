@@ -539,11 +539,47 @@ export async function installDesktopHarness(page: Page): Promise<void> {
                 description: '6-stem guitar/bass/drums/vocals/piano/other separation',
                 approxSizeMb: 326,
                 recommended: true,
+                supported: true,
+                platformNote: null,
                 installed: true,
                 installedBytes: 342_000_000,
               },
+              {
+                id: 'magenta_mrt3_base',
+                name: 'Magenta RealTime 3 (MRT3 Base)',
+                category: 'ai-jam',
+                description: 'Google Magenta open-weights full-duplex AI accompaniment model.',
+                approxSizeMb: 3400,
+                recommended: false,
+                supported: true,
+                platformNote: null,
+                installed: false,
+                installedBytes: 0,
+              },
             ],
           };
+
+        case 'get_jam_engine_status':
+          return {
+            supported: true,
+            platformNote: null,
+            chipName: 'Apple M3 Max',
+            pythonReady: false,
+            modelInstalled: false,
+            modelBytes: 0,
+            running: false,
+            warmingUp: false,
+            workerWarm: false,
+            isSettingUp: false,
+            error: null,
+            activeRole: null,
+            activePrompt: null,
+          };
+
+        case 'stop_jam_session':
+        case 'update_jam_params':
+        case 'reset_jam_context':
+          return null;
 
         case 'get_tracks_engine_status':
         case 'start_tracks_engine':

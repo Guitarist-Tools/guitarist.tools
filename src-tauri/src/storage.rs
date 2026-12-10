@@ -103,6 +103,16 @@ impl DesktopStorage {
         self.data_dir().join("tracks-venv")
     }
 
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub fn jam_venv_dir(&self) -> PathBuf {
+        self.data_dir().join("jam-venv")
+    }
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub fn jam_dir(&self) -> PathBuf {
+        self.data_dir().join("jam")
+    }
+
     pub fn read_document(&self, doc_key: &str) -> Result<Option<String>, String> {
         let filename = resolve_document_filename(doc_key)?;
         let path = self.data_dir().join(filename);

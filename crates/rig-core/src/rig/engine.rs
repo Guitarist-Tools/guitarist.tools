@@ -3,9 +3,11 @@
 //! Streams live on a dedicated owner thread (`cpal` streams are not `Send` on every platform);
 //! the audio callbacks talk to the rest of the app only through atomics and lock-free channels.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
+use std::time::{Duration, Instant};
 
 #[cfg(not(target_os = "windows"))]
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -21,6 +23,9 @@ use super::chain::MAX_BLOCK;
 use super::chain::{LoadedModel, RigChain, RigParams};
 use super::convolver::Convolver;
 use super::pedals::{PedalChain, PedalSpec};
+use super::plugin_host::{
+    ExternalPluginGuiHandle, ExternalPluginMeta, ExternalPluginSpec, HostedPlugin,
+};
 use super::resampler::BRIDGE_LATENCY_SAMPLES;
 use super::ring::{DriftPolicy, SampleRing};
 #[cfg(target_os = "windows")]
@@ -32,6 +37,8 @@ use crate::devices::{
 };
 #[cfg(not(target_os = "windows"))]
 use crate::hal::{device_nominal_sample_rate, native_driver_name, query_hal_latency};
+use crate::metronome::{MetronomeConfig, MetronomeStatus};
+use crate::pitch::{NativePitchEvent, detect_guitar_pitch};
 
 /// Number of `cpal` stream errors (e.g. ALSA XRUNs) on a single running stream before
 /// triggering automatic recovery at the next safer buffer size.
@@ -130,10 +137,18 @@ pub struct LiveRigStatus {
     /// The model's capture rate, when it differs from the device rate and is being resampled.
     pub model_sample_rate: Option<f64>,
     pub underruns: u64,
+    /// Smoothed real-time DSP callback load (% of buffer period budget; >=100% risks underruns).
+    pub dsp_cpu_percent: f32,
+    /// Peak real-time DSP callback load (%) since the last status read.
+    pub dsp_cpu_peak_percent: f32,
     /// Pedal types the native rig doesn't implement; they're skipped.
     pub unsupported_pedals: Vec<String>,
     /// Populated when a fatal audio stream error stops the live rig unexpectedly.
     pub stream_error: Option<String>,
+    /// Live metronome beat/bar telemetry for UI LEDs.
+    pub metronome: MetronomeStatus,
+    /// Latest detected raw-DI guitar pitch when tuner tracking is active.
+    pub pitch: Option<NativePitchEvent>,
 }
 
 pub(super) enum RigCommand {
@@ -141,10 +156,22 @@ pub(super) enum RigCommand {
     Model(Option<Box<LoadedModel>>),
     Ir(Option<Box<Convolver>>),
     Pedals(Box<PedalChain>),
+    InstallPlugin(Box<HostedPlugin>),
+    RemovePlugin(u64),
+    PluginParam {
+        slot_id: u64,
+        param_index: usize,
+        value: f32,
+    },
+    PluginPreset {
+        slot_id: u64,
+        preset_number: i32,
+    },
     OutputOpen(bool),
+    Metronome(MetronomeConfig),
 }
 
-/// Replaced models/IRs, sent off the audio thread to be freed.
+/// Replaced models/IRs/plugins, sent off the audio thread to be freed.
 pub(super) enum Garbage {
     #[allow(dead_code)]
     Model(Box<LoadedModel>),
@@ -152,6 +179,8 @@ pub(super) enum Garbage {
     Ir(Box<Convolver>),
     #[allow(dead_code)]
     Pedals(Box<PedalChain>),
+    #[allow(dead_code)]
+    Plugin(Box<HostedPlugin>),
 }
 
 enum OwnerCommand {
@@ -164,7 +193,6 @@ enum OwnerCommand {
     },
 }
 
-#[derive(Default)]
 pub(super) struct Meters {
     pub(super) input_peak_bits: AtomicU32,
     pub(super) input_channel: AtomicU32,
@@ -182,9 +210,127 @@ pub(super) struct Meters {
     /// Tripped when a stream terminates fatally or hits an XRUN instability storm.
     pub(super) stream_failed: AtomicBool,
     pub(super) last_stream_error: Mutex<Option<String>>,
+    pub(super) dsp_cpu_bits: AtomicU32,
+    pub(super) dsp_cpu_peak_bits: AtomicU32,
     pub(super) model_loaded: AtomicBool,
     pub(super) output_open: AtomicBool,
     pub(super) input_gate_clamping: AtomicBool,
+    pub(super) metronome_playing: AtomicBool,
+    pub(super) metronome_beat_in_bar: AtomicU8,
+    pub(super) metronome_beats_per_bar: AtomicU8,
+    pub(super) metronome_bar_index: AtomicU32,
+    pub(super) metronome_beat_phase_bits: AtomicU32,
+    pub(super) metronome_bpm_bits: AtomicU64,
+    pub(super) tuner_active: AtomicBool,
+    pub(super) tuner_sample_rate: AtomicU32,
+    pub(super) pitch_ring: Arc<SampleRing>,
+    pub(super) pitch_valid: AtomicBool,
+    pub(super) pitch_midi: AtomicI32,
+    pub(super) pitch_freq_bits: AtomicU64,
+    pub(super) pitch_cents_bits: AtomicU64,
+    pub(super) pitch_clarity_bits: AtomicU64,
+}
+
+impl Default for Meters {
+    fn default() -> Self {
+        Self {
+            input_peak_bits: AtomicU32::new(0),
+            input_channel: AtomicU32::new(0),
+            output_pair: AtomicU32::new(0),
+            buffer_frames: AtomicU32::new(0),
+            observed_in_frames: AtomicU32::new(0),
+            cushion_frames: AtomicU32::new(0),
+            underruns: AtomicU64::new(0),
+            #[cfg(not(target_os = "windows"))]
+            stream_errors: AtomicU64::new(0),
+            stream_failed: AtomicBool::new(false),
+            last_stream_error: Mutex::new(None),
+            dsp_cpu_bits: AtomicU32::new(0),
+            dsp_cpu_peak_bits: AtomicU32::new(0),
+            model_loaded: AtomicBool::new(false),
+            output_open: AtomicBool::new(false),
+            input_gate_clamping: AtomicBool::new(false),
+            metronome_playing: AtomicBool::new(false),
+            metronome_beat_in_bar: AtomicU8::new(0),
+            metronome_beats_per_bar: AtomicU8::new(4),
+            metronome_bar_index: AtomicU32::new(0),
+            metronome_beat_phase_bits: AtomicU32::new(0),
+            metronome_bpm_bits: AtomicU64::new(0),
+            tuner_active: AtomicBool::new(false),
+            tuner_sample_rate: AtomicU32::new(0),
+            pitch_ring: SampleRing::new(16_384),
+            pitch_valid: AtomicBool::new(false),
+            pitch_midi: AtomicI32::new(0),
+            pitch_freq_bits: AtomicU64::new(0),
+            pitch_cents_bits: AtomicU64::new(0),
+            pitch_clarity_bits: AtomicU64::new(0),
+        }
+    }
+}
+
+impl Meters {
+    pub(super) fn push_pitch_samples(&self, samples: &[f32]) {
+        if self.tuner_active.load(Ordering::Relaxed) {
+            for &s in samples {
+                let _ = self.pitch_ring.push(s);
+            }
+        }
+    }
+
+    pub(super) fn publish_pitch(&self, event: Option<NativePitchEvent>) {
+        match event {
+            Some(ev) => {
+                self.pitch_midi.store(ev.midi_note, Ordering::Relaxed);
+                self.pitch_freq_bits
+                    .store(ev.frequency.to_bits(), Ordering::Relaxed);
+                self.pitch_cents_bits
+                    .store(ev.cents.to_bits(), Ordering::Relaxed);
+                self.pitch_clarity_bits
+                    .store(ev.clarity.to_bits(), Ordering::Relaxed);
+                self.pitch_valid.store(true, Ordering::Release);
+            }
+            None => {
+                self.pitch_valid.store(false, Ordering::Release);
+            }
+        }
+    }
+
+    pub(super) fn read_pitch(&self) -> Option<NativePitchEvent> {
+        if !self.pitch_valid.load(Ordering::Acquire) {
+            return None;
+        }
+        Some(NativePitchEvent {
+            midi_note: self.pitch_midi.load(Ordering::Relaxed),
+            frequency: f64::from_bits(self.pitch_freq_bits.load(Ordering::Relaxed)),
+            cents: f64::from_bits(self.pitch_cents_bits.load(Ordering::Relaxed)),
+            clarity: f64::from_bits(self.pitch_clarity_bits.load(Ordering::Relaxed)),
+        })
+    }
+    pub(super) fn publish_metronome(&self, status: MetronomeStatus) {
+        self.metronome_playing
+            .store(status.playing, Ordering::Relaxed);
+        self.metronome_beat_in_bar
+            .store(status.beat_in_bar, Ordering::Relaxed);
+        self.metronome_beats_per_bar
+            .store(status.beats_per_bar, Ordering::Relaxed);
+        self.metronome_bar_index
+            .store(status.bar_index, Ordering::Relaxed);
+        self.metronome_beat_phase_bits
+            .store(status.beat_phase.to_bits(), Ordering::Relaxed);
+        self.metronome_bpm_bits
+            .store(status.bpm.to_bits(), Ordering::Relaxed);
+    }
+
+    pub(super) fn read_metronome(&self) -> MetronomeStatus {
+        MetronomeStatus {
+            playing: self.metronome_playing.load(Ordering::Relaxed),
+            bpm: f64::from_bits(self.metronome_bpm_bits.load(Ordering::Relaxed)),
+            beat_in_bar: self.metronome_beat_in_bar.load(Ordering::Relaxed),
+            beats_per_bar: self.metronome_beats_per_bar.load(Ordering::Relaxed),
+            bar_index: self.metronome_bar_index.load(Ordering::Relaxed),
+            beat_phase: f32::from_bits(self.metronome_beat_phase_bits.load(Ordering::Relaxed)),
+        }
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -213,6 +359,30 @@ fn record_stream_error(meters: &Meters, side: &str, err: &cpal::Error) {
     }
 }
 
+impl Meters {
+    /// Records one audio callback's DSP processing time as a percentage of the buffer period.
+    pub(super) fn record_dsp_load(&self, elapsed: Duration, frames: usize, sample_rate: f32) {
+        if frames == 0 {
+            return;
+        }
+        let budget_sec = frames as f32 / sample_rate.max(8_000.0);
+        let pct = (elapsed.as_secs_f32() / budget_sec * 100.0).clamp(0.0, 999.0);
+        let prev = f32::from_bits(self.dsp_cpu_bits.load(Ordering::Relaxed));
+        let smoothed = if prev <= 0.0 || !prev.is_finite() {
+            pct
+        } else {
+            prev * 0.85 + pct * 0.15
+        };
+        self.dsp_cpu_bits
+            .store(smoothed.to_bits(), Ordering::Relaxed);
+        let prev_peak = f32::from_bits(self.dsp_cpu_peak_bits.load(Ordering::Relaxed));
+        if pct > prev_peak {
+            self.dsp_cpu_peak_bits
+                .store(pct.to_bits(), Ordering::Relaxed);
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 #[allow(dead_code)]
 enum Running {
@@ -233,6 +403,10 @@ struct RigState {
     model_json: Option<Arc<String>>,
     ir: Option<(Arc<Vec<f32>>, f64)>,
     pedals: Vec<PedalSpec>,
+    plugins: Vec<ExternalPluginSpec>,
+    /// Loaded plugin instances kept alive while the audio stream is stopped so Open UI works in standby.
+    standby_plugins: HashMap<u64, Box<HostedPlugin>>,
+    metronome: MetronomeConfig,
 }
 
 struct EngineInner {
@@ -241,6 +415,14 @@ struct EngineInner {
     status: Arc<Mutex<LiveRigStatus>>,
     meters: Arc<Meters>,
     state: Mutex<RigState>,
+    #[cfg_attr(
+        not(all(feature = "plugins", not(target_vendor = "apple"))),
+        expect(
+            clippy::zero_sized_map_values,
+            reason = "ExternalPluginGuiHandle carries a VST3 handle when plugins are enabled on non-Apple targets"
+        )
+    )]
+    plugin_guis: Mutex<HashMap<u64, ExternalPluginGuiHandle>>,
     last_start_cfg: Mutex<Option<LiveRigStartConfig>>,
     /// Serializes `start`, `stop`, and background recovery so a stale recovery can never resurrect
     /// streams after a newer `stop()` or `start()`.
@@ -270,6 +452,9 @@ impl EngineInner {
             });
         }
         *self.rig_tx.lock().map_err(|_| "lock poisoned")? = Some(rig_tx);
+        self.meters
+            .tuner_sample_rate
+            .store(status.sample_rate, Ordering::Relaxed);
         *self.status.lock().map_err(|_| "lock poisoned")? = status;
         self.replay_state()?;
         Ok(self.snapshot_status())
@@ -281,6 +466,11 @@ impl EngineInner {
         }
         if let Ok(mut slot) = self.rig_tx.lock() {
             *slot = None;
+        }
+        if let Ok(mut map) = self.plugin_guis.lock() {
+            for (_, gui) in map.drain() {
+                gui.close();
+            }
         }
         let (reply_tx, reply_rx) = bounded(1);
         if self
@@ -299,6 +489,10 @@ impl EngineInner {
         self.meters.output_open.store(false, Ordering::Relaxed);
         self.meters.model_loaded.store(false, Ordering::Relaxed);
         self.meters.stream_failed.store(false, Ordering::Relaxed);
+        self.meters.tuner_sample_rate.store(0, Ordering::Relaxed);
+        self.meters.publish_pitch(None);
+        self.meters.dsp_cpu_bits.store(0, Ordering::Relaxed);
+        self.meters.dsp_cpu_peak_bits.store(0, Ordering::Relaxed);
     }
 
     fn set_output_open(&self, open: bool) {
@@ -321,28 +515,75 @@ impl EngineInner {
             s.latency_ms =
                 ((s.hardware_latency_ms + s.cushion_ms + s.resample_ms) * 10.0).round() / 10.0;
             s.underruns = self.meters.underruns.load(Ordering::Relaxed);
+            s.dsp_cpu_percent = f32::from_bits(self.meters.dsp_cpu_bits.load(Ordering::Relaxed));
+            s.dsp_cpu_peak_percent =
+                f32::from_bits(self.meters.dsp_cpu_peak_bits.swap(0, Ordering::Relaxed));
             s.output_open = self.meters.output_open.load(Ordering::Relaxed);
             s.input_gate_clamping = self.meters.input_gate_clamping.load(Ordering::Relaxed);
             s.model_loaded = self.meters.model_loaded.load(Ordering::Relaxed);
+            s.metronome = self.meters.read_metronome();
+            s.pitch = self.meters.read_pitch();
         }
         s
     }
 
     fn replay_state(&self) -> Result<(), String> {
-        let (params, model, ir, pedals) = {
-            let st = self.state.lock().map_err(|_| "lock poisoned")?;
+        // Snapshot live plugin binary states BEFORE dropping standby/running instances so any
+        // knobs or internal presets edited inside the native VST3 window survive audio restarts.
+        let gui_handles: Vec<(u64, ExternalPluginGuiHandle)> = self
+            .plugin_guis
+            .lock()
+            .ok()
+            .map_or_default(|m| m.iter().map(|(&id, g)| (id, g.clone())).collect());
+        let mut live_states: HashMap<u64, Vec<u8>> = HashMap::new();
+        for (id, gui) in gui_handles {
+            if let Ok(bytes) = gui.get_state() {
+                live_states.insert(id, bytes);
+            }
+        }
+
+        let (params, model, ir, pedals, plugins, metronome) = {
+            let mut st = self.state.lock().map_err(|_| "lock poisoned")?;
+            for spec in &mut st.plugins {
+                if let Some(bytes) = live_states.remove(&spec.slot_id) {
+                    spec.state_bytes = Some(bytes);
+                }
+            }
+            // Close/drop standby plugin instances before re-initializing them at the live device rate.
+            st.standby_plugins.clear();
             (
                 st.params,
                 st.model_json.clone(),
                 st.ir.clone(),
                 st.pedals.clone(),
+                st.plugins.clone(),
+                st.metronome,
             )
         };
         if let Some(p) = params {
             self.send(RigCommand::Params(p));
         }
-        self.install_pedals(&pedals);
+        self.send(RigCommand::Metronome(metronome));
         let sr = self.snapshot_status().sample_rate;
+        let plugin_sr = if sr > 0 { f64::from(sr) } else { 48_000.0 };
+        for spec in &plugins {
+            match HostedPlugin::load(spec, plugin_sr) {
+                Ok((hosted, _meta)) => {
+                    if let Some(gui) = hosted.gui_handle()
+                        && let Ok(mut map) = self.plugin_guis.lock()
+                    {
+                        map.insert(spec.slot_id, gui);
+                    }
+                    self.send(RigCommand::InstallPlugin(Box::new(hosted)));
+                }
+                Err(_) => {
+                    if let Ok(mut map) = self.plugin_guis.lock() {
+                        map.remove(&spec.slot_id);
+                    }
+                }
+            }
+        }
+        self.install_pedals(&pedals);
         self.install_model(model.as_deref().map(String::as_str), sr)?;
         self.install_ir(ir.as_ref().map(|(s, sr)| (s.as_slice(), *sr)))
     }
@@ -424,15 +665,47 @@ impl LiveRigEngine {
             status: Arc::new(Mutex::new(LiveRigStatus::default())),
             meters: Arc::clone(&meters),
             state: Mutex::new(RigState::default()),
+            #[cfg_attr(
+                not(all(feature = "plugins", not(target_vendor = "apple"))),
+                expect(
+                    clippy::zero_sized_map_values,
+                    reason = "ExternalPluginGuiHandle carries a VST3 handle when plugins are enabled on non-Apple targets"
+                )
+            )]
+            plugin_guis: Mutex::new(HashMap::new()),
             last_start_cfg: Mutex::new(None),
             lifecycle_lock: Mutex::new(()),
             lifecycle_gen: AtomicU64::new(0),
             recovery_in_progress: AtomicBool::new(false),
         });
+        let pitch_meters = Arc::downgrade(&meters);
         let (garbage_tx, garbage_rx) = bounded::<Garbage>(64);
         thread::spawn(move || while garbage_rx.recv().is_ok() {});
+        thread::spawn(move || pitch_worker_loop(&pitch_meters));
         thread::spawn(move || owner_loop(owner_rx, meters, garbage_tx));
         Self { inner }
+    }
+
+    pub fn set_metronome(&self, config: MetronomeConfig) -> Result<(), String> {
+        let sanitized = config.sanitized();
+        self.inner
+            .state
+            .lock()
+            .map_err(|_| "lock poisoned")?
+            .metronome = sanitized;
+        self.inner.send(RigCommand::Metronome(sanitized));
+        Ok(())
+    }
+
+    /// Enables or disables background raw-DI pitch detection for the tuner.
+    pub fn set_tuner_active(&self, active: bool) {
+        self.inner
+            .meters
+            .tuner_active
+            .store(active, Ordering::Relaxed);
+        if !active {
+            self.inner.meters.publish_pitch(None);
+        }
     }
 
     pub fn start(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
@@ -509,6 +782,183 @@ impl LiveRigEngine {
             .pedals
             .clone_from(&specs);
         self.inner.install_pedals(&specs);
+        Ok(())
+    }
+
+    /// Loads and initializes an external VST3/AU plugin off the audio thread, installs it into
+    /// the live rig (if running), and returns its discovered parameters and factory presets.
+    pub fn load_external_plugin(
+        &self,
+        spec: ExternalPluginSpec,
+    ) -> Result<ExternalPluginMeta, String> {
+        let sr = self.inner.snapshot_status().sample_rate;
+        let load_sr = if sr > 0 { f64::from(sr) } else { 48_000.0 };
+        let (hosted, meta) = HostedPlugin::load(&spec, load_sr)?;
+        if let Some(gui) = hosted.gui_handle()
+            && let Ok(mut map) = self.inner.plugin_guis.lock()
+        {
+            map.insert(spec.slot_id, gui);
+        }
+        let slot_id = spec.slot_id;
+        {
+            let mut st = self.inner.state.lock().map_err(|_| "lock poisoned")?;
+            if let Some(existing) = st.plugins.iter_mut().find(|p| p.slot_id == slot_id) {
+                *existing = spec;
+            } else {
+                st.plugins.push(spec);
+            }
+            if sr == 0 {
+                st.standby_plugins.insert(slot_id, Box::new(hosted));
+                return Ok(meta);
+            }
+        }
+        self.inner.send(RigCommand::InstallPlugin(Box::new(hosted)));
+        Ok(meta)
+    }
+
+    /// Opens (or brings to front) the native editor UI window for a hosted plugin slot.
+    pub fn open_external_plugin_ui(&self, slot_id: u64) -> Result<(), String> {
+        let handle = self
+            .inner
+            .plugin_guis
+            .lock()
+            .map_err(|_| "lock poisoned")?
+            .get(&slot_id)
+            .cloned()
+            .ok_or_else(|| "Plugin UI is not available for this slot yet.".to_string())?;
+        handle.open()
+    }
+
+    /// Closes the native editor UI window for a hosted plugin slot if open.
+    pub fn close_external_plugin_ui(&self, slot_id: u64) {
+        if let Ok(map) = self.inner.plugin_guis.lock()
+            && let Some(handle) = map.get(&slot_id)
+        {
+            handle.close();
+        }
+    }
+
+    /// Returns `true` if the native editor UI window for `slot_id` is currently open.
+    #[must_use]
+    pub fn is_external_plugin_ui_open(&self, slot_id: u64) -> bool {
+        self.inner
+            .plugin_guis
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&slot_id).map(ExternalPluginGuiHandle::is_open))
+            .unwrap_or(false)
+    }
+
+    /// Drains normalized parameter edits made inside open native VST3 editor windows for all slots
+    /// and updates the saved replay state so audio restarts preserve them.
+    #[must_use]
+    pub fn drain_external_plugin_param_updates(&self) -> Vec<(u64, Vec<(usize, f32)>)> {
+        let mut out = Vec::new();
+        if let Ok(map) = self.inner.plugin_guis.lock() {
+            for (&slot_id, handle) in map.iter() {
+                let updates = handle.drain_param_updates();
+                if !updates.is_empty() {
+                    out.push((slot_id, updates));
+                }
+            }
+        }
+        if !out.is_empty()
+            && let Ok(mut st) = self.inner.state.lock()
+        {
+            for (slot_id, updates) in &out {
+                if let Some(spec) = st.plugins.iter_mut().find(|p| p.slot_id == *slot_id) {
+                    for &(idx, val) in updates {
+                        if let Some(entry) = spec.params.iter_mut().find(|(i, _)| *i == idx) {
+                            entry.1 = val;
+                        } else {
+                            spec.params.push((idx, val));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Snapshots a hosted plugin's full binary state (component + controller) for preset saving.
+    #[must_use]
+    pub fn snapshot_external_plugin_state(&self, slot_id: u64) -> Option<Vec<u8>> {
+        let handle = self
+            .inner
+            .plugin_guis
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&slot_id).cloned())?;
+        handle.get_state().ok()
+    }
+
+    /// Removes a hosted external plugin slot from the rig (dropping it off the audio thread).
+    pub fn remove_external_plugin(&self, slot_id: u64) -> Result<(), String> {
+        if let Ok(mut map) = self.inner.plugin_guis.lock()
+            && let Some(gui) = map.remove(&slot_id)
+        {
+            gui.close();
+        }
+        {
+            let mut st = self.inner.state.lock().map_err(|_| "lock poisoned")?;
+            st.plugins.retain(|p| p.slot_id != slot_id);
+            st.standby_plugins.remove(&slot_id);
+        }
+        self.inner.send(RigCommand::RemovePlugin(slot_id));
+        Ok(())
+    }
+
+    /// Updates a single normalized (`0.0..=1.0`) parameter on a hosted external plugin in real time.
+    pub fn set_external_plugin_param(
+        &self,
+        slot_id: u64,
+        param_index: usize,
+        value: f32,
+    ) -> Result<(), String> {
+        let clamped = value.clamp(0.0, 1.0);
+        {
+            let mut st = self.inner.state.lock().map_err(|_| "lock poisoned")?;
+            if let Some(spec) = st.plugins.iter_mut().find(|p| p.slot_id == slot_id) {
+                spec.state_bytes = None;
+                if let Some(entry) = spec.params.iter_mut().find(|(idx, _)| *idx == param_index) {
+                    entry.1 = clamped;
+                } else {
+                    spec.params.push((param_index, clamped));
+                }
+            }
+            if let Some(standby) = st.standby_plugins.get_mut(&slot_id) {
+                standby.set_parameter(param_index, clamped);
+            }
+        }
+        self.inner.send(RigCommand::PluginParam {
+            slot_id,
+            param_index,
+            value: clamped,
+        });
+        Ok(())
+    }
+
+    /// Loads a factory preset on a hosted external plugin.
+    pub fn load_external_plugin_preset(
+        &self,
+        slot_id: u64,
+        preset_number: i32,
+    ) -> Result<(), String> {
+        {
+            let mut st = self.inner.state.lock().map_err(|_| "lock poisoned")?;
+            if let Some(spec) = st.plugins.iter_mut().find(|p| p.slot_id == slot_id) {
+                spec.state_bytes = None;
+                spec.preset_number = Some(preset_number);
+                spec.params.clear();
+            }
+            if let Some(standby) = st.standby_plugins.get_mut(&slot_id) {
+                standby.load_preset(preset_number);
+            }
+        }
+        self.inner.send(RigCommand::PluginPreset {
+            slot_id,
+            preset_number,
+        });
         Ok(())
     }
 
@@ -599,6 +1049,52 @@ impl LiveRigEngine {
 impl Default for LiveRigEngine {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
+    let mut ring_buf: Vec<f32> = Vec::new();
+    let mut write_pos = 0usize;
+    let mut ordered: Vec<f32> = Vec::new();
+
+    while let Some(meters) = weak_meters.upgrade() {
+        let active = meters.tuner_active.load(Ordering::Relaxed);
+        let sr = meters.tuner_sample_rate.load(Ordering::Relaxed);
+        if !active || sr < 8_000 {
+            // Drain any stale samples while inactive.
+            meters.pitch_ring.skip(meters.pitch_ring.len());
+            meters.publish_pitch(None);
+            drop(meters);
+            thread::sleep(Duration::from_millis(35));
+            continue;
+        }
+
+        let target_win = ((f64::from(sr) * 0.080).round() as usize).clamp(3072, 8192);
+        if ring_buf.len() != target_win {
+            ring_buf.clear();
+            ring_buf.resize(target_win, 0.0);
+            ordered.clear();
+            ordered.resize(target_win, 0.0);
+            write_pos = 0;
+        }
+
+        let mut drained = 0usize;
+        while let Some(s) = meters.pitch_ring.pop() {
+            ring_buf[write_pos] = s;
+            write_pos = (write_pos + 1) % target_win;
+            drained += 1;
+        }
+
+        if drained > 0 {
+            let tail = target_win - write_pos;
+            ordered[..tail].copy_from_slice(&ring_buf[write_pos..]);
+            ordered[tail..].copy_from_slice(&ring_buf[..write_pos]);
+            let detected = detect_guitar_pitch(&ordered, f64::from(sr), 0.0025);
+            meters.publish_pitch(detected);
+        }
+
+        drop(meters);
+        thread::sleep(Duration::from_millis(12));
     }
 }
 
@@ -973,31 +1469,58 @@ pub(super) struct OutputState {
     pub(super) right: Vec<f32>,
 }
 
+pub(super) fn apply_rig_command(
+    chain: &mut RigChain,
+    meters: &Meters,
+    garbage_tx: &Sender<Garbage>,
+    cmd: RigCommand,
+) {
+    match cmd {
+        RigCommand::Params(p) => chain.set_params(p),
+        RigCommand::OutputOpen(open) => chain.set_output_open(open),
+        RigCommand::Metronome(m) => chain.set_metronome(m),
+        RigCommand::Model(m) => {
+            meters.model_loaded.store(m.is_some(), Ordering::Relaxed);
+            if let Some(old) = chain.set_model(m) {
+                retire(garbage_tx, Garbage::Model(old));
+            }
+        }
+        RigCommand::Ir(ir) => {
+            if let Some(old) = chain.set_ir(ir) {
+                retire(garbage_tx, Garbage::Ir(old));
+            }
+        }
+        RigCommand::Pedals(p) => {
+            if let Some(displaced) = chain.set_pedals(p) {
+                retire(garbage_tx, Garbage::Pedals(displaced));
+            }
+        }
+        RigCommand::InstallPlugin(plugin) => {
+            if let Some(old) = chain.install_plugin(plugin) {
+                retire(garbage_tx, Garbage::Plugin(old));
+            }
+        }
+        RigCommand::RemovePlugin(slot_id) => {
+            if let Some(old) = chain.remove_plugin(slot_id) {
+                retire(garbage_tx, Garbage::Plugin(old));
+            }
+        }
+        RigCommand::PluginParam {
+            slot_id,
+            param_index,
+            value,
+        } => chain.set_plugin_param(slot_id, param_index, value),
+        RigCommand::PluginPreset {
+            slot_id,
+            preset_number,
+        } => chain.load_plugin_preset(slot_id, preset_number),
+    }
+}
+
 impl OutputState {
     pub(super) fn apply_commands(&mut self) {
         while let Ok(cmd) = self.rig_rx.try_recv() {
-            match cmd {
-                RigCommand::Params(p) => self.chain.set_params(p),
-                RigCommand::OutputOpen(open) => self.chain.set_output_open(open),
-                RigCommand::Model(m) => {
-                    self.meters
-                        .model_loaded
-                        .store(m.is_some(), Ordering::Relaxed);
-                    if let Some(old) = self.chain.set_model(m) {
-                        retire(&self.garbage_tx, Garbage::Model(old));
-                    }
-                }
-                RigCommand::Ir(ir) => {
-                    if let Some(old) = self.chain.set_ir(ir) {
-                        retire(&self.garbage_tx, Garbage::Ir(old));
-                    }
-                }
-                RigCommand::Pedals(p) => {
-                    if let Some(displaced) = self.chain.set_pedals(p) {
-                        retire(&self.garbage_tx, Garbage::Pedals(displaced));
-                    }
-                }
-            }
+            apply_rig_command(&mut self.chain, &self.meters, &self.garbage_tx, cmd);
         }
     }
 
@@ -1042,11 +1565,16 @@ impl OutputState {
             }
             self.started = false;
         }
+        self.meters.push_pitch_samples(&self.left[..n]);
+        let t0 = Instant::now();
         self.chain
             .process_stereo(&mut self.left[..n], &mut self.right[..n]);
         self.meters
+            .record_dsp_load(t0.elapsed(), n, self.chain.sample_rate());
+        self.meters
             .input_gate_clamping
             .store(self.chain.is_input_gate_clamping(), Ordering::Relaxed);
+        self.meters.publish_metronome(self.chain.metronome_status());
         if let Some(old) = self.chain.take_retired_pedals() {
             retire(&self.garbage_tx, Garbage::Pedals(old));
         }
@@ -1201,7 +1729,7 @@ mod tests {
         let pedal = |kind: &str, position: &str| PedalSpec {
             kind: kind.into(),
             position: position.into(),
-            params: std::collections::HashMap::default(),
+            params: HashMap::default(),
             voicing: crate::rig::pedals::RigVoicing::Guitar,
         };
         engine
@@ -1225,7 +1753,7 @@ mod tests {
             })
             .expect("start");
         println!("started: {status:?}");
-        thread::sleep(std::time::Duration::from_secs(3));
+        thread::sleep(Duration::from_secs(3));
         let after = engine.status();
         println!("after 3 s: {after:?}");
         assert!(after.running && after.model_loaded && !after.output_open);
@@ -1250,7 +1778,7 @@ mod tests {
             .set_pedals(vec![PedalSpec {
                 kind: "reverb".into(),
                 position: "post".into(),
-                params: std::collections::HashMap::default(),
+                params: HashMap::default(),
                 voicing: crate::rig::pedals::RigVoicing::Guitar,
             }])
             .unwrap();
@@ -1265,7 +1793,7 @@ mod tests {
                     driver: None,
                 })
                 .expect("start");
-            thread::sleep(std::time::Duration::from_secs(2));
+            thread::sleep(Duration::from_secs(2));
             let s = engine.status();
             println!(
                 "requested {frames:3}: running at {:3} frames, ~{:.1} ms, model {}, underruns {}",

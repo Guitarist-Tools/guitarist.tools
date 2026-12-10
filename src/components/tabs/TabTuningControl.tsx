@@ -20,6 +20,7 @@ export interface TabTuningControlProps {
   value: GuitarTuningConfig;
   onChange: (next: GuitarTuningConfig) => void;
   showLabel?: boolean;
+  tuningLabel?: string;
   /** Optional hint to order 6-string Guitar vs Bass presets; defaults to inferring from `value`. */
   instrument?: InstrumentFamily;
 }
@@ -46,6 +47,7 @@ export function TabTuningControl({
   value,
   onChange,
   showLabel = false,
+  tuningLabel = 'Tab tuning',
   instrument,
 }: TabTuningControlProps) {
   const popoverId = useId();
@@ -106,7 +108,7 @@ export function TabTuningControl({
               const preset = getTuningConfigByPresetId(e.target.value);
               if (preset) onChange(preset);
             }}
-            aria-label="Tab tuning"
+            aria-label={tuningLabel}
           >
             {isSixString ? (
               activeInstrument === 'bass' ? (

@@ -12,6 +12,7 @@ export function buildHarmonicFromExplorerPrefs(prefs: ScaleExplorerPrefs): Harmo
       kind: 'symmetric',
       variant: prefs.symmetricVariant,
       collectionIndex: prefs.symmetricCollection,
+      rootPc: prefs.symmetricRootPc,
     };
   }
   if (prefs.category === 'pentatonic') {

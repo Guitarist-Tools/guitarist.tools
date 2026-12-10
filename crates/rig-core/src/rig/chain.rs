@@ -17,7 +17,9 @@ use super::convolver::Convolver;
 use super::filters::{Biquad, BiquadKind, DcBlocker};
 use super::gate::{DEFAULT_INPUT_GATE_DB, INPUT_GATE_MIN_DB, InputNoiseGate};
 use super::pedals::{PedalChain, RigVoicing};
+use super::plugin_host::{HostTransport, HostedPlugin};
 use super::resampler::RateBridge;
+use crate::metronome::{MetronomeConfig, MetronomeEngine, MetronomeStatus};
 
 const fn default_input_gate_db_off() -> f32 {
     INPUT_GATE_MIN_DB
@@ -66,7 +68,7 @@ impl Default for RigParams {
             mid: 50.0,
             treble: 50.0,
             cab_enabled: true,
-            volume: 0.85,
+            volume: 0.80,
             voicing: RigVoicing::Guitar,
         }
     }
@@ -168,9 +170,17 @@ pub struct RigChain {
     pedals: Box<PedalChain>,
     pending_pedals: Option<Box<PedalChain>>,
     retired_pedals: Option<Box<PedalChain>>,
+    /// Live hosted external plugins (VST3/AU), pre-reserved so inserts never allocate on RT thread.
+    #[expect(
+        clippy::vec_box,
+        reason = "HostedPlugin is transferred as Box<HostedPlugin> across RT command/garbage channels without copying large scratch buffers or allocating during retirement"
+    )]
+    plugins: Vec<Box<HostedPlugin>>,
     swap_gain: f32,
     swap_down: f32,
     swap_up: f32,
+    metronome: MetronomeEngine,
+    project_time_samples: i64,
     #[cfg(test)]
     test_right: Vec<f32>,
 }
@@ -211,9 +221,12 @@ impl RigChain {
             pedals: Box::new(PedalChain::empty()),
             pending_pedals: None,
             retired_pedals: None,
+            plugins: Vec::with_capacity(16),
             swap_gain: 1.0,
             swap_down: 1.0 / (SWAP_DOWN_SEC * sample_rate.max(8000.0)),
             swap_up: 1.0 / (SWAP_UP_SEC * sample_rate.max(8000.0)),
+            metronome: MetronomeEngine::new(sr),
+            project_time_samples: 0,
             #[cfg(test)]
             test_right: vec![0.0; MAX_BLOCK],
         };
@@ -269,7 +282,7 @@ impl RigChain {
             1.05,
             if is_bass { -1.0 } else { -1.6 },
         ));
-        self.master = p.volume.clamp(0.0, 1.0) * 0.9;
+        self.master = p.volume.clamp(0.0, 1.5) * 0.9;
         self.params = p;
     }
 
@@ -296,8 +309,60 @@ impl RigChain {
         self.retired_pedals.take()
     }
 
+    /// Installs or replaces a hosted external plugin by `slot_id`, returning any displaced
+    /// instance so the caller can drop it off the audio thread.
+    pub fn install_plugin(&mut self, plugin: Box<HostedPlugin>) -> Option<Box<HostedPlugin>> {
+        let id = plugin.slot_id();
+        if let Some(existing) = self.plugins.iter_mut().find(|p| p.slot_id() == id) {
+            return Some(std::mem::replace(existing, plugin));
+        }
+        if self.plugins.len() < self.plugins.capacity() {
+            self.plugins.push(plugin);
+            None
+        } else {
+            // Avoid reallocating on the audio thread if >16 simultaneous plugins are somehow added.
+            Some(plugin)
+        }
+    }
+
+    /// Removes a hosted external plugin by `slot_id`, returning it to drop off the audio thread.
+    pub fn remove_plugin(&mut self, slot_id: u64) -> Option<Box<HostedPlugin>> {
+        self.plugins
+            .iter()
+            .position(|p| p.slot_id() == slot_id)
+            .map(|idx| self.plugins.swap_remove(idx))
+    }
+
+    /// Updates one normalized parameter on an installed plugin instance (real-time safe).
+    pub fn set_plugin_param(&mut self, slot_id: u64, param_index: usize, value: f32) {
+        if let Some(plugin) = self.plugins.iter_mut().find(|p| p.slot_id() == slot_id) {
+            plugin.set_parameter(param_index, value);
+        }
+    }
+
+    /// Loads a factory preset on an installed plugin instance.
+    pub fn load_plugin_preset(&mut self, slot_id: u64, preset_number: i32) {
+        if let Some(plugin) = self.plugins.iter_mut().find(|p| p.slot_id() == slot_id) {
+            plugin.load_preset(preset_number);
+        }
+    }
+
     pub const fn set_output_open(&mut self, open: bool) {
         self.gate_target = if open { 1.0 } else { 0.0 };
+    }
+
+    pub fn set_metronome(&mut self, config: MetronomeConfig) {
+        self.metronome.set_config(config);
+    }
+
+    #[must_use]
+    pub const fn metronome_status(&self) -> MetronomeStatus {
+        self.metronome.status()
+    }
+
+    #[must_use]
+    pub const fn sample_rate(&self) -> f32 {
+        self.sample_rate
     }
 
     /// True while the front-of-chain input noise gate is actively attenuating the input.
@@ -309,17 +374,103 @@ impl RigChain {
     /// Processes mono input in `left` (at most `MAX_BLOCK` samples); writes the stereo result to
     /// `left` and `right`.
     pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
-        debug_assert!(left.len() <= MAX_BLOCK && right.len() >= left.len());
-        let n = left.len();
-        self.process_mono_section(left);
-        for (l, r) in left.iter_mut().zip(right[..n].iter_mut()) {
+        let n = left.len().min(right.len()).min(MAX_BLOCK);
+        if n == 0 {
+            return;
+        }
+        let met_cfg = self.metronome.config();
+        let start_q = self.metronome.quarter_pos();
+        let q_step = (met_cfg.bpm / 60.0) / f64::from(self.sample_rate.max(8_000.0));
+        if !self.plugins.is_empty() {
+            let bar_q = met_cfg.time_sig.bar_quarters().max(0.25);
+            let bar_position_music = (start_q / bar_q).floor() * bar_q;
+            let transport = HostTransport {
+                tempo_bpm: met_cfg.bpm,
+                time_sig_num: i32::from(met_cfg.time_sig.numerator),
+                time_sig_den: i32::from(met_cfg.time_sig.denominator),
+                playing: true,
+                project_time_samples: self.project_time_samples,
+                project_time_music: start_q,
+                bar_position_music,
+            };
+            for plugin in &mut self.plugins {
+                plugin.set_transport(transport);
+            }
+        }
+        self.project_time_samples = self
+            .project_time_samples
+            .saturating_add(i64::try_from(n).unwrap_or(i64::MAX));
+
+        // When a pedal-chain swap is pending and its fade-down reaches zero mid-block, split
+        // the block at the zero-crossing so the new chain takes over at gain == 0.0 without
+        // a step discontinuity at the next block boundary.
+        let split = self.samples_until_swap_zero(n);
+        if let Some(cut) = split {
+            self.process_stereo_segment(
+                &mut left[..cut],
+                &mut right[..cut],
+                start_q,
+                q_step,
+                met_cfg,
+            );
+            let second_q = start_q + q_step * (cut as f64);
+            self.process_stereo_segment(
+                &mut left[cut..n],
+                &mut right[cut..n],
+                second_q,
+                q_step,
+                met_cfg,
+            );
+        } else {
+            self.process_stereo_segment(&mut left[..n], &mut right[..n], start_q, q_step, met_cfg);
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "steps_to_zero is bounded by n <= MAX_BLOCK (4096) after non-negative ceil"
+    )]
+    fn samples_until_swap_zero(&self, n: usize) -> Option<usize> {
+        if self.pending_pedals.is_none() || self.swap_down <= 0.0 {
+            return None;
+        }
+        let steps = (self.swap_gain / self.swap_down).ceil().max(1.0) as usize;
+        (steps < n).then_some(steps)
+    }
+
+    fn process_stereo_segment(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        start_q: f64,
+        q_step: f64,
+        met_cfg: MetronomeConfig,
+    ) {
+        if left.is_empty() {
+            return;
+        }
+        self.process_mono_section(left, start_q, q_step);
+        self.pedals
+            .process_post_block(left, right, start_q, q_step, met_cfg, &mut self.plugins);
+        for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             self.advance_swap();
-            let (pl, pr) = self.pedals.process_post(*l);
-            let (ll, lr) = self.limiter.process_stereo(pl, pr);
+            let (ll, lr) = self.limiter.process_stereo(*l, *r);
             self.gate_gain += (self.gate_target - self.gate_gain) * self.gate_coef;
             let g = self.master * self.gate_gain * self.swap_gain;
-            *l = ll * g;
-            *r = lr * g;
+            let click = self.metronome.next_sample();
+            let out_l = ll * g + click;
+            let out_r = lr * g + click;
+            *l = if out_l.is_finite() {
+                out_l.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            *r = if out_r.is_finite() {
+                out_r.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
         }
     }
 
@@ -337,7 +488,7 @@ impl RigChain {
     fn advance_swap(&mut self) {
         if self.pending_pedals.is_some() {
             self.swap_gain -= self.swap_down;
-            if self.swap_gain <= 0.0 {
+            if self.swap_gain <= 1e-6 {
                 self.swap_gain = 0.0;
                 if let Some(next) = self.pending_pedals.take() {
                     let old = std::mem::replace(&mut self.pedals, next);
@@ -360,12 +511,14 @@ impl RigChain {
         }
     }
 
-    fn process_mono_section(&mut self, io: &mut [f32]) {
+    fn process_mono_section(&mut self, io: &mut [f32], start_q: f64, q_step: f64) {
         let p = self.params;
+        let met_cfg = self.metronome.config();
         for s in io.iter_mut() {
-            let gated = self.input_gate.process(*s * self.trim);
-            *s = self.pedals.process_pre(gated);
+            *s = self.input_gate.process(*s * self.trim);
         }
+        self.pedals
+            .process_pre_block(io, start_q, q_step, met_cfg, &mut self.plugins);
 
         if p.nam_enabled {
             self.run_nam(io);
@@ -582,6 +735,10 @@ mod tests {
         assert!(power(f0) > 50.0 * power(f0 * 48_000.0 / 44_100.0));
     }
 
+    #[expect(
+        clippy::unnecessary_box_returns,
+        reason = "Test helper passes boxed PedalChain directly into RigChain::set_pedals"
+    )]
     fn board(kinds: &[(&str, &str)]) -> Box<PedalChain> {
         let specs: Vec<_> = kinds
             .iter()
@@ -891,5 +1048,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn mid_block_pedal_swap_switches_at_zero_crossing_without_nan_leak() {
+        let sr = 48_000.0_f32;
+        let mut chain = RigChain::new(sr);
+        chain.set_output_open(true);
+        // Settle gate_gain to 1.0 first.
+        let mut warmup_l = vec![0.1_f32; 512];
+        let mut warmup_r = vec![0.0_f32; 512];
+        chain.process_stereo(&mut warmup_l, &mut warmup_r);
+
+        // Schedule a pedal swap and process a 512-sample block (> 192-sample dip).
+        chain.set_pedals(Box::new(PedalChain::build(&[], f64::from(sr))));
+        let mut left = vec![0.25_f32; 512];
+        let mut right = vec![0.0_f32; 512];
+        chain.process_stereo(&mut left, &mut right);
+
+        // The swap must complete mid-block and produce a zero crossing inside the block.
+        assert!(chain.take_retired_pedals().is_some());
+        let min_abs = left.iter().map(|s| s.abs()).fold(f32::INFINITY, f32::min);
+        assert!(
+            min_abs < 1e-4,
+            "expected dip-and-swap zero crossing mid-block, got min_abs={min_abs}"
+        );
+
+        // Non-finite inputs must never leak NaN to the output.
+        let mut nan_l = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.1];
+        let mut nan_r = vec![0.0_f32; 4];
+        chain.process_stereo(&mut nan_l, &mut nan_r);
+        assert!(nan_l.iter().all(|s| s.is_finite()));
+        assert!(nan_r.iter().all(|s| s.is_finite()));
     }
 }

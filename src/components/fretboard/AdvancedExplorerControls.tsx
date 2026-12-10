@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import type {
   AccidentalStyle,
   BebopBluesVariantId,
@@ -40,10 +40,11 @@ function PitchClassSelect({
   formatName = formatPitchClassName,
   onChange,
 }: PitchClassSelectProps) {
+  const selectId = useId();
   return (
-    <label className={styles.selectField}>
+    <label className={styles.selectField} htmlFor={selectId}>
       <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      <select id={selectId} value={value} onChange={(e) => onChange(Number(e.target.value))}>
         {pitchClasses.map((pc) => (
           <option key={pc} value={pc}>
             {formatName(pc, accidentalStyle)}
@@ -156,13 +157,16 @@ export function AdvancedHarmonicControls({
             options={symmetricOptions}
             value={activeSymmetricCollection}
             onChange={(colIdx) =>
-              onUpdateExplorer({ symmetricCollection: colIdx as 0 | 1 | 2 })
+              onUpdateExplorer({
+                symmetricCollection: colIdx as 0 | 1 | 2,
+                symmetricRootPc: undefined,
+              })
             }
           />
           <PitchClassSelect
             label={t('fretboard.root')}
             value={explorer.symmetricRootPc ?? activeSymmetricCollection}
-            pitchClasses={getSymmetricCollectionRoots(explorer.symmetricVariant, explorer.symmetricCollection)}
+            pitchClasses={getSymmetricCollectionRoots(explorer.symmetricVariant, activeSymmetricCollection)}
             accidentalStyle={explorer.accidentalStyle}
             formatName={formatSymmetricRootName}
             onChange={(symmetricRootPc) => onUpdateExplorer({ symmetricRootPc })}

@@ -162,7 +162,7 @@ export function getSymmetricCollectionRoots(
   collectionIndex: 0 | 1 | 2,
 ): number[] {
   const step = SYMMETRIC_SCALES[variant].distinctCollections;
-  const firstRoot = collectionIndex % step;
+  const firstRoot = ((collectionIndex % step) + step) % step;
   return Array.from({ length: 12 / step }, (_, i) => firstRoot + i * step);
 }
 
@@ -266,8 +266,10 @@ export function formatPitchClassName(
   return preferFlatsInAuto ? FLAT_NAMES[norm]! : SHARP_NAMES[norm]!;
 }
 
+/** Formats a symmetric-scale root pitch class, keeping F♯ preferred over G♭ in auto spelling. */
 export function formatSymmetricRootName(pc: number, style: AccidentalStyle = 'auto'): string {
-  return formatPitchClassName(pc, style, pc !== 6 && MAJOR_FLAT_ROOTS.has(pc));
+  const norm = ((pc % 12) + 12) % 12;
+  return formatPitchClassName(norm, style, norm !== 6 && MAJOR_FLAT_ROOTS.has(norm));
 }
 
 function getLetterIndexForNoteName(name: string): number {
@@ -582,11 +584,16 @@ export function normalizeHarmonicSelection(raw: unknown): HarmonicSelection {
     const maxCols = SYMMETRIC_SCALES[variant].distinctCollections;
     const rawCol = typeof r.collectionIndex === 'number' && Number.isFinite(r.collectionIndex) ? Math.round(r.collectionIndex) : 0;
     const collectionIndex = (((rawCol % maxCols) + maxCols) % maxCols) as 0 | 1 | 2;
+    const candidateRoot =
+      typeof r.rootPc === 'number' && Number.isFinite(r.rootPc) ? clampPc(r.rootPc) : undefined;
+    const validRoot =
+      candidateRoot !== undefined &&
+      getSymmetricCollectionRoots(variant, collectionIndex).includes(candidateRoot);
     return {
       kind: 'symmetric',
       variant,
       collectionIndex,
-      ...(typeof r.rootPc === 'number' && Number.isFinite(r.rootPc) ? { rootPc: clampPc(r.rootPc) } : {}),
+      ...(validRoot ? { rootPc: candidateRoot } : {}),
     };
   }
   if (r.kind === 'pentatonic') {

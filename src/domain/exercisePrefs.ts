@@ -35,7 +35,7 @@ import {
   OPEN_CHORDS,
 } from './openChords';
 import { RHYTHM_PATTERNS, type RhythmPatternId } from './rhythm';
-import { getSymmetricCollectionRoots } from './scaleCatalog';
+import { SYMMETRIC_SCALES, getSymmetricCollectionRoots } from './scaleCatalog';
 import {
   createDefaultBpmRampConfig,
   createDefaultPercentRampConfig,
@@ -505,8 +505,9 @@ function normalizeScaleExplorerPrefs(raw: unknown): ScaleExplorerPrefs {
     typeof s.symmetricVariant === 'string' && VALID_SYMMETRIC_SCALES.has(s.symmetricVariant)
       ? s.symmetricVariant
       : d.symmetricVariant;
+  const maxSymmetricCollection = SYMMETRIC_SCALES[symmetricVariant].distinctCollections - 1;
   const symmetricCollection = Math.round(
-    clampFinite(s.symmetricCollection, 0, 2, d.symmetricCollection),
+    clampFinite(s.symmetricCollection, 0, maxSymmetricCollection, d.symmetricCollection),
   ) as 0 | 1 | 2;
   const hasSymmetricRoot = s.symmetricRootPc !== undefined
     && getSymmetricCollectionRoots(symmetricVariant, symmetricCollection).includes(s.symmetricRootPc);

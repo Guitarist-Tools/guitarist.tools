@@ -6,7 +6,11 @@ import {
   buildHarmonicFromExplorerPrefs,
   buildMaskFromPrefs,
 } from '../../domain/fretboardExplorerHelpers';
-import { resolveHarmonicCollection } from '../../domain/scaleCatalog';
+import {
+  formatSymmetricRootName,
+  normalizeHarmonicSelection,
+  resolveHarmonicCollection,
+} from '../../domain/scaleCatalog';
 import { DEFAULT_BASS_TUNING_CONFIG } from '../../domain/tuning';
 import type { PracticeData } from '../../domain/types';
 import { I18nProvider } from '../../i18n/I18nProvider';
@@ -105,6 +109,25 @@ describe('FretboardExplorer helpers & rendering', () => {
     expect(chosen.degreeLabelByPc.get(symmetricRootPc)).toBe('1');
     expect(chosen.rootPc).toBe(symmetricRootPc);
     expect(resolve(symmetricRootPc - 1).rootPc).toBe(symmetricCollection);
+  });
+
+  it('normalizes out-of-range whole-tone collections, mismatched symmetric roots, and wrapped pitch classes', () => {
+    const wholeToneClamped = normalizeExercisePreferences({
+      scaleExplorer: { category: 'symmetric', symmetricVariant: 'whole-tone', symmetricCollection: 2, symmetricRootPc: 0 },
+    });
+    expect(wholeToneClamped.scaleExplorer.symmetricCollection).toBe(1);
+    expect(wholeToneClamped.scaleExplorer.symmetricRootPc).toBeUndefined();
+
+    expect(
+      normalizeHarmonicSelection({ kind: 'symmetric', variant: 'diminished-hw', collectionIndex: 0, rootPc: 6 }),
+    ).toEqual({ kind: 'symmetric', variant: 'diminished-hw', collectionIndex: 0, rootPc: 6 });
+    expect(
+      normalizeHarmonicSelection({ kind: 'symmetric', variant: 'diminished-hw', collectionIndex: 0, rootPc: 5 }),
+    ).toEqual({ kind: 'symmetric', variant: 'diminished-hw', collectionIndex: 0 });
+
+    expect(formatSymmetricRootName(13)).toBe('D♭');
+    expect(formatSymmetricRootName(-6)).toBe('F♯');
+    expect(formatSymmetricRootName(-6, 'flats')).toBe('G♭');
   });
 
   it('avoids duplicate last pair on horizontal position masks and supports 8-note positions', () => {

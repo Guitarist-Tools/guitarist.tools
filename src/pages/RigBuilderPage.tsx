@@ -21,6 +21,7 @@ import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { RigBoardView } from '../components/rig/RigBoardView';
 import { RigPresetCatalogModal } from '../components/rig/RigPresetCatalogModal';
 import { LiveInputPanel } from '../components/rig/LiveInputPanel';
+import { Tone3000Modal } from '../components/tabs/Tone3000Modal';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { showAppToast } from '../components/ui/AppToast';
@@ -75,6 +76,7 @@ export default function RigBuilderPage() {
   const [rigNameDraft, setRigNameDraft] = useState(activeSavedRig?.name ?? 'My Custom Rig');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [presetCatalogOpen, setPresetCatalogOpen] = useState(false);
+  const [t3kModalOpen, setT3kModalOpen] = useState(false);
   const [presetSheetOpen, setPresetSheetOpen] = useState(false);
   const [phoneRenameOpen, setPhoneRenameOpen] = useState(false);
   const [isPresetBusy, setIsPresetBusy] = useState(false);
@@ -312,6 +314,16 @@ export default function RigBuilderPage() {
       icon: 'library_music',
       onSelect: () => setPresetCatalogOpen(true),
     },
+    ...(isTone3000Available
+      ? [
+          {
+            id: 'tone3000',
+            label: 'Browse TONE3000…',
+            icon: 'cloud_download',
+            onSelect: () => setT3kModalOpen(true),
+          },
+        ]
+      : []),
     ...(canOverwriteActiveRig
       ? [
           {
@@ -536,51 +548,68 @@ export default function RigBuilderPage() {
           </div>
         ) : (
           <div className={styles.presetBar}>
-            <div className={styles.presetFields}>
-              <label className={styles.fieldCol}>
-                <span>
-                  {t('rig.presets')} ({visibleRigs.length})
-                </span>
-                <span className={styles.selectWrap}>
-                  <select
-                    value={activeSavedRig?.id ?? ''}
-                    onChange={(e) => handleSelectRig(e.target.value)}
-                  >
-                    {visibleUserRigs.length > 0 && (
-                      <optgroup label="User Presets">
-                        {visibleUserRigs.map((rig) => (
-                          <option key={rig.id} value={rig.id}>
-                            ★ {rig.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                    {visibleFactoryRigs.length > 0 && (
-                      <optgroup label="Factory Presets (Read-Only)">
-                        {visibleFactoryRigs.map((rig) => (
-                          <option key={rig.id} value={rig.id}>
-                            {rig.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                  <span className={`material-symbols-outlined ${styles.selectChevron}`} aria-hidden="true">
-                    expand_more
+            <div className={styles.presetRow}>
+              <div className={styles.presetBrowseGroup}>
+                <label className={styles.fieldCol}>
+                  <span>
+                    {t('rig.presets')} ({visibleRigs.length})
                   </span>
-                </span>
-              </label>
+                  <span className={styles.selectWrap}>
+                    <select
+                      value={activeSavedRig?.id ?? ''}
+                      onChange={(e) => handleSelectRig(e.target.value)}
+                    >
+                      {visibleUserRigs.length > 0 && (
+                        <optgroup label="User Presets">
+                          {visibleUserRigs.map((rig) => (
+                            <option key={rig.id} value={rig.id}>
+                              ★ {rig.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                      {visibleFactoryRigs.length > 0 && (
+                        <optgroup label="Factory Presets (Read-Only)">
+                          {visibleFactoryRigs.map((rig) => (
+                            <option key={rig.id} value={rig.id}>
+                              {rig.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      )}
+                    </select>
+                    <span className={`material-symbols-outlined ${styles.selectChevron}`} aria-hidden="true">
+                      expand_more
+                    </span>
+                  </span>
+                </label>
 
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="library_music"
-                title="Browse, search, and preview all saved rig presets"
-                onClick={() => setPresetCatalogOpen(true)}
-              >
-                Catalog
-              </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="library_music"
+                  title="Browse, search, and preview all saved rig presets"
+                  onClick={() => setPresetCatalogOpen(true)}
+                >
+                  Catalog
+                </Button>
 
+                {isTone3000Available && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon="cloud_download"
+                    aria-label="Browse TONE3000 library"
+                    title="Browse and audition community NAM full rigs, amp captures, and cabinet IRs from TONE3000"
+                    onClick={() => setT3kModalOpen(true)}
+                  >
+                    TONE3000…
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className={styles.presetRow}>
               <label className={`${styles.fieldCol} ${styles.fieldColName}`}>
                 <span>{t('rig.rigName')}</span>
                 <input
@@ -600,69 +629,69 @@ export default function RigBuilderPage() {
                   }}
                 />
               </label>
-            </div>
 
-            <div className={styles.presetActions}>
-              <Button
-                variant={canOverwriteActiveRig ? 'primary' : 'secondary'}
-                size="sm"
-                icon="save"
-                disabled={!canOverwriteActiveRig || isPresetBusy}
-                title={
-                  canOverwriteActiveRig
-                    ? `Overwrite user preset "${activeSavedRig?.name}"`
-                    : 'Factory presets are read-only — use Save As New'
-                }
-                onClick={() => void handleSaveCurrent()}
-              >
-                {t('rig.saveRig')}
-              </Button>
-              <Button
-                variant={canOverwriteActiveRig ? 'secondary' : 'primary'}
-                size="sm"
-                icon="content_copy"
-                disabled={isPresetBusy}
-                onClick={() => void handleSaveAsNew()}
-              >
-                {t('rig.saveAsNew')}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="upload_file"
-                disabled={isPresetBusy}
-                title="Import a Rig Preset JSON (compatible with standalone rig)"
-                onClick={() => importInputRef.current?.click()}
-              >
-                Import
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="download"
-                title={
-                  isTone3000Available
-                    ? 'Export Rig Preset JSON (embeds TONE3000 IDs)'
-                    : 'Export Rig Preset JSON'
-                }
-                onClick={handleExportJson}
-              >
-                Export
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                icon="delete"
-                disabled={!canDeleteActiveRig || isPresetBusy}
-                title={
-                  canDeleteActiveRig
-                    ? 'Delete this user preset'
-                    : 'Factory presets cannot be deleted'
-                }
-                onClick={() => setConfirmDeleteOpen(true)}
-              >
-                {t('common.delete')}
-              </Button>
+              <div className={styles.presetActions}>
+                <Button
+                  variant={canOverwriteActiveRig ? 'primary' : 'secondary'}
+                  size="sm"
+                  icon="save"
+                  disabled={!canOverwriteActiveRig || isPresetBusy}
+                  title={
+                    canOverwriteActiveRig
+                      ? `Overwrite user preset "${activeSavedRig?.name}"`
+                      : 'Factory presets are read-only — use Save As New'
+                  }
+                  onClick={() => void handleSaveCurrent()}
+                >
+                  {t('rig.saveRig')}
+                </Button>
+                <Button
+                  variant={canOverwriteActiveRig ? 'secondary' : 'primary'}
+                  size="sm"
+                  icon="content_copy"
+                  disabled={isPresetBusy}
+                  onClick={() => void handleSaveAsNew()}
+                >
+                  {t('rig.saveAsNew')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="upload_file"
+                  disabled={isPresetBusy}
+                  title="Import a Rig Preset JSON (compatible with standalone rig)"
+                  onClick={() => importInputRef.current?.click()}
+                >
+                  Import
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="download"
+                  title={
+                    isTone3000Available
+                      ? 'Export Rig Preset JSON (embeds TONE3000 IDs)'
+                      : 'Export Rig Preset JSON'
+                  }
+                  onClick={handleExportJson}
+                >
+                  Export
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon="delete"
+                  disabled={!canDeleteActiveRig || isPresetBusy}
+                  title={
+                    canDeleteActiveRig
+                      ? 'Delete this user preset'
+                      : 'Factory presets cannot be deleted'
+                  }
+                  onClick={() => setConfirmDeleteOpen(true)}
+                >
+                  {t('common.delete')}
+                </Button>
+              </div>
             </div>
           </div>
         )}
@@ -724,7 +753,6 @@ export default function RigBuilderPage() {
       <RigBoardView
         board={data.pedalboard}
         namStatus={namStatus}
-        auditionControls={auditionControls}
         onChangeBoard={setPedalboard}
       />
 
@@ -736,6 +764,18 @@ export default function RigBuilderPage() {
         onSelectRig={handleSelectRig}
         onClose={() => setPresetCatalogOpen(false)}
       />
+
+      {isTone3000Available && (
+        <Tone3000Modal
+          open={t3kModalOpen}
+          initialFormat="nam"
+          board={data.pedalboard}
+          engineStatus={namStatus}
+          auditionControls={auditionControls}
+          onChangeBoard={setPedalboard}
+          onClose={() => setT3kModalOpen(false)}
+        />
+      )}
 
       <MobileActionSheet
         open={presetSheetOpen}

@@ -57,10 +57,24 @@
   /* Saved Rig Preset Bar */
   .presetBar {
     display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .presetRow {
+    display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: var(--space-3);
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .presetBrowseGroup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--space-2);
+    min-inline-size: 0;
   }
 
   .presetFields {
@@ -68,7 +82,7 @@
     flex-wrap: wrap;
     align-items: flex-end;
     gap: var(--space-2);
-    flex: 1 1 24rem;
+    flex: 1 1 20rem;
     min-inline-size: 0;
   }
 

@@ -178,96 +178,98 @@ export function RigPresetCatalogModal({
           </div>
         </search>
 
-        {filteredRigs.length === 0 ? (
-          <div className={styles.emptyState}>
-            <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
-              search_off
-            </span>
-            <p className={styles.emptyTitle}>No matching rig presets</p>
-            <p className={styles.emptySub}>Try a different search term or reset the category filter.</p>
-            {(query || filter !== 'all') && (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setQuery('');
-                  setFilter('all');
-                }}
-              >
-                Reset Filters
-              </Button>
-            )}
-          </div>
-        ) : (
-          <ul className={styles.grid} aria-label="Rig presets">
-            {filteredRigs.map((rig) => {
-              const isActive = rig.id === activeRigId;
-              const isPreviewing = rig.id === previewingId;
-              const category = classifyRigPresetCategory(rig);
-              const hasT3k = Boolean(rig.board.nam.modelTone3000 || rig.board.nam.irTone3000);
-              const chainSummary = formatChainSummary(rig.board);
-
-              return (
-                <li
-                  key={rig.id}
-                  className={`${styles.card} ${isActive ? styles.cardActive : ''} ${
-                    isPreviewing ? styles.cardPreviewing : ''
-                  }`}
+        <div className={styles.resultsViewport}>
+          {filteredRigs.length === 0 ? (
+            <div className={styles.emptyState}>
+              <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
+                search_off
+              </span>
+              <p className={styles.emptyTitle}>No matching rig presets</p>
+              <p className={styles.emptySub}>Try a different search term or reset the category filter.</p>
+              {(query || filter !== 'all') && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setQuery('');
+                    setFilter('all');
+                  }}
                 >
-                  <div className={styles.cardTop}>
-                    <div className={styles.cardTitleGroup}>
-                      <div className={styles.cardTitleRow}>
-                        <span className={styles.cardName}>{rig.name}</span>
-                        {isActive && <Badge tone="success">Active</Badge>}
-                        {!rig.isFactory && <Badge tone="accent">User</Badge>}
+                  Reset Filters
+                </Button>
+              )}
+            </div>
+          ) : (
+            <ul className={styles.grid} aria-label="Rig presets">
+              {filteredRigs.map((rig) => {
+                const isActive = rig.id === activeRigId;
+                const isPreviewing = rig.id === previewingId;
+                const category = classifyRigPresetCategory(rig);
+                const hasT3k = Boolean(rig.board.nam.modelTone3000 || rig.board.nam.irTone3000);
+                const chainSummary = formatChainSummary(rig.board);
+
+                return (
+                  <li
+                    key={rig.id}
+                    className={`${styles.card} ${isActive ? styles.cardActive : ''} ${
+                      isPreviewing ? styles.cardPreviewing : ''
+                    }`}
+                  >
+                    <div className={styles.cardTop}>
+                      <div className={styles.cardTitleGroup}>
+                        <div className={styles.cardTitleRow}>
+                          <span className={styles.cardName}>{rig.name}</span>
+                          {isActive && <Badge tone="success">Active</Badge>}
+                          {!rig.isFactory && <Badge tone="accent">User</Badge>}
+                        </div>
+                        <p className={styles.cardTone}>{summarizeRigTone(rig)}</p>
                       </div>
-                      <p className={styles.cardTone}>{summarizeRigTone(rig)}</p>
                     </div>
-                  </div>
 
-                  <p className={`${styles.cardChain} mono-tabular`} title={chainSummary}>
-                    {chainSummary}
-                  </p>
+                    <p className={`${styles.cardChain} mono-tabular`} title={chainSummary}>
+                      {chainSummary}
+                    </p>
 
-                  <div className={styles.cardBottom}>
-                    <div className={styles.cardBadges}>
-                      <span className={styles.metaPill}>{CATEGORY_LABELS[category]}</span>
-                      {hasT3k && (
-                        <span className={styles.metaPill}>
-                          <span className="material-symbols-outlined" aria-hidden="true">
-                            cloud_done
+                    <div className={styles.cardBottom}>
+                      <div className={styles.cardBadges}>
+                        <span className={styles.metaPill}>{CATEGORY_LABELS[category]}</span>
+                        {hasT3k && (
+                          <span className={styles.metaPill}>
+                            <span className="material-symbols-outlined" aria-hidden="true">
+                              cloud_done
+                            </span>
+                            TONE3000
                           </span>
-                          TONE3000
-                        </span>
-                      )}
-                    </div>
+                        )}
+                      </div>
 
-                    <div className={styles.cardActions}>
-                      <Button
-                        variant={isPreviewing ? 'secondary' : 'ghost'}
-                        size="sm"
-                        icon="hearing"
-                        aria-label={`Preview ${rig.name}`}
-                        onClick={() => handlePreview(rig)}
-                      >
-                        Preview
-                      </Button>
-                      <Button
-                        variant={isActive ? 'secondary' : 'primary'}
-                        size="sm"
-                        icon={isActive ? 'check' : 'tune'}
-                        aria-label={`Load ${rig.name}`}
-                        onClick={() => handlePick(rig)}
-                      >
-                        {isActive ? 'Loaded' : 'Load Rig'}
-                      </Button>
+                      <div className={styles.cardActions}>
+                        <Button
+                          variant={isPreviewing ? 'secondary' : 'ghost'}
+                          size="sm"
+                          icon="hearing"
+                          aria-label={`Preview ${rig.name}`}
+                          onClick={() => handlePreview(rig)}
+                        >
+                          Preview
+                        </Button>
+                        <Button
+                          variant={isActive ? 'secondary' : 'primary'}
+                          size="sm"
+                          icon={isActive ? 'check' : 'tune'}
+                          aria-label={`Load ${rig.name}`}
+                          onClick={() => handlePick(rig)}
+                        >
+                          {isActive ? 'Loaded' : 'Load Rig'}
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </div>
     </ModalDialog>
   );

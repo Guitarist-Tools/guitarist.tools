@@ -7,9 +7,11 @@ import {
   type SavedRigPreset,
 } from '../../domain/pedalboard';
 import type { RigAuditionControls } from '../../audio/guitarSynth';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { usePractice } from '../../state/store';
 import { RigBoardView } from '../rig/RigBoardView';
 import { Button, ModalDialog } from '../ui/Primitives';
+import { Tone3000Modal } from './Tone3000Modal';
 import rigStyles from '../rig/RigBuilder.module.css';
 
 interface PedalboardModalProps {
@@ -38,8 +40,10 @@ export function PedalboardModal({
   onClose,
 }: PedalboardModalProps) {
   const { data, selectRigPreset, saveRigPreset } = usePractice();
+  const { isTone3000Available } = getRuntimeCapabilities();
   const [newRigName, setNewRigName] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [t3kOpen, setT3kOpen] = useState(false);
 
   const resolvedAuditionControls = useMemo<RigAuditionControls>(
     () =>
@@ -70,17 +74,22 @@ export function PedalboardModal({
     setSavedNotice(`Saved "${trimmed}" to your rigs.`);
   };
 
+  const handleClose = () => {
+    setT3kOpen(false);
+    onClose();
+  };
+
   return (
     <ModalDialog
       open={open}
       title="Guitar Rig & Stompbox Pedalboard"
       size="xl"
-      onClose={onClose}
+      onClose={handleClose}
       footer={
         <>
           <Link
             to="/rig-builder"
-            onClick={onClose}
+            onClick={handleClose}
             style={{
               marginInlineEnd: 'auto',
               fontSize: 'var(--text-xs)',
@@ -96,7 +105,7 @@ export function PedalboardModal({
           <Button variant="secondary" size="sm" icon="electric_bolt" onClick={onAuditionRiff}>
             Test Riff
           </Button>
-          <Button variant="primary" size="sm" onClick={onClose}>
+          <Button variant="primary" size="sm" onClick={handleClose}>
             Done
           </Button>
         </>
@@ -104,57 +113,72 @@ export function PedalboardModal({
     >
       <div className={rigStyles.page}>
         <div className={rigStyles.presetBar}>
-          <div className={rigStyles.presetFields}>
-            <label className={rigStyles.fieldCol}>
-              <span>Load Saved Rig</span>
-              <span className={rigStyles.selectWrap}>
-                <select
-                  value={data.activeRigId ?? ''}
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      selectRigPreset(e.target.value);
-                      setSavedNotice(null);
+          <div className={rigStyles.presetRow}>
+            <div className={rigStyles.presetFields}>
+              <label className={rigStyles.fieldCol}>
+                <span>Load Saved Rig</span>
+                <span className={rigStyles.selectWrap}>
+                  <select
+                    value={data.activeRigId ?? ''}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        selectRigPreset(e.target.value);
+                        setSavedNotice(null);
+                      }
+                    }}
+                  >
+                    {data.savedRigs.map((rig) => (
+                      <option key={rig.id} value={rig.id}>
+                        {rig.name}
+                      </option>
+                    ))}
+                  </select>
+                  <span className={`material-symbols-outlined ${rigStyles.selectChevron}`} aria-hidden="true">
+                    expand_more
+                  </span>
+                </span>
+              </label>
+
+              <label className={`${rigStyles.fieldCol} ${rigStyles.fieldColName}`}>
+                <span>Save Current Setup as New Preset</span>
+                <input
+                  type="text"
+                  value={newRigName}
+                  placeholder="Name new preset (e.g. Studio Lead)…"
+                  onChange={(e) => setNewRigName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleQuickSave();
                     }
                   }}
+                />
+              </label>
+            </div>
+
+            <div className={rigStyles.presetActions}>
+              {isTone3000Available && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="cloud_download"
+                  aria-label="Browse TONE3000 library"
+                  onClick={() => setT3kOpen(true)}
                 >
-                  {data.savedRigs.map((rig) => (
-                    <option key={rig.id} value={rig.id}>
-                      {rig.name}
-                    </option>
-                  ))}
-                </select>
-                <span className={`material-symbols-outlined ${rigStyles.selectChevron}`} aria-hidden="true">
-                  expand_more
-                </span>
-              </span>
-            </label>
-
-            <label className={`${rigStyles.fieldCol} ${rigStyles.fieldColName}`}>
-              <span>Save Current Setup as New Preset</span>
-              <input
-                type="text"
-                value={newRigName}
-                placeholder="Name new preset (e.g. Studio Lead)…"
-                onChange={(e) => setNewRigName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleQuickSave();
-                  }
-                }}
-              />
-            </label>
+                  TONE3000…
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="save"
+                disabled={!newRigName.trim()}
+                onClick={handleQuickSave}
+              >
+                Save Preset
+              </Button>
+            </div>
           </div>
-
-          <Button
-            variant="secondary"
-            size="sm"
-            icon="save"
-            disabled={!newRigName.trim()}
-            onClick={handleQuickSave}
-          >
-            Save Preset
-          </Button>
         </div>
 
         {savedNotice && (
@@ -166,9 +190,20 @@ export function PedalboardModal({
         <RigBoardView
           board={board}
           namStatus={namStatus}
-          auditionControls={resolvedAuditionControls}
           onChangeBoard={onChange}
         />
+
+        {isTone3000Available && (
+          <Tone3000Modal
+            open={open && t3kOpen}
+            initialFormat="nam"
+            board={board}
+            engineStatus={namStatus}
+            auditionControls={resolvedAuditionControls}
+            onChangeBoard={onChange}
+            onClose={() => setT3kOpen(false)}
+          />
+        )}
       </div>
     </ModalDialog>
   );

@@ -3,11 +3,14 @@ import { getRigVoicing, type PedalboardConfig } from '../../domain/pedalboard';
 import type { RigAuditionControls } from '../../audio/guitarSynth';
 import {
   clearAuditionCaches,
+  listCabinetIrs,
+  listNamProfiles,
   registerAuditionCabinetIr,
   registerAuditionNamJson,
   saveCabinetIrBytes,
   saveNamJson,
 } from '../../audio/namLibraryDb';
+import { broadcastRigAssetsUpdated } from '../../sync/rigAssetSync';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import {
   cancelT3kSignIn,
@@ -48,14 +51,14 @@ import styles from './Tone3000Modal.module.css';
 
 interface Tone3000ModalProps {
   open: boolean;
-  initialFormat: T3kFormatFilter;
+  initialFormat?: T3kFormatFilter;
   board: PedalboardConfig;
   engineStatus?: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
-  savedNamIds: Set<string>;
-  savedIrIds: Set<string>;
+  savedNamIds?: Set<string>;
+  savedIrIds?: Set<string>;
   auditionControls?: RigAuditionControls;
   onChangeBoard: (next: PedalboardConfig) => void;
-  onLibraryChanged: () => Promise<void>;
+  onLibraryChanged?: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -142,16 +145,43 @@ function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): 
 
 export function Tone3000Modal({
   open,
-  initialFormat,
+  initialFormat = 'nam',
   board,
   engineStatus,
-  savedNamIds,
-  savedIrIds,
+  savedNamIds: savedNamIdsProp,
+  savedIrIds: savedIrIdsProp,
   auditionControls,
   onChangeBoard,
   onLibraryChanged,
   onClose,
 }: Tone3000ModalProps) {
+  const [internalSavedNamIds, setInternalSavedNamIds] = useState<Set<string>>(() => new Set());
+  const [internalSavedIrIds, setInternalSavedIrIds] = useState<Set<string>>(() => new Set());
+  const savedNamIds = savedNamIdsProp ?? internalSavedNamIds;
+  const savedIrIds = savedIrIdsProp ?? internalSavedIrIds;
+
+  const refreshSavedLibrary = useCallback(async () => {
+    const [profiles, irs] = await Promise.all([listNamProfiles(), listCabinetIrs()]);
+    setInternalSavedNamIds(new Set(profiles.map((p) => p.id)));
+    setInternalSavedIrIds(new Set(irs.map((ir) => ir.id)));
+    if (onLibraryChanged) {
+      await onLibraryChanged();
+    }
+    broadcastRigAssetsUpdated();
+  }, [onLibraryChanged]);
+
+  useEffect(() => {
+    if (!open || (savedNamIdsProp && savedIrIdsProp)) return;
+    let active = true;
+    void Promise.all([listNamProfiles(), listCabinetIrs()]).then(([profiles, irs]) => {
+      if (!active) return;
+      setInternalSavedNamIds(new Set(profiles.map((p) => p.id)));
+      setInternalSavedIrIds(new Set(irs.map((ir) => ir.id)));
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, savedIrIdsProp, savedNamIdsProp]);
   const [config, setConfig] = useState<T3kConfig>({ publishableKey: '', redirectUri: '' });
   const [showSettings, setShowSettings] = useState(false);
   const [user, setUser] = useState<T3kUser | null>(null);
@@ -506,7 +536,7 @@ export function Tone3000Modal({
             tone3000SavedIrId(model.id),
             assetRef,
           );
-          await onLibraryChanged();
+          await refreshSavedLibrary();
           if (!openRef.current || epoch !== authEpochRef.current) return false;
           const currentBoard = boardRef.current;
           commitBoardChange({
@@ -577,7 +607,7 @@ export function Tone3000Modal({
             tone3000SavedNamId(model.id),
             assetRef,
           );
-          await onLibraryChanged();
+          await refreshSavedLibrary();
           if (!openRef.current || epoch !== authEpochRef.current) return false;
           const currentBoard = boardRef.current;
           commitBoardChange({

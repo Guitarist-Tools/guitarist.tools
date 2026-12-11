@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { selectNamProfile, type PedalboardConfig } from '../../domain/pedalboard';
 import type { NamProfileMetadata } from '../../domain/namBuiltins';
 import {
@@ -10,14 +10,11 @@ import {
   saveUploadedNamFile,
   type StoredIrMeta,
 } from '../../audio/namLibraryDb';
-import type { T3kFormatFilter } from '../../audio/tone3000Client';
-import type { RigAuditionControls } from '../../audio/guitarSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
 import { Badge, Button, ModalDialog } from '../ui/Primitives';
 import { RotaryKnob } from '../rig/RotaryKnob';
-import { Tone3000Modal } from './Tone3000Modal';
 import styles from './PedalboardModal.module.css';
 
 type PendingAssetDelete =
@@ -28,8 +25,6 @@ interface NamAmpPanelProps {
   board: PedalboardConfig;
   engineStatus: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
   activeSection?: 'amp' | 'cab' | 'all';
-  defaultTone3000Format?: T3kFormatFilter;
-  auditionControls?: RigAuditionControls;
   onChangeBoard: (next: PedalboardConfig) => void;
 }
 
@@ -38,8 +33,6 @@ export function NamAmpPanel({
   board,
   engineStatus,
   activeSection = 'all',
-  defaultTone3000Format = 'nam',
-  auditionControls,
   onChangeBoard,
 }: NamAmpPanelProps) {
   const { t } = useI18n();
@@ -50,10 +43,6 @@ export function NamAmpPanel({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingAssetDelete | null>(null);
   const [isDeletingAsset, setIsDeletingAsset] = useState(false);
-  const [t3kModal, setT3kModal] = useState<{ open: boolean; format: T3kFormatFilter }>({
-    open: false,
-    format: 'nam',
-  });
   const namInputRef = useRef<HTMLInputElement | null>(null);
   const irInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -79,9 +68,6 @@ export function NamAmpPanel({
       window.removeEventListener(SYNC_RIG_ASSETS_UPDATED_EVENT, onAssetsUpdated);
     };
   }, [reloadLibrary]);
-
-  const savedNamIds = useMemo(() => new Set(profiles.map((p) => p.id)), [profiles]);
-  const savedIrIds = useMemo(() => new Set(irs.map((ir) => ir.id)), [irs]);
 
   const updateNam = (patch: Partial<PedalboardConfig['nam']>) => {
     onChangeBoard({ ...board, nam: { ...nam, ...patch } });
@@ -237,17 +223,6 @@ export function NamAmpPanel({
             </div>
 
             <div className={styles.toolbarGroup}>
-              {isTone3000Available && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="cloud_download"
-                  aria-label="Browse TONE3000 library"
-                  onClick={() => setT3kModal({ open: true, format: defaultTone3000Format })}
-                >
-                  TONE3000…
-                </Button>
-              )}
               <Button variant="primary" size="sm" icon="upload_file" onClick={() => namInputRef.current?.click()}>
                 Load Custom .nam
               </Button>
@@ -259,7 +234,7 @@ export function NamAmpPanel({
             {isTone3000Available ? (
               <>
                 {' '}
-                Browse captures via <strong>TONE3000…</strong> or import files from{' '}
+                Use <strong>TONE3000…</strong> above to install captures, or import local files from{' '}
                 <a href="https://www.tone3000.com/" target="_blank" rel="noreferrer" className={styles.namLink}>
                   TONE3000
                 </a>{' '}
@@ -434,17 +409,6 @@ export function NamAmpPanel({
               </button>
             </div>
             <div className={styles.toolbarGroup}>
-              {!showAmp && isTone3000Available && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="cloud_download"
-                  aria-label="Browse TONE3000 library"
-                  onClick={() => setT3kModal({ open: true, format: defaultTone3000Format })}
-                >
-                  TONE3000…
-                </Button>
-              )}
               <Button variant="secondary" size="sm" icon="speaker" onClick={() => irInputRef.current?.click()}>
                 Load Custom .wav IR
               </Button>
@@ -518,21 +482,6 @@ export function NamAmpPanel({
         <div className={styles.namError} role="alert">
           {uploadError ?? engineStatus.message}
         </div>
-      )}
-
-      {isTone3000Available && (
-        <Tone3000Modal
-          open={t3kModal.open}
-          initialFormat={t3kModal.format}
-          board={board}
-          engineStatus={engineStatus}
-          savedNamIds={savedNamIds}
-          savedIrIds={savedIrIds}
-          auditionControls={auditionControls}
-          onChangeBoard={onChangeBoard}
-          onLibraryChanged={reloadLibrary}
-          onClose={() => setT3kModal((cur) => ({ ...cur, open: false }))}
-        />
       )}
 
       <ModalDialog

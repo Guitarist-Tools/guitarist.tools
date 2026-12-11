@@ -168,9 +168,9 @@ export function initJamShowcase(): void {
 }
 
 const PHONE_RIG_PRESETS: Readonly<Record<string, { readonly name: string; readonly cab: string }>> = {
-  clean: { name: 'Deluxe Reverb Clean', cab: '2×12 Jensen IR · Spring Reverb' },
-  highgain: { name: '5150 III High-Gain', cab: '4×12 Mesa V30 IR · Noise Gate' },
-  bass: { name: 'Ampeg SVT Classic', cab: '8×10 Bass Cab IR · Opto Comp' },
+  clean: { name: 'Deluxe Reverb', cab: '2×12 IR · Spring' },
+  highgain: { name: '5150 III High-Gain', cab: '4×12 V30 · Gate' },
+  bass: { name: 'Ampeg SVT Classic', cab: '8×10 IR · Comp' },
 };
 
 export function initMobileAmpPreview(): void {

@@ -782,6 +782,8 @@ export function RhythmSyncMonitor({
               variant={justLogged ? 'primary' : 'secondary'}
               size="md"
               icon={justLogged ? 'check' : 'bookmark_add'}
+              className="mono-tabular"
+              style={{ minInlineSize: '7.4rem' }}
               onClick={handleLogBpm}
             >
               {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}

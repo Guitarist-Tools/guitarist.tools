@@ -451,24 +451,35 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <UpdateBanner />
 
-        {globalRigEnabled && (
-          <Suspense fallback={null}>
-            <GlobalRigBridge
-              activeRigId={activeGlobalRigId}
-              pedalboard={data.pedalboard}
-              savedRigs={data.savedRigs}
-              showStatusBar={
-                !mobileImmersive &&
-                !location.pathname.startsWith('/rig-builder') &&
-                !(isPhone && location.pathname.startsWith('/track-extraction'))
+        {globalRigEnabled && (() => {
+          const showGlobalRigBar =
+            !mobileImmersive &&
+            !location.pathname.startsWith('/rig-builder') &&
+            !(isPhone && location.pathname.startsWith('/track-extraction'));
+          return (
+            <Suspense
+              fallback={
+                showGlobalRigBar ? (
+                  <div
+                    className={`${styles.globalRigBar} ${styles.globalRigBarNeutral} ${styles.globalRigBarPlaceholder}`}
+                    aria-hidden="true"
+                  />
+                ) : null
               }
-              skipBoardSync={location.pathname.startsWith('/rig-builder')}
-              onBypass={handleBypassGlobalRig}
-              onExternalStop={() => setGlobalRigEnabled(false)}
-              onOpenRigBuilder={(e) => handleGuardedNavClick(e, '/rig-builder')}
-            />
-          </Suspense>
-        )}
+            >
+              <GlobalRigBridge
+                activeRigId={activeGlobalRigId}
+                pedalboard={data.pedalboard}
+                savedRigs={data.savedRigs}
+                showStatusBar={showGlobalRigBar}
+                skipBoardSync={location.pathname.startsWith('/rig-builder')}
+                onBypass={handleBypassGlobalRig}
+                onExternalStop={() => setGlobalRigEnabled(false)}
+                onOpenRigBuilder={(e) => handleGuardedNavClick(e, '/rig-builder')}
+              />
+            </Suspense>
+          );
+        })()}
 
         <main
           id="main-content"

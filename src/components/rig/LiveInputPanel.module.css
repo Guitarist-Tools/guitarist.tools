@@ -134,6 +134,12 @@
     background: var(--status-danger);
   }
 
+  .alertSlot {
+    min-block-size: 1.35rem;
+    display: flex;
+    align-items: center;
+  }
+
   .alert {
     margin: 0;
     font-size: var(--text-sm);

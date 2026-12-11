@@ -169,6 +169,7 @@ export function RigBlockInspector({
             variant={pedal.enabled ? 'primary' : 'secondary'}
             size="sm"
             icon="power_settings_new"
+            className={styles.inspectorPowerBtn}
             onClick={() => onChangeBoard(togglePedalBypass(board, pedal.id))}
           >
             {pedal.enabled ? 'Engaged' : 'Bypassed'}
@@ -177,6 +178,7 @@ export function RigBlockInspector({
             variant="secondary"
             size="sm"
             icon="swap_horiz"
+            className={styles.inspectorSlotBtn}
             onClick={() => onChangeBoard(togglePedalPosition(board, pedal.id))}
             title="Move block between Front of Amp (Pre) and FX Loop (Post)"
           >

@@ -107,7 +107,6 @@
     background: color-mix(in oklab, var(--accent-primary) 16%, var(--surface-raised));
     border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-subtle));
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .canvasBox {
@@ -229,5 +228,13 @@
   .armBtn:hover {
     color: var(--text-primary);
     border-color: var(--border-strong);
+  }
+
+  @media (pointer: coarse) {
+    .shapeBtn,
+    .durBtn,
+    .armBtn {
+      min-block-size: var(--target-size);
+    }
   }
 }

@@ -103,6 +103,21 @@
     color: var(--btn-primary-text);
   }
 
+  .toolBtnActive {
+    background: var(--accent-soft);
+    border-color: color-mix(in oklab, var(--accent-primary) 50%, var(--border-subtle));
+    color: var(--accent-primary);
+  }
+
+  .listenBtn {
+    min-inline-size: 9.2rem;
+  }
+
+  .livePitchBadge {
+    min-inline-size: 13.5rem;
+    justify-content: center;
+  }
+
   .subControlRow {
     display: flex;
     flex-wrap: wrap;
@@ -657,6 +672,14 @@
 
     .tabClefCol {
       inline-size: 2.2rem;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .toolBtn,
+    .chipBtn,
+    .compactSelect {
+      min-block-size: var(--target-size);
     }
   }
 }

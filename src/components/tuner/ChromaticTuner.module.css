@@ -81,6 +81,8 @@
   .noteName {
     font-size: clamp(3rem, 2.2rem + 3vw, 4.5rem);
     font-weight: var(--weight-extrabold);
+    min-inline-size: 2.2ch;
+    text-align: center;
   }
 
   .readoutBox[data-tone='good'] .noteName {

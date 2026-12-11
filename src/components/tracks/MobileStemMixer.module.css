@@ -45,19 +45,28 @@
   }
 
   .audioStatusBanner {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline: var(--space-2);
+    z-index: 4;
     padding: 0.35rem 0.65rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
-    background: var(--surface-panel);
+    background: color-mix(in oklab, var(--surface-panel) 94%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     color: var(--text-secondary);
     font-size: var(--text-xs);
     text-align: center;
+    pointer-events: none;
+    box-shadow: var(--shadow-sm);
   }
 
   .audioStatusError {
     border-color: color-mix(in oklab, var(--status-danger) 55%, var(--border-subtle));
     background: var(--status-danger-soft);
     color: var(--status-danger);
+    pointer-events: auto;
   }
 
   .portraitHeaderActions {
@@ -169,10 +178,10 @@
     border-color: var(--accent-primary);
     background: color-mix(in oklab, var(--accent-primary) 16%, var(--surface-panel));
     color: var(--accent-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .faderRack {
+    position: relative;
     display: flex;
     align-items: stretch;
     gap: 0.35rem;
@@ -306,6 +315,11 @@
     --icon-size: 1rem;
   }
 
+  .pinClearBtnHidden {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
   .transportDock {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
@@ -320,6 +334,7 @@
     justify-content: center;
     gap: 0.25rem;
     justify-self: start;
+    min-inline-size: 4.4rem;
     min-block-size: max(2.4rem, var(--target-size));
     padding-inline: 0.65rem;
     border-radius: 999px;
@@ -328,6 +343,7 @@
     color: var(--text-secondary);
     font-size: 0.75rem;
     font-weight: var(--weight-semibold);
+    white-space: nowrap;
     cursor: pointer;
   }
 
@@ -542,10 +558,6 @@
       align-items: center;
       justify-content: space-between;
       gap: 0.35rem 0.5rem;
-    }
-
-    .audioStatusBanner {
-      flex: 1 0 100%;
     }
 
     .topBar {

@@ -3,7 +3,10 @@
     position: relative;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: var(--space-1);
+    min-inline-size: 6.4rem;
+    white-space: nowrap;
   }
 
   .statusDot {

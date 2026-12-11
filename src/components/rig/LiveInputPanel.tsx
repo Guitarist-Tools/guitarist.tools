@@ -476,11 +476,18 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
           </div>
         )}
 
-        {/* Only render an alert line on actual errors or clipping/hot-input warnings */}
-        {alert && (
-          <p className={`${styles.alert} ${alert.danger ? styles.alertDanger : styles.alertWarn}`} aria-live="polite">
-            {alert.text}
-          </p>
+        {/* Reserve stable alert slot while live monitoring is active so clipping/hot warnings never bounce the pedalboard */}
+        {(isOn || alert) && (
+          <div className={styles.alertSlot}>
+            {alert && (
+              <p
+                className={`${styles.alert} ${alert.danger ? styles.alertDanger : styles.alertWarn}`}
+                aria-live="polite"
+              >
+                {alert.text}
+              </p>
+            )}
+          </div>
         )}
       </div>
 
@@ -492,11 +499,11 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
         }}
         footer={
           <>
-            <Button variant="primary" onClick={() => rig.confirmHeadphones()}>
-              {t('rig.live.headphonesConfirm')}
-            </Button>
             <Button variant="secondary" autoFocus onClick={() => void rig.stop()}>
               {t('common.cancel')}
+            </Button>
+            <Button variant="primary" onClick={() => rig.confirmHeadphones()}>
+              {t('rig.live.headphonesConfirm')}
             </Button>
           </>
         }

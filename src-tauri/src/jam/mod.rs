@@ -7,7 +7,10 @@ mod setup;
 
 use serde::{Deserialize, Serialize};
 
-use crate::models_manager::{MAGENTA_MRT3_MODEL_ID, MAGENTA_MRT3_Q4_MODEL_ID};
+use crate::models_manager::{
+    MAGENTA_MRT3_MIXED_MODEL_ID, MAGENTA_MRT3_MODEL_ID, MAGENTA_MRT3_Q4_MODEL_ID,
+    MAGENTA_MRT3_Q6_MODEL_ID, MAGENTA_MRT3_Q8_CB8_MODEL_ID,
+};
 
 pub use manager::JamEngineManager;
 
@@ -16,7 +19,7 @@ pub const MRT3_FRAME_SAMPLES: usize = 1920;
 pub const MRT3_CHANNELS: usize = 2;
 pub const MRT3_FRAME_FLOATS: usize = MRT3_FRAME_SAMPLES * MRT3_CHANNELS;
 
-const APPLE_SILICON_REQUIREMENT: &str = "Real-time Magenta MRT3 requires an Apple Silicon Mac (M1 Pro+ for 4-bit Fast; M2 Max / M3 Max / M4 Pro+ for 8-bit Studio).";
+const APPLE_SILICON_REQUIREMENT: &str = "Real-time Magenta MRT3 requires an Apple Silicon Mac (M1 Pro+ for 8-bit Compact / 6-bit / Mixed / 4-bit; M2 Max / M3 Max / M4 Pro+ for 8-bit Studio 12-codebook).";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -155,10 +158,15 @@ pub fn is_realtime_recommended_q4_chip(chip_name: Option<&str>) -> bool {
     raw.to_ascii_lowercase().contains("pro")
 }
 
-/// Picks the best default MRT3 model variant for the detected Apple Silicon chip.
+/// Picks the best default MRT3 model variant for the detected Apple Silicon chip:
+/// - Max / Ultra / M4 Pro+: full 12-codebook 8-bit Studio (`magenta_mrt3_base`)
+/// - M1/M2/M3 Pro: true 8-bit 8-codebook Compact (`magenta_mrt3_q8_cb8`, <40 ms on M1 Pro)
+/// - Base non-Pro Apple Silicon / unknown: 4-bit Fast GPTQ (`magenta_mrt3_q4`)
 pub fn recommended_jam_model_id(chip_name: Option<&str>) -> &'static str {
     if is_realtime_recommended_chip(chip_name) {
         MAGENTA_MRT3_MODEL_ID
+    } else if is_realtime_recommended_q4_chip(chip_name) {
+        MAGENTA_MRT3_Q8_CB8_MODEL_ID
     } else {
         MAGENTA_MRT3_Q4_MODEL_ID
     }
@@ -174,6 +182,13 @@ pub fn resolve_jam_model(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| recommended_jam_model_id(chip_name));
     match selected.to_ascii_lowercase().as_str() {
+        MAGENTA_MRT3_Q8_CB8_MODEL_ID | "mrt3_q8_cb8" => {
+            Ok((MAGENTA_MRT3_Q8_CB8_MODEL_ID, "mrt3_q8_cb8"))
+        }
+        MAGENTA_MRT3_Q6_MODEL_ID | "mrt3_q6_g64" => Ok((MAGENTA_MRT3_Q6_MODEL_ID, "mrt3_q6_g64")),
+        MAGENTA_MRT3_MIXED_MODEL_ID | "mrt3_mixed_d8_b5" => {
+            Ok((MAGENTA_MRT3_MIXED_MODEL_ID, "mrt3_mixed_d8_b5"))
+        }
         MAGENTA_MRT3_Q4_MODEL_ID | "mrt3_base_q4_g64" => {
             Ok((MAGENTA_MRT3_Q4_MODEL_ID, "mrt3_base_q4_g64"))
         }
@@ -204,11 +219,27 @@ mod tests {
         assert!(!is_realtime_recommended_q4_chip(Some("Apple M1")));
         assert_eq!(
             recommended_jam_model_id(Some("Apple M1 Pro")),
+            MAGENTA_MRT3_Q8_CB8_MODEL_ID
+        );
+        assert_eq!(
+            recommended_jam_model_id(Some("Apple M1")),
             MAGENTA_MRT3_Q4_MODEL_ID
         );
         assert_eq!(
             recommended_jam_model_id(Some("Apple M3 Max")),
             MAGENTA_MRT3_MODEL_ID
+        );
+        assert_eq!(
+            resolve_jam_model(Some("magenta_mrt3_q8_cb8"), Some("Apple M3 Max")),
+            Ok((MAGENTA_MRT3_Q8_CB8_MODEL_ID, "mrt3_q8_cb8"))
+        );
+        assert_eq!(
+            resolve_jam_model(Some("magenta_mrt3_q6"), Some("Apple M1 Pro")),
+            Ok((MAGENTA_MRT3_Q6_MODEL_ID, "mrt3_q6_g64"))
+        );
+        assert_eq!(
+            resolve_jam_model(Some("magenta_mrt3_mixed"), Some("Apple M1 Pro")),
+            Ok((MAGENTA_MRT3_MIXED_MODEL_ID, "mrt3_mixed_d8_b5"))
         );
         assert_eq!(
             resolve_jam_model(Some("magenta_mrt3_q4"), Some("Apple M3 Max")),

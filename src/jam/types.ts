@@ -1,21 +1,79 @@
 import {
   isJamModelId,
+  MAGENTA_MRT3_MIXED_MODEL_ID,
   MAGENTA_MRT3_MODEL_ID,
   MAGENTA_MRT3_Q4_MODEL_ID,
+  MAGENTA_MRT3_Q6_MODEL_ID,
+  MAGENTA_MRT3_Q8_CB8_MODEL_ID,
   type JamModelId,
 } from '../audio/localModelsApi';
 
 export type { JamModelId };
 
+export type JamModelLabelKey =
+  | 'jam.modelQ8Cb8Label'
+  | 'jam.modelQ6Label'
+  | 'jam.modelMixedLabel'
+  | 'jam.modelQ4Label'
+  | 'jam.modelBaseLabel';
+
+export type JamModelDescKey =
+  | 'jam.modelQ8Cb8Desc'
+  | 'jam.modelQ6Desc'
+  | 'jam.modelMixedDesc'
+  | 'jam.modelQ4Desc'
+  | 'jam.modelBaseDesc';
+
 export interface JamModelOption {
   readonly id: JamModelId;
+  readonly labelKey: JamModelLabelKey;
+  readonly descKey: JamModelDescKey;
   readonly approxSizeLabel: string;
+  /** True when the variant sustains <40 ms/frame on M1/M2/M3 Pro chips (not only Max/M4 Pro+). */
+  readonly proTierRealtime: boolean;
 }
 
-export const JAM_MODEL_OPTIONS: readonly JamModelOption[] = [
-  { id: MAGENTA_MRT3_Q4_MODEL_ID, approxSizeLabel: '~2.2 GB' },
-  { id: MAGENTA_MRT3_MODEL_ID, approxSizeLabel: '~3.4 GB' },
+export const JAM_MODEL_OPTIONS: readonly [JamModelOption, ...JamModelOption[]] = [
+  {
+    id: MAGENTA_MRT3_Q8_CB8_MODEL_ID,
+    labelKey: 'jam.modelQ8Cb8Label',
+    descKey: 'jam.modelQ8Cb8Desc',
+    approxSizeLabel: '~3.4 GB',
+    proTierRealtime: true,
+  },
+  {
+    id: MAGENTA_MRT3_Q6_MODEL_ID,
+    labelKey: 'jam.modelQ6Label',
+    descKey: 'jam.modelQ6Desc',
+    approxSizeLabel: '~2.8 GB',
+    proTierRealtime: true,
+  },
+  {
+    id: MAGENTA_MRT3_MIXED_MODEL_ID,
+    labelKey: 'jam.modelMixedLabel',
+    descKey: 'jam.modelMixedDesc',
+    approxSizeLabel: '~2.6 GB',
+    proTierRealtime: true,
+  },
+  {
+    id: MAGENTA_MRT3_Q4_MODEL_ID,
+    labelKey: 'jam.modelQ4Label',
+    descKey: 'jam.modelQ4Desc',
+    approxSizeLabel: '~2.2 GB',
+    proTierRealtime: true,
+  },
+  {
+    id: MAGENTA_MRT3_MODEL_ID,
+    labelKey: 'jam.modelBaseLabel',
+    descKey: 'jam.modelBaseDesc',
+    approxSizeLabel: '~3.4 GB',
+    proTierRealtime: false,
+  },
 ];
+
+export function getJamModelOption(id: JamModelId): JamModelOption {
+  return JAM_MODEL_OPTIONS.find((opt) => opt.id === id) ?? JAM_MODEL_OPTIONS[0];
+}
 
 export type JamRole =
   | 'bass'

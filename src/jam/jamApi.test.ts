@@ -5,7 +5,22 @@ import {
   normalizeJamSettings,
   saveJamSettings,
 } from './jamApi';
-import { DEFAULT_JAM_SETTINGS, JAM_ROLE_OPTIONS, JAM_STYLE_PRESETS } from './types';
+import {
+  isJamModelId,
+  MAGENTA_MRT3_MIXED_MODEL_ID,
+  MAGENTA_MRT3_MODEL_ID,
+  MAGENTA_MRT3_Q4_MODEL_ID,
+  MAGENTA_MRT3_Q6_MODEL_ID,
+  MAGENTA_MRT3_Q8_CB8_MODEL_ID,
+} from '../audio/localModelsApi';
+import {
+  DEFAULT_JAM_SETTINGS,
+  getJamModelOption,
+  JAM_MODEL_OPTIONS,
+  JAM_ROLE_OPTIONS,
+  JAM_STYLE_PRESETS,
+  resolveSelectedJamModel,
+} from './types';
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -106,5 +121,30 @@ describe('jamApi settings normalization and persistence', () => {
 
   it('returns null engine status cleanly outside the Tauri desktop runtime', async () => {
     expect(await getJamEngineStatus()).toBeNull();
+  });
+
+  it('recognizes all 5 MRT3 model variants and resolves Pro-tier realtime capabilities', () => {
+    const expectedIds = [
+      MAGENTA_MRT3_Q8_CB8_MODEL_ID,
+      MAGENTA_MRT3_Q6_MODEL_ID,
+      MAGENTA_MRT3_MIXED_MODEL_ID,
+      MAGENTA_MRT3_Q4_MODEL_ID,
+      MAGENTA_MRT3_MODEL_ID,
+    ] as const;
+    expect(JAM_MODEL_OPTIONS.map((o) => o.id)).toEqual(expectedIds);
+    for (const id of expectedIds) {
+      expect(isJamModelId(id)).toBe(true);
+      const opt = getJamModelOption(id);
+      expect(opt.id).toBe(id);
+      expect(opt.proTierRealtime).toBe(id !== MAGENTA_MRT3_MODEL_ID);
+    }
+    expect(isJamModelId('magenta_mrt3_unknown')).toBe(false);
+    expect(resolveSelectedJamModel(MAGENTA_MRT3_Q8_CB8_MODEL_ID, null)).toBe(
+      MAGENTA_MRT3_Q8_CB8_MODEL_ID,
+    );
+    expect(resolveSelectedJamModel(MAGENTA_MRT3_Q6_MODEL_ID, null)).toBe(MAGENTA_MRT3_Q6_MODEL_ID);
+    expect(resolveSelectedJamModel(MAGENTA_MRT3_MIXED_MODEL_ID, null)).toBe(
+      MAGENTA_MRT3_MIXED_MODEL_ID,
+    );
   });
 });

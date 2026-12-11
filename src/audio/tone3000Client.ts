@@ -142,6 +142,33 @@ export function formatGearBadge(gear: string): string {
   }
 }
 
+export function formatCompactCount(count: number): string {
+  if (!Number.isFinite(count) || count < 0) return '0';
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+  return String(Math.round(count));
+}
+
+const BASS_TONE_RE = /\b(bass|svt|ampeg|darkglass|b7k|sansamp)\b/i;
+const CLEAN_TONE_RE = /\b(clean|jazz|ambient|acoustic|twang|chime|fender|twin|deluxe|jc-?120)\b/i;
+const HIGH_GAIN_TONE_RE =
+  /\b(metal|hi[- ]?gain|high[- ]?gain|djent|thrash|5150|rectifier|crunch|overdrive|distortion|lead|fuzz|heavy|drive|rock)\b/i;
+
+/** Picks the most representative built-in audition sample (`chord`, `riff`, or `bass`) for a TONE3000 capture. */
+export function pickTone3000AuditionSample(
+  boardVoicing: 'guitar' | 'bass' | undefined,
+  tone: Pick<T3kTone, 'title' | 'gear' | 'tags'>,
+): 'chord' | 'riff' | 'bass' {
+  const haystack = `${tone.title} ${tone.gear} ${tone.tags.join(' ')}`;
+  if (boardVoicing === 'bass' || BASS_TONE_RE.test(haystack)) {
+    return 'bass';
+  }
+  if (CLEAN_TONE_RE.test(haystack) && !HIGH_GAIN_TONE_RE.test(haystack)) {
+    return 'chord';
+  }
+  return 'riff';
+}
+
 export function tone3000SavedNamId(modelId: number): string {
   return `t3k-nam-${modelId}`;
 }

@@ -11,6 +11,7 @@ import {
   type PedalboardConfig,
 } from '../../domain/pedalboard';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import type { RigAuditionControls } from '../../audio/guitarSynth';
 import { useI18n } from '../../i18n/useI18n';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
@@ -31,6 +32,7 @@ interface RigBlockInspectorProps {
   board: PedalboardConfig;
   selectedBlock: SelectedRigBlock;
   namStatus: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
+  auditionControls?: RigAuditionControls;
   onChangeBoard: (next: PedalboardConfig) => void;
   onRequestDeletePedal?: (pedalId: string, label: string) => void;
 }
@@ -55,6 +57,7 @@ export function RigBlockInspector({
   board,
   selectedBlock,
   namStatus,
+  auditionControls,
   onChangeBoard,
   onRequestDeletePedal,
 }: RigBlockInspectorProps) {
@@ -130,7 +133,13 @@ export function RigBlockInspector({
           </div>
         </div>
 
-        <NamAmpPanel board={board} engineStatus={namStatus} onChangeBoard={onChangeBoard} />
+        <NamAmpPanel
+          board={board}
+          engineStatus={namStatus}
+          defaultTone3000Format={isAmp ? 'nam' : 'ir'}
+          auditionControls={auditionControls}
+          onChangeBoard={onChangeBoard}
+        />
       </Card>
     );
   }

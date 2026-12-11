@@ -41,6 +41,7 @@ import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { useStickyStuckState } from '../../utils/useStickyStuckState';
 import { Badge, Button, Card, ModalDialog } from '../ui/Primitives';
+import { showAppToast } from '../ui/AppToast';
 import { RigPresetPicker } from '../rig/RigPresetPicker';
 import { BpmInput } from './BpmInput';
 import { MetronomePopoverControl } from './MetronomePopoverControl';
@@ -177,6 +178,9 @@ export function TabPlayer({
       setIsPlaying(false);
       setActiveCursor(null);
       setCountInStatus(null);
+    };
+    engine.onError = (message) => {
+      showAppToast({ tone: 'danger', message });
     };
     engine.onNamStatus = (status) => {
       setNamStatus(status);

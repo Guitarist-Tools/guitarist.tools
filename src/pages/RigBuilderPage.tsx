@@ -633,9 +633,6 @@ export default function RigBuilderPage() {
                         </optgroup>
                       )}
                     </select>
-                    <span className={`material-symbols-outlined ${styles.selectChevron}`} aria-hidden="true">
-                      expand_more
-                    </span>
                   </span>
                 </label>
 

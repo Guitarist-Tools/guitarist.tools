@@ -8,7 +8,7 @@ use std::fs;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 
 use serde_json::{Value, json};
@@ -21,6 +21,17 @@ use super::http::{
 };
 
 const SYNCED_INDEX_FILE: &str = "jobs.json";
+const MAX_LOCAL_TRACK_CONNS: usize = 32;
+
+struct ActiveLocalConnGuard {
+    counter: Arc<AtomicUsize>,
+}
+
+impl Drop for ActiveLocalConnGuard {
+    fn drop(&mut self) {
+        self.counter.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// Starts a lightweight localhost HTTP server (`127.0.0.1:0`) serving synced offline songs.
 pub fn spawn_local_tracks_server(
@@ -34,14 +45,27 @@ pub fn spawn_local_tracks_server(
         .map_err(|e| format!("Failed reading local synced tracks port: {e}"))?
         .port();
     let _ = listener.set_nonblocking(true);
+    let active_conns = Arc::new(AtomicUsize::new(0));
 
     thread::spawn(move || {
         while !stop_flag.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    let prev = active_conns.fetch_add(1, Ordering::AcqRel);
+                    if prev >= MAX_LOCAL_TRACK_CONNS {
+                        active_conns.fetch_sub(1, Ordering::AcqRel);
+                        drop(stream);
+                        continue;
+                    }
                     let _ = stream.set_nonblocking(false);
                     let st = Arc::clone(&storage);
-                    thread::spawn(move || handle_local_request(&mut stream, &st));
+                    let guard = ActiveLocalConnGuard {
+                        counter: Arc::clone(&active_conns),
+                    };
+                    thread::spawn(move || {
+                        let _guard = guard;
+                        handle_local_request(&mut stream, &st);
+                    });
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(std::time::Duration::from_millis(35));

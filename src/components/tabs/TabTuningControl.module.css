@@ -26,13 +26,13 @@
 
   .inlineSelect select {
     min-block-size: max(1.7rem, var(--target-size));
-    padding: 0.15rem 0.45rem;
-    border-radius: var(--radius-xs);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-elevated);
+    padding-block: 0.15rem;
+    padding-inline: 0.5rem 1.8rem;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--control-border);
+    background-color: var(--control-bg);
     color: var(--text-primary);
-    font-size: 0.72rem;
-    font-family: var(--font-sans);
+    font-size: var(--text-xs);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

@@ -321,7 +321,7 @@ pub fn query_hal_latency(
     let (out_buf, out_dev, out_stream, out_safety) = (requested_buffer_frames, 0, 0, 0);
 
     let sr = f64::from(sample_rate.max(1));
-    let buffer_frames = in_buf.max(out_buf).max(requested_buffer_frames);
+    let buffer_frames = in_buf.max(out_buf).max(1);
     let buffer_ms = round2((f64::from(buffer_frames) / sr) * 1000.0);
 
     let in_total_frames = in_buf + in_dev + in_stream + in_safety;

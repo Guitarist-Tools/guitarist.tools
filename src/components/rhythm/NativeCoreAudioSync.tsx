@@ -455,6 +455,15 @@ export function NativeCoreAudioSync({
           for (const key of barGradesRef.current.keys()) {
             if (key < step.barIndex) barGradesRef.current.delete(key);
           }
+          for (const b of scheduledBarsRef.current) {
+            if (b < step.barIndex - 2) scheduledBarsRef.current.delete(b);
+          }
+          if (consumedRef.current.size > 64) {
+            const liveIds = new Set(targetsRef.current.map((t) => t.id));
+            for (const id of consumedRef.current) {
+              if (!liveIds.has(id)) consumedRef.current.delete(id);
+            }
+          }
           setBarPhase(curPhase);
           setSlotGrades({ ...(barGradesRef.current.get(step.barIndex) ?? {}) });
         }

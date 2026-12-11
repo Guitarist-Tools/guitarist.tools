@@ -555,12 +555,13 @@
   }
 
   .folderPickerLabel select {
-    min-block-size: auto;
-    padding: 0.3rem 0.5rem;
+    min-block-size: var(--target-size);
+    padding-block: 0.3rem;
+    padding-inline: 0.55rem 1.85rem;
     font-size: var(--text-xs);
-    background: var(--surface-sunken);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
+    background-color: var(--control-bg);
+    border: 1px solid var(--control-border);
+    border-radius: var(--control-radius);
     color: var(--text-primary);
   }
 
@@ -573,12 +574,11 @@
     color: var(--text-secondary);
   }
 
-  .modalField input,
-  .modalField select {
+  .modalField input {
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken);
+    border-radius: var(--control-radius);
+    border: 1px solid var(--control-border);
+    background-color: var(--control-bg);
     color: var(--text-primary);
     font-size: var(--text-sm);
   }

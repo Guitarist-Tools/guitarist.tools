@@ -198,4 +198,26 @@ describe('SongLiveRigController', () => {
     expect(ctrl.getState().selectedRigId).toBeNull();
     expect(mock.stop).toHaveBeenCalledTimes(1);
   });
+
+  it('ignores 8 Hz peak-meter updates when no UI-exposed rig field changes', async () => {
+    const mock = createMockEngine();
+    const ctrl = new SongLiveRigController(mock.adapter, () => true);
+    await ctrl.selectRig(makePreset('rig-a', '5150 Lead'));
+
+    const listener = vi.fn();
+    ctrl.subscribe(listener);
+    const prevState = ctrl.getState();
+
+    // Simulate 8 Hz live peak updates while latency and status remain unchanged
+    mock.setSnapshot({ heldPeak: 0.42 });
+    mock.setSnapshot({ heldPeak: 0.88 });
+    mock.setSnapshot({ heldPeak: 0.12 });
+
+    expect(listener).not.toHaveBeenCalled();
+    expect(ctrl.getState()).toBe(prevState);
+
+    // Changing a UI-exposed field still notifies immediately
+    mock.setSnapshot({ loadError: 'IR missing' });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
 });

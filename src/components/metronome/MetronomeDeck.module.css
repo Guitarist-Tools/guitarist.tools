@@ -262,13 +262,13 @@
   }
 
   .meterSelect select {
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    padding-inline: var(--space-2);
-    font-family: var(--font-mono);
+    background-color: var(--control-bg);
+    border: 1px solid var(--control-border);
+    border-radius: var(--control-radius);
+    padding-inline: 0.55rem 1.85rem;
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
   }
 
   @media (max-width: 520px) {

@@ -207,22 +207,6 @@
     display: none;
   }
 
-  .masterCluster {
-    display: flex;
-    align-items: stretch;
-    gap: 0.3rem;
-    flex-shrink: 0;
-  }
-
-  .masterDivider {
-    inline-size: 1px;
-    align-self: stretch;
-    margin-block: 0.35rem;
-    background: var(--border-strong);
-    opacity: 0.7;
-    flex-shrink: 0;
-  }
-
   .timelineSection {
     display: flex;
     align-items: center;
@@ -637,6 +621,7 @@
       grid-area: dock;
       display: flex;
       flex-direction: column;
+      align-items: stretch;
       justify-content: safe center;
       min-block-size: 0;
       overflow-y: auto;

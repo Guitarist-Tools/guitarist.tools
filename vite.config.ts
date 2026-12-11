@@ -1,6 +1,13 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import pkg from './package.json';
+import pkg from './package.json' with { type: 'json' };
+
+function resolveHtmlInput(relativePath: string): string {
+  return decodeURIComponent(new URL(relativePath, import.meta.url).pathname).replace(
+    /^\/([A-Za-z]:\/)/,
+    '$1',
+  );
+}
 
 export default defineConfig({
   base: './',
@@ -11,10 +18,10 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
-        main: new URL('./index.html', import.meta.url).pathname,
-        app: new URL('./app.html', import.meta.url).pathname,
-        guitar: new URL('./guitar/index.html', import.meta.url).pathname,
-        bass: new URL('./bass/index.html', import.meta.url).pathname,
+        main: resolveHtmlInput('./index.html'),
+        app: resolveHtmlInput('./app.html'),
+        guitar: resolveHtmlInput('./guitar/index.html'),
+        bass: resolveHtmlInput('./bass/index.html'),
       },
     },
   },

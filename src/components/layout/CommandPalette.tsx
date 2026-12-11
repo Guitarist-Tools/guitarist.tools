@@ -29,6 +29,11 @@ interface CommandPaletteProps {
  * Global Cmd/Ctrl+K quick command palette for keyboard-first navigation and studio actions.
  */
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+  if (!open) return null;
+  return <CommandPaletteContent open={open} onClose={onClose} />;
+}
+
+function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { data, setPracticeProfile, setWorkspaceInstrument } = usePractice();

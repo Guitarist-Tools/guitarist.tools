@@ -97,14 +97,7 @@ test.describe('Routes, Design Consistency & Control Geometry', () => {
     await page.locator('h1').first().waitFor({ state: 'visible' });
     await assertLayoutAndControlGeometry(page, 'Landing (mobile)', { maxSelectHeightPx: 50 });
 
-    for (const route of [
-      APP_ROUTES[0], // Today
-      APP_ROUTES[1], // Exercises
-      APP_ROUTES[3], // Tabs
-      APP_ROUTES[4], // Statistics
-      APP_ROUTES[7], // Tools
-      APP_ROUTES[8], // Settings
-    ]) {
+    for (const route of APP_ROUTES) {
       await gotoAppRoute(page, route.hash);
       await assertLayoutAndControlGeometry(page, `${route.name} (mobile)`, { maxSelectHeightPx: 50 });
     }

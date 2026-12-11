@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isAudioContextInterrupted } from './audioContext';
 import {
   getMetronomeClicksForStep,
   resolvePlayStartPos,
@@ -141,5 +142,14 @@ describe('shouldUseBassPluckSynth', () => {
     expect(resolveTrackSynthInstrument('bass', 'guitar')).toBe('guitar');
     expect(shouldUseBassPluckSynth('bass', false, 'guitar')).toBe(false);
     expect(shouldUseBassPluckSynth('guitar', false, 'bass')).toBe(true);
+  });
+});
+
+describe('isAudioContextInterrupted', () => {
+  it('treats both standard suspended and iOS/WebKit interrupted states as needing wake-up', () => {
+    expect(isAudioContextInterrupted('suspended')).toBe(true);
+    expect(isAudioContextInterrupted('interrupted')).toBe(true);
+    expect(isAudioContextInterrupted('running')).toBe(false);
+    expect(isAudioContextInterrupted('closed')).toBe(false);
   });
 });

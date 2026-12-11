@@ -148,11 +148,13 @@
   }
 
   .compactSelect {
-    min-block-size: auto;
-    padding: 0.36rem 0.55rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken);
+    min-block-size: var(--target-size);
+    max-inline-size: 100%;
+    padding-block: 0.3rem;
+    padding-inline: 0.55rem 1.85rem;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--control-border);
+    background-color: var(--control-bg);
     color: var(--text-primary);
     font-size: var(--text-xs);
     line-height: 1.25;

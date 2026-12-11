@@ -32,10 +32,10 @@
   }
 
   .deviceSelect {
-    background: var(--control-bg);
+    background-color: var(--control-bg);
     border: 1px solid var(--control-border);
     border-radius: var(--control-radius);
-    padding-inline: var(--space-3);
+    padding-inline: 0.6rem 1.9rem;
     font-size: var(--text-xs);
     max-inline-size: 14rem;
     white-space: nowrap;

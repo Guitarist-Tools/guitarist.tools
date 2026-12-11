@@ -365,6 +365,8 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             list.driverBackend ??
             'Native Audio';
           const defaultBufferFrames = getDefaultNativeBufferFrames();
+          let lastPitchUiEmitMs = 0;
+          let lastPitchUiMidi: number | null = null;
 
           // Subscribe BEFORE starting streams so no initial pitch/frame events are missed
           const unsub = await subscribeNativeAudioEvents({
@@ -385,6 +387,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             onPitch: (pitch) => {
               if (cancelled) return;
               if (!pitch) {
+                lastPitchUiMidi = null;
                 setState((prev) =>
                   prev.midiNote === null
                     ? prev
@@ -392,24 +395,44 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
                 );
                 return;
               }
+              const now = performance.now();
               cbRef.current?.onPitchSample?.(
                 pitch.midiNote,
-                performance.now() - livePitchCompMs,
+                now - livePitchCompMs,
                 pitch.frequency,
               );
+              if (pitch.midiNote === lastPitchUiMidi && now - lastPitchUiEmitMs < 33) {
+                return;
+              }
+              lastPitchUiEmitMs = now;
+              lastPitchUiMidi = pitch.midiNote;
               const name = `${NOTES[((pitch.midiNote % 12) + 12) % 12] ?? ''}${Math.floor(pitch.midiNote / 12) - 1}`;
-              setState((prev) => ({
-                ...prev,
-                isConnecting: false,
-                isListening: true,
-                midiNote: pitch.midiNote,
-                noteName: name,
-                frequency: pitch.frequency,
-                cents: pitch.cents,
-                driverLabel: liveDriverLabel,
-                inputLatencyMs: liveInputLatencyMs,
-                error: null,
-              }));
+              const roundedCents = Math.round(pitch.cents * 10) / 10;
+              const roundedFreq = Math.round(pitch.frequency * 10) / 10;
+              setState((prev) => {
+                if (
+                  !prev.isConnecting &&
+                  prev.isListening &&
+                  prev.midiNote === pitch.midiNote &&
+                  prev.cents === roundedCents &&
+                  prev.frequency === roundedFreq &&
+                  prev.error === null
+                ) {
+                  return prev;
+                }
+                return {
+                  ...prev,
+                  isConnecting: false,
+                  isListening: true,
+                  midiNote: pitch.midiNote,
+                  noteName: name,
+                  frequency: roundedFreq,
+                  cents: roundedCents,
+                  driverLabel: liveDriverLabel,
+                  inputLatencyMs: liveInputLatencyMs,
+                  error: null,
+                };
+              });
             },
             onRecovered: (recovered) => {
               if (cancelled) return;

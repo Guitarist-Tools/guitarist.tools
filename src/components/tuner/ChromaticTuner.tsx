@@ -53,6 +53,7 @@ export function ChromaticTuner() {
 
     const tick = () => {
       rafId = window.requestAnimationFrame(tick);
+      if (document.hidden) return;
       const livePitch = latestPitchRef.current;
       const now = performance.now();
       if (livePitch) {
@@ -60,6 +61,16 @@ export function ChromaticTuner() {
         heldAt = now;
       } else if (held && now - heldAt > HOLD_MS) {
         held = null;
+      }
+
+      if (!livePitch && !held && Math.abs(avgCents) < 0.05) {
+        avgCents = 0;
+        setSmoothed((prev) =>
+          prev.midi === null && prev.cents === 0 && !prev.live && prev.hz === 0
+            ? prev
+            : { midi: null, cents: 0, hz: 0, live: false },
+        );
+        return;
       }
 
       const target = livePitch ? livePitch.cents : held ? avgCents : 0;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { NUM_FRETS } from '../../domain/music';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
@@ -107,7 +107,7 @@ function computeFretScrollLeft(
 }
 
 /** Keyboard-scrollable 22- or 24-fret 4- to 8-string fretboard synchronized to Studio Precision tokens. */
-export function Fretboard({
+export const Fretboard = memo(function Fretboard({
   getNote,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
   numFrets = NUM_FRETS,
@@ -357,7 +357,7 @@ export function Fretboard({
       </div>
     </div>
   );
-}
+});
 
 export function FretboardLegend({
   showPentatonic,

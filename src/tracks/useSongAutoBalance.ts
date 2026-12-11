@@ -149,8 +149,10 @@ export function useSongAutoBalance({
             stream.getTracks().forEach((track) => track.stop());
             return;
           }
+          let createdCtx: AudioContext | null = null;
           try {
             const ctx = new Ctor();
+            createdCtx = ctx;
             if (ctx.state === 'suspended') {
               void ctx.resume().catch(() => {});
             }
@@ -173,6 +175,9 @@ export function useSongAutoBalance({
               return peak;
             };
           } catch {
+            if (createdCtx && createdCtx !== webCtx) {
+              void createdCtx.close().catch(() => {});
+            }
             stream.getTracks().forEach((track) => track.stop());
           }
         })

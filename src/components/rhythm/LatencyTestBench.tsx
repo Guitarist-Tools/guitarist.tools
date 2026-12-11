@@ -40,9 +40,12 @@ export function LatencyTestBench({
   onRunLoopback,
   onToggleClickVerify,
 }: LatencyTestBenchProps) {
+  const [expanded, setExpanded] = useState(false);
   const [testingLoopback, setTestingLoopback] = useState(false);
   const [loopbackResult, setLoopbackResult] = useState<LoopbackTestResult | null>(null);
   const [loopbackError, setLoopbackError] = useState<string | null>(null);
+
+  const isOpen = expanded || isClickVerifying || testingLoopback;
 
   const handleRunLoopback = async () => {
     setTestingLoopback(true);
@@ -58,9 +61,41 @@ export function LatencyTestBench({
   };
 
   const clickMedian = medianOf(clickSamplesMs);
+  const trimText = `${fineTrimMs > 0 ? '+' : ''}${fineTrimMs.toFixed(1)} ms`;
 
   return (
-    <Card className={styles.bench}>
+    <Card className={`${styles.bench} ${isOpen ? styles.benchOpen : styles.benchCollapsed}`}>
+      <button
+        type="button"
+        className={styles.disclosureTrigger}
+        aria-expanded={isOpen}
+        onClick={() => {
+          if (isClickVerifying || testingLoopback) return;
+          setExpanded((prev) => !prev);
+        }}
+      >
+        <span className={styles.disclosureLead}>
+          <span className="material-symbols-outlined" aria-hidden="true">tune</span>
+          <span className={styles.disclosureTitle}>Audio Latency &amp; Calibration</span>
+        </span>
+        <span className={styles.disclosureMeta}>
+          <Badge tone="success">
+            {hal ? `Auto-synced · ${hal.roundTripHardwareMs.toFixed(1)} ms RTT` : 'Auto-synced'}
+          </Badge>
+          {Math.abs(fineTrimMs) >= 0.1 && (
+            <Badge tone="accent">Trim {trimText}</Badge>
+          )}
+          <span
+            className={`material-symbols-outlined ${styles.disclosureChevron} ${isOpen ? styles.disclosureChevronOpen : ''}`}
+            aria-hidden="true"
+          >
+            expand_more
+          </span>
+        </span>
+      </button>
+
+      {isOpen && (
+        <div className={styles.benchBody}>
       <div className={styles.header}>
         <div>
           <div className={styles.badges}>
@@ -73,14 +108,13 @@ export function LatencyTestBench({
               </Badge>
             )}
             <Badge tone={Math.abs(fineTrimMs) < 0.5 ? 'success' : 'accent'}>
-              Fine Trim: {fineTrimMs > 0 ? '+' : ''}
-              {fineTrimMs.toFixed(1)} ms
+              Fine Trim: {trimText}
             </Badge>
           </div>
           <h3 className={styles.title}>Latency Test Bench &amp; Zero-Offset Verification</h3>
           <p className={styles.sub}>
-            The native Rust engine compensates hardware converter, stream, and buffer latency on a monotonic clock
-            (CoreAudio / WASAPI / ALSA). Use the tests below to measure physical residual delay down to ~0.0 ms.
+            Hardware latency is auto-compensated on a monotonic clock. Expand only if you connect a wet amp modeler or
+            speakers with acoustic air delay and want to measure residual fine trim.
           </p>
         </div>
 
@@ -249,6 +283,8 @@ export function LatencyTestBench({
           )}
         </div>
       </div>
+        </div>
+      )}
     </Card>
   );
 }

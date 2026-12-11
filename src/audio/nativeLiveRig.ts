@@ -2,7 +2,12 @@ import type { InstrumentFamily } from '../domain/modes/types';
 import type { PedalboardConfig } from '../domain/pedalboard';
 import { clampInputGateDb, clampTrimDb, DEFAULT_INPUT_GATE_DB } from './liveMonitorMath';
 import { loadCabinetIrBytes, loadNamModelJson } from './namLibraryDb';
-import { getDefaultNativeBufferFrames, LIVE_BUFFER_OPTIONS } from './nativeBufferDefaults';
+import {
+  getDefaultNativeBufferFrames,
+  IOS_DEFAULT_NATIVE_BUFFER_FRAMES,
+  isIosPlatform,
+  LIVE_BUFFER_OPTIONS,
+} from './nativeBufferDefaults';
 import { loadNativeAudioPrefs } from './nativeRhythmBridge';
 
 export { LIVE_BUFFER_OPTIONS };
@@ -99,6 +104,7 @@ const STORAGE_INPUT_GATE_DB = 'gt_live_rig_input_gate_db';
 const STORAGE_CHANNEL = 'gt_live_rig_input_channel';
 const STORAGE_OUTPUT_PAIR = 'gt_live_rig_output_pair';
 const STORAGE_BUFFER = 'gt_live_rig_buffer_frames';
+const STORAGE_IOS_BUFFER_MIGRATED_V2 = 'gt_live_rig_ios_low_lat_v2';
 const STORAGE_DRIVER = 'gt_live_rig_driver';
 const STORAGE_INPUT_DEVICE = 'gt_live_rig_input_device';
 const STORAGE_OUTPUT_DEVICE = 'gt_live_rig_output_device';
@@ -109,6 +115,29 @@ export const DEFAULT_LIVE_BUFFER = getDefaultNativeBufferFrames();
 
 export function normalizeBufferFrames(value: number, fallback: number = DEFAULT_LIVE_BUFFER): number {
   return (LIVE_BUFFER_OPTIONS as readonly number[]).includes(value) ? value : fallback;
+}
+
+/**
+ * Loads the persisted live-rig buffer size. On iOS, performs a one-time migration from legacy
+ * `>= 128` frame defaults (or previously ratcheted 256/512-frame values) down to 32 frames
+ * (`~0.67 ms/side` at 48 kHz) so full-duplex `RemoteIO` hits sub-10ms round-trip latency.
+ */
+function readInitialBufferFrames(): number {
+  const stored = normalizeBufferFrames(readNumber(STORAGE_BUFFER, DEFAULT_LIVE_BUFFER));
+  if (isIosPlatform()) {
+    try {
+      if (window.localStorage.getItem(STORAGE_IOS_BUFFER_MIGRATED_V2) !== '1') {
+        window.localStorage.setItem(STORAGE_IOS_BUFFER_MIGRATED_V2, '1');
+        if (stored >= 128) {
+          writeNumber(STORAGE_BUFFER, IOS_DEFAULT_NATIVE_BUFFER_FRAMES);
+          return IOS_DEFAULT_NATIVE_BUFFER_FRAMES;
+        }
+      }
+    } catch {
+      // Non-critical.
+    }
+  }
+  return stored;
 }
 
 export function buildRigParams(
@@ -225,7 +254,7 @@ export class NativeLiveRig {
     driver: readOptionalString(STORAGE_DRIVER),
     inputDevice: readOptionalString(STORAGE_INPUT_DEVICE),
     outputDevice: readOptionalString(STORAGE_OUTPUT_DEVICE),
-    bufferFrames: normalizeBufferFrames(readNumber(STORAGE_BUFFER, DEFAULT_LIVE_BUFFER)),
+    bufferFrames: readInitialBufferFrames(),
     heldPeak: 0,
     awaitingHeadphones: false,
   };
@@ -235,6 +264,9 @@ export class NativeLiveRig {
   private loadedIrKey: string | null | undefined = undefined;
   private sentPedalsSig: string | undefined = undefined;
   private pollId: number | null = null;
+  private persistPrefsTimerId: number | null = null;
+  private syncInFlight = false;
+  private pendingSyncBoard: PedalboardConfig | null = null;
   private micOutputAllowed = false;
   private recentPeaks: number[] = [];
   private session = 0;
@@ -453,12 +485,9 @@ export class NativeLiveRig {
     this.update({ bufferFrames });
     const reopened = await this.reopenStreamsLive();
     if (reopened) {
-      const actual = this.snapshot.rig?.bufferFrames ?? bufferFrames;
-      const persisted = (LIVE_BUFFER_OPTIONS as readonly number[]).includes(actual) ? actual : bufferFrames;
-      writeNumber(STORAGE_BUFFER, persisted);
-      if (persisted !== this.snapshot.bufferFrames) {
-        this.update({ bufferFrames: persisted });
-      }
+      // Persist the user's requested target rather than a transiently inflated OS buffer
+      // (e.g., iOS AVAudioSession briefly stepping up during route negotiation).
+      writeNumber(STORAGE_BUFFER, bufferFrames);
     }
   }
 
@@ -515,10 +544,21 @@ export class NativeLiveRig {
     void invoke('live_rig_set_output_open', { open: true });
   }
 
+  private schedulePersistTrimGate(): void {
+    if (this.persistPrefsTimerId !== null) {
+      window.clearTimeout(this.persistPrefsTimerId);
+    }
+    this.persistPrefsTimerId = window.setTimeout(() => {
+      this.persistPrefsTimerId = null;
+      writeNumber(STORAGE_TRIM_DB, this.snapshot.trimDb);
+      writeNumber(STORAGE_INPUT_GATE_DB, this.snapshot.inputGateDb);
+    }, 180);
+  }
+
   public setTrimDb(db: number): void {
     const trimDb = clampTrimDb(db);
-    writeNumber(STORAGE_TRIM_DB, trimDb);
     this.update({ trimDb });
+    this.schedulePersistTrimGate();
     if (this.board && this.snapshot.status === 'live') {
       void invoke('live_rig_set_params', {
         params: buildRigParams(this.board, trimDb, this.snapshot.inputGateDb),
@@ -528,8 +568,8 @@ export class NativeLiveRig {
 
   public setInputGateDb(db: number): void {
     const inputGateDb = clampInputGateDb(db);
-    writeNumber(STORAGE_INPUT_GATE_DB, inputGateDb);
     this.update({ inputGateDb });
+    this.schedulePersistTrimGate();
     if (this.board && this.snapshot.status === 'live') {
       void invoke('live_rig_set_params', {
         params: buildRigParams(this.board, this.snapshot.trimDb, inputGateDb),
@@ -551,9 +591,28 @@ export class NativeLiveRig {
     if (this.snapshot.status === 'live') void invoke('live_rig_set_output_pair', { pair: outputPair });
   }
 
-  /** Sends what changed: amp parameters always; pedals, model and IR only when they change. */
+  /** Sends what changed: amp parameters always; pedals, model and IR only when they change (latest-wins coalesced). */
   public async syncBoard(board: PedalboardConfig): Promise<void> {
     this.board = board;
+    if (this.snapshot.status !== 'live' || !this.snapshot.rig) return;
+    if (this.syncInFlight) {
+      this.pendingSyncBoard = board;
+      return;
+    }
+    this.syncInFlight = true;
+    try {
+      let nextBoard: PedalboardConfig | null = board;
+      while (nextBoard) {
+        this.pendingSyncBoard = null;
+        await this.flushBoardToNative(nextBoard);
+        nextBoard = this.pendingSyncBoard;
+      }
+    } finally {
+      this.syncInFlight = false;
+    }
+  }
+
+  private async flushBoardToNative(board: PedalboardConfig): Promise<void> {
     if (this.snapshot.status !== 'live' || !this.snapshot.rig) return;
     const session = this.session;
     const sampleRate = this.snapshot.rig.sampleRate;
@@ -608,15 +667,10 @@ export class NativeLiveRig {
           }
           this.recentPeaks.push(rig.inputPeak);
           if (this.recentPeaks.length > PEAK_HOLD_POLLS) this.recentPeaks.shift();
-          const patch: Partial<NativeLiveRigSnapshot> = { rig, heldPeak: Math.max(...this.recentPeaks) };
-          if (
-            rig.bufferFrames > this.snapshot.bufferFrames &&
-            (LIVE_BUFFER_OPTIONS as readonly number[]).includes(rig.bufferFrames)
-          ) {
-            writeNumber(STORAGE_BUFFER, rig.bufferFrames);
-            patch.bufferFrames = rig.bufferFrames;
-          }
-          this.update(patch);
+          // Do NOT ratchet `STORAGE_BUFFER` upward when the OS temporarily delivers a larger
+          // slice (e.g. iOS screen-dim or WKWebView mixing): keep the user's low-latency target
+          // intact while `rig.bufferFrames` reflects the live running frame count.
+          this.update({ rig, heldPeak: Math.max(...this.recentPeaks) });
         })
         .catch(() => {
           // A missed poll only delays the meter.

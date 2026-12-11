@@ -97,7 +97,12 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
         const parsed = parsePairingQrPayload(raw);
         if (parsed) {
           cancelled = true;
+          if (timerId !== null) {
+            window.clearInterval(timerId);
+            timerId = null;
+          }
           stopStream(stream);
+          if (videoRef.current) videoRef.current.srcObject = null;
           onScannedRef.current(parsed);
         } else {
           setHint('QR code detected, but it is not a Guitarist Tools pairing code.');
@@ -155,10 +160,17 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
 
     void startCamera();
 
+    const videoEl = videoRef.current;
+    const canvasEl = canvasRef.current;
     return () => {
       cancelled = true;
       if (timerId !== null) window.clearInterval(timerId);
       stopStream(stream);
+      if (videoEl) videoEl.srcObject = null;
+      if (canvasEl) {
+        canvasEl.width = 0;
+        canvasEl.height = 0;
+      }
     };
   }, [open]);
 

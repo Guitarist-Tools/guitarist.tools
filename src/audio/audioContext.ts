@@ -10,6 +10,15 @@ export function getSharedAudioContext(): AudioContext {
 }
 
 /**
+ * Returns true when a Web Audio `AudioContext` is paused or temporarily interrupted by
+ * OS audio-session transitions (including WebKit's non-standard `'interrupted'` state
+ * triggered when native RemoteIO / `getUserMedia` switches `AVAudioSession` on iOS/macOS).
+ */
+export function isAudioContextInterrupted(state: string): boolean {
+  return state === 'suspended' || state === 'interrupted';
+}
+
+/**
  * Must be called synchronously inside a user tap/click handler on iOS WKWebView / Safari
  * so `AudioContext` transitions out of `'suspended'` or `'interrupted'` before async work runs.
  */

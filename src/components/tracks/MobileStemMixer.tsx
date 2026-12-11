@@ -512,6 +512,14 @@ export function MobileStemMixer({
           </div>
         )}
         <div className={styles.stemScrollArea}>
+          <MobileMasterFader
+            volume={audio.masterVolume}
+            autoBalanceEnabled={autoBalanceEnabled}
+            isAutoAdjusting={autoBalance.isAdjusting}
+            onVolumeChange={handleManualMasterVolume}
+            onToggleMute={handleToggleMasterMute}
+            onToggleAutoBalance={handleToggleAutoBalance}
+          />
           {visibleStems.map((stem) => {
             const st = audio.mixState[stem.id] ?? DEFAULT_STEM_STATE;
             return (
@@ -526,17 +534,6 @@ export function MobileStemMixer({
               />
             );
           })}
-        </div>
-        <div className={styles.masterCluster}>
-          <div className={styles.masterDivider} aria-hidden="true" />
-          <MobileMasterFader
-            volume={audio.masterVolume}
-            autoBalanceEnabled={autoBalanceEnabled}
-            isAutoAdjusting={autoBalance.isAdjusting}
-            onVolumeChange={handleManualMasterVolume}
-            onToggleMute={handleToggleMasterMute}
-            onToggleAutoBalance={handleToggleAutoBalance}
-          />
         </div>
       </section>
 

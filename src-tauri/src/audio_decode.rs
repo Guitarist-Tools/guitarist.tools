@@ -11,7 +11,36 @@ use symphonia::core::formats::probe::Hint;
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 
+const MAX_DECODED_WAV_BYTES: usize = 200 * 1024 * 1024;
+const WAV_HEADER_LEN: usize = 44;
+
+fn write_wav_header(buf: &mut [u8], data_bytes: u32, sample_rate: u32, channels: u16) {
+    if buf.len() < WAV_HEADER_LEN {
+        return;
+    }
+    let riff_size = 36u32.saturating_add(data_bytes);
+    let byte_rate = sample_rate
+        .saturating_mul(u32::from(channels))
+        .saturating_mul(2);
+    let block_align = channels.saturating_mul(2);
+
+    buf[0..4].copy_from_slice(b"RIFF");
+    buf[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    buf[8..12].copy_from_slice(b"WAVE");
+    buf[12..16].copy_from_slice(b"fmt ");
+    buf[16..20].copy_from_slice(&16u32.to_le_bytes()); // PCM fmt chunk size
+    buf[20..22].copy_from_slice(&1u16.to_le_bytes()); // PCM format = 1
+    buf[22..24].copy_from_slice(&channels.to_le_bytes());
+    buf[24..28].copy_from_slice(&sample_rate.to_le_bytes());
+    buf[28..32].copy_from_slice(&byte_rate.to_le_bytes());
+    buf[32..34].copy_from_slice(&block_align.to_le_bytes());
+    buf[34..36].copy_from_slice(&16u16.to_le_bytes()); // bits per sample
+    buf[36..40].copy_from_slice(b"data");
+    buf[40..44].copy_from_slice(&data_bytes.to_le_bytes());
+}
+
 /// Encodes interleaved signed 16-bit PCM samples into a canonical RIFF WAV byte buffer.
+#[cfg(test)]
 pub fn encode_pcm16_wav(samples: &[i16], sample_rate: u32, channels: u16) -> Vec<u8> {
     let max_samples = usize::try_from((u32::MAX - 36) / 2).unwrap_or(usize::MAX);
     let safe_samples = if samples.len() > max_samples {
@@ -21,26 +50,10 @@ pub fn encode_pcm16_wav(samples: &[i16], sample_rate: u32, channels: u16) -> Vec
     };
     let data_bytes_usize = safe_samples.len().saturating_mul(2);
     let data_bytes = u32::try_from(data_bytes_usize).unwrap_or(u32::MAX - 36);
-    let riff_size = 36u32.saturating_add(data_bytes);
-    let byte_rate = sample_rate
-        .saturating_mul(u32::from(channels))
-        .saturating_mul(2);
-    let block_align = channels.saturating_mul(2);
 
-    let mut out = Vec::with_capacity(44usize.saturating_add(data_bytes_usize));
-    out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&riff_size.to_le_bytes());
-    out.extend_from_slice(b"WAVE");
-    out.extend_from_slice(b"fmt ");
-    out.extend_from_slice(&16u32.to_le_bytes()); // PCM fmt chunk size
-    out.extend_from_slice(&1u16.to_le_bytes()); // PCM format = 1
-    out.extend_from_slice(&channels.to_le_bytes());
-    out.extend_from_slice(&sample_rate.to_le_bytes());
-    out.extend_from_slice(&byte_rate.to_le_bytes());
-    out.extend_from_slice(&block_align.to_le_bytes());
-    out.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
-    out.extend_from_slice(b"data");
-    out.extend_from_slice(&data_bytes.to_le_bytes());
+    let mut out = vec![0u8; WAV_HEADER_LEN];
+    out.reserve(data_bytes_usize);
+    write_wav_header(&mut out, data_bytes, sample_rate, channels);
     for &sample in safe_samples {
         out.extend_from_slice(&sample.to_le_bytes());
     }
@@ -96,7 +109,7 @@ pub fn decode_audio_bytes_to_wav(
         .map_or(2, |c| u16::try_from(c.count()).unwrap_or(2))
         .clamp(1, 2);
 
-    let mut pcm_out: Vec<i16> = Vec::new();
+    let mut wav_out: Vec<u8> = vec![0u8; WAV_HEADER_LEN];
     let mut interleaved: Vec<f32> = Vec::new();
 
     loop {
@@ -113,7 +126,7 @@ pub fn decode_audio_bytes_to_wav(
                 continue;
             }
             Err(err) => {
-                if pcm_out.is_empty() {
+                if wav_out.len() <= WAV_HEADER_LEN {
                     return Err(format!("Failed while reading audio packets: {err}"));
                 }
                 break;
@@ -129,7 +142,7 @@ pub fn decode_audio_bytes_to_wav(
             Err(SymphoniaError::DecodeError(_)) => continue,
             Err(SymphoniaError::IoError(_)) => break,
             Err(err) => {
-                if pcm_out.is_empty() {
+                if wav_out.len() <= WAV_HEADER_LEN {
                     return Err(format!("Failed while decoding audio frames: {err}"));
                 }
                 break;
@@ -143,28 +156,39 @@ pub fn decode_audio_bytes_to_wav(
 
         interleaved.clear();
         audio_buf.copy_to_vec_interleaved::<f32>(&mut interleaved);
-        append_downmixed_pcm16(&interleaved, src_channels, &mut pcm_out);
+        append_downmixed_pcm16_bytes(&interleaved, src_channels, &mut wav_out);
+        if wav_out.len() > MAX_DECODED_WAV_BYTES {
+            return Err(
+                "Decoded audio exceeds the 200 MB limit. Trim the file or use a shorter track."
+                    .to_string(),
+            );
+        }
     }
 
-    if pcm_out.is_empty() {
+    let data_bytes_usize = wav_out.len().saturating_sub(WAV_HEADER_LEN);
+    if data_bytes_usize == 0 {
         return Err("Decoded audio stream contained zero samples.".to_string());
     }
 
-    Ok(encode_pcm16_wav(&pcm_out, sample_rate, channels))
+    drop(decoder);
+    drop(format);
+    let data_bytes = u32::try_from(data_bytes_usize).unwrap_or(u32::MAX - 36);
+    write_wav_header(&mut wav_out, data_bytes, sample_rate, channels);
+    Ok(wav_out)
 }
 
-fn append_downmixed_pcm16(interleaved: &[f32], src_channels: usize, out: &mut Vec<i16>) {
+fn append_downmixed_pcm16_bytes(interleaved: &[f32], src_channels: usize, out: &mut Vec<u8>) {
     if src_channels <= 2 {
-        out.reserve(interleaved.len());
+        out.reserve(interleaved.len().saturating_mul(2));
         for &s in interleaved {
-            out.push(f32_to_i16(s));
+            out.extend_from_slice(&f32_to_i16(s).to_le_bytes());
         }
         return;
     }
 
     // Downmix multi-channel (e.g. 5.1) to stereo cleanly
     let frames = interleaved.len() / src_channels;
-    out.reserve(frames * 2);
+    out.reserve(frames.saturating_mul(4));
     for frame in 0..frames {
         let base = frame * src_channels;
         let mut left = 0.0f32;
@@ -178,8 +202,8 @@ fn append_downmixed_pcm16(interleaved: &[f32], src_channels: usize, out: &mut Ve
             }
         }
         let norm = (src_channels as f32 * 0.5).max(1.0);
-        out.push(f32_to_i16(left / norm));
-        out.push(f32_to_i16(right / norm));
+        out.extend_from_slice(&f32_to_i16(left / norm).to_le_bytes());
+        out.extend_from_slice(&f32_to_i16(right / norm).to_le_bytes());
     }
 }
 

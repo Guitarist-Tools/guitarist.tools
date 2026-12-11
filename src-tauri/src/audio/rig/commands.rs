@@ -100,8 +100,10 @@ pub fn live_rig_status(engine: State<'_, Arc<LiveRigEngine>>) -> LiveRigStatus {
 }
 
 #[tauri::command]
-pub fn live_rig_list_drivers() -> Vec<LiveRigDriverOption> {
-    list_live_rig_drivers()
+pub async fn live_rig_list_drivers() -> Vec<LiveRigDriverOption> {
+    tauri::async_runtime::spawn_blocking(list_live_rig_drivers)
+        .await
+        .unwrap_or_else(|_| list_live_rig_drivers())
 }
 
 /// A user-saved preset file stored inside the shared `%LOCALAPPDATA%\guitarist-tools\presets\`

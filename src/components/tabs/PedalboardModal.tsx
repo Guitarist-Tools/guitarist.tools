@@ -136,9 +136,6 @@ export function PedalboardModal({
                       </option>
                     ))}
                   </select>
-                  <span className={`material-symbols-outlined ${rigStyles.selectChevron}`} aria-hidden="true">
-                    expand_more
-                  </span>
                 </span>
               </label>
 

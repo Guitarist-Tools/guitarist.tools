@@ -84,10 +84,12 @@ export function loadPracticeData(): PracticeData {
   }
 }
 
-export function savePracticeData(data: PracticeData): void {
+export function savePracticeData(data: PracticeData): string {
+  const serialized = JSON.stringify(data);
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    window.localStorage.setItem(STORAGE_KEY, serialized);
   } catch {
     // Private browsing / quota errors fail gracefully.
   }
+  return serialized;
 }

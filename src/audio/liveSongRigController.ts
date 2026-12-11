@@ -135,9 +135,33 @@ export class SongLiveRigController {
   }
 
   private publish(): void {
+    const nextSnap = this.engine.getSnapshot();
+    const prev = this.state;
+    const prevSnap = prev.rigSnapshot;
+    const prevLatency =
+      prev.selectedRigId !== null && prevSnap.status === 'live' && prevSnap.rig
+        ? Math.round(prevSnap.rig.latencyMs * 10)
+        : null;
+    const nextLatency =
+      this.selectedRigId !== null && nextSnap.status === 'live' && nextSnap.rig
+        ? Math.round(nextSnap.rig.latencyMs * 10)
+        : null;
+
+    // Ignore high-frequency 8 Hz peak-meter ticks when no UI-exposed field changed.
+    if (
+      prev.selectedRigId === this.selectedRigId &&
+      prevSnap.status === nextSnap.status &&
+      prevSnap.awaitingHeadphones === nextSnap.awaitingHeadphones &&
+      prevSnap.error === nextSnap.error &&
+      prevSnap.loadError === nextSnap.loadError &&
+      prevLatency === nextLatency
+    ) {
+      return;
+    }
+
     this.state = {
       selectedRigId: this.selectedRigId,
-      rigSnapshot: this.engine.getSnapshot(),
+      rigSnapshot: nextSnap,
     };
     this.listeners.forEach((listener) => listener());
   }

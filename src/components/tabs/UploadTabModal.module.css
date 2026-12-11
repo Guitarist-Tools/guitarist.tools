@@ -36,9 +36,9 @@
   .field input,
   .field textarea,
   .brandedSelect {
-    background: var(--surface-sunken);
+    background-color: var(--control-bg);
     border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
+    border-radius: var(--control-radius);
     padding: var(--space-2) var(--space-3);
     font-size: var(--text-sm);
     font-weight: var(--weight-regular);
@@ -56,60 +56,11 @@
     border-color: var(--accent-primary);
   }
 
-  /* Branded select styling (appearance: base-select with graceful native fallback) */
   .brandedSelect {
     inline-size: 100%;
+    padding-inline-end: 2rem;
+    font-weight: var(--weight-medium);
     cursor: pointer;
-  }
-
-  @supports (appearance: base-select) {
-    .brandedSelect,
-    .brandedSelect::picker(select) {
-      appearance: base-select;
-    }
-
-    .brandedSelect {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-2);
-    }
-
-    .brandedSelect::picker(select) {
-      background: var(--surface-panel);
-      border: 1px solid var(--border-strong);
-      border-radius: var(--radius-md);
-      padding: var(--space-1);
-      box-shadow: var(--shadow-md);
-      color: var(--text-primary);
-      margin-block-start: var(--space-1);
-    }
-
-    .brandedSelect::picker-icon {
-      color: var(--text-secondary);
-      transition: transform var(--duration-fast) var(--ease-standard);
-    }
-
-    .brandedSelect:open::picker-icon {
-      transform: rotate(180deg);
-    }
-
-    .brandedSelect option {
-      padding: var(--space-2) var(--space-3);
-      border-radius: var(--radius-sm);
-      color: var(--text-primary);
-      cursor: pointer;
-    }
-
-    .brandedSelect option:hover,
-    .brandedSelect option:checked {
-      background: var(--accent-soft);
-      color: var(--accent-primary);
-    }
-
-    .brandedSelect option::checkmark {
-      color: var(--accent-primary);
-    }
   }
 
   /* Semantic radio-chip fieldset for 5 mutually exclusive Track Parts */

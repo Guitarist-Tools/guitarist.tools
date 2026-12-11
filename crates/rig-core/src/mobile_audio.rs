@@ -34,10 +34,13 @@ pub struct MobileSessionTelemetry {
 }
 
 /// Computes the preferred `AVAudioSession` I/O buffer duration in seconds for a frame target.
+///
+/// Allows down to 16 frames (~0.33 ms at 48 kHz); iOS automatically rounds up to the active
+/// route's hardware minimum (typically 32–64 frames on modern iPhones & USB interfaces).
 pub fn preferred_io_buffer_duration_secs(buffer_frames: u32, sample_rate: u32) -> f64 {
-    let clamped_frames = f64::from(buffer_frames.clamp(32, 1024));
+    let clamped_frames = f64::from(buffer_frames.clamp(16, 1024));
     let sr = f64::from(sample_rate.clamp(44_100, 96_000));
-    (clamped_frames / sr).clamp(0.0005, 0.025)
+    (clamped_frames / sr).clamp(0.000_33, 0.025)
 }
 
 /// Converts a hardware latency duration in seconds into integer frames at `sample_rate`.
@@ -223,6 +226,11 @@ mod ios_session {
             session
                 .setCategory_mode_options_error(category, mode, options)
                 .map_err(|e| format!("Failed to set iOS playback AVAudioSession: {e}"))?;
+            // Prime the hardware clock at 48 kHz and a low buffer duration from launch so
+            // activating PlayAndRecord later never inherits a 1024-frame (21.3 ms) default lock.
+            let _ = session.setPreferredSampleRate_error(48_000.0);
+            let _ = session
+                .setPreferredIOBufferDuration_error(preferred_io_buffer_duration_secs(64, 48_000));
             session
                 .setActive_error(true)
                 .map_err(|e| format!("Failed to activate iOS playback AVAudioSession: {e}"))?;
@@ -239,31 +247,56 @@ mod ios_session {
                 .ok_or_else(|| "AVAudioSessionCategoryPlayAndRecord unavailable".to_string())?;
             let mode = AVAudioSessionModeMeasurement
                 .ok_or_else(|| "AVAudioSessionModeMeasurement unavailable".to_string())?;
-            // Include `MixWithOthers` so native `cpal` streams (Live NAM Rig / Exercises) and
+            // Include `MixWithOthers` so native `RemoteIO` streams (Live NAM Rig / Exercises) and
             // WKWebView Web Audio (Song Stem Playback / Audition Riff) play simultaneously without
             // interrupting each other's AudioContext.
             let options = AVAudioSessionCategoryOptions::DefaultToSpeaker
                 | AVAudioSessionCategoryOptions::AllowBluetoothA2DP
                 | AVAudioSessionCategoryOptions::MixWithOthers;
 
+            // Release any stale startup Playback session lock before reconfiguring category/buffer;
+            // safely ignored if another client is actively playing.
+            let _ = session.setActive_error(false);
+
             session
                 .setCategory_mode_options_error(category, mode, options)
                 .map_err(|e| format!("Failed to set iOS AVAudioSession category/mode: {e}"))?;
 
-            let target_sr = f64::from(cfg.sample_rate.clamp(44_100, 96_000));
-            let _ = session.setPreferredSampleRate_error(target_sr);
+            // Select the preferred input route BEFORE negotiating sample rate & I/O buffer size
+            // because route changes on iOS reset CoreAudio's negotiated buffer duration.
+            select_preferred_input(&session, cfg.preferred_input_name);
 
+            let target_sr = f64::from(cfg.sample_rate.clamp(44_100, 96_000));
             let target_duration =
                 preferred_io_buffer_duration_secs(cfg.buffer_frames, cfg.sample_rate);
+            let _ = session.setPreferredSampleRate_error(target_sr);
             let _ = session.setPreferredIOBufferDuration_error(target_duration);
-
-            select_preferred_input(&session, cfg.preferred_input_name);
 
             session
                 .setActive_error(true)
                 .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
 
+            // Re-assert preferred rate & I/O buffer AFTER activation so USB-C / Lightning audio
+            // interfaces (e.g., Fractal AM4) commit the requested 32–64 frame hardware buffer.
+            let _ = session.setPreferredSampleRate_error(target_sr);
+            let _ = session.setPreferredIOBufferDuration_error(target_duration);
+
             Ok(read_telemetry(&session))
+        }
+    }
+
+    pub fn reassert_low_latency_buffer(
+        buffer_frames: u32,
+        sample_rate: u32,
+    ) -> MobileSessionTelemetry {
+        // SAFETY: `AVAudioSession::sharedInstance` setters and telemetry getters are thread-safe.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            let target_sr = f64::from(sample_rate.clamp(44_100, 96_000));
+            let target_duration = preferred_io_buffer_duration_secs(buffer_frames, sample_rate);
+            let _ = session.setPreferredSampleRate_error(target_sr);
+            let _ = session.setPreferredIOBufferDuration_error(target_duration);
+            read_telemetry(&session)
         }
     }
 
@@ -466,14 +499,45 @@ pub fn query_ios_session_telemetry() -> Option<MobileSessionTelemetry> {
     }
 }
 
+/// Re-applies the preferred sample rate and low-latency I/O buffer duration after starting a
+/// `RemoteIO` `AudioUnit` and returns the fresh post-start iOS `AVAudioSession` telemetry.
+#[cfg_attr(
+    not(target_os = "ios"),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "calls non-const iOS AVAudioSession FFI on target_os = \"ios\""
+    )
+)]
+pub fn reassert_ios_low_latency_buffer(
+    buffer_frames: u32,
+    sample_rate: u32,
+) -> Option<MobileSessionTelemetry> {
+    #[cfg(target_os = "ios")]
+    {
+        Some(ios_session::reassert_low_latency_buffer(
+            buffer_frames,
+            sample_rate,
+        ))
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (buffer_frames, sample_rate);
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn computes_sub_3ms_buffer_duration_at_48khz() {
+        let dur_16 = preferred_io_buffer_duration_secs(16, 48_000);
+        let dur_32 = preferred_io_buffer_duration_secs(32, 48_000);
         let dur_64 = preferred_io_buffer_duration_secs(64, 48_000);
         let dur_128 = preferred_io_buffer_duration_secs(128, 48_000);
+        assert!((dur_16 - 0.000_333_333).abs() < 1e-5);
+        assert!((dur_32 - 0.000_666_667).abs() < 1e-5);
         assert!((dur_64 - 0.001_333_333).abs() < 1e-5);
         assert!((dur_128 - 0.002_666_667).abs() < 1e-5);
     }

@@ -216,9 +216,9 @@
   }
 
   .lang-select {
-    appearance: auto;
     border: none;
-    background: transparent;
+    background-color: transparent;
+    background-position: right 0.1rem center;
     color: inherit;
     font: inherit;
     font-size: var(--text-xs);
@@ -227,8 +227,8 @@
     align-self: stretch;
     min-block-size: calc(max(2rem, var(--target-size)) - 2px);
     padding-block: 0;
-    padding-inline: 0 0.15rem;
-    max-inline-size: 6.75rem;
+    padding-inline: 0 1.4rem;
+    max-inline-size: 7.25rem;
     outline: none;
   }
 
@@ -2184,8 +2184,8 @@
     }
 
     .lang-select {
-      max-inline-size: 4.5rem;
-      padding-inline-end: 0.15rem;
+      max-inline-size: min(38vw, 6.25rem);
+      padding-inline-end: 1.35rem;
     }
 
     .header-cta {

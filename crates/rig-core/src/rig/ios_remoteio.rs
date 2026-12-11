@@ -413,7 +413,7 @@ pub(super) fn try_open_ios_remoteio_stream(
     meters: &Arc<Meters>,
     garbage_tx: Sender<Garbage>,
 ) -> Result<(IosRemoteIoStream, LiveRigStatus, Sender<RigCommand>), String> {
-    let requested_frames = cfg.buffer_frames.clamp(32, 1024);
+    let requested_frames = cfg.buffer_frames.clamp(16, 1024);
     let sr = if session.sample_rate >= 8_000 {
         session.sample_rate
     } else {
@@ -617,26 +617,43 @@ pub(super) fn try_open_ios_remoteio_stream(
         return Err(err);
     }
 
-    let in_name = if session.active_input_name.is_empty() {
+    // Re-assert low-latency I/O buffer AFTER `AudioOutputUnitStart` and read fresh post-start
+    // telemetry so `AVAudioSession` reports the active hardware buffer & converter latency rather
+    // than stale pre-start values.
+    let post_session = crate::mobile_audio::reassert_ios_low_latency_buffer(requested_frames, sr)
+        .unwrap_or_else(|| session.clone());
+    let final_buffer_frames = if post_session.io_buffer_frames > 0 {
+        post_session.io_buffer_frames
+    } else {
+        actual_buffer_frames
+    };
+    meters
+        .buffer_frames
+        .store(final_buffer_frames, Ordering::Relaxed);
+    meters
+        .observed_in_frames
+        .store(final_buffer_frames, Ordering::Relaxed);
+
+    let in_name = if post_session.active_input_name.is_empty() {
         "iOS Audio Input".to_string()
     } else {
-        session.active_input_name.clone()
+        post_session.active_input_name.clone()
     };
-    let out_name = if session.active_output_name.is_empty() {
+    let out_name = if post_session.active_output_name.is_empty() {
         "iOS Audio Output".to_string()
     } else {
-        session.active_output_name.clone()
+        post_session.active_output_name.clone()
     };
 
     let hal = query_hal_latency(
         &in_name,
         &out_name,
         sr,
-        actual_buffer_frames,
+        requested_frames,
         in_channels,
         out_channels,
     );
-    let mobile_safe_output = session.is_usb_audio || session.output_is_headphones;
+    let mobile_safe_output = post_session.is_usb_audio || post_session.output_is_headphones;
 
     let status = LiveRigStatus {
         running: true,
@@ -645,7 +662,7 @@ pub(super) fn try_open_ios_remoteio_stream(
         input_device: Some(in_name),
         output_device: Some(out_name),
         sample_rate: sr,
-        buffer_frames: actual_buffer_frames,
+        buffer_frames: final_buffer_frames,
         input_channels: in_channels,
         output_channels: out_channels,
         hardware_latency_ms: hal.round_trip_hardware_ms,

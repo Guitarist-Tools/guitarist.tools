@@ -31,6 +31,8 @@ let
         nodejs_22
         cargo
         rustc
+        clippy
+        rustfmt
         gcc
         binutils
         pkg-config

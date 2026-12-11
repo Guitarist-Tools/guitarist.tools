@@ -167,18 +167,25 @@ export function initJamShowcase(): void {
   });
 }
 
-export function initSyncInspectorToggle(): void {
-  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-sync-view]'));
-  const studioPanel = document.getElementById('sync-panel-studio');
-  const filesPanel = document.getElementById('sync-panel-files');
-  if (buttons.length === 0 || !studioPanel || !filesPanel) return;
+const PHONE_RIG_PRESETS: Readonly<Record<string, { readonly name: string; readonly cab: string }>> = {
+  clean: { name: 'Deluxe Reverb Clean', cab: '2×12 Jensen IR · Spring Reverb' },
+  highgain: { name: '5150 III High-Gain', cab: '4×12 Mesa V30 IR · Noise Gate' },
+  bass: { name: 'Ampeg SVT Classic', cab: '8×10 Bass Cab IR · Opto Comp' },
+};
+
+export function initMobileAmpPreview(): void {
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-phone-rig]'));
+  const nameEl = document.getElementById('phone-rig-name');
+  const cabEl = document.getElementById('phone-rig-cab');
+  if (buttons.length === 0 || !nameEl || !cabEl) return;
 
   for (const btn of buttons) {
     btn.addEventListener('click', () => {
-      const target = btn.dataset.syncView;
-      const showFiles = target === 'files';
-      studioPanel.hidden = showFiles;
-      filesPanel.hidden = !showFiles;
+      const key = btn.dataset.phoneRig;
+      if (!key || !(key in PHONE_RIG_PRESETS)) return;
+      const preset = PHONE_RIG_PRESETS[key]!;
+      nameEl.textContent = preset.name;
+      cabEl.textContent = preset.cab;
       for (const candidate of buttons) {
         const active = candidate === btn;
         candidate.setAttribute('aria-pressed', String(active));

@@ -16,7 +16,7 @@ import {
   syncMockDynamicTranslations,
 } from './landingMocks';
 import type { LandingInstrument } from './landingMockShell';
-import { initJamShowcase, initSyncInspectorToggle } from './landingJamShowcase';
+import { initJamShowcase, initMobileAmpPreview } from './landingJamShowcase';
 
 const THEME_KEY = 'color-scheme';
 const YOUTUBE_ID = 'UYn9fmuRc7U';
@@ -348,7 +348,7 @@ function initYouTubeFacade(): void {
 // Mount interactive app mocks BEFORE language switcher so English snapshots cover mock labels too
 initAppMocks();
 initJamShowcase();
-initSyncInspectorToggle();
+initMobileAmpPreview();
 initThemeToggle();
 initShowcaseTabs();
 initYouTubeFacade();

@@ -183,11 +183,10 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
     await bandBtn.click();
     await expect(bandBtn).toHaveAttribute('aria-pressed', 'true');
 
-    const filesToggle = page.locator('[data-sync-view="files"]');
-    await filesToggle.click();
-    await expect(filesToggle).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#sync-panel-files')).toBeVisible();
-    await expect(page.locator('#sync-panel-files')).toContainText('practice.json');
+    const highGainBtn = page.locator('[data-phone-rig="highgain"]');
+    await highGainBtn.click();
+    await expect(highGainBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#phone-rig-name')).toHaveText('5150 III High-Gain');
   });
 
   test('dedicated /guitar/ and /bass/ exercise pages pass interactive, deep-link, and WCAG AA checks', async ({

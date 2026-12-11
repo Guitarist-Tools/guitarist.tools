@@ -48,7 +48,11 @@ function describeAlert(snap: NativeLiveRigSnapshot, t: TranslateFn): { text: str
   if (snap.loadError) warnings.push(snap.loadError);
   const unsupported = snap.rig.unsupportedPedals ?? [];
   if (unsupported.length > 0) warnings.push(t('rig.live.unsupportedPedals', { pedals: unsupported.join(', ') }));
-  if (snap.rig.bufferFrames > 0 && snap.rig.bufferFrames !== snap.bufferFrames) {
+  if (
+    snap.rig.bufferFrames > 0 &&
+    snap.rig.bufferFrames !== snap.bufferFrames &&
+    !(snap.rig.driverId === 'ios-remoteio' && snap.rig.bufferFrames <= 64)
+  ) {
     warnings.push(
       t('rig.live.samplesUnsupported', {
         actual: snap.rig.bufferFrames,

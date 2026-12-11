@@ -466,6 +466,9 @@ export function TabBuilderEditor({
       setPlayCursor({ bar: 0, step: 0 });
       setCountInStatus(null);
     };
+    engine.onError = (message) => {
+      showAppToast({ tone: 'danger', message });
+    };
     engine.onNamStatus = setNamStatus;
     engineRef.current = engine;
     return () => {

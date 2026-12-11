@@ -71,3 +71,15 @@ describe('normalizeBufferFrames', () => {
     expect(normalizeBufferFrames(2048, 64)).toBe(64);
   });
 });
+
+describe('iOS low-latency buffer migration', () => {
+  it('exports 32 frames as the default buffer target for iOS RemoteIO', async () => {
+    const { getDefaultNativeBufferFrames, IOS_DEFAULT_NATIVE_BUFFER_FRAMES } = await import(
+      './nativeBufferDefaults'
+    );
+    expect(IOS_DEFAULT_NATIVE_BUFFER_FRAMES).toBe(32);
+    expect(
+      getDefaultNativeBufferFrames('iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)'),
+    ).toBe(32);
+  });
+});

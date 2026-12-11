@@ -10,7 +10,10 @@ export const DEFAULT_NATIVE_BUFFER_FRAMES = 64;
 /** Safe default on Linux desktop (PipeWire/ALSA where 64–128 frames can trigger XRUN storms). */
 export const LINUX_DEFAULT_NATIVE_BUFFER_FRAMES = 256;
 
-/** Low-latency default on iOS CoreAudio RemoteIO and Android AAudio (~1.33 ms at 48 kHz). */
+/** Ultra-low-latency default on iOS full-duplex CoreAudio RemoteIO (~0.67 ms/side at 48 kHz; iOS rounds up if a route requires 64). */
+export const IOS_DEFAULT_NATIVE_BUFFER_FRAMES = 32;
+
+/** Low-latency default on Android AAudio (~1.33 ms at 48 kHz). */
 export const MOBILE_DEFAULT_NATIVE_BUFFER_FRAMES = 64;
 
 /** Returns true when running on a Linux desktop environment (excluding Android). */
@@ -21,11 +24,11 @@ export function isLinuxDesktopPlatform(platform?: string, userAgent?: string): b
   return /linux/i.test(plat) || /linux/i.test(ua);
 }
 
-/** Returns true when running on iOS, iPadOS, or Android mobile platforms. */
-export function isMobilePlatform(platform?: string, userAgent?: string): boolean {
+/** Returns true when running on iOS or iPadOS. */
+export function isIosPlatform(platform?: string, userAgent?: string): boolean {
   const plat = platform ?? (typeof navigator !== 'undefined' ? navigator.platform : '');
   const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
-  if (/iphone|ipad|ipod|android/i.test(ua) || /iphone|ipad|ipod/i.test(plat)) {
+  if (/iphone|ipad|ipod/i.test(ua) || /iphone|ipad|ipod/i.test(plat)) {
     return true;
   }
   // iPadOS 13+ reports desktop-class MacIntel UA with touch points > 1.
@@ -41,12 +44,26 @@ export function isMobilePlatform(platform?: string, userAgent?: string): boolean
   return false;
 }
 
+/** Returns true when running on iOS, iPadOS, or Android mobile platforms. */
+export function isMobilePlatform(platform?: string, userAgent?: string): boolean {
+  if (isIosPlatform(platform, userAgent)) {
+    return true;
+  }
+  const plat = platform ?? (typeof navigator !== 'undefined' ? navigator.platform : '');
+  const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
+  return /android/i.test(ua) || /android/i.test(plat);
+}
+
 /**
  * Returns the recommended initial native audio buffer size for the host OS.
- * Linux defaults to 256 frames, iOS/Android default to 64 frames (~1.33 ms at 48 kHz
- * on iOS full-duplex RemoteIO / Android AAudio), and macOS/Windows default to 64 frames.
+ * Linux defaults to 256 frames, iOS defaults to 32 frames (~0.67 ms/side at 48 kHz on
+ * full-duplex RemoteIO for sub-10ms USB round-trip latency), Android defaults to 64 frames,
+ * and macOS/Windows default to 64 frames.
  */
 export function getDefaultNativeBufferFrames(platform?: string, userAgent?: string): number {
+  if (isIosPlatform(platform, userAgent)) {
+    return IOS_DEFAULT_NATIVE_BUFFER_FRAMES;
+  }
   if (isMobilePlatform(platform, userAgent)) {
     return MOBILE_DEFAULT_NATIVE_BUFFER_FRAMES;
   }

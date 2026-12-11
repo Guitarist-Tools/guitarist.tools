@@ -13,7 +13,11 @@ const DYNAMIC_VELOCITY_MAP: Record<DynamicLevel, number> = {
   fff: 1.38,
 };
 import { createDefaultPedalboard, type PedalboardConfig } from '../domain/pedalboard';
-import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
+import {
+  getSharedAudioContext,
+  isAudioContextInterrupted,
+  unlockAudioContextSynchronously,
+} from './audioContext';
 import { triggerMetronomeClick } from './clickSynth';
 import { getGuitarDiSampleBank, type GuitarDiSampleBank } from './guitarSampleBank';
 import type { InstrumentFamily } from '../domain/modes/types';
@@ -277,6 +281,7 @@ export class TabPlaybackEngine {
     | null = null;
   public onCountInBeat: ((beat: number | null, total: number) => void) | null = null;
   public onEnded: (() => void) | null = null;
+  public onError: ((message: string) => void) | null = null;
   public onNamStatus: ((status: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string }) => void) | null = null;
 
   public configure(opts: {
@@ -348,82 +353,106 @@ export class TabPlaybackEngine {
     this.stop();
     const session = ++this.startSessionId;
     this.ensureAudioGraph();
-    if (!this.ctx || !this.chain) return;
+    if (!this.ctx || !this.chain) {
+      this.onError?.('Web Audio could not initialize on this device.');
+      this.onEnded?.();
+      return;
+    }
+    // Synchronously unlock WebKit/iOS AudioContext inside the tap/click gesture before async awaits.
+    unlockAudioContextSynchronously(this.ctx);
 
     void (async () => {
-      if (this.ctx?.state === 'suspended') {
-        await this.ctx.resume();
-      }
-      await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
-      if (!(await this.waitForRunningAudioClock(session)) || !this.ctx) return;
-
-      const startPos: TabPos =
-        fromPos ??
-        (this.loopEnabled && this.loopRange
-          ? { bar: this.loopRange.startBar, step: this.loopRange.startStep }
-          : { bar: 0, step: 0 });
-
-      const clampedBar = Math.max(0, Math.min(this.bars.length - 1, startPos.bar));
-      const maxStep = Math.max(0, (this.bars[clampedBar]?.stepsPerBar ?? 8) - 1);
-      this.playbackOrder = buildPlaybackBarOrder(this.bars);
-      const foundOrderIdx = this.playbackOrder.indexOf(clampedBar);
-      this.curOrderIdx = foundOrderIdx >= 0 ? foundOrderIdx : 0;
-      this.curBar = clampedBar;
-      this.curStep = Math.max(0, Math.min(maxStep, startPos.step));
-      this.loopIteration = 0;
-      this.isPlaying = true;
-      this.chain?.setOutputGate(true, 0.008);
-      this.setSecondaryBusGate(true, 0.008);
-      if (this.clickBus) {
-        try {
-          this.clickBus.disconnect();
-        } catch {
-          // Ignore
+      try {
+        if (this.ctx && (isAudioContextInterrupted(this.ctx.state) || this.ctx.state !== 'running')) {
+          await this.awaitWithCap(this.ctx.resume(), 1500);
         }
-      }
-      const clickBus = this.ctx.createGain();
-      clickBus.gain.setValueAtTime(1, this.ctx.currentTime);
-      clickBus.connect(this.ctx.destination);
-      this.clickBus = clickBus;
-      const t0 = this.ctx.currentTime + 0.06;
-      const countInTotal =
-        !opts?.skipCountIn && this.metronome.enabled ? this.metronome.countInBeats : 0;
+        await Promise.all([
+          this.awaitWithCap(this.chain?.waitUntilReady(), 4000),
+          this.awaitWithCap(this.sampleBank?.preload(), 900),
+        ]);
+        if (!(await this.waitForRunningAudioClock(session)) || !this.ctx) {
+          if (session === this.startSessionId) {
+            this.onError?.('Audio output could not resume. Tap Play again to retry.');
+            this.onEnded?.();
+          }
+          return;
+        }
 
-      if (countInTotal > 0) {
-        const startBar = this.bars[clampedBar];
-        const barBeats = startBar?.beats ?? 4;
-        const effectiveBpm = this.getEffectiveBpmAtBar(clampedBar);
-        const clicksPerBar = this.metronome.beatsPerBar > 0 ? this.metronome.beatsPerBar : barBeats;
-        const clickIntervalSec = ((60 / effectiveBpm) * barBeats) / Math.max(1, clicksPerBar);
+        const startPos: TabPos =
+          fromPos ??
+          (this.loopEnabled && this.loopRange
+            ? { bar: this.loopRange.startBar, step: this.loopRange.startStep }
+            : { bar: 0, step: 0 });
 
-        for (let i = 0; i < countInTotal; i++) {
-          const clickTime = t0 + i * clickIntervalSec;
-          this.triggerClick(clickTime, i % clicksPerBar === 0);
-          if (this.onCountInBeat) {
-            const beatNum = i + 1;
-            const delayMs = Math.max(0, (clickTime - this.ctx.currentTime) * 1000);
-            const id = window.setTimeout(() => {
-              this.uiTimers.delete(id);
-              if (this.isPlaying) this.onCountInBeat?.(beatNum, countInTotal);
-            }, delayMs);
-            this.uiTimers.add(id);
+        const clampedBar = Math.max(0, Math.min(this.bars.length - 1, startPos.bar));
+        const maxStep = Math.max(0, (this.bars[clampedBar]?.stepsPerBar ?? 8) - 1);
+        this.playbackOrder = buildPlaybackBarOrder(this.bars);
+        const foundOrderIdx = this.playbackOrder.indexOf(clampedBar);
+        this.curOrderIdx = foundOrderIdx >= 0 ? foundOrderIdx : 0;
+        this.curBar = clampedBar;
+        this.curStep = Math.max(0, Math.min(maxStep, startPos.step));
+        this.loopIteration = 0;
+        this.isPlaying = true;
+        this.chain?.setOutputGate(true, 0.008);
+        this.setSecondaryBusGate(true, 0.008);
+        if (this.clickBus) {
+          try {
+            this.clickBus.disconnect();
+          } catch {
+            // Ignore
           }
         }
-        const entryTime = t0 + countInTotal * clickIntervalSec;
-        if (this.onCountInBeat) {
-          const clearDelayMs = Math.max(0, (entryTime - this.ctx.currentTime) * 1000);
-          const clearId = window.setTimeout(() => {
-            this.uiTimers.delete(clearId);
-            this.onCountInBeat?.(null, 0);
-          }, clearDelayMs);
-          this.uiTimers.add(clearId);
+        const clickBus = this.ctx.createGain();
+        clickBus.gain.setValueAtTime(1, this.ctx.currentTime);
+        clickBus.connect(this.ctx.destination);
+        this.clickBus = clickBus;
+        const t0 = this.ctx.currentTime + 0.06;
+        const countInTotal =
+          !opts?.skipCountIn && this.metronome.enabled ? this.metronome.countInBeats : 0;
+
+        if (countInTotal > 0) {
+          const startBar = this.bars[clampedBar];
+          const barBeats = startBar?.beats ?? 4;
+          const effectiveBpm = this.getEffectiveBpmAtBar(clampedBar);
+          const clicksPerBar = this.metronome.beatsPerBar > 0 ? this.metronome.beatsPerBar : barBeats;
+          const clickIntervalSec = ((60 / effectiveBpm) * barBeats) / Math.max(1, clicksPerBar);
+
+          for (let i = 0; i < countInTotal; i++) {
+            const clickTime = t0 + i * clickIntervalSec;
+            this.triggerClick(clickTime, i % clicksPerBar === 0);
+            if (this.onCountInBeat) {
+              const beatNum = i + 1;
+              const delayMs = Math.max(0, (clickTime - this.ctx.currentTime) * 1000);
+              const id = window.setTimeout(() => {
+                this.uiTimers.delete(id);
+                if (this.isPlaying) this.onCountInBeat?.(beatNum, countInTotal);
+              }, delayMs);
+              this.uiTimers.add(id);
+            }
+          }
+          const entryTime = t0 + countInTotal * clickIntervalSec;
+          if (this.onCountInBeat) {
+            const clearDelayMs = Math.max(0, (entryTime - this.ctx.currentTime) * 1000);
+            const clearId = window.setTimeout(() => {
+              this.uiTimers.delete(clearId);
+              this.onCountInBeat?.(null, 0);
+            }, clearDelayMs);
+            this.uiTimers.add(clearId);
+          }
+          this.nextStepTime = entryTime;
+        } else {
+          this.onCountInBeat?.(null, 0);
+          this.nextStepTime = t0;
         }
-        this.nextStepTime = entryTime;
-      } else {
-        this.onCountInBeat?.(null, 0);
-        this.nextStepTime = t0;
+        this.scheduleLoop();
+      } catch (err) {
+        if (session === this.startSessionId) {
+          this.stop();
+          const detail = err instanceof Error ? err.message : 'Unable to start audio playback.';
+          this.onError?.(detail);
+          this.onEnded?.();
+        }
       }
-      this.scheduleLoop();
     })();
   }
 
@@ -596,22 +625,32 @@ export class TabPlaybackEngine {
   public previewNote(note: TabNote): void {
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
+    unlockAudioContextSynchronously(this.ctx);
     void (async () => {
-      if (this.ctx?.state === 'suspended') await this.ctx.resume();
-      await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
-      if (!this.ctx || !this.chain) return;
-      this.chain.setOutputGate(true, 0.006);
-      this.pluckMidi(
-        note.midiNote,
-        this.ctx.currentTime + 0.015,
-        1.15,
-        note.technique,
-        undefined,
-        1.0,
-        undefined,
-        false,
-        this.activeTrackInstrument,
-      );
+      try {
+        if (this.ctx && (isAudioContextInterrupted(this.ctx.state) || this.ctx.state !== 'running')) {
+          await this.awaitWithCap(this.ctx.resume(), 1200);
+        }
+        await Promise.all([
+          this.awaitWithCap(this.chain?.waitUntilReady(), 3000),
+          this.awaitWithCap(this.sampleBank?.preload(), 700),
+        ]);
+        if (!this.ctx || !this.chain) return;
+        this.chain.setOutputGate(true, 0.006);
+        this.pluckMidi(
+          note.midiNote,
+          this.ctx.currentTime + 0.015,
+          1.15,
+          note.technique,
+          undefined,
+          1.0,
+          undefined,
+          false,
+          this.activeTrackInstrument,
+        );
+      } catch {
+        // Preview failures are non-fatal during tab authoring.
+      }
     })();
   }
 
@@ -757,7 +796,7 @@ export class TabPlaybackEngine {
   private async waitForRunningAudioClock(session: number): Promise<boolean> {
     if (session !== this.startSessionId || !this.ctx || !this.chain) return false;
     if (this.ctx.state !== 'running') {
-      await this.ctx.resume();
+      await this.awaitWithCap(this.ctx.resume(), 1500);
     }
     if (session !== this.startSessionId || !this.ctx || !this.chain) return false;
     const startClock = this.ctx.currentTime;
@@ -768,7 +807,7 @@ export class TabPlaybackEngine {
         if (session !== this.startSessionId || !this.ctx || !this.chain) return false;
       }
     }
-    return true;
+    return this.ctx.state !== 'closed';
   }
 
   private ensureAudioGraph(): void {

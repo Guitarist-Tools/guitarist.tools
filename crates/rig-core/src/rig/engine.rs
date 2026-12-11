@@ -1198,7 +1198,7 @@ fn open_rig_streams(
         crate::mobile_audio::MobileAudioSessionConfig {
             preferred_input_name: cfg.input_device.as_deref(),
             sample_rate: 48_000,
-            buffer_frames: cfg.buffer_frames.clamp(32, 1024),
+            buffer_frames: cfg.buffer_frames.clamp(16, 1024),
         },
     )?;
 

@@ -91,8 +91,6 @@ interface AuditionNamSlot {
   prevProfileId: string | null;
   prevProfileName: string | null;
   prevModelTone3000: PedalboardConfig['nam']['modelTone3000'];
-  mutatedCabEnabled: boolean;
-  prevCabEnabled: boolean;
 }
 
 interface AuditionIrSlot {
@@ -100,8 +98,6 @@ interface AuditionIrSlot {
   model: T3kModel;
   modelId: number;
   label: string;
-  mutatedCabEnabled: boolean;
-  prevCabEnabled: boolean;
   prevIrId: string | null;
   prevIrName: string | null;
   prevIrTone3000: PedalboardConfig['nam']['irTone3000'];
@@ -110,6 +106,8 @@ interface AuditionIrSlot {
 interface AuditionState {
   nam?: AuditionNamSlot;
   ir?: AuditionIrSlot;
+  /** Baseline cabEnabled captured once before any audition slot mutates it. */
+  prevCabEnabled?: boolean;
 }
 
 function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): PedalboardConfig {
@@ -121,7 +119,6 @@ function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): 
       activeProfileId: audition.nam.prevProfileId,
       activeProfileName: audition.nam.prevProfileName,
       modelTone3000: audition.nam.prevModelTone3000,
-      ...(audition.nam.mutatedCabEnabled ? { cabEnabled: audition.nam.prevCabEnabled } : {}),
     };
   }
   if (audition.ir) {
@@ -130,8 +127,10 @@ function applyAuditionRevert(board: PedalboardConfig, audition: AuditionState): 
       activeIrId: audition.ir.prevIrId,
       activeIrName: audition.ir.prevIrName,
       irTone3000: audition.ir.prevIrTone3000,
-      ...(audition.ir.mutatedCabEnabled ? { cabEnabled: audition.ir.prevCabEnabled } : {}),
     };
+  }
+  if (audition.prevCabEnabled !== undefined) {
+    nextNam = { ...nextNam, cabEnabled: audition.prevCabEnabled };
   }
   return { ...board, nam: nextNam };
 }
@@ -181,6 +180,7 @@ export function Tone3000Modal({
   const busyModelRef = useRef(false);
   const feedSeqRef = useRef(0);
   const modelsSeqRef = useRef(0);
+  const authEpochRef = useRef(0);
   const tabButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const toneCardRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -191,19 +191,31 @@ export function Tone3000Modal({
     auditionRef.current = auditioning;
   }, [auditioning, board, open]);
 
+  const commitBoardChange = useCallback(
+    (nextBoard: PedalboardConfig) => {
+      boardRef.current = nextBoard;
+      onChangeBoard(nextBoard);
+    },
+    [onChangeBoard],
+  );
+
   const loadModels = useCallback(
     async (tone: T3kTone, forceRefresh = false) => {
+      const reqId = ++modelsSeqRef.current;
+      const epoch = authEpochRef.current;
       setSelectedToneId(tone.id);
       setModelsError(null);
-      if (!forceRefresh && modelsByTone[tone.id]) return;
-      const reqId = ++modelsSeqRef.current;
+      if (!forceRefresh && modelsByTone[tone.id]) {
+        setLoadingModelsId(null);
+        return;
+      }
       setLoadingModelsId(tone.id);
       try {
         const list = await fetchT3kModels(tone.id, tone.a2_models_count > 0);
-        if (!openRef.current || reqId !== modelsSeqRef.current) return;
+        if (!openRef.current || reqId !== modelsSeqRef.current || epoch !== authEpochRef.current) return;
         setModelsByTone((prev) => ({ ...prev, [tone.id]: list }));
       } catch (err) {
-        if (!openRef.current || reqId !== modelsSeqRef.current) return;
+        if (!openRef.current || reqId !== modelsSeqRef.current || epoch !== authEpochRef.current) return;
         setModelsError(err instanceof Error ? err.message : String(err));
       } finally {
         if (reqId === modelsSeqRef.current) {
@@ -232,6 +244,7 @@ export function Tone3000Modal({
       const a2 = opts?.nextA2 ?? a2Only;
       const q = opts?.nextQuery ?? query;
       const reqId = ++feedSeqRef.current;
+      const epoch = authEpochRef.current;
       setLoadingFeed(true);
       setFeedError(null);
       setStatusMessage('Loading TONE3000 tones…');
@@ -246,7 +259,7 @@ export function Tone3000Modal({
           page: p,
           pageSize: 20,
         });
-        if (!openRef.current || reqId !== feedSeqRef.current) return;
+        if (!openRef.current || reqId !== feedSeqRef.current || epoch !== authEpochRef.current) return;
         setTones(res.data);
         setPage(res.page);
         setTotalPages(Math.max(1, res.total_pages));
@@ -263,7 +276,7 @@ export function Tone3000Modal({
           setSelectedToneId(null);
         }
       } catch (err) {
-        if (!openRef.current || reqId !== feedSeqRef.current) return;
+        if (!openRef.current || reqId !== feedSeqRef.current || epoch !== authEpochRef.current) return;
         setFeedError(err instanceof Error ? err.message : String(err));
         setStatusMessage('Failed to load tones from TONE3000.');
       } finally {
@@ -308,17 +321,20 @@ export function Tone3000Modal({
     (silent = false) => {
       const current = auditionRef.current;
       if (!current.nam && !current.ir) return;
-      onChangeBoard(applyAuditionRevert(boardRef.current, current));
+      commitBoardChange(applyAuditionRevert(boardRef.current, current));
       auditionRef.current = {};
       setAuditioning({});
       if (!silent) {
         showAppToast({ tone: 'info', message: 'Reverted live audition to your previous rig.' });
       }
     },
-    [onChangeBoard],
+    [commitBoardChange],
   );
 
   const handleClose = useCallback(() => {
+    authEpochRef.current += 1;
+    feedSeqRef.current += 1;
+    modelsSeqRef.current += 1;
     if (auditionRef.current.nam || auditionRef.current.ir) {
       handleRevertAudition(true);
     }
@@ -330,6 +346,10 @@ export function Tone3000Modal({
 
   const handleSaveConfig = async () => {
     setAuthError(null);
+    if (config.publishableKey.trim().startsWith('t3k_cs_')) {
+      setAuthError('Use the Publishable Key (t3k_pub_...), never the Secret Key (t3k_cs_...).');
+      return;
+    }
     try {
       const saved = await updateT3kConfig(config);
       setConfig(saved);
@@ -341,6 +361,10 @@ export function Tone3000Modal({
   };
 
   const handleSignIn = async () => {
+    if (config.publishableKey.trim().startsWith('t3k_cs_')) {
+      setAuthError('Use the Publishable Key (t3k_pub_...), never the Secret Key (t3k_cs_...).');
+      return;
+    }
     setAuthBusy(true);
     setAuthError(null);
     try {
@@ -360,6 +384,10 @@ export function Tone3000Modal({
   };
 
   const handleSelectInBrowser = async () => {
+    if (config.publishableKey.trim().startsWith('t3k_cs_')) {
+      setAuthError('Use the Publishable Key (t3k_pub_...), never the Secret Key (t3k_cs_...).');
+      return;
+    }
     setAuthBusy(true);
     setAuthError(null);
     try {
@@ -383,6 +411,11 @@ export function Tone3000Modal({
   };
 
   const handleSignOut = async () => {
+    authEpochRef.current += 1;
+    feedSeqRef.current += 1;
+    modelsSeqRef.current += 1;
+    setLoadingFeed(false);
+    setLoadingModelsId(null);
     if (auditionRef.current.nam || auditionRef.current.ir) {
       handleRevertAudition(true);
     }
@@ -397,14 +430,19 @@ export function Tone3000Modal({
     setShowSettings(false);
   };
 
-  const handleAuditionOrSave = async (tone: T3kTone, model: T3kModel, savePermanently: boolean) => {
-    if (busyModelRef.current) return;
+  const handleAuditionOrSave = async (
+    tone: T3kTone,
+    model: T3kModel,
+    savePermanently: boolean,
+  ): Promise<boolean> => {
+    if (busyModelRef.current) return false;
     busyModelRef.current = true;
+    const epoch = authEpochRef.current;
     setBusyModelId(model.id);
     setModelsError(null);
     try {
       const bytes = await downloadT3kModelBytes(model.model_url);
-      if (!openRef.current) return;
+      if (!openRef.current || epoch !== authEpochRef.current) return false;
       const isIr = isToneIr(tone);
       const displayName = `${tone.title} — ${model.name}`;
       const assetRef = {
@@ -427,9 +465,9 @@ export function Tone3000Modal({
             assetRef,
           );
           await onLibraryChanged();
-          if (!openRef.current) return;
+          if (!openRef.current || epoch !== authEpochRef.current) return false;
           const currentBoard = boardRef.current;
-          onChangeBoard({
+          commitBoardChange({
             ...currentBoard,
             nam: {
               ...currentBoard.nam,
@@ -440,6 +478,7 @@ export function Tone3000Modal({
             },
           });
           setAuditioning((prev) => {
+            // Permanent IR save commits cabEnabled=true; do not revert cabEnabled if NAM remains auditioning.
             const next: AuditionState = prev.nam ? { nam: prev.nam } : {};
             auditionRef.current = next;
             return next;
@@ -448,16 +487,18 @@ export function Tone3000Modal({
         } else {
           const auditionId = `t3k-audition-ir-${model.id}`;
           registerAuditionCabinetIr(auditionId, bytes);
+          const mutatesCab = !latestBoard.nam.cabEnabled;
           setAuditioning((prev) => {
             const next: AuditionState = {
               ...prev,
+              ...(mutatesCab && prev.prevCabEnabled === undefined
+                ? { prevCabEnabled: latestBoard.nam.cabEnabled }
+                : {}),
               ir: {
                 tone,
                 model,
                 modelId: model.id,
                 label: displayName,
-                mutatedCabEnabled: prev.ir?.mutatedCabEnabled || !latestBoard.nam.cabEnabled,
-                prevCabEnabled: prev.ir?.prevCabEnabled ?? latestBoard.nam.cabEnabled,
                 prevIrId: prev.ir?.prevIrId ?? latestBoard.nam.activeIrId,
                 prevIrName: prev.ir?.prevIrName ?? latestBoard.nam.activeIrName,
                 prevIrTone3000: prev.ir ? prev.ir.prevIrTone3000 : latestBoard.nam.irTone3000,
@@ -466,7 +507,7 @@ export function Tone3000Modal({
             auditionRef.current = next;
             return next;
           });
-          onChangeBoard({
+          commitBoardChange({
             ...latestBoard,
             nam: {
               ...latestBoard.nam,
@@ -488,9 +529,9 @@ export function Tone3000Modal({
             assetRef,
           );
           await onLibraryChanged();
-          if (!openRef.current) return;
+          if (!openRef.current || epoch !== authEpochRef.current) return false;
           const currentBoard = boardRef.current;
-          onChangeBoard({
+          commitBoardChange({
             ...currentBoard,
             nam: {
               ...currentBoard.nam,
@@ -502,15 +543,12 @@ export function Tone3000Modal({
             },
           });
           setAuditioning((prev) => {
-            const next: AuditionState = {
-              ...(prev.ir
-                ? {
-                    ir: fullRig
-                      ? { ...prev.ir, mutatedCabEnabled: false }
-                      : prev.ir,
-                  }
-                : {}),
-            };
+            const next: AuditionState = prev.ir
+              ? {
+                  ir: prev.ir,
+                  ...(fullRig ? {} : prev.prevCabEnabled !== undefined ? { prevCabEnabled: prev.prevCabEnabled } : {}),
+                }
+              : {};
             auditionRef.current = next;
             return next;
           });
@@ -518,9 +556,13 @@ export function Tone3000Modal({
         } else {
           const auditionId = `t3k-audition-nam-${model.id}`;
           const meta = registerAuditionNamJson(auditionId, json, `${displayName}.nam`, assetRef);
+          const mutatesCab = fullRig && latestBoard.nam.cabEnabled;
           setAuditioning((prev) => {
             const next: AuditionState = {
               ...prev,
+              ...(mutatesCab && prev.prevCabEnabled === undefined
+                ? { prevCabEnabled: latestBoard.nam.cabEnabled }
+                : {}),
               nam: {
                 tone,
                 model,
@@ -530,14 +572,12 @@ export function Tone3000Modal({
                 prevProfileId: prev.nam?.prevProfileId ?? latestBoard.nam.activeProfileId,
                 prevProfileName: prev.nam?.prevProfileName ?? latestBoard.nam.activeProfileName,
                 prevModelTone3000: prev.nam ? prev.nam.prevModelTone3000 : latestBoard.nam.modelTone3000,
-                mutatedCabEnabled: prev.nam?.mutatedCabEnabled || (fullRig && latestBoard.nam.cabEnabled),
-                prevCabEnabled: prev.nam?.prevCabEnabled ?? latestBoard.nam.cabEnabled,
               },
             };
             auditionRef.current = next;
             return next;
           });
-          onChangeBoard({
+          commitBoardChange({
             ...latestBoard,
             nam: {
               ...latestBoard.nam,
@@ -550,10 +590,12 @@ export function Tone3000Modal({
           });
         }
       }
+      return true;
     } catch (err) {
-      if (openRef.current) {
+      if (openRef.current && epoch === authEpochRef.current) {
         setModelsError(err instanceof Error ? err.message : String(err));
       }
+      return false;
     } finally {
       busyModelRef.current = false;
       setBusyModelId(null);
@@ -564,7 +606,8 @@ export function Tone3000Modal({
     const namSlot = auditionRef.current.nam;
     const irSlot = auditionRef.current.ir;
     if (namSlot) {
-      await handleAuditionOrSave(namSlot.tone, namSlot.model, true);
+      const ok = await handleAuditionOrSave(namSlot.tone, namSlot.model, true);
+      if (!ok) return;
     }
     if (irSlot && openRef.current) {
       await handleAuditionOrSave(irSlot.tone, irSlot.model, true);
@@ -572,8 +615,10 @@ export function Tone3000Modal({
   };
 
   const handleToggleFavorite = async (tone: T3kTone) => {
+    const epoch = authEpochRef.current;
     try {
       const nextFav = await toggleT3kFavorite(tone.id, !tone.is_favorite);
+      if (!openRef.current || epoch !== authEpochRef.current) return;
       setTones((prev) =>
         prev.map((t) =>
           t.id === tone.id
@@ -587,7 +632,9 @@ export function Tone3000Modal({
       );
       setStatusMessage(nextFav ? `Added ${tone.title} to favorites.` : `Removed ${tone.title} from favorites.`);
     } catch (err) {
-      setModelsError(err instanceof Error ? err.message : String(err));
+      if (openRef.current && epoch === authEpochRef.current) {
+        setModelsError(err instanceof Error ? err.message : String(err));
+      }
     }
   };
 
@@ -713,6 +760,7 @@ export function Tone3000Modal({
                   variant="ghost"
                   size="sm"
                   icon="logout"
+                  disabled={busyModelId !== null}
                   onClick={() => void handleSignOut()}
                 >
                   Sign Out

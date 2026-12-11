@@ -76,16 +76,19 @@ export function Tone3000ApiSettingsPanel({
           <label htmlFor={redirectId}>Redirect URI</label>
           <input
             id={redirectId}
-            type="url"
+            type="text"
+            inputMode="url"
             className={styles.textInput}
-            placeholder="http://localhost:3001"
+            placeholder="http://localhost:3001 or auto"
             autoCorrect="off"
             autoCapitalize="none"
             spellCheck={false}
             value={config.redirectUri}
             onChange={(e) => onChangeConfig({ ...config, redirectUri: e.target.value })}
           />
-          <span className={styles.fieldHelpText}>Must match your TONE3000 app OAuth callback.</span>
+          <span className={styles.fieldHelpText}>
+            Use your OAuth callback URL, or &quot;auto&quot; on desktop if port 3001 is busy.
+          </span>
         </div>
       </div>
       <div className={styles.settingsActions}>
@@ -441,7 +444,7 @@ export function Tone3000ToneDetail({
 
       {loadingModels ? (
         <Tone3000ModelsSkeleton />
-      ) : models.length === 0 ? (
+      ) : modelsError ? null : models.length === 0 ? (
         <div className={styles.emptyModels}>
           <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
             inventory_2

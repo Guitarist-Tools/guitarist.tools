@@ -309,6 +309,12 @@
     border-color: var(--accent-primary);
   }
 
+  .searchInput::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    display: none;
+  }
+
   .clearSearchBtn {
     position: absolute;
     inset-inline-end: 0.2rem;
@@ -459,6 +465,8 @@
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .paneSubHeader {
@@ -602,7 +610,11 @@
     flex-direction: column;
     gap: var(--space-3);
     min-block-size: 0;
-    flex: 1;
+    flex: 1 0 auto;
+  }
+
+  .detailWrap .scrollList {
+    min-block-size: 8.5rem;
   }
 
   .detailSummary {
@@ -1114,6 +1126,14 @@
   }
 
   /* ─── Responsive Breakpoints ─── */
+  @media (pointer: coarse) {
+    .metaChipBtn,
+    .tagChipBtn,
+    .descToggleBtn {
+      min-block-size: var(--target-size);
+    }
+  }
+
   @media (max-width: 780px) {
     .panes {
       grid-template-columns: 1fr;

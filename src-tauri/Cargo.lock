@@ -1427,7 +1427,7 @@ dependencies = [
 
 [[package]]
 name = "guitarist-tools-desktop"
-version = "2.18.0"
+version = "2.19.0"
 dependencies = [
  "base64 0.22.1",
  "cpal",

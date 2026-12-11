@@ -1004,4 +1004,12 @@ export const zh: TranslationDictionary = {
   "sync.mobileJamSubtitle": "iPhone AI 即兴伴奏助手 — 与 Mac 双向同步进度，或连接 USB 声卡实时演奏。",
   "sync.mobileJamHardwareNote": "实时 Magenta RealTime 3 (3.4 GB MLX) 在 Apple Silicon Mac 上本地运行。通过 Wi-Fi 配对即可双向同步统计、谱子与伴奏歌曲。",
   "sync.pairAndSyncBtn": "与 Mac 配对并同步",
+  "rig.deleteConfirmLead": "确定要删除吗：",
+  "rig.deleteConfirmWarning": "此操作无法撤销。",
+  "rig.deleteNamModalTitle": "删除 NAM 音箱采样？",
+  "rig.deleteIrModalTitle": "删除箱体 IR？",
+  "sync.computerRigs": "电脑上的预设",
+  "sync.syncAllRigs": "同步全部预设",
+  "sync.downloadRig": "同步预设",
+  "sync.noComputerRigs": "电脑上暂无自定义预设。请在桌面端 Rig Builder 中保存预设（含 TONE3000），然后点击刷新。",
 };

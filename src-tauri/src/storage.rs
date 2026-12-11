@@ -98,6 +98,10 @@ impl DesktopStorage {
         self.data_dir().join("synced-tracks")
     }
 
+    pub fn rig_assets_dir(&self) -> PathBuf {
+        self.data_dir().join("rig-assets")
+    }
+
     pub fn models_cache_dir(&self) -> PathBuf {
         self.data_dir().join("models_cache")
     }
@@ -349,6 +353,7 @@ fn migrate_portable_data(from_dir: &Path, to_dir: &Path) -> Result<(), String> {
 
     copy_dir_missing(&from_dir.join("tracks"), &to_dir.join("tracks"))?;
     copy_dir_missing(&from_dir.join("models_cache"), &to_dir.join("models_cache"))?;
+    copy_dir_missing(&from_dir.join("rig-assets"), &to_dir.join("rig-assets"))?;
     Ok(())
 }
 

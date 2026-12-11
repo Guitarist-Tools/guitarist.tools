@@ -1020,4 +1020,12 @@ export const bg: TranslationDictionary = {
   "sync.mobileJamSubtitle": "AI Jam спътник за iPhone — синхронизирайте сесии с вашия Mac или свирете директно през USB аудио интерфейс.",
   "sync.mobileJamHardwareNote": "Magenta RealTime 3 (3.4 GB MLX) работи локално на Apple Silicon Mac. Сдвоете iPhone по Wi-Fi за двупосочна синхронизация на статистики, рутини, таблатури и песни.",
   "sync.pairAndSyncBtn": "Сдвои и синхронизирай с Mac",
+  "rig.deleteConfirmLead": "Сигурни ли сте, че искате да изтриете",
+  "rig.deleteConfirmWarning": "Това действие не може да бъде отменено.",
+  "rig.deleteNamModalTitle": "Изтриване на NAM усилвател?",
+  "rig.deleteIrModalTitle": "Изтриване на кабинет IR?",
+  "sync.computerRigs": "Ригове на компютъра",
+  "sync.syncAllRigs": "Синхронизирай всички",
+  "sync.downloadRig": "Синхронизирай",
+  "sync.noComputerRigs": "Все още няма потребителски ригове на компютъра. Запазете риг (вкл. TONE3000) на компютъра и обновете.",
 };

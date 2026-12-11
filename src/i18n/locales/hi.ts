@@ -1004,4 +1004,12 @@ export const hi: TranslationDictionary = {
   "sync.mobileJamSubtitle": "iPhone के लिए AI जैम साथी — Mac से प्रगति सिंक करें या USB ऑडियो इंटरफ़ेस से लाइव बजाएं।",
   "sync.mobileJamHardwareNote": "रीयल-टाइम Magenta RealTime 3 (3.4 GB MLX) Apple Silicon Mac पर स्थानीय रूप से चलता है। आँकड़े, रूटीन, टैब और गाने सिंक रखने के लिए Wi-Fi पर पेयर करें।",
   "sync.pairAndSyncBtn": "Mac से पेयर और सिंक करें",
+  "rig.deleteConfirmLead": "क्या आप वाकई हटाना चाहते हैं",
+  "rig.deleteConfirmWarning": "यह क्रिया पूर्ववत नहीं की जा सकती।",
+  "rig.deleteNamModalTitle": "NAM एम्प कैप्चर हटाएं?",
+  "rig.deleteIrModalTitle": "कैबिनेट IR हटाएं?",
+  "sync.computerRigs": "कंप्यूटर पर रिग्स",
+  "sync.syncAllRigs": "सभी रिग्स सिंक करें",
+  "sync.downloadRig": "रिग सिंक करें",
+  "sync.noComputerRigs": "आपके कंप्यूटर पर अभी कोई कस्टम रिग नहीं मिला। डेस्कटॉप रिग बिल्डर में रिग (TONE3000 सहित) सेव करें और रीफ्रेश करें।",
 };

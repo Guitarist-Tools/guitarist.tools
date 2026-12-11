@@ -24,6 +24,9 @@ use super::http::{
     read_http_request, stream_file_response, write_cors_preflight, write_json_response,
 };
 use super::merge::{merge_practice_documents, merge_tab_libraries};
+use super::rig_assets::{
+    build_desktop_rigs_catalog, content_type_for_kind, resolve_rig_asset_file,
+};
 use super::{ct_eq, generate_hex_token, generate_six_digit_pin};
 
 const PIN_TTL: Duration = Duration::from_secs(600);
@@ -183,7 +186,24 @@ fn handle_lan_request(
         return;
     }
 
+    if req.method == "GET" && path == "/sync/rigs" {
+        let catalog = build_desktop_rigs_catalog(storage);
+        write_json_response(stream, 200, "OK", &catalog);
+        return;
+    }
+
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    if req.method == "GET"
+        && segments.len() == 4
+        && segments[0] == "sync"
+        && segments[1] == "rig-assets"
+    {
+        let kind = percent_decode(segments[2]);
+        let asset_id = percent_decode(segments[3]);
+        handle_rig_asset_download(stream, storage, &kind, &asset_id);
+        return;
+    }
+
     if segments.len() >= 4 && segments[0] == "sync" && segments[1] == "songs" {
         let job_id = percent_decode(segments[2]);
         if !is_safe_segment(&job_id) {
@@ -205,6 +225,33 @@ fn handle_lan_request(
         "Not Found",
         &json!({ "detail": "Sync endpoint not found" }),
     );
+}
+
+fn handle_rig_asset_download(
+    stream: &mut TcpStream,
+    storage: &DesktopStorage,
+    kind: &str,
+    asset_id: &str,
+) {
+    if !matches!(kind, "nam" | "ir") || !is_safe_segment(asset_id) {
+        write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Invalid rig asset request" }),
+        );
+        return;
+    }
+    let Some((_entry, path)) = resolve_rig_asset_file(storage, kind, asset_id) else {
+        write_json_response(
+            stream,
+            404,
+            "Not Found",
+            &json!({ "detail": "Rig asset not found" }),
+        );
+        return;
+    };
+    stream_file_response(stream, &path, content_type_for_kind(kind), None);
 }
 
 fn handle_pair(stream: &mut TcpStream, body: &[u8], state: &Mutex<LanServerState>) {

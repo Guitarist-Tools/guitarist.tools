@@ -1004,4 +1004,12 @@ export const de: TranslationDictionary = {
   "sync.mobileJamSubtitle": "KI-Jam-Begleiter fürs iPhone — synchronisiere Sessions mit deinem Mac oder spiele direkt über dein USB-Audio-Interface.",
   "sync.mobileJamHardwareNote": "Echtzeit-Magenta RealTime 3 (3,4 GB MLX) läuft lokal auf Apple-Silicon-Macs. Kopple dein iPhone über WLAN für Zwei-Wege-Sync aller Statistiken, Routinen, Tabs und Songs.",
   "sync.pairAndSyncBtn": "Mit Mac koppeln & synchronisieren",
+  "rig.deleteConfirmLead": "Möchtest du wirklich löschen:",
+  "rig.deleteConfirmWarning": "Diese Aktion kann nicht rückgängig gemacht werden.",
+  "rig.deleteNamModalTitle": "NAM-Amp-Capture löschen?",
+  "rig.deleteIrModalTitle": "Cabinet-IR löschen?",
+  "sync.computerRigs": "Rigs auf dem Computer",
+  "sync.syncAllRigs": "Alle Rigs laden",
+  "sync.downloadRig": "Rig laden",
+  "sync.noComputerRigs": "Noch keine eigenen Rigs auf dem Computer. Speichere ein Rig (inkl. TONE3000) am Desktop und tippe auf Aktualisieren.",
 };

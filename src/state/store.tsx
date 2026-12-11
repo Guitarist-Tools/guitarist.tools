@@ -58,7 +58,12 @@ import { normalizeLocale, type LocaleCode } from '../i18n/catalog';
 import { MASTERY_STAGES } from '../data/stages';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { listDesktopUserPresets } from '../audio/rigPresetsBridge';
+import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
+import {
+  hydrateDiskRigAssetsToIndexedDb,
+  mirrorAllIndexedDbRigAssetsToDisk,
+} from '../sync/rigAssetSync';
 import { SYNC_RELOAD_EVENT, subscribeSyncDataUpdated } from '../sync/syncApi';
 import {
   createInitialPracticeData,
@@ -211,6 +216,12 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       } catch {
         // Non-fatal: keep hydrated presets if disk preset scan fails
       }
+
+      if (!active) return;
+      await hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
+      if (!getRuntimeCapabilities().isMobileNativeApp) {
+        void mirrorAllIndexedDbRigAssetsToDisk().catch(() => 0);
+      }
     };
     void hydrateDesktop();
     return () => {
@@ -224,6 +235,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     let active = true;
     const reloadMergedPractice = async () => {
       try {
+        await hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
         const diskJson = await readDesktopDocument('practice');
         if (!active || !diskJson) return;
         const parsed = JSON.parse(diskJson) as Partial<PracticeData>;

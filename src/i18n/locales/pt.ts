@@ -1004,4 +1004,12 @@ export const pt: TranslationDictionary = {
   "sync.mobileJamSubtitle": "Companheiro de Jam IA para iPhone — sincronize sessões com seu Mac ou toque ao vivo pela interface USB.",
   "sync.mobileJamHardwareNote": "O Magenta RealTime 3 (3,4 GB MLX) roda localmente em Macs Apple Silicon. Pareie seu iPhone por Wi-Fi para manter estatísticas, rotinas, tabs e músicas sincronizados.",
   "sync.pairAndSyncBtn": "Parear e sincronizar com Mac",
+  "rig.deleteConfirmLead": "Tem certeza de que deseja excluir",
+  "rig.deleteConfirmWarning": "Esta ação não pode ser desfeita.",
+  "rig.deleteNamModalTitle": "Excluir captura NAM?",
+  "rig.deleteIrModalTitle": "Excluir IR de gabinete?",
+  "sync.computerRigs": "Rigs no computador",
+  "sync.syncAllRigs": "Sincronizar todos",
+  "sync.downloadRig": "Sincronizar",
+  "sync.noComputerRigs": "Nenhum rig personalizado encontrado no computador. Salve um rig (incluindo TONE3000) no desktop e atualize.",
 };

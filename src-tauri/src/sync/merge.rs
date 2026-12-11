@@ -24,6 +24,7 @@ pub struct SyncMergeSummary {
     pub added_tabs: usize,
     pub added_folders: usize,
     pub added_rigs: usize,
+    pub added_rig_assets: usize,
     pub added_chord_sequences: usize,
 }
 
@@ -82,13 +83,9 @@ pub fn merge_practice_documents(local: &Value, remote: &Value) -> (Value, SyncMe
     summary.added_workouts = added_workouts;
     merged.insert("customWorkouts".to_string(), Value::Array(workouts));
 
-    // 5. Saved Rigs — LWW by `updatedAt`
-    let (rigs, added_rigs) = merge_array_by_id(
-        local_obj.get("savedRigs"),
-        remote_obj.get("savedRigs"),
-        "updatedAt",
-        None,
-    );
+    // 5. Saved Rigs — LWW by `updatedAt`, stripping remote device-local `externalPresetPath`
+    let (rigs, added_rigs) =
+        merge_saved_rigs(local_obj.get("savedRigs"), remote_obj.get("savedRigs"));
     summary.added_rigs = added_rigs;
     merged.insert("savedRigs".to_string(), Value::Array(rigs));
 
@@ -262,6 +259,66 @@ fn merge_array_by_id(
         }
     }
 
+    (out, added_count)
+}
+
+fn sanitize_remote_rig(remote_rig: &Value, local_preset_path: Option<&Value>) -> Value {
+    let Some(obj) = remote_rig.as_object() else {
+        return remote_rig.clone();
+    };
+    let mut clean = obj.clone();
+    clean.remove("externalPresetPath");
+    if let Some(path_val) = local_preset_path {
+        clean.insert("externalPresetPath".to_string(), path_val.clone());
+    }
+    Value::Object(clean)
+}
+
+fn merge_saved_rigs(local: Option<&Value>, remote: Option<&Value>) -> (Vec<Value>, usize) {
+    let mut by_id: HashMap<String, Value> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut local_ids: HashSet<String> = HashSet::new();
+
+    if let Some(arr) = local.and_then(Value::as_array) {
+        for item in arr {
+            if let Some(id) = item_id(item) {
+                let id_owned = id.to_string();
+                if local_ids.insert(id_owned.clone()) {
+                    order.push(id_owned.clone());
+                }
+                by_id.insert(id_owned, item.clone());
+            }
+        }
+    }
+
+    let mut added_count = 0usize;
+    if let Some(arr) = remote.and_then(Value::as_array) {
+        for item in arr {
+            if let Some(id) = item_id(item) {
+                let id_owned = id.to_string();
+                match by_id.get(&id_owned) {
+                    None => {
+                        added_count += 1;
+                        order.push(id_owned.clone());
+                        by_id.insert(id_owned, sanitize_remote_rig(item, None));
+                    }
+                    Some(existing) => {
+                        let existing_ts = timestamp_str(existing, "updatedAt");
+                        let remote_ts = timestamp_str(item, "updatedAt");
+                        if remote_ts > existing_ts {
+                            let local_path = existing.get("externalPresetPath");
+                            by_id.insert(id_owned, sanitize_remote_rig(item, local_path));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let out = order
+        .into_iter()
+        .filter_map(|id| by_id.remove(&id))
+        .collect();
     (out, added_count)
 }
 
@@ -540,5 +597,47 @@ mod tests {
         assert_eq!(merged["folders"][0]["name"], json!("Renamed on Phone"));
         assert_eq!(merged["tabs"][0]["title"], json!("Riff A"));
         assert_eq!(merged["tabs"][1]["title"], json!("Phone Riff"));
+    }
+
+    #[test]
+    fn merges_saved_rigs_stripping_remote_external_preset_paths_while_preserving_local() {
+        let local = json!({
+            "savedRigs": [
+                {
+                    "id": "rig-shared",
+                    "name": "Old Rig",
+                    "updatedAt": "2026-12-01T00:00:00Z",
+                    "externalPresetPath": "/local/device/shared.json"
+                }
+            ]
+        });
+        let remote = json!({
+            "savedRigs": [
+                {
+                    "id": "rig-shared",
+                    "name": "Updated Rig",
+                    "updatedAt": "2026-12-10T00:00:00Z",
+                    "externalPresetPath": "/remote/mac/shared.json"
+                },
+                {
+                    "id": "rig-desktop-only",
+                    "name": "TONE3000 5150",
+                    "updatedAt": "2026-12-10T01:00:00Z",
+                    "externalPresetPath": "/remote/mac/5150.json"
+                }
+            ]
+        });
+
+        let (merged, summary) = merge_practice_documents(&local, &remote);
+        assert_eq!(summary.added_rigs, 1);
+        let rigs = merged["savedRigs"].as_array().expect("savedRigs array");
+        assert_eq!(rigs.len(), 2);
+        assert_eq!(rigs[0]["name"], json!("Updated Rig"));
+        assert_eq!(
+            rigs[0]["externalPresetPath"],
+            json!("/local/device/shared.json")
+        );
+        assert_eq!(rigs[1]["id"], json!("rig-desktop-only"));
+        assert!(rigs[1].get("externalPresetPath").is_none());
     }
 }

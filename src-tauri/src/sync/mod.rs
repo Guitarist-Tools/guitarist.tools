@@ -10,6 +10,7 @@
 pub mod http;
 pub mod local_tracks;
 pub mod merge;
+pub mod rig_assets;
 pub mod server;
 
 use std::collections::HashSet;
@@ -30,6 +31,10 @@ use self::local_tracks::{
     delete_synced_job, load_synced_jobs, spawn_local_tracks_server, upsert_synced_job,
 };
 use self::merge::{SyncMergeSummary, merge_practice_documents, merge_tab_libraries};
+use self::rig_assets::{
+    RemoteRigSummary, RemoteRigsCatalog, RigAssetEntry, asset_filename, extract_rig_asset_ids,
+    load_rig_asset_index, summarize_remote_rigs, upsert_index_entry, upsert_rig_into_practice,
+};
 use self::server::{LanServerState, RemoteSongSummary, rotate_pairing_pin, spawn_lan_server};
 
 const SYNC_CONFIG_FILE: &str = "sync-config.json";
@@ -396,6 +401,13 @@ impl DeviceSyncManager {
             storage.write_document("tab-library", &serialized)?;
         }
 
+        // Pull any missing custom/TONE3000 .nam/.wav assets referenced by synced rigs (non-fatal on older hosts).
+        if let Ok(downloaded_assets) =
+            sync_missing_rig_assets(&host, &token, storage, &final_practice)
+        {
+            local_summary.added_rig_assets = downloaded_assets;
+        }
+
         let synced_at = now_iso_utc();
         cfg.last_sync_iso = Some(synced_at.clone());
         let _ = write_sync_config(storage, &cfg);
@@ -575,6 +587,58 @@ impl DeviceSyncManager {
         Ok(self.status(storage))
     }
 
+    /// Lists all user-saved rigs (including TONE3000 rigs) available on the paired computer.
+    pub fn list_remote_rigs(
+        &self,
+        storage: &Arc<DesktopStorage>,
+    ) -> Result<Vec<RemoteRigSummary>, String> {
+        let (host, token) = paired_credentials(storage)?;
+        let catalog = fetch_remote_rigs_catalog(&host, &token)?;
+        let local_practice = read_local_practice_value(storage);
+        let local_assets = load_rig_asset_index(storage);
+        Ok(summarize_remote_rigs(
+            &catalog,
+            &local_practice,
+            &local_assets,
+        ))
+    }
+
+    /// Downloads one rig preset and all of its referenced custom/TONE3000 `.nam` / `.wav` assets
+    /// from the paired computer into local storage.
+    pub fn download_remote_rig(
+        &self,
+        app: &AppHandle,
+        storage: &Arc<DesktopStorage>,
+        rig_id: &str,
+    ) -> Result<RemoteRigSummary, String> {
+        if rig_id.trim().is_empty() {
+            return Err("Invalid rig id".to_string());
+        }
+        let (host, token) = paired_credentials(storage)?;
+        let catalog = fetch_remote_rigs_catalog(&host, &token)?;
+        let target_rig = catalog
+            .rigs
+            .iter()
+            .find(|r| r.get("id").and_then(Value::as_str) == Some(rig_id))
+            .ok_or_else(|| "Rig not found on paired computer.".to_string())?;
+
+        let _ = download_assets_for_rig(&host, &token, storage, target_rig, &catalog.assets)?;
+        upsert_rig_into_practice(storage, target_rig)?;
+
+        let summary = SyncMergeSummary {
+            added_rigs: 1,
+            ..Default::default()
+        };
+        let _ = app.emit("sync:data-updated", &summary);
+
+        let local_practice = read_local_practice_value(storage);
+        let local_assets = load_rig_asset_index(storage);
+        summarize_remote_rigs(&catalog, &local_practice, &local_assets)
+            .into_iter()
+            .find(|r| r.id == rig_id)
+            .ok_or_else(|| "Synced rig summary unavailable".to_string())
+    }
+
     pub fn shutdown(&self) {
         self.local_tracks_stop.store(true, Ordering::Relaxed);
         if let Ok(mut guard) = self.lan_server.lock()
@@ -583,6 +647,118 @@ impl DeviceSyncManager {
             handle.stop_flag.store(true, Ordering::Relaxed);
         }
     }
+}
+
+fn paired_credentials(storage: &DesktopStorage) -> Result<(String, String), String> {
+    let cfg = read_sync_config(storage);
+    let host = cfg
+        .paired_host
+        .ok_or_else(|| "Pair with your computer first.".to_string())?;
+    let token = cfg
+        .paired_token
+        .ok_or_else(|| "Missing pairing token.".to_string())?;
+    Ok((host, token))
+}
+
+fn read_local_practice_value(storage: &DesktopStorage) -> Value {
+    storage
+        .read_document("practice")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn fetch_remote_rigs_catalog(host: &str, token: &str) -> Result<RemoteRigsCatalog, String> {
+    let (code, resp) = http_json_request(host, "GET", "/sync/rigs", Some(token), None)?;
+    if code != 200 {
+        let msg = resp
+            .get("detail")
+            .and_then(Value::as_str)
+            .unwrap_or("Could not list rigs on computer");
+        return Err(msg.to_string());
+    }
+    serde_json::from_value(resp).map_err(|e| format!("Invalid remote rigs catalog: {e}"))
+}
+
+fn download_assets_for_rig(
+    host: &str,
+    token: &str,
+    storage: &DesktopStorage,
+    rig: &Value,
+    remote_assets: &[RigAssetEntry],
+) -> Result<usize, String> {
+    let refs = extract_rig_asset_ids(rig);
+    let local_keys: HashSet<(String, String)> = load_rig_asset_index(storage)
+        .into_iter()
+        .map(|a| (a.kind, a.id))
+        .collect();
+    let mut downloaded = 0usize;
+
+    for (kind, id) in refs {
+        if local_keys.contains(&(kind.clone(), id.clone())) {
+            continue;
+        }
+        let Some(remote_entry) = remote_assets.iter().find(|a| a.kind == kind && a.id == id) else {
+            continue;
+        };
+        download_single_rig_asset(host, token, storage, remote_entry)?;
+        downloaded += 1;
+    }
+    Ok(downloaded)
+}
+
+fn sync_missing_rig_assets(
+    host: &str,
+    token: &str,
+    storage: &DesktopStorage,
+    merged_practice: &Value,
+) -> Result<usize, String> {
+    let catalog = fetch_remote_rigs_catalog(host, token)?;
+    let local_keys: HashSet<(String, String)> = load_rig_asset_index(storage)
+        .into_iter()
+        .map(|a| (a.kind, a.id))
+        .collect();
+    let mut needed: HashSet<(String, String)> = HashSet::new();
+    if let Some(rigs) = merged_practice.get("savedRigs").and_then(Value::as_array) {
+        for rig in rigs {
+            for pair in extract_rig_asset_ids(rig) {
+                needed.insert(pair);
+            }
+        }
+    }
+
+    let mut downloaded = 0usize;
+    for remote_entry in &catalog.assets {
+        let key = (remote_entry.kind.clone(), remote_entry.id.clone());
+        if !needed.contains(&key) || local_keys.contains(&key) {
+            continue;
+        }
+        if download_single_rig_asset(host, token, storage, remote_entry).is_ok() {
+            downloaded += 1;
+        }
+    }
+    Ok(downloaded)
+}
+
+fn download_single_rig_asset(
+    host: &str,
+    token: &str,
+    storage: &DesktopStorage,
+    remote_entry: &RigAssetEntry,
+) -> Result<(), String> {
+    let filename = asset_filename(&remote_entry.kind, &remote_entry.id)?;
+    let dir = storage.rig_assets_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed creating rig-assets folder: {e}"))?;
+    let dest = dir.join(&filename);
+    let url_path = format!("/sync/rig-assets/{}/{}", remote_entry.kind, remote_entry.id);
+    let bytes = http_download_to_file(host, &url_path, token, &dest)?;
+    let saved = RigAssetEntry {
+        filename,
+        byte_length: bytes,
+        ..remote_entry.clone()
+    };
+    upsert_index_entry(storage, &saved)
 }
 
 fn resolve_song_title(job: &Value) -> String {

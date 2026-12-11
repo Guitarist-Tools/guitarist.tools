@@ -1,5 +1,6 @@
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import type { TrackJobRecord } from '../tracks/types';
+import { hydrateDiskRigAssetsToIndexedDb } from './rigAssetSync';
 
 export interface DeviceSyncStatus {
   readonly serverRunning: boolean;
@@ -26,7 +27,22 @@ export interface SyncMergeSummary {
   readonly addedTabs: number;
   readonly addedFolders: number;
   readonly addedRigs: number;
+  readonly addedRigAssets?: number;
   readonly addedChordSequences: number;
+}
+
+export interface RemoteRigSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly tagline: string;
+  readonly voicing: string;
+  readonly ampName: string | null;
+  readonly irName: string | null;
+  readonly isTone3000: boolean;
+  readonly assetCount: number;
+  readonly totalBytes: number;
+  readonly updatedAt: string;
+  readonly syncedLocally: boolean;
 }
 
 export interface TwoWaySyncResult {
@@ -130,6 +146,7 @@ export async function unpairDesktop(): Promise<DeviceSyncStatus> {
 export async function syncProgressTwoWay(): Promise<TwoWaySyncResult> {
   const invoke = await getInvoke();
   const result = await invoke<TwoWaySyncResult>('sync_progress_two_way');
+  await hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
   broadcastLocalSyncReload();
   return result;
 }
@@ -152,6 +169,20 @@ export async function deleteSyncedSong(jobId: string): Promise<DeviceSyncStatus>
   const status = await invoke<DeviceSyncStatus>('delete_synced_song', { jobId });
   broadcastSyncedSongsUpdated({ removedJobId: jobId });
   return status;
+}
+
+export async function listRemoteRigs(): Promise<RemoteRigSummary[]> {
+  if (!isTauriRuntime()) return [];
+  const invoke = await getInvoke();
+  return invoke<RemoteRigSummary[]>('list_remote_rigs');
+}
+
+export async function downloadRemoteRig(rigId: string): Promise<RemoteRigSummary> {
+  const invoke = await getInvoke();
+  const rig = await invoke<RemoteRigSummary>('download_remote_rig', { rigId });
+  await hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
+  broadcastLocalSyncReload();
+  return rig;
 }
 
 export async function subscribeSongSyncProgress(
@@ -188,6 +219,7 @@ export function formatSyncSummary(summary: SyncMergeSummary): string {
   if (summary.addedWorkouts > 0) parts.push(`+${summary.addedWorkouts} routines`);
   if (summary.addedTabs > 0) parts.push(`+${summary.addedTabs} tabs`);
   if (summary.addedRigs > 0) parts.push(`+${summary.addedRigs} rigs`);
+  if ((summary.addedRigAssets ?? 0) > 0) parts.push(`+${summary.addedRigAssets} models/IRs`);
   if (summary.addedChordSequences > 0) parts.push(`+${summary.addedChordSequences} chords`);
   return parts.length > 0 ? parts.join(' · ') : 'Everything already up to date';
 }

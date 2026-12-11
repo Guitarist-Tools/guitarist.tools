@@ -1004,4 +1004,12 @@ export const ko: TranslationDictionary = {
   "sync.mobileJamSubtitle": "iPhone용 AI 잼 컴패니언 — Mac과 양방향 동기화하거나 USB 오디오 인터페이스로 실시간 연주하세요.",
   "sync.mobileJamHardwareNote": "실시간 Magenta RealTime 3 (3.4 GB MLX)는 Apple Silicon Mac에서 로컬로 실행됩니다. Wi-Fi로 페어링하여 통계, 루틴, 타브 및 곡을 양방향 동기화하세요.",
   "sync.pairAndSyncBtn": "Mac과 페어링 및 동기화",
+  "rig.deleteConfirmLead": "정말 삭제하시겠습니까:",
+  "rig.deleteConfirmWarning": "이 작업은 되돌릴 수 없습니다.",
+  "rig.deleteNamModalTitle": "NAM 앰프 캡처를 삭제할까요?",
+  "rig.deleteIrModalTitle": "캐비닛 IR을 삭제할까요?",
+  "sync.computerRigs": "컴퓨터의 리그",
+  "sync.syncAllRigs": "모든 리그 동기화",
+  "sync.downloadRig": "동기화",
+  "sync.noComputerRigs": "컴퓨터에 사용자 리그가 없습니다. 데스크톱 리그 빌더에서 리그(TONE3000 포함)를 저장한 후 새로고침하세요.",
 };

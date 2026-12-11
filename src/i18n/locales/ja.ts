@@ -1004,4 +1004,12 @@ export const ja: TranslationDictionary = {
   "sync.mobileJamSubtitle": "iPhone 向け AI ジャムコンパニオン — Mac と双方向同期し、USB オーディオインターフェースで演奏できます。",
   "sync.mobileJamHardwareNote": "リアルタイム Magenta RealTime 3 (3.4 GB MLX) は Apple Silicon Mac でローカル動作します。Wi-Fi でペアリングして統計・タブ・楽曲を双方向同期できます。",
   "sync.pairAndSyncBtn": "Mac とペアリング・同期",
+  "rig.deleteConfirmLead": "本当に削除しますか：",
+  "rig.deleteConfirmWarning": "この操作は元に戻せません。",
+  "rig.deleteNamModalTitle": "NAMアンプキャプチャを削除しますか？",
+  "rig.deleteIrModalTitle": "キャビネットIRを削除しますか？",
+  "sync.computerRigs": "PC上のリグ",
+  "sync.syncAllRigs": "すべて同期",
+  "sync.downloadRig": "同期",
+  "sync.noComputerRigs": "PCにカスタムリグがありません。デスクトップのリグビルダーでリグ（TONE3000含む）を保存してから更新してください。",
 };

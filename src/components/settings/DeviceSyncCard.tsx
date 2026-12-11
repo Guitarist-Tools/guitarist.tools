@@ -7,9 +7,11 @@ import { generateQrMatrix } from '../../sync/qrCodeSvg';
 import type { ParsedPairingQr } from '../../sync/pairingQr';
 import {
   deleteSyncedSong,
+  downloadRemoteRig,
   downloadRemoteSong,
   formatSyncSummary,
   getDeviceSyncStatus,
+  listRemoteRigs,
   listRemoteSongs,
   pairWithDesktop,
   startDevicePairingServer,
@@ -18,14 +20,17 @@ import {
   syncProgressTwoWay,
   unpairDesktop,
   type DeviceSyncStatus,
+  type RemoteRigSummary,
   type RemoteSongSummary,
   type SongSyncProgressEvent,
 } from '../../sync/syncApi';
+import { mirrorAllIndexedDbRigAssetsToDisk } from '../../sync/rigAssetSync';
 import type { TrackJobRecord } from '../../tracks/types';
 import { showAppToast } from '../ui/AppToast';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Badge, Button, Card } from '../ui/Primitives';
 import { QrPairScannerSheet } from './QrPairScannerSheet';
+import { RemoteRigsSection } from './RemoteRigsSection';
 import styles from './DeviceSyncCard.module.css';
 
 interface DeviceSyncCardProps {
@@ -95,6 +100,7 @@ export function DeviceSyncCard({
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remoteSongs, setRemoteSongs] = useState<RemoteSongSummary[]>([]);
+  const [remoteRigs, setRemoteRigs] = useState<RemoteRigSummary[]>([]);
   const [songProgress, setSongProgress] = useState<SongSyncProgressEvent | null>(null);
 
   const refreshStatus = useCallback(async () => {
@@ -103,10 +109,15 @@ export function DeviceSyncCard({
       const next = await getDeviceSyncStatus();
       setStatus(next);
       if (next?.isPaired) {
-        const songs = await listRemoteSongs().catch(() => []);
+        const [songs, rigs] = await Promise.all([
+          listRemoteSongs().catch(() => []),
+          listRemoteRigs().catch(() => []),
+        ]);
         setRemoteSongs(songs);
+        setRemoteRigs(rigs);
       } else {
         setRemoteSongs([]);
+        setRemoteRigs([]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -121,10 +132,17 @@ export function DeviceSyncCard({
         if (!active) return;
         setStatus(next);
         if (next?.isPaired) {
-          const songs = await listRemoteSongs().catch(() => []);
-          if (active) setRemoteSongs(songs);
+          const [songs, rigs] = await Promise.all([
+            listRemoteSongs().catch(() => []),
+            listRemoteRigs().catch(() => []),
+          ]);
+          if (active) {
+            setRemoteSongs(songs);
+            setRemoteRigs(rigs);
+          }
         } else {
           setRemoteSongs([]);
+          setRemoteRigs([]);
         }
       })
       .catch((err: unknown) => {
@@ -155,6 +173,9 @@ export function DeviceSyncCard({
     setBusyAction('host');
     setError(null);
     try {
+      // Flush latest saved rigs and mirror downloaded TONE3000 .nam/.wav assets to disk before serving.
+      await writeDesktopDocument('practice', JSON.stringify(data)).catch(() => {});
+      await mirrorAllIndexedDbRigAssetsToDisk().catch(() => 0);
       const next = await startDevicePairingServer();
       setStatus(next);
     } catch (err) {
@@ -195,8 +216,12 @@ export function DeviceSyncCard({
         tone: 'success',
         message: `Paired with ${next.pairedDeviceName ?? 'your computer'}!`,
       });
-      const songs = await listRemoteSongs().catch(() => []);
+      const [songs, rigs] = await Promise.all([
+        listRemoteSongs().catch(() => []),
+        listRemoteRigs().catch(() => []),
+      ]);
       setRemoteSongs(songs);
+      setRemoteRigs(rigs);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -218,6 +243,7 @@ export function DeviceSyncCard({
       const next = await unpairDesktop();
       setStatus(next);
       setRemoteSongs([]);
+      setRemoteRigs([]);
       showAppToast({ tone: 'info', message: 'Unpaired from computer.' });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -299,6 +325,44 @@ export function DeviceSyncCard({
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setSongProgress(null);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDownloadRig = async (rig: RemoteRigSummary) => {
+    setBusyAction(`rig:${rig.id}`);
+    setError(null);
+    try {
+      await downloadRemoteRig(rig.id);
+      await refreshStatus();
+      showAppToast({ tone: 'success', message: `Synced rig "${rig.name}" to this device.` });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSyncAllRigs = async () => {
+    const unsynced = remoteRigs.filter((r) => !r.syncedLocally);
+    if (unsynced.length === 0) {
+      showAppToast({ tone: 'info', message: 'All computer rigs are already synced.' });
+      return;
+    }
+    setBusyAction('rigs-all');
+    setError(null);
+    try {
+      for (const rig of unsynced) {
+        await downloadRemoteRig(rig.id);
+      }
+      await refreshStatus();
+      showAppToast({
+        tone: 'success',
+        message: `Synced ${unsynced.length} rig${unsynced.length === 1 ? '' : 's'} to this device.`,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyAction(null);
     }
@@ -521,6 +585,13 @@ export function DeviceSyncCard({
                   </div>
                 )}
               </div>
+
+              <RemoteRigsSection
+                remoteRigs={remoteRigs}
+                busyAction={busyAction}
+                onDownloadRig={(rig) => void handleDownloadRig(rig)}
+                onSyncAllRigs={() => void handleSyncAllRigs()}
+              />
             </>
           ) : (
             <div className={styles.pairFlow}>

@@ -41,6 +41,21 @@ describe('device sync utilities', () => {
         addedWorkouts: 0,
         addedTabs: 0,
         addedFolders: 0,
+        addedRigs: 2,
+        addedRigAssets: 3,
+        addedChordSequences: 0,
+      }),
+    ).toBe('+2 rigs · +3 models/IRs');
+
+    expect(
+      formatSyncSummary({
+        addedActivities: 0,
+        totalActivities: 10,
+        addedBpmLogs: 0,
+        addedSessions: 0,
+        addedWorkouts: 0,
+        addedTabs: 0,
+        addedFolders: 0,
         addedRigs: 0,
         addedChordSequences: 0,
       }),

@@ -7,13 +7,18 @@ import {
   type NamProfileMetadata,
   type Tone3000AssetRef,
 } from '../domain/namBuiltins';
+import {
+  mirrorIrAssetToDisk,
+  mirrorNamAssetToDisk,
+  removeMirroredRigAsset,
+} from '../sync/rigAssetDiskBridge';
 
 const DB_NAME = 'guitarist_tools_nam_library';
 const DB_VERSION = 1;
 const STORE_MODELS = 'namModels';
 const STORE_IRS = 'cabinetIrs';
 
-interface StoredNamRecord {
+export interface StoredNamRecord {
   id: string;
   meta: NamProfileMetadata;
   json: string;
@@ -29,7 +34,7 @@ export interface StoredIrMeta {
   tone3000?: Tone3000AssetRef;
 }
 
-interface StoredIrRecord {
+export interface StoredIrRecord {
   id: string;
   name: string;
   byteLength: number;
@@ -120,6 +125,7 @@ export async function saveNamJson(
   fileName: string,
   explicitId?: string,
   tone3000?: Tone3000AssetRef,
+  options?: { skipMirror?: boolean },
 ): Promise<NamProfileMetadata> {
   const id = explicitId ?? makeId('nam');
   const parsed = parseNamProfileMetadata(json, fileName, id);
@@ -134,6 +140,9 @@ export async function saveNamJson(
         tx.onabort = () => reject(tx.error ?? new Error('Saving .nam profile was aborted.'));
       }),
   );
+  if (!options?.skipMirror) {
+    void mirrorNamAssetToDisk(id, meta.name, json, tone3000).catch(() => {});
+  }
   return meta;
 }
 
@@ -200,6 +209,24 @@ export async function loadNamModelJson(id: string): Promise<{ meta: NamProfileMe
   }
 }
 
+/** Lists all raw custom/TONE3000 `.nam` records stored in IndexedDB (for LAN disk mirroring). */
+export async function listRawCustomNamRecords(): Promise<StoredNamRecord[]> {
+  try {
+    return await withNamDb(
+      (db) =>
+        new Promise<StoredNamRecord[]>((resolve, reject) => {
+          const tx = db.transaction(STORE_MODELS, 'readonly');
+          const req = tx.objectStore(STORE_MODELS).getAll();
+          req.onsuccess = () => resolve((req.result as StoredNamRecord[]) ?? []);
+          req.onerror = () => reject(req.error ?? new Error('Failed to list .nam records.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Listing .nam records was aborted.'));
+        }),
+    );
+  } catch {
+    return [];
+  }
+}
+
 /** Deletes a user-uploaded `.nam` capture from IndexedDB. */
 export async function deleteUploadedNamProfile(id: string): Promise<void> {
   await withNamDb(
@@ -212,6 +239,7 @@ export async function deleteUploadedNamProfile(id: string): Promise<void> {
         tx.onabort = () => reject(tx.error ?? new Error('Deleting .nam profile was aborted.'));
       }),
   );
+  void removeMirroredRigAsset(id, 'nam').catch(() => {});
 }
 
 /** Saves raw `.wav` IR bytes into IndexedDB (used by file upload and TONE3000 Save Locally). */
@@ -220,6 +248,7 @@ export async function saveCabinetIrBytes(
   fileName: string,
   explicitId?: string,
   tone3000?: Tone3000AssetRef,
+  options?: { skipMirror?: boolean },
 ): Promise<StoredIrMeta> {
   assertNotHtmlErrorPayload(data);
   const id = explicitId ?? makeId('ir');
@@ -241,6 +270,9 @@ export async function saveCabinetIrBytes(
         tx.onabort = () => reject(tx.error ?? new Error('Saving cabinet IR was aborted.'));
       }),
   );
+  if (!options?.skipMirror) {
+    void mirrorIrAssetToDisk(id, cleanName, record.data, tone3000).catch(() => {});
+  }
   return {
     id: record.id,
     name: record.name,
@@ -330,6 +362,24 @@ export async function loadCabinetIrBytes(id: string): Promise<ArrayBuffer | null
   }
 }
 
+/** Lists all raw custom/TONE3000 `.wav` IR records stored in IndexedDB (for LAN disk mirroring). */
+export async function listRawCustomIrRecords(): Promise<StoredIrRecord[]> {
+  try {
+    return await withNamDb(
+      (db) =>
+        new Promise<StoredIrRecord[]>((resolve, reject) => {
+          const tx = db.transaction(STORE_IRS, 'readonly');
+          const req = tx.objectStore(STORE_IRS).getAll();
+          req.onsuccess = () => resolve((req.result as StoredIrRecord[]) ?? []);
+          req.onerror = () => reject(req.error ?? new Error('Failed to list IR records.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Listing IR records was aborted.'));
+        }),
+    );
+  } catch {
+    return [];
+  }
+}
+
 export async function deleteCabinetIr(id: string): Promise<void> {
   await withNamDb(
     (db) =>
@@ -341,4 +391,5 @@ export async function deleteCabinetIr(id: string): Promise<void> {
         tx.onabort = () => reject(tx.error ?? new Error('Deleting cabinet IR was aborted.'));
       }),
   );
+  void removeMirroredRigAsset(id, 'ir').catch(() => {});
 }

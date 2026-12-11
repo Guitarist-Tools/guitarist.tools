@@ -82,12 +82,23 @@
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .header {
+      flex-wrap: nowrap;
+      gap: var(--space-3);
+    }
+
     .title {
       font-size: var(--text-lg);
+      white-space: nowrap;
+    }
+
+    .phoneSegmented {
+      inline-size: auto;
+      flex: 0 1 24rem;
     }
 
     .phoneSegmented button {
-      min-block-size: 2.15rem;
+      min-block-size: max(2.25rem, var(--target-size));
     }
   }
 }

@@ -382,4 +382,42 @@
     border: 0;
     white-space: nowrap;
   }
+
+  @media (max-width: 640px) {
+    .editor,
+    .controls,
+    .result {
+      gap: var(--space-3);
+    }
+
+    .heading h2 {
+      font-size: var(--text-lg);
+    }
+
+    .resultHeading h2 {
+      font-size: var(--text-xl);
+    }
+
+    .qualityGrid {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 4.75rem), 1fr));
+    }
+
+    .quality {
+      min-block-size: var(--target-size);
+      padding: 0.25rem var(--space-2);
+    }
+
+    .bottomControls {
+      padding-block-start: var(--space-2);
+      border-block-start: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .systemLink {
+      display: inline-flex;
+      align-items: center;
+      min-block-size: var(--target-size);
+    }
+  }
 }

@@ -458,10 +458,31 @@
     .rowBetween {
       gap: var(--space-3);
     }
+  }
 
+  @media (max-width: 640px) {
     .languageControl,
     .languageSelect {
       inline-size: 100%;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .languageSelect {
+      min-block-size: var(--target-size);
+    }
+
+    .toggleControl,
+    .inlineCheck,
+    .checkboxInline {
+      min-block-size: var(--target-size);
+    }
+
+    .switchBtn::after {
+      content: '';
+      position: absolute;
+      inset-inline: -0.35rem;
+      inset-block: -0.625rem;
     }
   }
 }

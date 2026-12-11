@@ -367,6 +367,14 @@
       font-size: var(--text-lg);
     }
 
+    .tablist {
+      padding-inline-end: var(--space-4);
+      mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 1.5rem), transparent 100%);
+      -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 1.5rem), transparent 100%);
+    }
+  }
+
+  @media (max-width: 640px) {
     .chartsGrid {
       grid-template-columns: 1fr;
       gap: var(--space-3);
@@ -380,6 +388,10 @@
 
     .title {
       font-size: var(--text-lg);
+    }
+
+    .chartsGrid {
+      gap: var(--space-3);
     }
   }
 

@@ -185,51 +185,53 @@ export function ChromaticTuner() {
         </div>
       )}
 
-      <div className={styles.readoutBox} data-tone={tone}>
-        <div className={`${styles.noteRow} mono-tabular ${smoothed.live ? '' : styles.noteHeld}`}>
-          <span className={styles.noteName}>{hasNote ? NOTES[smoothed.midi! % 12] : '—'}</span>
-          {hasNote && <span className={styles.octave}>{Math.floor(smoothed.midi! / 12) - 1}</span>}
+      <div className={styles.tunerBody}>
+        <div className={styles.readoutBox} data-tone={tone}>
+          <div className={`${styles.noteRow} mono-tabular ${smoothed.live ? '' : styles.noteHeld}`}>
+            <span className={styles.noteName}>{hasNote ? NOTES[smoothed.midi! % 12] : '—'}</span>
+            {hasNote && <span className={styles.octave}>{Math.floor(smoothed.midi! / 12) - 1}</span>}
+          </div>
+
+          <div className={styles.meterTrack} aria-hidden="true">
+            <div className={styles.centerTick} />
+            <div className={styles.inTuneZone} />
+            <div className={styles.needle} style={{ insetInlineStart: `${gaugePercent}%` }} />
+          </div>
+
+          <div className={styles.statusRow} aria-live="polite">
+            <span className={styles.statusLabel}>{statusText}</span>
+            <span className={`${styles.centsDetail} mono-tabular`}>
+              {hasNote
+                ? `${smoothed.cents > 0 ? '+' : ''}${Math.round(smoothed.cents)}¢ · ${smoothed.hz.toFixed(1)} Hz`
+                : '\u00A0'}
+            </span>
+          </div>
         </div>
 
-        <div className={styles.meterTrack} aria-hidden="true">
-          <div className={styles.centerTick} />
-          <div className={styles.inTuneZone} />
-          <div className={styles.needle} style={{ insetInlineStart: `${gaugePercent}%` }} />
+        <div
+          className={styles.stringsGrid}
+          style={{ '--string-count': targetStrings.length } as CSSProperties}
+        >
+          {targetStrings.map((str, idx) => {
+            const freqHz = 440 * Math.pow(2, (str.midi - 69) / 12);
+            return (
+              <button
+                key={`${str.stringIndex}-${str.label}`}
+                type="button"
+                className={`${styles.stringPill} ${closestIndex === idx ? styles.stringActive : ''}`}
+                title={`Play ${str.note} reference pitch (${Math.round(freqHz)} Hz)`}
+                onClick={() => {
+                  const ctx = getSharedAudioContext();
+                  if (ctx.state === 'suspended') void ctx.resume();
+                  playTunerReferenceTone(ctx, freqHz, 1.3);
+                }}
+              >
+                <span className={`${styles.stringNote} mono-tabular`}>{str.note}</span>
+                <span className={styles.stringMeta}>{str.name}</span>
+              </button>
+            );
+          })}
         </div>
-
-        <div className={styles.statusRow} aria-live="polite">
-          <span className={styles.statusLabel}>{statusText}</span>
-          <span className={`${styles.centsDetail} mono-tabular`}>
-            {hasNote
-              ? `${smoothed.cents > 0 ? '+' : ''}${Math.round(smoothed.cents)}¢ · ${smoothed.hz.toFixed(1)} Hz`
-              : '\u00A0'}
-          </span>
-        </div>
-      </div>
-
-      <div
-        className={styles.stringsGrid}
-        style={{ '--string-count': targetStrings.length } as CSSProperties}
-      >
-        {targetStrings.map((str, idx) => {
-          const freqHz = 440 * Math.pow(2, (str.midi - 69) / 12);
-          return (
-            <button
-              key={`${str.stringIndex}-${str.label}`}
-              type="button"
-              className={`${styles.stringPill} ${closestIndex === idx ? styles.stringActive : ''}`}
-              title={`Play ${str.note} reference pitch (${Math.round(freqHz)} Hz)`}
-              onClick={() => {
-                const ctx = getSharedAudioContext();
-                if (ctx.state === 'suspended') void ctx.resume();
-                playTunerReferenceTone(ctx, freqHz, 1.3);
-              }}
-            >
-              <span className={`${styles.stringNote} mono-tabular`}>{str.note}</span>
-              <span className={styles.stringMeta}>{str.name}</span>
-            </button>
-          );
-        })}
       </div>
     </Card>
   );

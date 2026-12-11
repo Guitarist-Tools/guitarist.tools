@@ -114,8 +114,9 @@
 
   @media (pointer: coarse) {
     .pulse {
-      inline-size: 2.375rem;
-      block-size: 2.375rem;
+      inline-size: max(2.375rem, var(--target-size));
+      block-size: max(2.375rem, var(--target-size));
+      min-block-size: var(--target-size);
     }
   }
 

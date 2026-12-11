@@ -8,8 +8,10 @@
 
   .selectPair {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.3rem;
+    max-inline-size: 100%;
   }
 
   .inlineSelect {
@@ -19,6 +21,7 @@
     font-size: 0.7rem;
     font-weight: var(--weight-medium);
     color: var(--text-secondary);
+    min-inline-size: 0;
   }
 
   .inlineSelect select {
@@ -36,8 +39,9 @@
   }
 
   .presetSelect {
-    inline-size: 11.2rem;
+    inline-size: min(100%, 11.2rem);
     max-inline-size: 11.2rem;
+    flex: 1 1 8.5rem;
     min-inline-size: 0;
   }
 
@@ -46,6 +50,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.2rem;
+    min-inline-size: max(1.7rem, var(--target-size));
     min-block-size: max(1.7rem, var(--target-size));
     padding: 0.15rem 0.42rem;
     border-radius: var(--radius-xs);
@@ -159,5 +164,19 @@
 
   .stepBtn:disabled {
     opacity: 0.35;
+  }
+
+  @media (pointer: coarse) {
+    .stringsRow {
+      grid-template-columns: repeat(auto-fit, minmax(6.2rem, 1fr));
+    }
+
+    .stepBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+      inline-size: var(--target-size);
+      block-size: var(--target-size);
+      font-size: var(--text-sm);
+    }
   }
 }

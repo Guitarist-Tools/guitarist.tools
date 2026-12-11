@@ -262,4 +262,21 @@
     color: var(--text-primary);
     border-color: var(--border-strong);
   }
+
+  @media (pointer: coarse) {
+    .triggerBtn,
+    .statusChip,
+    .numInput,
+    .inlineNum,
+    .presetBtn,
+    .resetBtn {
+      min-block-size: var(--target-size);
+      block-size: auto;
+    }
+
+    .presetBtn,
+    .resetBtn {
+      min-inline-size: var(--target-size);
+    }
+  }
 }

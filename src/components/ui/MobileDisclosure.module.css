@@ -76,17 +76,17 @@
 
   .hint {
     flex-shrink: 0;
-    max-inline-size: 46%;
+    max-inline-size: 40%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--font-mono);
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     color: var(--text-muted);
     background: var(--surface-sunken);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-xs);
-    padding: 0.14rem 0.42rem;
+    padding: 0.12rem 0.38rem;
   }
 
   .content {
@@ -99,7 +99,7 @@
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .summary {
-      min-block-size: 2.25rem;
+      min-block-size: max(2.25rem, var(--target-size));
       padding: var(--space-1) var(--space-3);
       font-size: var(--text-xs);
     }

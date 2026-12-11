@@ -466,10 +466,15 @@
       justify-content: center;
       gap: 0.08rem;
       min-inline-size: 0;
-      min-block-size: 40px;
+      min-block-size: max(40px, var(--target-size));
       color: var(--text-secondary);
       border-radius: var(--radius-sm);
       padding: 0.15rem;
+    }
+
+    .mobileLink svg {
+      inline-size: 1.15rem;
+      block-size: 1.15rem;
     }
 
     .mobileBarBtn {

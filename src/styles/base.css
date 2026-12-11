@@ -16,9 +16,15 @@
     background-color: var(--surface-canvas);
     color: var(--text-primary);
     scroll-behavior: smooth;
-    scroll-padding-block-start: 10.5rem;
+    scroll-padding-block-start: 1.5rem;
     user-select: none;
     -webkit-user-select: none;
+  }
+
+  @media (min-width: 901px) {
+    html {
+      scroll-padding-block-start: 10.5rem;
+    }
   }
 
   /* Explicitly re-enable text selection only for editable inputs or opt-in selectable regions */
@@ -35,6 +41,13 @@
   @media (max-width: 900px) {
     html {
       scroll-padding-bottom: calc(var(--nav-mobile-height) + env(safe-area-inset-bottom, 0px) + var(--space-4));
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    html {
+      scroll-padding-block-start: 1rem;
+      scroll-padding-bottom: env(safe-area-inset-bottom, 0px);
     }
   }
 
@@ -156,6 +169,23 @@
     background: var(--text-primary);
     border: 2px solid var(--surface-panel);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  }
+
+  @media (pointer: coarse) {
+    :where(input[type='range']) {
+      min-block-size: var(--target-size);
+    }
+
+    :where(input[type='range'])::-webkit-slider-thumb {
+      inline-size: 22px;
+      block-size: 22px;
+      margin-block-start: -9px;
+    }
+
+    :where(input[type='range'])::-moz-range-thumb {
+      inline-size: 22px;
+      block-size: 22px;
+    }
   }
 
   :where(button) {

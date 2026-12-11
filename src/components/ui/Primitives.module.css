@@ -114,6 +114,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
+    max-inline-size: 100%;
     padding-block: 0.12rem;
     padding-inline: 0.44rem;
     border-radius: var(--radius-xs);
@@ -121,6 +122,8 @@
     font-weight: var(--weight-medium);
     line-height: 1.3;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .tone_neutral {
@@ -319,6 +322,7 @@
 
   @media (pointer: coarse) {
     .segmentBtn {
+      min-inline-size: var(--target-size);
       min-block-size: var(--target-size);
     }
 

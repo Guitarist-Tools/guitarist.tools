@@ -75,4 +75,9 @@ const res = spawnSync(tauriBin, tauriArgs, {
   shell: process.platform === 'win32',
 });
 
+if (res.error) {
+  console.error(`Failed to execute ${tauriBin}: ${res.error.message}`);
+  process.exit(1);
+}
+
 process.exit(res.status ?? 1);

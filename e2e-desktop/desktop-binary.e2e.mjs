@@ -104,6 +104,18 @@ async function verifyLiveRustIpc(session, expectPortable) {
       blockedUnlistedDrop = true;
     }
 
+    const hasGetUserMedia = typeof navigator.mediaDevices?.getUserMedia === 'function';
+    const hasEnumerateDevices = typeof navigator.mediaDevices?.enumerateDevices === 'function';
+    let enumerateDevicesOk = false;
+    if (hasEnumerateDevices) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        enumerateDevicesOk = Array.isArray(devices);
+      } catch {
+        enumerateDevicesOk = false;
+      }
+    }
+
     return {
       dataDir: typeof storageInfo?.dataDir === 'string' ? storageInfo.dataDir : '',
       isPortable: Boolean(storageInfo?.isPortable),
@@ -113,6 +125,9 @@ async function verifyLiveRustIpc(session, expectPortable) {
       tabRoundtripOk: typeof readBack === 'string' && readBack.includes('Live Binary Tab'),
       blockedUntrustedUrl,
       blockedUnlistedDrop,
+      hasGetUserMedia,
+      hasEnumerateDevices,
+      enumerateDevicesOk,
     };
   }, unlistedProbePath);
 
@@ -127,6 +142,9 @@ async function verifyLiveRustIpc(session, expectPortable) {
   assert(ipcCheck.tabRoundtripOk, 'write/read_desktop_document round-tripped tab-library on disk');
   assert(ipcCheck.blockedUntrustedUrl, 'open_release_url rejected untrusted external URL');
   assert(ipcCheck.blockedUnlistedDrop, 'read_dropped_file rejected non-OS-dropped file path');
+  assert(ipcCheck.hasGetUserMedia, 'navigator.mediaDevices.getUserMedia is available in Desktop WebView');
+  assert(ipcCheck.hasEnumerateDevices, 'navigator.mediaDevices.enumerateDevices is available in Desktop WebView');
+  assert(ipcCheck.enumerateDevicesOk, 'navigator.mediaDevices.enumerateDevices resolved an array in Desktop WebView');
   console.log(
     `  OK: Live Rust IPC verified (isPortable=${ipcCheck.isPortable}, dataDir=${ipcCheck.dataDir})`,
   );

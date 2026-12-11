@@ -29,8 +29,10 @@ let
         gnugrep
         gawk
         nodejs_22
-        cargo
-        rustc
+        rustPackages_1_100.cargo
+        rustPackages_1_100.rustc
+        rustPackages_1_100.clippy
+        rustPackages_1_100.rustfmt
         gcc
         binutils
         pkg-config

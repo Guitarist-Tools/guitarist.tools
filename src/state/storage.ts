@@ -50,6 +50,7 @@ export function createInitialPracticeData(): PracticeData {
     lastSubdivisionByExercise: {},
     checkForUpdates: true,
     leftHandedMode: false,
+    experimentalAiJam: false,
     guitarTuning: getDefaultTuningForInstrument(DEFAULT_WORKSPACE_MODE.instrument),
     workspaceMode: DEFAULT_WORKSPACE_MODE,
     trackStudio: {

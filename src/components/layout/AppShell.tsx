@@ -5,6 +5,7 @@ import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useNavigationGuard } from '../../state/navigationGuard';
+import { usePractice } from '../../state/store';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
 import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
@@ -24,6 +25,7 @@ interface NavItem {
   icon: string;
   end?: boolean;
   desktopOnly?: boolean;
+  experimentalFlag?: 'experimentalAiJam';
 }
 
 interface NavGroup {
@@ -49,7 +51,13 @@ const NAV_GROUPS: readonly NavGroup[] = [
       { to: '/chords', labelKey: 'nav.chords', icon: 'grid_on' },
       { to: '/rig-builder', labelKey: 'nav.rigBuilder', icon: 'settings_input_component' },
       { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album', desktopOnly: true },
-      { to: '/jam', labelKey: 'nav.jam', icon: 'auto_awesome', desktopOnly: true },
+      {
+        to: '/jam',
+        labelKey: 'nav.jam',
+        icon: 'auto_awesome',
+        desktopOnly: true,
+        experimentalFlag: 'experimentalAiJam',
+      },
       { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
       { to: '/settings', labelKey: 'nav.settings', icon: 'settings' },
     ],
@@ -134,6 +142,7 @@ function matchesMoreNavItem(itemTo: string, pathname: string, search: string): b
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
+  const { data } = usePractice();
   const { isDesktopApp, isMobileNativeApp, isTrackExtractionAvailable } = getRuntimeCapabilities();
   const location = useLocation();
   const navigate = useNavigate();
@@ -147,6 +156,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
 
+  const experimentalAiJam = data.experimentalAiJam === true;
+  const showAiJamNav = !isMobileNativeApp && experimentalAiJam;
+
   const immersiveContextValue = useMemo(
     () => ({ setImmersive: setMobileImmersive }),
     [],
@@ -154,18 +166,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const visibleNavGroups = useMemo(
     () =>
-      isMobileNativeApp
-        ? NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.to !== '/jam') }))
-        : NAV_GROUPS,
-    [isMobileNativeApp],
+      showAiJamNav
+        ? NAV_GROUPS
+        : NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.to !== '/jam') })),
+    [showAiJamNav],
   );
 
   const tabletStudioLinks = useMemo(
     () =>
-      isMobileNativeApp
-        ? TABLET_HEADER_STUDIO_LINKS.filter((i) => i.to !== '/jam')
-        : TABLET_HEADER_STUDIO_LINKS,
-    [isMobileNativeApp],
+      showAiJamNav
+        ? TABLET_HEADER_STUDIO_LINKS
+        : TABLET_HEADER_STUDIO_LINKS.filter((i) => i.to !== '/jam'),
+    [showAiJamNav],
   );
 
   const sidebarToggleLabel = t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar');
@@ -323,7 +335,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       {item.icon}
                     </span>
                     <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
-                    {item.desktopOnly && !isTrackExtractionAvailable && (
+                    {item.desktopOnly && !isTrackExtractionAvailable && !isMobileNativeApp && (
                       <span className={styles.desktopTag}>{t('common.desktop')}</span>
                     )}
                   </NavLink>

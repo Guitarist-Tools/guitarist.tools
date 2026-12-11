@@ -637,10 +637,7 @@ async fn delete_local_model(
     let storage = Arc::clone(storage.inner());
     let jam_mgr = Arc::clone(jam_mgr.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        if model_id
-            .trim()
-            .eq_ignore_ascii_case(models_manager::MAGENTA_MRT3_MODEL_ID)
-        {
+        if models_manager::is_jam_model_id(&model_id) {
             jam_mgr.stop(true);
         }
         models_manager::delete_local_model(&storage, &model_id)
@@ -955,6 +952,10 @@ const fn configure_webkit_rendering() {}
 pub fn run() {
     configure_webkit_rendering();
 
+    let core_audio_engine = Arc::new(CoreAudioEngine::new());
+    let core_audio_engine_for_exit = Arc::clone(&core_audio_engine);
+    let live_rig_engine = Arc::new(LiveRigEngine::new());
+    let live_rig_engine_for_exit = Arc::clone(&live_rig_engine);
     let tracks_manager = Arc::new(TracksEngineManager::new());
     let tracks_manager_for_boot = Arc::clone(&tracks_manager);
     let tracks_manager_for_exit = Arc::clone(&tracks_manager);
@@ -1013,8 +1014,8 @@ pub fn run() {
             let _ = &tracks_manager_for_boot;
             Ok(())
         })
-        .manage(Arc::new(CoreAudioEngine::new()))
-        .manage(Arc::new(LiveRigEngine::new()))
+        .manage(core_audio_engine)
+        .manage(live_rig_engine)
         .manage(Arc::clone(&tone3000_manager))
         .manage(recording_manager)
         .manage(play_along_capture)
@@ -1114,33 +1115,37 @@ pub fn run() {
         }
     };
 
+    let exit_handles = ExitHandles {
+        core_audio_engine: core_audio_engine_for_exit,
+        live_rig_engine: live_rig_engine_for_exit,
+        play_along_capture: play_along_capture_for_exit,
+        recording_manager: recording_manager_for_exit,
+        tracks_manager: tracks_manager_for_exit,
+        jam_manager: jam_manager_for_exit,
+        sync_manager: sync_manager_for_exit,
+        tone3000_manager: tone3000_manager_for_exit,
+    };
+
     app.run(move |_app_handle, event| {
-        handle_run_event(
-            event,
-            &dropped_files_for_run,
-            &play_along_capture_for_exit,
-            &recording_manager_for_exit,
-            &tracks_manager_for_exit,
-            &jam_manager_for_exit,
-            &sync_manager_for_exit,
-            &tone3000_manager_for_exit,
-        );
+        handle_run_event(event, &dropped_files_for_run, &exit_handles);
     });
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Coordinates clean shutdown across all managed desktop/mobile subsystems"
-)]
+struct ExitHandles {
+    core_audio_engine: Arc<CoreAudioEngine>,
+    live_rig_engine: Arc<LiveRigEngine>,
+    play_along_capture: Arc<PlayAlongAudioCapture>,
+    recording_manager: Arc<VideoRecordingManager>,
+    tracks_manager: Arc<TracksEngineManager>,
+    jam_manager: Arc<JamEngineManager>,
+    sync_manager: Arc<DeviceSyncManager>,
+    tone3000_manager: Arc<tone3000::Tone3000Manager>,
+}
+
 fn handle_run_event(
     event: RunEvent,
     dropped_files: &DroppedFilesAllowlist,
-    play_along_capture: &PlayAlongAudioCapture,
-    recording_manager: &VideoRecordingManager,
-    tracks_manager: &TracksEngineManager,
-    jam_manager: &JamEngineManager,
-    sync_manager: &DeviceSyncManager,
-    tone3000_manager: &tone3000::Tone3000Manager,
+    exit_handles: &ExitHandles,
 ) {
     match event {
         RunEvent::WindowEvent {
@@ -1154,12 +1159,14 @@ fn handle_run_event(
             dropped_files.record_drop(&paths);
         }
         RunEvent::Exit => {
-            play_along_capture.stop();
-            recording_manager.cancel_all();
-            tracks_manager.stop();
-            jam_manager.stop(true);
-            sync_manager.shutdown();
-            tone3000_manager.cancel_sign_in();
+            exit_handles.core_audio_engine.stop();
+            exit_handles.live_rig_engine.stop();
+            exit_handles.play_along_capture.stop();
+            exit_handles.recording_manager.cancel_all();
+            exit_handles.tracks_manager.stop();
+            exit_handles.jam_manager.stop(true);
+            exit_handles.sync_manager.shutdown();
+            exit_handles.tone3000_manager.cancel_sign_in();
         }
         _ => {}
     }

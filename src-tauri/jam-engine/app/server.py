@@ -26,8 +26,10 @@ from app.protocol import (
     write_json_frame,
 )
 from app.session import (
+    DEFAULT_MLXFN_NAME,
     FRAME_SAMPLES,
     SAMPLE_RATE,
+    VALID_MLXFN_NAMES,
     JamInferenceSession,
     Mrt3Backend,
     RealMrt3Backend,
@@ -45,10 +47,12 @@ class JamTcpServer:
         host: str,
         port: int,
         backend_factory: Callable[[Callable[[str, str], None]], Mrt3Backend],
+        model_name: str = DEFAULT_MLXFN_NAME,
     ) -> None:
         self._host = host
         self._port = port
         self._backend_factory = backend_factory
+        self._model_name = model_name
         self._session: JamInferenceSession | None = None
         self._load_ms: float = 0.0
         self._stop_requested = False
@@ -103,7 +107,7 @@ class JamTcpServer:
                 client_sock,
                 MSG_READY,
                 {
-                    "model": "mrt3_base",
+                    "model": self._model_name,
                     "sampleRate": SAMPLE_RATE,
                     "frameSamples": FRAME_SAMPLES,
                     "loadMs": round(self._load_ms, 1),
@@ -183,6 +187,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Guitarist Tools Magenta MRT3 Jam Engine")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, required=True)
+    parser.add_argument(
+        "--model-name",
+        default=DEFAULT_MLXFN_NAME,
+        choices=VALID_MLXFN_NAMES,
+    )
     args = parser.parse_args(argv)
 
     logging.basicConfig(
@@ -194,7 +203,11 @@ def main(argv: list[str] | None = None) -> int:
     server = JamTcpServer(
         host=args.host,
         port=args.port,
-        backend_factory=lambda on_status: RealMrt3Backend(on_status=on_status),
+        model_name=args.model_name,
+        backend_factory=lambda on_status: RealMrt3Backend(
+            on_status=on_status,
+            mlxfn_name=args.model_name,
+        ),
     )
 
     def _on_signal(_signum: int, _frame: object) -> None:

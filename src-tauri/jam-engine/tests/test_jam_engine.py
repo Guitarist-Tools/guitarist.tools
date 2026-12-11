@@ -30,6 +30,7 @@ from app.session import (
     FRAME_SAMPLES,
     JamConfig,
     JamInferenceSession,
+    RealMrt3Backend,
 )
 
 
@@ -234,6 +235,46 @@ def test_tcp_server_round_trips_config_audio_reset_and_shutdown() -> None:
         write_frame(client, MSG_RESET, b"")
         msg_type, _ = read_frame(client) or (0, b"")
         assert msg_type == MSG_STATUS
+        write_frame(client, MSG_SHUTDOWN, b"")
+
+    thread.join(timeout=3.0)
+    assert not thread.is_alive()
+
+
+def test_real_backend_rejects_unknown_mlxfn_name() -> None:
+    with pytest.raises(ValueError, match="Unsupported Magenta MRT3 model"):
+        RealMrt3Backend(mlxfn_name="../evil")
+
+    with pytest.raises(ValueError, match="Unsupported Magenta MRT3 model"):
+        RealMrt3Backend(mlxfn_name="mrt3_unknown")
+
+
+def test_tcp_server_reports_selected_q4_model_in_ready_payload() -> None:
+    backend = FakeMrt3Backend()
+    ready_port: list[int] = []
+    ready_event = threading.Event()
+
+    def _on_ready(port: int) -> None:
+        ready_port.append(port)
+        ready_event.set()
+
+    server = JamTcpServer(
+        host="127.0.0.1",
+        port=0,
+        model_name="mrt3_base_q4_g64",
+        backend_factory=lambda on_status: (on_status("warming_up", "fake"), backend)[1],
+    )
+    thread = threading.Thread(target=server.serve_forever, args=(_on_ready,), daemon=True)
+    thread.start()
+    assert ready_event.wait(timeout=3.0)
+
+    with socket.create_connection(("127.0.0.1", ready_port[0]), timeout=3.0) as client:
+        msg_type, _ = read_frame(client) or (0, b"")
+        assert msg_type == MSG_STATUS
+        msg_type, payload = read_frame(client) or (0, b"")
+        assert msg_type == MSG_READY
+        ready_info = json.loads(payload.decode("utf-8"))
+        assert ready_info["model"] == "mrt3_base_q4_g64"
         write_frame(client, MSG_SHUTDOWN, b"")
 
     thread.join(timeout=3.0)

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getRigVoicing, type PedalboardConfig } from '../../domain/pedalboard';
 import type { RigAuditionControls } from '../../audio/guitarSynth';
 import {
+  clearAuditionCaches,
   registerAuditionCabinetIr,
   registerAuditionNamJson,
   saveCabinetIrBytes,
@@ -181,8 +182,11 @@ export function Tone3000Modal({
   const [auditioning, setAuditioning] = useState<AuditionState>({});
 
   const boardRef = useRef(board);
+  const onChangeBoardRef = useRef(onChangeBoard);
+  const auditionControlsRef = useRef(auditionControls);
   const openRef = useRef(open);
   const auditionRef = useRef(auditioning);
+  const authBusyRef = useRef(authBusy);
   const busyModelRef = useRef(false);
   const feedSeqRef = useRef(0);
   const modelsSeqRef = useRef(0);
@@ -193,9 +197,27 @@ export function Tone3000Modal({
 
   useEffect(() => {
     boardRef.current = board;
+    onChangeBoardRef.current = onChangeBoard;
+    auditionControlsRef.current = auditionControls;
     openRef.current = open;
     auditionRef.current = auditioning;
-  }, [auditioning, board, open]);
+    authBusyRef.current = authBusy;
+  }, [auditionControls, auditioning, authBusy, board, onChangeBoard, open]);
+
+  useEffect(() => {
+    return () => {
+      auditionControlsRef.current?.stop();
+      const current = auditionRef.current;
+      if (current.nam || current.ir) {
+        onChangeBoardRef.current(applyAuditionRevert(boardRef.current, current));
+        auditionRef.current = {};
+      }
+      clearAuditionCaches();
+      if (authBusyRef.current) {
+        void cancelT3kSignIn();
+      }
+    };
+  }, []);
 
   const commitBoardChange = useCallback(
     (nextBoard: PedalboardConfig) => {
@@ -331,6 +353,7 @@ export function Tone3000Modal({
       commitBoardChange(applyAuditionRevert(boardRef.current, current));
       auditionRef.current = {};
       setAuditioning({});
+      clearAuditionCaches();
       if (!silent) {
         showAppToast({ tone: 'info', message: 'Reverted live audition to your previous rig.' });
       }
@@ -342,9 +365,13 @@ export function Tone3000Modal({
     authEpochRef.current += 1;
     feedSeqRef.current += 1;
     modelsSeqRef.current += 1;
+    setLoadingFeed(false);
+    setLoadingModelsId(null);
     auditionControls?.stop();
     if (auditionRef.current.nam || auditionRef.current.ir) {
       handleRevertAudition(true);
+    } else {
+      clearAuditionCaches();
     }
     if (authBusy) {
       void cancelT3kSignIn();
@@ -424,8 +451,11 @@ export function Tone3000Modal({
     modelsSeqRef.current += 1;
     setLoadingFeed(false);
     setLoadingModelsId(null);
+    auditionControls?.stop();
     if (auditionRef.current.nam || auditionRef.current.ir) {
       handleRevertAudition(true);
+    } else {
+      clearAuditionCaches();
     }
     await signOutT3k();
     setUser(null);
@@ -495,6 +525,7 @@ export function Tone3000Modal({
             auditionRef.current = next;
             return next;
           });
+          clearAuditionCaches('ir');
           showAppToast({ tone: 'success', message: `Saved & loaded IR "${model.name}".` });
         } else {
           const auditionId = `t3k-audition-ir-${model.id}`;
@@ -570,6 +601,7 @@ export function Tone3000Modal({
             auditionRef.current = next;
             return next;
           });
+          clearAuditionCaches('nam');
           showAppToast({ tone: 'success', message: `Saved & loaded "${model.name}" to your rig.` });
         } else {
           const auditionId = `t3k-audition-nam-${model.id}`;
@@ -679,7 +711,8 @@ export function Tone3000Modal({
   };
 
   const hasActiveFilters =
-    query.trim().length > 0 || (tab === 'search' && (gear !== 'all' || a2Only || sort !== 'trending'));
+    query.trim().length > 0 ||
+    (tab === 'search' && (sort !== 'trending' || (format === 'nam' && (gear !== 'all' || a2Only))));
 
   const handleResetFilters = () => {
     setQuery('');

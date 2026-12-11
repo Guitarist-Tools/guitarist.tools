@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   getPedalCatalogItem,
@@ -19,8 +18,8 @@ import { NamAmpPanel } from '../tabs/NamAmpPanel';
 import {
   getAmpHeadHardwareSpec,
   PEDAL_HARDWARE,
-  valueToKnobDegrees,
 } from './pedalVisuals';
+import { RotaryKnob } from './RotaryKnob';
 import styles from './RigBuilder.module.css';
 
 export type SelectedRigBlock =
@@ -136,6 +135,7 @@ export function RigBlockInspector({
         <NamAmpPanel
           board={board}
           engineStatus={namStatus}
+          activeSection={isAmp ? 'amp' : 'cab'}
           defaultTone3000Format={isAmp ? 'nam' : 'ir'}
           auditionControls={auditionControls}
           onChangeBoard={onChangeBoard}
@@ -222,49 +222,27 @@ export function RigBlockInspector({
       <div className={styles.knobInspectorGrid}>
         {catalog.knobs.map((knob) => {
           const val = pedal.params[knob.key] ?? knob.defaultValue;
-          const deg = valueToKnobDegrees(val, knob.min, knob.max);
-          const rangeId = `rig-knob-${pedal.id}-${knob.key}`;
           const isLightBody =
             spec.bodyBg === '#eef1f6' || spec.bodyBg === '#e7e1d1' || spec.bodyBg === '#c8cdd5';
-          const sliderVars = {
-            '--attr-min': knob.min,
-            '--attr-max': knob.max,
-            '--control-value': val,
-            '--slider-fill-color': isLightBody ? 'var(--accent-primary)' : spec.bodyBg,
-          } as CSSProperties;
+          const accentColor = isLightBody ? 'var(--accent-primary)' : spec.bodyBg;
 
           return (
-            <div key={knob.key} className={styles.knobControlBox}>
-              <div className={styles.largeKnob} aria-hidden="true">
-                <span
-                  className={styles.largeKnobCap}
-                  style={{ '--knob-deg': `${deg}deg` } as CSSProperties}
-                />
-              </div>
-              <div className={styles.knobSliderCol}>
-                <label htmlFor={rangeId} className={styles.knobSliderMeta}>
-                  <span>{knob.label}</span>
-                  <span className="mono-tabular">
-                    {val}
-                    {knob.unit ?? ''}
-                  </span>
-                </label>
-                <input
-                  id={rangeId}
-                  type="range"
-                  className={styles.knobRange}
-                  style={sliderVars}
-                  min={knob.min}
-                  max={knob.max}
-                  step={knob.step}
-                  value={val}
-                  aria-valuetext={`${val}${knob.unit ?? ''}`}
-                  onChange={(e) =>
-                    onChangeBoard(updatePedalParam(board, pedal.id, knob.key, Number(e.target.value)))
-                  }
-                />
-              </div>
-            </div>
+            <RotaryKnob
+              key={knob.key}
+              label={knob.label}
+              value={val}
+              min={knob.min}
+              max={knob.max}
+              step={knob.step}
+              defaultValue={knob.defaultValue}
+              unit={knob.unit}
+              accentColor={accentColor}
+              bipolar={knob.min < 0 && knob.max > 0}
+              size={catalog.knobs.length > 5 ? 'sm' : 'md'}
+              onChange={(nextVal) =>
+                onChangeBoard(updatePedalParam(board, pedal.id, knob.key, nextVal))
+              }
+            />
           );
         })}
       </div>

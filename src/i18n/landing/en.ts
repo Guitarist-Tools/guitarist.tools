@@ -7,6 +7,10 @@
 export const landingEn = {
   'meta.title': 'guitarist.tools — Free Open-Source Guitar Practice Studio',
   'nav.skip': 'Skip to content',
+  'nav.studio': 'Studio',
+  'nav.guitar': 'Guitar',
+  'nav.bass': 'Bass',
+  'nav.aiJam': 'AI Jam',
   'nav.features': 'Features',
   'nav.demo': 'Demo',
   'nav.openSource': 'Open Source',
@@ -15,14 +19,73 @@ export const landingEn = {
   'nav.themeDark': 'Dark',
   'nav.langAria': 'Select language',
 
-  'hero.eyebrow': 'Free & Open Source · Guitar & Bass · 11 Languages',
-  'hero.title': 'Practice guitar, bass, and author tabs',
+  'hero.eyebrow': 'Free & Open Source · Offline\u2011First · Local AI',
+  'hero.title': 'Practice guitar, bass, author tabs, and jam with local AI',
   'hero.subtitle':
-    'guitarist.tools is a free, open source practice studio I use every day. Separate songs into stems, write 4–8 string tabs, explore 24-fret theory, and jam through NAM rigs.',
+    'guitarist.tools is a free, offline-first practice studio for desktop, web, and native iOS & Android. Separate songs into stems, turn your phone into a live NAM + TONE3000 amp, shed 14 guitar & bass drills, write 4–8 string tabs, and jam live with on-device Google Magenta RealTime 3.',
   'hero.ctaWeb': 'Try Web Version',
   'hero.ctaDownload': 'Download Latest Release',
   'hero.ctaHint':
-    'The web version runs right in your browser (tabs, neural amps, exercises & tools). Grab the desktop release for macOS, Windows, or Linux to unlock local song track extraction and low-latency native audio.',
+    'Run in your browser or install the native iOS & Android mobile app to use your phone as a live NAM + TONE3000 amp and sync songs in progress from desktop via local QR pairing. Grab the desktop release (macOS, Windows, Linux) for local stem extraction, USB audio, and Apple Silicon AI Jam.',
+
+  'jam.kicker': 'Experimental · Google Magenta RealTime 3',
+  'jam.title': 'Jam live with an on-device AI band',
+  'jam.expPill': 'Experimental · Apple Silicon Mac Desktop Only · Opt-In in Settings',
+  'jam.desc':
+    'Plug in your guitar or bass and jam with a neural backing band that listens and responds locally in 40 ms streaming frames — switch band roles (Drums, Bass, Keys, Full Band) and steer style prompts on the fly with zero cloud APIs.',
+  'jam.play': 'Play Real Recording',
+  'jam.tierQ4Short': '4-bit Fast (GPTQ)',
+  'jam.tierQ8Short': '8-bit Studio',
+  'jam.mixFull': 'Guitar + AI Band',
+  'jam.mixBandOnly': 'AI Band Only',
+  'jam.audioNote':
+    'Unedited 10s output captured directly from local Apple Silicon MLX inference (lazy-loaded on click).',
+  'jam.q4Title': '4-bit Fast (GPTQ · ~2.2 GB)',
+  'jam.q4Spec': 'Recommended for M1 / M2 / M3 Pro — real-time 40 ms streaming with zero frame drops.',
+  'jam.q8Title': '8-bit Studio (~3.4 GB)',
+  'jam.q8Spec': 'For M1–M3 Max, Ultra & M4 Pro/Max+ — higher harmonic fidelity when GPU headroom allows.',
+  'jam.reqsTitle': 'Hardware & Setup Requirements',
+  'jam.req1Title': 'Apple Silicon Mac + Desktop App (MLX)',
+  'jam.req1Desc':
+    'Requires macOS on Apple Silicon (M1/M2/M3/M4, 16 GB+ unified memory recommended). Not available in the browser, Windows, or Linux builds yet.',
+  'jam.req2Title': 'Headphones & USB Audio Interface',
+  'jam.req2Desc':
+    'Headphones are required so Magenta RealTime 3 hears only your live guitar or bass and not its own speaker output.',
+  'jam.req3Title': 'Opt-In Under Settings → Experimental',
+  'jam.req3Desc':
+    'Toggle Experimental AI Jam on, pick 4-bit Fast or 8-bit Studio, and download weights on demand locally (~2.2–3.4 GB).',
+  'jam.magentaLink': 'Magenta RealTime 3 & hardware requirements',
+  'jam.downloadMac': 'Download Desktop',
+
+  'studios.kicker': '14 Interactive Drills · 9 Guitar · 9 Bass',
+  'studios.title': 'Dedicated practice studios for Guitar & Bass',
+  'studios.lead':
+    'Every drill tracks live pitch, bends, or rhythmic onsets and feeds directly into your Mastery Radar — explore the full interactive catalog for your instrument.',
+  'studios.guitarBadge': 'GUITAR · 9 DRILLS · 4 PILLARS',
+  'studios.guitarTitle': 'Guitar Exercises',
+  'studios.guitarCopy':
+    'Shed Open & Barre Chords, Bend Intonation (±cents target locks), Gallop & Rhythm Sync, Call & Response, Legato, CAGED Shapes, and 24-Fret Scale Heatmaps.',
+  'studios.guitarCta': 'Explore Guitar Exercises',
+  'studios.bassBadge': 'BASS · 9 DRILLS · 3 PILLARS',
+  'studios.bassTitle': 'Bass Exercises',
+  'studios.bassCopy':
+    'Built natively down to Low B (30.9 Hz) with new Berklee Positions (5-cue sliding teleprompter & F1–F4 fingering), 3NPS & Octave Shifts, Horizontal Runs, and Walking Arpeggios.',
+  'studios.bassCta': 'Explore Bass Exercises',
+
+  'sync.kicker': 'Offline-First · Native iOS & Android App',
+  'sync.title': 'Use your phone as a NAM amp. Sync songs in progress. Own your data.',
+  'sync.p1Title': 'Installable Mobile App — Phone as a NAM + TONE3000 Amp',
+  'sync.p1Desc':
+    'Install natively on iOS or Android, plug in a pocket USB interface, and turn your phone into a real Neural Amp Modeler + TONE3000 rig with live stem play-through and landscape mode.',
+  'sync.p2Title': 'Sync Songs in Progress with Your Phone',
+  'sync.p2Desc':
+    'Pair directly with your desktop over local Wi-Fi using the built-in QR scanner — or sync via iCloud, Dropbox, or JSON — to carry separated stems, loops, tabs, and progress straight to your phone.',
+  'sync.p3Title': 'Offline-First · You Own Your Data',
+  'sync.p3Desc':
+    'Zero accounts, zero cloud lock-in, zero subscriptions. Practice on a plane or backstage with Wi-Fi off — every rig, stem, and JSON file lives on your hardware.',
+  'sync.desktopLabel': 'Desktop Studio',
+  'sync.tabStudio': 'Studio View',
+  'sync.tabFiles': 'Inspect Files',
 
   'showcase.tabSongs': 'Songs Studio',
   'showcase.tabTabs': 'Tabs Editor',
@@ -64,13 +127,14 @@ export const landingEn = {
     'Dial in clean, crunch, or high-gain tones using real Neural Amp Modeler (NAM) captures, cabinet impulse responses, overdrive pedals, and reverb. Save as many presets as you like and switch rigs seamlessly whenever you play back tabs or practice.',
   'feat3.b1': 'Real-time Neural Amp Modeler (.nam) captures & cabinet IRs in-app',
   'feat3.b2': 'Drag-and-drop signal chain with pre-amp pedals and post-FX loop',
-  'feat3.b3': 'Guitar & bass presets, custom .nam import, plus a standalone native GPU rig',
+  'feat3.b3':
+    '1-click TONE3000 captures, phone-as-an-amp on the iOS & Android app, plus a standalone native GPU rig',
 
-  'spot1.kicker': '04 · Practice Analytics & Drills',
+  'spot1.kicker': '05 · Practice Analytics & Drills',
   'spot1.title': 'Measure mastery, clean BPM ceilings, and timing drift',
   'spot1.copy':
     'Live pitch and rhythm telemetry feeds a Skill Balance Radar, 9-drill mastery grid, and Speed-vs-Accuracy Frontier so you know exactly where tempo breaks down.',
-  'spot2.kicker': '05 · Guitar & Bass · Classic to Advanced',
+  'spot2.kicker': '06 · Guitar & Bass · Classic to Advanced',
   'spot2.title': 'Two orthogonal modes—never lose your place',
   'spot2.copy':
     'Flip between Guitar & Bass (4–8 strings, 20 Hz DSP, bass NAM rigs) and Classic CAGED vs. Advanced 24-fret modal theory with park-on-switch workspace state.',
@@ -81,8 +145,8 @@ export const landingEn = {
   'pill2.copy': 'Mirrored fretboards app-wide',
   'pill3.title': 'Standalone GPU Rig',
   'pill3.copy': 'Native low-latency NAM app',
-  'pill4.title': 'Local-First & Portable',
-  'pill4.copy': 'Zero accounts · Windows ZIP',
+  'pill4.title': 'Mobile App & Offline Sync',
+  'pill4.copy': 'Phone NAM amp · QR sync · You own your data',
 
   'demo.kicker': 'See it in action',
   'demo.title': 'Watch a quick walkthrough',
@@ -98,7 +162,7 @@ export const landingEn = {
     'guitarist.tools isn’t a commercial product — there are no accounts, no telemetry, and no subscriptions. I build and polish it whenever I want a better tool for my own daily guitar practice, and everything is shared openly on GitHub in case other guitarists enjoy it too.',
   'oss.browse': 'Browse the source code on GitHub',
 
-  'footer.note': 'Free & open-source guitar practice studio · Available in 11 languages.',
+  'footer.note': 'Free & open-source guitar and bass practice studio · Offline-first · 11 languages.',
   'footer.webApp': 'Web App',
   'footer.latestRelease': 'Latest Release',
 

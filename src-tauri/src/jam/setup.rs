@@ -176,6 +176,7 @@ pub fn spawn_jam_server(
     models_cache_dir: &Path,
     log_path: &Path,
     port: u16,
+    mlxfn_name: &str,
 ) -> Result<Child, String> {
     if let Some(parent) = log_path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -195,6 +196,8 @@ pub fn spawn_jam_server(
         "127.0.0.1",
         "--port",
         &port.to_string(),
+        "--model-name",
+        mlxfn_name,
     ])
     .current_dir(engine_dir)
     .env("MAGENTA_HOME", models_cache_dir)

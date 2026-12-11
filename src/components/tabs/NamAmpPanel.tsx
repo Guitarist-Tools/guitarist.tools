@@ -16,6 +16,7 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
 import { Badge, Button, ModalDialog } from '../ui/Primitives';
+import { RotaryKnob } from '../rig/RotaryKnob';
 import { Tone3000Modal } from './Tone3000Modal';
 import styles from './PedalboardModal.module.css';
 
@@ -26,6 +27,7 @@ type PendingAssetDelete =
 interface NamAmpPanelProps {
   board: PedalboardConfig;
   engineStatus: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
+  activeSection?: 'amp' | 'cab' | 'all';
   defaultTone3000Format?: T3kFormatFilter;
   auditionControls?: RigAuditionControls;
   onChangeBoard: (next: PedalboardConfig) => void;
@@ -35,6 +37,7 @@ interface NamAmpPanelProps {
 export function NamAmpPanel({
   board,
   engineStatus,
+  activeSection = 'all',
   defaultTone3000Format = 'nam',
   auditionControls,
   onChangeBoard,
@@ -176,292 +179,231 @@ export function NamAmpPanel({
   };
 
   const activeMeta = profiles.find((p) => p.id === nam.activeProfileId) ?? null;
+  const showAmp = activeSection === 'all' || activeSection === 'amp';
+  const showCab = activeSection === 'all' || activeSection === 'cab';
 
   return (
     <div className={styles.namPanel}>
-      <div className={styles.namHeaderRow}>
-        <div className={styles.toolbarGroup}>
-          <span className={styles.sectionLabel}>Neural Amp Modeler (NAM)</span>
-          <Badge
-            className={styles.namStatusBadge}
-            title={engineStatus.message}
-            tone={
-              engineStatus.state === 'ready'
-                ? 'success'
-                : engineStatus.state === 'error'
-                  ? 'danger'
-                  : 'info'
-            }
-          >
-            {engineStatus.state === 'ready'
-              ? 'NAM Active'
-              : engineStatus.state === 'loading'
-                ? 'Loading…'
-                : engineStatus.state === 'error'
-                  ? 'NAM Error'
-                  : 'NAM Ready'}
-          </Badge>
-          {activeMeta && <Badge tone="neutral">{activeMeta.architecture}</Badge>}
-        </div>
+      <input
+        ref={namInputRef}
+        type="file"
+        accept=".nam,application/json"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label="Load custom NAM amp model file"
+        onChange={(e) => {
+          void handleUploadNam(e.target.files?.[0] ?? null);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={irInputRef}
+        type="file"
+        accept=".wav,audio/wav"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label="Load custom speaker cabinet IR WAV file"
+        onChange={(e) => {
+          void handleUploadIr(e.target.files?.[0] ?? null);
+          e.target.value = '';
+        }}
+      />
 
-        <div className={styles.toolbarGroup}>
-          <input
-            ref={namInputRef}
-            type="file"
-            accept=".nam,application/json"
-            className="sr-only"
-            tabIndex={-1}
-            aria-label="Load custom NAM amp model file"
-            onChange={(e) => {
-              void handleUploadNam(e.target.files?.[0] ?? null);
-              e.target.value = '';
-            }}
-          />
-          {isTone3000Available && (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="cloud_download"
-              aria-label="Browse TONE3000 library"
-              onClick={() => setT3kModal({ open: true, format: defaultTone3000Format })}
-            >
-              TONE3000…
-            </Button>
-          )}
-          <Button variant="primary" size="sm" icon="upload_file" onClick={() => namInputRef.current?.click()}>
-            Load Custom .nam
-          </Button>
-        </div>
-      </div>
-
-      <p className={styles.namHint}>
-        Real 48 kHz dry electric guitar DI multi-samples (round-robin + dual-mono stereo double-tracking)
-        feeding Steven Atkinson&apos;s <code>NeuralAmpModelerCore</code> WASM &amp; <code>.wav</code> speaker IRs.
-        {isTone3000Available ? (
-          <>
-            {' '}
-            Import more captures from{' '}
-            <a href="https://www.tone3000.com/" target="_blank" rel="noreferrer" className={styles.namLink}>
-              TONE3000
-            </a>{' '}
-            or{' '}
-            <a href="https://tonehunt.org/" target="_blank" rel="noreferrer" className={styles.namLink}>
-              ToneHunt
-            </a>
-            .
-          </>
-        ) : (
-          ' Import local .nam files or sync saved rigs from your computer.'
-        )}
-      </p>
-
-      <div className={styles.namProfileList} role="radiogroup" aria-label="Neural Amp Modeler amp captures">
-        {profiles.map((profile) => {
-          const isSelected = nam.activeProfileId === profile.id;
-          return (
-            <div
-              key={profile.id}
-              className={`${styles.namProfileItem} ${isSelected ? styles.namProfileSelected : ''}`}
-            >
-              <button
-                type="button"
-                role="radio"
-                aria-checked={isSelected}
-                className={styles.namProfileBtn}
-                onClick={() =>
-                  onChangeBoard(
-                    selectNamProfile(
-                      board,
-                      profile.id,
-                      profile.name,
-                      profile.defaultIrId,
-                      profile.tone3000 ?? null,
-                    ),
-                  )
+      {showAmp && (
+        <>
+          <div className={styles.namHeaderRow}>
+            <div className={styles.toolbarGroup}>
+              <span className={styles.sectionLabel}>Neural Amp Modeler (NAM)</span>
+              <Badge
+                className={styles.namStatusBadge}
+                title={engineStatus.message}
+                tone={
+                  engineStatus.state === 'ready'
+                    ? 'success'
+                    : engineStatus.state === 'error'
+                      ? 'danger'
+                      : 'info'
                 }
               >
-                <span className={styles.namProfileName}>{profile.name}</span>
-                <span className={styles.namProfileMeta}>
-                  {profile.architecture}
-                  {profile.toneType ? ` · ${profile.toneType}` : ''}
-                  {profile.character ? ` · ${profile.character}` : ''}
-                </span>
-              </button>
-              {!profile.isBuiltIn && (
-                <button
-                  type="button"
-                  className={styles.iconBtn}
-                  onClick={() => setPendingDelete({ kind: 'nam', profile })}
-                  aria-label={`Delete ${profile.name}`}
-                  title="Remove saved .nam capture"
-                >
-                  ×
-                </button>
-              )}
+                {engineStatus.state === 'ready'
+                  ? 'NAM Active'
+                  : engineStatus.state === 'loading'
+                    ? 'Loading…'
+                    : engineStatus.state === 'error'
+                      ? 'NAM Error'
+                      : 'NAM Ready'}
+              </Badge>
+              {activeMeta && <Badge tone="neutral">{activeMeta.architecture}</Badge>}
             </div>
-          );
-        })}
-      </div>
 
-      <div className={styles.toneStackGrid}>
-        <label className={styles.knobRow}>
-          <span className={styles.knobMeta}>
-            <span>Input</span>
-            <span className="mono-tabular">
-              {nam.inputDb > 0 ? `+${nam.inputDb}` : nam.inputDb} dB
-            </span>
-          </span>
-          <input
-            type="range"
-            min={-20}
-            max={20}
-            step={1}
-            value={nam.inputDb}
-            onChange={(e) => updateNam({ inputDb: Number(e.target.value) })}
-          />
-        </label>
+            <div className={styles.toolbarGroup}>
+              {isTone3000Available && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="cloud_download"
+                  aria-label="Browse TONE3000 library"
+                  onClick={() => setT3kModal({ open: true, format: defaultTone3000Format })}
+                >
+                  TONE3000…
+                </Button>
+              )}
+              <Button variant="primary" size="sm" icon="upload_file" onClick={() => namInputRef.current?.click()}>
+                Load Custom .nam
+              </Button>
+            </div>
+          </div>
 
-        <label className={styles.knobRow}>
-          <span className={styles.knobMeta}>
-            <span>Noise Gate</span>
-            <span className="mono-tabular">
-              {nam.gateThresholdDb <= -79 ? 'Off' : `${nam.gateThresholdDb} dB`}
-            </span>
-          </span>
-          <input
-            type="range"
-            min={-80}
-            max={-20}
-            step={2}
-            value={nam.gateThresholdDb}
-            onChange={(e) => updateNam({ gateThresholdDb: Number(e.target.value) })}
-          />
-        </label>
+          <p className={styles.namHint}>
+            48 kHz dry DI feeding <code>NeuralAmpModelerCore</code> WASM &amp; cabinet IRs.
+            {isTone3000Available ? (
+              <>
+                {' '}
+                Browse captures via <strong>TONE3000…</strong> or import files from{' '}
+                <a href="https://www.tone3000.com/" target="_blank" rel="noreferrer" className={styles.namLink}>
+                  TONE3000
+                </a>{' '}
+                /{' '}
+                <a href="https://tonehunt.org/" target="_blank" rel="noreferrer" className={styles.namLink}>
+                  ToneHunt
+                </a>
+                .
+              </>
+            ) : (
+              ' Import local .nam files or sync saved rigs from your computer.'
+            )}
+          </p>
 
-        <label className={styles.knobRow}>
-          <span className={styles.knobMeta}>
-            <span>Output</span>
-            <span className="mono-tabular">
-              {nam.outputDb > 0 ? `+${nam.outputDb}` : nam.outputDb} dB
-            </span>
-          </span>
-          <input
-            type="range"
-            min={-20}
-            max={20}
-            step={1}
-            value={nam.outputDb}
-            onChange={(e) => updateNam({ outputDb: Number(e.target.value) })}
-          />
-        </label>
-      </div>
-
-      <div className={styles.namToggleRow}>
-        <button
-          type="button"
-          className={`${styles.ampChip} ${nam.normalize ? styles.ampChipActive : ''}`}
-          aria-pressed={nam.normalize}
-          onClick={() => updateNam({ normalize: !nam.normalize })}
-        >
-          Normalize Loudness {nam.normalize ? 'On' : 'Off'}
-        </button>
-
-        <button
-          type="button"
-          className={`${styles.ampChip} ${nam.eqEnabled ? styles.ampChipActive : ''}`}
-          aria-pressed={nam.eqEnabled}
-          onClick={() => updateNam({ eqEnabled: !nam.eqEnabled })}
-        >
-          Post-NAM EQ {nam.eqEnabled ? 'On' : 'Off'}
-        </button>
-      </div>
-
-      {nam.eqEnabled && (
-        <div className={styles.toneStackGrid}>
-          {(
-            [
-              ['bass', 'Bass'],
-              ['mid', 'Mid'],
-              ['treble', 'Treble'],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key} className={styles.knobRow}>
-              <span className={styles.knobMeta}>
-                <span>{label}</span>
-                <span className="mono-tabular">{nam[key]}</span>
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={2}
-                value={nam[key]}
-                onChange={(e) => updateNam({ [key]: Number(e.target.value) })}
+          <div className={styles.namControlsWell}>
+            <div className={styles.namKnobBank}>
+              <RotaryKnob
+                label="Input"
+                value={nam.inputDb}
+                min={-20}
+                max={20}
+                step={1}
+                defaultValue={0}
+                bipolar
+                displayValue={`${nam.inputDb > 0 ? `+${nam.inputDb}` : nam.inputDb} dB`}
+                onChange={(inputDb) => updateNam({ inputDb })}
               />
-            </label>
-          ))}
-        </div>
-      )}
+              <RotaryKnob
+                label="Noise Gate"
+                value={nam.gateThresholdDb}
+                min={-80}
+                max={-20}
+                step={2}
+                defaultValue={-60}
+                displayValue={nam.gateThresholdDb <= -79 ? 'Off' : `${nam.gateThresholdDb} dB`}
+                onChange={(gateThresholdDb) => updateNam({ gateThresholdDb })}
+              />
+              <RotaryKnob
+                label="Output"
+                value={nam.outputDb}
+                min={-20}
+                max={20}
+                step={1}
+                defaultValue={0}
+                bipolar
+                displayValue={`${nam.outputDb > 0 ? `+${nam.outputDb}` : nam.outputDb} dB`}
+                onChange={(outputDb) => updateNam({ outputDb })}
+              />
+              {nam.eqEnabled &&
+                (
+                  [
+                    ['bass', 'Bass'],
+                    ['mid', 'Mid'],
+                    ['treble', 'Treble'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <RotaryKnob
+                    key={key}
+                    label={label}
+                    value={nam[key]}
+                    min={0}
+                    max={100}
+                    step={2}
+                    defaultValue={50}
+                    onChange={(nextVal) => updateNam({ [key]: nextVal })}
+                  />
+                ))}
+            </div>
 
-      <div className={styles.cabSection}>
-        <div className={styles.namHeaderRow}>
-          <div className={styles.toolbarGroup}>
-            <span className={styles.sectionLabel}>Speaker Cabinet IR (.wav)</span>
-            <button
-              type="button"
-              className={`${styles.ampChip} ${nam.cabEnabled ? styles.ampChipActive : ''}`}
-              aria-pressed={nam.cabEnabled}
-              onClick={() => updateNam({ cabEnabled: !nam.cabEnabled })}
-            >
-              {nam.cabEnabled ? 'Cab IR On' : 'Bypass (Full-Rig .nam)'}
-            </button>
-          </div>
-          <input
-            ref={irInputRef}
-            type="file"
-            accept=".wav,audio/wav"
-            className="sr-only"
-            tabIndex={-1}
-            aria-label="Load custom speaker cabinet IR WAV file"
-            onChange={(e) => {
-              void handleUploadIr(e.target.files?.[0] ?? null);
-              e.target.value = '';
-            }}
-          />
-          <div className={styles.toolbarGroup}>
-            <Button variant="secondary" size="sm" icon="speaker" onClick={() => irInputRef.current?.click()}>
-              Load Custom .wav IR
-            </Button>
-          </div>
-        </div>
+            <div className={styles.namToggleRow}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={nam.normalize}
+                className={`${styles.switchChip} ${nam.normalize ? styles.switchChipOn : ''}`}
+                onClick={() => updateNam({ normalize: !nam.normalize })}
+              >
+                <span className={styles.switchTrack} aria-hidden="true">
+                  <span className={styles.switchThumb} />
+                </span>
+                <span>Normalize Loudness</span>
+              </button>
 
-        {nam.cabEnabled && (
-          <div className={styles.brandRow}>
-            {irs.map((ir) => {
-              const active = nam.activeIrId === ir.id;
+              <button
+                type="button"
+                role="switch"
+                aria-checked={nam.eqEnabled}
+                className={`${styles.switchChip} ${nam.eqEnabled ? styles.switchChipOn : ''}`}
+                onClick={() => updateNam({ eqEnabled: !nam.eqEnabled })}
+              >
+                <span className={styles.switchTrack} aria-hidden="true">
+                  <span className={styles.switchThumb} />
+                </span>
+                <span>Post-NAM EQ</span>
+              </button>
+            </div>
+          </div>
+
+          <div className={styles.namProfileList} role="radiogroup" aria-label="Neural Amp Modeler amp captures">
+            {profiles.map((profile) => {
+              const isSelected = nam.activeProfileId === profile.id;
               return (
-                <div key={ir.id} className={styles.irChipWrap}>
+                <div
+                  key={profile.id}
+                  className={`${styles.namProfileItem} ${isSelected ? styles.namProfileSelected : ''}`}
+                >
                   <button
                     type="button"
-                    className={`${styles.ampChip} ${active ? styles.ampChipActive : ''}`}
-                    title={ir.character}
+                    role="radio"
+                    aria-checked={isSelected}
+                    className={styles.namProfileBtn}
                     onClick={() =>
-                      updateNam({
-                        cabEnabled: true,
-                        activeIrId: ir.id,
-                        activeIrName: ir.name,
-                        irTone3000: ir.tone3000 ?? null,
-                      })
+                      onChangeBoard(
+                        selectNamProfile(
+                          board,
+                          profile.id,
+                          profile.name,
+                          profile.defaultIrId,
+                          profile.tone3000 ?? null,
+                        ),
+                      )
                     }
                   >
-                    {ir.name}
+                    <span className={styles.namProfileTop}>
+                      <span className={styles.namProfileName}>{profile.name}</span>
+                      <span className={styles.namProfileTags}>
+                        <span className={styles.namArchPill}>{profile.architecture}</span>
+                        {profile.tone3000 && !profile.isBuiltIn && (
+                          <span className={styles.namCloudPill}>T3K</span>
+                        )}
+                      </span>
+                    </span>
+                    <span className={styles.namProfileMeta}>
+                      {profile.toneType ? `${profile.toneType}` : 'custom'}
+                      {profile.character ? ` · ${profile.character}` : ''}
+                    </span>
                   </button>
-                  {!ir.isBuiltIn && (
+                  {!profile.isBuiltIn && (
                     <button
                       type="button"
                       className={styles.iconBtn}
-                      onClick={() => setPendingDelete({ kind: 'ir', ir })}
-                      aria-label={`Delete IR ${ir.name}`}
+                      onClick={() => setPendingDelete({ kind: 'nam', profile })}
+                      aria-label={`Delete ${profile.name}`}
+                      title="Remove saved .nam capture"
                     >
                       ×
                     </button>
@@ -470,8 +412,107 @@ export function NamAmpPanel({
               );
             })}
           </div>
-        )}
-      </div>
+        </>
+      )}
+
+      {showCab && (
+        <div className={showAmp ? styles.cabSection : styles.cabSectionStandalone}>
+          <div className={styles.namHeaderRow}>
+            <div className={styles.toolbarGroup}>
+              <span className={styles.sectionLabel}>Speaker Cabinet IR (.wav)</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={nam.cabEnabled}
+                className={`${styles.switchChip} ${nam.cabEnabled ? styles.switchChipOn : ''}`}
+                onClick={() => updateNam({ cabEnabled: !nam.cabEnabled })}
+              >
+                <span className={styles.switchTrack} aria-hidden="true">
+                  <span className={styles.switchThumb} />
+                </span>
+                <span>{nam.cabEnabled ? 'Cab IR On' : 'Bypassed (Full-Rig .nam)'}</span>
+              </button>
+            </div>
+            <div className={styles.toolbarGroup}>
+              {!showAmp && isTone3000Available && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="cloud_download"
+                  aria-label="Browse TONE3000 library"
+                  onClick={() => setT3kModal({ open: true, format: defaultTone3000Format })}
+                >
+                  TONE3000…
+                </Button>
+              )}
+              <Button variant="secondary" size="sm" icon="speaker" onClick={() => irInputRef.current?.click()}>
+                Load Custom .wav IR
+              </Button>
+            </div>
+          </div>
+
+          {nam.cabEnabled ? (
+            <div className={styles.irCardGrid} role="radiogroup" aria-label="Speaker cabinet impulse responses">
+              {irs.map((ir) => {
+                const active = nam.activeIrId === ir.id;
+                return (
+                  <div
+                    key={ir.id}
+                    className={`${styles.namProfileItem} ${active ? styles.namProfileSelected : ''}`}
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={styles.namProfileBtn}
+                      onClick={() =>
+                        updateNam({
+                          cabEnabled: true,
+                          activeIrId: ir.id,
+                          activeIrName: ir.name,
+                          irTone3000: ir.tone3000 ?? null,
+                        })
+                      }
+                    >
+                      <span className={styles.namProfileTop}>
+                        <span className={styles.namProfileName}>{ir.name}</span>
+                        {ir.tone3000 && !ir.isBuiltIn && (
+                          <span className={styles.namCloudPill}>T3K</span>
+                        )}
+                      </span>
+                      {ir.character && <span className={styles.namProfileMeta}>{ir.character}</span>}
+                    </button>
+                    {!ir.isBuiltIn && (
+                      <button
+                        type="button"
+                        className={styles.iconBtn}
+                        onClick={() => setPendingDelete({ kind: 'ir', ir })}
+                        aria-label={`Delete IR ${ir.name}`}
+                        title="Remove saved IR"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className={styles.cabBypassNotice}>
+              <span>
+                Speaker cabinet convolution is bypassed — ideal for Full-Rig (Amp+Cab) <code>.nam</code> captures.
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => updateNam({ cabEnabled: true })}
+              >
+                Enable Cab IR
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
 
       {(uploadError || (engineStatus.state === 'error' && engineStatus.message)) && (
         <div className={styles.namError} role="alert">

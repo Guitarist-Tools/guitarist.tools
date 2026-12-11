@@ -1,4 +1,5 @@
 import { normalizeChordSequences } from './chordSequence';
+import { isJamModelId } from '../audio/localModelsApi';
 import { normalizeLocale } from '../i18n/catalog';
 import { normalizeExercisePreferences, normalizeSubdivision, syncStudioSubdivision } from './exercisePrefs';
 import { normalizePracticeActivities } from './practiceActivity';
@@ -135,6 +136,13 @@ export function normalizePracticeDataWithDefaults(
       typeof parsed.leftHandedMode === 'boolean'
         ? parsed.leftHandedMode
         : defaults.leftHandedMode,
+    experimentalAiJam:
+      typeof parsed.experimentalAiJam === 'boolean'
+        ? parsed.experimentalAiJam
+        : defaults.experimentalAiJam,
+    experimentalAiJamModel: isJamModelId(parsed.experimentalAiJamModel)
+      ? parsed.experimentalAiJamModel
+      : defaults.experimentalAiJamModel,
     metronomeSound:
       parsed.metronomeSound === 'synth' || parsed.metronomeSound === 'cowbell'
         ? parsed.metronomeSound

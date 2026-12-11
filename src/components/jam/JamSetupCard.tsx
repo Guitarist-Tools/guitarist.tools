@@ -1,41 +1,58 @@
+import { useId } from 'react';
 import { Link } from 'react-router-dom';
-import type { ModelDownloadProgress } from '../../audio/localModelsApi';
+import {
+  isJamModelId,
+  MAGENTA_MRT3_Q4_MODEL_ID,
+  type JamModelId,
+  type ModelDownloadProgress,
+} from '../../audio/localModelsApi';
 import { useI18n } from '../../i18n/useI18n';
-import type { JamEngineStatus } from '../../jam/types';
+import { JAM_MODEL_OPTIONS, type JamEngineStatus } from '../../jam/types';
 import { Badge, Button, Card } from '../ui/Primitives';
 import styles from '../../pages/JamPage.module.css';
 
 interface JamSetupCardProps {
   readonly status: JamEngineStatus;
+  readonly selectedModelId: JamModelId;
   readonly busyStep: 'runtime' | 'model' | 'all' | null;
   readonly setupLog: string | null;
   readonly downloadProgress: ModelDownloadProgress | null;
   readonly error: string | null;
+  readonly onSelectModel: (modelId: JamModelId) => void;
   readonly onInstallAll: () => void;
   readonly onInstallRuntime: () => void;
   readonly onDownloadModel: () => void;
 }
 
-function formatGigabytes(bytes: number): string {
-  if (bytes <= 0) return '~3.4 GB';
-  return `${(bytes / 1_000_000_000).toFixed(2)} GB`;
+function formatModelSize(modelId: JamModelId): string {
+  return modelId === MAGENTA_MRT3_Q4_MODEL_ID ? '~2.2 GB' : '~3.4 GB';
 }
 
 /**
- * On-demand setup card for Magenta RealTime 3 (isolated MLX runtime + 3.4 GB open-weights model).
+ * On-demand setup card for Magenta RealTime 3 (isolated MLX runtime + 4-bit Fast GPTQ or 8-bit Studio model).
  */
 export function JamSetupCard({
   status,
+  selectedModelId,
   busyStep,
   setupLog,
   downloadProgress,
   error,
+  onSelectModel,
   onInstallAll,
   onInstallRuntime,
   onDownloadModel,
 }: JamSetupCardProps) {
   const { t } = useI18n();
+  const modelSelectId = useId();
   const isBusy = busyStep !== null || status.isSettingUp;
+  const isSelectedModelInstalled = status.installedModels.includes(selectedModelId);
+
+  const formatOptionLabel = (id: JamModelId): string => {
+    const base =
+      id === MAGENTA_MRT3_Q4_MODEL_ID ? t('jam.modelQ4Label') : t('jam.modelBaseLabel');
+    return id === status.recommendedModelId ? `${base} · ${t('jam.modelRecommendedTag')}` : base;
+  };
 
   if (!status.supported) {
     return (
@@ -106,15 +123,41 @@ export function JamSetupCard({
           <div className={styles.checkInfo}>
             <div className={styles.titleRow}>
               <strong className={styles.checkTitle}>{t('jam.stepModelTitle')}</strong>
-              <Badge tone={status.modelInstalled ? 'success' : 'neutral'}>
-                {status.modelInstalled
-                  ? `${t('jam.statusReady')} · ${formatGigabytes(status.modelBytes)}`
-                  : '~3.4 GB'}
+              <Badge tone={isSelectedModelInstalled ? 'success' : 'neutral'}>
+                {isSelectedModelInstalled
+                  ? t('jam.statusReady')
+                  : formatModelSize(selectedModelId)}
               </Badge>
             </div>
-            <span className={styles.checkDesc}>{t('jam.stepModelDesc')}</span>
+            <div className={styles.setupModelPicker}>
+              <label htmlFor={modelSelectId} className="sr-only">
+                {t('jam.modelLabel')}
+              </label>
+              <select
+                id={modelSelectId}
+                className={styles.setupModelSelect}
+                disabled={isBusy}
+                value={selectedModelId}
+                onChange={(e) => {
+                  if (isJamModelId(e.target.value)) {
+                    onSelectModel(e.target.value);
+                  }
+                }}
+              >
+                {JAM_MODEL_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {formatOptionLabel(opt.id)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <span className={styles.checkDesc}>
+              {selectedModelId === MAGENTA_MRT3_Q4_MODEL_ID
+                ? t('jam.modelQ4Desc')
+                : t('jam.modelBaseDesc')}
+            </span>
           </div>
-          {!status.modelInstalled && (
+          {!isSelectedModelInstalled && (
             <Button
               variant="secondary"
               size="sm"

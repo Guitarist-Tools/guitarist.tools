@@ -269,6 +269,17 @@ impl DeviceSyncManager {
                 "Enter your computer's Wi-Fi address (e.g. 192.168.1.42:51234).".to_string(),
             );
         }
+        if clean_host.contains('/')
+            || clean_host.contains('@')
+            || clean_host
+                .bytes()
+                .any(|b| b.is_ascii_whitespace() || b < 0x20 || b == 0x7f)
+        {
+            return Err(
+                "Enter only host:port (e.g. 192.168.1.42:51234) without paths or spaces."
+                    .to_string(),
+            );
+        }
         if clean_pin.len() != 6 {
             return Err("Enter the 6-digit pairing PIN shown on your computer.".to_string());
         }
@@ -517,7 +528,10 @@ impl DeviceSyncManager {
                 &token,
                 &dest,
             )
-            .or_else(|_| {
+            .or_else(|first_err| {
+                if !is_safe_segment(stem_key) {
+                    return Err(first_err);
+                }
                 http_download_to_file(
                     &host,
                     &format!("/sync/songs/{job_id}/stems/{stem_key}"),
@@ -847,10 +861,15 @@ fn write_sync_config(storage: &DesktopStorage, cfg: &PersistedSyncConfig) -> Res
     let dir = storage.data_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("Failed creating sync dir: {e}"))?;
     let path = dir.join(SYNC_CONFIG_FILE);
-    let tmp = dir.join("sync-config.json.tmp");
+    let tmp = dir.join(format!("sync-config.{}.tmp", std::process::id()));
     let raw = serde_json::to_string_pretty(cfg)
         .map_err(|e| format!("Failed serializing sync config: {e}"))?;
     fs::write(&tmp, raw).map_err(|e| format!("Failed writing sync config: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+    }
     fs::rename(&tmp, &path).map_err(|e| format!("Failed saving sync config: {e}"))
 }
 

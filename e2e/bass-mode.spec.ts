@@ -40,15 +40,18 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
       await bassRadio.click();
       await expect(page.getByRole('radio', { name: '5 Strings' })).toHaveAttribute('aria-checked', 'true');
 
-      // 3. Verify Bass Exercises rail hides guitar-only drills and exposes Bass Patterns + Bass Arpeggios
+      // 3. Verify Bass Exercises rail hides guitar-only drills and exposes all 5 Bass fretboard drills
       await gotoAppRoute(page, '#/exercises');
       const railNav = page.locator('main aside nav');
       await expect(railNav.getByRole('button', { name: /Bass Patterns/i })).toBeVisible();
       await expect(railNav.getByRole('button', { name: /Bass Arpeggios/i })).toBeVisible();
+      await expect(railNav.getByRole('button', { name: /Bass 3NPS/i })).toBeVisible();
+      await expect(railNav.getByRole('button', { name: /Bass Horizontal Runs/i })).toBeVisible();
+      await expect(railNav.getByRole('button', { name: /Bass Berklee Positions/i })).toBeVisible();
       await expect(railNav.getByRole('button', { name: /Open Chords/i })).toHaveCount(0);
       await expect(railNav.getByRole('button', { name: /CAGED/i })).toHaveCount(0);
 
-      // Open Bass Patterns and Bass Arpeggios panels
+      // Open Bass Patterns, Arpeggios, 3NPS, Horizontal Runs, and Berklee Positions panels
       await railNav.getByRole('button', { name: /Bass Patterns/i }).click();
       await expect(page.locator('svg[role="group"]')).toBeVisible();
       await assertLayoutAndControlGeometry(page, `Bass Patterns (${theme})`);
@@ -56,6 +59,21 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
       await railNav.getByRole('button', { name: /Bass Arpeggios/i }).click();
       await expect(page.getByRole('button', { name: /ii–V–I Walking Guide Tones/i })).toBeVisible();
       await assertLayoutAndControlGeometry(page, `Bass Arpeggios (${theme})`);
+
+      await railNav.getByRole('button', { name: /Bass 3NPS/i }).click();
+      await expect(page.getByRole('button', { name: /Fingering/i })).toBeVisible();
+      await assertLayoutAndControlGeometry(page, `Bass 3NPS (${theme})`);
+
+      await railNav.getByRole('button', { name: /Bass Horizontal Runs/i }).click();
+      await expect(page.getByRole('group', { name: /Select bass string/i })).toBeVisible();
+      await assertLayoutAndControlGeometry(page, `Bass Horizontal Runs (${theme})`);
+
+      await railNav.getByRole('button', { name: /Bass Berklee Positions/i }).click();
+      await expect(page.getByRole('button', { name: /All Positions/i })).toBeVisible();
+      // Compact sliding teleprompter renders <= 5 cue pills (+ 2 prev/next nav buttons), never a 30+ button wall
+      const berkleeSeqButtons = page.locator('[aria-label="Target note sequence"] button');
+      expect(await berkleeSeqButtons.count()).toBeLessThanOrEqual(7);
+      await assertLayoutAndControlGeometry(page, `Bass Berklee Positions (${theme})`);
 
       // 4. Verify Statistics defaults to Bass filter and renders 3-pillar equilateral triangle radar on Overview
       await gotoAppRoute(page, '#/statistics');
@@ -71,12 +89,12 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
       await expect(radarSvg).toContainText('Fretboard');
 
       await page.getByRole('tab', { name: /Exercises/i }).click();
-      await expect(page.getByText('All 6 Exercises Mastery')).toBeVisible();
+      await expect(page.getByText('All 9 Exercises Mastery')).toBeVisible();
       await assertLayoutAndControlGeometry(page, `Statistics Bass (${theme})`);
 
-      // Toggle Statistics filter to All and verify all 11 exercises appear
+      // Toggle Statistics filter to All and verify all 14 exercises appear
       await instrumentGroup.getByRole('radio', { name: 'All', exact: true }).click();
-      await expect(page.getByText('All 11 Exercises Mastery')).toBeVisible();
+      await expect(page.getByText('All 14 Exercises Mastery')).toBeVisible();
 
       // 5. Switch to Advanced Bass (4th quadrant of 2x2 matrix) and verify Scale Explorer on 5-string bass
       await gotoAppRoute(page, '#/settings');
@@ -96,17 +114,19 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
       await page.getByRole('button', { name: /New Routine/i }).click();
       await expect(page.getByLabel('Routine name')).toHaveValue('New Practice Routine');
 
-      // 7. WCAG 2.1 AA axe-core audit on Bass Patterns drill
-      await gotoAppRoute(page, '#/exercises?tab=bass-patterns');
-      await page.locator('svg[role="group"]').waitFor({ state: 'visible' });
-      const axe = await new AxeBuilder({ page })
-        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-        .analyze();
-      const severe = axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
-      expect(
-        severe,
-        `WCAG AA violations in Bass Patterns (${theme}): ${JSON.stringify(severe, null, 2)}`,
-      ).toEqual([]);
+      // 7. WCAG 2.1 AA axe-core audit on Bass Berklee Positions & Bass Patterns drills
+      for (const tab of ['bass-patterns', 'bass-berklee'] as const) {
+        await gotoAppRoute(page, `#/exercises?tab=${tab}`);
+        await page.locator('svg[role="group"]').waitFor({ state: 'visible' });
+        const axe = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+          .analyze();
+        const severe = axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+        expect(
+          severe,
+          `WCAG AA violations in ${tab} (${theme}): ${JSON.stringify(severe, null, 2)}`,
+        ).toEqual([]);
+      }
 
       errors.assertClean();
     });
@@ -126,6 +146,9 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
 
     await gotoAppRoute(page, '#/exercises?tab=bass-patterns');
     await assertLayoutAndControlGeometry(page, 'Mobile Bass Patterns', { maxSelectHeightPx: 50 });
+
+    await gotoAppRoute(page, '#/exercises?tab=bass-berklee');
+    await assertLayoutAndControlGeometry(page, 'Mobile Bass Berklee Positions', { maxSelectHeightPx: 50 });
 
     await gotoAppRoute(page, '#/statistics');
     await assertLayoutAndControlGeometry(page, 'Mobile Bass Statistics', { maxSelectHeightPx: 50 });

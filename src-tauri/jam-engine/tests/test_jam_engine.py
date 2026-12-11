@@ -279,3 +279,16 @@ def test_tcp_server_reports_selected_q4_model_in_ready_payload() -> None:
 
     thread.join(timeout=3.0)
     assert not thread.is_alive()
+
+
+def test_valid_mlxfn_names_include_all_five_variants() -> None:
+    from app.session import VALID_MLXFN_NAMES
+
+    for expected in (
+        "mrt3_base",
+        "mrt3_q8_cb8",
+        "mrt3_q6_g64",
+        "mrt3_mixed_d8_b5",
+        "mrt3_base_q4_g64",
+    ):
+        assert expected in VALID_MLXFN_NAMES

@@ -4,7 +4,6 @@ import {
   downloadLocalModel,
   isJamModelId,
   MAGENTA_MRT3_MODEL_ID,
-  MAGENTA_MRT3_Q4_MODEL_ID,
   subscribeModelDownloadProgress,
   type ModelDownloadProgress,
 } from '../audio/localModelsApi';
@@ -37,6 +36,7 @@ import {
   updateJamParams,
 } from '../jam/jamApi';
 import {
+  getJamModelOption,
   resolveSelectedJamModel,
   type JamEngineStatus,
   type JamMetricsEvent,
@@ -351,16 +351,18 @@ function DesktopJamStudio() {
 
   const isReady = Boolean(status?.supported && status.pythonReady && isSelectedModelInstalled);
   const isRunning = Boolean(status?.running);
+  const selectedModelMeta = getJamModelOption(selectedModelId);
   const isRealtimeForSelected = Boolean(
-    selectedModelId === MAGENTA_MRT3_Q4_MODEL_ID
+    selectedModelMeta.proTierRealtime
       ? status?.realtimeRecommendedQ4
       : status?.realtimeRecommended,
   );
-  const canSwitchToQ4ForRealtime = Boolean(
+  const canSwitchToRecommendedForRealtime = Boolean(
     status &&
       selectedModelId === MAGENTA_MRT3_MODEL_ID &&
       !status.realtimeRecommended &&
-      status.realtimeRecommendedQ4,
+      status.realtimeRecommendedQ4 &&
+      status.recommendedModelId !== selectedModelId,
   );
 
   return (
@@ -409,16 +411,6 @@ function DesktopJamStudio() {
                 {t('jam.resetPhraseBtn')}
               </Button>
             )}
-            {!isRunning && status?.workerWarm && (
-              <Button
-                variant="ghost"
-                size="sm"
-                icon="memory"
-                onClick={() => void handleUnloadModel()}
-              >
-                {t('jam.unloadModelBtn')}
-              </Button>
-            )}
           </div>
         )}
       </header>
@@ -455,37 +447,6 @@ function DesktopJamStudio() {
         />
       ) : (
         <>
-          <div className={styles.headphoneBanner} role="note">
-            <span className="material-symbols-outlined" aria-hidden="true">
-              headphones
-            </span>
-            <span>{t('jam.headphonesWarning')}</span>
-          </div>
-
-          {!isRealtimeForSelected && (
-            <div className={styles.statusBanner} role="note">
-              <span className="material-symbols-outlined" aria-hidden="true">
-                speed
-              </span>
-              <span className={styles.bannerMessage}>
-                {canSwitchToQ4ForRealtime
-                  ? t('jam.chipSwitchToQ4Warning', { chip: status.chipName ?? 'This Mac' })
-                  : t('jam.chipSlowWarning', { chip: status.chipName ?? 'This Mac' })}
-              </span>
-              {canSwitchToQ4ForRealtime && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="bolt"
-                  disabled={isRunning || starting}
-                  onClick={() => setExperimentalAiJamModel(MAGENTA_MRT3_Q4_MODEL_ID)}
-                >
-                  {t('jam.switchToQ4Btn')}
-                </Button>
-              )}
-            </div>
-          )}
-
           {starting && metrics?.message && (
             <div className={styles.statusBanner} role="status" aria-live="polite">
               <span className="material-symbols-outlined" aria-hidden="true">
@@ -504,20 +465,54 @@ function DesktopJamStudio() {
             </div>
           )}
 
-          <JamMeterStrip running={isRunning} metrics={metrics} />
+          {!isRealtimeForSelected && (
+            <div className={styles.statusBanner} role="note">
+              <span className="material-symbols-outlined" aria-hidden="true">
+                speed
+              </span>
+              <span className={styles.bannerMessage}>
+                {canSwitchToRecommendedForRealtime
+                  ? t('jam.chipSwitchToRecommendedWarning', { chip: status.chipName ?? 'This Mac' })
+                  : t('jam.chipSlowWarning', { chip: status.chipName ?? 'This Mac' })}
+              </span>
+              {canSwitchToRecommendedForRealtime && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="bolt"
+                  disabled={isRunning || starting}
+                  onClick={() => setExperimentalAiJamModel(status.recommendedModelId)}
+                >
+                  {t('jam.switchToRecommendedBtn')}
+                </Button>
+              )}
+            </div>
+          )}
 
           <JamControlsPanel
             settings={settings}
             running={isRunning || starting}
+            workerWarm={status.workerWarm}
+            chipName={status.chipName}
             selectedModelId={selectedModelId}
             recommendedModelId={status.recommendedModelId}
+            installedModels={status.installedModels}
             devices={devices}
             audioPrefs={audioPrefs}
             onSelectModel={setExperimentalAiJamModel}
             onUpdateSettings={handleUpdateSettings}
             onUpdateAudioPrefs={handleUpdateAudioPrefs}
             onRefreshDevices={() => void refreshDevices()}
+            onUnloadModel={() => void handleUnloadModel()}
+            meterStrip={<JamMeterStrip running={isRunning} metrics={metrics} />}
           />
+
+          <p className={styles.headphoneFooter} role="note">
+            <span className="material-symbols-outlined" aria-hidden="true">
+              headphones
+            </span>
+            <span>{t('jam.headphonesWarning')}</span>
+          </p>
         </>
       )}
     </div>

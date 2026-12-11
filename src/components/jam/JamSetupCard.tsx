@@ -2,12 +2,11 @@ import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import {
   isJamModelId,
-  MAGENTA_MRT3_Q4_MODEL_ID,
   type JamModelId,
   type ModelDownloadProgress,
 } from '../../audio/localModelsApi';
 import { useI18n } from '../../i18n/useI18n';
-import { JAM_MODEL_OPTIONS, type JamEngineStatus } from '../../jam/types';
+import { getJamModelOption, JAM_MODEL_OPTIONS, type JamEngineStatus } from '../../jam/types';
 import { Badge, Button, Card } from '../ui/Primitives';
 import styles from '../../pages/JamPage.module.css';
 
@@ -24,12 +23,9 @@ interface JamSetupCardProps {
   readonly onDownloadModel: () => void;
 }
 
-function formatModelSize(modelId: JamModelId): string {
-  return modelId === MAGENTA_MRT3_Q4_MODEL_ID ? '~2.2 GB' : '~3.4 GB';
-}
-
 /**
- * On-demand setup card for Magenta RealTime 3 (isolated MLX runtime + 4-bit Fast GPTQ or 8-bit Studio model).
+ * On-demand setup card for Magenta RealTime 3 (isolated MLX runtime + recommended AI model,
+ * with all 5 precision/codebook variants tucked cleanly inside an Advanced expander).
  */
 export function JamSetupCard({
   status,
@@ -47,11 +43,14 @@ export function JamSetupCard({
   const modelSelectId = useId();
   const isBusy = busyStep !== null || status.isSettingUp;
   const isSelectedModelInstalled = status.installedModels.includes(selectedModelId);
+  const selectedMeta = getJamModelOption(selectedModelId);
 
   const formatOptionLabel = (id: JamModelId): string => {
-    const base =
-      id === MAGENTA_MRT3_Q4_MODEL_ID ? t('jam.modelQ4Label') : t('jam.modelBaseLabel');
-    return id === status.recommendedModelId ? `${base} · ${t('jam.modelRecommendedTag')}` : base;
+    const meta = getJamModelOption(id);
+    const parts = [t(meta.labelKey)];
+    if (id === status.recommendedModelId) parts.push(t('jam.modelRecommendedTag'));
+    if (status.installedModels.includes(id)) parts.push(t('jam.statusReady'));
+    return parts.join(' · ');
   };
 
   if (!status.supported) {
@@ -124,38 +123,39 @@ export function JamSetupCard({
             <div className={styles.titleRow}>
               <strong className={styles.checkTitle}>{t('jam.stepModelTitle')}</strong>
               <Badge tone={isSelectedModelInstalled ? 'success' : 'neutral'}>
-                {isSelectedModelInstalled
-                  ? t('jam.statusReady')
-                  : formatModelSize(selectedModelId)}
+                {isSelectedModelInstalled ? t('jam.statusReady') : selectedMeta.approxSizeLabel}
               </Badge>
             </div>
-            <div className={styles.setupModelPicker}>
-              <label htmlFor={modelSelectId} className="sr-only">
-                {t('jam.modelLabel')}
-              </label>
-              <select
-                id={modelSelectId}
-                className={styles.setupModelSelect}
-                disabled={isBusy}
-                value={selectedModelId}
-                onChange={(e) => {
-                  if (isJamModelId(e.target.value)) {
-                    onSelectModel(e.target.value);
-                  }
-                }}
-              >
-                {JAM_MODEL_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {formatOptionLabel(opt.id)}
-                  </option>
-                ))}
-              </select>
-            </div>
             <span className={styles.checkDesc}>
-              {selectedModelId === MAGENTA_MRT3_Q4_MODEL_ID
-                ? t('jam.modelQ4Desc')
-                : t('jam.modelBaseDesc')}
+              <strong>{t(selectedMeta.labelKey)}</strong> — {t(selectedMeta.descKey)}
             </span>
+            <details className={styles.setupAdvancedDetails}>
+              <summary className={styles.setupAdvancedSummary}>
+                {t('jam.setupAdvancedModelSummary')}
+              </summary>
+              <div className={styles.setupModelPicker}>
+                <label htmlFor={modelSelectId} className="sr-only">
+                  {t('jam.modelLabel')}
+                </label>
+                <select
+                  id={modelSelectId}
+                  className={styles.setupModelSelect}
+                  disabled={isBusy}
+                  value={selectedModelId}
+                  onChange={(e) => {
+                    if (isJamModelId(e.target.value)) {
+                      onSelectModel(e.target.value);
+                    }
+                  }}
+                >
+                  {JAM_MODEL_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {formatOptionLabel(opt.id)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </details>
           </div>
           {!isSelectedModelInstalled && (
             <Button

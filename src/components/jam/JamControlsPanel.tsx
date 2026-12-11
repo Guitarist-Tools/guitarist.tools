@@ -1,16 +1,13 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import {
   findRecommendedDeviceLabel,
   resolveMatchingDeviceValue,
 } from '../../audio/audioDeviceFormatting';
-import {
-  isJamModelId,
-  MAGENTA_MRT3_Q4_MODEL_ID,
-  type JamModelId,
-} from '../../audio/localModelsApi';
+import { isJamModelId, type JamModelId } from '../../audio/localModelsApi';
 import type { NativeAudioDeviceList, NativeAudioPreferences } from '../../audio/nativeRhythmBridge';
 import { useI18n } from '../../i18n/useI18n';
 import {
+  getJamModelOption,
   JAM_MODEL_OPTIONS,
   JAM_ROLE_OPTIONS,
   JAM_STYLE_PRESETS,
@@ -18,37 +15,48 @@ import {
   type JamSessionSettings,
 } from '../../jam/types';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
-import { Button, Card } from '../ui/Primitives';
+import { Badge, Button, Card } from '../ui/Primitives';
 import styles from '../../pages/JamPage.module.css';
 
 interface JamControlsPanelProps {
   readonly settings: JamSessionSettings;
   readonly running: boolean;
+  readonly workerWarm: boolean;
+  readonly chipName: string | null;
   readonly selectedModelId: JamModelId;
   readonly recommendedModelId: JamModelId;
+  readonly installedModels: readonly string[];
   readonly devices: NativeAudioDeviceList | null;
   readonly audioPrefs: NativeAudioPreferences;
   readonly onSelectModel: (modelId: JamModelId) => void;
   readonly onUpdateSettings: (patch: Partial<JamSessionSettings>) => void;
   readonly onUpdateAudioPrefs: (patch: Partial<NativeAudioPreferences>) => void;
   readonly onRefreshDevices: () => void;
+  readonly onUnloadModel: () => void;
+  readonly meterStrip?: ReactNode;
 }
 
 /**
- * Interactive Jam Mode controls: accompaniment role, live style prompt & presets,
- * audio device/mix routing, and collapsible advanced MRT3 CFG guidance sliders.
+ * Interactive Jam Mode controls ordered by live-playing priority:
+ * 1. Top Jam Stage: Style prompt & presets, compact Band Role switcher, and live mix faders.
+ * 2. Bottom Expanders: Audio Interface & Input Gain, and Advanced Config (all 5 AI models + steering).
  */
 export function JamControlsPanel({
   settings,
   running,
+  workerWarm,
+  chipName,
   selectedModelId,
   recommendedModelId,
+  installedModels,
   devices,
   audioPrefs,
   onSelectModel,
   onUpdateSettings,
   onUpdateAudioPrefs,
   onRefreshDevices,
+  onUnloadModel,
+  meterStrip,
 }: JamControlsPanelProps) {
   const { t } = useI18n();
   const [promptDraft, setPromptDraft] = useState(settings.prompt);
@@ -60,6 +68,8 @@ export function JamControlsPanel({
   const cfgAudioId = useId();
   const cfgRoleId = useId();
   const tempId = useId();
+  const modelSelectId = useId();
+  const modelDescId = useId();
 
   const applyPrompt = (event: FormEvent) => {
     event.preventDefault();
@@ -73,222 +83,282 @@ export function JamControlsPanel({
     onUpdateSettings({ prompt, role: suggestedRole });
   };
 
+  const selectedModelMeta = getJamModelOption(selectedModelId);
+  const activeInputSummary =
+    resolveMatchingDeviceValue(devices?.inputs, audioPrefs.inputDevice) ??
+    (devices?.recommendedInput
+      ? findRecommendedDeviceLabel(devices.inputs, devices.recommendedInput)
+      : 'Auto-Detect');
+  const gainSummary =
+    settings.inputGainDb >= 0 ? `+${settings.inputGainDb} dB` : `${settings.inputGainDb} dB`;
+
+  const formatModelOptionLabel = (id: JamModelId): string => {
+    const meta = getJamModelOption(id);
+    const parts = [t(meta.labelKey)];
+    if (id === recommendedModelId) parts.push(t('jam.modelRecommendedTag'));
+    if (installedModels.includes(id)) parts.push(t('jam.statusReady'));
+    return parts.join(' · ');
+  };
+
   return (
     <div className={styles.controlsGrid}>
-      <Card className={styles.panel}>
-        <div className={styles.panelHeader}>
-          <div>
-            <h2 className={styles.panelTitle}>{t('jam.roleTitle')}</h2>
-            <p className={styles.panelSub}>{t('jam.roleSub')}</p>
-          </div>
-        </div>
-        <div className={styles.roleGrid} role="radiogroup" aria-label={t('jam.roleTitle')}>
-          {JAM_ROLE_OPTIONS.map((option, idx) => {
-            const active = settings.role === option.id;
-            return (
-              <button
-                key={option.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                tabIndex={active ? 0 : -1}
-                className={`${styles.roleBtn} ${active ? styles.roleBtnActive : ''}`}
-                onClick={() => onUpdateSettings({ role: option.id })}
-                onKeyDown={(e) => {
-                  let nextIdx: number | null = null;
-                  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-                    nextIdx = (idx + 1) % JAM_ROLE_OPTIONS.length;
-                  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-                    nextIdx = (idx - 1 + JAM_ROLE_OPTIONS.length) % JAM_ROLE_OPTIONS.length;
-                  } else if (e.key === 'Home') {
-                    nextIdx = 0;
-                  } else if (e.key === 'End') {
-                    nextIdx = JAM_ROLE_OPTIONS.length - 1;
-                  }
-                  if (nextIdx === null) return;
-                  e.preventDefault();
-                  const nextOpt = JAM_ROLE_OPTIONS[nextIdx];
-                  if (nextOpt) {
-                    onUpdateSettings({ role: nextOpt.id });
-                    const parent = e.currentTarget.parentElement;
-                    const buttons = parent?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
-                    buttons?.[nextIdx]?.focus();
-                  }
-                }}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  {option.icon}
-                </span>
-                <span className={styles.roleLabel}>{option.label}</span>
-                <span className={styles.roleDesc}>{option.shortDesc}</span>
-              </button>
-            );
-          })}
-        </div>
-      </Card>
-
-      <Card className={styles.panel}>
-        <div className={styles.panelHeader}>
-          <div>
+      {/* Primary Live Jam Stage: Style, Band Role, and Live Mix right at the top */}
+      <Card className={styles.primaryStage}>
+        <section className={styles.stageSection}>
+          <div className={styles.panelHeader}>
             <h2 className={styles.panelTitle}>{t('jam.styleTitle')}</h2>
-            <p className={styles.panelSub}>{t('jam.styleSub')}</p>
           </div>
-        </div>
 
-        <form className={styles.promptForm} onSubmit={applyPrompt}>
-          <label htmlFor={promptInputId} className="sr-only">
-            {t('jam.styleTitle')}
-          </label>
-          <input
-            id={promptInputId}
-            type="text"
-            className={styles.promptInput}
-            value={promptDraft}
-            maxLength={240}
-            placeholder={t('jam.promptPlaceholder')}
-            onChange={(e) => setPromptDraft(e.target.value)}
-          />
-          <Button type="submit" variant="primary" size="sm" icon="auto_awesome">
-            {t('jam.applyStyleBtn')}
-          </Button>
-        </form>
+          <form className={styles.promptForm} onSubmit={applyPrompt}>
+            <label htmlFor={promptInputId} className="sr-only">
+              {t('jam.styleTitle')}
+            </label>
+            <input
+              id={promptInputId}
+              type="text"
+              className={styles.promptInput}
+              value={promptDraft}
+              maxLength={240}
+              placeholder={t('jam.promptPlaceholder')}
+              onChange={(e) => setPromptDraft(e.target.value)}
+            />
+            <Button type="submit" variant="primary" size="sm" icon="auto_awesome">
+              {t('jam.applyStyleBtn')}
+            </Button>
+          </form>
 
-        <div className={styles.presetGrid}>
-          {JAM_STYLE_PRESETS.map((preset) => {
-            const isSelected = settings.prompt === preset.prompt;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                aria-pressed={isSelected}
-                className={`${styles.presetChip} ${isSelected ? styles.presetChipActive : ''}`}
-                onClick={() => selectPreset(preset.prompt, preset.suggestedRole)}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
-        </div>
+          <div className={styles.presetGrid}>
+            {JAM_STYLE_PRESETS.map((preset) => {
+              const isSelected = settings.prompt === preset.prompt;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={isSelected}
+                  className={`${styles.presetChip} ${isSelected ? styles.presetChipActive : ''}`}
+                  onClick={() => selectPreset(preset.prompt, preset.suggestedRole)}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <div className={styles.stageDivider} aria-hidden="true" />
+
+        <section className={styles.stageSection}>
+          <div className={styles.panelHeader}>
+            <h2 className={styles.panelTitle}>{t('jam.roleTitle')}</h2>
+            <span className={styles.panelMeta}>{t('jam.roleSub')}</span>
+          </div>
+          <div className={styles.rolePillGrid} role="radiogroup" aria-label={t('jam.roleTitle')}>
+            {JAM_ROLE_OPTIONS.map((option, idx) => {
+              const active = settings.role === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  title={option.shortDesc}
+                  tabIndex={active ? 0 : -1}
+                  className={`${styles.rolePill} ${active ? styles.rolePillActive : ''}`}
+                  onClick={() => onUpdateSettings({ role: option.id })}
+                  onKeyDown={(e) => {
+                    let nextIdx: number | null = null;
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                      nextIdx = (idx + 1) % JAM_ROLE_OPTIONS.length;
+                    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                      nextIdx = (idx - 1 + JAM_ROLE_OPTIONS.length) % JAM_ROLE_OPTIONS.length;
+                    } else if (e.key === 'Home') {
+                      nextIdx = 0;
+                    } else if (e.key === 'End') {
+                      nextIdx = JAM_ROLE_OPTIONS.length - 1;
+                    }
+                    if (nextIdx === null) return;
+                    e.preventDefault();
+                    const nextOpt = JAM_ROLE_OPTIONS[nextIdx];
+                    if (nextOpt) {
+                      onUpdateSettings({ role: nextOpt.id });
+                      const parent = e.currentTarget.parentElement;
+                      const buttons = parent?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+                      buttons?.[nextIdx]?.focus();
+                    }
+                  }}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    {option.icon}
+                  </span>
+                  <span className={styles.roleLabel}>{option.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <div className={styles.stageDivider} aria-hidden="true" />
+
+        <section className={styles.stageSection}>
+          <div className={styles.sliderGrid}>
+            <div className={styles.sliderField}>
+              <div className={styles.sliderLabelRow}>
+                <label htmlFor={aiLevelId}>{t('jam.aiLevel')}</label>
+                <span className="mono-tabular">
+                  {Math.round(settings.accompanimentLevel * 100)}%
+                </span>
+              </div>
+              <input
+                id={aiLevelId}
+                type="range"
+                className={styles.rangeSlider}
+                min={0}
+                max={1.5}
+                step={0.05}
+                value={settings.accompanimentLevel}
+                aria-valuetext={`${Math.round(settings.accompanimentLevel * 100)} percent`}
+                onChange={(e) => onUpdateSettings({ accompanimentLevel: Number(e.target.value) })}
+              />
+            </div>
+
+            <div className={styles.sliderField}>
+              <div className={styles.sliderLabelRow}>
+                <label htmlFor={dryLevelId}>{t('jam.dryMonitor')}</label>
+                <span className="mono-tabular">
+                  {Math.round(settings.dryMonitorLevel * 100)}%
+                </span>
+              </div>
+              <input
+                id={dryLevelId}
+                type="range"
+                className={styles.rangeSlider}
+                min={0}
+                max={1}
+                step={0.05}
+                value={settings.dryMonitorLevel}
+                aria-valuetext={`${Math.round(settings.dryMonitorLevel * 100)} percent`}
+                onChange={(e) => onUpdateSettings({ dryMonitorLevel: Number(e.target.value) })}
+              />
+            </div>
+          </div>
+        </section>
       </Card>
 
-      <Card className={styles.panel}>
-        <div className={styles.panelHeader}>
-          <div>
-            <h2 className={styles.panelTitle}>{t('jam.mixAudioTitle')}</h2>
+      {meterStrip}
+
+      {/* Secondary Expander 1: Audio Interface & Input Gain */}
+      <details className={styles.expanderCard}>
+        <summary className={styles.expanderSummary}>
+          <span className={styles.expanderTitleGroup}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              settings_input_component
+            </span>
+            <span>{t('jam.audioRoutingExpanderTitle')}</span>
+          </span>
+          <span className={styles.expanderMetaGroup}>
+            <span className={styles.expanderMeta}>
+              {activeInputSummary} · {gainSummary}
+            </span>
+            <span
+              className={`material-symbols-outlined ${styles.expanderChevron}`}
+              aria-hidden="true"
+            >
+              expand_more
+            </span>
+          </span>
+        </summary>
+
+        <div className={styles.expanderBody}>
+          <div className={styles.panelHeader}>
             <p className={styles.panelSub}>{t('jam.mixAudioSub')}</p>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="refresh"
+              disabled={running}
+              onClick={onRefreshDevices}
+            >
+              {t('jam.rescanDevices')}
+            </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="refresh"
-            disabled={running}
-            onClick={onRefreshDevices}
-          >
-            {t('jam.rescanDevices')}
-          </Button>
-        </div>
 
-        <div className={styles.deviceRow}>
-          <label className={styles.selectField}>
-            <span>{t('jam.inputDevice')}</span>
-            <select
-              disabled={running}
-              value={resolveMatchingDeviceValue(devices?.inputs, audioPrefs.inputDevice) ?? ''}
-              onChange={(e) => onUpdateAudioPrefs({ inputDevice: e.target.value || null })}
-            >
-              <option value="">
-                Auto-Detect
-                {devices?.recommendedInput
-                  ? ` (${findRecommendedDeviceLabel(devices.inputs, devices.recommendedInput)})`
-                  : ''}
-              </option>
-              {devices && (
-                <AudioDeviceSelectOptions
-                  devices={devices.inputs}
-                  selectedValue={resolveMatchingDeviceValue(devices.inputs, audioPrefs.inputDevice)}
-                  showAdvanced={false}
-                />
-              )}
-            </select>
-          </label>
+          <div className={styles.deviceRow}>
+            <label className={styles.selectField}>
+              <span>{t('jam.inputDevice')}</span>
+              <select
+                disabled={running}
+                value={resolveMatchingDeviceValue(devices?.inputs, audioPrefs.inputDevice) ?? ''}
+                onChange={(e) => onUpdateAudioPrefs({ inputDevice: e.target.value || null })}
+              >
+                <option value="">
+                  Auto-Detect
+                  {devices?.recommendedInput
+                    ? ` (${findRecommendedDeviceLabel(devices.inputs, devices.recommendedInput)})`
+                    : ''}
+                </option>
+                {devices && (
+                  <AudioDeviceSelectOptions
+                    devices={devices.inputs}
+                    selectedValue={resolveMatchingDeviceValue(
+                      devices.inputs,
+                      audioPrefs.inputDevice,
+                    )}
+                    showAdvanced={false}
+                  />
+                )}
+              </select>
+            </label>
 
-          <label className={styles.selectField}>
-            <span>{t('jam.outputDevice')}</span>
-            <select
-              disabled={running}
-              value={resolveMatchingDeviceValue(devices?.outputs, audioPrefs.outputDevice) ?? ''}
-              onChange={(e) => onUpdateAudioPrefs({ outputDevice: e.target.value || null })}
-            >
-              <option value="">
-                Auto-Detect
-                {devices?.recommendedOutput
-                  ? ` (${findRecommendedDeviceLabel(devices.outputs, devices.recommendedOutput)})`
-                  : ''}
-              </option>
-              {devices && (
-                <AudioDeviceSelectOptions
-                  devices={devices.outputs}
-                  selectedValue={resolveMatchingDeviceValue(devices.outputs, audioPrefs.outputDevice)}
-                  showAdvanced={false}
-                />
-              )}
-            </select>
-          </label>
+            <label className={styles.selectField}>
+              <span>{t('jam.outputDevice')}</span>
+              <select
+                disabled={running}
+                value={resolveMatchingDeviceValue(devices?.outputs, audioPrefs.outputDevice) ?? ''}
+                onChange={(e) => onUpdateAudioPrefs({ outputDevice: e.target.value || null })}
+              >
+                <option value="">
+                  Auto-Detect
+                  {devices?.recommendedOutput
+                    ? ` (${findRecommendedDeviceLabel(devices.outputs, devices.recommendedOutput)})`
+                    : ''}
+                </option>
+                {devices && (
+                  <AudioDeviceSelectOptions
+                    devices={devices.outputs}
+                    selectedValue={resolveMatchingDeviceValue(
+                      devices.outputs,
+                      audioPrefs.outputDevice,
+                    )}
+                    showAdvanced={false}
+                  />
+                )}
+              </select>
+            </label>
 
-          <label className={styles.selectField}>
-            <span>{t('jam.inputChannel')}</span>
-            <select
-              disabled={running}
-              value={audioPrefs.channelMode}
-              onChange={(e) => onUpdateAudioPrefs({ channelMode: e.target.value })}
-            >
-              <option value="auto">Auto (Ch 1–2)</option>
-              <option value="ch1-2">Ch 1–2 (Main / Hi-Z)</option>
-              <option value="ch3-4">Ch 3–4 (Dry DI / Aux)</option>
-              <option value="ch5-6">Ch 5–6 (Multi-Ch DI)</option>
-              <option value="ch7-8">Ch 7–8 (8ch Dry DI)</option>
-              <option value="ch1">Ch 1 Only</option>
-              <option value="ch2">Ch 2 Only</option>
-              <option value="ch3">Ch 3 Only</option>
-              <option value="ch4">Ch 4 Only</option>
-            </select>
-          </label>
+            <label className={styles.selectField}>
+              <span>{t('jam.inputChannel')}</span>
+              <select
+                disabled={running}
+                value={audioPrefs.channelMode}
+                onChange={(e) => onUpdateAudioPrefs({ channelMode: e.target.value })}
+              >
+                <option value="auto">Auto (Ch 1–2)</option>
+                <option value="ch1-2">Ch 1–2 (Main / Hi-Z)</option>
+                <option value="ch3-4">Ch 3–4 (Dry DI / Aux)</option>
+                <option value="ch5-6">Ch 5–6 (Multi-Ch DI)</option>
+                <option value="ch7-8">Ch 7–8 (8ch Dry DI)</option>
+                <option value="ch1">Ch 1 Only</option>
+                <option value="ch2">Ch 2 Only</option>
+                <option value="ch3">Ch 3 Only</option>
+                <option value="ch4">Ch 4 Only</option>
+              </select>
+            </label>
+          </div>
 
-          <label className={styles.selectField}>
-            <span>{t('jam.modelLabel')}</span>
-            <select
-              disabled={running}
-              value={selectedModelId}
-              onChange={(e) => {
-                if (isJamModelId(e.target.value)) {
-                  onSelectModel(e.target.value);
-                }
-              }}
-            >
-              {JAM_MODEL_OPTIONS.map((opt) => {
-                const base =
-                  opt.id === MAGENTA_MRT3_Q4_MODEL_ID
-                    ? t('jam.modelQ4Label')
-                    : t('jam.modelBaseLabel');
-                return (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.id === recommendedModelId
-                      ? `${base} · ${t('jam.modelRecommendedTag')}`
-                      : base}
-                  </option>
-                );
-              })}
-            </select>
-          </label>
-        </div>
-
-        <div className={styles.sliderGrid}>
           <div className={styles.sliderField}>
             <div className={styles.sliderLabelRow}>
               <label htmlFor={inputGainId}>{t('jam.inputGain')}</label>
-              <span className="mono-tabular">
-                {settings.inputGainDb >= 0 ? `+${settings.inputGainDb}` : settings.inputGainDb} dB
-              </span>
+              <span className="mono-tabular">{gainSummary}</span>
             </div>
             <input
               id={inputGainId}
@@ -302,46 +372,71 @@ export function JamControlsPanel({
               onChange={(e) => onUpdateSettings({ inputGainDb: Number(e.target.value) })}
             />
           </div>
-
-          <div className={styles.sliderField}>
-            <div className={styles.sliderLabelRow}>
-              <label htmlFor={aiLevelId}>{t('jam.aiLevel')}</label>
-              <span className="mono-tabular">{Math.round(settings.accompanimentLevel * 100)}%</span>
-            </div>
-            <input
-              id={aiLevelId}
-              type="range"
-              className={styles.rangeSlider}
-              min={0}
-              max={1.5}
-              step={0.05}
-              value={settings.accompanimentLevel}
-              aria-valuetext={`${Math.round(settings.accompanimentLevel * 100)} percent`}
-              onChange={(e) => onUpdateSettings({ accompanimentLevel: Number(e.target.value) })}
-            />
-          </div>
-
-          <div className={styles.sliderField}>
-            <div className={styles.sliderLabelRow}>
-              <label htmlFor={dryLevelId}>{t('jam.dryMonitor')}</label>
-              <span className="mono-tabular">{Math.round(settings.dryMonitorLevel * 100)}%</span>
-            </div>
-            <input
-              id={dryLevelId}
-              type="range"
-              className={styles.rangeSlider}
-              min={0}
-              max={1}
-              step={0.05}
-              value={settings.dryMonitorLevel}
-              aria-valuetext={`${Math.round(settings.dryMonitorLevel * 100)} percent`}
-              onChange={(e) => onUpdateSettings({ dryMonitorLevel: Number(e.target.value) })}
-            />
-          </div>
         </div>
+      </details>
 
-        <details className={styles.advancedDetails}>
-          <summary className={styles.advancedSummary}>{t('jam.advancedTitle')}</summary>
+      {/* Secondary Expander 2: Advanced Config (All 5 AI Models + Steering & Memory) */}
+      <details className={styles.expanderCard}>
+        <summary className={styles.expanderSummary}>
+          <span className={styles.expanderTitleGroup}>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              tune
+            </span>
+            <span>{t('jam.advancedConfigTitle')}</span>
+          </span>
+          <span className={styles.expanderMetaGroup}>
+            <span className={styles.expanderMeta}>{t(selectedModelMeta.labelKey)}</span>
+            <span
+              className={`material-symbols-outlined ${styles.expanderChevron}`}
+              aria-hidden="true"
+            >
+              expand_more
+            </span>
+          </span>
+        </summary>
+
+        <div className={styles.expanderBody}>
+          <div className={styles.advancedModelBlock}>
+            <div className={styles.panelHeader}>
+              <div className={styles.titleRow}>
+                <label htmlFor={modelSelectId} className={styles.panelTitle}>
+                  {t('jam.modelLabel')}
+                </label>
+                {chipName && <Badge tone="neutral">{chipName}</Badge>}
+              </div>
+              {!running && workerWarm && (
+                <Button variant="ghost" size="sm" icon="memory" onClick={onUnloadModel}>
+                  {t('jam.unloadModelBtn')}
+                </Button>
+              )}
+            </div>
+
+            <div className={styles.selectField}>
+              <select
+                id={modelSelectId}
+                disabled={running}
+                value={selectedModelId}
+                aria-describedby={modelDescId}
+                onChange={(e) => {
+                  if (isJamModelId(e.target.value)) {
+                    onSelectModel(e.target.value);
+                  }
+                }}
+              >
+                {JAM_MODEL_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {formatModelOptionLabel(opt.id)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p id={modelDescId} className={styles.panelSub}>
+              {t(selectedModelMeta.descKey)}
+            </p>
+          </div>
+
+          <div className={styles.stageDivider} aria-hidden="true" />
+
           <div className={styles.sliderGrid}>
             <div className={styles.sliderField}>
               <div className={styles.sliderLabelRow}>
@@ -411,8 +506,8 @@ export function JamControlsPanel({
               />
             </div>
           </div>
-        </details>
-      </Card>
+        </div>
+      </details>
     </div>
   );
 }

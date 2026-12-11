@@ -58,16 +58,25 @@ pub fn runtime_pack_base_url() -> String {
     format!("https://github.com/{DEFAULT_RELEASE_REPO}/releases/download/v{version}")
 }
 
-/// Streams a URL to `dest_path` atomically, emitting live progress events and returning its SHA-256 hex digest.
-pub fn download_file_verified<F>(
-    url: &str,
+/// Streams one or more ordered URLs into `dest_path` atomically, emitting cumulative progress
+/// events and returning the full reassembled file's SHA-256 hex digest.
+///
+/// Multi-part URLs let large model artifacts (e.g. >2 GiB `.mlxfn` files on GitHub Releases)
+/// stream directly into a single verified file with zero extra disk overhead during assembly.
+pub fn download_parts_verified<F>(
+    urls: &[&str],
     dest_path: &Path,
     expected_sha256: Option<&str>,
+    approx_total_bytes: u64,
     mut on_progress: F,
 ) -> Result<String, String>
 where
     F: FnMut(u64, u64),
 {
+    if urls.is_empty() {
+        return Err("No download URLs provided.".to_string());
+    }
+
     let client = Client::builder()
         .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
         .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
@@ -75,52 +84,94 @@ where
         .build()
         .map_err(|e| format!("Failed to initialize HTTPS client: {e}"))?;
 
-    let mut response = client
-        .get(url)
-        .send()
-        .map_err(|e| format!("Network error downloading {url}: {e}"))?;
-
-    if !response.status().is_success() {
-        return Err(format!(
-            "Download failed with HTTP {} for {url}",
-            response.status().as_u16()
-        ));
-    }
-
-    let total = response.content_length().unwrap_or(0);
     if let Some(parent) = dest_path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create download directory: {e}"))?;
     }
 
     let tmp_path = dest_path.with_extension("download.tmp");
+    let result = stream_parts_to_temp(
+        &client,
+        urls,
+        &tmp_path,
+        expected_sha256,
+        approx_total_bytes,
+        &mut on_progress,
+    );
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    let actual_hex = result?;
+
+    fs::rename(&tmp_path, dest_path).map_err(|e| format!("Failed to finalize download: {e}"))?;
+    Ok(actual_hex)
+}
+
+fn stream_parts_to_temp<F>(
+    client: &Client,
+    urls: &[&str],
+    tmp_path: &Path,
+    expected_sha256: Option<&str>,
+    approx_total_bytes: u64,
+    on_progress: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(u64, u64),
+{
     let mut out_file =
-        File::create(&tmp_path).map_err(|e| format!("Failed to create temporary file: {e}"))?;
+        File::create(tmp_path).map_err(|e| format!("Failed to create temporary file: {e}"))?;
 
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; CHUNK_SIZE_BYTES];
     let mut completed: u64 = 0;
+    let mut total = approx_total_bytes;
     let mut last_emit = Instant::now();
-    on_progress(0, total);
+    let is_single_part = urls.len() == 1;
 
-    loop {
-        let read_n = response
-            .read(&mut buf)
-            .map_err(|e| format!("Error reading download stream: {e}"))?;
-        if read_n == 0 {
-            break;
+    for (idx, url) in urls.iter().enumerate() {
+        let mut response = client
+            .get(*url)
+            .send()
+            .map_err(|e| format!("Network error downloading {url}: {e}"))?;
+
+        if !response.status().is_success() {
+            return Err(format!(
+                "Download failed with HTTP {} for {url}",
+                response.status().as_u16()
+            ));
         }
-        out_file
-            .write_all(&buf[..read_n])
-            .map_err(|e| format!("Error writing downloaded bytes: {e}"))?;
-        hasher.update(&buf[..read_n]);
-        completed += read_n as u64;
 
-        if last_emit.elapsed() >= Duration::from_millis(PROGRESS_EMIT_INTERVAL_MS) {
-            on_progress(completed, total);
-            last_emit = Instant::now();
+        if let Some(part_len) = response.content_length() {
+            if is_single_part {
+                total = part_len;
+            } else {
+                total = total.max(completed.saturating_add(part_len));
+            }
+        }
+        if idx == 0 {
+            on_progress(0, total);
+        }
+
+        loop {
+            let read_n = response
+                .read(&mut buf)
+                .map_err(|e| format!("Error reading download stream: {e}"))?;
+            if read_n == 0 {
+                break;
+            }
+            out_file
+                .write_all(&buf[..read_n])
+                .map_err(|e| format!("Error writing downloaded bytes: {e}"))?;
+            hasher.update(&buf[..read_n]);
+            completed = completed.saturating_add(read_n as u64);
+
+            if last_emit.elapsed() >= Duration::from_millis(PROGRESS_EMIT_INTERVAL_MS) {
+                on_progress(completed, total.max(completed));
+                last_emit = Instant::now();
+            }
         }
     }
+
     out_file
         .flush()
         .map_err(|e| format!("Failed to flush downloaded file: {e}"))?;
@@ -136,15 +187,25 @@ where
     if let Some(expected) = expected_sha256 {
         let norm_expected = expected.trim().to_ascii_lowercase();
         if actual_hex != norm_expected {
-            let _ = fs::remove_file(&tmp_path);
             return Err(format!(
                 "SHA-256 checksum mismatch (expected {norm_expected}, got {actual_hex})."
             ));
         }
     }
-
-    fs::rename(&tmp_path, dest_path).map_err(|e| format!("Failed to finalize download: {e}"))?;
     Ok(actual_hex)
+}
+
+/// Streams a URL to `dest_path` atomically, emitting live progress events and returning its SHA-256 hex digest.
+pub fn download_file_verified<F>(
+    url: &str,
+    dest_path: &Path,
+    expected_sha256: Option<&str>,
+    on_progress: F,
+) -> Result<String, String>
+where
+    F: FnMut(u64, u64),
+{
+    download_parts_verified(&[url], dest_path, expected_sha256, 0, on_progress)
 }
 
 /// Fetches a small UTF-8 text resource (such as a `.sha256` digest file).
@@ -387,5 +448,152 @@ mod tests {
         assert_eq!(resolve_runtime_python_in_root(&base), standalone_py);
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn download_parts_verified_rejects_empty_urls() {
+        let dest = std::env::temp_dir().join("gt-empty-parts-test.bin");
+        let err = download_parts_verified(&[], &dest, None, 0, |_, _| {}).unwrap_err();
+        assert!(err.contains("No download URLs"));
+    }
+
+    fn spawn_mock_http_server(
+        routes: Vec<(String, u16, Vec<u8>)>,
+    ) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{BufRead, BufReader};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let expected_requests = routes.len();
+        let handle = std::thread::spawn(move || {
+            for _ in 0..expected_requests {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut reader = BufReader::new(stream.try_clone().expect("clone stream"));
+                let mut request_line = String::new();
+                reader.read_line(&mut request_line).expect("read req line");
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).expect("read header");
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                }
+                let req_path = request_line.split_whitespace().nth(1).unwrap_or("/");
+                let (status, body) = routes
+                    .iter()
+                    .find(|(p, _, _)| p == req_path)
+                    .map_or((404_u16, Vec::new()), |(_, s, b)| (*s, b.clone()));
+                let reason = if status == 200 { "OK" } else { "Not Found" };
+                let resp_head = format!(
+                    "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                stream.write_all(resp_head.as_bytes()).expect("write head");
+                stream.write_all(&body).expect("write body");
+                stream.flush().expect("flush");
+            }
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[test]
+    fn download_parts_verified_reassembles_two_parts_with_sha256_and_progress() {
+        let part0 = b"magenta-part-zero-payload-".to_vec();
+        let part1 = b"and-part-one-tail-bytes!".to_vec();
+        let mut combined = part0.clone();
+        combined.extend_from_slice(&part1);
+
+        let mut hasher = Sha256::new();
+        hasher.update(&combined);
+        let mut expected_hex = String::with_capacity(64);
+        for b in hasher.finalize() {
+            use std::fmt::Write;
+            let _ = write!(&mut expected_hex, "{b:02x}");
+        }
+
+        let (base_url, server) = spawn_mock_http_server(vec![
+            ("/part0".to_string(), 200, part0),
+            ("/part1".to_string(), 200, part1),
+        ]);
+        let tmp_dir = std::env::temp_dir().join(format!("gt-multipart-ok-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        let dest = tmp_dir.join("model.mlxfn");
+        let u0 = format!("{base_url}/part0");
+        let u1 = format!("{base_url}/part1");
+        let mut progress_log: Vec<(u64, u64)> = Vec::new();
+
+        let digest = download_parts_verified(
+            &[u0.as_str(), u1.as_str()],
+            &dest,
+            Some(&expected_hex),
+            combined.len() as u64,
+            |done, total| progress_log.push((done, total)),
+        )
+        .expect("multipart download succeeds");
+
+        server.join().expect("server thread");
+        assert_eq!(digest, expected_hex);
+        assert_eq!(fs::read(&dest).expect("read assembled"), combined);
+        assert!(!dest.with_extension("download.tmp").exists());
+        assert!(progress_log.len() >= 2);
+        for win in progress_log.windows(2) {
+            assert!(win[1].0 >= win[0].0, "progress must be monotonic");
+        }
+        assert_eq!(
+            progress_log.last().map(|p| p.0),
+            Some(combined.len() as u64)
+        );
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn download_parts_verified_cleans_temp_file_on_sha256_mismatch() {
+        let (base_url, server) = spawn_mock_http_server(vec![
+            ("/p0".to_string(), 200, b"hello ".to_vec()),
+            ("/p1".to_string(), 200, b"world".to_vec()),
+        ]);
+        let tmp_dir = std::env::temp_dir().join(format!("gt-multipart-sha-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        let dest = tmp_dir.join("model.mlxfn");
+        let u0 = format!("{base_url}/p0");
+        let u1 = format!("{base_url}/p1");
+
+        let err = download_parts_verified(
+            &[u0.as_str(), u1.as_str()],
+            &dest,
+            Some("0000000000000000000000000000000000000000000000000000000000000000"),
+            11,
+            |_, _| {},
+        )
+        .unwrap_err();
+
+        server.join().expect("server thread");
+        assert!(err.contains("SHA-256 checksum mismatch"));
+        assert!(!dest.exists());
+        assert!(!dest.with_extension("download.tmp").exists());
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn download_parts_verified_cleans_temp_file_on_second_part_http_error() {
+        let (base_url, server) = spawn_mock_http_server(vec![
+            ("/p0".to_string(), 200, b"first-part-ok".to_vec()),
+            ("/p1".to_string(), 404, Vec::new()),
+        ]);
+        let tmp_dir = std::env::temp_dir().join(format!("gt-multipart-404-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        let dest = tmp_dir.join("model.mlxfn");
+        let u0 = format!("{base_url}/p0");
+        let u1 = format!("{base_url}/p1");
+
+        let err = download_parts_verified(&[u0.as_str(), u1.as_str()], &dest, None, 26, |_, _| {})
+            .unwrap_err();
+
+        server.join().expect("server thread");
+        assert!(err.contains("HTTP 404"));
+        assert!(!dest.exists());
+        assert!(!dest.with_extension("download.tmp").exists());
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

@@ -8,7 +8,14 @@ use tauri::{AppHandle, State};
 use crate::storage::DesktopStorage;
 
 pub fn is_jam_model_id(id: &str) -> bool {
-    matches!(id, "magenta_mrt3_base" | "magenta_mrt3_base_q4")
+    matches!(
+        id.trim().to_ascii_lowercase().as_str(),
+        "magenta_mrt3_base"
+            | "magenta_mrt3_q8_cb8"
+            | "magenta_mrt3_q6"
+            | "magenta_mrt3_mixed"
+            | "magenta_mrt3_q4"
+    )
 }
 
 /// Serialized status DTO matching `tracks::TracksEngineStatus` on desktop.

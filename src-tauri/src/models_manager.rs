@@ -7,17 +7,31 @@ use std::path::Path;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-use crate::runtime_pack::{DownloadProgressEvent, download_file_verified};
+use crate::runtime_pack::{DownloadProgressEvent, download_parts_verified};
 use crate::sidecars;
 use crate::storage::DesktopStorage;
 
 pub const MAGENTA_MRT3_MODEL_ID: &str = "magenta_mrt3_base";
+pub const MAGENTA_MRT3_Q8_CB8_MODEL_ID: &str = "magenta_mrt3_q8_cb8";
+pub const MAGENTA_MRT3_Q6_MODEL_ID: &str = "magenta_mrt3_q6";
+pub const MAGENTA_MRT3_MIXED_MODEL_ID: &str = "magenta_mrt3_mixed";
 pub const MAGENTA_MRT3_Q4_MODEL_ID: &str = "magenta_mrt3_q4";
-pub const JAM_MODEL_IDS: &[&str] = &[MAGENTA_MRT3_Q4_MODEL_ID, MAGENTA_MRT3_MODEL_ID];
+pub const JAM_MODEL_IDS: &[&str] = &[
+    MAGENTA_MRT3_Q8_CB8_MODEL_ID,
+    MAGENTA_MRT3_Q6_MODEL_ID,
+    MAGENTA_MRT3_MIXED_MODEL_ID,
+    MAGENTA_MRT3_Q4_MODEL_ID,
+    MAGENTA_MRT3_MODEL_ID,
+];
 
-const APPLE_SILICON_PLATFORM_NOTE: &str = "Requires an Apple Silicon Mac (M1 Pro / M2 Pro / M3 Pro for 4-bit Fast; M2 Max / M3 Max / M4 Pro+ for 8-bit Studio).";
+const APPLE_SILICON_PLATFORM_NOTE: &str = "Requires an Apple Silicon Mac (M1 Pro+ for 8-bit Compact / 6-bit / Mixed / 4-bit; M2 Max / M3 Max / M4 Pro+ for 8-bit Studio).";
+const Q8_CB8_MLXFN_SHA256: &str =
+    "86316420966003524f579bd7ad02ce86cce550282f166ed6fe5c1724640ac104";
+const Q6_MLXFN_SHA256: &str = "d6bbdea8f4b424a1029512dcacdef26df95c1c8e48ec0c1440ace55b38e37ea8";
+const MIXED_MLXFN_SHA256: &str = "7b56ff5fa3d2d42513a73af17433dd8368deb917a03c7a6e8d65051a4ab9e4b6";
 const Q4_MLXFN_SHA256: &str = "f0999d097cc3fcd89f5c8258730754b00a53a665259053f1a88261d1d7d69779";
-const Q4_STATE_SHA256: &str = "b2118defb153b7b5bc31722c15b99cbfb0786e5a516de8fda64e9bf6c7da9752";
+const EXPORTED_STATE_SHA256: &str =
+    "b2118defb153b7b5bc31722c15b99cbfb0786e5a516de8fda64e9bf6c7da9752";
 
 pub fn is_jam_model_id(model_id: &str) -> bool {
     let lower = model_id.trim().to_ascii_lowercase();
@@ -27,7 +41,7 @@ pub fn is_jam_model_id(model_id: &str) -> bool {
 #[derive(Debug, Clone, Copy)]
 pub struct ModelFileSpec {
     pub rel_path: &'static str,
-    pub url: Option<&'static str>,
+    pub urls: &'static [&'static str],
     pub inline_content: Option<&'static str>,
     pub sha256: Option<&'static str>,
     pub approx_bytes: u64,
@@ -83,6 +97,61 @@ pub struct StandaloneEnvironmentSummary {
     pub models: Vec<LocalModelStatus>,
 }
 
+const MRT3_SPM_FILE: ModelFileSpec = ModelFileSpec {
+    rel_path: "magenta-rt-v3/resources/musiccoca/spm.model",
+    urls: &[
+        "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/spm.model",
+    ],
+    inline_content: None,
+    sha256: None,
+    approx_bytes: 500_000,
+};
+const MRT3_VQ_FILE: ModelFileSpec = ModelFileSpec {
+    rel_path: "magenta-rt-v3/resources/musiccoca/pretrained_vector_quantizer.tflite",
+    urls: &[
+        "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/pretrained_vector_quantizer.tflite",
+    ],
+    inline_content: None,
+    sha256: None,
+    approx_bytes: 72_400_000,
+};
+const MRT3_MAPPER_FILE: ModelFileSpec = ModelFileSpec {
+    rel_path: "magenta-rt-v3/resources/musiccoca/mapper.tflite",
+    urls: &[
+        "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/mapper.tflite",
+    ],
+    inline_content: None,
+    sha256: None,
+    approx_bytes: 86_200_000,
+};
+const MRT3_TEXT_ENCODER_FILE: ModelFileSpec = ModelFileSpec {
+    rel_path: "magenta-rt-v3/resources/musiccoca/text_encoder.tflite",
+    urls: &[
+        "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/text_encoder.tflite",
+    ],
+    inline_content: None,
+    sha256: None,
+    approx_bytes: 418_700_000,
+};
+const MRT3_SS_STATE_FILE: ModelFileSpec = ModelFileSpec {
+    rel_path: "magenta-rt-v3/resources/spectrostream/spectrostream_encoder_step_state.safetensors",
+    urls: &[
+        "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step_state.safetensors",
+    ],
+    inline_content: None,
+    sha256: None,
+    approx_bytes: 1_700_000,
+};
+const MRT3_SS_ENCODER_FILE: ModelFileSpec = ModelFileSpec {
+    rel_path: "magenta-rt-v3/resources/spectrostream/spectrostream_encoder_step.mlxfn",
+    urls: &[
+        "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step.mlxfn",
+    ],
+    inline_content: None,
+    sha256: None,
+    approx_bytes: 104_500_000,
+};
+
 pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
     LocalModelSpec {
         id: "htdemucs_6s",
@@ -95,16 +164,16 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         files: &[
             ModelFileSpec {
                 rel_path: "5c90dfd2-34c22ccb.th",
-                url: Some(
+                urls: &[
                     "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th",
-                ),
+                ],
                 inline_content: None,
                 sha256: None,
                 approx_bytes: 55_500_000,
             },
             ModelFileSpec {
                 rel_path: "htdemucs_6s.yaml",
-                url: None,
+                urls: &[],
                 inline_content: Some("models: ['5c90dfd2']\n"),
                 sha256: None,
                 approx_bytes: 24,
@@ -121,9 +190,9 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         apple_silicon_only: false,
         files: &[ModelFileSpec {
             rel_path: "UVR-MDX-NET-Inst_HQ_4.onnx",
-            url: Some(
+            urls: &[
                 "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx",
-            ),
+            ],
             inline_content: None,
             sha256: None,
             approx_bytes: 58_700_000,
@@ -139,7 +208,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         apple_silicon_only: false,
         files: &[ModelFileSpec {
             rel_path: "beat_this/beat_this-final0.ckpt",
-            url: Some("https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt"),
+            urls: &["https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt"],
             inline_content: None,
             sha256: None,
             approx_bytes: 81_800_000,
@@ -155,91 +224,149 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         apple_silicon_only: false,
         files: &[ModelFileSpec {
             rel_path: "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
-            url: Some(
+            urls: &[
                 "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/model_bs_roformer_ep_317_sdr_12.9755.ckpt",
-            ),
+            ],
             inline_content: None,
             sha256: None,
             approx_bytes: 639_600_000,
         }],
     },
     LocalModelSpec {
-        id: MAGENTA_MRT3_Q4_MODEL_ID,
-        name: "Magenta RealTime 3 — 4-bit Fast (GPTQ)",
+        id: MAGENTA_MRT3_Q8_CB8_MODEL_ID,
+        name: "Magenta RealTime 3 — 8-bit Compact (8 Codebooks)",
         category: "ai-jam",
-        description: "GPTQ 4-bit quantized Google Magenta MRT3 (CC-BY-4.0) for smooth <40 ms real-time jamming on M1 Pro, M2 Pro, M3 Pro, and newer Apple Silicon Macs.",
-        approx_size_mb: 2250,
+        description: "Full 8-bit Google Magenta MRT3 (CC-BY-4.0) with 8 RVQ audio codebooks (~38.5 ms/frame on M1 Pro). Full 8-bit musicality in real time on M1/M2/M3 Pro.",
+        approx_size_mb: 3400,
         recommended: true,
         apple_silicon_only: true,
         files: &[
+            MRT3_SPM_FILE,
+            MRT3_VQ_FILE,
+            MRT3_MAPPER_FILE,
+            MRT3_TEXT_ENCODER_FILE,
+            MRT3_SS_STATE_FILE,
+            MRT3_SS_ENCODER_FILE,
             ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/musiccoca/spm.model",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/spm.model",
-                ),
+                rel_path: "magenta-rt-v3/models/mrt3_q8_cb8/mrt3_q8_cb8_state.safetensors",
+                urls: &[
+                    "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q8_cb8_state.safetensors",
+                ],
                 inline_content: None,
-                sha256: None,
-                approx_bytes: 500_000,
+                sha256: Some(EXPORTED_STATE_SHA256),
+                approx_bytes: 23_083_511,
             },
             ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/musiccoca/pretrained_vector_quantizer.tflite",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/pretrained_vector_quantizer.tflite",
-                ),
+                rel_path: "magenta-rt-v3/models/mrt3_q8_cb8/mrt3_q8_cb8.mlxfn",
+                urls: &[
+                    "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q8_cb8.mlxfn.part0",
+                    "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q8_cb8.mlxfn.part1",
+                ],
                 inline_content: None,
-                sha256: None,
-                approx_bytes: 72_400_000,
+                sha256: Some(Q8_CB8_MLXFN_SHA256),
+                approx_bytes: 2_686_031_141,
+            },
+        ],
+    },
+    LocalModelSpec {
+        id: MAGENTA_MRT3_Q6_MODEL_ID,
+        name: "Magenta RealTime 3 — 6-bit High Fidelity",
+        category: "ai-jam",
+        description: "6-bit quantized Google Magenta MRT3 (CC-BY-4.0) with all 12 codebooks (~39.5 ms/frame on M1 Pro). Near-8-bit harmony and full top-end detail.",
+        approx_size_mb: 2820,
+        recommended: false,
+        apple_silicon_only: true,
+        files: &[
+            MRT3_SPM_FILE,
+            MRT3_VQ_FILE,
+            MRT3_MAPPER_FILE,
+            MRT3_TEXT_ENCODER_FILE,
+            MRT3_SS_STATE_FILE,
+            MRT3_SS_ENCODER_FILE,
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/models/mrt3_q6_g64/mrt3_q6_g64_state.safetensors",
+                urls: &[
+                    "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q6_g64_state.safetensors",
+                ],
+                inline_content: None,
+                sha256: Some(EXPORTED_STATE_SHA256),
+                approx_bytes: 23_083_511,
             },
             ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/musiccoca/mapper.tflite",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/mapper.tflite",
-                ),
+                rel_path: "magenta-rt-v3/models/mrt3_q6_g64/mrt3_q6_g64.mlxfn",
+                urls: &[
+                    "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_q6_g64.mlxfn",
+                ],
                 inline_content: None,
-                sha256: None,
-                approx_bytes: 86_200_000,
+                sha256: Some(Q6_MLXFN_SHA256),
+                approx_bytes: 2_116_183_337,
+            },
+        ],
+    },
+    LocalModelSpec {
+        id: MAGENTA_MRT3_MIXED_MODEL_ID,
+        name: "Magenta RealTime 3 — Mixed 8/5-bit Balanced",
+        category: "ai-jam",
+        description: "Mixed-precision Google Magenta MRT3 (CC-BY-4.0): 8-bit Depth & Audio Decoders + 5-bit Backbone, all 12 codebooks (~39.2 ms/frame on M1 Pro).",
+        approx_size_mb: 2590,
+        recommended: false,
+        apple_silicon_only: true,
+        files: &[
+            MRT3_SPM_FILE,
+            MRT3_VQ_FILE,
+            MRT3_MAPPER_FILE,
+            MRT3_TEXT_ENCODER_FILE,
+            MRT3_SS_STATE_FILE,
+            MRT3_SS_ENCODER_FILE,
+            ModelFileSpec {
+                rel_path: "magenta-rt-v3/models/mrt3_mixed_d8_b5/mrt3_mixed_d8_b5_state.safetensors",
+                urls: &[
+                    "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_mixed_d8_b5_state.safetensors",
+                ],
+                inline_content: None,
+                sha256: Some(EXPORTED_STATE_SHA256),
+                approx_bytes: 23_083_511,
             },
             ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/musiccoca/text_encoder.tflite",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/text_encoder.tflite",
-                ),
+                rel_path: "magenta-rt-v3/models/mrt3_mixed_d8_b5/mrt3_mixed_d8_b5.mlxfn",
+                urls: &[
+                    "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-variants-v1/mrt3_mixed_d8_b5.mlxfn",
+                ],
                 inline_content: None,
-                sha256: None,
-                approx_bytes: 418_700_000,
+                sha256: Some(MIXED_MLXFN_SHA256),
+                approx_bytes: 1_879_563_689,
             },
-            ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/spectrostream/spectrostream_encoder_step_state.safetensors",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step_state.safetensors",
-                ),
-                inline_content: None,
-                sha256: None,
-                approx_bytes: 1_700_000,
-            },
-            ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/spectrostream/spectrostream_encoder_step.mlxfn",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step.mlxfn",
-                ),
-                inline_content: None,
-                sha256: None,
-                approx_bytes: 104_500_000,
-            },
+        ],
+    },
+    LocalModelSpec {
+        id: MAGENTA_MRT3_Q4_MODEL_ID,
+        name: "Magenta RealTime 3 — 4-bit Fast (GPTQ)",
+        category: "ai-jam",
+        description: "GPTQ 4-bit quantized Google Magenta MRT3 (CC-BY-4.0, ~35.1 ms/frame on M1 Pro). Maximum GPU headroom for lower-bandwidth Apple Silicon Macs.",
+        approx_size_mb: 2250,
+        recommended: false,
+        apple_silicon_only: true,
+        files: &[
+            MRT3_SPM_FILE,
+            MRT3_VQ_FILE,
+            MRT3_MAPPER_FILE,
+            MRT3_TEXT_ENCODER_FILE,
+            MRT3_SS_STATE_FILE,
+            MRT3_SS_ENCODER_FILE,
             ModelFileSpec {
                 rel_path: "magenta-rt-v3/models/mrt3_base_q4_g64/mrt3_base_q4_g64_state.safetensors",
-                url: Some(
+                urls: &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-q4-v1/mrt3_base_q4_g64_state.safetensors",
-                ),
+                ],
                 inline_content: None,
-                sha256: Some(Q4_STATE_SHA256),
+                sha256: Some(EXPORTED_STATE_SHA256),
                 approx_bytes: 23_100_000,
             },
             ModelFileSpec {
                 rel_path: "magenta-rt-v3/models/mrt3_base_q4_g64/mrt3_base_q4_g64.mlxfn",
-                url: Some(
+                urls: &[
                     "https://github.com/Guitarist-Tools/guitarist.tools/releases/download/models-mrt3-q4-v1/mrt3_base_q4_g64.mlxfn",
-                ),
+                ],
                 inline_content: None,
                 sha256: Some(Q4_MLXFN_SHA256),
                 approx_bytes: 1_546_200_000,
@@ -250,79 +377,31 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         id: MAGENTA_MRT3_MODEL_ID,
         name: "Magenta RealTime 3 — 8-bit Studio",
         category: "ai-jam",
-        description: "Official 8-bit Google Magenta MRT3 (CC-BY-4.0) full-precision export. Best for M2 Max, M3 Max, M4 Pro, and M5 Max Macs.",
+        description: "Official 8-bit Google Magenta MRT3 (CC-BY-4.0) full 12-codebook export. Best for M2 Max, M3 Max, M4 Pro, and M5 Max Macs.",
         approx_size_mb: 3400,
         recommended: false,
         apple_silicon_only: true,
         files: &[
-            ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/musiccoca/spm.model",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/spm.model",
-                ),
-                inline_content: None,
-                sha256: None,
-                approx_bytes: 500_000,
-            },
-            ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/musiccoca/pretrained_vector_quantizer.tflite",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/pretrained_vector_quantizer.tflite",
-                ),
-                inline_content: None,
-                sha256: None,
-                approx_bytes: 72_400_000,
-            },
-            ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/musiccoca/mapper.tflite",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/mapper.tflite",
-                ),
-                inline_content: None,
-                sha256: None,
-                approx_bytes: 86_200_000,
-            },
-            ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/musiccoca/text_encoder.tflite",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/musiccoca/text_encoder.tflite",
-                ),
-                inline_content: None,
-                sha256: None,
-                approx_bytes: 418_700_000,
-            },
-            ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/spectrostream/spectrostream_encoder_step_state.safetensors",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step_state.safetensors",
-                ),
-                inline_content: None,
-                sha256: None,
-                approx_bytes: 1_700_000,
-            },
-            ModelFileSpec {
-                rel_path: "magenta-rt-v3/resources/spectrostream/spectrostream_encoder_step.mlxfn",
-                url: Some(
-                    "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/resources/spectrostream/spectrostream_encoder_step.mlxfn",
-                ),
-                inline_content: None,
-                sha256: None,
-                approx_bytes: 104_500_000,
-            },
+            MRT3_SPM_FILE,
+            MRT3_VQ_FILE,
+            MRT3_MAPPER_FILE,
+            MRT3_TEXT_ENCODER_FILE,
+            MRT3_SS_STATE_FILE,
+            MRT3_SS_ENCODER_FILE,
             ModelFileSpec {
                 rel_path: "magenta-rt-v3/models/mrt3_base/mrt3_base_state.safetensors",
-                url: Some(
+                urls: &[
                     "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/models/mrt3_base/mrt3_base_state.safetensors",
-                ),
+                ],
                 inline_content: None,
                 sha256: None,
                 approx_bytes: 23_100_000,
             },
             ModelFileSpec {
                 rel_path: "magenta-rt-v3/models/mrt3_base/mrt3_base.mlxfn",
-                url: Some(
+                urls: &[
                     "https://huggingface.co/google/magenta-realtime-3/resolve/mrt3-3.0.0/models/mrt3_base/mrt3_base.mlxfn",
-                ),
+                ],
                 inline_content: None,
                 sha256: None,
                 approx_bytes: 2_687_000_000,
@@ -437,7 +516,7 @@ fn download_spec_files(
     models_dir: &Path,
     spec: &LocalModelSpec,
 ) -> Result<(), String> {
-    let url_files: Vec<&ModelFileSpec> = spec.files.iter().filter(|f| f.url.is_some()).collect();
+    let url_files: Vec<&ModelFileSpec> = spec.files.iter().filter(|f| !f.urls.is_empty()).collect();
     let url_count = url_files.len();
     let total_estimated: u64 = url_files.iter().map(|f| f.approx_bytes).sum::<u64>().max(1);
     let mut completed_before: u64 = 0;
@@ -454,7 +533,9 @@ fn download_spec_files(
                 .map_err(|e| format!("Failed to write {}: {e}", file.rel_path))?;
             continue;
         }
-        let Some(url) = file.url else { continue };
+        if file.urls.is_empty() {
+            continue;
+        }
         url_index += 1;
 
         if let Ok(meta) = fs::metadata(&dest)
@@ -472,29 +553,35 @@ fn download_spec_files(
         let app_clone = app.clone();
         let id_owned = spec.id.to_string();
 
-        download_file_verified(url, &dest, file.sha256, |done, total| {
-            let (agg_done, agg_total) = if url_count > 1 {
-                let effective_total =
-                    total_estimated.max(prior.saturating_add(total.max(est_file)));
-                (prior.saturating_add(done), effective_total)
-            } else {
-                (done, total)
-            };
-            let pct = agg_done
-                .saturating_mul(100)
-                .checked_div(agg_total)
-                .map(|p| p.min(100) as u8);
-            let _ = app_clone.emit(
-                "models:download-progress",
-                DownloadProgressEvent {
-                    id: id_owned.clone(),
-                    status: file_label.clone(),
-                    completed: agg_done,
-                    total: agg_total,
-                    percent: pct,
-                },
-            );
-        })?;
+        download_parts_verified(
+            file.urls,
+            &dest,
+            file.sha256,
+            file.approx_bytes,
+            |done, total| {
+                let (agg_done, agg_total) = if url_count > 1 {
+                    let effective_total =
+                        total_estimated.max(prior.saturating_add(total.max(est_file)));
+                    (prior.saturating_add(done), effective_total)
+                } else {
+                    (done, total)
+                };
+                let pct = agg_done
+                    .saturating_mul(100)
+                    .checked_div(agg_total)
+                    .map(|p| p.min(100) as u8);
+                let _ = app_clone.emit(
+                    "models:download-progress",
+                    DownloadProgressEvent {
+                        id: id_owned.clone(),
+                        status: file_label.clone(),
+                        completed: agg_done,
+                        total: agg_total,
+                        percent: pct,
+                    },
+                );
+            },
+        )?;
 
         let actual_len = fs::metadata(&dest).map_or(est_file, |m| m.len());
         completed_before = completed_before.saturating_add(actual_len.max(est_file));
@@ -580,6 +667,19 @@ mod tests {
             find_model_spec(MAGENTA_MRT3_MODEL_ID).map(|s| s.id),
             Some(MAGENTA_MRT3_MODEL_ID)
         );
+        for id in JAM_MODEL_IDS {
+            let spec = find_model_spec(id).expect("jam variant spec");
+            assert_eq!(spec.category, "ai-jam");
+            assert!(spec.apple_silicon_only);
+            assert_eq!(spec.files.len(), 8);
+            assert!(
+                spec.files
+                    .iter()
+                    .all(|f| !f.urls.is_empty() && f.urls.iter().all(|u| u.starts_with("https://")))
+            );
+        }
+        let q8_cb8 = find_model_spec(MAGENTA_MRT3_Q8_CB8_MODEL_ID).expect("q8_cb8 spec");
+        assert_eq!(q8_cb8.files[7].urls.len(), 2);
         assert!(find_model_spec("nonexistent").is_none());
     }
 

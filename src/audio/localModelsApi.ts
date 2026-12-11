@@ -3,12 +3,26 @@ import { isTauriRuntime } from './nativeRhythmBridge';
 export type LocalModelCategory = 'core-separation' | 'ultra-separation' | 'ai-jam';
 
 export const MAGENTA_MRT3_MODEL_ID = 'magenta_mrt3_base';
+export const MAGENTA_MRT3_Q8_CB8_MODEL_ID = 'magenta_mrt3_q8_cb8';
+export const MAGENTA_MRT3_Q6_MODEL_ID = 'magenta_mrt3_q6';
+export const MAGENTA_MRT3_MIXED_MODEL_ID = 'magenta_mrt3_mixed';
 export const MAGENTA_MRT3_Q4_MODEL_ID = 'magenta_mrt3_q4';
 
-export type JamModelId = typeof MAGENTA_MRT3_Q4_MODEL_ID | typeof MAGENTA_MRT3_MODEL_ID;
+export type JamModelId =
+  | typeof MAGENTA_MRT3_Q8_CB8_MODEL_ID
+  | typeof MAGENTA_MRT3_Q6_MODEL_ID
+  | typeof MAGENTA_MRT3_MIXED_MODEL_ID
+  | typeof MAGENTA_MRT3_Q4_MODEL_ID
+  | typeof MAGENTA_MRT3_MODEL_ID;
 
 export function isJamModelId(value: unknown): value is JamModelId {
-  return value === MAGENTA_MRT3_Q4_MODEL_ID || value === MAGENTA_MRT3_MODEL_ID;
+  return (
+    value === MAGENTA_MRT3_Q8_CB8_MODEL_ID ||
+    value === MAGENTA_MRT3_Q6_MODEL_ID ||
+    value === MAGENTA_MRT3_MIXED_MODEL_ID ||
+    value === MAGENTA_MRT3_Q4_MODEL_ID ||
+    value === MAGENTA_MRT3_MODEL_ID
+  );
 }
 
 export interface LocalModelStatus {

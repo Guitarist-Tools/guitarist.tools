@@ -27,7 +27,10 @@ use super::merge::{merge_practice_documents, merge_tab_libraries};
 use super::rig_assets::{
     build_desktop_rigs_catalog, content_type_for_kind, resolve_rig_asset_file,
 };
-use super::{ct_eq, generate_hex_token, generate_six_digit_pin};
+use super::{
+    DEFAULT_LAN_SYNC_PORT, ct_eq, generate_hex_token, generate_six_digit_pin,
+    persist_lan_server_snapshot,
+};
 
 const PIN_TTL: Duration = Duration::from_secs(600);
 const MAX_PIN_ATTEMPTS: u32 = 5;
@@ -83,24 +86,55 @@ impl Drop for ActiveConnGuard {
     }
 }
 
-/// Spawns the LAN Pairing & Sync HTTP server and returns the bound TCP port.
+/// Binds the LAN sync TCP listener, preferring the previously persisted port, then
+/// `DEFAULT_LAN_SYNC_PORT`, and falling back to an OS-assigned ephemeral port only if both are busy.
+pub(super) fn bind_lan_listener(preferred_port: Option<u16>) -> Result<(TcpListener, u16), String> {
+    let mut candidates = Vec::with_capacity(3);
+    if let Some(p) = preferred_port
+        && p > 0
+    {
+        candidates.push(p);
+    }
+    if !candidates.contains(&DEFAULT_LAN_SYNC_PORT) {
+        candidates.push(DEFAULT_LAN_SYNC_PORT);
+    }
+    candidates.push(0);
+
+    let mut last_err = None;
+    for candidate in candidates {
+        match TcpListener::bind(("0.0.0.0", candidate)) {
+            Ok(listener) => {
+                let port = listener
+                    .local_addr()
+                    .map_err(|e| format!("Failed reading LAN sync port: {e}"))?
+                    .port();
+                return Ok((listener, port));
+            }
+            Err(err) => {
+                last_err = Some(err);
+            }
+        }
+    }
+    Err(format!(
+        "Failed binding LAN sync server: {}",
+        last_err.map_or_else(|| "unknown bind error".to_string(), |e| e.to_string())
+    ))
+}
+
+/// Spawns the LAN Pairing & Sync HTTP server and returns the bound TCP port plus accept-loop handle.
 pub fn spawn_lan_server(
     app: AppHandle,
     storage: Arc<DesktopStorage>,
     tracks_mgr: Arc<TracksEngineManager>,
     state: Arc<Mutex<LanServerState>>,
     stop_flag: Arc<AtomicBool>,
-) -> Result<u16, String> {
-    let listener = TcpListener::bind("0.0.0.0:0")
-        .map_err(|e| format!("Failed binding LAN sync server: {e}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| format!("Failed reading LAN sync port: {e}"))?
-        .port();
+    preferred_port: Option<u16>,
+) -> Result<(u16, thread::JoinHandle<()>), String> {
+    let (listener, port) = bind_lan_listener(preferred_port)?;
     let _ = listener.set_nonblocking(true);
     let active_conns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
 
-    thread::spawn(move || {
+    let join_handle = thread::spawn(move || {
         while !stop_flag.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
@@ -118,7 +152,7 @@ pub fn spawn_lan_server(
                     let guard = ActiveConnGuard(Arc::clone(&active_conns));
                     thread::spawn(move || {
                         let _conn_guard = guard;
-                        handle_lan_request(&mut stream, &app_c, &st, &tr, &shared);
+                        handle_lan_request(&mut stream, &app_c, &st, &tr, &shared, port);
                     });
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -129,7 +163,7 @@ pub fn spawn_lan_server(
         }
     });
 
-    Ok(port)
+    Ok((port, join_handle))
 }
 
 /// Issues a fresh 6-digit pairing PIN valid for 10 minutes.
@@ -150,6 +184,7 @@ fn handle_lan_request(
     storage: &DesktopStorage,
     tracks_mgr: &TracksEngineManager,
     state: &Mutex<LanServerState>,
+    bound_port: u16,
 ) {
     let Ok(req) = read_http_request(stream) else {
         return;
@@ -180,7 +215,7 @@ fn handle_lan_request(
     }
 
     if req.method == "POST" && path == "/sync/pair" {
-        handle_pair(stream, &req.body, state);
+        handle_pair(stream, &req.body, app, storage, state, bound_port);
         return;
     }
 
@@ -273,7 +308,126 @@ fn handle_rig_asset_download(
     stream_file_response(stream, &path, content_type_for_kind(kind), None);
 }
 
-fn handle_pair(stream: &mut TcpStream, body: &[u8], state: &Mutex<LanServerState>) {
+struct PairSuccess {
+    token: String,
+    device_name: String,
+    client_name: String,
+}
+
+#[derive(Debug)]
+struct PairError {
+    status: u16,
+    reason: &'static str,
+    detail: String,
+}
+
+/// Validates a pairing PIN, registers a new 256-bit Bearer token, and atomically persists it
+/// to `sync-config.json` while holding `state.lock()` (strict lock order: `state -> SYNC_CONFIG_LOCK`).
+/// Rolls back in-memory mutations if disk persistence fails so callers never receive an unpersisted token.
+fn complete_pair_registration(
+    storage: &DesktopStorage,
+    state: &Mutex<LanServerState>,
+    raw_pin: &str,
+    requested_device_name: Option<String>,
+    bound_port: u16,
+) -> Result<PairSuccess, PairError> {
+    let clean_pin: String = raw_pin.chars().filter(char::is_ascii_digit).collect();
+
+    let Ok(mut guard) = state.lock() else {
+        return Err(PairError {
+            status: 500,
+            reason: "Internal Server Error",
+            detail: "Sync lock error".to_string(),
+        });
+    };
+
+    let expired = guard.pin_expires_at.is_none_or(|exp| Instant::now() > exp);
+    let Some(expected_pin) = guard.active_pin.clone() else {
+        return Err(PairError {
+            status: 403,
+            reason: "Forbidden",
+            detail: "Pairing PIN is not active. Generate a new PIN on your computer.".to_string(),
+        });
+    };
+    if expired || guard.failed_pin_attempts >= MAX_PIN_ATTEMPTS {
+        guard.active_pin = None;
+        return Err(PairError {
+            status: 403,
+            reason: "Forbidden",
+            detail: "Pairing PIN expired. Generate a fresh PIN on your computer.".to_string(),
+        });
+    }
+    if !ct_eq(clean_pin.as_bytes(), expected_pin.as_bytes()) {
+        guard.failed_pin_attempts += 1;
+        if guard.failed_pin_attempts >= MAX_PIN_ATTEMPTS {
+            guard.active_pin = None;
+        }
+        return Err(PairError {
+            status: 401,
+            reason: "Unauthorized",
+            detail: "Incorrect 6-digit pairing PIN.".to_string(),
+        });
+    }
+
+    let Ok(token) = generate_hex_token() else {
+        return Err(PairError {
+            status: 500,
+            reason: "Internal Server Error",
+            detail: "Failed generating pairing token".to_string(),
+        });
+    };
+
+    let client_name = requested_device_name
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "iPhone / Mobile".to_string());
+    let added_client = !guard.paired_clients.contains(&client_name);
+
+    // Tentatively register the paired device while holding `state.lock()` across disk write.
+    guard.active_pin = None;
+    guard.failed_pin_attempts = 0;
+    guard.authorized_tokens.push(token.clone());
+    if added_client {
+        guard.paired_clients.push(client_name.clone());
+    }
+
+    if let Err(err) = persist_lan_server_snapshot(
+        storage,
+        &guard.authorized_tokens,
+        &guard.paired_clients,
+        guard.last_sync_iso.as_deref(),
+        Some(bound_port),
+    ) {
+        // Roll back in-memory state so a failed disk write never leaves an unpersisted token active.
+        guard.authorized_tokens.pop();
+        if added_client {
+            guard.paired_clients.pop();
+        }
+        guard.active_pin = Some(expected_pin);
+        return Err(PairError {
+            status: 500,
+            reason: "Internal Server Error",
+            detail: format!("Failed persisting paired device: {err}"),
+        });
+    }
+
+    let device_name = guard.device_name.clone();
+    drop(guard);
+
+    Ok(PairSuccess {
+        token,
+        device_name,
+        client_name,
+    })
+}
+
+fn handle_pair(
+    stream: &mut TcpStream,
+    body: &[u8],
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    state: &Mutex<LanServerState>,
+    bound_port: u16,
+) {
     let Ok(payload) = serde_json::from_slice::<PairRequest>(body) else {
         write_json_response(
             stream,
@@ -284,86 +438,41 @@ fn handle_pair(stream: &mut TcpStream, body: &[u8], state: &Mutex<LanServerState
         return;
     };
 
-    let clean_pin: String = payload.pin.chars().filter(char::is_ascii_digit).collect();
-
-    let Ok(mut guard) = state.lock() else {
-        write_json_response(
-            stream,
-            500,
-            "Internal Server Error",
-            &json!({ "detail": "Sync lock error" }),
-        );
-        return;
-    };
-
-    let expired = guard.pin_expires_at.is_none_or(|exp| Instant::now() > exp);
-    let Some(expected_pin) = guard.active_pin.clone() else {
-        write_json_response(
-            stream,
-            403,
-            "Forbidden",
-            &json!({ "detail": "Pairing PIN is not active. Generate a new PIN on your computer." }),
-        );
-        return;
-    };
-    if expired || guard.failed_pin_attempts >= MAX_PIN_ATTEMPTS {
-        guard.active_pin = None;
-        write_json_response(
-            stream,
-            403,
-            "Forbidden",
-            &json!({ "detail": "Pairing PIN expired. Generate a fresh PIN on your computer." }),
-        );
-        return;
-    }
-    if !ct_eq(clean_pin.as_bytes(), expected_pin.as_bytes()) {
-        guard.failed_pin_attempts += 1;
-        if guard.failed_pin_attempts >= MAX_PIN_ATTEMPTS {
-            guard.active_pin = None;
+    match complete_pair_registration(
+        storage,
+        state,
+        &payload.pin,
+        payload.device_name,
+        bound_port,
+    ) {
+        Ok(paired) => {
+            let _ = app.emit(
+                "sync:status-updated",
+                &json!({
+                    "event": "paired",
+                    "clientName": paired.client_name,
+                }),
+            );
+            write_json_response(
+                stream,
+                200,
+                "OK",
+                &json!({
+                    "token": paired.token,
+                    "deviceName": paired.device_name,
+                    "version": env!("CARGO_PKG_VERSION"),
+                }),
+            );
         }
-        write_json_response(
-            stream,
-            401,
-            "Unauthorized",
-            &json!({ "detail": "Incorrect 6-digit pairing PIN." }),
-        );
-        return;
+        Err(err) => {
+            write_json_response(
+                stream,
+                err.status,
+                err.reason,
+                &json!({ "detail": err.detail }),
+            );
+        }
     }
-
-    let Ok(token) = generate_hex_token() else {
-        write_json_response(
-            stream,
-            500,
-            "Internal Server Error",
-            &json!({ "detail": "Failed generating pairing token" }),
-        );
-        return;
-    };
-
-    // Consume the one-time PIN and register the paired device token.
-    guard.active_pin = None;
-    guard.failed_pin_attempts = 0;
-    guard.authorized_tokens.push(token.clone());
-    let client_name = payload
-        .device_name
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "iPhone / Mobile".to_string());
-    if !guard.paired_clients.contains(&client_name) {
-        guard.paired_clients.push(client_name);
-    }
-    let device_name = guard.device_name.clone();
-    drop(guard);
-
-    write_json_response(
-        stream,
-        200,
-        "OK",
-        &json!({
-            "token": token,
-            "deviceName": device_name,
-            "version": env!("CARGO_PKG_VERSION"),
-        }),
-    );
 }
 
 fn handle_merge(
@@ -445,6 +554,16 @@ fn handle_merge(
     let now_epoch = super::now_iso_utc();
     if let Ok(mut guard) = state.lock() {
         guard.last_sync_iso = Some(now_epoch);
+        // Hold `state.lock()` across persistence and skip if paired tokens were concurrently revoked.
+        if !guard.authorized_tokens.is_empty() {
+            let _ = persist_lan_server_snapshot(
+                storage,
+                &guard.authorized_tokens,
+                &guard.paired_clients,
+                guard.last_sync_iso.as_deref(),
+                None,
+            );
+        }
     }
     let _ = app.emit("sync:data-updated", &summary);
 
@@ -747,13 +866,16 @@ fn dir_file_bytes(dir: &Path) -> u64 {
 mod tests {
     use std::fs;
     use std::net::TcpListener;
+    use std::sync::Mutex;
     use std::thread;
 
     use serde_json::json;
 
     use super::{
-        fetch_jobs_from_tracks_api, load_job_beat_map, resolve_stem_file, summarize_desktop_jobs,
+        LanServerState, fetch_jobs_from_tracks_api, load_job_beat_map, resolve_stem_file,
+        summarize_desktop_jobs,
     };
+    use crate::storage::DesktopStorage;
     use crate::sync::http::{read_http_request, write_json_response};
 
     fn make_temp_dir(prefix: &str) -> std::path::PathBuf {
@@ -952,5 +1074,107 @@ mod tests {
         assert!(resolve_stem_file(&job_dir, "missing_stem").is_none());
 
         let _ = fs::remove_dir_all(&job_dir);
+    }
+
+    #[test]
+    fn bind_lan_listener_reuses_preferred_port_and_falls_back_when_occupied() {
+        // Reserve a free port, release it, then verify bind_lan_listener binds that exact port.
+        let probe = TcpListener::bind("0.0.0.0:0").expect("probe bind");
+        let preferred = probe.local_addr().expect("probe addr").port();
+        drop(probe);
+
+        let (rebound, bound_port) =
+            super::bind_lan_listener(Some(preferred)).expect("bind preferred");
+        assert_eq!(bound_port, preferred);
+
+        // Keep `rebound` alive so `preferred` is occupied; verify graceful fallback to another port.
+        let (_fallback, fallback_port) =
+            super::bind_lan_listener(Some(preferred)).expect("bind fallback");
+        assert_ne!(fallback_port, preferred);
+        assert!(fallback_port > 0);
+        drop(rebound);
+    }
+
+    #[test]
+    fn complete_pair_registration_persists_immediately_and_survives_restart_with_bearer_only_auth()
+    {
+        let root = make_temp_dir("gt_sync_pair_persist");
+        let cfg_dir = root.join("config");
+        let data_dir = root.join("data");
+        fs::create_dir_all(&cfg_dir).expect("cfg");
+        fs::create_dir_all(&data_dir).expect("data");
+        let storage = DesktopStorage::new(cfg_dir, data_dir, false).expect("storage");
+
+        let state = Mutex::new(LanServerState {
+            device_name: "Minko's Mac".to_string(),
+            active_pin: None,
+            pin_expires_at: None,
+            failed_pin_attempts: 0,
+            authorized_tokens: Vec::new(),
+            paired_clients: Vec::new(),
+            last_sync_iso: None,
+        });
+        let pin = super::rotate_pairing_pin(&state).expect("pin");
+
+        // Pairing succeeds, consumes one-time PIN, and writes token + client + port to disk.
+        let paired = super::complete_pair_registration(
+            &storage,
+            &state,
+            &pin,
+            Some("iPhone 16 Pro".to_string()),
+            47_832,
+        )
+        .expect("pair ok");
+        assert_eq!(paired.client_name, "iPhone 16 Pro");
+        assert_eq!(paired.device_name, "Minko's Mac");
+        assert_eq!(paired.token.len(), 64);
+
+        // Second attempt with the consumed PIN is rejected with 403.
+        let second = super::complete_pair_registration(
+            &storage,
+            &state,
+            &pin,
+            Some("Other Phone".to_string()),
+            47_832,
+        );
+        assert_eq!(second.err().map(|e| e.status), Some(403));
+
+        // Simulate app restart: reload `sync-config.json` into a fresh Bearer-only `LanServerState`
+        // (`active_pin: None`), verify new pairing attempts fail (403) while the saved token passes!
+        let persisted = super::super::read_sync_config(&storage);
+        assert_eq!(persisted.preferred_server_port, Some(47_832));
+        assert_eq!(persisted.paired_clients, vec!["iPhone 16 Pro"]);
+        assert_eq!(
+            persisted.authorized_client_tokens,
+            vec![paired.token.clone()]
+        );
+
+        let restarted_state = Mutex::new(LanServerState {
+            device_name: "Minko's Mac".to_string(),
+            active_pin: None,
+            pin_expires_at: None,
+            failed_pin_attempts: 0,
+            authorized_tokens: persisted.authorized_client_tokens,
+            paired_clients: persisted.paired_clients,
+            last_sync_iso: persisted.last_sync_iso,
+        });
+        assert!(super::verify_bearer(
+            Some(&format!("Bearer {}", paired.token)),
+            &restarted_state
+        ));
+        assert!(!super::verify_bearer(
+            Some("Bearer wrong"),
+            &restarted_state
+        ));
+        let blocked_pair = super::complete_pair_registration(
+            &storage,
+            &restarted_state,
+            &pin,
+            Some("Attacker".to_string()),
+            47_832,
+        );
+        assert_eq!(blocked_pair.err().map(|e| e.status), Some(403));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

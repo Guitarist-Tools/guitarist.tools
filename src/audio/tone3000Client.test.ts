@@ -10,6 +10,7 @@ import {
   buildSearchQueryString,
   DEFAULT_T3K_PUBLISHABLE_KEY,
   downloadT3kModelBytes,
+  formatCompactCount,
   formatGearBadge,
   isToneFullRig,
   isToneIr,
@@ -152,6 +153,15 @@ describe('tone3000Client', () => {
     const htmlBuf = new TextEncoder().encode('<!DOCTYPE html><html><body>404</body></html>').buffer;
     await expect(saveCabinetIrBytes(htmlBuf, 'bad.wav')).rejects.toThrow(/HTML page/i);
     await expect(saveCabinetIrBytes(new ArrayBuffer(0), 'empty.wav')).rejects.toThrow(/empty/i);
+  });
+
+  it('formats compact counts cleanly for tone cards and headers', () => {
+    expect(formatCompactCount(0)).toBe('0');
+    expect(formatCompactCount(-5)).toBe('0');
+    expect(formatCompactCount(42)).toBe('42');
+    expect(formatCompactCount(1_250)).toBe('1.3k');
+    expect(formatCompactCount(2_000)).toBe('2k');
+    expect(formatCompactCount(1_500_000)).toBe('1.5M');
   });
 
   afterEach(() => {

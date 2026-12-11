@@ -382,6 +382,13 @@ mod ios_session {
 
 /// Configures the mobile OS audio session for media playback at launch so Web Audio
 /// (Audition Riff, Song Stems, Metronome) remains audible even when the hardware silent switch is on.
+#[cfg_attr(
+    not(target_os = "ios"),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "calls non-const iOS AVAudioSession FFI on target_os = \"ios\""
+    )
+)]
 pub fn configure_playback_session() -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {

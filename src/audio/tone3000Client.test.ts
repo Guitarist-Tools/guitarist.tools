@@ -16,6 +16,7 @@ import {
   isToneIr,
   normalizeModel,
   normalizeTone,
+  pickTone3000AuditionSample,
   resolveValidatedT3kUrl,
   tone3000SavedIrId,
   tone3000SavedNamId,
@@ -162,6 +163,36 @@ describe('tone3000Client', () => {
     expect(formatCompactCount(1_250)).toBe('1.3k');
     expect(formatCompactCount(2_000)).toBe('2k');
     expect(formatCompactCount(1_500_000)).toBe('1.5M');
+  });
+
+  it('picks a matching audition sample based on rig voicing and tone metadata', () => {
+    expect(
+      pickTone3000AuditionSample('bass', { title: 'Twin Reverb', gear: 'amp', tags: ['clean'] }),
+    ).toBe('bass');
+    expect(
+      pickTone3000AuditionSample('guitar', { title: 'Ampeg SVT Classic', gear: 'amp', tags: ['bass'] }),
+    ).toBe('bass');
+    expect(
+      pickTone3000AuditionSample('guitar', {
+        title: 'Twin Reverb 1965 Full Rig',
+        gear: 'amp-cab',
+        tags: ['clean', 'jazz'],
+      }),
+    ).toBe('chord');
+    expect(
+      pickTone3000AuditionSample('guitar', {
+        title: '5150 III Blue Channel — Studio Crunch',
+        gear: 'amp',
+        tags: ['metal', 'crunch'],
+      }),
+    ).toBe('riff');
+    expect(
+      pickTone3000AuditionSample('guitar', {
+        title: 'Fender Deluxe Overdrive Lead',
+        gear: 'amp',
+        tags: ['overdrive'],
+      }),
+    ).toBe('riff');
   });
 
   afterEach(() => {

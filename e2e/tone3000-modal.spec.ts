@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { attachErrorWatchers, gotoAppRoute, initTheme, stubExternalNetwork, type ThemeMode } from './helpers';
@@ -91,32 +93,13 @@ const MOCK_MODELS: Record<number, Array<Record<string, unknown>>> = {
   ],
 };
 
-const VALID_NAM_JSON = JSON.stringify({
-  version: '0.5.4',
-  architecture: 'WaveNet',
-  config: { layers: [] },
-  weights: [0.1, -0.2],
-  metadata: { name: 'Studio 5150', gear_type: 'amp' },
-});
-
-/** Minimal valid 44-byte mono PCM WAV header + 2 silent frames for IR mock downloads. */
-function makeMinimalWavBuffer(): Buffer {
-  const buf = Buffer.alloc(48);
-  buf.write('RIFF', 0);
-  buf.writeUInt32LE(40, 4);
-  buf.write('WAVE', 8);
-  buf.write('fmt ', 12);
-  buf.writeUInt32LE(16, 16);
-  buf.writeUInt16LE(1, 20);
-  buf.writeUInt16LE(1, 22);
-  buf.writeUInt32LE(48000, 24);
-  buf.writeUInt32LE(96000, 28);
-  buf.writeUInt16LE(2, 32);
-  buf.writeUInt16LE(16, 34);
-  buf.write('data', 36);
-  buf.writeUInt32LE(4, 40);
-  return buf;
-}
+const REAL_NAM_JSON = fs.readFileSync(
+  path.resolve(process.cwd(), 'public/nam/models/5153.nam'),
+  'utf8',
+);
+const REAL_IR_WAV = fs.readFileSync(
+  path.resolve(process.cwd(), 'public/nam/irs/mesa.wav'),
+);
 
 async function installMockTone3000Api(
   page: Page,
@@ -199,7 +182,7 @@ async function installMockTone3000Api(
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: VALID_NAM_JSON,
+        body: REAL_NAM_JSON,
       });
       return;
     }
@@ -207,7 +190,7 @@ async function installMockTone3000Api(
       await route.fulfill({
         status: 200,
         contentType: 'audio/wav',
-        body: makeMinimalWavBuffer(),
+        body: REAL_IR_WAV,
       });
       return;
     }
@@ -226,7 +209,9 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, '#/rig-builder');
-    await page.getByRole('button', { name: /Browse TONE3000 NAM amp captures/i }).click();
+    // Strictly one consolidated TONE3000 trigger button exists in the Rig Builder inspector
+    await expect(page.getByRole('button', { name: /TONE3000/i })).toHaveCount(1);
+    await page.getByRole('button', { name: /Browse TONE3000 library/i }).click();
 
     const dialog = page.locator('dialog[open]').first();
     await expect(dialog).toBeVisible();
@@ -265,7 +250,9 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, '#/rig-builder');
-    await page.getByRole('button', { name: /Browse TONE3000 NAM amp captures/i }).click();
+    // Strictly one consolidated TONE3000 trigger button exists in the Rig Builder inspector
+    await expect(page.getByRole('button', { name: /TONE3000/i })).toHaveCount(1);
+    await page.getByRole('button', { name: /Browse TONE3000 library/i }).click();
 
     const dialog = page.locator('dialog[open]').first();
     await expect(dialog.getByRole('alert')).toContainText('503');
@@ -306,6 +293,16 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
     await expect(dialog.getByRole('tab', { name: 'Trending' })).toHaveAttribute('aria-selected', 'true');
     await expect(dialog.getByRole('heading', { name: '5150 III Blue Channel — Studio Crunch' })).toBeVisible();
 
+    // Closing modal, selecting Speaker Cabinet, and clicking the single TONE3000 button opens to Cab IR
+    await dialog.getByRole('button', { name: /Close/i }).first().click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole('button', { name: /Speaker Cabinet .* select to configure/i }).first().click();
+    await expect(page.getByRole('button', { name: /TONE3000/i })).toHaveCount(1);
+    await page.getByRole('button', { name: /Browse TONE3000 library/i }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: 'Cab IR', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await expect(dialog.getByRole('heading', { name: 'Mesa 4x12 V30 SM57 Off-Axis IR' })).toBeVisible();
+
     expect(errors.pageErrors).toEqual([]);
     const unexpectedConsoleErrors = errors.consoleErrors.filter(
       (msg) => !msg.includes('status of 503'),
@@ -318,12 +315,23 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
       page,
     }) => {
       await stubExternalNetwork(page);
+      await page.addInitScript(() => {
+        let startedSources = 0;
+        const origStart = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...args: Parameters<AudioBufferSourceNode['start']>) {
+          startedSources += 1;
+          (window as unknown as { __t3kAuditionStarts: number }).__t3kAuditionStarts = startedSources;
+          return origStart.apply(this, args);
+        };
+        (window as unknown as { __t3kAuditionStarts: number }).__t3kAuditionStarts = 0;
+      });
       await installMockTone3000Api(page, { signedIn: true });
       await initTheme(page, theme);
       const errors = attachErrorWatchers(page);
 
       await gotoAppRoute(page, '#/rig-builder');
-      await page.getByRole('button', { name: /Browse TONE3000 NAM amp captures/i }).click();
+      await expect(page.getByRole('button', { name: /TONE3000/i })).toHaveCount(1);
+      await page.getByRole('button', { name: /Browse TONE3000 library/i }).click();
 
       const dialog = page.locator('dialog[open]').first();
       await expect(dialog).toBeVisible();
@@ -331,10 +339,28 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
       await expect(dialog.getByRole('heading', { name: '5150 III Blue Channel — Studio Crunch' })).toBeVisible();
       await expect(dialog.getByText('Blue Ch Gain 5 (Standard)')).toBeVisible();
 
-      // Audition live and verify banner + Save to Rig action
+      // Audition live and verify banner, real Web Audio playback scheduling, and replay controls
       const firstModel = dialog.getByRole('listitem').filter({ hasText: 'Blue Ch Gain 5 (Standard)' });
       await firstModel.getByRole('button', { name: 'Audition' }).click();
       await expect(dialog.getByText(/Auditioning Live: 5150 III Blue Channel/i)).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Play clean chord preview' })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Play riff preview' })).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() => (window as unknown as { __t3kAuditionStarts: number }).__t3kAuditionStarts),
+        )
+        .toBeGreaterThan(0);
+
+      // Replay chord preview right from the Live Audition banner
+      const startsBeforeChord = await page.evaluate(
+        () => (window as unknown as { __t3kAuditionStarts: number }).__t3kAuditionStarts,
+      );
+      await dialog.getByRole('button', { name: 'Play clean chord preview' }).click();
+      await expect
+        .poll(() =>
+          page.evaluate(() => (window as unknown as { __t3kAuditionStarts: number }).__t3kAuditionStarts),
+        )
+        .toBeGreaterThan(startsBeforeChord);
 
       // Save permanently from the live audition banner -> becomes Active on Rig
       await dialog.getByRole('button', { name: 'Save to Rig' }).click();

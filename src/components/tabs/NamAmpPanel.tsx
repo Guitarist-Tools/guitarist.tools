@@ -11,6 +11,7 @@ import {
   type StoredIrMeta,
 } from '../../audio/namLibraryDb';
 import type { T3kFormatFilter } from '../../audio/tone3000Client';
+import type { RigAuditionControls } from '../../audio/guitarSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
@@ -25,11 +26,19 @@ type PendingAssetDelete =
 interface NamAmpPanelProps {
   board: PedalboardConfig;
   engineStatus: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
+  defaultTone3000Format?: T3kFormatFilter;
+  auditionControls?: RigAuditionControls;
   onChangeBoard: (next: PedalboardConfig) => void;
 }
 
 /** Exclusive Neural Amp Modeler (NAM WASM) amp head & real `.wav` Speaker Cabinet IR configurator. */
-export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelProps) {
+export function NamAmpPanel({
+  board,
+  engineStatus,
+  defaultTone3000Format = 'nam',
+  auditionControls,
+  onChangeBoard,
+}: NamAmpPanelProps) {
   const { t } = useI18n();
   const { isTone3000Available } = getRuntimeCapabilities();
   const { nam } = board;
@@ -213,8 +222,8 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
               variant="secondary"
               size="sm"
               icon="cloud_download"
-              aria-label="Browse TONE3000 NAM amp captures"
-              onClick={() => setT3kModal({ open: true, format: 'nam' })}
+              aria-label="Browse TONE3000 library"
+              onClick={() => setT3kModal({ open: true, format: defaultTone3000Format })}
             >
               TONE3000…
             </Button>
@@ -420,17 +429,6 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
             }}
           />
           <div className={styles.toolbarGroup}>
-            {isTone3000Available && (
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="cloud_download"
-                aria-label="Browse TONE3000 cabinet IRs"
-                onClick={() => setT3kModal({ open: true, format: 'ir' })}
-              >
-                TONE3000…
-              </Button>
-            )}
             <Button variant="secondary" size="sm" icon="speaker" onClick={() => irInputRef.current?.click()}>
               Load Custom .wav IR
             </Button>
@@ -486,8 +484,10 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
           open={t3kModal.open}
           initialFormat={t3kModal.format}
           board={board}
+          engineStatus={engineStatus}
           savedNamIds={savedNamIds}
           savedIrIds={savedIrIds}
+          auditionControls={auditionControls}
           onChangeBoard={onChangeBoard}
           onLibraryChanged={reloadLibrary}
           onClose={() => setT3kModal((cur) => ({ ...cur, open: false }))}

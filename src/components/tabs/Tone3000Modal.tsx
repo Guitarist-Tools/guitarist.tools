@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PedalboardConfig } from '../../domain/pedalboard';
+import { getRigVoicing, type PedalboardConfig } from '../../domain/pedalboard';
+import type { RigAuditionControls } from '../../audio/guitarSynth';
 import {
   registerAuditionCabinetIr,
   registerAuditionNamJson,
@@ -17,6 +18,7 @@ import {
   getT3kStatus,
   isToneFullRig,
   isToneIr,
+  pickTone3000AuditionSample,
   selectToneInBrowserT3k,
   signInT3k,
   signOutT3k,
@@ -47,8 +49,10 @@ interface Tone3000ModalProps {
   open: boolean;
   initialFormat: T3kFormatFilter;
   board: PedalboardConfig;
+  engineStatus?: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
   savedNamIds: Set<string>;
   savedIrIds: Set<string>;
+  auditionControls?: RigAuditionControls;
   onChangeBoard: (next: PedalboardConfig) => void;
   onLibraryChanged: () => Promise<void>;
   onClose: () => void;
@@ -139,8 +143,10 @@ export function Tone3000Modal({
   open,
   initialFormat,
   board,
+  engineStatus,
   savedNamIds,
   savedIrIds,
+  auditionControls,
   onChangeBoard,
   onLibraryChanged,
   onClose,
@@ -319,6 +325,7 @@ export function Tone3000Modal({
 
   const handleRevertAudition = useCallback(
     (silent = false) => {
+      auditionControls?.stop();
       const current = auditionRef.current;
       if (!current.nam && !current.ir) return;
       commitBoardChange(applyAuditionRevert(boardRef.current, current));
@@ -328,13 +335,14 @@ export function Tone3000Modal({
         showAppToast({ tone: 'info', message: 'Reverted live audition to your previous rig.' });
       }
     },
-    [commitBoardChange],
+    [auditionControls, commitBoardChange],
   );
 
   const handleClose = useCallback(() => {
     authEpochRef.current += 1;
     feedSeqRef.current += 1;
     modelsSeqRef.current += 1;
+    auditionControls?.stop();
     if (auditionRef.current.nam || auditionRef.current.ir) {
       handleRevertAudition(true);
     }
@@ -342,7 +350,7 @@ export function Tone3000Modal({
       void cancelT3kSignIn();
     }
     onClose();
-  }, [authBusy, handleRevertAudition, onClose]);
+  }, [auditionControls, authBusy, handleRevertAudition, onClose]);
 
   const handleSaveConfig = async () => {
     setAuthError(null);
@@ -436,6 +444,10 @@ export function Tone3000Modal({
     savePermanently: boolean,
   ): Promise<boolean> => {
     if (busyModelRef.current) return false;
+    if (!savePermanently) {
+      // Unlock/warm AudioContext synchronously inside the click gesture before async network I/O.
+      auditionControls?.prepare();
+    }
     busyModelRef.current = true;
     const epoch = authEpochRef.current;
     setBusyModelId(model.id);
@@ -507,7 +519,7 @@ export function Tone3000Modal({
             auditionRef.current = next;
             return next;
           });
-          commitBoardChange({
+          const nextBoard: PedalboardConfig = {
             ...latestBoard,
             nam: {
               ...latestBoard.nam,
@@ -516,7 +528,13 @@ export function Tone3000Modal({
               activeIrName: displayName,
               irTone3000: assetRef,
             },
-          });
+          };
+          commitBoardChange(nextBoard);
+          auditionControls?.play(
+            pickTone3000AuditionSample(getRigVoicing(nextBoard), tone),
+            nextBoard,
+          );
+          setStatusMessage(`Auditioning ${model.name} — playing preview.`);
         }
       } else {
         const json = new TextDecoder().decode(bytes);
@@ -577,7 +595,7 @@ export function Tone3000Modal({
             auditionRef.current = next;
             return next;
           });
-          commitBoardChange({
+          const nextBoard: PedalboardConfig = {
             ...latestBoard,
             nam: {
               ...latestBoard.nam,
@@ -587,7 +605,13 @@ export function Tone3000Modal({
               modelTone3000: assetRef,
               cabEnabled: fullRig ? false : latestBoard.nam.cabEnabled,
             },
-          });
+          };
+          commitBoardChange(nextBoard);
+          auditionControls?.play(
+            pickTone3000AuditionSample(getRigVoicing(nextBoard), tone),
+            nextBoard,
+          );
+          setStatusMessage(`Auditioning ${model.name} — playing preview.`);
         }
       }
       return true;
@@ -808,11 +832,49 @@ export function Tone3000Modal({
                       Auditioning Live: {auditionLabels.join(' + ')}
                     </span>
                     <span className={styles.auditionHint}>
-                      Temporary preview on your rig — reverts automatically if you close without saving.
+                      {engineStatus?.state === 'error' && engineStatus.message
+                        ? engineStatus.message
+                        : 'Temporary preview on your rig — reverts automatically if you close without saving.'}
                     </span>
                   </div>
                 </div>
                 <div className={styles.auditionActions}>
+                  {auditionControls &&
+                    (getRigVoicing(board) === 'bass' ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon="graphic_eq"
+                        disabled={busyModelId !== null}
+                        aria-label="Play bass groove preview"
+                        onClick={() => auditionControls.play('bass', boardRef.current)}
+                      >
+                        Play Bass
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon="music_note"
+                          disabled={busyModelId !== null}
+                          aria-label="Play clean chord preview"
+                          onClick={() => auditionControls.play('chord', boardRef.current)}
+                        >
+                          Chord
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon="electric_bolt"
+                          disabled={busyModelId !== null}
+                          aria-label="Play riff preview"
+                          onClick={() => auditionControls.play('riff', boardRef.current)}
+                        >
+                          Riff
+                        </Button>
+                      </>
+                    ))}
                   <Button
                     variant="primary"
                     size="sm"

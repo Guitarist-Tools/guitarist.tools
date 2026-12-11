@@ -478,11 +478,10 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
 
         {/* Reserve stable alert slot while live monitoring is active so clipping/hot warnings never bounce the pedalboard */}
         {(isOn || alert) && (
-          <div className={styles.alertSlot}>
+          <div className={styles.alertSlot} aria-live="polite">
             {alert && (
               <p
                 className={`${styles.alert} ${alert.danger ? styles.alertDanger : styles.alertWarn}`}
-                aria-live="polite"
               >
                 {alert.text}
               </p>

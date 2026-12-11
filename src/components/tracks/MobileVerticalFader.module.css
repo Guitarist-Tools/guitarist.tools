@@ -228,8 +228,8 @@
   }
 
   .soloBtnActive {
-    border-color: var(--stem-accent, var(--status-warning));
-    background: var(--stem-accent, var(--status-warning));
+    border-color: var(--stem-accent, var(--palette-amber-300));
+    background: var(--stem-accent, var(--palette-amber-300));
     color: #09090b;
   }
 

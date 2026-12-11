@@ -52,13 +52,13 @@
   }
 
   .shapeBtn {
+    position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.2rem;
-    min-inline-size: 2.85rem;
+    min-inline-size: 3rem;
     min-block-size: 1.65rem;
-    padding-inline: 0.45rem;
+    padding-inline: 0.9rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
@@ -69,8 +69,11 @@
   }
 
   .shapeDoneIcon {
+    position: absolute;
+    inset-inline-end: 0.25rem;
     --icon-size: 0.85rem;
     opacity: 0;
+    pointer-events: none;
     transition: opacity var(--duration-fast) ease;
   }
 

@@ -451,7 +451,7 @@
     grid-template-columns: minmax(17rem, 40%) minmax(22rem, 1fr);
     gap: var(--space-3);
     flex: 1 1 auto;
-    min-block-size: 16rem;
+    min-block-size: 0;
     overflow: hidden;
   }
 
@@ -885,6 +885,10 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .signInHero {
@@ -1161,14 +1165,57 @@
     }
   }
 
-  @media (max-width: 780px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+  /* Stack split panes into a single scrollable column on tablets & narrow windows (641px–780px)
+     while .modalBodyInner remains flex-fit (overflow: hidden) */
+  @media (max-width: 780px) {
+    .shell {
+      flex: 1 1 auto;
+      min-block-size: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .tabPanel {
+      flex: 0 0 auto;
+    }
+
+    .panes {
+      grid-template-columns: 1fr;
+      flex: 0 0 auto;
+      block-size: auto;
+      min-block-size: 0;
+      overflow: visible;
+    }
+
+    .leftPane .scrollList {
+      flex: 0 0 auto;
+      max-block-size: none;
+      overflow-y: visible;
+      overscroll-behavior: auto;
+    }
+
+    .rightPane {
+      overflow-y: visible;
+      overscroll-behavior: auto;
+    }
+
+    .featureStrip {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* Match ModalDialog single-scroller breakpoint on phone portrait & short phone landscape */
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .t3kDialog {
       block-size: auto;
     }
 
     .shell,
-    .tabPanel {
+    .tabPanel,
+    .signInWrap {
       flex: 0 0 auto;
+      overflow-y: visible;
+      overscroll-behavior: auto;
     }
 
     .panes {

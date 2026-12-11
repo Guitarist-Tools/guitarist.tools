@@ -608,7 +608,7 @@
       z-index: var(--z-nav);
       display: grid;
       grid-template-columns: 1fr;
-      grid-template-rows: repeat(6, minmax(0, 1fr));
+      grid-template-rows: repeat(6, minmax(max(40px, var(--target-size)), 1fr));
       align-items: center;
       overflow-y: auto;
       overscroll-behavior: contain;

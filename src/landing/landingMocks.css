@@ -480,6 +480,7 @@
   }
 
   .gms-seg-btn.is-active {
+    background: var(--surface-elevated);
     background: light-dark(var(--surface-panel), var(--surface-elevated));
     color: var(--text-primary);
     box-shadow: var(--shadow-sm);

@@ -191,9 +191,12 @@
   }
 
   .speedPillActive {
+    background: var(--surface-raised);
     background: light-dark(var(--surface-panel), var(--surface-raised));
     color: var(--text-primary);
-    box-shadow: light-dark(var(--shadow-sm), var(--surface-highlight));
+    box-shadow:
+      0 1px 2px light-dark(rgba(9, 9, 11, 0.06), transparent),
+      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.045));
   }
 
   .zoomReadoutPill {

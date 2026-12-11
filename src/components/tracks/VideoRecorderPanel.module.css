@@ -617,6 +617,12 @@
     }
   }
 
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .pipFloating {
+      inset-block-end: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
+    }
+  }
+
   .pipFloatingRecording {
     border-color: var(--status-danger);
     box-shadow:

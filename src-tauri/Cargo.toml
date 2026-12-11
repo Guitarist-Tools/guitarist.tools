@@ -1,6 +1,6 @@
 [package]
 name = "guitarist-tools-desktop"
-version = "2.19.0"
+version = "2.19.1"
 license = "MIT"
 description = "Cross-platform low-latency Rust audio desktop companion for guitarist.tools (CoreAudio / WASAPI / ALSA)"
 edition = "2024"

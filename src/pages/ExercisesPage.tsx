@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { BassDrillPanel } from '../components/bass/BassDrillPanel';
@@ -147,9 +147,25 @@ function CagedExercisePanel({ drillMode }: CagedExercisePanelProps) {
  */
 export default function ExercisesPage() {
   const { t } = useI18n();
-  const { data, updateExercisePrefs } = usePractice();
+  const { data, updateExercisePrefs, setWorkspaceInstrument } = usePractice();
   const mode = useWorkspaceMode();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const instParam = searchParams.get('instrument');
+    if (instParam !== 'guitar' && instParam !== 'bass') return;
+    if (mode.instrument.id !== instParam) {
+      setWorkspaceInstrument(instParam);
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('instrument');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [searchParams, mode.instrument.id, setWorkspaceInstrument, setSearchParams]);
   const { isDesktopApp } = getRuntimeCapabilities();
   const exercisesNav = data.exercisePrefs.exercisesNav;
   const railCollapsed = exercisesNav.railCollapsed;

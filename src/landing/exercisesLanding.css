@@ -1,0 +1,490 @@
+@layer components {
+  .ex-hero {
+    position: relative;
+    padding-block: clamp(2.25rem, 5vw, 3.75rem) clamp(2rem, 4vw, 3rem);
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .ex-hero-guitar {
+    background: radial-gradient(
+      ellipse 60% 45% at 50% 0%,
+      color-mix(in oklab, var(--accent-primary) 11%, transparent),
+      transparent 72%
+    );
+  }
+
+  .ex-hero-bass {
+    background: radial-gradient(
+      ellipse 60% 45% at 50% 0%,
+      color-mix(in oklab, var(--status-success) 11%, transparent),
+      transparent 72%
+    );
+  }
+
+  .ex-hero-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1.25rem;
+    margin-block-end: 1.5rem;
+  }
+
+  .ex-hero-title {
+    font-size: clamp(1.9rem, 4.4vw, 3.1rem);
+    font-weight: var(--weight-extrabold);
+    letter-spacing: -0.035em;
+    line-height: 1.08;
+    color: var(--text-primary);
+    margin-block: 0.45rem 0.6rem;
+  }
+
+  .ex-hero-lead {
+    max-inline-size: 42rem;
+    font-size: var(--text-md);
+    color: var(--text-secondary);
+    line-height: 1.6;
+  }
+
+  .ex-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+  }
+
+  /* Interactive Playable Neck Banner */
+  .ex-neck-card {
+    background: var(--surface-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: 1rem 1.15rem;
+    box-shadow: var(--surface-highlight);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .ex-neck-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+
+  .ex-neck-hint {
+    font-family: var(--font-mono);
+    font-size: 0.73rem;
+    color: var(--text-secondary);
+  }
+
+  .ex-neck-scroll {
+    overflow-x: auto;
+    border-radius: var(--radius-md);
+    background: var(--fretboard-wood);
+    border: 1px solid var(--border-subtle);
+    padding: 0.55rem 0.65rem 0.4rem;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .ex-neck-grid {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 36rem;
+  }
+
+  .ex-neck-row,
+  .ex-neck-ruler {
+    display: grid;
+    grid-template-columns: 1.75rem repeat(var(--ex-frets, 12), minmax(2.75rem, 1fr));
+    align-items: center;
+  }
+
+  .ex-neck-row {
+    position: relative;
+  }
+
+  .ex-neck-row::before {
+    content: '';
+    position: absolute;
+    inset-inline: 1.75rem 0;
+    inset-block-start: 50%;
+    block-size: 1.5px;
+    background: var(--fretboard-string);
+    pointer-events: none;
+  }
+
+  .ex-neck-string-label {
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    font-weight: var(--weight-semibold);
+    color: var(--text-muted);
+    text-align: center;
+  }
+
+  .ex-fret-cell {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 2.35rem;
+    padding: 0;
+    border: none;
+    border-inline-end: 1px solid var(--fretboard-wire);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .ex-fret-cell:first-of-type {
+    border-inline-start: 3px solid var(--fretboard-nut);
+  }
+
+  .ex-fret-cell.is-in-box {
+    background: color-mix(in oklab, var(--accent-primary) 10%, transparent);
+  }
+
+  .ex-neck-grid.is-bass .ex-fret-cell.is-in-box {
+    background: color-mix(in oklab, var(--status-success) 11%, transparent);
+  }
+
+  .ex-fret-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 1.45rem;
+    block-size: 1.45rem;
+    border-radius: var(--radius-full);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    font-weight: var(--weight-bold);
+    transition: transform 120ms ease, opacity 120ms ease;
+  }
+
+  .ex-fret-dot.is-hover {
+    opacity: 0;
+    background: var(--surface-raised);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+  }
+
+  .ex-fret-cell:hover .ex-fret-dot.is-hover,
+  .ex-fret-cell:focus-visible .ex-fret-dot.is-hover,
+  .ex-fret-cell.is-plucked .ex-fret-dot.is-hover {
+    opacity: 1;
+  }
+
+  .ex-fret-cell.is-plucked .ex-fret-dot {
+    transform: scale(1.18);
+  }
+
+  .ex-fret-dot.is-root {
+    background: var(--fretboard-root-bg);
+    color: var(--accent-contrast);
+  }
+
+  .ex-neck-grid.is-bass .ex-fret-dot.is-root {
+    background: var(--status-success);
+    color: var(--accent-contrast);
+  }
+
+  .ex-fret-dot.is-guide {
+    background: var(--status-info);
+    color: var(--accent-contrast);
+  }
+
+  .ex-fret-dot.is-done {
+    background: var(--status-success);
+    color: var(--accent-contrast);
+  }
+
+  .ex-fret-dot.is-note {
+    background: var(--surface-raised);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+  }
+
+  .ex-neck-ruler span {
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    padding-block-start: 0.25rem;
+  }
+
+  /* Pillar Chapters — Spotlight + Zero-Orphan Companion Patterns */
+  .ex-pillar-section {
+    padding-block: clamp(2.25rem, 4.5vw, 3.5rem);
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .ex-pillar-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-block-end: 1.15rem;
+  }
+
+  .ex-pillar-title {
+    font-size: clamp(1.3rem, 2.5vw, 1.75rem);
+    font-weight: var(--weight-bold);
+    letter-spacing: -0.025em;
+    color: var(--text-primary);
+  }
+
+  .ex-spotlight-card {
+    background: var(--surface-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: clamp(1.2rem, 2.8vw, 1.75rem);
+    box-shadow: var(--surface-highlight);
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+    gap: 1.5rem;
+    align-items: center;
+    margin-block-end: 0.9rem;
+  }
+
+  .ex-spotlight-card-stacked {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  .ex-spotlight-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .ex-drill-title {
+    font-size: clamp(1.1rem, 2vw, 1.35rem);
+    font-weight: var(--weight-bold);
+    color: var(--text-primary);
+  }
+
+  .ex-drill-desc {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    line-height: 1.55;
+    margin-block: 0.4rem 0.9rem;
+  }
+
+  .ex-action-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  /* Companion Horizontal Strip (Guitar 2-drill pillars — zero orphans) */
+  .ex-companion-strip {
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 0.95rem 1.2rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+  }
+
+  .ex-companion-strip + .ex-companion-strip {
+    margin-block-start: 0.75rem;
+  }
+
+  .ex-companion-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    max-inline-size: 46rem;
+  }
+
+  .ex-companion-info strong {
+    font-size: var(--text-md);
+    color: var(--text-primary);
+  }
+
+  .ex-companion-info span {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+
+  /* Bass 1 + 2 + 3 = 6 Zero-Orphan Grid */
+  .ex-featured-two-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin-block-end: 0.9rem;
+  }
+
+  .ex-compact-three-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+
+  .ex-drill-card {
+    background: var(--surface-panel);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 1.1rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .ex-drill-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .ex-diagram-svg {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    border-radius: var(--radius-sm);
+    background: var(--fretboard-wood);
+    border: 1px solid var(--border-subtle);
+  }
+
+  /* Micro-Drill Controls */
+  .ex-tap-pad {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-block-size: 3.5rem;
+    inline-size: 100%;
+    padding: 0.65rem 1rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+  }
+
+  .ex-tap-pad:hover {
+    border-color: var(--accent-primary);
+    background: var(--accent-soft);
+  }
+
+  .ex-telemetry-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.25rem 0.65rem;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-sunken);
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    color: var(--text-secondary);
+  }
+
+  .ex-telemetry-badge.is-locked {
+    background: var(--status-success-soft);
+    border-color: var(--status-success);
+    color: var(--status-success);
+  }
+
+  .ex-bend-range {
+    inline-size: 100%;
+    min-block-size: 2.25rem;
+    accent-color: var(--accent-primary);
+    cursor: pointer;
+  }
+
+  /* Berklee 5-Cue Sliding Teleprompter */
+  .ex-teleprompter {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .ex-cue-pill {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.15rem;
+    min-block-size: 3.1rem;
+    padding: 0.45rem 0.4rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-sunken);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    cursor: pointer;
+  }
+
+  .ex-cue-pill strong {
+    color: var(--text-primary);
+    font-size: 0.78rem;
+  }
+
+  .ex-cue-pill.is-active {
+    border-color: var(--status-success);
+    background: var(--status-success-soft);
+  }
+
+  .ex-cue-pill.is-done {
+    border-color: color-mix(in oklab, var(--status-success) 45%, var(--border-subtle));
+    background: var(--surface-panel);
+  }
+
+  /* Cross-Link Footer Banner */
+  .ex-crosslink-card {
+    background: var(--surface-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: clamp(1.35rem, 3vw, 2rem);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+  }
+
+  @media (pointer: coarse) {
+    .ex-fret-cell {
+      min-block-size: 2.75rem;
+    }
+    .jam-toggle-btn {
+      min-block-size: 2.75rem;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .ex-spotlight-card,
+    .ex-featured-two-grid,
+    .ex-compact-three-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .ex-teleprompter {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ex-hero-guitar,
+    .ex-hero-bass {
+      background: Canvas;
+    }
+    .ex-cue-pill.is-active,
+    .ex-telemetry-badge.is-locked {
+      border: 2px solid Highlight;
+    }
+  }
+}

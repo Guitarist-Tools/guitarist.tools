@@ -13,6 +13,8 @@ export default defineConfig({
       input: {
         main: new URL('./index.html', import.meta.url).pathname,
         app: new URL('./app.html', import.meta.url).pathname,
+        guitar: new URL('./guitar/index.html', import.meta.url).pathname,
+        bass: new URL('./bass/index.html', import.meta.url).pathname,
       },
     },
   },

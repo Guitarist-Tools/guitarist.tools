@@ -1,8 +1,17 @@
 import { NUM_FRETS } from './music';
+import type { AccidentalStyle } from './exercisePrefs';
 import type { FretCountOption } from './modes/types';
+import { CHORD_TONE_CHIPS, formatDegreeNote, formatPitchClassName } from './scaleCatalog';
 import type { GuitarTuningConfig } from './tuning';
 
 export const CHORD_NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'] as const;
+
+/** Names for compound tensions retain their harmonic role, e.g. ♯9 versus ♭3. */
+const DEGREE_BY_INTERVAL = new Map<number, string>([
+  ...CHORD_TONE_CHIPS.map(({ semitone, group, label }): [number, string] =>
+    [group === 'extension' ? semitone + 12 : semitone, label]),
+  [2, '2'], [5, '4'], [9, '6'],
+]);
 
 export type QualityGroup = 'Triads' | 'Sevenths' | 'Extensions' | 'Altered';
 
@@ -107,12 +116,39 @@ export function bassPitchClass(spec: ChordSpec): number {
   return spec.bassPc ?? (layer.rootPc + (member ?? 0)) % 12;
 }
 
+/** Keep the Chords root picker’s mixed spelling in Auto. */
+export function formatChordRoot(pc: number, style: AccidentalStyle = 'auto'): string {
+  return style === 'auto' ? CHORD_NOTE_NAMES[((pc % 12) + 12) % 12]! : formatPitchClassName(pc, style);
+}
+
+/** Spell sounding notes and inversions by their chord degree in Auto. */
+export function formatChordNote(
+  pc: number,
+  style: AccidentalStyle = 'auto',
+  chord?: Pick<ChordSpec, 'rootPc' | 'quality' | 'lower'>,
+): string {
+  if (!chord || style !== 'auto') return formatChordRoot(pc, style);
+  const pitchClass = ((pc % 12) + 12) % 12;
+  for (const layer of [chord, chord.lower]) {
+    if (!layer) continue;
+    const member = getChordQuality(layer.quality).intervals.find(n => (layer.rootPc + n) % 12 === pitchClass);
+    if (member === undefined) continue;
+    const degree = member === 9 && layer.quality === 'dim7' ? '♭♭7' : DEGREE_BY_INTERVAL.get(member);
+    if (degree) return formatDegreeNote(pitchClass, formatChordRoot(layer.rootPc), degree);
+  }
+  // Independent basses have no chord degree. Match the root's accidental when it has one.
+  const root = formatChordRoot(chord.rootPc);
+  if (root.includes('♭')) return formatPitchClassName(pitchClass, 'flats');
+  if (root.includes('♯')) return formatPitchClassName(pitchClass, 'sharps');
+  return formatChordRoot(pitchClass);
+}
+
 /** Formats a chord, slash chord, or polychord as a display symbol. */
-export function formatChordSymbol(spec: ChordSpec): string {
-  const symbol = (layer: ChordLayer) => CHORD_NOTE_NAMES[layer.rootPc] + getChordQuality(layer.quality).symbol;
+export function formatChordSymbol(spec: ChordSpec, style: AccidentalStyle = 'auto'): string {
+  const symbol = (layer: ChordLayer) => formatChordRoot(layer.rootPc, style) + getChordQuality(layer.quality).symbol;
   const bass = bassPitchClass(spec);
   const bassLayer = spec.lower ?? spec;
-  const suffix = bass !== bassLayer.rootPc ? '/' + CHORD_NOTE_NAMES[bass] : '';
+  const suffix = bass !== bassLayer.rootPc ? '/' + formatChordNote(bass, style, bassLayer) : '';
   return spec.lower ? symbol(spec) + ' over ' + symbol(spec.lower) + suffix : symbol(spec) + suffix;
 }
 

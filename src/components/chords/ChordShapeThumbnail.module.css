@@ -1,0 +1,71 @@
+@layer components {
+  .thumbnail {
+    --mark-height: 0.95rem;
+    --row-height: 1.13rem;
+    --label-height: 1.05rem;
+    position: relative;
+    display: inline-flex;
+    inline-size: max-content;
+    padding-inline-start: 1.05rem;
+    margin-block: var(--space-1);
+    color: var(--thumbnail-ink, var(--text-primary));
+    font-family: var(--font-mono);
+  }
+
+  .string {
+    display: grid;
+    grid-template-rows: var(--mark-height) calc(var(--row-height) * var(--rows)) var(--label-height);
+    inline-size: 1.17rem;
+    flex: none;
+    text-align: center;
+  }
+
+  .mark {
+    font-size: 0.78rem;
+    line-height: var(--mark-height);
+  }
+  .mark[data-bass='true'] { color: var(--accent-primary); }
+
+  .grid {
+    position: relative;
+    border-block-end: 1px solid var(--fretboard-wire);
+    background-image:
+      linear-gradient(to right, transparent calc(50% - 0.5px), var(--fretboard-string) calc(50% - 0.5px) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+      linear-gradient(to bottom, var(--fretboard-wire) 1px, transparent 1px);
+    background-size: 100% calc(100% / var(--rows));
+  }
+  .grid[data-nut='true'] { box-shadow: inset 0 2px var(--fretboard-nut); }
+
+  .dot {
+    position: absolute;
+    inset-inline-start: 50%;
+    transform: translate(-50%, -50%);
+    display: grid;
+    place-items: center;
+    inline-size: 1rem;
+    block-size: 1rem;
+    border-radius: 50%;
+    font-size: 0.62rem;
+    line-height: 1;
+    font-weight: var(--weight-semibold);
+    color: var(--btn-primary-text);
+    background: var(--btn-primary-bg);
+  }
+  .dot[data-bass='true'] {
+    color: var(--accent-contrast);
+    background: var(--accent-primary);
+  }
+  .fret {
+    font-size: var(--text-xs);
+    line-height: var(--label-height);
+    color: var(--text-secondary);
+  }
+  .position {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: var(--mark-height);
+    font-size: 0.62rem;
+    line-height: var(--row-height);
+    color: var(--text-secondary);
+  }
+}

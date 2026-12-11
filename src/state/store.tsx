@@ -13,6 +13,7 @@ import type {
 } from '../domain/types';
 import type { UploadedTabSong } from '../domain/tabModel';
 import {
+  normalizeAccidentalStyle,
   normalizeExercisePreferences,
   normalizeSubdivision,
   syncStudioSubdivision,
@@ -93,6 +94,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
 
   // Guard trackStudio & exercisePrefs across live HMR or partial snapshots
   const data = useMemo(() => {
+    const chords = rawData.exercisePrefs?.chords;
     const needsTrackStudioNorm =
       !rawData.trackStudio ||
       !Number.isFinite(rawData.trackStudio.syncedTabZoom) ||
@@ -113,6 +115,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       !rawData.exercisePrefs.strumming.practiceMode ||
       !rawData.exercisePrefs.bending ||
       !rawData.exercisePrefs.bending.curveShape ||
+      typeof chords?.showFourNoteSources !== 'boolean' ||
+      normalizeAccidentalStyle(chords.accidentalStyle) !== chords.accidentalStyle ||
       !rawData.exercisePrefs.scaleExplorer ||
       !rawData.exercisePrefs.bassPatterns ||
       !Array.isArray(rawData.exercisePrefs.tools?.visiblePanels) ||

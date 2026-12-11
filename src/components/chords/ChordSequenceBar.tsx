@@ -1,20 +1,30 @@
 import { useId } from 'react';
-import type { ChordSequence } from '../../domain/chordSequence';
-import { CHORD_NOTE_NAMES, formatChordSymbol, formatFretTab } from '../../domain/chordVoicings';
-import { resolveHarmonicCollection } from '../../domain/scaleCatalog';
+import type { ChordSequence, SequenceChord } from '../../domain/chordSequence';
+import type { TransposeMode } from '../../domain/chordTranspose';
+import type { ChordShape } from '../../domain/chordVoicings';
+import type { AccidentalStyle } from '../../domain/exercisePrefs';
 import { formatTuningShortName, type GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { TabTuningControl } from '../tabs/TabTuningControl';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Button } from '../ui/Primitives';
+import { SpellingSelect } from '../ui/SpellingSelect';
+import { ChordSequenceStep } from './ChordSequenceStep';
+import { ChordTransposeControls } from './ChordTransposeControls';
 import styles from './ChordSequenceBar.module.css';
 
 interface ChordSequenceBarProps {
   readonly sequence: ChordSequence;
+  readonly accidentalStyle: AccidentalStyle;
+  readonly onAccidentalStyleChange: (style: AccidentalStyle) => void;
+  readonly leftHanded: boolean;
   readonly activeIndex: number;
   readonly activeStepId: string | undefined;
   readonly onNameChange: (name: string) => void;
-  readonly onKeyChange: (key: ChordSequence['key']) => void;
+  readonly onTranspose: (offset: number, mode: TransposeMode) => void;
+  readonly transposeStatus?: string;
+  readonly getAlternatives: (chord: SequenceChord) => ChordShape[];
+  readonly onChooseShape: (id: string, shape: ChordShape) => void;
   readonly onTuningChange: (tuning: GuitarTuningConfig) => void;
   readonly onSelectStep: (id: string) => void;
   readonly onAddStep: () => void;
@@ -22,13 +32,18 @@ interface ChordSequenceBarProps {
   readonly onRemoveStep: () => void;
 }
 
-/** Displays sequence metadata controls (name, optional key, tuning) and ordered chord steps. */
 export function ChordSequenceBar({
   sequence,
+  accidentalStyle,
+  onAccidentalStyleChange,
+  leftHanded,
   activeIndex,
   activeStepId,
   onNameChange,
-  onKeyChange,
+  onTranspose,
+  transposeStatus,
+  getAlternatives,
+  onChooseShape,
   onTuningChange,
   onSelectStep,
   onAddStep,
@@ -37,24 +52,12 @@ export function ChordSequenceBar({
 }: ChordSequenceBarProps) {
   const { t } = useI18n();
   const nameId = useId();
-  const keyId = useId();
-  const sequenceKey = sequence.key;
-  const keySummary = sequenceKey
-    ? `${CHORD_NOTE_NAMES[sequenceKey.rootPc] ?? ''} ${sequenceKey.mode === 'minor' ? t('chords.minor') : t('chords.major')}`
-    : null;
-  const settingsHint = [
-    sequence.name.trim() || t('chords.untitled'),
-    keySummary,
-    formatTuningShortName(sequence.tuning),
-  ]
-    .filter(Boolean)
-    .join(' · ');
 
   return (
     <section className={styles.sequence} aria-label={t('chords.sequence')}>
       <MobileDisclosure
         label={t('chords.sequence')}
-        summaryHint={settingsHint}
+        summaryHint={`${sequence.name.trim() || t('chords.untitled')} · ${formatTuningShortName(sequence.tuning)}`}
         icon="tune"
       >
         <div className={styles.settings}>
@@ -67,37 +70,7 @@ export function ChordSequenceBar({
               onChange={(event) => onNameChange(event.target.value)}
             />
           </label>
-          <div className={styles.field}>
-            <label htmlFor={keyId}>{t('chords.key')}</label>
-            <div className={styles.key}>
-              <select
-                id={keyId}
-                value={sequenceKey?.rootPc ?? ''}
-                onChange={(event) => {
-                  const root = event.target.value;
-                  onKeyChange(root === '' ? null : { rootPc: Number(root), mode: sequenceKey?.mode ?? 'major' });
-                }}
-              >
-                <option value="">{t('chords.noFixedKey')}</option>
-                {CHORD_NOTE_NAMES.map((note, pc) => (
-                  <option key={pc} value={pc}>{note}</option>
-                ))}
-              </select>
-              {sequenceKey && (
-                <select
-                  aria-label={t('chords.tonality')}
-                  value={sequenceKey.mode}
-                  onChange={(event) =>
-                    onKeyChange({ ...sequenceKey, mode: event.target.value === 'minor' ? 'minor' : 'major' })
-                  }
-                >
-                  <option value="major">{t('chords.major')}</option>
-                  <option value="minor">{t('chords.minor')}</option>
-                </select>
-              )}
-            </div>
-          </div>
-          <div className={styles.field}>
+          <div className={`${styles.field} ${styles.tuning}`}>
             <span>{t('chords.tuning')}</span>
             <TabTuningControl
               value={sequence.tuning}
@@ -105,30 +78,34 @@ export function ChordSequenceBar({
               onChange={onTuningChange}
             />
           </div>
+          <SpellingSelect
+            className={styles.field}
+            value={accidentalStyle}
+            onChange={onAccidentalStyleChange}
+          />
         </div>
       </MobileDisclosure>
 
+      <ChordTransposeControls
+        disabled={!sequence.chords.length}
+        status={transposeStatus}
+        onTranspose={onTranspose}
+      />
+
       <ol className={styles.steps} role="list" aria-label={t('chords.sequence')}>
-        {sequence.chords.map((item, i) => (
-          <li key={item.id}>
-            <button
-              type="button"
-              className={styles.step}
-              aria-current={item.id === activeStepId ? 'step' : undefined}
-              onClick={() => onSelectStep(item.id)}
-            >
-              <span className={styles.stepHeading}>
-                <span>{i + 1}</span>
-                <strong>{formatChordSymbol(item.spec)}</strong>
-              </span>
-              <span className={styles.frets}>
-                {item.frets ? formatFretTab(item.frets) : t('chords.noShape')}
-              </span>
-              {item.overlay && (
-                <span className={styles.scaleName}>{resolveHarmonicCollection(item.overlay).displayTitle}</span>
-              )}
-            </button>
-          </li>
+        {sequence.chords.map((chord, index) => (
+          <ChordSequenceStep
+            key={chord.id}
+            chord={chord}
+            accidentalStyle={accidentalStyle}
+            tuning={sequence.tuning}
+            leftHanded={leftHanded}
+            index={index}
+            active={chord.id === activeStepId}
+            onSelect={onSelectStep}
+            getAlternatives={getAlternatives}
+            onChooseShape={onChooseShape}
+          />
         ))}
       </ol>
       <div className={styles.actions}>

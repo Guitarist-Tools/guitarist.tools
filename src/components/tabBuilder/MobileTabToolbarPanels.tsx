@@ -56,85 +56,100 @@ export function MobileTabPlaybackPanel(
   const activeBarIdx = props.activeBar?.index ?? 0;
 
   return (
-    <div className={styles.mobilePanelStack}>
-      <div className={styles.mobilePanelRow}>
-        <label htmlFor={props.speedSliderId} className={styles.mobilePanelLabel}>
-          {t('common.speed')} · {props.speedPct}%
-        </label>
-        <div className={styles.mobilePresetChips}>
-          {MOBILE_SPEED_PRESETS.map((rate) => (
-            <button
-              key={rate}
-              type="button"
-              className={`${styles.tbBtn} ${styles.tbMono}`}
-              aria-pressed={Math.abs(props.speedRatio - rate) < 0.015}
-              onClick={() => props.onChangeSpeedRatio(rate)}
+    <div className={styles.mobileLandscapeCols}>
+      <div className={styles.mobilePanelStack}>
+        <div className={styles.mobileSubCard}>
+          <div className={styles.mobilePanelRow}>
+            <label htmlFor={props.speedSliderId} className={styles.mobilePanelLabel}>
+              <span>{t('common.speed')}</span>
+              <span className={`${styles.mobileValueChip} mono-tabular`}>{props.speedPct}%</span>
+            </label>
+            <div className={styles.mobileSpeedPresetGrid}>
+              {MOBILE_SPEED_PRESETS.map((rate) => (
+                <button
+                  key={rate}
+                  type="button"
+                  className={`${styles.tbBtn} ${styles.tbMono} ${styles.mobileChipBtn}`}
+                  aria-pressed={Math.abs(props.speedRatio - rate) < 0.015}
+                  onClick={() => props.onChangeSpeedRatio(rate)}
+                >
+                  {Math.round(rate * 100)}%
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <input
+            id={props.speedSliderId}
+            type="range"
+            min={25}
+            max={150}
+            step={1}
+            value={props.speedPct}
+            aria-label="Tab playback speed"
+            className={`${styles.speedSlider} ${styles.mobileFullSlider}`}
+            style={
+              {
+                '--attr-min': 25,
+                '--attr-max': 150,
+                '--control-value': props.speedPct,
+              } as CSSProperties
+            }
+            onChange={(e) => props.onChangeSpeedRatio(Number(e.target.value) / 100)}
+          />
+        </div>
+
+        <div className={styles.mobileFieldGrid}>
+          <label className={styles.mobileFieldCard}>
+            <span className={styles.mobileFieldLabel}>BPM</span>
+            <BpmInput value={props.bpm} onChange={props.onChangeBpm} ariaLabel="Tempo BPM" />
+          </label>
+
+          <label className={styles.mobileFieldCard}>
+            <span className={styles.mobileFieldLabel}>{t('tabs.time')}</span>
+            <select
+              value={currentTimeSig}
+              onChange={(e) => {
+                const chosen = TIME_SIGNATURES.find((item) => item.value === e.target.value);
+                if (chosen) props.onChangeTimeSig(chosen.beats, chosen.beatType);
+              }}
+              aria-label="Measure time signature"
             >
-              {Math.round(rate * 100)}%
-            </button>
-          ))}
+              {TIME_SIGNATURES.map((ts) => (
+                <option key={ts.value} value={ts.value}>
+                  {ts.value}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
 
-      <input
-        id={props.speedSliderId}
-        type="range"
-        min={25}
-        max={150}
-        step={1}
-        value={props.speedPct}
-        aria-label="Tab playback speed"
-        className={`${styles.speedSlider} ${styles.mobileFullSlider}`}
-        style={
-          {
-            '--attr-min': 25,
-            '--attr-max': 150,
-            '--control-value': props.speedPct,
-          } as CSSProperties
-        }
-        onChange={(e) => props.onChangeSpeedRatio(Number(e.target.value) / 100)}
-      />
-
-      <div className={styles.mobileWrapGroup}>
-        <label className={styles.inlineField}>
-          <span>BPM</span>
-          <BpmInput value={props.bpm} onChange={props.onChangeBpm} ariaLabel="Tempo BPM" />
-        </label>
-
-        <MetronomePopoverControl
-          value={props.metronome}
-          countInStatus={props.countInStatus}
-          onChange={props.onChangeMetronome}
-        />
-
-        <SpeedRampControl
-          config={props.speedRampConfig}
-          state={props.speedRampState}
-          bounds={TAB_SPEED_RAMP_BOUNDS}
-          passNoun="loops"
-          supportsAccuracyGate
-          onChangeConfig={props.onChangeSpeedRamp}
-          onResetRamp={props.onResetSpeedRamp}
-        />
-
-        <label className={styles.inlineSelect}>
-          <span>{t('tabs.time')}</span>
-          <select
-            value={currentTimeSig}
-            onChange={(e) => {
-              const chosen = TIME_SIGNATURES.find((item) => item.value === e.target.value);
-              if (chosen) props.onChangeTimeSig(chosen.beats, chosen.beatType);
-            }}
-            aria-label="Measure time signature"
-          >
-            {TIME_SIGNATURES.map((ts) => (
-              <option key={ts.value} value={ts.value}>{ts.value}</option>
-            ))}
-          </select>
-        </label>
+      <div className={styles.mobilePanelStack}>
+        <div className={styles.mobileAssistRow}>
+          <div className={styles.mobileAssistSlot}>
+            <MetronomePopoverControl
+              value={props.metronome}
+              countInStatus={props.countInStatus}
+              onChange={props.onChangeMetronome}
+            />
+          </div>
+          <div className={styles.mobileAssistSlot}>
+            <SpeedRampControl
+              config={props.speedRampConfig}
+              state={props.speedRampState}
+              bounds={TAB_SPEED_RAMP_BOUNDS}
+              passNoun="loops"
+              supportsAccuracyGate
+              onChangeConfig={props.onChangeSpeedRamp}
+              onResetRamp={props.onResetSpeedRamp}
+            />
+          </div>
+        </div>
 
         {props.sections.length > 0 && (
-          <label className={styles.inlineSelect}>
+          <label className={`${styles.mobileFieldCard} ${styles.mobileFieldCardFull}`}>
+            <span className={styles.mobileFieldLabel}>Section</span>
             <select
               value={
                 [...props.sections].reverse().find((s) => s.barIndex <= activeBarIdx)?.barIndex ??
@@ -151,27 +166,32 @@ export function MobileTabPlaybackPanel(
             </select>
           </label>
         )}
-      </div>
 
-      <div className={styles.mobileWrapGroup}>
-        <RigPresetPicker
-          onOpenEditor={props.onOpenPedalboard}
-          editorButtonLabel={t('tabs.rig')}
-          buttonClassName={styles.tbBtn}
-        />
-        <button
-          type="button"
-          className={`${styles.tbBtn} ${props.matchEnabled ? styles.tbBtnMatchActive : ''}`}
-          aria-pressed={props.matchEnabled}
-          onClick={props.onToggleMatch}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            {props.matchEnabled ? 'mic' : 'mic_off'}
-          </span>
-          <span>
-            {props.matchEnabled ? t('bend.listening', { input: props.matchInputLabel }) : t('tabs.matchGuitar')}
-          </span>
-        </button>
+        <div className={styles.mobileSubCard}>
+          <div className={styles.mobileRigRow}>
+            <RigPresetPicker
+              onOpenEditor={props.onOpenPedalboard}
+              editorButtonLabel={t('tabs.rig')}
+              buttonClassName={`${styles.tbBtn} ${styles.mobileRigEditBtn}`}
+            />
+          </div>
+
+          <button
+            type="button"
+            className={`${styles.tbBtn} ${styles.mobileFullActionBtn} ${props.matchEnabled ? styles.tbBtnMatchActive : ''}`}
+            aria-pressed={props.matchEnabled}
+            onClick={props.onToggleMatch}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {props.matchEnabled ? 'mic' : 'mic_off'}
+            </span>
+            <span>
+              {props.matchEnabled
+                ? t('bend.listening', { input: props.matchInputLabel })
+                : t('tabs.matchGuitar')}
+            </span>
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -182,7 +202,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
   const { t } = useI18n();
   return (
     <div className={styles.mobilePanelStack}>
-      <div className={styles.mobileWrapGroup}>
+      <div className={styles.mobileActionGrid4}>
         <button
           type="button"
           className={styles.tbBtn}
@@ -190,7 +210,9 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
           aria-disabled={!props.canUndo}
           onClick={() => props.canUndo && props.onUndo()}
         >
-          <span className="material-symbols-outlined" aria-hidden="true">undo</span>
+          <span className="material-symbols-outlined" aria-hidden="true">
+            undo
+          </span>
           <span>Undo</span>
         </button>
         <button
@@ -200,7 +222,9 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
           aria-disabled={!props.canRedo}
           onClick={() => props.canRedo && props.onRedo()}
         >
-          <span className="material-symbols-outlined" aria-hidden="true">redo</span>
+          <span className="material-symbols-outlined" aria-hidden="true">
+            redo
+          </span>
           <span>Redo</span>
         </button>
         <button
@@ -209,7 +233,9 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
           aria-label="Clear note"
           onClick={props.onClearSelectionOrNote}
         >
-          <span className="material-symbols-outlined" aria-hidden="true">backspace</span>
+          <span className="material-symbols-outlined" aria-hidden="true">
+            backspace
+          </span>
           <span>Clear</span>
         </button>
         <button
@@ -222,137 +248,154 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
         </button>
       </div>
 
-      <div className={styles.mobileClusterLine}>
-        <span className={styles.clusterTag}>{t('tabs.rhythm')}</span>
-        <div className={styles.mobileWrapGroup}>
-          {PRIMARY_DURATION_OPTIONS.map((opt) => (
+      <div className={styles.mobileLandscapeCols}>
+        <div className={styles.mobileClusterLine}>
+          <span className={styles.clusterTag}>{t('tabs.rhythm')}</span>
+          <div className={styles.mobileGrid5}>
+            {PRIMARY_DURATION_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`${styles.tbBtn} ${styles.tbMono}`}
+                aria-pressed={
+                  props.selection
+                    ? props.selectionSummary?.uniformDuration === opt.id
+                    : props.activeDuration === opt.id
+                }
+                onClick={() => props.onSelectDuration(opt.id)}
+              >
+                {opt.shortLabel}
+              </button>
+            ))}
+          </div>
+          <div className={styles.mobileGrid3}>
             <button
-              key={opt.id}
+              type="button"
+              className={`${styles.tbBtn} ${styles.tbMono}`}
+              aria-pressed={Boolean(props.activeNote?.dotted)}
+              aria-label="Dotted note"
+              onClick={props.onToggleDotted}
+            >
+              · Dotted
+            </button>
+            <button
+              type="button"
+              className={`${styles.tbBtn} ${styles.tbMono}`}
+              aria-pressed={props.activeNote?.tuplet === 3}
+              aria-label="Triplet"
+              onClick={props.onToggleTriplet}
+            >
+              3 Triplet
+            </button>
+            <button
               type="button"
               className={`${styles.tbBtn} ${styles.tbMono}`}
               aria-pressed={
                 props.selection
-                  ? props.selectionSummary?.uniformDuration === opt.id
-                  : props.activeDuration === opt.id
+                  ? Boolean(props.selectionSummary?.allTied)
+                  : Boolean(props.activeNote?.tied)
               }
-              onClick={() => props.onSelectDuration(opt.id)}
+              onClick={props.onToggleTie}
             >
-              {opt.shortLabel}
+              ⌒ {t('tabs.tie')}
             </button>
-          ))}
-          <button
-            type="button"
-            className={`${styles.tbBtn} ${styles.tbMono}`}
-            aria-pressed={Boolean(props.activeNote?.dotted)}
-            aria-label="Dotted note"
-            onClick={props.onToggleDotted}
-          >
-            ·
-          </button>
-          <button
-            type="button"
-            className={`${styles.tbBtn} ${styles.tbMono}`}
-            aria-pressed={props.activeNote?.tuplet === 3}
-            aria-label="Triplet"
-            onClick={props.onToggleTriplet}
-          >
-            3
-          </button>
-          <button
-            type="button"
-            className={`${styles.tbBtn} ${styles.tbMono}`}
-            aria-pressed={
-              props.selection ? Boolean(props.selectionSummary?.allTied) : Boolean(props.activeNote?.tied)
-            }
-            onClick={props.onToggleTie}
-          >
-            ⌒ {t('tabs.tie')}
-          </button>
+          </div>
         </div>
-      </div>
 
-      <div className={styles.mobileClusterLine}>
-        <span className={styles.clusterTag}>{t('tabs.technique')}</span>
-        <div className={styles.mobileWrapGroup}>
-          {TECHNIQUES.map((tech) => {
-            const pressed = props.selection
-              ? tech.id === 'pm'
-                ? Boolean(props.selectionSummary?.allPalmMuted)
-                : props.selectionSummary?.uniformTechnique === tech.id
-              : tech.id === 'pm'
-                ? props.activeColumnPm || props.activeNote?.technique === 'pm'
-                : props.activeNote?.technique === tech.id;
-            return (
-              <button
-                key={tech.id}
-                type="button"
-                className={`${styles.tbBtn} ${styles.tbMono}`}
-                aria-pressed={pressed}
-                onClick={() => props.onToggleTechnique(tech.id)}
-              >
-                {tech.label}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            className={`${styles.tbBtn} ${styles.tbMono}`}
-            aria-pressed={Boolean(props.activeNote?.dead)}
-            onClick={props.onToggleDeadNote}
-          >
-            X
-          </button>
-          <button
-            type="button"
-            className={`${styles.tbBtn} ${styles.tbMono}`}
-            aria-pressed={Boolean(props.activeNote?.ghost)}
-            onClick={props.onToggleGhostNote}
-          >
-            (n)
-          </button>
-          <button
-            type="button"
-            className={`${styles.tbBtn} ${styles.tbMono}`}
-            aria-pressed={Boolean(props.activeNote?.letRing)}
-            onClick={props.onToggleLetRing}
-          >
-            L.R.
-          </button>
-          <button
-            type="button"
-            className={`${styles.tbBtn} ${styles.tbMono}`}
-            aria-pressed={Boolean(props.activeNote?.accent)}
-            onClick={props.onToggleAccent}
-          >
-            &gt;
-          </button>
+        <div className={styles.mobileClusterLine}>
+          <span className={styles.clusterTag}>{t('tabs.technique')}</span>
+          <div className={styles.mobileGrid5}>
+            {TECHNIQUES.map((tech) => {
+              const pressed = props.selection
+                ? tech.id === 'pm'
+                  ? Boolean(props.selectionSummary?.allPalmMuted)
+                  : props.selectionSummary?.uniformTechnique === tech.id
+                : tech.id === 'pm'
+                  ? props.activeColumnPm || props.activeNote?.technique === 'pm'
+                  : props.activeNote?.technique === tech.id;
+              return (
+                <button
+                  key={tech.id}
+                  type="button"
+                  className={`${styles.tbBtn} ${styles.tbMono}`}
+                  aria-pressed={pressed}
+                  onClick={() => props.onToggleTechnique(tech.id)}
+                >
+                  {tech.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className={`${styles.tbBtn} ${styles.tbMono}`}
+              aria-pressed={Boolean(props.activeNote?.dead)}
+              aria-label="Dead note"
+              onClick={props.onToggleDeadNote}
+            >
+              X
+            </button>
+            <button
+              type="button"
+              className={`${styles.tbBtn} ${styles.tbMono}`}
+              aria-pressed={Boolean(props.activeNote?.ghost)}
+              aria-label="Ghost note"
+              onClick={props.onToggleGhostNote}
+            >
+              (n)
+            </button>
+            <button
+              type="button"
+              className={`${styles.tbBtn} ${styles.tbMono}`}
+              aria-pressed={Boolean(props.activeNote?.letRing)}
+              aria-label="Let ring"
+              onClick={props.onToggleLetRing}
+            >
+              L.R.
+            </button>
+            <button
+              type="button"
+              className={`${styles.tbBtn} ${styles.tbMono}`}
+              aria-pressed={Boolean(props.activeNote?.accent)}
+              aria-label="Accent"
+              onClick={props.onToggleAccent}
+            >
+              &gt;
+            </button>
+          </div>
         </div>
       </div>
 
       {!props.selection && props.activeNote?.technique === 'b' && (
-        <div className={styles.mobileWrapGroup}>
-          {BEND_PITCH_OPTIONS.map((opt) => (
-            <button
-              key={opt.semitones}
-              type="button"
-              className={`${styles.tbBtn} ${styles.tbMono}`}
-              aria-pressed={(props.activeNote?.bendSemitones ?? 2) === opt.semitones}
-              onClick={() => props.onSetBendSemitones(opt.semitones)}
-            >
-              {opt.label}
-            </button>
-          ))}
-          {BEND_STYLE_OPTIONS.map((opt) => (
-            <button
-              key={opt.style}
-              type="button"
-              className={`${styles.tbBtn} ${styles.tbMono}`}
-              aria-pressed={(props.activeNote?.bendStyle ?? 'bend') === opt.style}
-              onClick={() => props.onSetBendStyle(opt.style)}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div className={styles.mobileClusterLine}>
+          <span className={styles.clusterTag}>Bend Shape</span>
+          <div className={styles.mobileBendRow}>
+            <div className={styles.mobileGrid3}>
+              {BEND_PITCH_OPTIONS.map((opt) => (
+                <button
+                  key={opt.semitones}
+                  type="button"
+                  className={`${styles.tbBtn} ${styles.tbMono}`}
+                  aria-pressed={(props.activeNote?.bendSemitones ?? 2) === opt.semitones}
+                  onClick={() => props.onSetBendSemitones(opt.semitones)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className={styles.mobileGrid4}>
+              {BEND_STYLE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.style}
+                  type="button"
+                  className={`${styles.tbBtn} ${styles.tbMono}`}
+                  aria-pressed={(props.activeNote?.bendStyle ?? 'bend') === opt.style}
+                  onClick={() => props.onSetBendStyle(opt.style)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>
@@ -364,28 +407,33 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
   const { t } = useI18n();
   return (
     <div className={styles.mobilePanelStack}>
-      <div className={styles.mobileWrapGroup}>
+      <div className={styles.mobileToolsGrid}>
         {props.effectsMenuSlot}
         {props.toolsMenuSlot}
         {props.validationSlot}
         <button type="button" className={styles.tbBtn} onClick={props.onOpenCommandPalette}>
-          <span className="material-symbols-outlined" aria-hidden="true">search</span>
+          <span className="material-symbols-outlined" aria-hidden="true">
+            search
+          </span>
           <span>Commands</span>
         </button>
-        <button
-          type="button"
-          className={`${styles.tbBtn} ${props.guitarInputEnabled ? styles.tbBtnListening : ''}`}
-          aria-pressed={props.guitarInputEnabled}
-          onClick={props.onToggleGuitarInput}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            {props.guitarInputEnabled ? 'mic' : 'mic_none'}
-          </span>
-          <span>
-            {props.guitarInputEnabled ? (props.guitarInputNoteLabel ?? t('common.loading')) : t('tabs.guitarIn')}
-          </span>
-        </button>
       </div>
+
+      <button
+        type="button"
+        className={`${styles.tbBtn} ${styles.mobileFullActionBtn} ${props.guitarInputEnabled ? styles.tbBtnListening : ''}`}
+        aria-pressed={props.guitarInputEnabled}
+        onClick={props.onToggleGuitarInput}
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          {props.guitarInputEnabled ? 'mic' : 'mic_none'}
+        </span>
+        <span>
+          {props.guitarInputEnabled
+            ? (props.guitarInputNoteLabel ?? t('common.loading'))
+            : t('tabs.guitarIn')}
+        </span>
+      </button>
     </div>
   );
 }

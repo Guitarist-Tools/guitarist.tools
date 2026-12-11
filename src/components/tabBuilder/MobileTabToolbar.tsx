@@ -10,10 +10,16 @@ import styles from './TabBuilder.module.css';
 
 type MobileDrawerTab = 'playback' | 'edit' | 'tools';
 
+const DRAWER_TABS: readonly { id: MobileDrawerTab; label: string; icon: string }[] = [
+  { id: 'edit', label: 'Edit', icon: 'edit_note' },
+  { id: 'playback', label: 'Playback', icon: 'speed' },
+  { id: 'tools', label: 'More', icon: 'construction' },
+];
+
 /**
  * Reader-first mobile Tab Authoring toolbar: collapses to a single compact essential bar
  * (Play, Stop, Loop, Speed, Controls) by default so tablature fills the screen, expanding
- * into focused Playback / Edit / Tools trays on demand.
+ * into cleanly gridded Edit / Playback / More trays on demand.
  */
 export function MobileTabToolbar(props: TabBuilderToolbarProps) {
   const { t } = useI18n();
@@ -40,7 +46,10 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
           onClick={props.onTogglePlay}
           aria-label={props.isPlaying ? t('common.pause') : t('common.play')}
         >
-          <span className="material-symbols-outlined" aria-hidden="true">
+          <span
+            className={`material-symbols-outlined ${styles.mobileIconFill}`}
+            aria-hidden="true"
+          >
             {props.isPlaying ? 'pause' : 'play_arrow'}
           </span>
           <span>{props.isPlaying ? t('common.pause') : t('common.play')}</span>
@@ -53,7 +62,12 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
           aria-label={t('common.stop')}
           onClick={() => props.canStop && props.onStop()}
         >
-          <span className="material-symbols-outlined" aria-hidden="true">stop</span>
+          <span
+            className={`material-symbols-outlined ${styles.mobileIconFill}`}
+            aria-hidden="true"
+          >
+            stop
+          </span>
         </button>
 
         <button
@@ -63,7 +77,9 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
           aria-label={t('common.loop')}
           onClick={props.onToggleLoop}
         >
-          <span className="material-symbols-outlined" aria-hidden="true">repeat</span>
+          <span className="material-symbols-outlined" aria-hidden="true">
+            repeat
+          </span>
         </button>
 
         <button
@@ -71,6 +87,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
           className={`${styles.tbBtn} ${styles.tbMono} ${styles.mobileCompactPill}`}
           aria-expanded={openTab === 'playback'}
           aria-pressed={openTab === 'playback' || isSpeedModified || props.metronome.enabled}
+          aria-label={`${t('common.speed')} ${speedPct}%`}
           onClick={() => toggleTab('playback')}
         >
           <span>{speedPct}%</span>
@@ -93,23 +110,30 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
       {openTab !== null && (
         <div className={styles.mobileDrawer}>
           <div className={styles.mobileDrawerTabs} role="tablist" aria-label="Tab control sections">
-            {(['edit', 'playback', 'tools'] as const).map((tab) => (
+            {DRAWER_TABS.map((tab) => (
               <button
-                key={tab}
+                key={tab.id}
                 type="button"
                 role="tab"
-                aria-selected={openTab === tab}
-                className={`${styles.mobileDrawerTab} ${openTab === tab ? styles.mobileDrawerTabActive : ''}`}
-                onClick={() => setOpenTab(tab)}
+                aria-selected={openTab === tab.id}
+                className={`${styles.mobileDrawerTab} ${openTab === tab.id ? styles.mobileDrawerTabActive : ''}`}
+                onClick={() => setOpenTab(tab.id)}
               >
-                {tab === 'edit' ? 'Edit Notes' : tab === 'playback' ? 'Playback' : 'Tools'}
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {tab.icon}
+                </span>
+                <span>{tab.label}</span>
               </button>
             ))}
           </div>
 
           <div className={styles.mobileDrawerBody}>
             {openTab === 'playback' && (
-              <MobileTabPlaybackPanel {...props} speedPct={speedPct} speedSliderId={speedSliderId} />
+              <MobileTabPlaybackPanel
+                {...props}
+                speedPct={speedPct}
+                speedSliderId={speedSliderId}
+              />
             )}
             {openTab === 'edit' && <MobileTabEditPanel {...props} />}
             {openTab === 'tools' && <MobileTabToolsPanel {...props} />}
@@ -120,10 +144,14 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
       {props.matchEnabled && (
         <div className={styles.toolbarStatusRow}>
           <div className={styles.matchStatusGroup} role="status" aria-live="polite">
-            <span className={`${styles.matchPill} ${props.matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}>
+            <span
+              className={`${styles.matchPill} ${props.matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}
+            >
               {props.matchNoteLabel ? `Note: ${props.matchNoteLabel}` : 'Listening…'}
             </span>
-            <span className={`${styles.matchPill} ${props.matchTotalCount > 0 && props.matchAccuracyPct >= 80 ? styles.matchPillSuccess : styles.matchPillAccent} mono-tabular`}>
+            <span
+              className={`${styles.matchPill} ${props.matchTotalCount > 0 && props.matchAccuracyPct >= 80 ? styles.matchPillSuccess : styles.matchPillAccent} mono-tabular`}
+            >
               {props.matchAccuracyPct}% ({props.matchHitCount}/{props.matchTotalCount})
             </span>
           </div>

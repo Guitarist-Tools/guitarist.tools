@@ -124,6 +124,7 @@ function QualityPicker({
       picker.style.setProperty('--quality-text-width', `${width}px`);
     };
     updateWidth();
+    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(updateWidth);
     observer.observe(measure);
     return () => observer.disconnect();

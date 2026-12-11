@@ -65,8 +65,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 2.17.0
-        CFBundleVersion: "2.17.0"
+        CFBundleShortVersionString: 2.18.0
+        CFBundleVersion: "2.18.0"
     entitlements:
       path: guitarist-tools-desktop_iOS/guitarist-tools-desktop_iOS.entitlements
     scheme:

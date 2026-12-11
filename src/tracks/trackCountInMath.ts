@@ -38,12 +38,91 @@ export interface ScheduledLoopPass {
   readonly audioStartOffset: number;
   /** False when pass 1 was resumed/resynced mid-playback without a count-in (e.g. seek or speed change). */
   readonly hasCountIn?: boolean;
+  /** Optional per-pass count-in plan when pass 1 starts at a different offset than subsequent loop passes. */
+  readonly countInPlan?: CountInPlan;
 }
 
 export interface LoopPassPlaybackDisplay {
   readonly passNumber: number;
   readonly songTime: number;
   readonly countInState: CountInLiveState | null;
+}
+
+export interface LoopRateReanchorResult {
+  readonly wasInCountIn: boolean;
+  readonly passNumber: number;
+  readonly currentSongPos: number;
+  readonly passes: ScheduledLoopPass[];
+}
+
+function doesPassHaveCountIn(pass: ScheduledLoopPass): boolean {
+  return pass.hasCountIn ?? pass.songStartAt > pass.countInStartAt + 0.005;
+}
+
+/**
+ * Returns true if `audioNow` falls inside the count-in window of `pass` (before Beat 1 lands).
+ */
+export function isPassInCountIn(
+  audioNow: number,
+  pass: ScheduledLoopPass,
+  defaultPlan: CountInPlan,
+): boolean {
+  if (!doesPassHaveCountIn(pass)) return false;
+  const plan = pass.countInPlan ?? defaultPlan;
+  return audioNow < pass.countInStartAt + plan.totalDurationSec;
+}
+
+/**
+ * Re-anchors the active scheduled loop pass in-place when playback speed changes mid-loop.
+ * Computes the exact song position at `audioNow` using `oldRate`, drops any pre-scheduled
+ * future passes (preventing an already-queued Pass 2 count-in from firing early at the old
+ * speed's `songEndAt`), and extends/shortens `songEndAt` for the new `newRate`.
+ */
+export function reanchorLoopPassesForRateChange(
+  passes: readonly ScheduledLoopPass[],
+  audioNow: number,
+  oldRate: number,
+  newRate: number,
+  loopEndTime: number,
+  defaultPlan: CountInPlan,
+  latencyDeltaSec = 0,
+): LoopRateReanchorResult | null {
+  if (passes.length === 0) return null;
+  const safeOldRate = Math.max(0.25, Math.min(2, oldRate || 1));
+  const safeNewRate = Math.max(0.25, Math.min(2, newRate || 1));
+
+  const activePass = passes.find((p) => audioNow < p.songEndAt) ?? passes[passes.length - 1]!;
+  if (isPassInCountIn(audioNow, activePass, defaultPlan)) {
+    return {
+      wasInCountIn: true,
+      passNumber: activePass.passNumber,
+      currentSongPos: activePass.audioStartOffset,
+      passes: [activePass],
+    };
+  }
+
+  const elapsedReal = Math.max(0, audioNow - activePass.songStartAt);
+  const maxRealDur = Math.max(0, activePass.songEndAt - activePass.songStartAt);
+  const rawPos = activePass.audioStartOffset + Math.min(maxRealDur, elapsedReal) * safeOldRate;
+  const currentSongPos = Math.min(loopEndTime, Math.max(0, rawPos));
+
+  const remainingSong = Math.max(0.05, loopEndTime - currentSongPos);
+  const anchoredStartAt = audioNow + latencyDeltaSec;
+  const reanchoredPass: ScheduledLoopPass = {
+    passNumber: activePass.passNumber,
+    countInStartAt: anchoredStartAt,
+    songStartAt: anchoredStartAt,
+    songEndAt: anchoredStartAt + remainingSong / safeNewRate,
+    audioStartOffset: currentSongPos,
+    hasCountIn: false,
+  };
+
+  return {
+    wasInCountIn: false,
+    passNumber: activePass.passNumber,
+    currentSongPos,
+    passes: [reanchoredPass],
+  };
 }
 
 /**
@@ -60,21 +139,27 @@ export function resolveLoopPassDisplay(
   const safeRate = Math.max(0.25, Math.min(2, playbackRate || 1));
 
   for (const pass of passes) {
-    const passHasCountIn = pass.hasCountIn ?? pass.songStartAt > pass.countInStartAt + 0.005;
+    const passHasCountIn = doesPassHaveCountIn(pass);
+    const passPlan = pass.countInPlan ?? plan;
     if (audioNow < pass.songStartAt) {
       return {
         passNumber: pass.passNumber,
         songTime: pass.audioStartOffset,
-        countInState: passHasCountIn ? getCountInLiveState(audioNow, pass.countInStartAt, plan) : null,
+        countInState: passHasCountIn
+          ? getCountInLiveState(audioNow, pass.countInStartAt, passPlan)
+          : null,
       };
     }
     if (audioNow < pass.songEndAt) {
       const elapsedReal = Math.max(0, audioNow - pass.songStartAt);
       const maxRealDur = Math.max(0, pass.songEndAt - pass.songStartAt);
+      const liveCountIn = passHasCountIn
+        ? getCountInLiveState(audioNow, pass.countInStartAt, passPlan)
+        : null;
       return {
         passNumber: pass.passNumber,
         songTime: pass.audioStartOffset + Math.min(maxRealDur, elapsedReal) * safeRate,
-        countInState: null,
+        countInState: liveCountIn,
       };
     }
   }

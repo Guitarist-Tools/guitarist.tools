@@ -31,6 +31,7 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { usePractice } from '../../state/store';
 import { Button } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
@@ -800,6 +801,15 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
               </option>
             ))}
           </select>
+        )}
+
+        {pitch.canMonitor && (
+          <ExerciseMonitorControl
+            enabled={pitch.monitorEnabled}
+            gain={pitch.monitorGain}
+            onToggle={pitch.setMonitorEnabled}
+            onChangeGain={pitch.setMonitorGain}
+          />
         )}
       </div>
     </section>

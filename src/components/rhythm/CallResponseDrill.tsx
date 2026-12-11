@@ -32,6 +32,7 @@ import {
   type SpeedRampState,
 } from '../../domain/speedRamp';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
@@ -716,6 +717,15 @@ export function CallResponseDrill() {
                 </option>
               ))}
             </select>
+          )}
+
+          {pitch.canMonitor && (
+            <ExerciseMonitorControl
+              enabled={pitch.monitorEnabled}
+              gain={pitch.monitorGain}
+              onToggle={pitch.setMonitorEnabled}
+              onChangeGain={pitch.setMonitorGain}
+            />
           )}
 
           <span className={styles.tapHint}>{t('callResp.tip')}</span>

@@ -22,10 +22,13 @@ import {
   type ScheduledTarget,
 } from '../../domain/rhythm';
 import { hasAdvancedAudioDevices } from '../../audio/audioDeviceFormatting';
+import { stopSharedSongLiveRig } from '../../audio/liveSongRigController';
 import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
+import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import {
+  clampMonitorGain,
   hydrateNativeAudioPrefsFromDesktop,
   listNativeAudioDevices,
   loadNativeAudioPrefs,
@@ -37,6 +40,7 @@ import {
   stopNativeAudioEngine,
   stopRhythmDiagnostics,
   subscribeNativeAudioEvents,
+  subscribeNativeAudioPrefs,
   updateNativeAudioParams,
   type ClickSubdivision,
   type HalLatencyReport,
@@ -124,6 +128,10 @@ export function NativeCoreAudioSync({
   const [outputDevice, setOutputDevice] = useState<string>('');
   const [bufferFrames, setBufferFrames] = useState<number>(savedGallop.bufferFrames);
   const [channelMode, setChannelMode] = useState<string>('auto');
+  const [monitorEnabled, setMonitorEnabled] = useState<boolean>(
+    () => loadNativeAudioPrefs().monitorEnabled,
+  );
+  const [monitorGain, setMonitorGain] = useState<number>(() => loadNativeAudioPrefs().monitorGain);
   const clickSubdivision = savedGallop.clickSubdivision;
   const [threshold, setThreshold] = useState<number>(savedGallop.threshold);
   const [fineTrimMs, setFineTrimMs] = useState<number>(savedGallop.fineTrimMs);
@@ -240,6 +248,8 @@ export function NativeCoreAudioSync({
       stopAllWebMetronomes();
       try {
         const activeDsp = dspConfigRef.current;
+        const audioPrefs = loadNativeAudioPrefs();
+        await stopSharedSongLiveRig();
         const status = await startNativeAudioEngine({
           inputDevice: opts.inDev || null,
           outputDevice: opts.outDev || null,
@@ -253,6 +263,8 @@ export function NativeCoreAudioSync({
           pitchWindowMs: activeDsp.pitchWindowMs,
           minPitchHz: activeDsp.minPitchHz,
           onsetProfile: activeDsp.onsetProfile,
+          monitorEnabled: audioPrefs.monitorEnabled,
+          monitorGain: audioPrefs.monitorGain,
         });
         if (!mountedRef.current || !status) return;
         setEngineRunning(status.running);
@@ -312,6 +324,8 @@ export function NativeCoreAudioSync({
         setInputDevice(recIn);
         setOutputDevice(recOut);
         setChannelMode(bestCh);
+        setMonitorEnabled(prefs.monitorEnabled);
+        setMonitorGain(prefs.monitorGain);
         void startCoreAudio({
           inDev: recIn,
           outDev: recOut,
@@ -338,6 +352,17 @@ export function NativeCoreAudioSync({
     };
     // Run once on mount to auto-connect Fractal AM4 / CoreAudio.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    return subscribeNativeAudioPrefs((prefs) => {
+      setMonitorEnabled(prefs.monitorEnabled);
+      setMonitorGain(prefs.monitorGain);
+      void updateNativeAudioParams({
+        monitorEnabled: prefs.monitorEnabled,
+        monitorGain: prefs.monitorGain,
+      }).catch(() => {});
+    });
   }, []);
 
   // Subscribe to real-time Rust CoreAudio events
@@ -911,6 +936,25 @@ export function NativeCoreAudioSync({
                   <option value="ch8">Ch 8 Only</option>
                 </select>
               </label>
+
+              <div className={styles.inlineField}>
+                <span>Headphone Monitor</span>
+                <ExerciseMonitorControl
+                  enabled={monitorEnabled}
+                  gain={monitorGain}
+                  onToggle={(next) => {
+                    setMonitorEnabled(next);
+                    saveNativeAudioPrefs({ monitorEnabled: next });
+                    void updateNativeAudioParams({ monitorEnabled: next });
+                  }}
+                  onChangeGain={(next) => {
+                    const clamped = clampMonitorGain(next);
+                    setMonitorGain(clamped);
+                    saveNativeAudioPrefs({ monitorGain: clamped });
+                    void updateNativeAudioParams({ monitorGain: clamped });
+                  }}
+                />
+              </div>
 
               <div className={styles.channelMeters} aria-label="Live per-channel input activity">
                 {(['Ch 1', 'Ch 2', 'Ch 3', 'Ch 4'] as const).map((label, idx) => (

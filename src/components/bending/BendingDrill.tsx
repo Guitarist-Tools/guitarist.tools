@@ -31,6 +31,7 @@ import {
 import { playBendReference, TargetPitchDrone } from '../../audio/bendReferenceAudio';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Badge, Card, SegmentedControl } from '../ui/Primitives';
@@ -1131,6 +1132,14 @@ export function BendingDrill({
                     </option>
                   ))}
                 </select>
+              )}
+              {pitch.canMonitor && (
+                <ExerciseMonitorControl
+                  enabled={pitch.monitorEnabled}
+                  gain={pitch.monitorGain}
+                  onToggle={pitch.setMonitorEnabled}
+                  onChangeGain={pitch.setMonitorGain}
+                />
               )}
               {pitch.error && (
                 <span role="alert" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>

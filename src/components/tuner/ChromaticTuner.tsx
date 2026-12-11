@@ -7,6 +7,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { Button, Card } from '../ui/Primitives';
 import styles from './ChromaticTuner.module.css';
 
@@ -146,6 +147,14 @@ export function ChromaticTuner() {
                 </option>
               ))}
             </select>
+          )}
+          {isConnected && pitch.canMonitor && (
+            <ExerciseMonitorControl
+              enabled={pitch.monitorEnabled}
+              gain={pitch.monitorGain}
+              onToggle={pitch.setMonitorEnabled}
+              onChangeGain={pitch.setMonitorGain}
+            />
           )}
           <Button
             variant={isConnected ? 'secondary' : 'primary'}

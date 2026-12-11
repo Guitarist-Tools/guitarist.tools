@@ -16,6 +16,8 @@ use cpal::{SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use serde::{Deserialize, Serialize};
 
+#[cfg(target_os = "ios")]
+use super::ios_remoteio::{IosRemoteIoStream, try_open_ios_remoteio_stream};
 #[cfg(target_os = "windows")]
 use super::asio::{AsioStream, try_open_asio_rig_stream};
 #[cfg(not(target_os = "windows"))]
@@ -59,6 +61,9 @@ pub struct LiveRigStartConfig {
     /// Optional driver override: `"auto"` (default), `"wasapi"`, or `"asio:<DriverName>"`.
     #[serde(default)]
     pub driver: Option<String>,
+    /// Silent input-only metering mode (0% NAM/IR/pedal DSP, muted output) for Song Auto-Balance in Bypass.
+    #[serde(default)]
+    pub meter_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -214,6 +219,7 @@ pub(super) struct Meters {
     pub(super) dsp_cpu_peak_bits: AtomicU32,
     pub(super) model_loaded: AtomicBool,
     pub(super) output_open: AtomicBool,
+    pub(super) meter_only: AtomicBool,
     pub(super) input_gate_clamping: AtomicBool,
     pub(super) metronome_playing: AtomicBool,
     pub(super) metronome_beat_in_bar: AtomicU8,
@@ -249,6 +255,7 @@ impl Default for Meters {
             dsp_cpu_peak_bits: AtomicU32::new(0),
             model_loaded: AtomicBool::new(false),
             output_open: AtomicBool::new(false),
+            meter_only: AtomicBool::new(false),
             input_gate_clamping: AtomicBool::new(false),
             metronome_playing: AtomicBool::new(false),
             metronome_beat_in_bar: AtomicU8::new(0),
@@ -390,7 +397,14 @@ enum Running {
     Wasapi(WasapiStreams),
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "ios")]
+#[allow(dead_code)]
+enum Running {
+    IosRemoteIo(IosRemoteIoStream),
+    Cpal { _input: Stream, _output: Stream },
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "ios")))]
 struct Running {
     _input: Stream,
     _output: Stream,
@@ -433,6 +447,8 @@ struct EngineInner {
 
 impl EngineInner {
     fn start_locked(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
+        let is_meter_only = cfg.meter_only;
+        self.meters.meter_only.store(is_meter_only, Ordering::Relaxed);
         let (reply_tx, reply_rx) = bounded(1);
         self.owner_tx
             .send(OwnerCommand::Start {
@@ -456,7 +472,9 @@ impl EngineInner {
             .tuner_sample_rate
             .store(status.sample_rate, Ordering::Relaxed);
         *self.status.lock().map_err(|_| "lock poisoned")? = status;
-        self.replay_state()?;
+        if !is_meter_only {
+            self.replay_state()?;
+        }
         Ok(self.snapshot_status())
     }
 
@@ -487,6 +505,7 @@ impl EngineInner {
             };
         }
         self.meters.output_open.store(false, Ordering::Relaxed);
+        self.meters.meter_only.store(false, Ordering::Relaxed);
         self.meters.model_loaded.store(false, Ordering::Relaxed);
         self.meters.stream_failed.store(false, Ordering::Relaxed);
         self.meters.tuner_sample_rate.store(0, Ordering::Relaxed);
@@ -506,9 +525,18 @@ impl EngineInner {
             s.input_peak = f32::from_bits(self.meters.input_peak_bits.swap(0, Ordering::Relaxed));
             s.input_channel = self.meters.input_channel.load(Ordering::Relaxed);
             s.output_pair = self.meters.output_pair.load(Ordering::Relaxed);
+            let startup_buf = s.buffer_frames;
             let actual_buf = self.meters.buffer_frames.load(Ordering::Relaxed);
             if actual_buf > 0 {
                 s.buffer_frames = actual_buf;
+                // Keep reported hardware round-trip latency accurate if the OS dynamically adjusts
+                // I/O buffer size (e.g., iOS AVAudioSession MixWithOthers + WKWebView playback).
+                if actual_buf != startup_buf && startup_buf > 0 && s.sample_rate > 0 {
+                    let delta_frames = f64::from(actual_buf) - f64::from(startup_buf);
+                    let delta_ms = (2.0 * delta_frames / f64::from(s.sample_rate)) * 1000.0;
+                    s.hardware_latency_ms =
+                        (((s.hardware_latency_ms + delta_ms).max(0.0)) * 100.0).round() / 100.0;
+                }
             }
             let cushion = f64::from(self.meters.cushion_frames.load(Ordering::Relaxed));
             s.cushion_ms = cushion / f64::from(s.sample_rate.max(1)) * 1000.0;
@@ -1168,9 +1196,17 @@ fn open_rig_streams(
         crate::mobile_audio::MobileAudioSessionConfig {
             preferred_input_name: cfg.input_device.as_deref(),
             sample_rate: 48_000,
-            buffer_frames: cfg.buffer_frames.max(64),
+            buffer_frames: cfg.buffer_frames.clamp(32, 1024),
         },
     )?;
+
+    #[cfg(target_os = "ios")]
+    match try_open_ios_remoteio_stream(cfg, &mobile_session, meters, garbage_tx.clone()) {
+        Ok((stream, status, rig_tx)) => return Ok((Running::IosRemoteIo(stream), status, rig_tx)),
+        Err(remote_err) => {
+            eprintln!("iOS full-duplex RemoteIO unavailable ({remote_err}); falling back to cpal");
+        }
+    }
 
     let host = cpal::default_host();
     let input = select_device(
@@ -1360,14 +1396,17 @@ fn try_open_stream_pair(
         hardware_latency_ms: hal.round_trip_hardware_ms,
         ..LiveRigStatus::default()
     };
-    Ok((
-        Running {
-            _input: input_stream,
-            _output: output_stream,
-        },
-        status,
-        rig_tx,
-    ))
+    #[cfg(target_os = "ios")]
+    let running = Running::Cpal {
+        _input: input_stream,
+        _output: output_stream,
+    };
+    #[cfg(not(target_os = "ios"))]
+    let running = Running {
+        _input: input_stream,
+        _output: output_stream,
+    };
+    Ok((running, status, rig_tx))
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -1574,6 +1613,11 @@ impl OutputState {
             }
             self.started = false;
         }
+        if self.meters.meter_only.load(Ordering::Relaxed) {
+            self.left[..n].fill(0.0);
+            self.right[..n].fill(0.0);
+            return;
+        }
         self.meters.push_pitch_samples(&self.left[..n]);
         let t0 = Instant::now();
         self.chain
@@ -1592,7 +1636,7 @@ impl OutputState {
 
 /// Hands a replaced object to the drop thread. If that queue is somehow full, leak it rather than
 /// free memory on the audio thread.
-fn retire(tx: &Sender<Garbage>, item: Garbage) {
+pub(super) fn retire(tx: &Sender<Garbage>, item: Garbage) {
     if let Err(TrySendError::Full(item) | TrySendError::Disconnected(item)) = tx.try_send(item) {
         #[expect(
             clippy::mem_forget,
@@ -1720,6 +1764,7 @@ mod tests {
             input_channel: 0,
             output_pair: 0,
             driver: None,
+            meter_only: false,
         });
         engine.stop();
         assert!(engine.inner.lifecycle_gen.load(Ordering::Acquire) > gen0);
@@ -1759,6 +1804,7 @@ mod tests {
                 input_channel: 0,
                 output_pair: 0,
                 driver: None,
+                meter_only: false,
             })
             .expect("start");
         println!("started: {status:?}");
@@ -1800,6 +1846,7 @@ mod tests {
                     input_channel: 0,
                     output_pair: 0,
                     driver: None,
+                    meter_only: false,
                 })
                 .expect("start");
             thread::sleep(Duration::from_secs(2));

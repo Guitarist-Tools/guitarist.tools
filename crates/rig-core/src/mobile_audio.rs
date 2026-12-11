@@ -94,8 +94,17 @@ pub fn build_ios_port_catalog(
         .map(|p| p.port_name.to_ascii_lowercase())
         .collect();
 
-    let inputs = map_ios_ports(input_ports, "input", &output_names);
-    let outputs = map_ios_ports(output_ports, "output", &input_names);
+    let usb_input_name = input_ports
+        .iter()
+        .find(|p| {
+            p.is_active
+                && (is_ios_external_interface_port(&p.port_type)
+                    || is_guitar_interface_or_modeler(&p.port_name))
+        })
+        .map(|p| p.port_name.as_str());
+
+    let inputs = map_ios_ports(input_ports, "input", &output_names, None);
+    let outputs = map_ios_ports(output_ports, "output", &input_names, usb_input_name);
 
     let recommended_input = pick_ios_recommended(&inputs);
     let recommended_output = pick_ios_recommended(&outputs);
@@ -113,21 +122,36 @@ fn map_ios_ports(
     ports: &[IosRoutePort],
     side_direction: &str,
     other_side_names: &std::collections::HashSet<String>,
+    paired_usb_input_name: Option<&str>,
 ) -> Vec<CatalogAudioDevice> {
     let mut devices = Vec::with_capacity(ports.len());
     for port in ports {
         let lower = port.port_name.to_ascii_lowercase();
-        let direction = if other_side_names.contains(&lower) {
+        let is_generic_usb_headphones = side_direction == "output"
+            && paired_usb_input_name.is_some()
+            && port.port_type.eq_ignore_ascii_case("headphones");
+        let display_name = if is_generic_usb_headphones
+            && let Some(usb_name) = paired_usb_input_name
+        {
+            format!("{usb_name} (USB Output)")
+        } else {
+            port.port_name.clone()
+        };
+        let direction = if other_side_names.contains(&lower) || is_generic_usb_headphones {
             "duplex"
         } else {
             side_direction
         };
-        let is_usb_or_line = is_ios_external_interface_port(&port.port_type);
-        let is_fractal = is_fractal_device(&port.port_name);
-        let is_audio_interface = is_usb_or_line || is_guitar_interface_or_modeler(&port.port_name);
+        let is_usb_or_line =
+            is_ios_external_interface_port(&port.port_type) || is_generic_usb_headphones;
+        let is_fractal = is_fractal_device(&port.port_name)
+            || (is_generic_usb_headphones
+                && paired_usb_input_name.is_some_and(is_fractal_device));
+        let is_audio_interface =
+            is_usb_or_line || is_guitar_interface_or_modeler(&port.port_name);
         devices.push(CatalogAudioDevice {
             name: port.port_name.clone(),
-            display_name: port.port_name.clone(),
+            display_name,
             backend: "CoreAudio (iOS)".to_string(),
             direction: direction.to_string(),
             is_virtual: false,
@@ -497,5 +521,70 @@ mod tests {
         assert!(is_ios_headphones_output_port("BluetoothA2DPOutput"));
         assert!(is_ios_headphones_output_port("USBAudio"));
         assert!(!is_ios_headphones_output_port("Speaker"));
+    }
+
+    #[test]
+    fn labels_generic_headphones_output_with_connected_usb_interface_name() {
+        let inputs = vec![IosRoutePort {
+            uid: "USB-AM4".to_string(),
+            port_name: "AM4".to_string(),
+            port_type: "USBAudio".to_string(),
+            channels: 4,
+            is_active: true,
+        }];
+        let outputs = vec![IosRoutePort {
+            uid: "Wired-Headphones".to_string(),
+            port_name: "Headphones".to_string(),
+            port_type: "Headphones".to_string(),
+            channels: 2,
+            is_active: true,
+        }];
+
+        let catalog = build_ios_port_catalog(&inputs, &outputs);
+        assert_eq!(catalog.outputs.len(), 1);
+        assert_eq!(catalog.outputs[0].name, "Headphones");
+        assert_eq!(catalog.outputs[0].display_name, "AM4 (USB Output)");
+        assert!(catalog.outputs[0].is_audio_interface);
+        assert!(catalog.outputs[0].is_fractal);
+        assert_eq!(catalog.outputs[0].direction, "duplex");
+    }
+
+    #[test]
+    fn does_not_mislabel_bluetooth_headphones_or_inactive_usb_as_usb_output() {
+        let bt_inputs = vec![IosRoutePort {
+            uid: "USB-AM4".to_string(),
+            port_name: "AM4".to_string(),
+            port_type: "USBAudio".to_string(),
+            channels: 4,
+            is_active: true,
+        }];
+        let bt_outputs = vec![IosRoutePort {
+            uid: "BT-HP".to_string(),
+            port_name: "Headphones".to_string(),
+            port_type: "BluetoothA2DPOutput".to_string(),
+            channels: 2,
+            is_active: true,
+        }];
+        let bt_catalog = build_ios_port_catalog(&bt_inputs, &bt_outputs);
+        assert_eq!(bt_catalog.outputs[0].display_name, "Headphones");
+        assert!(!bt_catalog.outputs[0].is_fractal);
+
+        let inactive_inputs = vec![IosRoutePort {
+            uid: "USB-AM4".to_string(),
+            port_name: "AM4".to_string(),
+            port_type: "USBAudio".to_string(),
+            channels: 4,
+            is_active: false,
+        }];
+        let wired_outputs = vec![IosRoutePort {
+            uid: "Wired-HP".to_string(),
+            port_name: "Headphones".to_string(),
+            port_type: "Headphones".to_string(),
+            channels: 2,
+            is_active: true,
+        }];
+        let wired_catalog = build_ios_port_catalog(&inactive_inputs, &wired_outputs);
+        assert_eq!(wired_catalog.outputs[0].display_name, "Headphones");
+        assert!(!wired_catalog.outputs[0].is_fractal);
     }
 }

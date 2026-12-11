@@ -445,17 +445,17 @@
     inline-size: 0.78rem;
     block-size: 0.78rem;
     border-radius: 50%;
-    background: #f4f4f5;
-    border: 1.5px solid rgba(0, 0, 0, 0.35);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    background: var(--text-primary);
+    border: 2px solid var(--surface-panel);
+    box-shadow: var(--shadow-sm);
   }
 
   .gms-slider::-moz-range-thumb {
     inline-size: 0.78rem;
     block-size: 0.78rem;
     border-radius: 50%;
-    background: #f4f4f5;
-    border: 1.5px solid rgba(0, 0, 0, 0.35);
+    background: var(--text-primary);
+    border: 2px solid var(--surface-panel);
   }
 
   .gms-seg-group {
@@ -480,9 +480,9 @@
   }
 
   .gms-seg-btn.is-active {
-    background: var(--surface-elevated);
+    background: light-dark(var(--surface-panel), var(--surface-elevated));
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
+    box-shadow: var(--shadow-sm);
   }
 
   .gms-timeline-meta {
@@ -535,7 +535,6 @@
   .gms-zoom-btn.is-active {
     background: color-mix(in oklab, var(--accent-primary) 22%, var(--surface-elevated));
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .gms-minimap-wrap {

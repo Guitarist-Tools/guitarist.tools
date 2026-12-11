@@ -768,7 +768,14 @@ export function Tone3000Modal({
   }
 
   return (
-    <ModalDialog open={open} title="TONE3000 Library" size="xl" onClose={handleClose}>
+    <ModalDialog
+      open={open}
+      title="TONE3000 Library"
+      size="xl"
+      scrollMode="inner"
+      dialogClassName={styles.t3kDialog}
+      onClose={handleClose}
+    >
       <div className={styles.shell}>
         <p className="sr-only" role="status" aria-live="polite">
           {statusMessage}

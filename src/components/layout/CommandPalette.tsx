@@ -190,6 +190,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     <ModalDialog
       open={open}
       title={t('palette.title')}
+      scrollMode="inner"
       onClose={handleClose}
       footer={
         <div className={styles.hintRow}>

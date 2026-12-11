@@ -198,6 +198,8 @@
     font-weight: var(--weight-medium);
     color: var(--text-secondary);
     line-height: 1.2;
+    white-space: nowrap;
+    flex-shrink: 0;
     transition: background-color var(--duration-fast) var(--ease-standard),
       color var(--duration-fast) var(--ease-standard);
   }
@@ -207,10 +209,10 @@
   }
 
   .segmentActive {
-    background: var(--surface-raised);
+    background: light-dark(var(--surface-panel), var(--surface-raised));
     color: var(--text-primary);
     font-weight: var(--weight-medium);
-    box-shadow: var(--surface-highlight);
+    box-shadow: light-dark(var(--shadow-sm), var(--surface-highlight));
   }
 
   @media (max-width: 640px) {
@@ -298,6 +300,7 @@
     padding: var(--space-4);
     overflow-y: auto;
     overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
@@ -305,6 +308,16 @@
 
   .modalBody > * {
     flex-shrink: 0;
+  }
+
+  .modalBodyInner {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    padding: var(--space-4);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
   }
 
   .modalFooter {
@@ -318,6 +331,44 @@
     padding-inline: var(--space-4);
     border-block-start: 1px solid var(--border-subtle);
     background: var(--surface-rail);
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .modalBodyInner {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .modalBodyInner > * {
+      flex-shrink: 0;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .modal,
+    .modalWide {
+      max-block-size: calc(94dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      max-inline-size: calc(
+        100vi - var(--space-4) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+      );
+    }
+
+    .modalHeader {
+      padding-block: var(--space-2);
+      padding-inline: var(--space-3);
+    }
+
+    .modalBody,
+    .modalBodyInner {
+      padding: var(--space-3);
+      gap: var(--space-3);
+    }
+
+    .modalFooter {
+      padding-block: var(--space-2);
+      padding-inline: var(--space-3);
+    }
   }
 
   @media (pointer: coarse) {

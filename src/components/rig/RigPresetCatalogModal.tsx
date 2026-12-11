@@ -114,13 +114,15 @@ export function RigPresetCatalogModal({
       open={open}
       title="Rig Preset Catalog"
       size="xl"
+      scrollMode="inner"
+      dialogClassName={styles.catalogDialog}
       onClose={handleClose}
       footer={
         <>
           <span className={styles.footerSummary}>
-            Showing {filteredRigs.length} of {rigs.length} rigs · Click Preview to audition any tone
+            Showing {filteredRigs.length} of {rigs.length} rigs · Tap Preview to audition
           </span>
-          <Button variant="secondary" size="sm" onClick={handleClose}>
+          <Button variant="secondary" size="md" onClick={handleClose}>
             Close
           </Button>
         </>
@@ -137,7 +139,7 @@ export function RigPresetCatalogModal({
               type="search"
               className={styles.searchInput}
               value={query}
-              placeholder="Search presets by name, amp, pedal, or cabinet…"
+              placeholder="Search presets, amps, pedals…"
               aria-label="Search rig presets"
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -257,6 +259,7 @@ export function RigPresetCatalogModal({
                           variant={isActive ? 'secondary' : 'primary'}
                           size="sm"
                           icon={isActive ? 'check' : 'tune'}
+                          className={styles.loadRigBtn}
                           aria-label={`Load ${rig.name}`}
                           onClick={() => handlePick(rig)}
                         >

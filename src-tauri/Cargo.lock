@@ -1444,6 +1444,7 @@ dependencies = [
  "tar",
  "tauri",
  "tauri-build",
+ "webkit2gtk",
  "zip",
 ]
 

@@ -3,6 +3,8 @@ mod audio_decode;
 mod dropped_files;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod jam;
+#[cfg(any(test, target_os = "linux"))]
+mod linux_media;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod mobile_stubs;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -1012,6 +1014,12 @@ pub fn run() {
             }
             #[cfg(any(target_os = "ios", target_os = "android"))]
             let _ = &tracks_manager_for_boot;
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main")
+                && let Err(error) = window.with_webview(linux_media::configure)
+            {
+                eprintln!("Unable to enable camera and microphone capture: {error}");
+            }
             Ok(())
         })
         .manage(core_audio_engine)

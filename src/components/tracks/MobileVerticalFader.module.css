@@ -227,6 +227,14 @@
     color: #09090b;
   }
 
+  @media (max-width: 400px) {
+    .channel {
+      flex: 1 0 2.95rem;
+      min-inline-size: 2.85rem;
+      padding: 0.4rem 0.18rem 0.4rem;
+    }
+  }
+
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .channel {
       gap: 0.24rem;

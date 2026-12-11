@@ -50,6 +50,20 @@
     font-size: var(--text-sm);
     color: var(--text-secondary);
     white-space: nowrap;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .field select {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .webCompactNote {
+    margin: 0;
+    font-size: var(--text-xs);
+    line-height: 1.4;
+    color: var(--text-muted);
   }
 
   .trim,

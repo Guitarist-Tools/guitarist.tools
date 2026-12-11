@@ -802,11 +802,6 @@
       padding: var(--space-2);
     }
 
-    .searchWrap {
-      inline-size: 100%;
-      min-inline-size: 0;
-    }
-
     .folderGrid,
     .tabGrid {
       grid-template-columns: 1fr;
@@ -885,6 +880,29 @@
     .editorHeader {
       padding: var(--space-1) var(--space-2);
       gap: var(--space-1);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .searchWrap {
+      inline-size: 100%;
+      min-inline-size: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .newFolderSmallBtn,
+    .driveSpecialBtn,
+    .treeSelectBtn,
+    .crumbBtn,
+    .searchWrap input {
+      min-block-size: var(--target-size);
+    }
+
+    .treeChevronBtn,
+    .iconBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
     }
   }
 }

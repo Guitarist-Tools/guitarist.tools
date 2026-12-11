@@ -31,6 +31,7 @@ import {
   loadNativeAudioPrefs,
   type NativeAudioDeviceList,
 } from '../../audio/nativeRhythmBridge';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n, type TranslateFn } from '../../i18n/useI18n';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
@@ -140,7 +141,11 @@ function useAudioInventory(): AudioInventory {
 /** Desktop live play-through: guitar → native NAM amp + cab → interface outputs. */
 export function LiveInputPanel({ board }: { board: PedalboardConfig }) {
   const { t } = useI18n();
+  const isPhone = useIsPhone();
   if (!isTauriRuntime()) {
+    if (isPhone) {
+      return <p className={styles.webCompactNote}>{t('rig.live.desktopOnly')}</p>;
+    }
     return (
       <Card>
         <p className={styles.alert}>{t('rig.live.desktopOnly')}</p>

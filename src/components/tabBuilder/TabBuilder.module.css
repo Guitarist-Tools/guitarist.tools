@@ -1737,6 +1737,7 @@
 
   .gpInlineInputRow {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.35rem;
   }
@@ -2393,6 +2394,22 @@
 
     .mobileToolsGrid {
       grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @media (pointer: coarse) {
+    .trackSelectBtn,
+    .addTrackBtn,
+    .gpSelectField select,
+    .gpTextInput {
+      min-block-size: var(--target-size);
+      height: auto;
+    }
+
+    .trackMsBtn,
+    .trackDeleteBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
     }
   }
 }

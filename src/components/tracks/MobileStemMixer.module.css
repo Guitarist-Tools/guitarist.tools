@@ -33,15 +33,31 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 2.5rem;
-    block-size: 2.5rem;
-    min-block-size: 2.5rem;
+    inline-size: max(2.5rem, var(--target-size));
+    block-size: max(2.5rem, var(--target-size));
+    min-block-size: max(2.5rem, var(--target-size));
     border-radius: 999px;
     border: 0;
     background: transparent;
     color: var(--text-primary);
     cursor: pointer;
     flex-shrink: 0;
+  }
+
+  .audioStatusBanner {
+    padding: 0.35rem 0.65rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-panel);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    text-align: center;
+  }
+
+  .audioStatusError {
+    border-color: color-mix(in oklab, var(--status-danger) 55%, var(--border-subtle));
+    background: var(--status-danger-soft);
+    color: var(--status-danger);
   }
 
   .portraitHeaderActions {
@@ -130,8 +146,7 @@
     align-items: center;
     gap: 0.25rem;
     padding: 0.25rem 0.65rem;
-    block-size: 2.1rem;
-    min-block-size: 2.1rem;
+    min-block-size: max(2.1rem, var(--target-size));
     border-radius: 999px;
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
@@ -176,6 +191,18 @@
     display: flex;
     align-items: center;
     gap: 0.4rem;
+  }
+
+  @media (max-width: 430px) {
+    .timelineSection {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0.35rem;
+    }
+
+    .loopPins {
+      justify-content: flex-end;
+    }
   }
 
   .loopPins {
@@ -266,7 +293,7 @@
     justify-content: center;
     gap: 0.25rem;
     justify-self: start;
-    min-block-size: 2.4rem;
+    min-block-size: max(2.4rem, var(--target-size));
     padding-inline: 0.65rem;
     border-radius: 999px;
     border: 1px solid var(--border-subtle);
@@ -419,6 +446,7 @@
   }
 
   .sheetResetBtn {
+    min-block-size: max(2rem, var(--target-size));
     padding: 0.35rem 0.65rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);

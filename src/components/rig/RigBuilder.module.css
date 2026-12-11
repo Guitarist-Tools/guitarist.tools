@@ -587,7 +587,7 @@
     font-size: var(--text-sm);
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .headerTitleGroup {
       display: flex;
       flex-direction: column;
@@ -642,12 +642,70 @@
 
     .boardCase {
       padding: var(--space-3);
-      gap: var(--space-3);
+      gap: var(--space-2);
     }
 
     .railTrack {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scroll-snap-type: x proximity;
+      -webkit-overflow-scrolling: touch;
       padding: 0.75rem;
-      gap: 0.75rem;
+      gap: 0.65rem;
+    }
+
+    .railTrack > * {
+      flex-shrink: 0;
+      scroll-snap-align: start;
+    }
+
+    .signalArrow {
+      flex-shrink: 0;
+    }
+
+    .addBlockSlot {
+      flex-shrink: 0;
+    }
+
+    .inspectorHeader {
+      gap: var(--space-2);
+      padding-block-end: var(--space-2);
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .header {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding-block-end: var(--space-2);
+    }
+
+    .titleRow {
+      justify-content: flex-start;
+    }
+
+    .title {
+      font-size: var(--text-lg);
+    }
+
+    .headerActions {
+      display: inline-flex;
+      flex-wrap: nowrap;
+      flex-shrink: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .knobRange {
+      --slider-thumb-size: 1.35rem;
+      min-block-size: var(--target-size);
+      block-size: var(--target-size);
+    }
+
+    .rigPickerSelect {
+      min-block-size: var(--target-size);
     }
   }
 }

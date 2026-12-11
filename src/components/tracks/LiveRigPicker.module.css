@@ -196,8 +196,9 @@
 
   .rowTitleLine {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.25rem 0.35rem;
     min-inline-size: 0;
     max-inline-size: 100%;
   }
@@ -249,7 +250,7 @@
     padding-block-start: var(--space-1);
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .searchRow {
       position: sticky;
       inset-block-start: 0;
@@ -264,9 +265,13 @@
       max-block-size: none;
       overflow-y: visible;
     }
+
+    .footerRow {
+      display: flex;
+    }
   }
 
-  @media (min-width: 641px) {
+  @media (min-width: 641px) and (min-height: 501px) {
     .footerRow {
       display: none;
     }

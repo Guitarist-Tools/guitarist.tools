@@ -970,4 +970,21 @@
     border-block-start: 1px solid var(--border-subtle);
     margin: 0.2rem 0.25rem;
   }
+
+  @media (pointer: coarse) {
+    .stompSwitchArea {
+      min-block-size: var(--target-size);
+    }
+
+    .ampPowerSwitch::after,
+    .cabBypassBtn::after {
+      content: '';
+      position: absolute;
+      inset: -0.65rem;
+    }
+
+    .rigContextItem {
+      min-block-size: var(--target-size);
+    }
+  }
 }

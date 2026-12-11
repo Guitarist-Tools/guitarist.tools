@@ -248,12 +248,12 @@
     }
 
     .rigBtn {
-      min-block-size: 2.25rem;
+      min-block-size: max(2.25rem, var(--target-size));
       padding-inline: 0.6rem;
     }
 
     .syncIconBtn {
-      min-block-size: 2.25rem;
+      min-block-size: max(2.25rem, var(--target-size));
       padding-inline: 0.7rem;
     }
 

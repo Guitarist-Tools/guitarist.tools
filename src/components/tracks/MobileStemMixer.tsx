@@ -170,6 +170,7 @@ export function MobileStemMixer({
     displayMeta.artist,
     bpmNum ? `${bpmNum} BPM` : null,
     job.dominant_beats_per_bar ? `${job.dominant_beats_per_bar}/4` : null,
+    liveRig.activeRig ? liveRig.activeRig.name : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -263,6 +264,16 @@ export function MobileStemMixer({
             <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
           </button>
         </div>
+
+        {(audio.loadError || audio.isLoading) && (
+          <div
+            className={`${styles.audioStatusBanner} ${audio.loadError ? styles.audioStatusError : ''}`}
+            role={audio.loadError ? 'alert' : 'status'}
+            aria-live="polite"
+          >
+            {audio.loadError ?? 'Decoding stems…'}
+          </div>
+        )}
       </header>
 
       <section className={styles.faderRack} aria-label="Stem faders">

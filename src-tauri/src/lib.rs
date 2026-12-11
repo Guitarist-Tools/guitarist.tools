@@ -892,6 +892,7 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            let _ = rig_core::mobile_audio::configure_playback_session();
             let config_dir = app
                 .path()
                 .app_config_dir()

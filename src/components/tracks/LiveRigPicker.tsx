@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { TabPlaybackEngine } from '../../audio/guitarSynth';
 import { useLiveSongRig } from '../../audio/liveSongRigController';
+import type { SavedRigPreset } from '../../domain/pedalboard';
 import { filterAndSortRigs, matchesBypassQuery, summarizeRigTone } from '../../domain/rigSearch';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePractice } from '../../state/store';
@@ -15,7 +17,8 @@ export interface LiveRigPickerProps {
 
 /**
  * Adaptive NAM play-through rig selector (bottom sheet on phones, modal on desktop)
- * with instant Bypass (amp modeler / direct interface), fuzzy search, and A–Z ordering.
+ * with instant Bypass (amp modeler / direct interface), fuzzy search, A–Z ordering,
+ * and 1-tap riff preview so guitarists can audition how each NAM rig sounds.
  */
 export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
   const isPhone = useIsPhone();
@@ -23,6 +26,74 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
   const { data } = usePractice();
   const liveRig = useLiveSongRig(data.savedRigs);
   const [query, setQuery] = useState('');
+  const [previewingRigId, setPreviewingRigId] = useState<string | null>(null);
+  const previewEngineRef = useRef<TabPlaybackEngine | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
+
+  const stopPreviewAudio = () => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    previewEngineRef.current?.stop();
+  };
+
+  const stopPreview = () => {
+    stopPreviewAudio();
+    setPreviewingRigId(null);
+  };
+
+  useEffect(() => {
+    if (!open) {
+      stopPreviewAudio();
+    }
+  }, [open]);
+
+  const activePreviewRigId = open ? previewingRigId : null;
+
+  useEffect(() => {
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+      previewEngineRef.current?.dispose();
+      previewEngineRef.current = null;
+    };
+  }, []);
+
+  const handlePreviewRig = (rig: SavedRigPreset) => {
+    if (activePreviewRigId === rig.id) {
+      stopPreview();
+      return;
+    }
+    stopPreview();
+    let engine = previewEngineRef.current;
+    if (!engine) {
+      engine = new TabPlaybackEngine();
+      previewEngineRef.current = engine;
+    }
+    engine.configure({
+      bars: [],
+      baseBpm: 120,
+      speedRatio: 1.0,
+      pedalboard: rig.board,
+      volume: 0.85,
+      loopEnabled: false,
+      loopRange: null,
+    });
+    setPreviewingRigId(rig.id);
+    if (rig.board.voicing === 'bass' || rig.voicing === 'bass') {
+      engine.auditionBassGroove();
+    } else if (/clean|jazz|ambient|twang|twin|acoustic/i.test(`${rig.name} ${rig.tagline}`)) {
+      engine.auditionCleanChord();
+    } else {
+      engine.auditionMetalRiff();
+    }
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      setPreviewingRigId((cur) => (cur === rig.id ? null : cur));
+    }, 2600);
+  };
 
   const filteredRigs = useMemo(
     () => filterAndSortRigs(data.savedRigs, query),
@@ -31,6 +102,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
   const showBypass = useMemo(() => matchesBypassQuery(query), [query]);
 
   const handleClose = () => {
+    stopPreview();
     setQuery('');
     onClose();
   };
@@ -90,86 +162,109 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
 
       {!liveRig.isNativeAvailable && (
         <p className={styles.webNote}>
-          Real-time NAM audio play-through runs in the native Desktop &amp; iOS apps.
+          Real-time NAM audio play-through runs in the native Desktop &amp; iOS apps. Tap the play
+          icon on any rig to preview its tone.
         </p>
       )}
 
-      <div className={styles.list} role="listbox" aria-label="Play-through rigs">
+      <div className={styles.list} role="list" aria-label="Play-through rigs">
         {showBypass && (
-          <button
-            type="button"
-            role="option"
-            aria-selected={liveRig.isBypass}
-            className={`${styles.row} ${liveRig.isBypass ? styles.rowActive : ''}`}
-            onClick={() => {
-              void liveRig.selectBypass();
-              handleClose();
-            }}
+          <div
+            role="listitem"
+            className={`${styles.rowShell} ${liveRig.isBypass ? styles.rowActive : ''}`}
           >
-            <span className={`material-symbols-outlined ${styles.rowIcon}`} aria-hidden="true">
-              hearing
-            </span>
-            <span className={styles.rowCopy}>
-              <span className={styles.rowTitleLine}>
-                <span className={styles.rowTitle}>Bypass (Amp Modeler / Direct)</span>
-                {liveRig.isBypass && <Badge tone="neutral">Active</Badge>}
-              </span>
-              <span className={styles.rowSub}>
-                No NAM processing — hear your amp modeler or audio interface directly
-              </span>
-            </span>
-            {liveRig.isBypass && (
-              <span className={`material-symbols-outlined ${styles.checkIcon}`} aria-hidden="true">
-                check
-              </span>
-            )}
-          </button>
-        )}
-
-        {filteredRigs.map((rig) => {
-          const isSelected = liveRig.selectedRigId === rig.id;
-          return (
             <button
-              key={rig.id}
               type="button"
-              role="option"
-              aria-selected={isSelected}
-              className={`${styles.row} ${isSelected ? styles.rowActive : ''}`}
+              aria-pressed={liveRig.isBypass}
+              className={styles.rowMainBtn}
               onClick={() => {
-                void liveRig.selectRig(rig).then((outcome) => {
-                  if (outcome === 'live' || outcome === 'web') {
-                    handleClose();
-                  }
-                });
+                void liveRig.selectBypass();
+                handleClose();
               }}
             >
               <span className={`material-symbols-outlined ${styles.rowIcon}`} aria-hidden="true">
-                speaker
+                hearing
               </span>
               <span className={styles.rowCopy}>
                 <span className={styles.rowTitleLine}>
-                  <span className={styles.rowTitle}>{rig.name}</span>
-                  {!rig.isFactory && <Badge tone="accent">Custom</Badge>}
-                  {isSelected && liveRig.isLive && (
-                    <Badge tone="success">
-                      {liveRig.latencyMs !== null
-                        ? `Live · ${liveRig.latencyMs.toFixed(1)} ms`
-                        : 'Live'}
-                    </Badge>
-                  )}
-                  {isSelected && liveRig.isConnecting && <Badge tone="info">Starting…</Badge>}
+                  <span className={styles.rowTitle}>Bypass (Amp Modeler / Direct)</span>
+                  {liveRig.isBypass && <Badge tone="neutral">Active</Badge>}
                 </span>
-                <span className={styles.rowSub}>{summarizeRigTone(rig)}</span>
+                <span className={styles.rowSub}>
+                  No NAM processing — hear your amp modeler or audio interface directly
+                </span>
               </span>
-              {isSelected && (
-                <span
-                  className={`material-symbols-outlined ${styles.checkIcon}`}
-                  aria-hidden="true"
-                >
+              {liveRig.isBypass && (
+                <span className={`material-symbols-outlined ${styles.checkIcon}`} aria-hidden="true">
                   check
                 </span>
               )}
             </button>
+          </div>
+        )}
+
+        {filteredRigs.map((rig) => {
+          const isSelected = liveRig.selectedRigId === rig.id;
+          const isPreviewing = activePreviewRigId === rig.id;
+          return (
+            <div
+              key={rig.id}
+              role="listitem"
+              className={`${styles.rowShell} ${isSelected ? styles.rowActive : ''}`}
+            >
+              <button
+                type="button"
+                aria-pressed={isSelected}
+                className={styles.rowMainBtn}
+                onClick={() => {
+                  stopPreview();
+                  void liveRig.selectRig(rig).then((outcome) => {
+                    if (outcome === 'live' || outcome === 'web') {
+                      handleClose();
+                    }
+                  });
+                }}
+              >
+                <span className={`material-symbols-outlined ${styles.rowIcon}`} aria-hidden="true">
+                  speaker
+                </span>
+                <span className={styles.rowCopy}>
+                  <span className={styles.rowTitleLine}>
+                    <span className={styles.rowTitle}>{rig.name}</span>
+                    {!rig.isFactory && <Badge tone="accent">Custom</Badge>}
+                    {isSelected && liveRig.isLive && (
+                      <Badge tone="success">
+                        {liveRig.latencyMs !== null
+                          ? `Live · ${liveRig.latencyMs.toFixed(1)} ms`
+                          : 'Live'}
+                      </Badge>
+                    )}
+                    {isSelected && liveRig.isConnecting && <Badge tone="info">Starting…</Badge>}
+                  </span>
+                  <span className={styles.rowSub}>{summarizeRigTone(rig)}</span>
+                </span>
+                {isSelected && (
+                  <span
+                    className={`material-symbols-outlined ${styles.checkIcon}`}
+                    aria-hidden="true"
+                  >
+                    check
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                className={`${styles.previewBtn} ${isPreviewing ? styles.previewBtnActive : ''}`}
+                aria-label={isPreviewing ? `Stop preview for ${rig.name}` : `Preview ${rig.name}`}
+                title="Audition this rig"
+                onClick={() => handlePreviewRig(rig)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {isPreviewing ? 'stop' : 'play_arrow'}
+                </span>
+              </button>
+            </div>
           );
         })}
 

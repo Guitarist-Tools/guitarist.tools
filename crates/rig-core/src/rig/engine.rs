@@ -1234,6 +1234,7 @@ fn open_rig_streams(
     };
     let candidates = buffer_fallback_candidates(initial_buf_size, initial_frames);
 
+    let mobile_safe_output = mobile_session.is_usb_audio || mobile_session.output_is_headphones;
     let mut last_err = String::from("Could not open audio streams.");
     for (buf_size, buffer_frames) in candidates {
         match try_open_stream_pair(
@@ -1245,6 +1246,7 @@ fn open_rig_streams(
             &out_spec,
             buf_size,
             buffer_frames,
+            mobile_safe_output,
             cfg,
             meters,
             garbage_tx.clone(),
@@ -1274,6 +1276,7 @@ fn try_open_stream_pair(
     out_spec: &crate::devices::ResolvedStreamSpec,
     buf_size: cpal::BufferSize,
     buffer_frames: u32,
+    mobile_safe_output: bool,
     cfg: &LiveRigStartConfig,
     meters: &Arc<Meters>,
     garbage_tx: Sender<Garbage>,
@@ -1341,7 +1344,7 @@ fn try_open_stream_pair(
     let status = LiveRigStatus {
         running: true,
         driver_id: "native".into(),
-        input_is_interface: is_guitar_interface_or_modeler(in_name),
+        input_is_interface: mobile_safe_output || is_guitar_interface_or_modeler(in_name),
         input_device: Some(in_selection),
         output_device: Some(out_selection),
         sample_rate: sr,

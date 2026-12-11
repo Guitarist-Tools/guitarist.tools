@@ -11,6 +11,7 @@
     display: flex;
     align-items: center;
     inline-size: 100%;
+    flex-shrink: 0;
   }
 
   .searchIcon {
@@ -70,6 +71,7 @@
     border-radius: var(--radius-sm);
     border: 1px solid color-mix(in oklab, var(--status-warning) 45%, var(--border-subtle));
     background: var(--status-warning-soft);
+    flex-shrink: 0;
   }
 
   .statusDanger {
@@ -90,35 +92,33 @@
     font-size: var(--text-xs);
     color: var(--text-muted);
     line-height: 1.4;
+    flex-shrink: 0;
   }
 
   .list {
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
-    max-block-size: min(22rem, 52dvh);
+    gap: 0.35rem;
+    max-block-size: min(22rem, 48dvh);
     overflow-y: auto;
     overscroll-behavior: contain;
+    padding-block-end: var(--space-1);
   }
 
-  .row {
+  .rowShell {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
     inline-size: 100%;
-    min-block-size: max(3rem, var(--target-size));
-    padding: var(--space-2) var(--space-3);
+    flex-shrink: 0;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--surface-sunken);
-    color: var(--text-primary);
-    text-align: start;
-    cursor: pointer;
+    overflow: hidden;
     transition: background-color var(--duration-fast) var(--ease-standard),
       border-color var(--duration-fast) var(--ease-standard);
   }
 
-  .row:hover {
+  .rowShell:hover {
     background: var(--surface-elevated);
     border-color: var(--border-strong);
   }
@@ -126,6 +126,54 @@
   .rowActive {
     border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-strong));
     background: color-mix(in oklab, var(--accent-primary) 11%, var(--surface-panel));
+  }
+
+  .rowMainBtn {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: max(3rem, var(--target-size));
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .previewBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 0;
+    margin-inline-end: var(--space-2);
+    inline-size: max(2.25rem, var(--target-size));
+    block-size: max(2.25rem, var(--target-size));
+    min-inline-size: max(2.25rem, var(--target-size));
+    min-block-size: max(2.25rem, var(--target-size));
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-panel);
+    color: var(--text-secondary);
+    --icon-size: 1.15rem;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease,
+      color var(--duration-fast) ease;
+  }
+
+  .previewBtn:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .previewBtnActive {
+    border-color: var(--accent-primary);
+    background: color-mix(in oklab, var(--accent-primary) 16%, var(--surface-panel));
+    color: var(--accent-primary);
   }
 
   .rowIcon {
@@ -186,7 +234,25 @@
   .footerRow {
     display: flex;
     justify-content: flex-start;
+    flex-shrink: 0;
     padding-block-start: var(--space-1);
+  }
+
+  @media (max-width: 640px) {
+    .searchRow {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: var(--surface-panel);
+      padding-block: var(--space-1);
+    }
+
+    /* Let MobileActionSheet.scrollBody be the single native-momentum scroller on phones
+       so the last rig row and footer button are never trapped under a nested scroll fold. */
+    .list {
+      max-block-size: none;
+      overflow-y: visible;
+    }
   }
 
   @media (min-width: 641px) {

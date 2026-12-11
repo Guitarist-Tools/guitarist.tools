@@ -13,7 +13,7 @@ const DYNAMIC_VELOCITY_MAP: Record<DynamicLevel, number> = {
   fff: 1.38,
 };
 import { createDefaultPedalboard, type PedalboardConfig } from '../domain/pedalboard';
-import { getSharedAudioContext } from './audioContext';
+import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
 import { triggerMetronomeClick } from './clickSynth';
 import { getGuitarDiSampleBank, type GuitarDiSampleBank } from './guitarSampleBank';
 import type { InstrumentFamily } from '../domain/modes/types';
@@ -610,9 +610,13 @@ export class TabPlaybackEngine {
     const session = ++this.startSessionId;
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
+    unlockAudioContextSynchronously(this.ctx);
     void (async () => {
-      if (this.ctx?.state === 'suspended') await this.ctx.resume();
-      await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
+      if (this.ctx && this.ctx.state !== 'running') await this.ctx.resume().catch(() => {});
+      await Promise.all([
+        this.awaitWithCap(this.chain?.waitUntilReady(), 2500),
+        this.awaitWithCap(this.sampleBank?.preload(), 900),
+      ]);
       if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.008);
       const t0 = this.ctx.currentTime + 0.06;
@@ -629,9 +633,13 @@ export class TabPlaybackEngine {
     const session = ++this.startSessionId;
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
+    unlockAudioContextSynchronously(this.ctx);
     void (async () => {
-      if (this.ctx?.state === 'suspended') await this.ctx.resume();
-      await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
+      if (this.ctx && this.ctx.state !== 'running') await this.ctx.resume().catch(() => {});
+      await Promise.all([
+        this.awaitWithCap(this.chain?.waitUntilReady(), 2500),
+        this.awaitWithCap(this.sampleBank?.preload(), 900),
+      ]);
       if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.008);
       const t0 = this.ctx.currentTime + 0.06;
@@ -658,9 +666,10 @@ export class TabPlaybackEngine {
     const session = ++this.startSessionId;
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
+    unlockAudioContextSynchronously(this.ctx);
     void (async () => {
-      if (this.ctx?.state === 'suspended') await this.ctx.resume();
-      await this.chain?.waitUntilReady();
+      if (this.ctx && this.ctx.state !== 'running') await this.ctx.resume().catch(() => {});
+      await this.awaitWithCap(this.chain?.waitUntilReady(), 2500);
       if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.008);
       const t0 = this.ctx.currentTime + 0.06;
@@ -688,6 +697,14 @@ export class TabPlaybackEngine {
         );
       }
     })();
+  }
+
+  private async awaitWithCap(promise: Promise<unknown> | undefined, maxMs: number): Promise<void> {
+    if (!promise) return;
+    await Promise.race([
+      promise.catch(() => undefined),
+      new Promise<void>((resolve) => window.setTimeout(resolve, maxMs)),
+    ]);
   }
 
   /**

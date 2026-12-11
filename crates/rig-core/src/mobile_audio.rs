@@ -30,6 +30,7 @@ pub struct MobileSessionTelemetry {
     pub active_input_name: String,
     pub active_output_name: String,
     pub is_usb_audio: bool,
+    pub output_is_headphones: bool,
 }
 
 /// Computes the preferred `AVAudioSession` I/O buffer duration in seconds for a frame target.
@@ -57,6 +58,16 @@ pub fn is_ios_external_interface_port(port_type: &str) -> bool {
         || lower.contains("lineout")
         || lower.contains("pci")
         || lower.contains("avb")
+}
+
+/// Classifies whether an iOS output `AVAudioSessionPort` type is isolated from the built-in mic
+/// (headphones, headset, Bluetooth, USB interface, or line-out) so live rig output is feedback-safe.
+pub fn is_ios_headphones_output_port(port_type: &str) -> bool {
+    let lower = port_type.to_ascii_lowercase();
+    lower.contains("headphone")
+        || lower.contains("headset")
+        || lower.contains("bluetooth")
+        || is_ios_external_interface_port(&lower)
 }
 
 /// Raw iOS audio route port descriptor decoupled from Objective-C for pure unit testing.
@@ -150,13 +161,14 @@ fn pick_ios_recommended(devices: &[CatalogAudioDevice]) -> Option<String> {
 mod ios_session {
     use objc2_avf_audio::{
         AVAudioSession, AVAudioSessionCategoryOptions, AVAudioSessionCategoryPlayAndRecord,
-        AVAudioSessionModeMeasurement, AVAudioSessionPortDescription,
+        AVAudioSessionCategoryPlayback, AVAudioSessionModeDefault, AVAudioSessionModeMeasurement,
+        AVAudioSessionPortDescription,
     };
 
     use super::{
         AudioDeviceCatalog, IosRoutePort, MobileAudioSessionConfig, MobileSessionTelemetry,
-        build_ios_port_catalog, is_ios_external_interface_port, preferred_io_buffer_duration_secs,
-        secs_to_frames,
+        build_ios_port_catalog, is_ios_external_interface_port, is_ios_headphones_output_port,
+        preferred_io_buffer_duration_secs, secs_to_frames,
     };
 
     fn port_to_descriptor(port: &AVAudioSessionPortDescription, is_active: bool) -> IosRoutePort {
@@ -178,6 +190,25 @@ mod ios_session {
         }
     }
 
+    pub fn configure_playback() -> Result<(), String> {
+        // SAFETY: `AVAudioSession::sharedInstance` and category setters are thread-safe AVFAudio APIs.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            let category = AVAudioSessionCategoryPlayback
+                .ok_or_else(|| "AVAudioSessionCategoryPlayback unavailable".to_string())?;
+            let mode = AVAudioSessionModeDefault
+                .ok_or_else(|| "AVAudioSessionModeDefault unavailable".to_string())?;
+            let options = AVAudioSessionCategoryOptions::MixWithOthers;
+            session
+                .setCategory_mode_options_error(category, mode, options)
+                .map_err(|e| format!("Failed to set iOS playback AVAudioSession: {e}"))?;
+            session
+                .setActive_error(true)
+                .map_err(|e| format!("Failed to activate iOS playback AVAudioSession: {e}"))?;
+            Ok(())
+        }
+    }
+
     pub fn configure(cfg: MobileAudioSessionConfig<'_>) -> Result<MobileSessionTelemetry, String> {
         // SAFETY: `AVAudioSession::sharedInstance` and its configuration setters are thread-safe
         // Apple AVFAudio APIs returning typed `Result<(), Retained<NSError>>`.
@@ -187,8 +218,12 @@ mod ios_session {
                 .ok_or_else(|| "AVAudioSessionCategoryPlayAndRecord unavailable".to_string())?;
             let mode = AVAudioSessionModeMeasurement
                 .ok_or_else(|| "AVAudioSessionModeMeasurement unavailable".to_string())?;
+            // Include `MixWithOthers` so native `cpal` streams (Live NAM Rig / Exercises) and
+            // WKWebView Web Audio (Song Stem Playback / Audition Riff) play simultaneously without
+            // interrupting each other's AudioContext.
             let options = AVAudioSessionCategoryOptions::DefaultToSpeaker
-                | AVAudioSessionCategoryOptions::AllowBluetoothA2DP;
+                | AVAudioSessionCategoryOptions::AllowBluetoothA2DP
+                | AVAudioSessionCategoryOptions::MixWithOthers;
 
             session
                 .setCategory_mode_options_error(category, mode, options)
@@ -318,9 +353,15 @@ mod ios_session {
                     )
                 },
             );
-            let active_output_name = first_out.map_or_else(
-                || "iOS Audio Output".to_string(),
-                |p| p.portName().to_string(),
+            let (active_output_name, output_is_headphones) = first_out.map_or_else(
+                || ("iOS Audio Output".to_string(), false),
+                |p| {
+                    let ptype = p.portType().to_string();
+                    (
+                        p.portName().to_string(),
+                        is_ios_headphones_output_port(&ptype),
+                    )
+                },
             );
 
             MobileSessionTelemetry {
@@ -333,8 +374,22 @@ mod ios_session {
                 active_input_name,
                 active_output_name,
                 is_usb_audio,
+                output_is_headphones,
             }
         }
+    }
+}
+
+/// Configures the mobile OS audio session for media playback at launch so Web Audio
+/// (Audition Riff, Song Stems, Metronome) remains audible even when the hardware silent switch is on.
+pub fn configure_playback_session() -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        ios_session::configure_playback()
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        Ok(())
     }
 }
 
@@ -427,5 +482,13 @@ mod tests {
         assert_eq!(catalog.inputs[0].name, "HX Stomp");
         assert!(catalog.inputs[0].is_audio_interface);
         assert_eq!(catalog.inputs[0].direction, "duplex");
+    }
+
+    #[test]
+    fn detects_ios_headphones_and_usb_outputs_for_feedback_safe_monitoring() {
+        assert!(is_ios_headphones_output_port("Headphones"));
+        assert!(is_ios_headphones_output_port("BluetoothA2DPOutput"));
+        assert!(is_ios_headphones_output_port("USBAudio"));
+        assert!(!is_ios_headphones_output_port("Speaker"));
     }
 }

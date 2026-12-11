@@ -201,6 +201,8 @@ export class NamNodeController {
               });
             }
           } else if (msg.type === 'error') {
+            for (const resolve of this.pendingResolvers.values()) resolve(false);
+            this.pendingResolvers.clear();
             this.onStatusChange?.({ state: 'error', message: msg.message });
           }
         };

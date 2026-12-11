@@ -13,6 +13,7 @@ import {
   type PedalTypeId,
 } from '../../domain/pedalboard';
 import { findBundledNamProfile } from '../../domain/namBuiltins';
+import type { RigAuditionControls } from '../../audio/guitarSynth';
 import { useI18n } from '../../i18n/useI18n';
 import { Button, ModalDialog } from '../ui/Primitives';
 import { AddBlockModal } from './AddBlockModal';
@@ -39,6 +40,7 @@ interface DropTargetState {
 interface RigBoardViewProps {
   board: PedalboardConfig;
   namStatus: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
+  auditionControls?: RigAuditionControls;
   onChangeBoard: (next: PedalboardConfig) => void;
 }
 
@@ -46,7 +48,7 @@ interface RigBoardViewProps {
  * Tactile dual-rail studio rig rack featuring realistic HTML/CSS Amplifier Head, 4×12 / 2×12 Speaker
  * Cabinet, and 14 iconic guitar pedals. Right-clicking any block opens the contextual menu (including Delete).
  */
-export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewProps) {
+export function RigBoardView({ board, namStatus, auditionControls, onChangeBoard }: RigBoardViewProps) {
   const { t } = useI18n();
   const [selectedBlock, setSelectedBlock] = useState<SelectedRigBlock>({ kind: 'nam-amp' });
   const [addModalSlot, setAddModalSlot] = useState<PedalSlotPosition | null>(null);
@@ -381,7 +383,9 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
         board={board}
         selectedBlock={resolvedSelection}
         namStatus={namStatus}
+        auditionControls={auditionControls}
         onChangeBoard={onChangeBoard}
+        onRequestDeletePedal={(pedalId, label) => setPendingDelete({ pedalId, label })}
       />
 
       <AddBlockModal
@@ -410,17 +414,17 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
         onClose={() => setPendingDelete(null)}
         footer={
           <>
-            <Button variant="danger" onClick={handleConfirmDeletePedal}>
-              Delete Block
-            </Button>
             <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
               Cancel
+            </Button>
+            <Button variant="danger" onClick={handleConfirmDeletePedal}>
+              Delete Block
             </Button>
           </>
         }
       >
         <p className={styles.subtitle}>
-          Remove <strong>{pendingDelete?.label}</strong> from the current rig signal chain?
+          Are you sure you want to remove <strong>{pendingDelete?.label}</strong> from the current rig signal chain?
         </p>
       </ModalDialog>
     </>

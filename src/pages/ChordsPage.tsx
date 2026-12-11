@@ -153,11 +153,19 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
               <option value="dm-f">Dm/F</option>
               <option value="minor-ii-v">F♯m · iiø–V</option>
             </optgroup>
-            {saved && <option value="delete">{t('chords.delete')}</option>}
           </select>
           <Button size="sm" variant="primary" icon="save" onClick={save} disabled={saved && !edits}>
             {saved && !edits ? t('common.saved') : t('common.save')}
           </Button>
+          {saved && (
+            <Button
+              size="sm"
+              variant="danger"
+              icon="delete"
+              aria-label={t('chords.delete')}
+              onClick={() => setConfirmDelete(true)}
+            />
+          )}
         </div>
       </header>
 
@@ -204,8 +212,10 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
         title={t('chords.delete')}
         onClose={() => setConfirmDelete(false)}
         footer={
-          <div className={styles.actions}>
-            <Button onClick={() => setConfirmDelete(false)}>{t('common.cancel')}</Button>
+          <>
+            <Button variant="secondary" autoFocus onClick={() => setConfirmDelete(false)}>
+              {t('common.cancel')}
+            </Button>
             <Button
               variant="danger"
               onClick={() => {
@@ -216,10 +226,12 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
             >
               {t('common.delete')}
             </Button>
-          </div>
+          </>
         }
       >
-        <p>{sequence.name}</p>
+        <p className={styles.modalText}>
+          Permanently remove <strong>{sequence.name}</strong> from your chord library?
+        </p>
       </ModalDialog>
     </div>
   );

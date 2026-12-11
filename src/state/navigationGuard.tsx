@@ -139,17 +139,17 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
         title={guard?.title ?? 'Unsaved changes'}
         onClose={handleKeepEditing}
         footer={
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', justifyContent: 'flex-end' }}>
-            <Button variant="ghost" size="sm" onClick={handleKeepEditing}>
+          <>
+            <Button variant="secondary" autoFocus onClick={handleKeepEditing}>
               Keep Editing
             </Button>
-            <Button variant="danger" size="sm" onClick={handleDiscardAndProceed}>
+            <Button variant="danger" onClick={handleDiscardAndProceed}>
               Discard Changes
             </Button>
-            <Button variant="primary" size="sm" icon="save" onClick={handleSaveAndProceed}>
+            <Button variant="primary" icon="save" onClick={handleSaveAndProceed}>
               Save &amp; Leave
             </Button>
-          </div>
+          </>
         }
       >
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', lineHeight: 1.55, color: 'var(--text-secondary)' }}>

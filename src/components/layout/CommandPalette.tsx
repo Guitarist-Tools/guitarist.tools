@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { resolveActiveTodayWorkout } from '../../domain/todayWorkout';
 import { SCALE_EXPLORER_NAV_TO } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
@@ -63,7 +64,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       { id: 'nav-stats', label: t('palette.goStats'), group: navGroup, icon: 'bar_chart', keywords: 'streak history bpm analytics statistics', run: () => go('/statistics') },
       { id: 'nav-rig', label: t('palette.goRig'), group: navGroup, icon: 'settings_input_component', keywords: 'amp nam pedalboard stompbox cab ir rig', run: () => go('/rig-builder') },
       { id: 'nav-songs', label: t('palette.goSongs'), group: navGroup, icon: 'album', keywords: 'stems tracks extraction recording songs', run: () => go('/track-extraction') },
-      ...(data.experimentalAiJam
+      ...(data.experimentalAiJam && !getRuntimeCapabilities().isMobileNativeApp
         ? [
             {
               id: 'nav-jam',

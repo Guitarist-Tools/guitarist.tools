@@ -31,9 +31,11 @@ import {
 import { playBendReference, TargetPitchDrone } from '../../audio/bendReferenceAudio';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { Badge, Card, SegmentedControl } from '../ui/Primitives';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { BendCurveCard } from './BendCurveCard';
 import { BendFretboardSvg } from './BendFretboardSvg';
 import { BendMeterCard } from './BendMeterCard';
@@ -779,7 +781,7 @@ export function BendingDrill({
   const hasConnectionError = listenEnabled && Boolean(pitch.error) && !pitch.isListening;
 
   const statusText = !listenEnabled
-    ? `Click Start Listening to connect ${inputShortLabel}`
+    ? `Start Listening to connect ${inputShortLabel}`
     : pitch.isConnecting
       ? `Connecting ${inputShortLabel}…`
       : hasConnectionError
@@ -824,12 +826,12 @@ export function BendingDrill({
           <div className={styles.actionGroup}>
             <button
               type="button"
-              className={`${styles.toolBtn} ${isConnected ? styles.toolBtnPrimary : ''}`}
+              className={`${styles.toolBtn} ${!isConnected ? styles.toolBtnPrimary : styles.toolBtnActive}`}
               aria-pressed={isConnected}
               onClick={toggleListen}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
-                {isConnected ? 'mic' : 'mic_off'}
+                {isConnected ? 'graphic_eq' : 'mic'}
               </span>
               <span>
                 {pitch.isConnecting
@@ -877,7 +879,6 @@ export function BendingDrill({
                 aria-label="What is Target Drone?"
                 aria-expanded={droneHelpOpen}
                 popoverTarget={droneHelpId}
-                popoverTargetAction="show"
                 {...({ interestfor: droneHelpId } as Record<string, string>)}
               >
                 ?
@@ -904,8 +905,13 @@ export function BendingDrill({
           </div>
         </div>
 
-        <div className={styles.filterRow}>
-          <div className={styles.chipCluster} role="group" aria-label="Bend distance">
+        <MobileDisclosure
+          label="Bend Options"
+          summaryHint={`${intervalId === 'mix' ? t('bend.randomMix') : prompt.interval.label} · ${precision}`}
+          icon="tune"
+        >
+          <div className={styles.filterRow}>
+            <div className={styles.chipCluster} role="group" aria-label="Bend distance">
             {BEND_INTERVALS.map((spec) => {
               const unavailable = mode === 'unison' && !spec.supportedInUnison;
               return (
@@ -1126,19 +1132,29 @@ export function BendingDrill({
                   ))}
                 </select>
               )}
-              {pitch.error && (
-                <span role="alert" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                  <Badge tone="danger">{pitch.error}</Badge>
-                  <button type="button" className={styles.retryLinkBtn} onClick={pitch.retry}>
-                    Retry
-                  </button>
-                </span>
+              {pitch.canMonitor && (
+                <ExerciseMonitorControl
+                  enabled={pitch.monitorEnabled}
+                  gain={pitch.monitorGain}
+                  onToggle={pitch.setMonitorEnabled}
+                  onChangeGain={pitch.setMonitorGain}
+                />
               )}
             </>
           ) : (
             <Badge tone="neutral">{t('bend.audioIdle')}</Badge>
           )}
         </div>
+        </MobileDisclosure>
+
+        {listenEnabled && pitch.error && (
+          <div className={styles.driverMetaRow} role="alert">
+            <Badge tone="danger">{pitch.error}</Badge>
+            <button type="button" className={styles.retryLinkBtn} onClick={pitch.retry}>
+              {t('common.retry')}
+            </button>
+          </div>
+        )}
       </Card>
 
       <div className={styles.arenaGrid}>

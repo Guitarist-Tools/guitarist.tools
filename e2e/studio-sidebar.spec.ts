@@ -36,8 +36,10 @@ test('collapsing the sidebar fits all 24 frets and survives navigation and reloa
 
   await page.setViewportSize({ width: 320, height: 844 });
   await expect(nav).toBeHidden();
-  await expect(page.getByRole('navigation', { name: 'Mobile' })).toBeVisible();
-  await page.getByRole('link', { name: 'Scale Explorer', exact: true }).click();
+  const mobileNav = page.getByRole('navigation', { name: 'Mobile' });
+  await expect(mobileNav).toBeVisible();
+  await mobileNav.getByRole('button', { name: 'Studio', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Studio' }).getByRole('button', { name: /Scale Explorer/i }).click();
   await expect(page.getByRole('heading', { name: 'Scale Explorer', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await board.focus();

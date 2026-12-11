@@ -1,0 +1,849 @@
+//! Minimal, defensive stdlib HTTP/1.1 helpers shared by the Desktop LAN Sync server,
+//! the Mobile Sync client, and the local Synced-Tracks loopback media server.
+
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
+use std::path::Path;
+use std::time::Duration;
+
+const MAX_HEADER_BYTES: usize = 16 * 1024;
+const MAX_JSON_BODY_BYTES: usize = 32 * 1024 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
+const IO_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Parsed inbound HTTP/1.1 request.
+#[derive(Debug)]
+pub struct HttpRequest {
+    pub method: String,
+    pub path: String,
+    pub headers: HashMap<String, String>,
+    pub body: Vec<u8>,
+}
+
+/// Parses a single HTTP/1.1 request from a connected stream with strict size limits.
+pub fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, String> {
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+
+    let mut reader = BufReader::new(stream);
+    let mut request_line = String::new();
+    let n = reader
+        .read_line(&mut request_line)
+        .map_err(|e| format!("Failed reading request line: {e}"))?;
+    if n == 0 {
+        return Err("Empty HTTP request".to_string());
+    }
+
+    let mut parts = request_line.split_whitespace();
+    let method = parts
+        .next()
+        .ok_or_else(|| "Missing HTTP method".to_string())?
+        .to_ascii_uppercase();
+    let raw_target = parts
+        .next()
+        .ok_or_else(|| "Missing HTTP target".to_string())?;
+    let path = raw_target
+        .split('?')
+        .next()
+        .unwrap_or(raw_target)
+        .to_string();
+
+    let mut headers = HashMap::new();
+    let mut header_bytes = request_line.len();
+    loop {
+        let mut line = String::new();
+        let read = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("Failed reading HTTP headers: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        header_bytes += read;
+        if header_bytes > MAX_HEADER_BYTES {
+            return Err("HTTP headers exceeded maximum size".to_string());
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    let content_len: usize = headers
+        .get("content-length")
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or(0);
+    if content_len > MAX_JSON_BODY_BYTES {
+        return Err("HTTP request body exceeded 32 MB limit".to_string());
+    }
+
+    let mut body = vec![0u8; content_len];
+    if content_len > 0 {
+        reader
+            .read_exact(&mut body)
+            .map_err(|e| format!("Failed reading HTTP request body: {e}"))?;
+    }
+
+    Ok(HttpRequest {
+        method,
+        path,
+        headers,
+        body,
+    })
+}
+
+/// Writes a JSON HTTP/1.1 response with CORS headers for local `WebView` access.
+pub fn write_json_response(
+    stream: &mut TcpStream,
+    status: u16,
+    reason: &str,
+    payload: &impl serde::Serialize,
+) {
+    let body = serde_json::to_vec(payload).unwrap_or_else(|_| b"{}".to_vec());
+    write_bytes_response(
+        stream,
+        status,
+        reason,
+        "application/json; charset=utf-8",
+        &body,
+    );
+}
+
+/// Writes an empty `204 No Content` CORS preflight response.
+pub fn write_cors_preflight(stream: &mut TcpStream) {
+    let head = concat!(
+        "HTTP/1.1 204 No Content\r\n",
+        "Access-Control-Allow-Origin: *\r\n",
+        "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n",
+        "Access-Control-Allow-Headers: Authorization, Content-Type, Range\r\n",
+        "Content-Length: 0\r\n",
+        "Connection: close\r\n\r\n"
+    );
+    let _ = stream.write_all(head.as_bytes());
+}
+
+/// Writes a raw binary HTTP/1.1 response.
+pub fn write_bytes_response(
+    stream: &mut TcpStream,
+    status: u16,
+    reason: &str,
+    content_type: &str,
+    body: &[u8],
+) {
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Type: {content_type}\r\n\
+         Content-Length: {}\r\n\
+         Cache-Control: no-store, no-cache, must-revalidate\r\n\
+         Pragma: no-cache\r\n\
+         Accept-Ranges: bytes\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Connection: close\r\n\r\n",
+        body.len()
+    );
+    if stream.write_all(head.as_bytes()).is_ok() {
+        let _ = stream.write_all(body);
+    }
+}
+
+/// Streams a file from disk with optional HTTP `Range: bytes=start-end` support (for iOS `WebKit` audio).
+pub fn stream_file_response(
+    stream: &mut TcpStream,
+    path: &Path,
+    content_type: &str,
+    range_header: Option<&str>,
+) {
+    let Ok(mut file) = File::open(path) else {
+        write_json_response(
+            stream,
+            404,
+            "Not Found",
+            &serde_json::json!({ "detail": "File not found" }),
+        );
+        return;
+    };
+    let Ok(meta) = file.metadata() else {
+        write_json_response(
+            stream,
+            500,
+            "Internal Server Error",
+            &serde_json::json!({ "detail": "Failed reading file metadata" }),
+        );
+        return;
+    };
+    let total_len = meta.len();
+
+    let (status, reason, start, end) = match range_header.and_then(|h| parse_range(h, total_len)) {
+        Some((s, e)) => (206u16, "Partial Content", s, e),
+        None => (200u16, "OK", 0, total_len.saturating_sub(1)),
+    };
+    let send_len = if total_len == 0 {
+        0
+    } else {
+        end.saturating_sub(start) + 1
+    };
+
+    let mut head = format!(
+        "HTTP/1.1 {status} {reason}\r\n\
+         Content-Type: {content_type}\r\n\
+         Content-Length: {send_len}\r\n\
+         Accept-Ranges: bytes\r\n\
+         Access-Control-Allow-Origin: *\r\n"
+    );
+    if status == 206 {
+        use std::fmt::Write as _;
+        let _ = write!(head, "Content-Range: bytes {start}-{end}/{total_len}\r\n");
+    }
+    head.push_str("Connection: close\r\n\r\n");
+
+    if stream.write_all(head.as_bytes()).is_err() {
+        return;
+    }
+    if send_len == 0 {
+        return;
+    }
+    if start > 0 && std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(start)).is_err() {
+        return;
+    }
+
+    let mut limited = file.take(send_len);
+    let _ = std::io::copy(&mut limited, stream);
+}
+
+fn parse_range(header: &str, total: u64) -> Option<(u64, u64)> {
+    if total == 0 {
+        return None;
+    }
+    let spec = header.trim().strip_prefix("bytes=")?;
+    let first = spec.split(',').next()?.trim();
+    let (s_str, e_str) = first.split_once('-')?;
+    if s_str.is_empty() {
+        let suffix = e_str.parse::<u64>().ok()?;
+        let start = total.saturating_sub(suffix);
+        return Some((start, total - 1));
+    }
+    let start = s_str.parse::<u64>().ok()?;
+    if start >= total {
+        return None;
+    }
+    let end = if e_str.is_empty() {
+        total - 1
+    } else {
+        e_str.parse::<u64>().ok()?.min(total - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
+/// Validates a single URL path segment (job ID or filename) against path traversal.
+pub fn is_safe_segment(seg: &str) -> bool {
+    !seg.is_empty()
+        && seg.len() <= 180
+        && !seg.contains("..")
+        && !seg.contains('/')
+        && !seg.contains('\\')
+        && !seg.contains('\0')
+        && seg
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b' '))
+}
+
+/// Decodes basic `%XX` URL-encoded segments safely.
+pub fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2]))
+        {
+            out.push((h << 4) | l);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+const fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Resolves the machine's primary local LAN IPv4 address without sending any network packets.
+pub fn detect_local_lan_ip() -> String {
+    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0")
+        && sock.connect("1.1.1.1:80").is_ok()
+        && let Ok(SocketAddr::V4(v4)) = sock.local_addr()
+        && !v4.ip().is_loopback()
+    {
+        return v4.ip().to_string();
+    }
+    Ipv4Addr::LOCALHOST.to_string()
+}
+
+/// Supported cover artwork filenames across desktop `tracks-engine` (`artwork.*`) and synced mobile tracks (`cover.*`).
+pub const ARTWORK_FILENAMES: &[&str] = &[
+    "artwork.jpg",
+    "artwork.jpeg",
+    "artwork.png",
+    "artwork.webp",
+    "cover.jpg",
+    "cover.jpeg",
+    "cover.png",
+    "cover.webp",
+];
+
+/// Finds the first matching cover artwork file inside a song directory.
+pub fn find_artwork_in_dir(dir: &Path) -> Option<std::path::PathBuf> {
+    ARTWORK_FILENAMES
+        .iter()
+        .map(|name| dir.join(name))
+        .find(|path| path.is_file())
+}
+
+/// Splits a base URL or `host:port` string into `(host_port, base_path)`.
+///
+/// For example, `"http://127.0.0.1:51234/api"` yields `("127.0.0.1:51234", "/api")`,
+/// and `"192.168.1.10:54321"` yields `("192.168.1.10:54321", "")`.
+pub fn split_host_and_base_path(host_or_url: &str) -> (String, String) {
+    let stripped = host_or_url
+        .trim()
+        .trim_start_matches("http://")
+        .trim_start_matches("https://");
+    match stripped.split_once('/') {
+        Some((host, rest)) => {
+            let clean_rest = rest.trim_matches('/');
+            if clean_rest.is_empty() {
+                (host.to_string(), String::new())
+            } else {
+                (host.to_string(), format!("/{clean_rest}"))
+            }
+        }
+        None => (stripped.to_string(), String::new()),
+    }
+}
+
+/// Joins an optional base path (such as `"/api"`) with a request path (such as `"/jobs"`).
+pub fn join_http_path(base_path: &str, request_path: &str) -> String {
+    let clean_base = base_path.trim_end_matches('/');
+    let req = if request_path.starts_with('/') {
+        request_path.to_string()
+    } else {
+        format!("/{request_path}")
+    };
+    if clean_base.is_empty()
+        || req == clean_base
+        || req
+            .strip_prefix(clean_base)
+            .is_some_and(|tail| tail.starts_with('/'))
+    {
+        return req;
+    }
+    format!("{clean_base}{req}")
+}
+
+/// Connects a TCP stream to `host:port` (accepting optional `http://` prefix and base path).
+pub fn connect_host_port(host_port: &str) -> Result<(TcpStream, String), String> {
+    let (clean, _) = split_host_and_base_path(host_port);
+    let mut addrs = std::net::ToSocketAddrs::to_socket_addrs(clean.as_str())
+        .map_err(|e| format!("Invalid host address '{clean}': {e}"))?;
+    let addr = addrs
+        .find(|a| matches!(a.ip(), IpAddr::V4(_)))
+        .or_else(|| {
+            std::net::ToSocketAddrs::to_socket_addrs(clean.as_str())
+                .ok()?
+                .next()
+        })
+        .ok_or_else(|| format!("Could not resolve host address '{clean}'"))?;
+    let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
+        .map_err(|e| format!("Could not connect to {clean}: {e}"))?;
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+    Ok((stream, clean))
+}
+
+/// Sends a JSON HTTP/1.1 request and parses the JSON response body.
+pub fn http_json_request(
+    host_port: &str,
+    method: &str,
+    path: &str,
+    bearer_token: Option<&str>,
+    body: Option<&serde_json::Value>,
+) -> Result<(u16, serde_json::Value), String> {
+    let (host_only, base_path) = split_host_and_base_path(host_port);
+    let request_path = join_http_path(&base_path, path);
+    let (mut stream, host_header) = connect_host_port(&host_only)?;
+    let payload_bytes = match body {
+        Some(v) => serde_json::to_vec(v).map_err(|e| format!("JSON serialize failed: {e}"))?,
+        None => Vec::new(),
+    };
+
+    let mut req = format!(
+        "{method} {request_path} HTTP/1.1\r\nHost: {host_header}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        payload_bytes.len()
+    );
+    if body.is_some() {
+        req.push_str("Content-Type: application/json\r\n");
+    }
+    if let Some(tok) = bearer_token {
+        use std::fmt::Write as _;
+        let _ = write!(req, "Authorization: Bearer {tok}\r\n");
+    }
+    req.push_str("\r\n");
+
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| format!("HTTP request write failed: {e}"))?;
+    if !payload_bytes.is_empty() {
+        stream
+            .write_all(&payload_bytes)
+            .map_err(|e| format!("HTTP body write failed: {e}"))?;
+    }
+
+    let (status, _headers, resp_bytes) = read_http_response_bytes(&mut stream)?;
+    let parsed: serde_json::Value = if resp_bytes.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_slice(&resp_bytes)
+            .map_err(|e| format!("Invalid JSON response (HTTP {status}): {e}"))?
+    };
+    Ok((status, parsed))
+}
+
+/// Streams a binary HTTP/1.1 GET response directly to a file on disk.
+pub fn http_download_to_file(
+    host_port: &str,
+    path: &str,
+    bearer_token: &str,
+    dest_path: &Path,
+) -> Result<u64, String> {
+    let (host_only, base_path) = split_host_and_base_path(host_port);
+    let request_path = join_http_path(&base_path, path);
+    let (mut stream, host_header) = connect_host_port(&host_only)?;
+    let req = format!(
+        "GET {request_path} HTTP/1.1\r\nHost: {host_header}\r\nAuthorization: Bearer {bearer_token}\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| format!("Download request failed: {e}"))?;
+
+    let mut reader = BufReader::new(stream);
+    let (status, headers) = read_response_head(&mut reader)?;
+    if status != 200 {
+        return Err(format!("Remote file download failed with HTTP {status}"));
+    }
+
+    if let Some(parent) = dest_path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+    }
+    let tmp = dest_path.with_extension("part");
+    let mut out =
+        File::create(&tmp).map_err(|e| format!("Failed creating {}: {e}", tmp.display()))?;
+
+    let expected_len = headers
+        .get("content-length")
+        .and_then(|v| v.parse::<u64>().ok());
+    let written = match expected_len {
+        Some(len) => std::io::copy(&mut reader.take(len), &mut out),
+        None => std::io::copy(&mut reader, &mut out),
+    }
+    .map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Failed streaming download: {e}")
+    })?;
+
+    if let Some(len) = expected_len
+        && written != len
+    {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!(
+            "Incomplete download: expected {len} bytes, received {written}"
+        ));
+    }
+
+    out.flush().map_err(|e| format!("Flush failed: {e}"))?;
+    drop(out);
+    std::fs::rename(&tmp, dest_path)
+        .map_err(|e| format!("Failed committing {}: {e}", dest_path.display()))?;
+    Ok(written)
+}
+
+fn read_response_head<R: BufRead>(
+    reader: &mut R,
+) -> Result<(u16, HashMap<String, String>), String> {
+    let mut status_line = String::new();
+    let n = reader
+        .read_line(&mut status_line)
+        .map_err(|e| format!("Failed reading HTTP status: {e}"))?;
+    if n == 0 {
+        return Err("Remote peer closed connection unexpectedly".to_string());
+    }
+    let status = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+        .ok_or_else(|| format!("Malformed HTTP status line: {status_line}"))?;
+
+    let mut headers = HashMap::new();
+    loop {
+        let mut line = String::new();
+        let read = reader
+            .read_line(&mut line)
+            .map_err(|e| format!("Failed reading response headers: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        let trimmed = line.trim_end_matches(['\r', '\n']);
+        if trimmed.is_empty() {
+            break;
+        }
+        if let Some((k, v)) = trimmed.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    Ok((status, headers))
+}
+
+type HttpResponseBytes = (u16, HashMap<String, String>, Vec<u8>);
+
+fn read_http_response_bytes(stream: &mut TcpStream) -> Result<HttpResponseBytes, String> {
+    let mut reader = BufReader::new(stream);
+    let (status, headers) = read_response_head(&mut reader)?;
+    let is_chunked = headers
+        .get("transfer-encoding")
+        .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"));
+    let content_len = headers
+        .get("content-length")
+        .and_then(|v| v.parse::<usize>().ok());
+
+    let body = if is_chunked {
+        read_chunked_body(&mut reader, MAX_JSON_BODY_BYTES)?
+    } else {
+        match content_len {
+            Some(len) if len <= MAX_JSON_BODY_BYTES => {
+                let mut buf = vec![0u8; len];
+                reader
+                    .read_exact(&mut buf)
+                    .map_err(|e| format!("Failed reading response body: {e}"))?;
+                buf
+            }
+            Some(_) => return Err("Remote JSON response exceeded 32 MB limit".to_string()),
+            None => {
+                let mut buf = Vec::new();
+                reader
+                    .take(MAX_JSON_BODY_BYTES as u64)
+                    .read_to_end(&mut buf)
+                    .map_err(|e| format!("Failed reading response stream: {e}"))?;
+                buf
+            }
+        }
+    };
+    Ok((status, headers, body))
+}
+
+fn read_chunked_body<R: BufRead>(reader: &mut R, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    loop {
+        let mut size_line = String::new();
+        let read = reader
+            .read_line(&mut size_line)
+            .map_err(|e| format!("Failed reading chunk size: {e}"))?;
+        if read == 0 {
+            break;
+        }
+        let hex_part = size_line.split(';').next().unwrap_or("").trim();
+        let chunk_len = usize::from_str_radix(hex_part, 16)
+            .map_err(|e| format!("Invalid chunk length '{hex_part}': {e}"))?;
+        if chunk_len == 0 {
+            break;
+        }
+        if out.len().saturating_add(chunk_len) > max_bytes {
+            return Err("Remote chunked response exceeded 32 MB limit".to_string());
+        }
+        let start = out.len();
+        out.resize(start + chunk_len, 0);
+        if let Some(slice) = out.get_mut(start..start + chunk_len) {
+            reader
+                .read_exact(slice)
+                .map_err(|e| format!("Failed reading chunk payload: {e}"))?;
+        }
+        let mut crlf = String::new();
+        let _ = reader.read_line(&mut crlf);
+    }
+    Ok(out)
+}
+
+/// Resolves a MIME type from an audio/image filename extension.
+pub fn content_type_for_name(name: &str) -> &'static str {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("wav") => "audio/wav",
+        Some("mp3") => "audio/mpeg",
+        Some("flac") => "audio/flac",
+        Some("ogg") => "audio/ogg",
+        Some("m4a" | "mp4") => "audio/mp4",
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("json") => "application/json; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::thread;
+
+    use serde_json::json;
+
+    use super::{
+        find_artwork_in_dir, http_download_to_file, http_json_request, join_http_path,
+        read_http_request, split_host_and_base_path, write_json_response,
+    };
+
+    #[test]
+    fn splits_host_and_base_path_variants() {
+        assert_eq!(
+            split_host_and_base_path("http://127.0.0.1:51234/api"),
+            ("127.0.0.1:51234".to_string(), "/api".to_string())
+        );
+        assert_eq!(
+            split_host_and_base_path("http://127.0.0.1:51234/api/"),
+            ("127.0.0.1:51234".to_string(), "/api".to_string())
+        );
+        assert_eq!(
+            split_host_and_base_path("https://example.local:8443/v1/api/"),
+            ("example.local:8443".to_string(), "/v1/api".to_string())
+        );
+        assert_eq!(
+            split_host_and_base_path("192.168.5.78:54321"),
+            ("192.168.5.78:54321".to_string(), String::new())
+        );
+        assert_eq!(
+            split_host_and_base_path("http://192.168.5.78:54321/"),
+            ("192.168.5.78:54321".to_string(), String::new())
+        );
+    }
+
+    #[test]
+    fn joins_http_paths_without_duplicating_prefix() {
+        assert_eq!(join_http_path("/api", "/jobs"), "/api/jobs");
+        assert_eq!(
+            join_http_path("/api", "/jobs/abc123/beat-map"),
+            "/api/jobs/abc123/beat-map"
+        );
+        assert_eq!(join_http_path("/api", "/api/jobs"), "/api/jobs");
+        assert_eq!(join_http_path("/api", "/api-v2/jobs"), "/api/api-v2/jobs");
+        assert_eq!(join_http_path("", "/sync/songs"), "/sync/songs");
+        assert_eq!(join_http_path("/api/", "jobs"), "/api/jobs");
+    }
+
+    #[test]
+    fn http_json_request_preserves_api_base_path_over_loopback() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let port = listener.local_addr().expect("addr").port();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let req = read_http_request(&mut stream).expect("parse req");
+            assert_eq!(req.method, "GET");
+            assert_eq!(req.path, "/api/jobs");
+            assert_eq!(
+                req.headers.get("host").map(String::as_str),
+                Some(format!("127.0.0.1:{port}").as_str())
+            );
+            write_json_response(
+                &mut stream,
+                200,
+                "OK",
+                &json!([{ "id": "job1", "song_title": "The Trooper", "status": "completed" }]),
+            );
+        });
+
+        let api_url = format!("http://127.0.0.1:{port}/api");
+        let (status, body) =
+            http_json_request(&api_url, "GET", "/jobs", None, None).expect("request succeeds");
+        server.join().expect("server thread");
+
+        assert_eq!(status, 200);
+        let jobs = body.as_array().expect("jobs array");
+        assert_eq!(jobs.len(), 1);
+        assert_eq!(jobs[0]["song_title"], "The Trooper");
+    }
+
+    #[test]
+    fn http_json_request_decodes_chunked_transfer_encoding() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let port = listener.local_addr().expect("addr").port();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let _ = read_http_request(&mut stream).expect("parse req");
+            let resp = concat!(
+                "HTTP/1.1 200 OK\r\n",
+                "Content-Type: application/json\r\n",
+                "Transfer-Encoding: chunked\r\n",
+                "Connection: close\r\n\r\n",
+                "6\r\n[{\"id\"\r\n",
+                "6\r\n:\"1\"}]\r\n",
+                "0\r\n\r\n"
+            );
+            stream.write_all(resp.as_bytes()).expect("write chunked");
+        });
+
+        let (status, body) =
+            http_json_request(&format!("127.0.0.1:{port}"), "GET", "/jobs", None, None)
+                .expect("chunked json");
+        server.join().expect("server thread");
+
+        assert_eq!(status, 200);
+        assert_eq!(body[0]["id"], "1");
+    }
+
+    #[test]
+    fn http_download_to_file_streams_and_rejects_truncated_transfers() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "gt_http_dl_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("time")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&tmp_dir).expect("mkdir");
+
+        // 1. Complete download succeeds and preserves base path.
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let ok_server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let req = read_http_request(&mut stream).expect("req");
+            assert_eq!(req.path, "/sync/songs/abc/stems/guitar.wav");
+            let bytes = b"RIFF1234WAVE";
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            );
+            stream.write_all(head.as_bytes()).expect("head");
+            stream.write_all(bytes).expect("body");
+        });
+        let dest = tmp_dir.join("guitar.wav");
+        let written = http_download_to_file(
+            &format!("http://127.0.0.1:{port}/sync"),
+            "/songs/abc/stems/guitar.wav",
+            "tok",
+            &dest,
+        )
+        .expect("download ok");
+        ok_server.join().expect("join ok server");
+        assert_eq!(written, 12);
+        assert_eq!(std::fs::read(&dest).expect("read"), b"RIFF1234WAVE");
+
+        // 2. Truncated transfer returns error and leaves no .part or final file.
+        let listener2 = TcpListener::bind("127.0.0.1:0").expect("bind2");
+        let port2 = listener2.local_addr().expect("addr2").port();
+        let trunc_server = thread::spawn(move || {
+            let (mut stream, _) = listener2.accept().expect("accept2");
+            let _ = read_http_request(&mut stream).expect("req2");
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nshort",
+                )
+                .expect("write truncated");
+        });
+        let bad_dest = tmp_dir.join("truncated.wav");
+        let err = http_download_to_file(
+            &format!("127.0.0.1:{port2}"),
+            "/sync/songs/abc/stems/truncated.wav",
+            "tok",
+            &bad_dest,
+        )
+        .expect_err("truncated download must fail");
+        trunc_server.join().expect("join trunc server");
+        assert!(err.contains("Incomplete download"));
+        assert!(!bad_dest.exists());
+        assert!(!bad_dest.with_extension("part").exists());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn find_artwork_in_dir_supports_desktop_artwork_and_mobile_cover() {
+        let base = std::env::temp_dir().join(format!(
+            "gt_art_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("time")
+                .as_nanos()
+        ));
+        let desktop_dir = base.join("desktop_song");
+        let mobile_dir = base.join("mobile_song");
+        let empty_dir = base.join("empty_song");
+        std::fs::create_dir_all(&desktop_dir).expect("mkdir");
+        std::fs::create_dir_all(&mobile_dir).expect("mkdir");
+        std::fs::create_dir_all(&empty_dir).expect("mkdir");
+
+        std::fs::write(desktop_dir.join("artwork.jpg"), b"jpeg").expect("write artwork");
+        std::fs::write(mobile_dir.join("cover.png"), b"png").expect("write cover");
+
+        assert_eq!(
+            find_artwork_in_dir(&desktop_dir)
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())),
+            Some("artwork.jpg".to_string())
+        );
+        assert_eq!(
+            find_artwork_in_dir(&mobile_dir)
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())),
+            Some("cover.png".to_string())
+        );
+        assert!(find_artwork_in_dir(&empty_dir).is_none());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn write_json_response_sets_no_store_cache_control_header() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let port = listener.local_addr().expect("addr").port();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let _ = read_http_request(&mut stream).expect("req");
+            write_json_response(&mut stream, 200, "OK", &json!([]));
+        });
+
+        let mut client =
+            std::net::TcpStream::connect(format!("127.0.0.1:{port}")).expect("connect");
+        client
+            .write_all(b"GET /jobs HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            .expect("send req");
+        let (_status, headers, _body) =
+            super::read_http_response_bytes(&mut client).expect("read resp");
+        server.join().expect("server thread");
+
+        assert_eq!(
+            headers.get("cache-control").map(String::as_str),
+            Some("no-store, no-cache, must-revalidate")
+        );
+        assert_eq!(headers.get("pragma").map(String::as_str), Some("no-cache"));
+    }
+}

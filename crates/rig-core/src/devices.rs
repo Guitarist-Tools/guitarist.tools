@@ -79,6 +79,21 @@ const AUDIO_INTERFACE_KEYWORDS: &[&str] = &[
     "TASCAM",
     "ROLAND RUBIX",
     "OCTA-CAPTURE",
+    // Mobile USB-C / Lightning guitar interfaces & compact modelers
+    "IRIG",
+    "IK MULTIMEDIA",
+    "APOGEE JAM",
+    "POSITIVE GRID",
+    "RIFF",
+    "VALETON",
+    "GP-200",
+    "GP-100",
+    "NUX",
+    "MIGHTY",
+    "HOTONE",
+    "TC-HELICON",
+    "GO GUITAR",
+    "SONIC PORT",
 ];
 
 pub fn is_fractal_device(name: &str) -> bool {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   downloadLocalModel,
   isJamModelId,
@@ -47,7 +47,10 @@ import styles from './JamPage.module.css';
 
 export default function JamPage() {
   const { data, setExperimentalAiJam } = usePractice();
-  const { isTrackExtractionAvailable } = getRuntimeCapabilities();
+  const { isTrackExtractionAvailable, isMobileNativeApp } = getRuntimeCapabilities();
+  if (isMobileNativeApp) {
+    return <Navigate to="/" replace />;
+  }
   if (data.experimentalAiJam !== true) {
     return <JamExperimentalGate onEnable={() => setExperimentalAiJam(true)} />;
   }

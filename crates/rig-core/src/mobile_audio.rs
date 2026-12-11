@@ -1,0 +1,501 @@
+//! Mobile low-latency audio session configuration and USB interface routing for iOS & Android.
+//!
+//! On iOS, `cpal` uses `RemoteIO` over the shared `AVAudioSession`. Without explicit session
+//! configuration, iOS defaults to voice processing (AGC + high-pass filter) and ~21 ms buffers,
+//! which degrades guitar/bass pitch detection and adds perceptible latency. This module puts
+//! `AVAudioSession` into `PlayAndRecord` + `Measurement` mode with 64–128 frame I/O buffer
+//! duration, enumerates connected USB-C / Lightning amp modelers & audio interfaces via
+//! `availableInputs()`, and exposes real hardware latency telemetry.
+
+use crate::device_catalog::{AudioDeviceCatalog, CatalogAudioDevice};
+use crate::devices::{is_fractal_device, is_guitar_interface_or_modeler};
+
+/// Parameters used to configure the mobile OS audio session before opening `cpal` streams.
+#[derive(Debug, Clone, Copy)]
+pub struct MobileAudioSessionConfig<'a> {
+    pub preferred_input_name: Option<&'a str>,
+    pub sample_rate: u32,
+    pub buffer_frames: u32,
+}
+
+/// Active mobile audio session telemetry queried from the OS audio layer.
+#[derive(Debug, Clone, Default)]
+pub struct MobileSessionTelemetry {
+    pub sample_rate: u32,
+    pub io_buffer_frames: u32,
+    pub input_latency_frames: u32,
+    pub output_latency_frames: u32,
+    pub input_channels: u16,
+    pub output_channels: u16,
+    pub active_input_name: String,
+    pub active_output_name: String,
+    pub is_usb_audio: bool,
+    pub output_is_headphones: bool,
+}
+
+/// Computes the preferred `AVAudioSession` I/O buffer duration in seconds for a frame target.
+pub fn preferred_io_buffer_duration_secs(buffer_frames: u32, sample_rate: u32) -> f64 {
+    let clamped_frames = f64::from(buffer_frames.clamp(32, 1024));
+    let sr = f64::from(sample_rate.clamp(44_100, 96_000));
+    (clamped_frames / sr).clamp(0.0005, 0.025)
+}
+
+/// Converts a hardware latency duration in seconds into integer frames at `sample_rate`.
+pub fn secs_to_frames(secs: f64, sample_rate: u32) -> u32 {
+    if !secs.is_finite() || secs <= 0.0 {
+        return 0;
+    }
+    (secs * f64::from(sample_rate.max(1))).round() as u32
+}
+
+/// Classifies whether an iOS `AVAudioSessionPort` type string represents external pro/USB audio.
+pub fn is_ios_external_interface_port(port_type: &str) -> bool {
+    let lower = port_type.to_ascii_lowercase();
+    lower.contains("usb")
+        || lower.contains("thunderbolt")
+        || lower.contains("firewire")
+        || lower.contains("linein")
+        || lower.contains("lineout")
+        || lower.contains("pci")
+        || lower.contains("avb")
+}
+
+/// Classifies whether an iOS output `AVAudioSessionPort` type is isolated from the built-in mic
+/// (headphones, headset, Bluetooth, USB interface, or line-out) so live rig output is feedback-safe.
+pub fn is_ios_headphones_output_port(port_type: &str) -> bool {
+    let lower = port_type.to_ascii_lowercase();
+    lower.contains("headphone")
+        || lower.contains("headset")
+        || lower.contains("bluetooth")
+        || is_ios_external_interface_port(&lower)
+}
+
+/// Raw iOS audio route port descriptor decoupled from Objective-C for pure unit testing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IosRoutePort {
+    pub uid: String,
+    pub port_name: String,
+    pub port_type: String,
+    pub channels: u16,
+    pub is_active: bool,
+}
+
+/// Builds a normalized `AudioDeviceCatalog` from iOS `AVAudioSession` input/output ports.
+pub fn build_ios_port_catalog(
+    input_ports: &[IosRoutePort],
+    output_ports: &[IosRoutePort],
+) -> AudioDeviceCatalog {
+    let output_names: std::collections::HashSet<String> = output_ports
+        .iter()
+        .map(|p| p.port_name.to_ascii_lowercase())
+        .collect();
+    let input_names: std::collections::HashSet<String> = input_ports
+        .iter()
+        .map(|p| p.port_name.to_ascii_lowercase())
+        .collect();
+
+    let inputs = map_ios_ports(input_ports, "input", &output_names);
+    let outputs = map_ios_ports(output_ports, "output", &input_names);
+
+    let recommended_input = pick_ios_recommended(&inputs);
+    let recommended_output = pick_ios_recommended(&outputs);
+
+    AudioDeviceCatalog {
+        driver_backend: "CoreAudio (iOS)".to_string(),
+        inputs,
+        outputs,
+        recommended_input,
+        recommended_output,
+    }
+}
+
+fn map_ios_ports(
+    ports: &[IosRoutePort],
+    side_direction: &str,
+    other_side_names: &std::collections::HashSet<String>,
+) -> Vec<CatalogAudioDevice> {
+    let mut devices = Vec::with_capacity(ports.len());
+    for port in ports {
+        let lower = port.port_name.to_ascii_lowercase();
+        let direction = if other_side_names.contains(&lower) {
+            "duplex"
+        } else {
+            side_direction
+        };
+        let is_usb_or_line = is_ios_external_interface_port(&port.port_type);
+        let is_fractal = is_fractal_device(&port.port_name);
+        let is_audio_interface = is_usb_or_line || is_guitar_interface_or_modeler(&port.port_name);
+        devices.push(CatalogAudioDevice {
+            name: port.port_name.clone(),
+            display_name: port.port_name.clone(),
+            backend: "CoreAudio (iOS)".to_string(),
+            direction: direction.to_string(),
+            is_virtual: false,
+            is_advanced: false,
+            raw_id: Some(port.uid.clone()),
+            channels: port.channels.max(1),
+            is_default: port.is_active,
+            is_audio_interface,
+            is_fractal,
+        });
+    }
+    devices.sort_by(|a, b| {
+        b.is_audio_interface
+            .cmp(&a.is_audio_interface)
+            .then_with(|| b.is_default.cmp(&a.is_default))
+            .then_with(|| a.display_name.cmp(&b.display_name))
+    });
+    devices
+}
+
+fn pick_ios_recommended(devices: &[CatalogAudioDevice]) -> Option<String> {
+    devices
+        .iter()
+        .find(|d| d.is_audio_interface)
+        .or_else(|| devices.iter().find(|d| d.is_default))
+        .or_else(|| devices.first())
+        .map(|d| d.name.clone())
+}
+
+#[cfg(target_os = "ios")]
+mod ios_session {
+    use objc2_avf_audio::{
+        AVAudioSession, AVAudioSessionCategoryOptions, AVAudioSessionCategoryPlayAndRecord,
+        AVAudioSessionCategoryPlayback, AVAudioSessionModeDefault, AVAudioSessionModeMeasurement,
+        AVAudioSessionPortDescription,
+    };
+
+    use super::{
+        AudioDeviceCatalog, IosRoutePort, MobileAudioSessionConfig, MobileSessionTelemetry,
+        build_ios_port_catalog, is_ios_external_interface_port, is_ios_headphones_output_port,
+        preferred_io_buffer_duration_secs, secs_to_frames,
+    };
+
+    fn port_to_descriptor(port: &AVAudioSessionPortDescription, is_active: bool) -> IosRoutePort {
+        // SAFETY: `AVAudioSessionPortDescription` getters return retained Objective-C strings/arrays.
+        unsafe {
+            let port_name = port.portName().to_string();
+            let port_type = port.portType().to_string();
+            let uid = port.UID().to_string();
+            let channels = port
+                .channels()
+                .map_or(1, |arr| arr.count().clamp(1, usize::from(u16::MAX)) as u16);
+            IosRoutePort {
+                uid,
+                port_name,
+                port_type,
+                channels,
+                is_active,
+            }
+        }
+    }
+
+    pub fn configure_playback() -> Result<(), String> {
+        // SAFETY: `AVAudioSession::sharedInstance` and category setters are thread-safe AVFAudio APIs.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            let category = AVAudioSessionCategoryPlayback
+                .ok_or_else(|| "AVAudioSessionCategoryPlayback unavailable".to_string())?;
+            let mode = AVAudioSessionModeDefault
+                .ok_or_else(|| "AVAudioSessionModeDefault unavailable".to_string())?;
+            let options = AVAudioSessionCategoryOptions::MixWithOthers;
+            session
+                .setCategory_mode_options_error(category, mode, options)
+                .map_err(|e| format!("Failed to set iOS playback AVAudioSession: {e}"))?;
+            session
+                .setActive_error(true)
+                .map_err(|e| format!("Failed to activate iOS playback AVAudioSession: {e}"))?;
+            Ok(())
+        }
+    }
+
+    pub fn configure(cfg: MobileAudioSessionConfig<'_>) -> Result<MobileSessionTelemetry, String> {
+        // SAFETY: `AVAudioSession::sharedInstance` and its configuration setters are thread-safe
+        // Apple AVFAudio APIs returning typed `Result<(), Retained<NSError>>`.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            let category = AVAudioSessionCategoryPlayAndRecord
+                .ok_or_else(|| "AVAudioSessionCategoryPlayAndRecord unavailable".to_string())?;
+            let mode = AVAudioSessionModeMeasurement
+                .ok_or_else(|| "AVAudioSessionModeMeasurement unavailable".to_string())?;
+            // Include `MixWithOthers` so native `cpal` streams (Live NAM Rig / Exercises) and
+            // WKWebView Web Audio (Song Stem Playback / Audition Riff) play simultaneously without
+            // interrupting each other's AudioContext.
+            let options = AVAudioSessionCategoryOptions::DefaultToSpeaker
+                | AVAudioSessionCategoryOptions::AllowBluetoothA2DP
+                | AVAudioSessionCategoryOptions::MixWithOthers;
+
+            session
+                .setCategory_mode_options_error(category, mode, options)
+                .map_err(|e| format!("Failed to set iOS AVAudioSession category/mode: {e}"))?;
+
+            let target_sr = f64::from(cfg.sample_rate.clamp(44_100, 96_000));
+            let _ = session.setPreferredSampleRate_error(target_sr);
+
+            let target_duration =
+                preferred_io_buffer_duration_secs(cfg.buffer_frames, cfg.sample_rate);
+            let _ = session.setPreferredIOBufferDuration_error(target_duration);
+
+            select_preferred_input(&session, cfg.preferred_input_name);
+
+            session
+                .setActive_error(true)
+                .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
+
+            Ok(read_telemetry(&session))
+        }
+    }
+
+    unsafe fn select_preferred_input(session: &AVAudioSession, requested: Option<&str>) {
+        // SAFETY: Caller guarantees valid `AVAudioSession` reference.
+        let Some(inputs) = (unsafe { session.availableInputs() }) else {
+            return;
+        };
+        let requested_trimmed = requested.map(str::trim).filter(|s| !s.is_empty());
+
+        let mut usb_candidate = None;
+        for port in inputs.iter() {
+            // SAFETY: Valid `AVAudioSessionPortDescription` element in `NSArray`.
+            let (name, uid, ptype) = unsafe {
+                (
+                    port.portName().to_string(),
+                    port.UID().to_string(),
+                    port.portType().to_string(),
+                )
+            };
+            if let Some(req) = requested_trimmed
+                && (name == req || uid == req)
+            {
+                // SAFETY: Setting preferred input to an element from `availableInputs()`.
+                let _ = unsafe { session.setPreferredInput_error(Some(&port)) };
+                return;
+            }
+            if usb_candidate.is_none() && is_ios_external_interface_port(&ptype) {
+                usb_candidate = Some(port);
+            }
+        }
+
+        // Auto-prioritize a connected USB-C / Lightning amp modeler or audio interface.
+        if requested_trimmed.is_none()
+            && let Some(usb_port) = usb_candidate
+        {
+            // SAFETY: Setting preferred input to a discovered USB audio port.
+            let _ = unsafe { session.setPreferredInput_error(Some(&usb_port)) };
+        }
+    }
+
+    pub fn enumerate_ports() -> AudioDeviceCatalog {
+        // SAFETY: Reading `AVAudioSession` available inputs and current route is thread-safe.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            let route = session.currentRoute();
+            let active_inputs = route.inputs();
+            let active_outputs = route.outputs();
+
+            let active_in_uids: std::collections::HashSet<String> =
+                active_inputs.iter().map(|p| p.UID().to_string()).collect();
+
+            let mut in_ports: Vec<IosRoutePort> = session
+                .availableInputs()
+                .map(|list| {
+                    list.iter()
+                        .map(|p| {
+                            let uid = p.UID().to_string();
+                            let active = active_in_uids.contains(&uid);
+                            port_to_descriptor(&p, active)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            if in_ports.is_empty() {
+                in_ports = active_inputs
+                    .iter()
+                    .map(|p| port_to_descriptor(&p, true))
+                    .collect();
+            }
+
+            let out_ports: Vec<IosRoutePort> = active_outputs
+                .iter()
+                .map(|p| port_to_descriptor(&p, true))
+                .collect();
+
+            build_ios_port_catalog(&in_ports, &out_ports)
+        }
+    }
+
+    pub fn query_telemetry() -> MobileSessionTelemetry {
+        // SAFETY: `AVAudioSession::sharedInstance` property reads are thread-safe.
+        unsafe { read_telemetry(&AVAudioSession::sharedInstance()) }
+    }
+
+    unsafe fn read_telemetry(session: &AVAudioSession) -> MobileSessionTelemetry {
+        // SAFETY: Caller provides a valid `AVAudioSession` reference.
+        unsafe {
+            let sr = session.sampleRate().round().clamp(8_000.0, 192_000.0) as u32;
+            let io_buf = secs_to_frames(session.IOBufferDuration(), sr);
+            let in_lat = secs_to_frames(session.inputLatency(), sr);
+            let out_lat = secs_to_frames(session.outputLatency(), sr);
+            let in_ch = session.inputNumberOfChannels().clamp(0, u16::MAX as isize) as u16;
+            let out_ch = session.outputNumberOfChannels().clamp(0, u16::MAX as isize) as u16;
+
+            let route = session.currentRoute();
+            let first_in = route.inputs().firstObject();
+            let first_out = route.outputs().firstObject();
+
+            let (active_input_name, is_usb_audio) = first_in.map_or_else(
+                || ("iOS Audio Input".to_string(), false),
+                |p| {
+                    let ptype = p.portType().to_string();
+                    (
+                        p.portName().to_string(),
+                        is_ios_external_interface_port(&ptype),
+                    )
+                },
+            );
+            let (active_output_name, output_is_headphones) = first_out.map_or_else(
+                || ("iOS Audio Output".to_string(), false),
+                |p| {
+                    let ptype = p.portType().to_string();
+                    (
+                        p.portName().to_string(),
+                        is_ios_headphones_output_port(&ptype),
+                    )
+                },
+            );
+
+            MobileSessionTelemetry {
+                sample_rate: sr,
+                io_buffer_frames: io_buf,
+                input_latency_frames: in_lat,
+                output_latency_frames: out_lat,
+                input_channels: in_ch.max(1),
+                output_channels: out_ch.max(1),
+                active_input_name,
+                active_output_name,
+                is_usb_audio,
+                output_is_headphones,
+            }
+        }
+    }
+}
+
+/// Configures the mobile OS audio session for media playback at launch so Web Audio
+/// (Audition Riff, Song Stems, Metronome) remains audible even when the hardware silent switch is on.
+#[cfg_attr(
+    not(target_os = "ios"),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "calls non-const iOS AVAudioSession FFI on target_os = \"ios\""
+    )
+)]
+pub fn configure_playback_session() -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        ios_session::configure_playback()
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        Ok(())
+    }
+}
+
+/// Configures the mobile OS audio session for low-latency instrument I/O before opening streams.
+///
+/// On iOS this activates `AVAudioSessionCategoryPlayAndRecord` in `Measurement` mode with low
+/// I/O buffer duration and prioritizes connected USB-C / Lightning audio interfaces. On other
+/// platforms it is a safe no-op.
+pub fn configure_low_latency_session(
+    cfg: MobileAudioSessionConfig<'_>,
+) -> Result<MobileSessionTelemetry, String> {
+    #[cfg(target_os = "ios")]
+    {
+        ios_session::configure(cfg)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = cfg;
+        Ok(MobileSessionTelemetry::default())
+    }
+}
+
+/// Enumerates iOS `AVAudioSession` hardware ports when running on iOS, or `None` elsewhere.
+#[allow(clippy::missing_const_for_fn)]
+pub fn enumerate_ios_audio_ports() -> Option<AudioDeviceCatalog> {
+    #[cfg(target_os = "ios")]
+    {
+        Some(ios_session::enumerate_ports())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        None
+    }
+}
+
+/// Queries live hardware latency telemetry from iOS `AVAudioSession`, or `None` elsewhere.
+#[allow(clippy::missing_const_for_fn)]
+pub fn query_ios_session_telemetry() -> Option<MobileSessionTelemetry> {
+    #[cfg(target_os = "ios")]
+    {
+        Some(ios_session::query_telemetry())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn computes_sub_3ms_buffer_duration_at_48khz() {
+        let dur_64 = preferred_io_buffer_duration_secs(64, 48_000);
+        let dur_128 = preferred_io_buffer_duration_secs(128, 48_000);
+        assert!((dur_64 - 0.001_333_333).abs() < 1e-5);
+        assert!((dur_128 - 0.002_666_667).abs() < 1e-5);
+    }
+
+    #[test]
+    fn prioritizes_usb_audio_amp_modeler_over_builtin_ios_mic() {
+        let inputs = vec![
+            IosRoutePort {
+                uid: "Built-In Microphone".to_string(),
+                port_name: "iPhone Microphone".to_string(),
+                port_type: "MicrophoneBuiltIn".to_string(),
+                channels: 1,
+                is_active: false,
+            },
+            IosRoutePort {
+                uid: "USB-HX-STOMP".to_string(),
+                port_name: "HX Stomp".to_string(),
+                port_type: "USBAudio".to_string(),
+                channels: 8,
+                is_active: true,
+            },
+        ];
+        let outputs = vec![IosRoutePort {
+            uid: "USB-HX-STOMP-OUT".to_string(),
+            port_name: "HX Stomp".to_string(),
+            port_type: "USBAudio".to_string(),
+            channels: 8,
+            is_active: true,
+        }];
+
+        let catalog = build_ios_port_catalog(&inputs, &outputs);
+        assert_eq!(catalog.driver_backend, "CoreAudio (iOS)");
+        assert_eq!(catalog.recommended_input.as_deref(), Some("HX Stomp"));
+        assert_eq!(catalog.inputs[0].name, "HX Stomp");
+        assert!(catalog.inputs[0].is_audio_interface);
+        assert_eq!(catalog.inputs[0].direction, "duplex");
+    }
+
+    #[test]
+    fn detects_ios_headphones_and_usb_outputs_for_feedback_safe_monitoring() {
+        assert!(is_ios_headphones_output_port("Headphones"));
+        assert!(is_ios_headphones_output_port("BluetoothA2DPOutput"));
+        assert!(is_ios_headphones_output_port("USBAudio"));
+        assert!(!is_ios_headphones_output_port("Speaker"));
+    }
+}

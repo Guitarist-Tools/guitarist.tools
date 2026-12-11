@@ -515,4 +515,24 @@
     color: var(--status-danger);
     font-size: var(--text-xs);
   }
+
+  @media (pointer: coarse) {
+    .iconBtn {
+      inline-size: var(--target-size);
+      block-size: var(--target-size);
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+    }
+
+    .ampChip,
+    .footswitchBtn,
+    .namProfileBtn,
+    .slotBadge {
+      min-block-size: var(--target-size);
+    }
+
+    .knobRow input[type='range'] {
+      min-block-size: var(--target-size);
+    }
+  }
 }

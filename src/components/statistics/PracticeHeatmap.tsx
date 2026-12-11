@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatLoggedDuration } from '../../domain/routineStats';
 import type { HeatmapDayCell } from '../../domain/statisticsAnalytics';
 import { Button, Card } from '../ui/Primitives';
@@ -34,6 +34,14 @@ export function PracticeHeatmap({
   onInspectDay,
 }: PracticeHeatmapProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (el && el.scrollWidth > el.clientWidth) {
+      el.scrollLeft = el.scrollWidth - el.clientWidth;
+    }
+  }, [cells.length]);
 
   const dateFmt = useMemo(
     () => new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric' }),
@@ -73,7 +81,7 @@ export function PracticeHeatmap({
         </div>
       </div>
 
-      <div className={styles.gridScroller} tabIndex={0} role="region" aria-label={title}>
+      <div ref={scrollerRef} className={styles.gridScroller} tabIndex={0} role="region" aria-label={title}>
         <div className={styles.gridWrap}>
           <div className={styles.weekdayLabels} aria-hidden="true">
             {weekdayLabels.map((lbl, idx) => (

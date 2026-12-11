@@ -157,6 +157,12 @@
     min-block-size: 1.15rem;
   }
 
+  .tunerBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
   .stringsGrid {
     display: grid;
     grid-template-columns: repeat(var(--string-count, 6), minmax(0, 1fr));
@@ -187,5 +193,64 @@
   .stringMeta {
     font-size: 0.7rem;
     color: var(--text-muted);
+  }
+
+  @media (max-width: 640px) {
+    .tunerCard {
+      gap: var(--space-3);
+    }
+
+    .tunerBody {
+      gap: var(--space-3);
+    }
+
+    .readoutBox {
+      padding: var(--space-4) var(--space-3);
+      gap: var(--space-3);
+    }
+
+    .connControls {
+      inline-size: 100%;
+    }
+
+    .connControls > button {
+      flex: 1;
+      justify-content: center;
+    }
+
+    .stringsGrid {
+      grid-template-columns: repeat(auto-fit, minmax(3rem, 1fr));
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .tunerCard {
+      gap: var(--space-3);
+    }
+
+    .tunerBody {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+      gap: var(--space-3);
+      align-items: center;
+    }
+
+    .readoutBox {
+      padding: var(--space-3);
+      gap: var(--space-2);
+    }
+
+    .noteName {
+      font-size: clamp(2.25rem, 8vh, 3rem);
+    }
+
+    .statusRow {
+      min-block-size: 2rem;
+    }
+
+    .stringsGrid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--space-1);
+    }
   }
 }

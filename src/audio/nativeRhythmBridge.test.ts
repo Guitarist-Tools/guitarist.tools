@@ -1,6 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
-import { startNativeAudioEngine, stopNativeAudioEngine } from './nativeRhythmBridge';
+import {
+  clampMonitorGain,
+  loadNativeAudioPrefs,
+  startNativeAudioEngine,
+  stopNativeAudioEngine,
+} from './nativeRhythmBridge';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
@@ -34,4 +39,15 @@ it.each(['succeeds', 'fails'])('finishes tuner teardown before the next start wh
   expect(mockInvoke.mock.calls.map(([name]) => name)).toEqual([
     'start_audio_engine', 'stop_audio_engine', 'start_audio_engine',
   ]);
+});
+
+it('defaults guitar headphone monitoring to off at unity gain and clamps monitor gain cleanly', () => {
+  const defaults = loadNativeAudioPrefs();
+  expect(defaults.monitorEnabled).toBe(false);
+  expect(defaults.monitorGain).toBe(1);
+
+  expect(clampMonitorGain(-0.5)).toBe(0);
+  expect(clampMonitorGain(1.256)).toBe(1.26);
+  expect(clampMonitorGain(5)).toBe(2);
+  expect(clampMonitorGain(Number.NaN)).toBe(1);
 });

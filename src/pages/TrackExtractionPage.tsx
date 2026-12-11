@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLiveSongRig } from '../audio/liveSongRigController';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
+import { formatRigButtonLabel } from '../domain/rigSearch';
 import { useI18n } from '../i18n/useI18n';
 import { revealDesktopDataDir } from '../state/desktopStorage';
+import { usePractice } from '../state/store';
 import {
   deleteTrackJob,
   deleteTrackJobArtwork,
@@ -35,6 +38,8 @@ import {
   EditTrackMetadataModal,
   type TrackArtworkChange,
 } from '../components/tracks/EditTrackMetadataModal';
+import { LiveRigPicker } from '../components/tracks/LiveRigPicker';
+import { MobileSongsStudio } from '../components/tracks/MobileSongsStudio';
 import { StemMixer } from '../components/tracks/StemMixer';
 import { TrackExtractionWebGate } from '../components/tracks/TrackExtractionWebGate';
 import {
@@ -56,7 +61,10 @@ function upsertJob(jobs: readonly TrackJobRecord[], updated: TrackJobRecord): Tr
 }
 
 export default function TrackExtractionPage() {
-  const { isTrackExtractionAvailable } = getRuntimeCapabilities();
+  const { isTrackExtractionAvailable, isMobileNativeApp } = getRuntimeCapabilities();
+  if (isMobileNativeApp) {
+    return <MobileSongsStudio />;
+  }
   if (!isTrackExtractionAvailable) {
     return <TrackExtractionWebGate />;
   }
@@ -65,6 +73,9 @@ export default function TrackExtractionPage() {
 
 function DesktopTrackExtractionStudio() {
   const { t } = useI18n();
+  const { data: practiceData } = usePractice();
+  const liveRig = useLiveSongRig(practiceData.savedRigs);
+  const [rigPickerOpen, setRigPickerOpen] = useState(false);
   const initialCache = readSongsLibraryCache();
   const [engineStatus, setEngineStatus] = useState<TracksEngineStatus | null>(
     () => initialCache.engineStatus,
@@ -373,6 +384,16 @@ function DesktopTrackExtractionStudio() {
               <Badge tone="accent">Beat This! {health.beat_model ?? 'final0'}</Badge>
             )}
             <Button
+              variant={liveRig.activeRig ? 'primary' : 'secondary'}
+              size="sm"
+              icon="speaker"
+              aria-haspopup="dialog"
+              title={liveRig.activeRig ? `Play-through rig: ${liveRig.activeRig.name}` : 'Play-through rig: Bypass'}
+              onClick={() => setRigPickerOpen(true)}
+            >
+              {formatRigButtonLabel(liveRig.activeRig?.name)}
+            </Button>
+            <Button
               variant="secondary"
               size="sm"
               icon="folder_open"
@@ -546,6 +567,8 @@ function DesktopTrackExtractionStudio() {
               key={selectedJob.id}
               apiBaseUrl={apiBaseUrl}
               job={selectedJob}
+              activeRigName={liveRig.activeRig?.name ?? null}
+              onOpenRigPicker={() => setRigPickerOpen(true)}
               onBackToLibrary={handleBackToLibrary}
               onEditMetadata={(job) => setEditingMetadataJobId(job.id)}
               onContextMenuTrack={(job, x, y) => handleOpenContextMenu(job, x, y, false)}
@@ -581,6 +604,8 @@ function DesktopTrackExtractionStudio() {
         onSave={handleSaveMetadata}
       />
 
+      <LiveRigPicker open={rigPickerOpen} onClose={() => setRigPickerOpen(false)} />
+
       <ModalDialog
         open={pendingDelete !== null}
         title={
@@ -591,13 +616,13 @@ function DesktopTrackExtractionStudio() {
         onClose={() => setPendingDelete(null)}
         footer={
           <>
+            <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
+              Cancel
+            </Button>
             <Button variant="danger" onClick={() => void handleConfirmDelete()}>
               {pendingDelete && pendingDelete.status !== 'completed' && pendingDelete.status !== 'failed'
                 ? 'Stop & Delete Track'
                 : 'Delete Track & Stems'}
-            </Button>
-            <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
-              Cancel
             </Button>
           </>
         }

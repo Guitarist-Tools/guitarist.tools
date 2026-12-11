@@ -14,25 +14,63 @@
 
   .header {
     justify-content: space-between;
-    padding-bottom: var(--space-3);
-    border-bottom: 1px solid var(--border-subtle);
+    padding-block-end: var(--space-4);
+    border-block-end: 1px solid var(--border-subtle);
   }
 
   .header h1 {
+    margin: 0;
     font-size: var(--text-2xl);
-    letter-spacing: -0.03em;
+    letter-spacing: -0.025em;
   }
 
   .header select {
-    min-block-size: max(var(--target-size), 1.85rem);
-    min-width: 0;
-    max-width: min(52vw, 18rem);
+    min-block-size: max(var(--target-size), 1.625rem);
+    min-inline-size: 0;
+    max-inline-size: min(48vw, 18rem);
     border: 1px solid var(--control-border);
     border-radius: var(--control-radius);
     background: var(--control-bg);
     color: var(--text-primary);
     padding-inline: 0.55rem;
     font: inherit;
+    font-size: var(--text-xs);
+  }
+
+  .modalText {
+    margin: 0;
     font-size: var(--text-sm);
+    color: var(--text-secondary);
+    line-height: 1.5;
+    overflow-wrap: break-word;
+  }
+
+  @media (max-width: 640px) {
+    .page {
+      gap: var(--space-3);
+    }
+
+    .header {
+      padding-block-end: var(--space-3);
+      flex-wrap: nowrap;
+    }
+
+    .header h1 {
+      font-size: var(--text-xl);
+    }
+
+    .header select {
+      max-inline-size: 9.5rem;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .header {
+      padding-block-end: var(--space-2);
+    }
+
+    .header h1 {
+      font-size: var(--text-lg);
+    }
   }
 }

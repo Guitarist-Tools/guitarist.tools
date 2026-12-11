@@ -11,6 +11,7 @@ import {
 import type { FretCountOption } from '../../domain/modes/types';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Card, SegmentedControl } from '../ui/Primitives';
 import { groupChordShapes, locateChordShape, matchShapeChoices, type ShapeGroup } from '../../domain/chordShapeGroups';
 import { ChordShapePicker } from './ChordShapePicker';
@@ -320,7 +321,17 @@ export function ChordEditor({
             />
           </div>
         )}
-        <BassAndSpacingControls chord={chord} construction={construction} onChange={changeChord} />
+        <MobileDisclosure
+          label={
+            construction === 'slash'
+              ? `${t('chords.editor.slashBass')} & ${t('chords.editor.spacing')}`
+              : `${t(chord.lower ? 'chords.editor.lowerInversion' : 'chords.editor.inversion')} & ${t('chords.editor.spacing')}`
+          }
+          summaryHint={t(`chords.editor.${chord.spacing}`)}
+          icon="tune"
+        >
+          <BassAndSpacingControls chord={chord} construction={construction} onChange={changeChord} />
+        </MobileDisclosure>
       </Card>
       <ChordShapePicker
         chord={chord}

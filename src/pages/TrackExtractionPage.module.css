@@ -755,9 +755,16 @@
 
   .mixerHero {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     min-inline-size: 0;
+    inline-size: 100%;
+  }
+
+  .mixerTitleBlock {
+    min-inline-size: 0;
+    flex: 1 1 12rem;
   }
 
   .mixerTitle {
@@ -910,7 +917,7 @@
 
   .stemRow {
     display: grid;
-    grid-template-columns: 10.5rem 12.65rem minmax(10rem, 1fr) auto;
+    grid-template-columns: minmax(8.5rem, 10rem) minmax(11rem, 12.25rem) minmax(9rem, 1fr) auto;
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
@@ -924,6 +931,16 @@
 
   .stemRowDimmed {
     opacity: 0.45;
+  }
+
+  @container (max-width: 41rem) {
+    .stemRow {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .waveformLane {
+      grid-column: 1 / -1;
+    }
   }
 
   @media (max-width: 820px) {
@@ -1164,18 +1181,20 @@
   .releaseLink {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: 0.35rem;
     min-block-size: 1.85rem;
     padding-inline: var(--space-3);
-    border-radius: var(--radius-sm);
-    background: var(--text-primary);
-    color: var(--surface-canvas);
+    border-radius: var(--control-radius);
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
+    line-height: 1.2;
+    white-space: nowrap;
   }
 
   .releaseLink:hover {
-    opacity: 0.9;
+    background: var(--btn-primary-hover);
   }
 
   /* Split workspace: Song + Synced Tabs on left (default 70%), draggable splitter, Video Recorder on right (default 30%) */

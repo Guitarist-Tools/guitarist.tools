@@ -26,39 +26,72 @@ export interface NativeAudioPreferences {
   inputDevice: string | null;
   outputDevice: string | null;
   channelMode: string;
+  /** Optional low-latency guitar headphone passthrough during exercises (defaults to false). */
+  monitorEnabled: boolean;
+  /** Linear gain for guitar headphone monitoring (0.0..2.0, defaults to 1.0). */
+  monitorGain: number;
 }
 
 const AUDIO_PREFS_KEY = 'guitarist_tools_native_audio_prefs_v1';
+const AUDIO_PREFS_EVENT = 'guitarist-tools:native-audio-prefs-changed';
 
-/** Loads saved user preference for native audio interface & input channel routing. */
+export function clampMonitorGain(gain: number): number {
+  if (!Number.isFinite(gain)) return 1;
+  return Math.round(Math.min(2, Math.max(0, gain)) * 100) / 100;
+}
+
+function normalizeAudioPrefs(parsed: Partial<NativeAudioPreferences> | null | undefined): NativeAudioPreferences {
+  return {
+    inputDevice:
+      typeof parsed?.inputDevice === 'string' && parsed.inputDevice ? parsed.inputDevice : null,
+    outputDevice:
+      typeof parsed?.outputDevice === 'string' && parsed.outputDevice ? parsed.outputDevice : null,
+    channelMode:
+      typeof parsed?.channelMode === 'string' && parsed.channelMode ? parsed.channelMode : 'auto',
+    monitorEnabled: parsed?.monitorEnabled === true,
+    monitorGain:
+      typeof parsed?.monitorGain === 'number' ? clampMonitorGain(parsed.monitorGain) : 1,
+  };
+}
+
+/** Loads saved user preference for native audio interface, channel routing, and headphone monitor. */
 export function loadNativeAudioPrefs(): NativeAudioPreferences {
   if (typeof window === 'undefined') {
-    return { inputDevice: null, outputDevice: null, channelMode: 'auto' };
+    return normalizeAudioPrefs(null);
   }
   try {
     const raw = window.localStorage.getItem(AUDIO_PREFS_KEY);
-    if (!raw) return { inputDevice: null, outputDevice: null, channelMode: 'auto' };
-    const parsed = JSON.parse(raw) as Partial<NativeAudioPreferences>;
-    return {
-      inputDevice: typeof parsed.inputDevice === 'string' && parsed.inputDevice ? parsed.inputDevice : null,
-      outputDevice: typeof parsed.outputDevice === 'string' && parsed.outputDevice ? parsed.outputDevice : null,
-      channelMode: typeof parsed.channelMode === 'string' && parsed.channelMode ? parsed.channelMode : 'auto',
-    };
+    if (!raw) return normalizeAudioPrefs(null);
+    return normalizeAudioPrefs(JSON.parse(raw) as Partial<NativeAudioPreferences>);
   } catch {
-    return { inputDevice: null, outputDevice: null, channelMode: 'auto' };
+    return normalizeAudioPrefs(null);
   }
 }
 
-/** Saves user-selected native audio interface & input channel routing for all drills & matchers. */
+/** Subscribes to in-app changes to `NativeAudioPreferences` (e.g. toggling Headphone Monitor). */
+export function subscribeNativeAudioPrefs(
+  listener: (prefs: NativeAudioPreferences) => void,
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent<NativeAudioPreferences>).detail;
+    listener(detail ?? loadNativeAudioPrefs());
+  };
+  window.addEventListener(AUDIO_PREFS_EVENT, handler);
+  return () => window.removeEventListener(AUDIO_PREFS_EVENT, handler);
+}
+
+/** Saves user-selected native audio interface, channel routing, and headphone monitor preferences. */
 export function saveNativeAudioPrefs(prefs: Partial<NativeAudioPreferences>): void {
   if (typeof window === 'undefined') return;
   try {
-    const merged: NativeAudioPreferences = {
+    const merged = normalizeAudioPrefs({
       ...loadNativeAudioPrefs(),
       ...prefs,
-    };
+    });
     const serialized = JSON.stringify(merged);
     window.localStorage.setItem(AUDIO_PREFS_KEY, serialized);
+    window.dispatchEvent(new CustomEvent<NativeAudioPreferences>(AUDIO_PREFS_EVENT, { detail: merged }));
     if (isTauriRuntime()) {
       void getInvoke()
         .then((invoke) =>
@@ -79,12 +112,7 @@ export async function hydrateNativeAudioPrefsFromDesktop(): Promise<NativeAudioP
     const invoke = await getInvoke();
     const raw = await invoke<string | null>('read_desktop_document', { docKey: 'audio-prefs' });
     if (!raw) return local;
-    const parsed = JSON.parse(raw) as Partial<NativeAudioPreferences>;
-    const hydrated: NativeAudioPreferences = {
-      inputDevice: typeof parsed.inputDevice === 'string' && parsed.inputDevice ? parsed.inputDevice : null,
-      outputDevice: typeof parsed.outputDevice === 'string' && parsed.outputDevice ? parsed.outputDevice : null,
-      channelMode: typeof parsed.channelMode === 'string' && parsed.channelMode ? parsed.channelMode : 'auto',
-    };
+    const hydrated = normalizeAudioPrefs(JSON.parse(raw) as Partial<NativeAudioPreferences>);
     window.localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify(hydrated));
     return hydrated;
   } catch {
@@ -117,6 +145,8 @@ export interface NativeEngineStatus {
   metronomePlaying: boolean;
   channelMode: string;
   fineTrimMs: number;
+  monitorEnabled?: boolean;
+  monitorGain?: number;
   hal: HalLatencyReport | null;
 }
 
@@ -189,6 +219,8 @@ export interface EngineStartConfig {
   pitchWindowMs?: number;
   minPitchHz?: number;
   onsetProfile?: 'guitar' | 'bass';
+  monitorEnabled?: boolean;
+  monitorGain?: number;
 }
 
 export interface EngineParamPatch {
@@ -201,6 +233,8 @@ export interface EngineParamPatch {
   pitchWindowMs?: number;
   minPitchHz?: number;
   onsetProfile?: 'guitar' | 'bass';
+  monitorEnabled?: boolean;
+  monitorGain?: number;
 }
 
 /** Returns true when running inside the native Tauri Rust CoreAudio desktop application. */

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
@@ -9,9 +9,12 @@ import { usePractice } from '../../state/store';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
 import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { AppToastHost } from '../ui/AppToastHost';
+import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
+import { MobileImmersiveContext } from './mobileImmersiveContext';
 import { useOpenShortcutHelp } from './shortcutHelpContext';
 import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
@@ -61,8 +64,24 @@ const NAV_GROUPS: readonly NavGroup[] = [
   },
 ];
 
-const MOBILE_TABS: readonly NavItem[] = [...NAV_GROUPS[0]!.items];
-const MOBILE_STUDIO_LINKS = NAV_GROUPS[1]!.items.filter((item) => !item.desktopOnly);
+const MOBILE_PRIMARY_TABS: readonly NavItem[] = [
+  { to: '/', labelKey: 'nav.today', icon: 'play_circle', end: true },
+  { to: '/exercises', labelKey: 'nav.exercises', icon: 'graphic_eq' },
+  { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album' },
+  { to: '/tabs', labelKey: 'nav.tabs', icon: 'queue_music' },
+];
+
+const MOBILE_MORE_LINKS: readonly NavItem[] = [
+  { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
+  { to: SCALE_EXPLORER_NAV_TO, labelKey: 'nav.scaleExplorer', icon: 'piano' },
+  { to: '/chords', labelKey: 'nav.chords', icon: 'grid_on' },
+  { to: '/rig-builder', labelKey: 'nav.rigBuilder', icon: 'settings_input_component' },
+  { to: '/workouts', labelKey: 'nav.builder', icon: 'tune' },
+  { to: '/statistics', labelKey: 'nav.statistics', icon: 'bar_chart' },
+  { to: '/settings', labelKey: 'nav.settings', icon: 'settings' },
+];
+
+const TABLET_HEADER_STUDIO_LINKS: readonly NavItem[] = NAV_GROUPS[1]!.items;
 
 const QUICK_JUMP_SHORTCUT = isMacKeyboard
   ? { label: '⌘K', accessibleLabel: 'Cmd+K' }
@@ -94,20 +113,72 @@ const ROUTE_TITLES: ReadonlyArray<{ match: (path: string) => boolean; titleKey: 
   { match: (p) => p.startsWith('/settings'), titleKey: 'route.settings' },
 ];
 
+function TuningForkIcon() {
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 3v7a3 3 0 0 0 6 0V3" />
+      <path d="M12 13v8" />
+      <circle cx="12" cy="21" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function matchesMoreNavItem(itemTo: string, pathname: string, search: string): boolean {
+  if (itemTo.includes('?')) {
+    return isSameNavTarget(itemTo, pathname, search);
+  }
+  return pathname === itemTo || pathname.startsWith(`${itemTo}/`);
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const { data } = usePractice();
-  const { isDesktopApp } = getRuntimeCapabilities();
+  const { isDesktopApp, isMobileNativeApp, isTrackExtractionAvailable } = getRuntimeCapabilities();
   const location = useLocation();
   const navigate = useNavigate();
   const { hasDirtyGuard, guardAction } = useNavigationGuard();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [studioSheetOpen, setStudioSheetOpen] = useState(false);
+  const [mobileImmersive, setMobileImmersive] = useState(false);
+  const isPhone = useIsPhone();
   const openShortcutHelp = useOpenShortcutHelp();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
 
   const experimentalAiJam = data.experimentalAiJam === true;
+  const showAiJamNav = !isMobileNativeApp && experimentalAiJam;
+
+  const immersiveContextValue = useMemo(
+    () => ({ setImmersive: setMobileImmersive }),
+    [],
+  );
+
+  const visibleNavGroups = useMemo(
+    () =>
+      showAiJamNav
+        ? NAV_GROUPS
+        : NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.to !== '/jam') })),
+    [showAiJamNav],
+  );
+
+  const tabletStudioLinks = useMemo(
+    () =>
+      showAiJamNav
+        ? TABLET_HEADER_STUDIO_LINKS
+        : TABLET_HEADER_STUDIO_LINKS.filter((i) => i.to !== '/jam'),
+    [showAiJamNav],
+  );
 
   const sidebarToggleLabel = t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar');
   const isFretboardScreen = location.pathname === '/tools' || location.pathname === SCALE_EXPLORER_NAV_TO;
@@ -124,6 +195,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     const title = entry ? t(entry.titleKey) : 'guitarist.tools — Studio Precision Practice';
     document.title = title;
     trackWebPageView(location.pathname, location.search, title);
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest('nav[aria-label="Mobile"]')) {
+      active.blur();
+    }
   }, [location.pathname, location.search, t]);
 
   useEffect(() => {
@@ -177,8 +252,32 @@ export function AppShell({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const isTunerActive = isSameNavTarget('/tools?tool=tuner', location.pathname, location.search);
+  const isOnMoreRoute = MOBILE_MORE_LINKS.some((item) =>
+    matchesMoreNavItem(item.to, location.pathname, location.search),
+  );
+  const studioSheetActions: MobileSheetAction[] = MOBILE_MORE_LINKS.map((item) => ({
+    id: item.to,
+    label: t(item.to === '/tools' ? 'tools.title' : item.labelKey),
+    icon: item.icon,
+    active: matchesMoreNavItem(item.to, location.pathname, location.search),
+    onSelect: () => {
+      if (isSameNavTarget(item.to, location.pathname, location.search)) return;
+      if (hasDirtyGuard) {
+        guardAction(() => navigate(item.to));
+      } else {
+        navigate(item.to);
+      }
+    },
+  }));
+
   return (
-    <div className={styles.shell} data-sidebar-collapsed={sidebarCollapsed}>
+    <MobileImmersiveContext.Provider value={immersiveContextValue}>
+      <div
+        className={styles.shell}
+        data-sidebar-collapsed={sidebarCollapsed}
+        data-mobile-immersive={mobileImmersive || undefined}
+      >
       <a href="#main-content" className="skip-link">
         {t('nav.skipToContent')}
       </a>
@@ -218,7 +317,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </button>
 
         <nav id="primary-sidebar-nav" className={styles.sideNav} aria-label="Primary">
-          {NAV_GROUPS.map((group) => (
+          {visibleNavGroups.map((group) => (
             <div key={group.labelKey} className={styles.navGroup}>
               <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
               <div className={styles.navGroupList}>
@@ -238,7 +337,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       {item.icon}
                     </span>
                     <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
-                    {item.desktopOnly && !isDesktopApp && (
+                    {item.desktopOnly && !isTrackExtractionAvailable && (
                       <span className={styles.desktopTag}>{t('common.desktop')}</span>
                     )}
                   </NavLink>
@@ -286,30 +385,55 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
             <span className={styles.mobileWordmark}><BrandWordmark /></span>
           </div>
-          <div style={{ display: 'flex', gap: 'var(--space-1)' }}>
-            <button
-              type="button"
-              className={styles.mobileSettingsBtn}
-              aria-label={t('shortcuts.title')}
-              onClick={openShortcutHelp}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
-            </button>
-            {MOBILE_STUDIO_LINKS.map((item) => (
+          {isPhone ? (
+            <div className={styles.mobileHeaderActions}>
               <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={(e) => handleGuardedNavClick(e, item.to)}
+                to="/tools?tool=tuner"
+                onClick={(e) => handleGuardedNavClick(e, '/tools?tool=tuner')}
+                className={`${styles.mobileSettingsBtn} ${isTunerActive ? styles.mobileLinkActive : ''}`}
+                aria-label={t('tools.tuner')}
+                title={t('tools.tuner')}
+              >
+                <TuningForkIcon />
+              </NavLink>
+              <NavLink
+                to="/settings"
+                onClick={(e) => handleGuardedNavClick(e, '/settings')}
                 className={({ isActive }) =>
                   `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
                 }
-                aria-label={t(item.to === '/tools' ? 'tools.title' : item.labelKey)}
-                title={t(item.labelKey)}
+                aria-label={t('nav.settings')}
+                title={t('nav.settings')}
               >
-                <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
+                <span className="material-symbols-outlined" aria-hidden="true">settings</span>
               </NavLink>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className={styles.mobileHeaderActions}>
+              <button
+                type="button"
+                className={styles.mobileSettingsBtn}
+                aria-label={t('shortcuts.title')}
+                onClick={openShortcutHelp}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
+              </button>
+              {tabletStudioLinks.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={(e) => handleGuardedNavClick(e, item.to)}
+                  className={({ isActive }) =>
+                    `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
+                  }
+                  aria-label={t(item.to === '/tools' ? 'tools.title' : item.labelKey)}
+                  title={t(item.labelKey)}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
+                </NavLink>
+              ))}
+            </div>
+          )}
         </header>
 
         <UpdateBanner />
@@ -322,7 +446,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <nav className={styles.mobileBar} aria-label="Mobile">
-        {MOBILE_TABS.map((item) => (
+        {MOBILE_PRIMARY_TABS.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -338,9 +462,39 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className={styles.mobileLabel}>{t(item.labelKey)}</span>
           </NavLink>
         ))}
+        <NavLink
+          to="/tools?tool=tuner"
+          onClick={(e) => handleGuardedNavClick(e, '/tools?tool=tuner')}
+          className={`${styles.mobileLink} ${styles.landscapeOnlyLink} ${
+            isTunerActive ? styles.mobileLinkActive : ''
+          }`}
+          aria-label={t('tools.tuner')}
+        >
+          <TuningForkIcon />
+          <span className={styles.mobileLabel}>{t('tools.tuner')}</span>
+        </NavLink>
+        <button
+          type="button"
+          className={`${styles.mobileLink} ${styles.mobileBarBtn} ${isOnMoreRoute && !isTunerActive ? styles.mobileLinkActive : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={studioSheetOpen}
+          onClick={() => setStudioSheetOpen(true)}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            apps
+          </span>
+          <span className={styles.mobileLabel}>{t('nav.group.studio')}</span>
+        </button>
       </nav>
+      <MobileActionSheet
+        open={studioSheetOpen}
+        onClose={() => setStudioSheetOpen(false)}
+        title={t('nav.group.studio')}
+        actions={studioSheetActions}
+      />
       {paletteOpen && <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />}
       <AppToastHost />
-    </div>
+      </div>
+    </MobileImmersiveContext.Provider>
   );
 }

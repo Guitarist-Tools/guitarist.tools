@@ -23,6 +23,8 @@ import {
   MIN_SONG_PLAYBACK_RATE,
 } from '../../domain/trackStudioPrefs';
 import { revealDesktopDataDir } from '../../state/desktopStorage';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { formatRigButtonLabel } from '../../domain/rigSearch';
 import { usePractice } from '../../state/store';
 import { useTabLibrary } from '../../state/tabLibraryDb';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
@@ -115,6 +117,8 @@ interface StemMixerProps {
   readonly initialSectionQuery?: string;
   readonly initialAutoLoop?: boolean;
   readonly initialAutoCountIn?: boolean;
+  readonly activeRigName?: string | null;
+  readonly onOpenRigPicker?: () => void;
   readonly onBackToLibrary?: () => void;
   readonly onEditMetadata?: (job: TrackJobRecord) => void;
   readonly onContextMenuTrack?: (job: TrackJobRecord, x: number, y: number) => void;
@@ -145,6 +149,8 @@ export function StemMixer({
   initialSectionQuery,
   initialAutoLoop,
   initialAutoCountIn,
+  activeRigName,
+  onOpenRigPicker,
   onBackToLibrary,
   onEditMetadata,
   onContextMenuTrack,
@@ -2323,32 +2329,56 @@ export function StemMixer({
           </div>
         </div>
 
-        <div className={styles.headerActions}>
-          {onEditMetadata && (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="edit"
-              onClick={() => onEditMetadata(job)}
-            >
-              Edit Metadata
-            </Button>
-          )}
-          <Button
-            variant="secondary"
-            size="sm"
-            icon="folder_open"
-            onClick={() => void revealDesktopDataDir(job.id)}
-          >
-            Open Stems Folder
-          </Button>
-          <a href={downloadAllStemsUrl(apiBaseUrl, job.id)} download className={styles.releaseLink}>
-            <span className="material-symbols-outlined" aria-hidden="true">
-              download
-            </span>
-            <span>Export .zip</span>
-          </a>
-        </div>
+        {(!getRuntimeCapabilities().isMobileNativeApp ||
+          Boolean(onEditMetadata) ||
+          Boolean(onOpenRigPicker)) && (
+          <div className={styles.headerActions}>
+            {onOpenRigPicker && (
+              <Button
+                variant={activeRigName ? 'primary' : 'secondary'}
+                size="sm"
+                icon="speaker"
+                aria-haspopup="dialog"
+                title={activeRigName ? `Play-through rig: ${activeRigName}` : 'Play-through rig: Bypass'}
+                onClick={onOpenRigPicker}
+              >
+                {formatRigButtonLabel(activeRigName)}
+              </Button>
+            )}
+            {onEditMetadata && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="edit"
+                onClick={() => onEditMetadata(job)}
+              >
+                Edit Metadata
+              </Button>
+            )}
+            {!getRuntimeCapabilities().isMobileNativeApp && (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="folder_open"
+                  onClick={() => void revealDesktopDataDir(job.id)}
+                >
+                  Open Stems Folder
+                </Button>
+                <a
+                  href={downloadAllStemsUrl(apiBaseUrl, job.id)}
+                  download
+                  className={styles.releaseLink}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    download
+                  </span>
+                  <span>Export .zip</span>
+                </a>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {audio.loadError && (

@@ -174,6 +174,10 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
     await page.getByRole('radio', { name: 'Advanced' }).click();
 
     await gotoAppRoute(page, '#/scale-explorer');
+    const mobileDisclosure = page.locator('summary', { hasText: 'Scale & Position' });
+    if (await mobileDisclosure.isVisible()) {
+      await mobileDisclosure.click();
+    }
     for (const category of ['Modes & Families', 'Symmetric', 'Pentatonics', 'Bebop & Blues'] as const) {
       await page.getByRole('radio', { name: category }).click();
       await page.waitForTimeout(80);

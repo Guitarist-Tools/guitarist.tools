@@ -367,6 +367,38 @@
     transform: translate(1.22rem, -50%);
   }
 
+  .monitorBox {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+  }
+
+  .monitorTitle {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .monitorGainRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    color: var(--text-secondary);
+  }
+
+  .monitorGainRow input[type='range'] {
+    flex: 1;
+    max-inline-size: 16rem;
+    accent-color: var(--accent-primary);
+  }
+
   .progressCard {
     display: flex;
     flex-direction: column;
@@ -451,5 +483,60 @@
     display: flex;
     flex-direction: column;
     gap: 0.25rem;
+  }
+
+  .advancedStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .page,
+    .advancedStack {
+      gap: var(--space-3);
+    }
+
+    .header {
+      padding-block-end: var(--space-3);
+    }
+
+    .kicker {
+      display: none;
+    }
+
+    .title {
+      font-size: var(--text-xl);
+    }
+
+    .rowBetween {
+      gap: var(--space-3);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .languageControl,
+    .languageSelect {
+      inline-size: 100%;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .languageSelect {
+      min-block-size: var(--target-size);
+    }
+
+    .toggleControl,
+    .inlineCheck,
+    .checkboxInline {
+      min-block-size: var(--target-size);
+    }
+
+    .switchBtn::after {
+      content: '';
+      position: absolute;
+      inset-inline: -0.35rem;
+      inset-block: -0.625rem;
+    }
   }
 }

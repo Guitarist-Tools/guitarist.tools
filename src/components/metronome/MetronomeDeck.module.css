@@ -272,17 +272,40 @@
   }
 
   @media (max-width: 520px) {
+    .deck {
+      padding: var(--space-3);
+      gap: var(--space-3);
+    }
+
     .bpmRow {
-      flex-direction: column;
+      gap: var(--space-1);
     }
 
     .nudgeGroup {
-      inline-size: 100%;
-      justify-content: center;
+      gap: 4px;
     }
 
     .nudgeBtn {
-      flex: 1;
+      min-inline-size: 2.35rem;
+      padding-inline: var(--space-1);
+      font-size: var(--text-xs);
+    }
+
+    .bpmNumber {
+      font-size: clamp(1.75rem, 8vw, 2.25rem);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .nudgeBtn,
+    .tempoMultipliers .nudgeBtn,
+    .studioBpmRow .nudgeGroup .nudgeBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+    }
+
+    .chip {
+      min-block-size: var(--target-size);
     }
   }
 }

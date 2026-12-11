@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import type { CagedConfig, CagedShape, ScaleType } from '../../domain/types';
@@ -63,6 +64,7 @@ export function CagedStepper({
   workoutContext,
 }: CagedStepperProps) {
   const { data, updateExercisePrefs } = usePractice();
+  const isPhone = useIsPhone();
   const savedCaged = data.exercisePrefs.caged;
   const guitarTuning = data.guitarTuning;
   const shapes = config.shapes.length > 0 ? config.shapes : [...SHAPES];
@@ -523,7 +525,7 @@ export function CagedStepper({
 
           {listenEnabled ? (
             <>
-              {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
+              {!isPhone && pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
               <Badge
                 className="mono-tabular"
                 tone={
@@ -536,7 +538,7 @@ export function CagedStepper({
                     : 'neutral'
                 }
               >
-                <span style={{ display: 'inline-block', minInlineSize: '14.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span style={{ display: 'inline-block', minInlineSize: isPhone ? '6.5rem' : '14.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {pitch.noteName
                     ? drillMode === 'shapes'
                       ? `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz) · ${liveIsWrong ? 'Outside Shape' : 'In Shape ✓'}`

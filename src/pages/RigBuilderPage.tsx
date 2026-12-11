@@ -5,7 +5,8 @@ import {
   getRigVoicing,
   type SavedRigPreset,
 } from '../domain/pedalboard';
-import { TabPlaybackEngine } from '../audio/guitarSynth';
+import { TabPlaybackEngine, type RigAuditionControls } from '../audio/guitarSynth';
+import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
   deleteDesktopUserPreset,
   overwriteDesktopUserPreset,
@@ -20,11 +21,14 @@ import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { RigBoardView } from '../components/rig/RigBoardView';
 import { LiveInputPanel } from '../components/rig/LiveInputPanel';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
+import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { showAppToast } from '../components/ui/AppToast';
+import { useIsPhone } from '../hooks/useIsPhone';
 import styles from '../components/rig/RigBuilder.module.css';
 
 export default function RigBuilderPage() {
   const { t } = useI18n();
+  const { isTone3000Available } = getRuntimeCapabilities();
   const { data, setPedalboard, selectRigPreset, saveRigPreset, deleteRigPreset } = usePractice();
   const mode = useWorkspaceMode();
   const engineRef = useRef<TabPlaybackEngine | null>(null);
@@ -65,9 +69,12 @@ export default function RigBuilderPage() {
   const visibleUserRigs = useMemo(() => visibleRigs.filter((r) => !r.isFactory), [visibleRigs]);
   const visibleFactoryRigs = useMemo(() => visibleRigs.filter((r) => r.isFactory), [visibleRigs]);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const isPhone = useIsPhone();
   const [trackedRigId, setTrackedRigId] = useState<string | null>(activeSavedRigId);
   const [rigNameDraft, setRigNameDraft] = useState(activeSavedRig?.name ?? 'My Custom Rig');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [presetSheetOpen, setPresetSheetOpen] = useState(false);
+  const [phoneRenameOpen, setPhoneRenameOpen] = useState(false);
   const [isPresetBusy, setIsPresetBusy] = useState(false);
   const presetBusyRef = useRef(false);
 
@@ -97,6 +104,15 @@ export default function RigBuilderPage() {
       loopRange: null,
     });
   }, [data.pedalboard]);
+
+  const auditionControls = useMemo<RigAuditionControls>(
+    () => ({
+      prepare: () => engineRef.current?.prepareAudio(),
+      play: (sample, boardOverride) => engineRef.current?.auditionSample(sample, boardOverride),
+      stop: () => engineRef.current?.stop(),
+    }),
+    [],
+  );
 
   const handleSelectRig = (rigId: string) => {
     selectRigPreset(rigId);
@@ -219,7 +235,12 @@ export default function RigBuilderPage() {
     a.download = `${slug}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showAppToast({ tone: 'success', message: `Exported "${exportName}.json" (with TONE3000 IDs).` });
+    showAppToast({
+      tone: 'success',
+      message: isTone3000Available
+        ? `Exported "${exportName}.json" (with TONE3000 IDs).`
+        : `Exported "${exportName}.json".`,
+    });
   };
 
   const handleImportJson = async (file: File | null) => {
@@ -282,37 +303,116 @@ export default function RigBuilderPage() {
     }
   };
 
+  const presetSheetActions: MobileSheetAction[] = [
+    ...(canOverwriteActiveRig
+      ? [
+          {
+            id: 'save',
+            label: t('rig.saveRig'),
+            icon: 'save',
+            onSelect: () => {
+              void handleSaveCurrent();
+            },
+          },
+        ]
+      : []),
+    {
+      id: 'save-as-new',
+      label: t('rig.saveAsNew'),
+      icon: 'content_copy',
+      onSelect: () => {
+        void handleSaveAsNew();
+      },
+    },
+    {
+      id: 'rename',
+      label: t('rig.rigName'),
+      icon: 'edit',
+      onSelect: () => setPhoneRenameOpen((prev) => !prev),
+    },
+    {
+      id: 'import',
+      label: 'Import Rig JSON',
+      icon: 'upload_file',
+      onSelect: () => importInputRef.current?.click(),
+    },
+    {
+      id: 'export',
+      label: 'Export Rig JSON',
+      icon: 'download',
+      onSelect: handleExportJson,
+    },
+    ...(canDeleteActiveRig
+      ? [
+          {
+            id: 'delete',
+            label: t('common.delete'),
+            icon: 'delete',
+            tone: 'danger' as const,
+            onSelect: () => setConfirmDeleteOpen(true),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
-        <div>
+        <div className={styles.headerTitleGroup}>
           <span className={styles.kicker}>{t('rig.kicker')}</span>
-          <h1 className={styles.title}>{t('rig.title')}</h1>
+          <div className={styles.titleRow}>
+            <h1 className={styles.title}>{t('rig.title')}</h1>
+            {isPhone && (
+              <Badge
+                className={styles.namStatusBadge}
+                title={namStatus.message}
+                tone={
+                  namStatus.state === 'ready'
+                    ? 'success'
+                    : namStatus.state === 'error'
+                      ? 'danger'
+                      : namStatus.state === 'loading'
+                        ? 'accent'
+                        : 'neutral'
+                }
+              >
+                {namStatus.state === 'ready'
+                  ? t('rig.namActive')
+                  : namStatus.state === 'loading'
+                    ? t('common.loading')
+                    : namStatus.state === 'error'
+                      ? 'NAM Error'
+                      : t('rig.namReady')}
+              </Badge>
+            )}
+          </div>
           <p className={styles.subtitle}>{t('rig.subtitle')}</p>
         </div>
 
         <div className={styles.headerActions}>
-          <Badge
-            className={styles.namStatusBadge}
-            title={namStatus.message}
-            tone={
-              namStatus.state === 'ready'
-                ? 'success'
-                : namStatus.state === 'error'
-                  ? 'danger'
-                  : namStatus.state === 'loading'
-                    ? 'accent'
-                    : 'neutral'
-            }
-          >
-            {namStatus.state === 'ready'
-              ? t('rig.namActive')
-              : namStatus.state === 'loading'
-                ? t('common.loading')
-                : namStatus.state === 'error'
-                  ? 'NAM Error'
-                  : t('rig.namReady')}
-          </Badge>
+          {!isPhone && (
+            <Badge
+              className={styles.namStatusBadge}
+              title={namStatus.message}
+              tone={
+                namStatus.state === 'ready'
+                  ? 'success'
+                  : namStatus.state === 'error'
+                    ? 'danger'
+                    : namStatus.state === 'loading'
+                      ? 'accent'
+                      : 'neutral'
+              }
+            >
+              {namStatus.state === 'ready'
+                ? t('rig.namActive')
+                : namStatus.state === 'loading'
+                  ? t('common.loading')
+                  : namStatus.state === 'error'
+                    ? 'NAM Error'
+                    : t('rig.namReady')}
+            </Badge>
+          )}
           {isBassBoard ? (
             <Button
               variant="primary"
@@ -348,149 +448,244 @@ export default function RigBuilderPage() {
       <LiveInputPanel board={data.pedalboard} />
 
       <Card>
-        <div className={styles.presetBar}>
-          <div className={styles.presetFields}>
-            <label className={styles.fieldCol}>
-              <span>{t('rig.presets')} ({visibleRigs.length})</span>
-              <select
-                value={activeSavedRig?.id ?? ''}
-                onChange={(e) => handleSelectRig(e.target.value)}
-              >
-                {visibleUserRigs.length > 0 && (
-                  <optgroup label="User Presets">
-                    {visibleUserRigs.map((rig) => (
-                      <option key={rig.id} value={rig.id}>
-                        ★ {rig.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {visibleFactoryRigs.length > 0 && (
-                  <optgroup label="Factory Presets (Read-Only)">
-                    {visibleFactoryRigs.map((rig) => (
-                      <option key={rig.id} value={rig.id}>
-                        {rig.name}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </label>
+        {isPhone ? (
+          <div className={styles.phonePresetBar}>
+            <div className={styles.phonePresetRow}>
+              <label className={styles.phonePresetSelectWrap}>
+                <span className="sr-only">{t('rig.presets')}</span>
+                <select
+                  value={activeSavedRig?.id ?? ''}
+                  onChange={(e) => handleSelectRig(e.target.value)}
+                  aria-label={t('rig.presets')}
+                >
+                  {visibleUserRigs.length > 0 && (
+                    <optgroup label="User Presets">
+                      {visibleUserRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          ★ {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {visibleFactoryRigs.length > 0 && (
+                    <optgroup label="Factory Presets (Read-Only)">
+                      {visibleFactoryRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="more_horiz"
+                aria-label="Preset actions"
+                onClick={() => setPresetSheetOpen(true)}
+              />
+            </div>
 
-            <label className={styles.fieldCol} style={{ flex: 1, minInlineSize: '12rem' }}>
-              <span>{t('rig.rigName')}</span>
-              <input
-                type="text"
-                value={rigNameDraft}
-                placeholder="e.g. Thrash Rhythm 5150, Texas Blues…"
-                onChange={(e) => setRigNameDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
+            {phoneRenameOpen && (
+              <div className={styles.phoneRenameRow}>
+                <input
+                  type="text"
+                  value={rigNameDraft}
+                  aria-label={t('rig.rigName')}
+                  placeholder="Rig name…"
+                  onChange={(e) => setRigNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (canOverwriteActiveRig) {
+                        void handleSaveCurrent();
+                      } else {
+                        void handleSaveAsNew();
+                      }
+                      setPhoneRenameOpen(false);
+                    }
+                  }}
+                />
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon="check"
+                  disabled={isPresetBusy}
+                  onClick={() => {
                     if (canOverwriteActiveRig) {
                       void handleSaveCurrent();
                     } else {
                       void handleSaveAsNew();
                     }
-                  }
-                }}
-              />
-            </label>
+                    setPhoneRenameOpen(false);
+                  }}
+                >
+                  {t('common.save')}
+                </Button>
+              </div>
+            )}
           </div>
+        ) : (
+          <div className={styles.presetBar}>
+            <div className={styles.presetFields}>
+              <label className={styles.fieldCol}>
+                <span>
+                  {t('rig.presets')} ({visibleRigs.length})
+                </span>
+                <select
+                  value={activeSavedRig?.id ?? ''}
+                  onChange={(e) => handleSelectRig(e.target.value)}
+                >
+                  {visibleUserRigs.length > 0 && (
+                    <optgroup label="User Presets">
+                      {visibleUserRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          ★ {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {visibleFactoryRigs.length > 0 && (
+                    <optgroup label="Factory Presets (Read-Only)">
+                      {visibleFactoryRigs.map((rig) => (
+                        <option key={rig.id} value={rig.id}>
+                          {rig.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
 
-          <div className={styles.presetActions}>
-            <Button
-              variant="primary"
-              size="sm"
-              icon="save"
-              disabled={!canOverwriteActiveRig || isPresetBusy}
-              title={
-                canOverwriteActiveRig
-                  ? `Overwrite user preset "${activeSavedRig?.name}"`
-                  : 'Factory presets are read-only — use Save As New'
-              }
-              onClick={() => void handleSaveCurrent()}
-            >
-              {t('rig.saveRig')}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="content_copy"
-              disabled={isPresetBusy}
-              onClick={() => void handleSaveAsNew()}
-            >
-              {t('rig.saveAsNew')}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="upload_file"
-              disabled={isPresetBusy}
-              title="Import a Rig Preset JSON (compatible with standalone rig)"
-              onClick={() => importInputRef.current?.click()}
-            >
-              Import
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="download"
-              title="Export Rig Preset JSON (embeds TONE3000 IDs)"
-              onClick={handleExportJson}
-            >
-              Export
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              icon="delete"
-              disabled={!canDeleteActiveRig || isPresetBusy}
-              title={
-                canDeleteActiveRig
-                  ? 'Delete this user preset'
-                  : 'Factory presets cannot be deleted'
-              }
-              onClick={() => setConfirmDeleteOpen(true)}
-            >
-              {t('common.delete')}
-            </Button>
-            <input
-              ref={importInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="sr-only"
-              tabIndex={-1}
-              aria-label="Import Rig Preset JSON file"
-              onChange={(e) => {
-                void handleImportJson(e.target.files?.[0] ?? null);
-                e.target.value = '';
-              }}
-            />
-          </div>
-        </div>
-        {(data.pedalboard.nam.modelTone3000 || data.pedalboard.nam.irTone3000) && (
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-            {data.pedalboard.nam.modelTone3000 && (
-              <Badge tone="accent">
-                TONE3000 Amp #{data.pedalboard.nam.modelTone3000.tone_id} / Model #
-                {data.pedalboard.nam.modelTone3000.model_id}
-              </Badge>
-            )}
-            {data.pedalboard.nam.irTone3000 && (
-              <Badge tone="accent">
-                TONE3000 IR #{data.pedalboard.nam.irTone3000.tone_id} / Model #
-                {data.pedalboard.nam.irTone3000.model_id}
-              </Badge>
-            )}
+              <label className={styles.fieldCol} style={{ flex: 1, minInlineSize: '12rem' }}>
+                <span>{t('rig.rigName')}</span>
+                <input
+                  type="text"
+                  value={rigNameDraft}
+                  placeholder="e.g. Thrash Rhythm 5150, Texas Blues…"
+                  onChange={(e) => setRigNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (canOverwriteActiveRig) {
+                        void handleSaveCurrent();
+                      } else {
+                        void handleSaveAsNew();
+                      }
+                    }
+                  }}
+                />
+              </label>
+            </div>
+
+            <div className={styles.presetActions}>
+              <Button
+                variant="primary"
+                size="sm"
+                icon="save"
+                disabled={!canOverwriteActiveRig || isPresetBusy}
+                title={
+                  canOverwriteActiveRig
+                    ? `Overwrite user preset "${activeSavedRig?.name}"`
+                    : 'Factory presets are read-only — use Save As New'
+                }
+                onClick={() => void handleSaveCurrent()}
+              >
+                {t('rig.saveRig')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="content_copy"
+                disabled={isPresetBusy}
+                onClick={() => void handleSaveAsNew()}
+              >
+                {t('rig.saveAsNew')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="upload_file"
+                disabled={isPresetBusy}
+                title="Import a Rig Preset JSON (compatible with standalone rig)"
+                onClick={() => importInputRef.current?.click()}
+              >
+                Import
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="download"
+                title={
+                  isTone3000Available
+                    ? 'Export Rig Preset JSON (embeds TONE3000 IDs)'
+                    : 'Export Rig Preset JSON'
+                }
+                onClick={handleExportJson}
+              >
+                Export
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                icon="delete"
+                disabled={!canDeleteActiveRig || isPresetBusy}
+                title={
+                  canDeleteActiveRig
+                    ? 'Delete this user preset'
+                    : 'Factory presets cannot be deleted'
+                }
+                onClick={() => setConfirmDeleteOpen(true)}
+              >
+                {t('common.delete')}
+              </Button>
+            </div>
           </div>
         )}
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="sr-only"
+          tabIndex={-1}
+          aria-label="Import Rig Preset JSON file"
+          onChange={(e) => {
+            void handleImportJson(e.target.files?.[0] ?? null);
+            e.target.value = '';
+          }}
+        />
+        {isTone3000Available &&
+          (data.pedalboard.nam.modelTone3000 || data.pedalboard.nam.irTone3000) && (
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+              {data.pedalboard.nam.modelTone3000 && (
+                <Badge tone="accent">
+                  TONE3000 Amp #{data.pedalboard.nam.modelTone3000.tone_id} / Model #
+                  {data.pedalboard.nam.modelTone3000.model_id}
+                </Badge>
+              )}
+              {data.pedalboard.nam.irTone3000 && (
+                <Badge tone="accent">
+                  TONE3000 IR #{data.pedalboard.nam.irTone3000.tone_id} / Model #
+                  {data.pedalboard.nam.irTone3000.model_id}
+                </Badge>
+              )}
+            </div>
+          )}
       </Card>
 
       <RigBoardView
         board={data.pedalboard}
         namStatus={namStatus}
+        auditionControls={auditionControls}
         onChangeBoard={setPedalboard}
+      />
+
+      <MobileActionSheet
+        open={presetSheetOpen}
+        title={activeSavedRig?.name ?? t('rig.presets')}
+        actions={presetSheetActions}
+        onClose={() => setPresetSheetOpen(false)}
       />
 
       <ModalDialog
@@ -499,17 +694,18 @@ export default function RigBuilderPage() {
         onClose={() => setConfirmDeleteOpen(false)}
         footer={
           <>
-            <Button variant="danger" disabled={isPresetBusy} onClick={() => void handleConfirmDelete()}>
-              {t('rig.deleteRig')}
-            </Button>
             <Button variant="secondary" autoFocus onClick={() => setConfirmDeleteOpen(false)}>
               {t('common.cancel')}
+            </Button>
+            <Button variant="danger" disabled={isPresetBusy} onClick={() => void handleConfirmDelete()}>
+              {t('rig.deleteRig')}
             </Button>
           </>
         }
       >
         <p className={styles.subtitle}>
-          Remove <strong>{activeSavedRig?.name}</strong> from your saved rigs?
+          {t('rig.deleteConfirmLead')} <strong>{activeSavedRig?.name}</strong>?{' '}
+          {t('rig.deleteConfirmWarning')}
         </p>
       </ModalDialog>
     </div>

@@ -24,6 +24,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Card, SegmentedControl } from '../ui/Primitives';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { AdvancedHarmonicControls, ChordToneOverlayBar } from './AdvancedExplorerControls';
 import { ClassicCagedExplorer } from './ClassicCagedExplorer';
 import { ExplorerRadioGroup, type RadioOption } from './ExplorerRadioGroup';
@@ -196,6 +197,11 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
     updateExercisePrefs(isAdvanced ? 'scaleExplorer' : 'bassPatterns', patch);
   };
 
+  const positionSummaryLabel = t(MASK_LABEL_KEYS[activeMaskKind]);
+  const disclosureHint = isAdvanced
+    ? `${positionSummaryLabel}${highlightedDegrees.length > 0 ? ` · ${highlightedDegrees.join(' ')}` : ''}`
+    : positionSummaryLabel;
+
   return (
     <Card className={styles.explorerCard}>
       <div className={styles.explorerTop}>
@@ -213,144 +219,170 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
         </div>
 
         {isAdvanced && (
-          <SegmentedControl<ScaleExplorerCategoryId>
-            ariaLabel={t('tools.scaleExplorer')}
-            value={explorer.category}
-            onChange={(category) => updateExercisePrefs('scaleExplorer', { category })}
-            options={[
-              { value: 'families', label: t('explorer.cat.families') },
-              { value: 'symmetric', label: t('explorer.cat.symmetric') },
-              { value: 'pentatonic', label: t('explorer.cat.pentatonic') },
-              { value: 'bebop-blues', label: t('explorer.cat.bebopBlues') },
-            ]}
-          />
-        )}
-      </div>
-
-      <div className={styles.controlBar}>
-        {isAdvanced ? (
-          <AdvancedHarmonicControls
-            explorer={explorer}
-            onUpdateExplorer={(patch) => updateExercisePrefs('scaleExplorer', patch)}
-          />
-        ) : (
-          <>
-            <label className={styles.selectField}>
-              <span>{t('tools.key')}</span>
-              <select
-                value={bassPrefs.keyIndex}
-                onChange={(e) =>
-                  updateExercisePrefs('bassPatterns', { keyIndex: Number(e.target.value) })
-                }
-              >
-                {NOTES.map((note, idx) => (
-                  <option key={note} value={idx}>
-                    {note}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className={styles.selectField}>
-              <span>{t('tools.scale')}</span>
-              <select
-                value={bassPrefs.scaleType}
-                onChange={(e) =>
-                  updateExercisePrefs('bassPatterns', { scaleType: e.target.value as ScaleType })
-                }
-              >
-                {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
-                  <option key={key} value={key}>
-                    {SCALE_DEFINITIONS[key].label}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <button
-              type="button"
-              aria-pressed={bassPrefs.labelMode === 'intervals'}
-              className={`${styles.chip} ${bassPrefs.labelMode === 'intervals' ? styles.chipOn : ''}`}
-              onClick={() =>
-                updateExercisePrefs('bassPatterns', {
-                  labelMode: bassPrefs.labelMode === 'notes' ? 'intervals' : 'notes',
-                })
-              }
-            >
-              {bassPrefs.labelMode === 'notes' ? t('tools.notes') : t('tools.intervals')}
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={bassPrefs.showGuideTones}
-              className={`${styles.chip} ${bassPrefs.showGuideTones ? styles.chipOn : ''}`}
-              onClick={() =>
-                updateExercisePrefs('bassPatterns', { showGuideTones: !bassPrefs.showGuideTones })
-              }
-            >
-              {t('explorer.bassGuideTones')}
-            </button>
-          </>
-        )}
-      </div>
-
-      <div className={styles.controlBar}>
-        <ExplorerRadioGroup<PositionMaskKind>
-          ariaLabel={t('explorer.position')}
-          options={maskOptions}
-          value={activeMaskKind}
-          onChange={handleMaskChange}
-        />
-
-        {showPositionIndex && (
-          <ExplorerRadioGroup<number>
-            ariaLabel={`${t('explorer.position')} #`}
-            options={positionIndexOptions}
-            value={activePositionIndex % positionMax}
-            onChange={(positionIndex) =>
-              updateExercisePrefs(isAdvanced ? 'scaleExplorer' : 'bassPatterns', { positionIndex })
-            }
-          />
-        )}
-
-        {activeMaskKind === 'fret-range' && (
-          <div className={styles.rangeInputs}>
-            <select
-              aria-label={`${t('explorer.mask.fretRange')} (min)`}
-              value={activeFretMin}
-              onChange={(e) => handleFretRangeChange({ fretMin: Number(e.target.value) })}
-            >
-              {Array.from({ length: 21 }, (_, f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-            <span>–</span>
-            <select
-              aria-label={`${t('explorer.mask.fretRange')} (max)`}
-              value={activeFretMax}
-              onChange={(e) => handleFretRangeChange({ fretMax: Number(e.target.value) })}
-            >
-              {Array.from({ length: 22 }, (_, i) => i + 3).map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
+          <div className={styles.desktopCategoryWrap}>
+            <SegmentedControl<ScaleExplorerCategoryId>
+              ariaLabel={t('tools.scaleExplorer')}
+              value={explorer.category}
+              onChange={(category) => updateExercisePrefs('scaleExplorer', { category })}
+              options={[
+                { value: 'families', label: t('explorer.cat.families') },
+                { value: 'symmetric', label: t('explorer.cat.symmetric') },
+                { value: 'pentatonic', label: t('explorer.cat.pentatonic') },
+                { value: 'bebop-blues', label: t('explorer.cat.bebopBlues') },
+              ]}
+            />
           </div>
         )}
       </div>
 
-      {isAdvanced && (
-        <ChordToneOverlayBar
-          chips={chips}
-          highlightedDegrees={highlightedDegrees}
-          onChangeDegrees={(degrees) =>
-            updateExercisePrefs('scaleExplorer', { highlightedDegrees: degrees })
-          }
-        />
-      )}
+      <MobileDisclosure
+        label="Scale & Position"
+        summaryHint={disclosureHint}
+        icon="tune"
+      >
+        <div className={styles.mobileControlsStack}>
+          {isAdvanced && (
+            <div className={styles.mobileCategoryWrap}>
+              <SegmentedControl<ScaleExplorerCategoryId>
+                ariaLabel={t('tools.scaleExplorer')}
+                value={explorer.category}
+                onChange={(category) => updateExercisePrefs('scaleExplorer', { category })}
+                options={[
+                  { value: 'families', label: t('explorer.cat.families') },
+                  { value: 'symmetric', label: t('explorer.cat.symmetric') },
+                  { value: 'pentatonic', label: t('explorer.cat.pentatonic') },
+                  { value: 'bebop-blues', label: t('explorer.cat.bebopBlues') },
+                ]}
+              />
+            </div>
+          )}
+
+          <div className={styles.controlBar}>
+            {isAdvanced ? (
+              <AdvancedHarmonicControls
+                explorer={explorer}
+                onUpdateExplorer={(patch) => updateExercisePrefs('scaleExplorer', patch)}
+              />
+            ) : (
+              <>
+                <label className={styles.selectField}>
+                  <span>{t('tools.key')}</span>
+                  <select
+                    value={bassPrefs.keyIndex}
+                    onChange={(e) =>
+                      updateExercisePrefs('bassPatterns', { keyIndex: Number(e.target.value) })
+                    }
+                  >
+                    {NOTES.map((note, idx) => (
+                      <option key={note} value={idx}>
+                        {note}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className={styles.selectField}>
+                  <span>{t('tools.scale')}</span>
+                  <select
+                    value={bassPrefs.scaleType}
+                    onChange={(e) =>
+                      updateExercisePrefs('bassPatterns', { scaleType: e.target.value as ScaleType })
+                    }
+                  >
+                    {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
+                      <option key={key} value={key}>
+                        {SCALE_DEFINITIONS[key].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <button
+                  type="button"
+                  aria-pressed={bassPrefs.labelMode === 'intervals'}
+                  className={`${styles.chip} ${bassPrefs.labelMode === 'intervals' ? styles.chipOn : ''}`}
+                  onClick={() =>
+                    updateExercisePrefs('bassPatterns', {
+                      labelMode: bassPrefs.labelMode === 'notes' ? 'intervals' : 'notes',
+                    })
+                  }
+                >
+                  {bassPrefs.labelMode === 'notes' ? t('tools.notes') : t('tools.intervals')}
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={bassPrefs.showGuideTones}
+                  className={`${styles.chip} ${bassPrefs.showGuideTones ? styles.chipOn : ''}`}
+                  onClick={() =>
+                    updateExercisePrefs('bassPatterns', { showGuideTones: !bassPrefs.showGuideTones })
+                  }
+                >
+                  {t('explorer.bassGuideTones')}
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className={styles.controlBar}>
+            <ExplorerRadioGroup<PositionMaskKind>
+              ariaLabel={t('explorer.position')}
+              options={maskOptions}
+              value={activeMaskKind}
+              onChange={handleMaskChange}
+            />
+
+            {showPositionIndex && (
+              <ExplorerRadioGroup<number>
+                ariaLabel={`${t('explorer.position')} #`}
+                options={positionIndexOptions}
+                value={activePositionIndex % positionMax}
+                onChange={(positionIndex) =>
+                  updateExercisePrefs(isAdvanced ? 'scaleExplorer' : 'bassPatterns', { positionIndex })
+                }
+              />
+            )}
+
+            {activeMaskKind === 'fret-range' && (
+              <div className={styles.rangeInputs}>
+                <select
+                  aria-label={`${t('explorer.mask.fretRange')} (min)`}
+                  value={activeFretMin}
+                  onChange={(e) => handleFretRangeChange({ fretMin: Number(e.target.value) })}
+                >
+                  {Array.from({ length: 21 }, (_, f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+                <span>–</span>
+                <select
+                  aria-label={`${t('explorer.mask.fretRange')} (max)`}
+                  value={activeFretMax}
+                  onChange={(e) => handleFretRangeChange({ fretMax: Number(e.target.value) })}
+                >
+                  {Array.from({ length: 22 }, (_, i) => i + 3).map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {isAdvanced && (
+            <ChordToneOverlayBar
+              chips={chips}
+              highlightedDegrees={highlightedDegrees}
+              onChangeDegrees={(degrees) =>
+                updateExercisePrefs('scaleExplorer', { highlightedDegrees: degrees })
+              }
+            />
+          )}
+        </div>
+      </MobileDisclosure>
 
       <Fretboard
         getNote={unifiedGetNote}

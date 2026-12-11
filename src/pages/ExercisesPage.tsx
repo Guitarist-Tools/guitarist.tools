@@ -12,6 +12,7 @@ import { NativeCoreAudioSync } from '../components/rhythm/NativeCoreAudioSync';
 import { CallResponseDrill } from '../components/rhythm/CallResponseDrill';
 import { RhythmSyncMonitor } from '../components/rhythm/RhythmSyncMonitor';
 import { Card } from '../components/ui/Primitives';
+import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { EXERCISE_MAP } from '../data/exercises';
 import {
   EXERCISE_CATEGORIES,
@@ -109,22 +110,28 @@ function CagedExercisePanel({ drillMode }: CagedExercisePanelProps) {
 
   return (
     <div className={styles.cagedStack}>
-      <MetronomeDeck
-        bpm={bpm}
-        subdivision={subdivision}
-        soundType={data.metronomeSound}
-        onBpmChange={(next) => {
-          setBpm(next);
-          rememberExerciseBpm(exerciseId, next);
-        }}
-        onSubdivisionChange={(next) => {
-          setSubdivision(next);
-          rememberExerciseSubdivision(exerciseId, next);
-        }}
-        onSoundChange={setMetronomeSound}
-        onLogBpm={(loggedBpm, sub) => logBpm(exerciseId, loggedBpm, sub)}
-        graduationBpm={cagedWarmup?.graduationBpm}
-      />
+      <MobileDisclosure
+        label="Metronome"
+        summaryHint={`${bpm} BPM`}
+        icon="speed"
+      >
+        <MetronomeDeck
+          bpm={bpm}
+          subdivision={subdivision}
+          soundType={data.metronomeSound}
+          onBpmChange={(next) => {
+            setBpm(next);
+            rememberExerciseBpm(exerciseId, next);
+          }}
+          onSubdivisionChange={(next) => {
+            setSubdivision(next);
+            rememberExerciseSubdivision(exerciseId, next);
+          }}
+          onSoundChange={setMetronomeSound}
+          onLogBpm={(loggedBpm, sub) => logBpm(exerciseId, loggedBpm, sub)}
+          graduationBpm={cagedWarmup?.graduationBpm}
+        />
+      </MobileDisclosure>
       {mergedCagedConfig && (
         <Card>
           <CagedStepper
@@ -325,12 +332,13 @@ export default function ExercisesPage() {
           </div>
           <h1 className={styles.title}>{t(EXERCISE_LABEL_KEYS[activeSpec.id])}</h1>
           <p className={styles.subtitle}>{t(EXERCISE_DESC_KEYS[activeSpec.id])}</p>
-          {outsideCurrentMode && (
-            <p className={styles.subtitle} role="status">
-              {t('exercises.outsideMode.banner')}
-            </p>
-          )}
         </header>
+
+        {outsideCurrentMode && (
+          <p className={styles.outsideModeBanner} role="status">
+            {t('exercises.outsideMode.banner')}
+          </p>
+        )}
 
         <div className={styles.panel}>
           <Suspense fallback={<div aria-busy="true">{t('common.loading')}</div>}>

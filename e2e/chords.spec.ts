@@ -228,7 +228,7 @@ test('keeps the Jazz palette active when editing a jazz chord, guards navigation
   await expect(page.getByRole('textbox', { name: 'Sequence' })).toHaveValue('Guarded progression');
 
   // Deleting the saved sequence clears it from the library and starts a blank sequence.
-  await open.selectOption('delete');
+  await page.getByRole('button', { name: 'Delete sequence' }).click();
   const deleteDialog = page.getByRole('dialog');
   await expect(deleteDialog).toBeVisible();
   await deleteDialog.getByRole('button', { name: 'Delete', exact: true }).click();

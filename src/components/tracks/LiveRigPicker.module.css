@@ -1,0 +1,279 @@
+@layer components {
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .searchRow {
+    position: relative;
+    display: flex;
+    align-items: center;
+    inline-size: 100%;
+    flex-shrink: 0;
+  }
+
+  .searchIcon {
+    position: absolute;
+    inset-inline-start: 0.7rem;
+    color: var(--text-muted);
+    --icon-size: 1.05rem;
+    pointer-events: none;
+  }
+
+  .searchInput {
+    inline-size: 100%;
+    min-block-size: max(2.4rem, var(--target-size));
+    padding-block: 0.4rem;
+    padding-inline: 2.2rem 2.3rem;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    box-sizing: border-box;
+  }
+
+  .searchInput:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -1px;
+  }
+
+  .clearBtn {
+    position: absolute;
+    inset-inline-end: 0.25rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    inline-size: max(1.9rem, var(--target-size));
+    block-size: max(1.9rem, var(--target-size));
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-muted);
+    --icon-size: 1rem;
+    cursor: pointer;
+  }
+
+  .clearBtn:hover {
+    color: var(--text-primary);
+  }
+
+  .statusBanner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid color-mix(in oklab, var(--status-warning) 45%, var(--border-subtle));
+    background: var(--status-warning-soft);
+    flex-shrink: 0;
+  }
+
+  .statusDanger {
+    border-color: color-mix(in oklab, var(--status-danger) 45%, var(--border-subtle));
+    background: var(--status-danger-soft);
+  }
+
+  .statusCopy {
+    flex: 1 1 12rem;
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-primary);
+    line-height: 1.45;
+  }
+
+  .webNote {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.4;
+    flex-shrink: 0;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    max-block-size: min(22rem, 48dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-block-end: var(--space-1);
+  }
+
+  .rowShell {
+    display: flex;
+    align-items: center;
+    inline-size: 100%;
+    flex-shrink: 0;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-sunken);
+    overflow: hidden;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .rowShell:hover {
+    background: var(--surface-elevated);
+    border-color: var(--border-strong);
+  }
+
+  .rowActive {
+    border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-strong));
+    background: color-mix(in oklab, var(--accent-primary) 11%, var(--surface-panel));
+  }
+
+  .rowMainBtn {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: max(3rem, var(--target-size));
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .previewBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 0;
+    margin-inline-end: var(--space-2);
+    inline-size: max(2.25rem, var(--target-size));
+    block-size: max(2.25rem, var(--target-size));
+    min-inline-size: max(2.25rem, var(--target-size));
+    min-block-size: max(2.25rem, var(--target-size));
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-panel);
+    color: var(--text-secondary);
+    --icon-size: 1.15rem;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease,
+      color var(--duration-fast) ease;
+  }
+
+  .previewBtn:hover {
+    border-color: var(--border-strong);
+    color: var(--text-primary);
+  }
+
+  .previewBtnActive {
+    border-color: var(--accent-primary);
+    background: color-mix(in oklab, var(--accent-primary) 16%, var(--surface-panel));
+    color: var(--accent-primary);
+  }
+
+  .rowIcon {
+    flex-shrink: 0;
+    --icon-size: 1.2rem;
+    color: var(--text-secondary);
+  }
+
+  .rowActive .rowIcon {
+    color: var(--accent-primary);
+  }
+
+  .rowCopy {
+    flex: 1;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .rowTitleLine {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.35rem;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .rowTitleLine > :not(.rowTitle) {
+    flex-shrink: 0;
+  }
+
+  .rowTitle {
+    min-inline-size: 0;
+    flex: 0 1 auto;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rowSub {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .checkIcon {
+    flex-shrink: 0;
+    --icon-size: 1.15rem;
+    color: var(--accent-primary);
+  }
+
+  .emptySearch {
+    margin: 0;
+    padding: var(--space-4) var(--space-3);
+    text-align: center;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  .footerRow {
+    display: flex;
+    justify-content: flex-start;
+    flex-shrink: 0;
+    padding-block-start: var(--space-1);
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .searchRow {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 2;
+      background: var(--surface-panel);
+      padding-block: var(--space-1);
+    }
+
+    /* Let MobileActionSheet.scrollBody be the single native-momentum scroller on phones
+       so the last rig row and footer button are never trapped under a nested scroll fold. */
+    .list {
+      max-block-size: none;
+      overflow-y: visible;
+    }
+
+    .footerRow {
+      display: flex;
+    }
+  }
+
+  @media (min-width: 641px) and (min-height: 501px) {
+    .footerRow {
+      display: none;
+    }
+  }
+}

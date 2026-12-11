@@ -13,12 +13,23 @@ const DYNAMIC_VELOCITY_MAP: Record<DynamicLevel, number> = {
   fff: 1.38,
 };
 import { createDefaultPedalboard, type PedalboardConfig } from '../domain/pedalboard';
-import { getSharedAudioContext } from './audioContext';
+import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
 import { triggerMetronomeClick } from './clickSynth';
 import { getGuitarDiSampleBank, type GuitarDiSampleBank } from './guitarSampleBank';
 import type { InstrumentFamily } from '../domain/modes/types';
 import { synthesizeBassPluckBuffer } from './bassSynth';
 import { PedalboardAudioChain, synthesizeGuitarPluckBuffer } from './pedalboardGraph';
+
+export type RigAuditionSample = 'chord' | 'riff' | 'bass';
+
+export interface RigAuditionControls {
+  /** Unlocks/warms Web Audio synchronously inside a user click gesture before async downloads. */
+  prepare: () => void;
+  /** Rebuilds the audio chain with `boardOverride` (if given) and plays the requested rig audition sample. */
+  play: (sample: RigAuditionSample, boardOverride?: PedalboardConfig) => void;
+  /** Stops any in-progress audition playback cleanly. */
+  stop: () => void;
+}
 
 /**
  * Resolves whether a voice should synthesize as `'bass'` or `'guitar'`.
@@ -604,15 +615,50 @@ export class TabPlaybackEngine {
     })();
   }
 
+  /**
+   * Synchronously initializes and unlocks the shared AudioContext inside a user gesture
+   * so an audition triggered after an async model download is never blocked by autoplay policies.
+   */
+  public prepareAudio(): void {
+    this.ensureAudioGraph();
+    if (!this.ctx) return;
+    unlockAudioContextSynchronously(this.ctx);
+    if (this.ctx.state !== 'running') {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
+  /**
+   * Plays a built-in rig audition sample (`chord`, `riff`, or `bass`), optionally applying an
+   * updated `PedalboardConfig` synchronously so newly registered TONE3000 audition models load
+   * before the first note without waiting for React effect flushes.
+   */
+  public auditionSample(kind: RigAuditionSample, boardOverride?: PedalboardConfig): void {
+    if (boardOverride) {
+      this.pedalboard = boardOverride;
+    }
+    if (kind === 'bass') {
+      this.auditionBassGroove();
+    } else if (kind === 'chord') {
+      this.auditionCleanChord();
+    } else {
+      this.auditionMetalRiff();
+    }
+  }
+
   /** Strums a realistic open E-minor guitar chord to audition clean & ambient NAM rigs live. */
   public auditionCleanChord(): void {
     this.stop();
     const session = ++this.startSessionId;
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
+    unlockAudioContextSynchronously(this.ctx);
     void (async () => {
-      if (this.ctx?.state === 'suspended') await this.ctx.resume();
-      await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
+      if (this.ctx && this.ctx.state !== 'running') await this.ctx.resume().catch(() => {});
+      await Promise.all([
+        this.awaitWithCap(this.chain?.waitUntilReady(), 4000),
+        this.awaitWithCap(this.sampleBank?.preload(), 900),
+      ]);
       if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.008);
       const t0 = this.ctx.currentTime + 0.06;
@@ -629,9 +675,13 @@ export class TabPlaybackEngine {
     const session = ++this.startSessionId;
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
+    unlockAudioContextSynchronously(this.ctx);
     void (async () => {
-      if (this.ctx?.state === 'suspended') await this.ctx.resume();
-      await Promise.all([this.chain?.waitUntilReady(), this.sampleBank?.preload()]);
+      if (this.ctx && this.ctx.state !== 'running') await this.ctx.resume().catch(() => {});
+      await Promise.all([
+        this.awaitWithCap(this.chain?.waitUntilReady(), 4000),
+        this.awaitWithCap(this.sampleBank?.preload(), 900),
+      ]);
       if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.008);
       const t0 = this.ctx.currentTime + 0.06;
@@ -658,9 +708,10 @@ export class TabPlaybackEngine {
     const session = ++this.startSessionId;
     this.ensureAudioGraph();
     if (!this.ctx || !this.chain) return;
+    unlockAudioContextSynchronously(this.ctx);
     void (async () => {
-      if (this.ctx?.state === 'suspended') await this.ctx.resume();
-      await this.chain?.waitUntilReady();
+      if (this.ctx && this.ctx.state !== 'running') await this.ctx.resume().catch(() => {});
+      await this.awaitWithCap(this.chain?.waitUntilReady(), 4000);
       if (!(await this.waitForRunningAudioClock(session)) || !this.ctx || !this.chain) return;
       this.chain.setOutputGate(true, 0.008);
       const t0 = this.ctx.currentTime + 0.06;
@@ -688,6 +739,14 @@ export class TabPlaybackEngine {
         );
       }
     })();
+  }
+
+  private async awaitWithCap(promise: Promise<unknown> | undefined, maxMs: number): Promise<void> {
+    if (!promise) return;
+    await Promise.race([
+      promise.catch(() => undefined),
+      new Promise<void>((resolve) => window.setTimeout(resolve, maxMs)),
+    ]);
   }
 
   /**

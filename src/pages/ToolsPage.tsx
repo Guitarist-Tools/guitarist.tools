@@ -1,12 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { FretboardExplorer } from '../components/fretboard/FretboardExplorer';
 import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
 import { ChromaticTuner } from '../components/tuner/ChromaticTuner';
-import { Button } from '../components/ui/Primitives';
+import { Button, SegmentedControl } from '../components/ui/Primitives';
 import { STUDIO_PANELS, type ToolsPanelId } from '../domain/exercisePrefs';
 import { subdivisionForStudioNote, type StudioMetronomePattern } from '../domain/studioMetronome';
 import { parseToolParam } from '../domain/toolsNav';
+import { useIsPhone } from '../hooks/useIsPhone';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
@@ -14,21 +15,29 @@ import styles from './ToolsPage.module.css';
 
 export default function ToolsPage() {
   const { t } = useI18n();
+  const isPhone = useIsPhone();
   const { data, setMetronomeSound, setMetronomeSubdivision, updateExercisePrefs } = usePractice();
   const mode = useWorkspaceMode();
   const [searchParams, setSearchParams] = useSearchParams();
   const tools = data.exercisePrefs.tools;
 
   const requestedPanel = parseToolParam(searchParams.get('tool'));
-  const visiblePanels = requestedPanel && !tools.visiblePanels.includes(requestedPanel)
-    ? [...tools.visiblePanels, requestedPanel]
-    : tools.visiblePanels;
+  const [phonePanel, setPhonePanel] = useState<ToolsPanelId>(
+    () => requestedPanel ?? 'tuner',
+  );
+  const activePhonePanel: ToolsPanelId = requestedPanel ?? phonePanel;
+
+  const visiblePanels = isPhone
+    ? [activePhonePanel]
+    : requestedPanel && !tools.visiblePanels.includes(requestedPanel)
+      ? [...tools.visiblePanels, requestedPanel]
+      : tools.visiblePanels;
 
   useEffect(() => {
-    if (requestedPanel) {
+    if (!isPhone && requestedPanel) {
       document.getElementById(`studio-${requestedPanel}`)?.scrollIntoView({ block: 'nearest' });
     }
-  }, [requestedPanel]);
+  }, [isPhone, requestedPanel]);
 
   const labels = {
     fretboard: mode.profile.enableExtendedScaleFamilies
@@ -47,6 +56,15 @@ export default function ToolsPage() {
   };
 
   const togglePanel = (panel: ToolsPanelId) => {
+    if (isPhone) {
+      setPhonePanel(panel);
+      if (searchParams.has('tool')) {
+        const next = new URLSearchParams(searchParams);
+        next.set('tool', panel);
+        setSearchParams(next, { replace: true });
+      }
+      return;
+    }
     const nextPanels = visiblePanels.includes(panel)
       ? visiblePanels.filter((id) => id !== panel)
       : [...visiblePanels, panel];
@@ -62,23 +80,37 @@ export default function ToolsPage() {
     <div className={styles.page}>
       <header className={styles.header}>
         <h1 className={styles.title}>{t('tools.title')}</h1>
-        <div className={styles.panelToggles} role="group" aria-label={t('tools.title')}>
-          {STUDIO_PANELS.map((panel) => {
-            const visible = visiblePanels.includes(panel);
-            return (
-              <Button
-                key={panel}
-                size="sm"
-                variant={visible ? 'primary' : 'secondary'}
-                aria-pressed={visible}
-                aria-controls={visible ? `studio-${panel}` : undefined}
-                onClick={() => togglePanel(panel)}
-              >
-                {labels[panel]}
-              </Button>
-            );
-          })}
-        </div>
+        {isPhone ? (
+          <div className={styles.phoneSegmented}>
+            <SegmentedControl<ToolsPanelId>
+              ariaLabel={t('tools.title')}
+              value={activePhonePanel}
+              onChange={togglePanel}
+              options={STUDIO_PANELS.map((panel) => ({
+                value: panel,
+                label: labels[panel],
+              }))}
+            />
+          </div>
+        ) : (
+          <div className={styles.panelToggles} role="group" aria-label={t('tools.title')}>
+            {STUDIO_PANELS.map((panel) => {
+              const visible = visiblePanels.includes(panel);
+              return (
+                <Button
+                  key={panel}
+                  size="sm"
+                  variant={visible ? 'primary' : 'secondary'}
+                  aria-pressed={visible}
+                  aria-controls={visible ? `studio-${panel}` : undefined}
+                  onClick={() => togglePanel(panel)}
+                >
+                  {labels[panel]}
+                </Button>
+              );
+            })}
+          </div>
+        )}
       </header>
 
       {visiblePanels.length === 0 && <p className={styles.empty}>{t('tools.emptyLayout')}</p>}

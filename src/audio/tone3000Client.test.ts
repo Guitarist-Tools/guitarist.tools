@@ -10,11 +10,13 @@ import {
   buildSearchQueryString,
   DEFAULT_T3K_PUBLISHABLE_KEY,
   downloadT3kModelBytes,
+  formatCompactCount,
   formatGearBadge,
   isToneFullRig,
   isToneIr,
   normalizeModel,
   normalizeTone,
+  pickTone3000AuditionSample,
   resolveValidatedT3kUrl,
   tone3000SavedIrId,
   tone3000SavedNamId,
@@ -152,6 +154,45 @@ describe('tone3000Client', () => {
     const htmlBuf = new TextEncoder().encode('<!DOCTYPE html><html><body>404</body></html>').buffer;
     await expect(saveCabinetIrBytes(htmlBuf, 'bad.wav')).rejects.toThrow(/HTML page/i);
     await expect(saveCabinetIrBytes(new ArrayBuffer(0), 'empty.wav')).rejects.toThrow(/empty/i);
+  });
+
+  it('formats compact counts cleanly for tone cards and headers', () => {
+    expect(formatCompactCount(0)).toBe('0');
+    expect(formatCompactCount(-5)).toBe('0');
+    expect(formatCompactCount(42)).toBe('42');
+    expect(formatCompactCount(1_250)).toBe('1.3k');
+    expect(formatCompactCount(2_000)).toBe('2k');
+    expect(formatCompactCount(1_500_000)).toBe('1.5M');
+  });
+
+  it('picks a matching audition sample based on rig voicing and tone metadata', () => {
+    expect(
+      pickTone3000AuditionSample('bass', { title: 'Twin Reverb', gear: 'amp', tags: ['clean'] }),
+    ).toBe('bass');
+    expect(
+      pickTone3000AuditionSample('guitar', { title: 'Ampeg SVT Classic', gear: 'amp', tags: ['bass'] }),
+    ).toBe('bass');
+    expect(
+      pickTone3000AuditionSample('guitar', {
+        title: 'Twin Reverb 1965 Full Rig',
+        gear: 'amp-cab',
+        tags: ['clean', 'jazz'],
+      }),
+    ).toBe('chord');
+    expect(
+      pickTone3000AuditionSample('guitar', {
+        title: '5150 III Blue Channel — Studio Crunch',
+        gear: 'amp',
+        tags: ['metal', 'crunch'],
+      }),
+    ).toBe('riff');
+    expect(
+      pickTone3000AuditionSample('guitar', {
+        title: 'Fender Deluxe Overdrive Lead',
+        gear: 'amp',
+        tags: ['overdrive'],
+      }),
+    ).toBe('riff');
   });
 
   afterEach(() => {

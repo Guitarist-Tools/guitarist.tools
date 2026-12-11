@@ -2,9 +2,10 @@ import { useId } from 'react';
 import type { ChordSequence } from '../../domain/chordSequence';
 import { CHORD_NOTE_NAMES, formatChordSymbol, formatFretTab } from '../../domain/chordVoicings';
 import { resolveHarmonicCollection } from '../../domain/scaleCatalog';
-import type { GuitarTuningConfig } from '../../domain/tuning';
+import { formatTuningShortName, type GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { TabTuningControl } from '../tabs/TabTuningControl';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Button } from '../ui/Primitives';
 import styles from './ChordSequenceBar.module.css';
 
@@ -38,58 +39,74 @@ export function ChordSequenceBar({
   const nameId = useId();
   const keyId = useId();
   const sequenceKey = sequence.key;
+  const keySummary = sequenceKey
+    ? `${CHORD_NOTE_NAMES[sequenceKey.rootPc] ?? ''} ${sequenceKey.mode === 'minor' ? t('chords.minor') : t('chords.major')}`
+    : null;
+  const settingsHint = [
+    sequence.name.trim() || t('chords.untitled'),
+    keySummary,
+    formatTuningShortName(sequence.tuning),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <section className={styles.sequence} aria-label={t('chords.sequence')}>
-      <div className={styles.settings}>
-        <label className={styles.name} htmlFor={nameId}>
-          <span>{t('chords.sequence')}</span>
-          <input
-            id={nameId}
-            type="text"
-            value={sequence.name}
-            onChange={(event) => onNameChange(event.target.value)}
-          />
-        </label>
-        <div className={styles.field}>
-          <label htmlFor={keyId}>{t('chords.key')}</label>
-          <div className={styles.key}>
-            <select
-              id={keyId}
-              value={sequenceKey?.rootPc ?? ''}
-              onChange={(event) => {
-                const root = event.target.value;
-                onKeyChange(root === '' ? null : { rootPc: Number(root), mode: sequenceKey?.mode ?? 'major' });
-              }}
-            >
-              <option value="">{t('chords.noFixedKey')}</option>
-              {CHORD_NOTE_NAMES.map((note, pc) => (
-                <option key={pc} value={pc}>{note}</option>
-              ))}
-            </select>
-            {sequenceKey && (
+      <MobileDisclosure
+        label={t('chords.sequence')}
+        summaryHint={settingsHint}
+        icon="tune"
+      >
+        <div className={styles.settings}>
+          <label className={styles.name} htmlFor={nameId}>
+            <span>{t('chords.sequence')}</span>
+            <input
+              id={nameId}
+              type="text"
+              value={sequence.name}
+              onChange={(event) => onNameChange(event.target.value)}
+            />
+          </label>
+          <div className={styles.field}>
+            <label htmlFor={keyId}>{t('chords.key')}</label>
+            <div className={styles.key}>
               <select
-                aria-label={t('chords.tonality')}
-                value={sequenceKey.mode}
-                onChange={(event) =>
-                  onKeyChange({ ...sequenceKey, mode: event.target.value === 'minor' ? 'minor' : 'major' })
-                }
+                id={keyId}
+                value={sequenceKey?.rootPc ?? ''}
+                onChange={(event) => {
+                  const root = event.target.value;
+                  onKeyChange(root === '' ? null : { rootPc: Number(root), mode: sequenceKey?.mode ?? 'major' });
+                }}
               >
-                <option value="major">{t('chords.major')}</option>
-                <option value="minor">{t('chords.minor')}</option>
+                <option value="">{t('chords.noFixedKey')}</option>
+                {CHORD_NOTE_NAMES.map((note, pc) => (
+                  <option key={pc} value={pc}>{note}</option>
+                ))}
               </select>
-            )}
+              {sequenceKey && (
+                <select
+                  aria-label={t('chords.tonality')}
+                  value={sequenceKey.mode}
+                  onChange={(event) =>
+                    onKeyChange({ ...sequenceKey, mode: event.target.value === 'minor' ? 'minor' : 'major' })
+                  }
+                >
+                  <option value="major">{t('chords.major')}</option>
+                  <option value="minor">{t('chords.minor')}</option>
+                </select>
+              )}
+            </div>
+          </div>
+          <div className={styles.field}>
+            <span>{t('chords.tuning')}</span>
+            <TabTuningControl
+              value={sequence.tuning}
+              tuningLabel={t('chords.tuning')}
+              onChange={onTuningChange}
+            />
           </div>
         </div>
-        <div className={styles.field}>
-          <span>{t('chords.tuning')}</span>
-          <TabTuningControl
-            value={sequence.tuning}
-            tuningLabel={t('chords.tuning')}
-            onChange={onTuningChange}
-          />
-        </div>
-      </div>
+      </MobileDisclosure>
 
       <ol className={styles.steps} role="list" aria-label={t('chords.sequence')}>
         {sequence.chords.map((item, i) => (

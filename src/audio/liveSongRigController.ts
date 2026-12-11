@@ -1,0 +1,161 @@
+import { useSyncExternalStore } from 'react';
+import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
+import { NativeLiveRig, type NativeLiveRigSnapshot } from './nativeLiveRig';
+import { isTauriRuntime } from './nativeRhythmBridge';
+
+export type SelectRigOutcome = 'live' | 'awaiting-headphones' | 'error' | 'web';
+
+export interface LiveRigEngineAdapter {
+  getSnapshot(): NativeLiveRigSnapshot;
+  subscribe(listener: () => void): () => void;
+  start(board: PedalboardConfig): Promise<void>;
+  syncBoard(board: PedalboardConfig): Promise<void>;
+  confirmHeadphones(): void;
+  stop(): Promise<void>;
+}
+
+export interface SongLiveRigState {
+  /** Selected saved rig ID, or `null` when Bypass (amp modeler / direct interface) is active. */
+  readonly selectedRigId: string | null;
+  readonly rigSnapshot: NativeLiveRigSnapshot;
+}
+
+/**
+ * Shared singleton controller keeping live NAM play-through running seamlessly across
+ * the Songs library and active Song Mixer (both Desktop and Mobile), with instant Bypass.
+ */
+export class SongLiveRigController {
+  private readonly engine: LiveRigEngineAdapter;
+  private readonly isNative: () => boolean;
+  private selectedRigId: string | null = null;
+  private listeners = new Set<() => void>();
+  private state: SongLiveRigState;
+
+  constructor(
+    engine: LiveRigEngineAdapter = new NativeLiveRig(),
+    isNative: () => boolean = isTauriRuntime,
+  ) {
+    this.engine = engine;
+    this.isNative = isNative;
+    this.state = {
+      selectedRigId: null,
+      rigSnapshot: this.engine.getSnapshot(),
+    };
+    this.engine.subscribe(() => {
+      this.publish();
+    });
+  }
+
+  public getState = (): SongLiveRigState => this.state;
+
+  public subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  /** Stops NAM processing so the guitarist hears their amp modeler or audio interface directly. */
+  public async selectBypass(): Promise<void> {
+    this.selectedRigId = null;
+    this.publish();
+    if (this.isNative()) {
+      await this.engine.stop();
+    }
+  }
+
+  /** Activates (or hot-swaps to) the chosen NAM rig preset without interrupting playback. */
+  public async selectRig(preset: SavedRigPreset): Promise<SelectRigOutcome> {
+    this.selectedRigId = preset.id;
+    this.publish();
+    if (!this.isNative()) return 'web';
+
+    const currentStatus = this.engine.getSnapshot().status;
+    if (currentStatus === 'live') {
+      await this.engine.syncBoard(preset.board);
+    } else {
+      await this.engine.start(preset.board);
+    }
+
+    const next = this.engine.getSnapshot();
+    if (next.status === 'error' || next.loadError) return 'error';
+    if (next.awaitingHeadphones) return 'awaiting-headphones';
+    return 'live';
+  }
+
+  /** Confirms headphones when using a built-in microphone input so output can safely unmute. */
+  public confirmHeadphones(): void {
+    this.engine.confirmHeadphones();
+  }
+
+  /** Stops the song live rig (e.g. when Rig Builder takes exclusive ownership of live audio). */
+  public async stop(): Promise<void> {
+    if (this.selectedRigId === null && this.engine.getSnapshot().status === 'idle') {
+      return;
+    }
+    this.selectedRigId = null;
+    this.publish();
+    if (this.isNative()) {
+      await this.engine.stop();
+    }
+  }
+
+  private publish(): void {
+    this.state = {
+      selectedRigId: this.selectedRigId,
+      rigSnapshot: this.engine.getSnapshot(),
+    };
+    this.listeners.forEach((listener) => listener());
+  }
+}
+
+const sharedSongLiveRig = new SongLiveRigController();
+
+/** Stops any active Song Studio live NAM play-through (called before Rig Builder opens streams). */
+export function stopSharedSongLiveRig(): Promise<void> {
+  return sharedSongLiveRig.stop();
+}
+
+export interface UseLiveSongRigResult {
+  readonly selectedRigId: string | null;
+  readonly activeRig: SavedRigPreset | null;
+  readonly isBypass: boolean;
+  readonly isLive: boolean;
+  readonly isConnecting: boolean;
+  readonly awaitingHeadphones: boolean;
+  readonly latencyMs: number | null;
+  readonly error: string | null;
+  readonly loadError: string | null;
+  readonly isNativeAvailable: boolean;
+  readonly selectBypass: () => Promise<void>;
+  readonly selectRig: (preset: SavedRigPreset) => Promise<SelectRigOutcome>;
+  readonly confirmHeadphones: () => void;
+}
+
+/** React hook binding Song Studio UI controls to the shared native live NAM rig engine. */
+export function useLiveSongRig(savedRigs: readonly SavedRigPreset[]): UseLiveSongRigResult {
+  const state = useSyncExternalStore(sharedSongLiveRig.subscribe, sharedSongLiveRig.getState);
+  const activeRig = state.selectedRigId
+    ? (savedRigs.find((rig) => rig.id === state.selectedRigId) ?? null)
+    : null;
+  const { rigSnapshot } = state;
+
+  return {
+    selectedRigId: state.selectedRigId,
+    activeRig,
+    isBypass: state.selectedRigId === null,
+    isLive: state.selectedRigId !== null && rigSnapshot.status === 'live',
+    isConnecting: state.selectedRigId !== null && rigSnapshot.status === 'connecting',
+    awaitingHeadphones: state.selectedRigId !== null && rigSnapshot.awaitingHeadphones,
+    latencyMs:
+      state.selectedRigId !== null && rigSnapshot.status === 'live' && rigSnapshot.rig
+        ? rigSnapshot.rig.latencyMs
+        : null,
+    error: state.selectedRigId !== null ? rigSnapshot.error : null,
+    loadError: state.selectedRigId !== null ? rigSnapshot.loadError : null,
+    isNativeAvailable: isTauriRuntime(),
+    selectBypass: () => sharedSongLiveRig.selectBypass(),
+    selectRig: (preset) => sharedSongLiveRig.selectRig(preset),
+    confirmHeadphones: () => sharedSongLiveRig.confirmHeadphones(),
+  };
+}

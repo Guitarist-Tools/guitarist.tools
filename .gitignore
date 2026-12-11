@@ -16,6 +16,10 @@ playwright-report
 test-results
 src-tauri/target
 crates/*/target
+src-tauri/gen/android/app/src/main/jniLibs/
+src-tauri/gen/android/app/src/main/assets/
+src-tauri/gen/apple/assets/
+src-tauri/gen/apple/Externals/
 crates/rig-core/Cargo.lock
 crates/rig-session/Cargo.lock
 src-tauri/gen/schemas/windows-schema.json

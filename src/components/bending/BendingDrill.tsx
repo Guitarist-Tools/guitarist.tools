@@ -826,7 +826,7 @@ export function BendingDrill({
           <div className={styles.actionGroup}>
             <button
               type="button"
-              className={`${styles.toolBtn} ${!isConnected ? styles.toolBtnPrimary : styles.toolBtnActive}`}
+              className={`${styles.toolBtn} ${styles.listenBtn} ${!isConnected ? styles.toolBtnPrimary : styles.toolBtnActive}`}
               aria-pressed={isConnected}
               onClick={toggleListen}
             >
@@ -859,7 +859,7 @@ export function BendingDrill({
             <div className={styles.droneCluster}>
               <button
                 type="button"
-                className={`${styles.toolBtn} ${droneEnabled ? styles.toolBtnActive : ''}`}
+                className={`${styles.toolBtn} ${styles.droneBtn} ${droneEnabled ? styles.toolBtnActive : ''}`}
                 aria-pressed={droneEnabled}
                 title={t('bend.targetDrone')}
                 onClick={() => setDroneEnabled((v) => !v)}
@@ -1095,7 +1095,10 @@ export function BendingDrill({
                   </div>
                 </div>
               )}
-              <Badge tone={pitch.noteName ? 'info' : hasConnectionError ? 'danger' : 'neutral'}>
+              <Badge
+                tone={pitch.noteName ? 'info' : hasConnectionError ? 'danger' : 'neutral'}
+                className={`${styles.livePitchBadge} mono-tabular`}
+              >
                 {pitch.noteName
                   ? `${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
                   : pitch.isConnecting

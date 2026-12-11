@@ -396,6 +396,7 @@
   }
 
   @media (pointer: coarse) {
+    .tabBtn,
     .rowTitleBtn {
       min-block-size: var(--target-size);
       display: inline-flex;

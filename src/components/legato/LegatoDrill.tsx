@@ -353,7 +353,7 @@ export function LegatoDrill({
           <div className={styles.actionGroup}>
             <button
               type="button"
-              className={`${styles.toolBtn} ${!listenEnabled ? styles.toolBtnPrimary : styles.toolBtnActive}`}
+              className={`${styles.toolBtn} ${styles.listenBtn} ${!listenEnabled ? styles.toolBtnPrimary : styles.toolBtnActive}`}
               aria-pressed={listenEnabled}
               onClick={() => {
                 primeLivePitchAudioContext();
@@ -436,7 +436,10 @@ export function LegatoDrill({
           {listenEnabled && (
             <div className={styles.driverBadges}>
               {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
-              <Badge tone={pitch.noteName ? 'info' : 'neutral'}>
+              <Badge
+                tone={pitch.noteName ? 'info' : 'neutral'}
+                className={`${styles.livePitchBadge} mono-tabular`}
+              >
                 {pitch.noteName
                   ? `Live: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
                   : 'Play first note…'}

@@ -33,7 +33,7 @@
       background: color-mix(in oklab, var(--surface-elevated) 97%, transparent);
       border-color: var(--border-strong);
       border-block-start-color: transparent;
-      box-shadow: 0 10px 28px rgb(0 0 0 / 0.32);
+      box-shadow: var(--shadow-md);
     }
   }
 
@@ -43,7 +43,7 @@
     background: color-mix(in oklab, var(--surface-elevated) 97%, transparent);
     border-color: var(--border-strong);
     border-block-start-color: transparent;
-    box-shadow: 0 10px 28px rgb(0 0 0 / 0.32);
+    box-shadow: var(--shadow-md);
   }
 
   .transportRow {
@@ -192,9 +192,26 @@
 
   .speedPillActive {
     background: var(--surface-raised);
+    background: light-dark(var(--surface-panel), var(--surface-raised));
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
-    box-shadow: var(--surface-highlight), var(--shadow-sm);
+    box-shadow:
+      0 1px 2px light-dark(rgba(9, 9, 11, 0.06), transparent),
+      inset 0 1px 0 light-dark(transparent, rgba(255, 255, 255, 0.045));
+  }
+
+  .zoomReadoutPill {
+    min-inline-size: 3.1rem;
+    text-align: center;
+  }
+
+  .matchNoteBadge {
+    min-inline-size: 6.8rem;
+    justify-content: center;
+  }
+
+  .matchAccuracyBadge {
+    min-inline-size: 10.5rem;
+    justify-content: center;
   }
 
   .rigRow {

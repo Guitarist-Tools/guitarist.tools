@@ -205,6 +205,8 @@ export function LatencyTestBench({
                 variant={isClickVerifying ? 'primary' : 'secondary'}
                 size="sm"
                 icon="verified"
+                className="mono-tabular"
+                style={{ minInlineSize: '9.5rem' }}
                 disabled={!isEngineRunning}
                 onClick={onToggleClickVerify}
               >

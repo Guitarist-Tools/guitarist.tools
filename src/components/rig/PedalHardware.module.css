@@ -902,7 +902,13 @@
     position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
     padding: 0.28rem;
     min-inline-size: 12.25rem;
-    max-block-size: min(76dvh, calc(100dvb - 1rem));
+    max-inline-size: calc(
+      100vi - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    );
+    max-block-size: min(
+      76dvh,
+      calc(100dvb - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+    );
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: var(--surface-panel);

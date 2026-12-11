@@ -17,8 +17,14 @@
     color: var(--text-primary);
     box-shadow: var(--shadow-lg);
     min-inline-size: 13.5rem;
-    max-inline-size: min(18rem, calc(100vi - 1rem));
-    max-block-size: min(76dvh, calc(100dvb - 1rem));
+    max-inline-size: min(
+      18rem,
+      calc(100vi - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    );
+    max-block-size: min(
+      76dvh,
+      calc(100dvb - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+    );
     overflow-y: auto;
     overscroll-behavior: contain;
     position-area: block-end span-inline-end;

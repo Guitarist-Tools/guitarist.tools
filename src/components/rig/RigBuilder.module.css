@@ -208,7 +208,6 @@
     border-color: color-mix(in oklab, var(--status-success) 55%, var(--border-strong));
     background: color-mix(in oklab, var(--status-success) 12%, var(--surface-panel));
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .globalToggleLead {
@@ -276,6 +275,8 @@
     color: var(--text-muted);
     text-transform: uppercase;
     letter-spacing: 0.04em;
+    min-inline-size: 1.85rem;
+    text-align: end;
   }
 
   .globalToggleBtnActive .globalToggleState {
@@ -527,6 +528,14 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
+  }
+
+  .inspectorPowerBtn {
+    min-inline-size: 6.2rem;
+  }
+
+  .inspectorSlotBtn {
+    min-inline-size: 9.8rem;
   }
 
   .knobInspectorGrid {
@@ -949,7 +958,9 @@
   @media (pointer: coarse) {
     .presetBar :global(button),
     .presetActions :global(button),
-    .globalToggleBtn {
+    .globalToggleBtn,
+    .selectWrap select,
+    .fieldCol input[type='text'] {
       min-block-size: var(--target-size);
       block-size: auto;
     }

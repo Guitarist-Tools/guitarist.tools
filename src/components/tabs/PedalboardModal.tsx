@@ -92,6 +92,9 @@ export function PedalboardModal({
             onClick={handleClose}
             style={{
               marginInlineEnd: 'auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              minBlockSize: 'max(1.875rem, var(--target-size))',
               fontSize: 'var(--text-xs)',
               color: 'var(--accent-primary)',
               fontWeight: 500,
@@ -99,13 +102,13 @@ export function PedalboardModal({
           >
             Open Full Rig Builder →
           </Link>
-          <Button variant="secondary" size="sm" icon="music_note" onClick={onAuditionClean}>
+          <Button variant="secondary" size="md" icon="music_note" onClick={onAuditionClean}>
             Test Chord
           </Button>
-          <Button variant="secondary" size="sm" icon="electric_bolt" onClick={onAuditionRiff}>
+          <Button variant="secondary" size="md" icon="electric_bolt" onClick={onAuditionRiff}>
             Test Riff
           </Button>
-          <Button variant="primary" size="sm" onClick={handleClose}>
+          <Button variant="primary" size="md" onClick={handleClose}>
             Done
           </Button>
         </>

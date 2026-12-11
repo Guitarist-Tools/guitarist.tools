@@ -66,10 +66,10 @@
   }
 
   .toolBtnPrimary {
+    min-inline-size: 6.2rem;
     background: var(--btn-primary-bg);
     border-color: transparent;
     color: var(--btn-primary-text);
-    font-weight: var(--weight-semibold);
   }
 
   .toolBtnPrimary:hover {
@@ -79,10 +79,10 @@
   }
 
   .toolBtnStop {
+    min-inline-size: 6.2rem;
     background: color-mix(in oklab, var(--status-danger) 18%, var(--surface-elevated));
     border-color: color-mix(in oklab, var(--status-danger) 55%, var(--border-subtle));
     color: var(--status-danger);
-    font-weight: var(--weight-semibold);
   }
 
   .fieldLabel {
@@ -144,7 +144,6 @@
     background: color-mix(in oklab, var(--accent-primary) 16%, var(--surface-raised));
     border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-subtle));
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .signalWrap {
@@ -253,28 +252,24 @@
     border-color: var(--border-strong);
     background: var(--surface-raised);
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .phasePillCall {
     border-color: color-mix(in oklab, var(--accent-primary) 60%, var(--border-subtle));
     background: var(--accent-soft);
     color: var(--accent-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .phasePillResponse {
     border-color: color-mix(in oklab, var(--status-success) 60%, var(--border-subtle));
     background: color-mix(in oklab, var(--status-success) 16%, var(--surface-sunken));
     color: var(--status-success);
-    font-weight: var(--weight-semibold);
   }
 
   .phasePillReview {
     border-color: color-mix(in oklab, var(--status-info) 60%, var(--border-subtle));
     background: color-mix(in oklab, var(--status-info) 16%, var(--surface-sunken));
     color: var(--status-info);
-    font-weight: var(--weight-semibold);
   }
 
   .gridStack {
@@ -529,6 +524,21 @@
     .slotGrid {
       grid-template-columns: repeat(8, minmax(0, 1fr));
       gap: 0.3rem;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .toolBtn,
+    .chipBtn,
+    .nudgeBtn,
+    .compactSelect,
+    .tapPadBtn,
+    .resetStatsBtn {
+      min-block-size: var(--target-size);
+    }
+
+    .nudgeBtn {
+      min-inline-size: var(--target-size);
     }
   }
 }

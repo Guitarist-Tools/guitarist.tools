@@ -941,11 +941,15 @@ export function StrummingPatternsDrill() {
             <span className={styles.cycleLoopIcon} aria-hidden="true">
               ↻
             </span>
-            {completedCycles > 0 && (
-              <span className={`${styles.cycleCount} mono-tabular`}>
-                · {completedCycles} {completedCycles === 1 ? 'cycle' : 'cycles'}
-              </span>
-            )}
+            <span
+              className={`${styles.cycleCount} mono-tabular`}
+              style={{ visibility: completedCycles > 0 ? 'visible' : 'hidden' }}
+              aria-hidden={completedCycles === 0}
+            >
+              {completedCycles > 0
+                ? `· ${completedCycles} ${completedCycles === 1 ? 'cycle' : 'cycles'}`
+                : '· 0 cycles'}
+            </span>
           </div>
         ) : (
           <div className={styles.cycleStrip}>

@@ -38,7 +38,7 @@
     --thumb-h: 1rem;
     position: relative;
     flex: 1;
-    min-block-size: 6.5rem;
+    min-block-size: clamp(3.75rem, 16dvh, 6.5rem);
     inline-size: 100%;
     margin-block-end: 0.25rem;
     display: flex;
@@ -228,8 +228,8 @@
   }
 
   .soloBtnActive {
-    border-color: var(--stem-accent, var(--accent-primary));
-    background: var(--stem-accent, var(--accent-primary));
+    border-color: var(--stem-accent, var(--palette-amber-300));
+    background: var(--stem-accent, var(--palette-amber-300));
     color: #09090b;
   }
 

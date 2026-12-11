@@ -58,6 +58,7 @@ export function TabCommandPalette({ open, commands, onClose }: TabCommandPalette
     <ModalDialog
       open={open}
       title="Command Palette (⌘E)"
+      scrollMode="inner"
       onClose={() => {
         setQuery('');
         setSelectedIdx(0);

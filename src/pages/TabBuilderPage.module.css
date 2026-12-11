@@ -650,7 +650,13 @@
   .contextMenuPopover {
     box-sizing: border-box;
     min-inline-size: 11rem;
-    max-block-size: min(76dvh, calc(100dvb - 1rem));
+    max-inline-size: calc(
+      100vi - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    );
+    max-block-size: min(
+      76dvh,
+      calc(100dvb - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+    );
     padding: 0.3rem;
     overflow-y: auto;
     overscroll-behavior: contain;

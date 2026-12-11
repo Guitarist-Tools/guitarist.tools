@@ -478,11 +478,12 @@ export function CagedStepper({
                     onClick={() => switchShape(idx)}
                   >
                     <span>{shape}</span>
-                    {isDone && (
-                      <span className="material-symbols-outlined" aria-hidden="true">
-                        check
-                      </span>
-                    )}
+                    <span
+                      className={`material-symbols-outlined ${styles.shapeDoneIcon} ${isDone ? styles.shapeDoneIconVisible : ''}`}
+                      aria-hidden="true"
+                    >
+                      check
+                    </span>
                   </button>
                 );
               })}
@@ -514,6 +515,7 @@ export function CagedStepper({
             variant={listenEnabled ? 'primary' : 'secondary'}
             size="sm"
             icon={listenEnabled ? 'mic' : 'mic_off'}
+            className={styles.listenBtn}
             onClick={() => {
               primeLivePitchAudioContext();
               setListenEnabled((v) => !v);
@@ -538,11 +540,13 @@ export function CagedStepper({
                     : 'neutral'
                 }
               >
-                <span style={{ display: 'inline-block', minInlineSize: isPhone ? '6.5rem' : '14.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <span style={{ display: 'inline-block', minInlineSize: isPhone ? '8.5rem' : '14.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {pitch.noteName
-                    ? drillMode === 'shapes'
-                      ? `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz) · ${liveIsWrong ? 'Outside Shape' : 'In Shape ✓'}`
-                      : `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
+                    ? isPhone
+                      ? `${pitch.noteName} · ${drillMode === 'shapes' ? (liveIsWrong ? 'Out' : 'In ✓') : `${Math.round(pitch.frequency)} Hz`}`
+                      : drillMode === 'shapes'
+                        ? `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz) · ${liveIsWrong ? 'Outside Shape' : 'In Shape ✓'}`
+                        : `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
                     : 'Listening…'}
                 </span>
               </Badge>

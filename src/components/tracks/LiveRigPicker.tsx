@@ -244,7 +244,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
                     <span className={styles.rowTitle}>{rig.name}</span>
                     {!rig.isFactory && <Badge tone="accent">Custom</Badge>}
                     {isSelected && liveRig.isLive && (
-                      <Badge tone="success">
+                      <Badge tone="success" className="mono-tabular">
                         {liveRig.latencyMs !== null
                           ? `Live · ${liveRig.latencyMs.toFixed(1)} ms`
                           : 'Live'}
@@ -316,6 +316,8 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
       open={open}
       onClose={handleClose}
       title="Play-Through Rig"
+      scrollMode="inner"
+      dialogClassName={styles.pickerDialog}
       footer={
         <>
           <Button variant="secondary" icon="tune" onClick={handleOpenRigBuilder}>

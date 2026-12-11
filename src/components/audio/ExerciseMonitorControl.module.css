@@ -10,7 +10,9 @@
   .toggleBtn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.35rem;
+    min-inline-size: 6.4rem;
     min-block-size: max(2rem, var(--target-size));
     padding-inline: 0.65rem;
     border-radius: var(--control-radius);

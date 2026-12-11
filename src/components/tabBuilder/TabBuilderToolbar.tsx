@@ -712,7 +712,8 @@ function DesktopTabBuilderToolbar({
                 </button>
                 <button
                   type="button"
-                  className={`${styles.tbBtn} ${guitarInputEnabled ? styles.tbBtnListening : ''}`}
+                  className={`${styles.tbBtn} ${styles.tbMono} ${guitarInputEnabled ? styles.tbBtnListening : ''}`}
+                  style={{ minInlineSize: '6.6rem' }}
                   aria-pressed={guitarInputEnabled}
                   onClick={onToggleGuitarInput}
                   title={t('tabs.guitarIn')}

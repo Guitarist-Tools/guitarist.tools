@@ -1,5 +1,6 @@
 import { memo, type CSSProperties } from 'react';
 import { formatTrackFileSize } from '../../tracks/audioWaveforms';
+import { getStemVisualMeta } from '../../tracks/mobileMixPresets';
 import { stemAudioUrl } from '../../tracks/tracksApi';
 import type { StemMetadata, TrackMixState } from '../../tracks/types';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
@@ -33,17 +34,6 @@ interface StemTrackRowProps {
   ) => void;
 }
 
-const STEM_COLORS: Readonly<Record<string, string>> = {
-  vocals: '#f472b6',
-  drums: '#fbbf24',
-  bass: '#a78bfa',
-  guitar: '#34d399',
-  lead_guitar: '#2dd4bf',
-  rhythm_guitar: '#38bdf8',
-  piano: '#7a85ff',
-  other: '#71717a',
-};
-
 export const StemTrackRow = memo(function StemTrackRow({
   apiBaseUrl,
   jobId,
@@ -64,7 +54,7 @@ export const StemTrackRow = memo(function StemTrackRow({
   onSeekRatio,
   onWheelNavigate,
 }: StemTrackRowProps) {
-  const accent = STEM_COLORS[stem.id] ?? '#7a85ff';
+  const accent = getStemVisualMeta(stem).accent;
   const volumePercent = Math.round(mixState.volume * 100);
   const sliderId = `stem-volume-${jobId}-${stem.id}`;
   const sliderVars = {

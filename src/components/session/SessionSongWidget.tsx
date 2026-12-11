@@ -135,6 +135,7 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
             <span>Active Song</span>
             <select
               value={matchedJob.id}
+              style={{ maxInlineSize: '100%', fontSize: 'var(--text-xs)' }}
               onChange={(e) => setOverrideJobId(e.target.value)}
             >
               {extractedJobs.map((job) => {

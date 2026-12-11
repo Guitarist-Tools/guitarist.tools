@@ -102,10 +102,10 @@
     flex: 1;
     max-inline-size: 16rem;
     min-inline-size: 0;
-    background: var(--control-bg);
+    background-color: var(--control-bg);
     border: 1px solid var(--control-border);
     border-radius: var(--control-radius);
-    padding-inline: var(--space-2);
+    padding-inline: 0.55rem 1.85rem;
     font-size: var(--text-xs);
     white-space: nowrap;
     overflow: hidden;

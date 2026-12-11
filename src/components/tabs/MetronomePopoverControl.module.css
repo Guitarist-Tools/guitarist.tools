@@ -228,7 +228,7 @@
 
   .stepperControls input {
     inline-size: 2.6rem;
-    min-block-size: 1.65rem;
+    min-block-size: max(1.65rem, var(--target-size));
     padding: 0.1rem 0.2rem;
     text-align: center;
     font-size: 0.72rem;

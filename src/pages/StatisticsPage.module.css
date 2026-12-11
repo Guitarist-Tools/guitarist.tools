@@ -233,10 +233,14 @@
     max-inline-size: 100%;
     padding: 0.3rem 0.65rem;
     border-radius: var(--control-radius);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken);
+    border: 1px solid var(--control-border);
+    background-color: var(--control-bg);
     color: var(--text-primary);
     font-size: var(--text-sm);
+  }
+
+  .selectInput {
+    padding-inline-end: 1.95rem;
   }
 
   .searchInput {

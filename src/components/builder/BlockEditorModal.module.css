@@ -11,13 +11,18 @@
   .field input,
   .field select,
   .field textarea {
-    background: var(--surface-sunken);
+    background-color: var(--control-bg);
     border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
+    border-radius: var(--control-radius);
     padding: var(--space-2) var(--space-3);
     font-size: var(--text-sm);
     font-weight: var(--weight-regular);
     color: var(--text-primary);
+  }
+
+  .field select {
+    padding-inline-end: 2rem;
+    font-weight: var(--weight-medium);
   }
 
   .cuesTextarea {
@@ -93,13 +98,18 @@
   .cagedInlineField select,
   .cagedInlineField input[type='text'] {
     inline-size: 100%;
-    background: var(--surface-sunken);
+    background-color: var(--control-bg);
     border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
+    border-radius: var(--control-radius);
     padding: var(--space-2) var(--space-3);
     font-size: var(--text-sm);
     font-weight: var(--weight-regular);
     color: var(--text-primary);
+  }
+
+  .cagedInlineField select {
+    padding-inline-end: 2rem;
+    font-weight: var(--weight-medium);
   }
 
   .checkRow {
@@ -194,11 +204,12 @@
   .librarySelect {
     inline-size: 15.5rem;
     max-inline-size: 100%;
-    min-block-size: auto;
-    padding: 0.32rem 0.55rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken);
+    min-block-size: var(--target-size);
+    padding-block: 0.32rem;
+    padding-inline: 0.55rem 1.85rem;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--control-border);
+    background-color: var(--control-bg);
     color: var(--text-primary);
     font-size: var(--text-xs);
     white-space: nowrap;

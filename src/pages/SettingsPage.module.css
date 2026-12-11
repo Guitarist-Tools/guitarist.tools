@@ -81,17 +81,18 @@
     min-inline-size: 0;
     min-block-size: 0;
     border: 0;
-    background: transparent;
+    background-color: transparent;
+    background-position: right 0.2rem center;
     color: var(--text-primary);
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     cursor: pointer;
     padding-block: var(--space-1);
-    padding-inline: 0.15rem;
+    padding-inline: 0.15rem 1.75rem;
   }
 
   .languageSelect option {
-    background: var(--surface-panel);
+    background-color: var(--surface-panel);
     color: var(--text-primary);
   }
 
@@ -105,17 +106,18 @@
     min-inline-size: 0;
     min-block-size: 0;
     border: 0;
-    background: transparent;
+    background-color: transparent;
+    background-position: right 0.2rem center;
     color: var(--text-primary);
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     cursor: pointer;
     padding-block: var(--space-1);
-    padding-inline: 0.15rem;
+    padding-inline: 0.15rem 1.75rem;
   }
 
   .modelSelect option {
-    background: var(--surface-panel);
+    background-color: var(--surface-panel);
     color: var(--text-primary);
   }
 
@@ -155,7 +157,8 @@
 
   .languageControl:focus-within {
     border-color: var(--accent-primary);
-    box-shadow: 0 0 0 2px color-mix(in oklab, var(--accent-primary) 22%, transparent);
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .audioGrid {

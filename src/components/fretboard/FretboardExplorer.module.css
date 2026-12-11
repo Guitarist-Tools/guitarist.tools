@@ -106,10 +106,10 @@
   }
 
   .selectField select {
-    background: var(--control-bg);
+    background-color: var(--control-bg);
     border: 1px solid var(--control-border);
     border-radius: var(--control-radius);
-    padding-inline: var(--space-2);
+    padding-inline: 0.6rem 1.9rem;
     min-inline-size: 0;
     max-inline-size: min(100%, 17rem);
     overflow: hidden;
@@ -219,13 +219,14 @@
   }
 
   .rangeInputs select {
-    background: var(--control-bg);
+    background-color: var(--control-bg);
     border: 1px solid var(--control-border);
     border-radius: var(--control-radius);
-    padding-inline: var(--space-1);
-    min-block-size: 1.85rem;
+    padding-inline: 0.45rem 1.65rem;
+    min-block-size: max(1.85rem, var(--target-size));
     block-size: 1.85rem;
     font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
     color: var(--text-primary);
   }
 

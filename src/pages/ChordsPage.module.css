@@ -30,10 +30,9 @@
     max-inline-size: min(48vw, 18rem);
     border: 1px solid var(--control-border);
     border-radius: var(--control-radius);
-    background: var(--control-bg);
+    background-color: var(--control-bg);
     color: var(--text-primary);
-    padding-inline: 0.55rem;
-    font: inherit;
+    padding-inline: 0.55rem 1.85rem;
     font-size: var(--text-xs);
   }
 
@@ -60,7 +59,7 @@
     }
 
     .header select {
-      max-inline-size: 9.5rem;
+      max-inline-size: min(48vw, 12rem);
     }
   }
 

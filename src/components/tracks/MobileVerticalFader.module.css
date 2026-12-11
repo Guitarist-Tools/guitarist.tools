@@ -234,11 +234,11 @@
   }
 
   .masterChannel {
-    flex: 0 0 3.35rem;
-    min-inline-size: 3.35rem;
-    max-inline-size: 3.85rem;
-    border-color: color-mix(in oklab, var(--accent-primary) 35%, var(--border-subtle));
-    background: color-mix(in oklab, var(--accent-primary) 6%, var(--surface-panel));
+    flex: 1 0 3.35rem;
+    min-inline-size: 3.15rem;
+    max-inline-size: 5.5rem;
+    border-color: color-mix(in oklab, var(--accent-primary) 38%, var(--border-subtle));
+    background: color-mix(in oklab, var(--accent-primary) 7%, var(--surface-panel));
   }
 
   .masterChannelMuted {

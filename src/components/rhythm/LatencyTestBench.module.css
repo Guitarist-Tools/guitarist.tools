@@ -2,8 +2,89 @@
   .bench {
     display: flex;
     flex-direction: column;
+    gap: 0;
+  }
+
+  .benchCollapsed {
+    padding: 0;
+  }
+
+  .benchOpen {
     gap: var(--space-4);
-    border-color: var(--status-success);
+    border-color: color-mix(in oklab, var(--status-success) 55%, var(--border-subtle));
+  }
+
+  .disclosureTrigger {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    inline-size: 100%;
+    min-block-size: max(2.75rem, var(--target-size));
+    padding: var(--space-3) var(--space-4);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-primary);
+    text-align: start;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .benchOpen .disclosureTrigger {
+    padding: 0 0 var(--space-3);
+    border-radius: 0;
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .disclosureTrigger:hover {
+    background: var(--surface-elevated);
+  }
+
+  .benchOpen .disclosureTrigger:hover {
+    background: transparent;
+  }
+
+  .disclosureLead {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .disclosureLead :global(.material-symbols-outlined) {
+    --icon-size: 1rem;
+    color: var(--text-muted);
+  }
+
+  .disclosureTitle {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .disclosureMeta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .disclosureChevron {
+    --icon-size: 1.1rem;
+    color: var(--text-muted);
+    transition: transform var(--duration-fast) var(--ease-standard);
+  }
+
+  .disclosureChevronOpen {
+    transform: rotate(180deg);
+  }
+
+  .benchBody {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
   }
 
   .header {

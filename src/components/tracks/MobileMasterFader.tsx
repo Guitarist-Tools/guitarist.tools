@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent, type CSSProperties } from 'react';
+import { memo, useRef, type ChangeEvent, type CSSProperties } from 'react';
 import styles from './MobileVerticalFader.module.css';
 
 interface MobileMasterFaderProps {
@@ -13,11 +13,10 @@ interface MobileMasterFaderProps {
 const MAX_GAIN = 1.5;
 
 /**
- * Console Master bus vertical fader pinned to the right edge of the Mobile Song Mixer rack.
- * Visually separated from stem channels with a studio bus divider, 1-tap mute, and compact
- * Auto-Balance toggle aligned cleanly with the stem Solo row.
+ * Console Master bus vertical fader rendered as the first channel in the Mobile Song Mixer rack.
+ * Provides 1-tap mute and a compact Auto-Balance toggle aligned cleanly with the stem Solo row.
  */
-export function MobileMasterFader({
+export const MobileMasterFader = memo(function MobileMasterFader({
   volume,
   autoBalanceEnabled,
   isAutoAdjusting,
@@ -123,4 +122,4 @@ export function MobileMasterFader({
       </button>
     </div>
   );
-}
+});

@@ -168,21 +168,16 @@
   }
 
   .mobilePicker select {
-    width: 100%;
+    inline-size: 100%;
     min-block-size: max(2.5rem, var(--target-size));
-    padding: 0.35rem 2.25rem 0.35rem 0.75rem;
-    border-radius: var(--radius-md);
+    padding-block: 0.35rem;
+    padding-inline: 0.75rem 2.15rem;
+    border-radius: var(--control-radius);
     border: 1px solid var(--border-strong);
-    background-color: var(--surface-panel);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 0.75rem center;
-    background-size: 1rem;
-    appearance: none;
-    color: var(--text-primary);
+    background-color: var(--control-bg);
+    background-position: right 0.65rem center;
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
-    line-height: 1.25;
   }
 
   /* ─── Active Exercise Workspace ─── */

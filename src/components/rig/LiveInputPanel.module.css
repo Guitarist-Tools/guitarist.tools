@@ -57,6 +57,7 @@
   .field select {
     min-inline-size: 0;
     max-inline-size: 100%;
+    font-size: var(--text-xs);
   }
 
   .webCompactNote {

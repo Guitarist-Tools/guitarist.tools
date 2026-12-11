@@ -63,12 +63,13 @@
 
   .select {
     flex: 1;
-    min-inline-size: 12rem;
+    min-inline-size: min(100%, 12rem);
     max-inline-size: 26rem;
-    padding: 0.36rem 0.55rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-strong);
-    background: var(--surface-panel);
+    padding-block: 0.36rem;
+    padding-inline: 0.6rem 1.9rem;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--control-border);
+    background-color: var(--control-bg);
     color: var(--text-primary);
     font-size: var(--text-xs);
   }

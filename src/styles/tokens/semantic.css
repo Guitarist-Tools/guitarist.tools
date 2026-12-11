@@ -91,6 +91,10 @@
     --scrollbar-thumb-light: #71717a;
     --scrollbar-thumb-dark: #52525e;
 
+    --select-chevron-light: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235b5b66' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --select-chevron-dark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238c8c9c' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --select-chevron: var(--select-chevron-light);
+
     /* Fallback resolution for browsers without light-dark() */
     --surface-canvas: var(--surface-canvas-light);
     --surface-panel: var(--surface-panel-light);
@@ -164,6 +168,15 @@
       --status-info-soft: var(--status-info-soft-dark);
       --scrollbar-track: var(--scrollbar-track-dark);
       --scrollbar-thumb: var(--scrollbar-thumb-dark);
+      --select-chevron: var(--select-chevron-dark);
+    }
+
+    &:has(> head > meta[name='color-scheme'][content='dark']) {
+      --select-chevron: var(--select-chevron-dark);
+    }
+
+    &:has(> head > meta[name='color-scheme'][content='light']) {
+      --select-chevron: var(--select-chevron-light);
     }
 
     @supports (color: light-dark(white, black)) {

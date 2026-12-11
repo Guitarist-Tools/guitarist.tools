@@ -89,12 +89,6 @@
     min-block-size: var(--target-size);
   }
 
-  :where(select) {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   :where(
       select,
       input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit'], [type='file']),
@@ -105,10 +99,54 @@
     line-height: 1.25;
     border-radius: var(--control-radius);
     background-color: var(--control-bg);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--control-border);
     color: var(--text-primary);
     transition: border-color var(--duration-fast) var(--ease-standard),
       background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  /* Unified cross-platform select chrome (iOS WKWebView, macOS Safari, Chromium, Firefox) */
+  :where(select) {
+    -webkit-appearance: none;
+    appearance: none;
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    line-height: 1.25;
+    padding-block: var(--space-1);
+    padding-inline: 0.6rem 1.9rem;
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 0.5rem center;
+    background-size: 0.95rem 0.95rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-inline-size: 100%;
+    cursor: pointer;
+  }
+
+  :where(select):dir(rtl) {
+    background-position: left 0.5rem center;
+  }
+
+  :where(select:disabled) {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  :where(select option, select optgroup) {
+    background-color: var(--surface-panel);
+    color: var(--text-primary);
+  }
+
+  @media (forced-colors: active) {
+    :where(select) {
+      -webkit-appearance: auto;
+      appearance: auto;
+      background-image: none;
+      padding-inline-end: var(--space-2);
+    }
   }
 
   :where(

@@ -1,7 +1,8 @@
-import { useState, type DragEvent, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useState, type DragEvent } from 'react';
 import { SONGS_FOLDER_ID, type CustomTabDocument, type TabFolder } from '../../domain/tabBuilder';
 import { useI18n } from '../../i18n/useI18n';
 import { canAcceptDrop, type DriveDragPayload } from './driveDrag';
+import { handleTabContextMenu } from './tabContextMenu';
 import styles from '../../pages/TabBuilderPage.module.css';
 
 export type DriveViewTarget =
@@ -38,29 +39,6 @@ interface FolderBranchProps {
   onDragLeaveTarget: (folderId: string | null) => void;
   onDropTarget: (folderId: string | null, e: DragEvent) => void;
   onOpenContextMenuFolder: (folder: TabFolder, x: number, y: number) => void;
-}
-
-function handleContextMenuEvent(
-  e: MouseEvent,
-  openAt: (x: number, y: number) => void,
-) {
-  e.preventDefault();
-  e.stopPropagation();
-  // Keyboard ContextMenu / Shift+F10 fires contextmenu at (0, 0) without a pointerup
-  if (e.clientX === 0 && e.clientY === 0) {
-    const rect = e.currentTarget.getBoundingClientRect();
-    openAt(rect.left + rect.width / 2, rect.top + rect.height / 2);
-  }
-}
-
-function handleSecondaryPointerUp(
-  e: ReactPointerEvent,
-  openAt: (x: number, y: number) => void,
-) {
-  if (!(e.button === 2 || (e.button === 0 && e.ctrlKey))) return;
-  e.preventDefault();
-  e.stopPropagation();
-  openAt(e.clientX, e.clientY);
 }
 
 function FolderBranch({
@@ -125,10 +103,10 @@ function FolderBranch({
               onDragLeave={() => onDragLeaveTarget(folder.id)}
               onDrop={(e) => onDropTarget(folder.id, e)}
               onContextMenu={(e) =>
-                handleContextMenuEvent(e, (x, y) => onOpenContextMenuFolder(folder, x, y))
+                handleTabContextMenu(e, (x, y) => onOpenContextMenuFolder(folder, x, y))
               }
               onPointerUp={(e) =>
-                handleSecondaryPointerUp(e, (x, y) => onOpenContextMenuFolder(folder, x, y))
+                handleTabContextMenu(e, (x, y) => onOpenContextMenuFolder(folder, x, y))
               }
             >
               <button

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   assertLayoutAndControlGeometry,
   attachErrorWatchers,
@@ -22,6 +22,18 @@ async function createAndOpenNewTab(page: Page, title: string): Promise<void> {
   await expect(titleInput).toBeVisible();
   await titleInput.fill(title);
   await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+}
+
+async function openContextMenuOnRelease(page: Page, target: Locator, menu: Locator): Promise<void> {
+  await target.hover();
+  await page.mouse.down({ button: 'right' });
+  // Give an incorrectly scheduled open time to render before releasing the button.
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  }));
+  await expect(menu).toBeHidden();
+  await page.mouse.up({ button: 'right' });
+  await expect(menu).toBeVisible();
 }
 
 /** Authors a rich deterministic 2-bar guitar phrase (power chord, bends, hammer-on, palm mute, harmonic) for visual & geometry tests. */
@@ -141,6 +153,41 @@ async function assertTabEditorGeometryInvariants(page: Page, contextLabel: strin
 }
 
 test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
+  test('bar context menu opens on right-button release and runs an action', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await createAndOpenNewTab(page, 'Context Menu Riff');
+
+    const bar = page.getByRole('button', { name: /^Bar 1, step 1, string E,/ });
+    const menu = page.getByRole('menu', { name: 'Actions for Bar 1' });
+    const staffs = page.locator('[data-bar-staff="true"]');
+    const initialBarCount = await staffs.count();
+    await openContextMenuOnRelease(page, bar, menu);
+    await menu.getByRole('menuitem', { name: 'Duplicate Bar' }).click();
+    await expect(staffs).toHaveCount(initialBarCount + 1);
+    await expect(menu).toBeHidden();
+  });
+
+  test('library context menus open on right-button release', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, '#/tabs');
+
+    const popovers = page.locator('[popover]');
+    const folder = page.getByRole('region', { name: 'Folders' }).getByRole('button', { name: /^Songs\b/ });
+    const folderMenu = popovers.getByLabel('Actions for Songs', { exact: true });
+    await openContextMenuOnRelease(page, folder, folderMenu);
+    await page.keyboard.press('Escape');
+    await expect(folderMenu).toBeHidden();
+
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    await page.getByRole('button', { name: 'My Tabs', exact: true }).click();
+    const tab = page.getByRole('heading', { name: 'Untitled Riff' });
+    const tabMenu = popovers.getByLabel('Actions for Untitled Riff', { exact: true });
+    await openContextMenuOnRelease(page, tab, tabMenu);
+    await tabMenu.getByText('Rename', { exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Rename Tab' })).toBeVisible();
+    await expect(tabMenu).toBeHidden();
+  });
+
   test('shortcut help follows the editor and preserves typing and focus', async ({ page }) => {
     await stubExternalNetwork(page);
     await gotoAppRoute(page, '#/tabs');

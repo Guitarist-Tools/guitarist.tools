@@ -605,7 +605,6 @@ export function useMultiTrackAudio(
         if (!node || audioContextRef.current !== targetCtx) {
           try {
             node?.port.postMessage({ type: 'dispose' });
-            node?.port.close();
             node?.disconnect();
           } catch {
             // Ignore teardown race.
@@ -725,7 +724,6 @@ export function useMultiTrackAudio(
         }
         try {
           pitchNodeToDisconnect?.port.postMessage({ type: 'dispose' });
-          pitchNodeToDisconnect?.port.close();
           pitchNodeToDisconnect?.disconnect();
         } catch {
           // Already disconnected.

@@ -69,7 +69,10 @@ export function LatencyTestBench({
         type="button"
         className={styles.disclosureTrigger}
         aria-expanded={isOpen}
-        onClick={() => setExpanded((prev) => !prev)}
+        onClick={() => {
+          if (isClickVerifying || testingLoopback) return;
+          setExpanded((prev) => !prev);
+        }}
       >
         <span className={styles.disclosureLead}>
           <span className="material-symbols-outlined" aria-hidden="true">tune</span>

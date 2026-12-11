@@ -782,10 +782,17 @@ export class TabPlaybackEngine {
 
   private async awaitWithCap(promise: Promise<unknown> | undefined, maxMs: number): Promise<void> {
     if (!promise) return;
-    await Promise.race([
-      promise.catch(() => undefined),
-      new Promise<void>((resolve) => window.setTimeout(resolve, maxMs)),
-    ]);
+    let timerId: number | undefined;
+    try {
+      await Promise.race([
+        promise.catch(() => undefined),
+        new Promise<void>((resolve) => {
+          timerId = window.setTimeout(resolve, maxMs);
+        }),
+      ]);
+    } finally {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    }
   }
 
   /**

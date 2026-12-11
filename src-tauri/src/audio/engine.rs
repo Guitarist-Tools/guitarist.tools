@@ -1166,8 +1166,13 @@ where
     let pitch_event_tx = tx.clone();
     let worker_params = Arc::clone(&params);
     thread::spawn(move || {
+        // Emit immediately on pitch/cents changes and every 4 hops (~40 ms / 25 Hz) as a
+        // steady-note heartbeat so hold-duration & streak drills (`CagedStepper`, `BendIntonationTracker`)
+        // advance smoothly while still cutting steady-note IPC traffic by ~75%.
+        const STEADY_PITCH_HEARTBEAT_HOPS: u8 = 4;
         let mut last_had_pitch = false;
         let mut last_sent_sig: Option<(i32, i32)> = None;
+        let mut hops_since_emit: u8 = 0;
         while let Ok(mut buf) = pitch_rx.recv() {
             let min_freq_hz =
                 f64::from(worker_params.min_pitch_deci_hz.load(Ordering::Relaxed)) / 10.0;
@@ -1175,15 +1180,19 @@ where
             match detected {
                 Some(ref pitch) => {
                     let sig = (pitch.midi_note, (pitch.cents * 10.0).round() as i32);
-                    if last_sent_sig != Some(sig) {
+                    hops_since_emit = hops_since_emit.saturating_add(1);
+                    if last_sent_sig != Some(sig) || hops_since_emit >= STEADY_PITCH_HEARTBEAT_HOPS
+                    {
                         last_sent_sig = Some(sig);
                         last_had_pitch = true;
+                        hops_since_emit = 0;
                         let _ = pitch_event_tx.try_send(AudioEvent::Pitch(detected));
                     }
                 }
                 None if last_had_pitch => {
                     last_had_pitch = false;
                     last_sent_sig = None;
+                    hops_since_emit = 0;
                     let _ = pitch_event_tx.try_send(AudioEvent::Pitch(None));
                 }
                 None => {}

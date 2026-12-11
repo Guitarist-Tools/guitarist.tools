@@ -675,7 +675,6 @@ export class PlayAlongAudioGraph {
     if (branch.nativeBridgeNode) {
       try {
         branch.nativeBridgeNode.port.postMessage({ type: 'dispose' });
-        branch.nativeBridgeNode.port.close();
       } catch {
         // Already closed.
       }

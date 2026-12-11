@@ -76,6 +76,7 @@ class WsolaPitchRestorerProcessor extends AudioWorkletProcessor {
       if (event.data && event.data.type === 'dispose') {
         this.disposed = true;
         this.port.onmessage = null;
+        this.port.close();
       }
     };
   }

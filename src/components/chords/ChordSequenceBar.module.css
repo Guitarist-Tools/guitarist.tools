@@ -11,11 +11,15 @@
     max-width: 100%;
     border: 1px solid var(--control-border);
     border-radius: var(--control-radius);
-    background: var(--control-bg);
+    background-color: var(--control-bg);
     color: var(--text-primary);
     padding-inline: 0.55rem;
     font: inherit;
     font-size: var(--text-sm);
+  }
+
+  .field > select {
+    padding-inline-end: 1.85rem;
   }
 
   .sequence {

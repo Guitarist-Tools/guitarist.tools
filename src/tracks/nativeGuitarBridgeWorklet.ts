@@ -66,6 +66,7 @@ class NativeGuitarBridgeProcessor extends AudioWorkletProcessor {
       if (msg.type === 'dispose') {
         this.disposed = true;
         this.port.onmessage = null;
+        this.port.close();
         return;
       }
       if (msg.type === 'reset') {

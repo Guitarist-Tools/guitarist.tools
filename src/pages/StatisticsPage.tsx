@@ -237,8 +237,8 @@ export default function StatisticsPage() {
   );
   const needsWorkoutsAnalytics = activeTab === 'workouts';
   const routineStats = useMemo(
-    () => (needsWorkoutsAnalytics ? buildAllRoutineStats(scopedWorkouts, scopedSessions) : []),
-    [needsWorkoutsAnalytics, scopedWorkouts, scopedSessions],
+    () => buildAllRoutineStats(scopedWorkouts, scopedSessions),
+    [scopedWorkouts, scopedSessions],
   );
   const scopedBpmLogs = useMemo(
     () => (needsWorkoutsAnalytics ? filterBpmLogsByInstrument(data.bpmLogs, effectiveInstrumentFilter) : []),

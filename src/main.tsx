@@ -27,11 +27,16 @@ function mountApp(rootEl: HTMLElement): void {
 }
 
 const rootEl = document.getElementById('root');
-const hasPotentialOAuthCallback =
-  typeof window !== 'undefined' &&
-  !isTauriRuntime() &&
-  window.location.search.includes('code=') &&
-  window.location.search.includes('state=');
+const oauthParams =
+  typeof window !== 'undefined' && !isTauriRuntime()
+    ? new URLSearchParams(window.location.search)
+    : null;
+const hasPotentialOAuthCallback = Boolean(
+  oauthParams &&
+    (oauthParams.has('code') ||
+      oauthParams.has('error') ||
+      oauthParams.get('canceled') === 'true'),
+);
 
 if (hasPotentialOAuthCallback && rootEl) {
   void import('./audio/tone3000Client')

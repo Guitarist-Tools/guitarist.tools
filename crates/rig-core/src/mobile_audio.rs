@@ -501,7 +501,13 @@ pub fn query_ios_session_telemetry() -> Option<MobileSessionTelemetry> {
 
 /// Re-applies the preferred sample rate and low-latency I/O buffer duration after starting a
 /// `RemoteIO` `AudioUnit` and returns the fresh post-start iOS `AVAudioSession` telemetry.
-#[allow(clippy::missing_const_for_fn)]
+#[cfg_attr(
+    not(target_os = "ios"),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "calls non-const iOS AVAudioSession FFI on target_os = \"ios\""
+    )
+)]
 pub fn reassert_ios_low_latency_buffer(
     buffer_frames: u32,
     sample_rate: u32,

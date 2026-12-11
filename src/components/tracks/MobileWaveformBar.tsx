@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import { formatLoopFineTime } from '../../tracks/mobileLoopHelpers';
 import { resizeTrackLoopBoundary, type TrackLoopRange } from '../../tracks/trackLoopMath';
@@ -109,6 +116,16 @@ export function MobileWaveformBar({
   useEffect(() => {
     if (dragModeRef.current !== 'seek') syncPlayhead(currentTime);
   }, [currentTime, syncPlayhead]);
+
+  // After releasing a loop-handle drag, React reconciles `{leftReadout}` from the prop
+  // `currentTime` (which stays coarse during active playback). Reset `lastWholeSecRef` and
+  // immediately re-apply the live imperative playhead readout so the label never flashes stale.
+  useLayoutEffect(() => {
+    if (draggingHandle === null) {
+      lastWholeSecRef.current = -1;
+      syncPlayheadRef.current(getCurrentTimeRef.current());
+    }
+  }, [draggingHandle]);
 
   useEffect(() => {
     const canvas = canvasRef.current;

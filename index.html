@@ -531,9 +531,107 @@
                   </figure>
                 </div>
               </article>
+
+              <!-- 04 Native Mobile App (Phone as NAM Amp & Offline-First QR Sync) -->
+              <article id="offline-sync" class="feature-row feature-row-reversed">
+                <div class="feature-copy">
+                  <div class="feature-meta">
+                    <span class="feature-index">04</span>
+                    <span class="feature-eyebrow" data-i18n="sync.kicker">Offline-First · Native iOS &amp; Android App</span>
+                  </div>
+                  <h3 class="feature-title" data-i18n="sync.title">
+                    Use your phone as a NAM amp. Sync songs in progress. Own your data.
+                  </h3>
+                  <ul class="ownership-pillars">
+                    <li>
+                      <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">smartphone</span>
+                      <div>
+                        <strong data-i18n="sync.p1Title">Installable Mobile App — Phone as a NAM + TONE3000 Amp</strong>
+                        <span data-i18n="sync.p1Desc">Install natively on iOS or Android, plug in a pocket USB interface, and turn your phone into a real Neural Amp Modeler + TONE3000 rig with live stem play-through and landscape mode.</span>
+                      </div>
+                    </li>
+                    <li>
+                      <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">qr_code_scanner</span>
+                      <div>
+                        <strong data-i18n="sync.p2Title">Sync Songs in Progress with Your Phone</strong>
+                        <span data-i18n="sync.p2Desc">Pair directly with your desktop over local Wi-Fi using the built-in QR scanner — or sync via iCloud, Dropbox, or JSON — to carry separated stems, loops, tabs, and progress straight to your phone.</span>
+                      </div>
+                    </li>
+                    <li>
+                      <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">folder_open</span>
+                      <div>
+                        <strong data-i18n="sync.p3Title">Offline-First · You Own Your Data</strong>
+                        <span data-i18n="sync.p3Desc">Zero accounts, zero cloud lock-in, zero subscriptions. Practice on a plane or backstage with Wi-Fi off — every rig, stem, and JSON file lives on your hardware.</span>
+                      </div>
+                    </li>
+                  </ul>
+                </div>
+                <div class="feature-visual">
+                  <div class="sync-devices-pair">
+                    <div class="sync-desktop-card">
+                      <div class="sync-desktop-bar">
+                        <span class="sync-desktop-title" data-i18n="sync.desktopLabel">Desktop Studio</span>
+                        <div class="jam-toggle-group" role="group" aria-label="Toggle desktop preview mode">
+                          <button type="button" class="jam-toggle-btn is-active" data-sync-view="studio" aria-pressed="true" data-i18n="sync.tabStudio">
+                            Studio View
+                          </button>
+                          <button type="button" class="jam-toggle-btn" data-sync-view="files" aria-pressed="false" data-i18n="sync.tabFiles">
+                            Inspect Files
+                          </button>
+                        </div>
+                      </div>
+                      <div id="sync-panel-studio" class="sync-view-body">
+                        <div class="sync-song-row">
+                          <div class="sync-song-head">
+                            <span>Little Wing — Verse Loop</span>
+                            <span class="studio-meta">85% BPM · QR Synced</span>
+                          </div>
+                          <div class="jam-progress-track" aria-hidden="true">
+                            <div class="jam-progress-fill" style="inline-size: 74%; background: var(--accent-primary)"></div>
+                          </div>
+                        </div>
+                        <div class="sync-song-row">
+                          <div class="sync-song-head">
+                            <span>TONE3000 · Deluxe Reverb NAM</span>
+                            <span class="studio-meta">Live Phone Rig · 48 kHz</span>
+                          </div>
+                          <div class="jam-progress-track" aria-hidden="true">
+                            <div class="jam-progress-fill" style="inline-size: 94%"></div>
+                          </div>
+                        </div>
+                      </div>
+                      <div id="sync-panel-files" class="sync-view-body" hidden>
+                        <pre class="sync-file-tree"><code>~/GuitaristTools/
+├── <strong>practice.json</strong>      # streaks, BPM, mastery
+├── <strong>tab-library.json</strong>   # custom tabs &amp; loops
+├── <strong>rigs/tone3000/</strong>     # .nam captures &amp; cab IRs
+└── tracks/little-wing/
+    ├── stems/{guitar,bass,drums}.flac
+    └── song-progress.json  ⇄ QR Phone Sync</code></pre>
+                      </div>
+                    </div>
+
+                    <div class="sync-phone-card" aria-label="Native iOS and Android mobile app preview">
+                      <span class="sync-phone-notch" aria-hidden="true"></span>
+                      <div class="sync-phone-head">
+                        <span>iOS &amp; Android</span>
+                        <span class="sync-phone-offline">Offline</span>
+                      </div>
+                      <div class="sync-song-row">
+                        <div class="sync-song-head"><span>Live NAM Amp</span></div>
+                        <span class="studio-meta">TONE3000 · Cab IR On</span>
+                      </div>
+                      <div class="sync-song-row">
+                        <div class="sync-song-head"><span>Little Wing</span></div>
+                        <span class="studio-meta">Stems · Loop Bar 9–16</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </article>
             </div>
 
-            <!-- 2-Up Visual Spotlight (04 Practice Analytics + 05 Guitar/Bass & Theory) -->
+            <!-- 2-Up Visual Spotlight (05 Practice Analytics + 06 Guitar/Bass & Theory) -->
             <div class="spotlight-grid">
               <article class="spotlight-card">
                 <div
@@ -543,7 +641,7 @@
                   aria-label="Interactive Speed vs. Accuracy Frontier preview"
                 ></div>
                 <div class="spotlight-body">
-                  <span class="spotlight-kicker" data-i18n="spot1.kicker">04 · Practice Analytics &amp; Drills</span>
+                  <span class="spotlight-kicker" data-i18n="spot1.kicker">05 · Practice Analytics &amp; Drills</span>
                   <h3 class="spotlight-title" data-i18n="spot1.title">Measure mastery, clean BPM ceilings, and timing drift</h3>
                   <p class="spotlight-copy" data-i18n="spot1.copy">
                     Live pitch and rhythm telemetry feeds a Skill Balance Radar, 9-drill mastery
@@ -561,7 +659,7 @@
                   aria-label="Interactive Guitar and Bass Scale Explorer preview"
                 ></div>
                 <div class="spotlight-body">
-                  <span class="spotlight-kicker" data-i18n="spot2.kicker">05 · Guitar &amp; Bass · Classic to Advanced</span>
+                  <span class="spotlight-kicker" data-i18n="spot2.kicker">06 · Guitar &amp; Bass · Classic to Advanced</span>
                   <h3 class="spotlight-title" data-i18n="spot2.title">Two orthogonal modes—never lose your place</h3>
                   <p class="spotlight-copy" data-i18n="spot2.copy">
                     Flip between Guitar &amp; Bass (4–8 strings, 20 Hz DSP, bass NAM rigs) and
@@ -844,104 +942,6 @@
                   </a>
                 </div>
               </article>
-            </div>
-          </div>
-        </section>
-
-        <!-- Offline-First · Native Mobile App (Phone as NAM Amp) · Desktop to Phone Sync -->
-        <section id="offline-sync" class="landing-section ownership-section">
-          <div class="landing-container">
-            <div class="ownership-grid">
-              <div>
-                <span class="section-kicker" data-i18n="sync.kicker">Offline-First · Native iOS &amp; Android App</span>
-                <h2 class="section-title" data-i18n="sync.title">
-                  Use your phone as a NAM amp. Sync songs in progress. Own your data.
-                </h2>
-                <ul class="ownership-pillars">
-                  <li>
-                    <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">smartphone</span>
-                    <div>
-                      <strong data-i18n="sync.p1Title">Installable Mobile App — Phone as a NAM + TONE3000 Amp</strong>
-                      <span data-i18n="sync.p1Desc">Install natively on iOS or Android, plug in a pocket USB interface, and turn your phone into a real Neural Amp Modeler + TONE3000 rig with live stem play-through and landscape mode.</span>
-                    </div>
-                  </li>
-                  <li>
-                    <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">qr_code_scanner</span>
-                    <div>
-                      <strong data-i18n="sync.p2Title">Sync Songs in Progress with Your Phone</strong>
-                      <span data-i18n="sync.p2Desc">Pair directly with your desktop over local Wi-Fi using the built-in QR scanner — or sync via iCloud, Dropbox, or JSON — to carry separated stems, loops, tabs, and progress straight to your phone.</span>
-                    </div>
-                  </li>
-                  <li>
-                    <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">folder_open</span>
-                    <div>
-                      <strong data-i18n="sync.p3Title">Offline-First · You Own Your Data</strong>
-                      <span data-i18n="sync.p3Desc">Zero accounts, zero cloud lock-in, zero subscriptions. Practice on a plane or backstage with Wi-Fi off — every rig, stem, and JSON file lives on your hardware.</span>
-                    </div>
-                  </li>
-                </ul>
-              </div>
-
-              <div class="sync-devices-pair">
-                <div class="sync-desktop-card">
-                  <div class="sync-desktop-bar">
-                    <span class="sync-desktop-title" data-i18n="sync.desktopLabel">Desktop Studio</span>
-                    <div class="jam-toggle-group" role="group" aria-label="Toggle desktop preview mode">
-                      <button type="button" class="jam-toggle-btn is-active" data-sync-view="studio" aria-pressed="true" data-i18n="sync.tabStudio">
-                        Studio View
-                      </button>
-                      <button type="button" class="jam-toggle-btn" data-sync-view="files" aria-pressed="false" data-i18n="sync.tabFiles">
-                        Inspect Files
-                      </button>
-                    </div>
-                  </div>
-                  <div id="sync-panel-studio" class="sync-view-body">
-                    <div class="sync-song-row">
-                      <div class="sync-song-head">
-                        <span>Little Wing — Verse Loop</span>
-                        <span class="studio-meta">85% BPM · QR Synced</span>
-                      </div>
-                      <div class="jam-progress-track" aria-hidden="true">
-                        <div class="jam-progress-fill" style="inline-size: 74%; background: var(--accent-primary)"></div>
-                      </div>
-                    </div>
-                    <div class="sync-song-row">
-                      <div class="sync-song-head">
-                        <span>TONE3000 · Deluxe Reverb NAM</span>
-                        <span class="studio-meta">Live Phone Rig · 48 kHz</span>
-                      </div>
-                      <div class="jam-progress-track" aria-hidden="true">
-                        <div class="jam-progress-fill" style="inline-size: 94%"></div>
-                      </div>
-                    </div>
-                  </div>
-                  <div id="sync-panel-files" class="sync-view-body" hidden>
-                    <pre class="sync-file-tree"><code>~/GuitaristTools/
-├── <strong>practice.json</strong>      # streaks, BPM, mastery
-├── <strong>tab-library.json</strong>   # custom tabs &amp; loops
-├── <strong>rigs/tone3000/</strong>     # .nam captures &amp; cab IRs
-└── tracks/little-wing/
-    ├── stems/{guitar,bass,drums}.flac
-    └── song-progress.json  ⇄ QR Phone Sync</code></pre>
-                  </div>
-                </div>
-
-                <div class="sync-phone-card" aria-label="Native iOS and Android mobile app preview">
-                  <span class="sync-phone-notch" aria-hidden="true"></span>
-                  <div class="sync-phone-head">
-                    <span>iOS &amp; Android</span>
-                    <span class="sync-phone-offline">Offline</span>
-                  </div>
-                  <div class="sync-song-row">
-                    <div class="sync-song-head"><span>Live NAM Amp</span></div>
-                    <span class="studio-meta">TONE3000 · Cab IR On</span>
-                  </div>
-                  <div class="sync-song-row">
-                    <div class="sync-song-head"><span>Little Wing</span></div>
-                    <span class="studio-meta">Stems · Loop Bar 9–16</span>
-                  </div>
-                </div>
-              </div>
             </div>
           </div>
         </section>

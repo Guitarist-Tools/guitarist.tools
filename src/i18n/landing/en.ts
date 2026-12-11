@@ -130,11 +130,11 @@ export const landingEn = {
   'feat3.b3':
     '1-click TONE3000 captures, phone-as-an-amp on the iOS & Android app, plus a standalone native GPU rig',
 
-  'spot1.kicker': '04 · Practice Analytics & Drills',
+  'spot1.kicker': '05 · Practice Analytics & Drills',
   'spot1.title': 'Measure mastery, clean BPM ceilings, and timing drift',
   'spot1.copy':
     'Live pitch and rhythm telemetry feeds a Skill Balance Radar, 9-drill mastery grid, and Speed-vs-Accuracy Frontier so you know exactly where tempo breaks down.',
-  'spot2.kicker': '05 · Guitar & Bass · Classic to Advanced',
+  'spot2.kicker': '06 · Guitar & Bass · Classic to Advanced',
   'spot2.title': 'Two orthogonal modes—never lose your place',
   'spot2.copy':
     'Flip between Guitar & Bass (4–8 strings, 20 Hz DSP, bass NAM rigs) and Classic CAGED vs. Advanced 24-fret modal theory with park-on-switch workspace state.',

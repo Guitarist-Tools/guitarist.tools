@@ -2042,6 +2042,8 @@ export function StemMixer({
               variant={isRecorderRecording ? 'danger' : isRecorderOpen ? 'primary' : 'secondary'}
               size="sm"
               icon={isRecorderRecording ? 'radio_button_checked' : 'videocam'}
+              className="mono-tabular"
+              style={{ minInlineSize: '7.8rem' }}
               disabled={audio.isLoading || isRecorderBusy}
               aria-pressed={isRecorderOpen}
               title="Open the right-hand video recorder split panel"

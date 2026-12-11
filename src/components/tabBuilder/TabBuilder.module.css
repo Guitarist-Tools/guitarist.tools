@@ -35,7 +35,7 @@
       background: color-mix(in oklab, var(--surface-elevated) 97%, transparent);
       border-color: var(--border-strong);
       border-block-start-color: transparent;
-      box-shadow: 0 10px 28px rgb(0 0 0 / 0.32);
+      box-shadow: var(--shadow-md);
     }
   }
 
@@ -45,7 +45,7 @@
     background: color-mix(in oklab, var(--surface-elevated) 97%, transparent);
     border-color: var(--border-strong);
     border-block-start-color: transparent;
-    box-shadow: 0 10px 28px rgb(0 0 0 / 0.32);
+    box-shadow: var(--shadow-md);
   }
 
   .toolbarBands {
@@ -1595,8 +1595,14 @@
   .gpPopoverPanel {
     margin: 0;
     padding: var(--space-3);
-    width: min(26rem, calc(100vw - 1.5rem));
-    max-height: min(76vh, 36rem);
+    inline-size: min(
+      26rem,
+      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    );
+    max-block-size: min(
+      calc(76dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      36rem
+    );
     overflow-y: auto;
     overscroll-behavior: contain;
     border-radius: var(--radius-lg);
@@ -1608,11 +1614,17 @@
   }
 
   .gpPopoverPanelWide {
-    width: min(30rem, calc(100vw - 1.5rem));
+    inline-size: min(
+      30rem,
+      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    );
   }
 
   .gpValidationPanel {
-    width: min(29rem, calc(100vw - 1.5rem));
+    inline-size: min(
+      29rem,
+      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    );
   }
 
   @supports (position-area: block-end) {
@@ -1823,25 +1835,45 @@
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
+    flex: 1 1 auto;
+    min-block-size: 0;
   }
 
   .paletteInput {
-    width: 100%;
-    height: 2.4rem;
+    inline-size: 100%;
+    min-block-size: max(2.4rem, var(--target-size));
+    flex-shrink: 0;
     padding: 0 0.75rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: var(--surface-sunken);
     color: var(--text-primary);
     font-size: 0.9rem;
+    box-sizing: border-box;
   }
 
   .paletteList {
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
-    max-height: min(55vh, 24rem);
+    flex: 1 1 auto;
+    min-block-size: 0;
+    max-block-size: min(55dvh, 24rem);
     overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .paletteBody,
+    .paletteList {
+      flex: 0 0 auto;
+    }
+
+    .paletteList {
+      max-block-size: none;
+      overflow-y: visible;
+      overscroll-behavior: auto;
+    }
   }
 
   .paletteItem {
@@ -1988,6 +2020,7 @@
 
   .mobileExpandBtn {
     margin-inline-start: auto;
+    min-inline-size: 5.7rem;
     padding-inline: 0.7rem;
     flex-shrink: 0;
   }

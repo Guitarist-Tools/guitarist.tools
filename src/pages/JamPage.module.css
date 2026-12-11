@@ -12,6 +12,8 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--space-4);
+    padding-block-end: var(--space-4);
+    border-block-end: 1px solid var(--border-subtle);
   }
 
   .kicker {
@@ -74,8 +76,8 @@
   }
 
   .statusBanner {
-    background: color-mix(in srgb, var(--accent-primary) 12%, var(--surface-panel));
-    border: 1px solid color-mix(in srgb, var(--accent-primary) 35%, transparent);
+    background: color-mix(in oklab, var(--accent-primary) 12%, var(--surface-panel));
+    border: 1px solid color-mix(in oklab, var(--accent-primary) 35%, transparent);
     color: var(--text-primary);
     flex-wrap: wrap;
   }
@@ -85,8 +87,8 @@
   }
 
   .errorBanner {
-    background: color-mix(in srgb, var(--status-danger, #e11d48) 12%, var(--surface-panel));
-    border: 1px solid color-mix(in srgb, var(--status-danger, #e11d48) 40%, transparent);
+    background: color-mix(in oklab, var(--status-danger, #e11d48) 12%, var(--surface-panel));
+    border: 1px solid color-mix(in oklab, var(--status-danger, #e11d48) 40%, transparent);
     color: var(--text-primary);
   }
 
@@ -387,7 +389,7 @@
 
   .roleBtnActive {
     border-color: var(--accent-primary);
-    background: color-mix(in srgb, var(--accent-primary) 12%, var(--surface-panel));
+    background: color-mix(in oklab, var(--accent-primary) 12%, var(--surface-panel));
   }
 
   .roleLabel {
@@ -408,9 +410,9 @@
 
   .promptInput {
     flex: 1 1 18rem;
-    min-block-size: 2.35rem;
+    min-block-size: max(2rem, var(--target-size));
     padding: 0 var(--space-3);
-    border-radius: var(--radius-md);
+    border-radius: var(--control-radius);
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
     color: var(--text-primary);
@@ -443,7 +445,7 @@
   .presetChipActive {
     border-color: var(--accent-primary);
     color: var(--text-primary);
-    background: color-mix(in srgb, var(--accent-primary) 12%, var(--surface-panel));
+    background: color-mix(in oklab, var(--accent-primary) 12%, var(--surface-panel));
   }
 
   .deviceRow {

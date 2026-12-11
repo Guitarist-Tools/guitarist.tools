@@ -48,7 +48,6 @@
     border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-subtle));
     background: var(--accent-soft);
     color: var(--accent-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .triggerBtnActive:hover:not(:disabled) {
@@ -72,8 +71,13 @@
   /* Native tethered Popover menu */
   .popoverPanel {
     box-sizing: border-box;
-    inline-size: min(22rem, calc(100vi - 1.5rem));
-    max-block-size: calc(100dvb - 1rem);
+    inline-size: min(
+      22rem,
+      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    );
+    max-block-size: calc(
+      100dvb - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+    );
     padding: var(--space-3);
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -223,7 +227,6 @@
     background: color-mix(in oklab, var(--accent-primary) 18%, var(--surface-elevated));
     border-color: color-mix(in oklab, var(--accent-primary) 60%, var(--border-subtle));
     color: var(--accent-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .divider {

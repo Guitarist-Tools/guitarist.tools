@@ -75,6 +75,19 @@
     color: var(--accent-primary);
   }
 
+  .listenBtn {
+    min-inline-size: 9.2rem;
+  }
+
+  .droneBtn {
+    min-inline-size: 7.4rem;
+  }
+
+  .livePitchBadge {
+    min-inline-size: 13.5rem;
+    justify-content: center;
+  }
+
   .filterRow {
     display: flex;
     flex-wrap: wrap;
@@ -129,7 +142,6 @@
     background: color-mix(in oklab, var(--accent-primary) 15%, var(--surface-raised));
     border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-subtle));
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .chipSub {

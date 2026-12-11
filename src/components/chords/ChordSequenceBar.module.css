@@ -89,9 +89,16 @@
     margin: auto;
     box-sizing: border-box;
     inline-size: fit-content;
-    max-inline-size: min(calc(100vw - 2rem), 22rem);
-    max-block-size: min(65vh, 22rem);
+    max-inline-size: min(
+      calc(100vi - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
+      22rem
+    );
+    max-block-size: min(
+      calc(65dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      22rem
+    );
     overflow: auto;
+    overscroll-behavior: contain;
     padding: var(--space-3);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-md);

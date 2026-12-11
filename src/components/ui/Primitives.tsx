@@ -170,6 +170,8 @@ export function ModalDialog({
   children,
   footer,
   size = 'md',
+  scrollMode = 'body',
+  dialogClassName,
   dismissible = true,
 }: {
   open: boolean;
@@ -178,6 +180,8 @@ export function ModalDialog({
   children: ReactNode;
   footer?: ReactNode;
   size?: 'md' | 'xl';
+  scrollMode?: 'body' | 'inner';
+  dialogClassName?: string;
   dismissible?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -238,7 +242,7 @@ export function ModalDialog({
   return (
     <dialog
       ref={dialogRef}
-      className={`${styles.modal} ${size === 'xl' ? styles.modalWide : ''}`}
+      className={`${styles.modal} ${size === 'xl' ? styles.modalWide : ''}${dialogClassName ? ` ${dialogClassName}` : ''}`}
       aria-labelledby={titleId}
       onCancel={(e) => {
         if (!dismissible) {
@@ -282,7 +286,9 @@ export function ModalDialog({
               </span>
             </button>
           </div>
-          <div className={styles.modalBody}>{children}</div>
+          <div className={scrollMode === 'inner' ? styles.modalBodyInner : styles.modalBody}>
+            {children}
+          </div>
           {footer && <div className={styles.modalFooter}>{footer}</div>}
         </>
       ) : null}

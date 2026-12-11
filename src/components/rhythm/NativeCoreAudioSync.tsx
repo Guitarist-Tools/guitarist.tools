@@ -1151,6 +1151,8 @@ export function NativeCoreAudioSync({
                 variant={diagRecording ? 'danger' : 'secondary'}
                 size="md"
                 icon={diagRecording ? 'stop_circle' : 'bug_report'}
+                className="mono-tabular"
+                style={{ minInlineSize: '10.6rem' }}
                 disabled={isConnecting || !engineRunning}
                 onClick={() => void handleToggleDiagnostics()}
               >
@@ -1161,6 +1163,8 @@ export function NativeCoreAudioSync({
               variant={justLogged ? 'primary' : 'secondary'}
               size="md"
               icon={justLogged ? 'check' : 'bookmark_add'}
+              className="mono-tabular"
+              style={{ minInlineSize: '6.6rem' }}
               onClick={() => {
                 logBpm(pattern.linkedExerciseId, bpm, pattern.subdivision, `CoreAudio ${pattern.title} (${stats.onGridPercent}% on-grid)`);
                 setJustLogged(true);

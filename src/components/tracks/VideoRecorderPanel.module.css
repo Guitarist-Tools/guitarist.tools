@@ -592,10 +592,12 @@
   /* Floating In-App Picture-in-Picture corner dock */
   .pipFloating {
     position: fixed;
-    inset-block-end: var(--space-4);
-    inset-inline-end: var(--space-4);
+    inset-block-end: calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+    inset-inline-end: calc(var(--space-4) + env(safe-area-inset-right, 0px));
     inline-size: 21.5rem;
-    max-inline-size: calc(100vw - 2rem);
+    max-inline-size: calc(
+      100vi - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    );
     z-index: 60;
     display: flex;
     flex-direction: column;
@@ -604,7 +606,21 @@
     border-radius: var(--radius-lg);
     background: var(--surface-panel);
     border: 1px solid var(--border-strong);
-    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.48);
+    box-shadow: var(--shadow-lg);
+  }
+
+  @media (max-width: 900px) {
+    .pipFloating {
+      inset-block-end: calc(
+        var(--nav-mobile-height) + env(safe-area-inset-bottom, 0px) + var(--space-3)
+      );
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .pipFloating {
+      inset-block-end: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
+    }
   }
 
   .pipFloatingRecording {

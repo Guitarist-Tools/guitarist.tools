@@ -499,7 +499,9 @@ export function MobileStemMixer({
             <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
           </button>
         </div>
+      </header>
 
+      <section className={styles.faderRack} aria-label="Stem and master faders">
         {(audio.loadError || audio.isLoading) && (
           <div
             className={`${styles.audioStatusBanner} ${audio.loadError ? styles.audioStatusError : ''}`}
@@ -509,9 +511,6 @@ export function MobileStemMixer({
             {audio.loadError ?? 'Decoding stems…'}
           </div>
         )}
-      </header>
-
-      <section className={styles.faderRack} aria-label="Stem and master faders">
         <div className={styles.stemScrollArea}>
           {visibleStems.map((stem) => {
             const st = audio.mixState[stem.id] ?? DEFAULT_STEM_STATE;
@@ -568,16 +567,17 @@ export function MobileStemMixer({
             <span>A–B</span>
             <span className="material-symbols-outlined" aria-hidden="true">tune</span>
           </button>
-          {loop.loopRange && (
-            <button
-              type="button"
-              className={styles.pinClearBtn}
-              aria-label="Clear A-B loop"
-              onClick={loop.clearLoop}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">close</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className={`${styles.pinClearBtn} ${!loop.loopRange ? styles.pinClearBtnHidden : ''}`}
+            aria-label="Clear A-B loop"
+            aria-hidden={!loop.loopRange || undefined}
+            tabIndex={loop.loopRange ? 0 : -1}
+            disabled={!loop.loopRange}
+            onClick={loop.clearLoop}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">close</span>
+          </button>
         </div>
       </section>
 

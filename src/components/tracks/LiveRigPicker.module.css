@@ -1,8 +1,17 @@
 @layer components {
+  .pickerDialog {
+    block-size: min(
+      34rem,
+      calc(82dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+    );
+  }
+
   .wrap {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+    flex: 1 1 auto;
+    min-block-size: 0;
     min-inline-size: 0;
   }
 
@@ -99,7 +108,8 @@
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
-    max-block-size: min(22rem, 48dvh);
+    flex: 1 1 auto;
+    min-block-size: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding-block-end: var(--space-1);
@@ -265,11 +275,21 @@
       padding-block: var(--space-1);
     }
 
-    /* Let MobileActionSheet.scrollBody be the single native-momentum scroller on phones
+    .pickerDialog {
+      block-size: auto;
+    }
+
+    .wrap {
+      flex: 0 0 auto;
+    }
+
+    /* Let MobileActionSheet.scrollBody / ModalDialog.modalBodyInner be the single native-momentum scroller on phones
        so the last rig row and footer button are never trapped under a nested scroll fold. */
     .list {
+      flex: 0 0 auto;
       max-block-size: none;
       overflow-y: visible;
+      overscroll-behavior: auto;
     }
 
     .footerRow {

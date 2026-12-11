@@ -56,7 +56,6 @@
     background: var(--accent-soft);
     border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-subtle));
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
   }
 
   .actionGroup {
@@ -445,5 +444,20 @@
 
   .statGood {
     color: var(--status-success);
+  }
+
+  @media (pointer: coarse) {
+    .toolBtn,
+    .chipBtn,
+    .compactSelect,
+    .stepPill,
+    .stepNavBtn {
+      min-block-size: var(--target-size);
+    }
+
+    .stepNavBtn {
+      inline-size: var(--target-size);
+      block-size: var(--target-size);
+    }
   }
 }

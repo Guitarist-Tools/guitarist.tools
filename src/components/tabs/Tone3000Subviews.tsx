@@ -354,7 +354,7 @@ export function Tone3000ToneDetail({
             variant={tone.is_favorite ? 'secondary' : 'ghost'}
             size="sm"
             icon={tone.is_favorite ? 'star' : 'star_border'}
-            className={tone.is_favorite ? styles.favBtnActive : undefined}
+            className={`${styles.favBtn}${tone.is_favorite ? ` ${styles.favBtnActive}` : ''}`}
             aria-pressed={tone.is_favorite}
             onClick={() => onToggleFavorite(tone)}
           >
@@ -501,6 +501,7 @@ export function Tone3000ToneDetail({
                     variant={isAud ? 'secondary' : 'ghost'}
                     size="sm"
                     icon={isBusy ? 'hourglass_top' : isAud ? 'undo' : 'hearing'}
+                    className={styles.auditionActionBtn}
                     disabled={anyBusy}
                     onClick={() => {
                       if (isAud) onRevertAudition();
@@ -513,6 +514,7 @@ export function Tone3000ToneDetail({
                     variant={isActiveOnRig ? 'secondary' : 'primary'}
                     size="sm"
                     icon={isSaved ? 'check_circle' : 'download'}
+                    className={styles.saveActionBtn}
                     disabled={anyBusy}
                     onClick={() => onSaveModel(tone, model)}
                   >

@@ -463,10 +463,16 @@ export function TabPlayer({
             {matchEnabled && (
               <>
                 {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
-                <Badge tone={pitch.noteName ? 'info' : 'neutral'}>
+                <Badge
+                  tone={pitch.noteName ? 'info' : 'neutral'}
+                  className={`${styles.matchNoteBadge} mono-tabular`}
+                >
                   {pitch.noteName ? `Note: ${pitch.noteName}` : 'Listening…'}
                 </Badge>
-                <Badge tone={accuracyPct >= 80 ? 'success' : 'accent'}>
+                <Badge
+                  tone={accuracyPct >= 80 ? 'success' : 'accent'}
+                  className={`${styles.matchAccuracyBadge} mono-tabular`}
+                >
                   {loopEnabled ? `Pass ${loopPass} · ` : ''}
                   {accuracyPct}% ({hitCount}/{matchEntries.length})
                 </Badge>
@@ -487,7 +493,7 @@ export function TabPlayer({
               </button>
               <button
                 type="button"
-                className={styles.speedPill}
+                className={`${styles.speedPill} ${styles.zoomReadoutPill} mono-tabular`}
                 title="Reset tab zoom to 100%"
                 onClick={() => updateTrackStudioPrefs({ syncedTabZoom: DEFAULT_SYNCED_TAB_ZOOM })}
               >

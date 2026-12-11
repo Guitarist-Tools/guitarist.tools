@@ -510,6 +510,7 @@ function SessionRunner({
               variant={wakeLock.isActive ? 'primary' : 'secondary'}
               size="sm"
               icon={wakeLock.isActive ? 'visibility' : 'bedtime'}
+              style={{ minInlineSize: '7.5rem' }}
               onClick={wakeLock.toggle}
               aria-label={wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
               title={t('session.wakeLock')}

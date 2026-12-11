@@ -85,7 +85,17 @@
     background: var(--surface-panel);
     color: var(--text-primary);
     box-shadow: var(--shadow-lg);
-    max-inline-size: min(92vw, 34rem);
+    max-inline-size: min(
+      calc(100vi - var(--space-6) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
+      34rem
+    );
+    max-block-size: min(
+      calc(84dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      32rem
+    );
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
   }
 
   .popover::backdrop {

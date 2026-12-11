@@ -202,14 +202,31 @@ function buildMeasureXml(
     out.push('      </direction>');
   }
 
+  const appendRest = (divisions: number) => {
+    const sixteenths = divisions * sixteenthsPerStep;
+    const dotted = [0.75, 1.5, 3, 6, 12, 24].includes(sixteenths);
+    const type = sixteenthsToXmlType(dotted ? sixteenths / 1.5 : sixteenths);
+    out.push(`      <note><rest/><duration>${divisions}</duration><type>${type}</type>${dotted ? '<dot/>' : ''}</note>`);
+  };
+
   let cursor = 0;
   for (let s = 0; s < bar.columns.length; s += 1) {
     const col = bar.columns[s]!;
-    if (col.notes.length === 0) continue;
+    if (col.notes.length === 0 && !col.restDurationSteps) continue;
 
     if (s > cursor) {
-      const restDivs = s - cursor;
-      out.push(`      <note><rest/><duration>${restDivs}</duration><type>${sixteenthsToXmlType(restDivs * sixteenthsPerStep)}</type></note>`);
+      appendRest(s - cursor);
+      cursor = s;
+    }
+
+    if (col.notes.length === 0) {
+      const nextEvent = bar.columns.slice(s + 1).find((event) => event.notes.length > 0 || event.restDurationSteps);
+      const end = Math.min(s + (col.restDurationSteps ?? 0), nextEvent?.stepInBar ?? steps);
+      if (end > cursor) {
+        appendRest(end - cursor);
+        cursor = end;
+      }
+      continue;
     }
 
     if (col.dynamic || col.annotation || col.chordName) {
@@ -243,8 +260,7 @@ function buildMeasureXml(
   }
 
   if (cursor < steps) {
-    const restDivs = steps - cursor;
-    out.push(`      <note><rest/><duration>${restDivs}</duration><type>${sixteenthsToXmlType(restDivs * sixteenthsPerStep)}</type></note>`);
+    appendRest(steps - cursor);
   }
 
   if (bar.repeatEnd || bar.volta || bar.doubleBarline) {

@@ -238,18 +238,45 @@ export function setFretAtCursor(
           columns: b.columns.map((c, sIdx) =>
             sIdx !== cursor.stepInBar
               ? c
-              : { ...c, notes: nextNotes, isPalmMuted: nextNotes.some((n) => n.technique === 'pm') },
+              : { ...c, notes: nextNotes, restDurationSteps: undefined, isPalmMuted: nextNotes.some((n) => n.technique === 'pm') },
           ),
         },
   );
 }
 
-/** Removes the note at `cursor.stringIndex` inside the cursor column. */
+/** Records silence on the grid without moving or shortening surrounding notes. */
+export function setRestAtCursor(
+  bars: readonly TabBar[],
+  cursor: TabCursor,
+  durationId: NoteDurationId,
+): TabBar[] {
+  const { bars: workingBars, stepInBar: step } = prepareDurationGrid(bars, cursor, durationId);
+  const bar = workingBars[cursor.barIndex];
+  const column = bar?.columns[step];
+  if (!bar || !column || column.notes.length > 0) return [...bars];
+
+  const earlierColumns = bar.columns.slice(0, step);
+  if (earlierColumns.some((col) => {
+    const distance = step - col.stepInBar;
+    return (col.restDurationSteps ?? 0) > distance ||
+      col.notes.some((note) => (note.durationSteps ?? 1) > distance);
+  })) return [...bars];
+
+  const nextEvent = bar.columns.slice(step + 1).find((col) => col.notes.length > 0 || col.restDurationSteps);
+  const restDurationSteps = Math.min(durationIdToSteps(durationId, bar), (nextEvent?.stepInBar ?? bar.stepsPerBar) - step);
+  const columns = [...bar.columns];
+  columns[step] = { ...column, restDurationSteps };
+  const next = [...workingBars];
+  next[cursor.barIndex] = { ...bar, columns };
+  return next;
+}
+
+/** Removes the cursor's note or the rest at that step. */
 export function clearNoteAtCursor(bars: readonly TabBar[], cursor: TabCursor): TabBar[] {
   const bar = bars[cursor.barIndex];
   const col = bar?.columns[cursor.stepInBar];
   if (!bar || !col) return [...bars];
-  if (!col.notes.some((n) => n.stringIndex === cursor.stringIndex)) return [...bars];
+  if (!col.restDurationSteps && !col.notes.some((n) => n.stringIndex === cursor.stringIndex)) return [...bars];
 
   return bars.map((b, bIdx) =>
     bIdx !== cursor.barIndex
@@ -262,6 +289,7 @@ export function clearNoteAtCursor(bars: readonly TabBar[], cursor: TabCursor): T
             return {
               ...c,
               notes: nextNotes,
+              restDurationSteps: undefined,
               isPalmMuted: nextNotes.some((n) => n.technique === 'pm'),
             };
           }),
@@ -381,35 +409,40 @@ export function toggleTieAtCursor(bars: readonly TabBar[], cursor: TabCursor): T
   );
 }
 
-/** Sets duration of the active note (or entire chord at cursor step), auto-upgrading bar grid for 16th/32nd notes. */
+function prepareDurationGrid(
+  bars: readonly TabBar[],
+  cursor: TabCursor,
+  durationId: NoteDurationId,
+): { bars: TabBar[]; stepInBar: number } {
+  const bar = bars[cursor.barIndex];
+  const requiredSteps = durationId === '1/32' ? 8 : durationId === '1/16' ? 4 : 0;
+  if (!bar || !requiredSteps) return { bars: [...bars], stepInBar: cursor.stepInBar };
+
+  const beats = bar.beats ?? 4;
+  const beatType = bar.beatType ?? 4;
+  const stepsPerQuarter = (bar.stepsPerBar / Math.max(1, beats)) * (beatType / 4);
+  if (stepsPerQuarter >= requiredSteps) return { bars: [...bars], stepInBar: cursor.stepInBar };
+
+  const stepsPerBeat = beatType === 8 ? requiredSteps === 8 ? 4 : 2 : requiredSteps;
+  const nextBars = updateMeasureMeta(bars, cursor.barIndex, { stepsPerBeat });
+  const nextSteps = nextBars[cursor.barIndex]!.stepsPerBar;
+  const stepInBar = Math.min(nextSteps - 1, Math.round(cursor.stepInBar * nextSteps / bar.stepsPerBar));
+  return { bars: nextBars, stepInBar };
+}
+
+/** Sets the duration of the chord or rest at the cursor, upgrading the grid for shorter durations. */
 export function setDurationAtCursor(
   bars: readonly TabBar[],
   cursor: TabCursor,
   durationId: NoteDurationId,
 ): TabBar[] {
-  let workingBars: TabBar[] = [...bars];
-  let bar = workingBars[cursor.barIndex];
+  const { bars: workingBars, stepInBar } = prepareDurationGrid(bars, cursor, durationId);
+  const bar = workingBars[cursor.barIndex];
   if (!bar) return workingBars;
-  let stepInBar = cursor.stepInBar;
-
-  const beats = bar.beats ?? 4;
-  const beatType = bar.beatType ?? 4;
-  const stepsPerQuarter = (bar.stepsPerBar / Math.max(1, beats)) * (beatType / 4);
-  if (durationId === '1/32' && stepsPerQuarter < 8) {
-    const prevSteps = bar.stepsPerBar;
-    const neededStepsPerBeat: 2 | 4 | 8 = beatType === 8 ? 4 : 8;
-    workingBars = updateMeasureMeta(workingBars, cursor.barIndex, { stepsPerBeat: neededStepsPerBeat });
-    bar = workingBars[cursor.barIndex]!;
-    stepInBar = Math.min(bar.stepsPerBar - 1, Math.round((stepInBar * bar.stepsPerBar) / Math.max(1, prevSteps)));
-  } else if (durationId === '1/16' && stepsPerQuarter < 4) {
-    const prevSteps = bar.stepsPerBar;
-    const neededStepsPerBeat: 2 | 4 = beatType === 8 ? 2 : 4;
-    workingBars = updateMeasureMeta(workingBars, cursor.barIndex, { stepsPerBeat: neededStepsPerBeat });
-    bar = workingBars[cursor.barIndex]!;
-    stepInBar = Math.min(bar.stepsPerBar - 1, Math.round((stepInBar * bar.stepsPerBar) / Math.max(1, prevSteps)));
-  }
-
   const col = bar.columns[stepInBar];
+  if (col?.restDurationSteps) {
+    return setRestAtCursor(workingBars, { ...cursor, stepInBar }, durationId);
+  }
   if (!col || col.notes.length === 0) return workingBars;
   const durationSteps = durationIdToSteps(durationId, bar);
   return workingBars.map((b, bIdx) =>
@@ -552,7 +585,7 @@ export function updateMeasureMeta(
           col.lyric ||
           col.hairpin,
       );
-      if (col.notes.length === 0 && !hasMeta) continue;
+      if (col.notes.length === 0 && !col.restDurationSteps && !hasMeta) continue;
       const mappedStep = Math.min(nextStepsPerBar - 1, Math.round(col.stepInBar * scale));
       const dest = rebuilt[mappedStep]!;
       const merged = [...dest.notes];
@@ -565,6 +598,12 @@ export function updateMeasureMeta(
         }
       }
       dest.notes = merged;
+      if (dest.notes.length > 0) {
+        dest.restDurationSteps = undefined;
+      } else if (col.restDurationSteps) {
+        const duration = Math.max(1, Math.round(col.restDurationSteps * scale));
+        dest.restDurationSteps = Math.min(nextStepsPerBar - mappedStep, Math.max(dest.restDurationSteps ?? 0, duration));
+      }
       dest.isPalmMuted = dest.notes.some((n) => n.technique === 'pm');
       if (col.dynamic && !dest.dynamic) dest.dynamic = col.dynamic;
       if (col.pickStroke && !dest.pickStroke) dest.pickStroke = col.pickStroke;
@@ -890,7 +929,7 @@ export function toggleTieForRange(bars: readonly TabBar[], range: TabSelectionRa
   });
 }
 
-/** Clears all notes and palm-mute flags across the selected sequential range. */
+/** Clears timed events and palm-mute flags across the selected range. */
 export function clearRange(bars: readonly TabBar[], range: TabSelectionRange): TabBar[] {
   return bars.map((bar, bIdx) => {
     if (bIdx < range.startBar || bIdx > range.endBar) return bar;
@@ -899,7 +938,7 @@ export function clearRange(bars: readonly TabBar[], range: TabSelectionRange): T
     return {
       ...bar,
       columns: bar.columns.map((col, sIdx) =>
-        sIdx < sStart || sIdx > sEnd ? col : { ...col, notes: [], isPalmMuted: false },
+        sIdx < sStart || sIdx > sEnd ? col : { ...col, notes: [], restDurationSteps: undefined, isPalmMuted: false },
       ),
     };
   });

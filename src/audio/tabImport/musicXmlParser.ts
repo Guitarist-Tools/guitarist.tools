@@ -200,6 +200,7 @@ function parseMusicXmlPart(
 
   let divisions = 4;
   let currentBeats = 4;
+  let currentBeatType: 4 | 8 = 4;
   let initialBpm: number | undefined;
   const structured: StructuredBarInput[] = [];
 
@@ -212,6 +213,8 @@ function parseMusicXmlPart(
     if (beatsStr && Number(beatsStr) >= 1 && Number(beatsStr) <= 12) {
       currentBeats = Number(beatsStr);
     }
+    const beatTypeStr = firstTagText(mXml, 'beat-type');
+    if (beatTypeStr) currentBeatType = beatTypeStr === '8' ? 8 : 4;
 
     let barBpm: number | undefined;
     const tempoAttr = /<sound[^>]*tempo=["']([\d.]+)["']/i.exec(mXml);
@@ -230,7 +233,8 @@ function parseMusicXmlPart(
 
     const section = firstTagText(mXml, 'rehearsal') ?? firstTagText(mXml, 'words');
     const noteBlocks = allTagBlocks(mXml, 'note');
-    const totalDivsInBar = Math.max(1, currentBeats * divisions);
+    const divisionsPerBeat = divisions * 4 / currentBeatType;
+    const totalDivsInBar = Math.max(1, currentBeats * divisionsPerBeat);
 
     const rawEvents: Array<{
       divPos: number;
@@ -240,19 +244,26 @@ function parseMusicXmlPart(
       tied: boolean;
       k?: string;
     }> = [];
+    const rawRests: Array<{ divPos: number; divDur: number }> = [];
 
     let cursorDiv = 0;
     let lastNonChordPos = 0;
     for (const nXml of noteBlocks) {
       const isChord = /<chord\s*\/?>/i.test(nXml);
-      const isRest = /<rest\s*\/?>/i.test(nXml);
-      const durVal = Math.max(1, Number(firstTagText(nXml, 'duration') ?? divisions));
+      const restTag = /<rest(?=[\s/>])[^>]*>/i.exec(nXml)?.[0];
+      const isMeasureRest = restTag !== undefined && /\bmeasure\s*=\s*["']yes["']/i.test(restTag);
+      const fallbackDuration = isMeasureRest ? totalDivsInBar : divisions;
+      const parsedDuration = Number(firstTagText(nXml, 'duration'));
+      const durVal = Number.isFinite(parsedDuration) ? Math.max(1, parsedDuration) : fallbackDuration;
       const pos = isChord ? lastNonChordPos : cursorDiv;
       if (!isChord) {
         lastNonChordPos = cursorDiv;
         cursorDiv += durVal;
       }
-      if (isRest) continue;
+      if (restTag) {
+        rawRests.push({ divPos: pos, divDur: durVal });
+        continue;
+      }
 
       const strVal = firstTagText(nXml, 'string');
       const fretVal = firstTagText(nXml, 'fret');
@@ -275,27 +286,31 @@ function parseMusicXmlPart(
       rawEvents.push({ divPos: pos, divDur: durVal, s, f, tied, k });
     }
 
-    const hasFineSubdiv = rawEvents.some((e) => (e.divPos * 2) % divisions !== 0 || e.divDur * 2 < divisions);
+    const hasFineSubdiv = [...rawEvents, ...rawRests].some(
+      ({ divPos, divDur }) => (divPos * 2) % divisionsPerBeat !== 0 || (divDur * 2) % divisionsPerBeat !== 0,
+    );
     const stepsPerBeat = hasFineSubdiv ? 4 : 2;
     const steps = currentBeats * stepsPerBeat;
-    const notes: StructuredBarNoteInput[] = rawEvents.map((e) => {
-      const t = Math.max(0, Math.min(steps - 1, Math.round((e.divPos / totalDivsInBar) * steps)));
-      const d = Math.max(1, Math.min(steps - t, Math.round((e.divDur / totalDivsInBar) * steps)));
-      return {
-        s: e.s,
-        f: e.f,
-        t,
-        d,
-        ...(e.k ? { k: e.k } : {}),
-        ...(e.tied ? { tie: true } : {}),
-      };
-    });
+    const toGridTiming = ({ divPos, divDur }: { divPos: number; divDur: number }) => {
+      const t = Math.max(0, Math.min(steps - 1, Math.round((divPos / totalDivsInBar) * steps)));
+      const d = Math.max(1, Math.min(steps - t, Math.round((divDur / totalDivsInBar) * steps)));
+      return { t, d };
+    };
+    const notes: StructuredBarNoteInput[] = rawEvents.map((e) => ({
+      s: e.s,
+      f: e.f,
+      ...toGridTiming(e),
+      ...(e.k ? { k: e.k } : {}),
+      ...(e.tied ? { tie: true } : {}),
+    }));
 
     structured.push({
       barNumber: mIdx + 1,
       beats: currentBeats,
+      beatType: currentBeatType,
       steps,
       notes,
+      ...(rawRests.length > 0 ? { rests: rawRests.map(toGridTiming) } : {}),
       ...(section && section.length <= 28 ? { section } : {}),
       ...(barBpm ? { bpm: barBpm } : mIdx === 0 && fallbackBpm !== 120 ? { bpm: fallbackBpm } : {}),
     });

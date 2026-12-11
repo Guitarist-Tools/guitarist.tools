@@ -188,6 +188,34 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     await expect(tabMenu).toBeHidden();
   });
 
+  test('rest entry and Score Check fill persist in a saved tab', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await createAndOpenNewTab(page, 'Rest Entry Riff');
+
+    await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
+    await page.keyboard.press('4');
+    const restCell = page.getByRole('button', { name: 'Bar 1, step 3, string E, empty', exact: true });
+    await restCell.click();
+    await page.keyboard.press('r');
+    await expect(page.getByRole('button', { name: 'Bar 1, step 3, string E, rest', exact: true })).toBeVisible();
+    await expect(page.locator('[data-rest-duration="1/8"]')).toHaveCount(1);
+
+    const checkScore = page.getByTitle(/^Check Score \/ Bar Durations/);
+    await checkScore.click();
+    await expect(page.getByText(/^Bar 1 is incomplete/)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Fill with rests' })).toBeVisible();
+    await page.getByRole('button', { name: 'Fix All Safe (1)' }).click();
+    await expect(page.getByText(/Score passed all/)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('button', { name: 'Bar 1, step 1, string E, fret 4' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Bar 1, step 3, string E, rest', exact: true })).toBeVisible();
+    await checkScore.click();
+    await expect(page.getByText(/Score passed all/)).toBeVisible();
+  });
+
   test('shortcut help follows the editor and preserves typing and focus', async ({ page }) => {
     await stubExternalNetwork(page);
     await gotoAppRoute(page, '#/tabs');

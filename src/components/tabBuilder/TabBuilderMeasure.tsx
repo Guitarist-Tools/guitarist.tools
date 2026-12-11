@@ -532,7 +532,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                         stringIndex: sIdx,
                       })
                     }
-                    aria-label={`Bar ${barNum}, step ${col.stepInBar + 1}, string ${strLabel}${note ? `, fret ${note.fret}` : ', empty'}`}
+                    aria-label={`Bar ${barNum}, step ${col.stepInBar + 1}, string ${strLabel}${note ? `, fret ${note.fret}` : col.restDurationSteps ? ', rest' : ', empty'}`}
                   >
                     {note ? (
                       <span className={styles.fretGlyph}>
@@ -559,6 +559,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           columns={bar.columns}
           stepsPerBar={bar.stepsPerBar}
           beats={bar.beats}
+          beatType={bar.beatType}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
           className={styles.rhythmSvg}

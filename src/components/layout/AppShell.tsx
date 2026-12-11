@@ -424,7 +424,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <UpdateBanner />
 
-        <main id="main-content" className={`${styles.main} ${isFullWidthStudio ? styles.mainFluid : ''}`}>
+        <main
+          id="main-content"
+          className={`${styles.main} ${isFullWidthStudio ? styles.mainFluid : ''} ${location.pathname === '/chords' ? styles.mainChords : ''}`}
+        >
           <div className={`${styles.container} ${isFullWidthStudio ? styles.containerFluid : ''} ${isFretboardScreen ? styles.fretboardScreen : ''}`}>
             {children}
           </div>

@@ -7,7 +7,6 @@
   }
 
   .name input, .field > select {
-    min-block-size: max(var(--target-size), 1.85rem);
     min-width: 0;
     max-width: 100%;
     border: 1px solid var(--control-border);
@@ -50,7 +49,8 @@
     font-weight: var(--weight-medium);
   }
 
-  .name input { width: 100%; }
+  .name input { width: 100%; min-block-size: max(var(--target-size), 1.85rem); }
+  .field > select { block-size: 1.7rem; min-block-size: 1.7rem; padding-block: 0; }
 
   .transpose {
     padding-block: var(--space-2);
@@ -202,8 +202,8 @@
 
   .stepHeading { flex-wrap: nowrap; padding-inline-end: var(--target-size); }
   .stepHeading strong { color: var(--text-primary); font-size: var(--text-md); }
-  .stepHeading > span, .scaleName, .frets { font-size: var(--text-xs); color: var(--text-secondary); }
-  .stepHeading > span, .frets { font-family: var(--font-mono); }
+  .stepHeading > span, .stepCaption { font-size: var(--text-xs); color: var(--text-secondary); }
+  .stepHeading > span { font-family: var(--font-mono); }
   .scaleName { max-inline-size: 8.5rem; text-wrap: balance; }
 
   @media (pointer: coarse) {

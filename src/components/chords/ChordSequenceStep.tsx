@@ -46,9 +46,9 @@ export function ChordSequenceStep({
           <strong>{symbol}</strong>
         </span>
         <span className={styles.stepCaption}>
-          <span className={styles.frets}>
-            {chord.frets ? formatFretTab(chord.frets) : t('chords.noShape')}
-          </span>
+          {chord.frets
+            ? <span className="sr-only">{formatFretTab(chord.frets)}</span>
+            : <span>{t('chords.noShape')}</span>}
           {chord.overlay && (
             <span className={styles.scaleName}>{resolveHarmonicCollection(chord.overlay, accidentalStyle).displayTitle}</span>
           )}

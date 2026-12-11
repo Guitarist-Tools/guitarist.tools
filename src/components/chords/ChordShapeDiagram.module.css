@@ -1,0 +1,98 @@
+@layer components {
+  .diagram {
+    --fret-number-width: 1.1rem;
+    --inset: var(--space-2);
+    box-sizing: border-box;
+    inline-size: min(100%, calc(var(--fret-number-width) + var(--string-count) * 1.8rem + 2 * var(--inset)));
+    margin: 0;
+    padding: var(--inset);
+    align-self: start;
+    background: var(--surface-sunken);
+    border-radius: var(--card-radius);
+    font-family: var(--font-mono);
+  }
+
+  .diagram table {
+    inline-size: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    text-align: center;
+  }
+
+  .fretNumber { width: var(--fret-number-width); }
+
+  .diagram th,
+  .diagram td { padding: 0; }
+
+  .diagram th {
+    color: var(--text-secondary);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-medium);
+    text-align: center;
+  }
+
+  .openMark {
+    height: 1rem;
+    font-size: var(--text-sm);
+    line-height: 1;
+    vertical-align: middle;
+  }
+  .openMark [data-bass='true'] {
+    color: var(--accent-primary);
+    font-weight: bold;
+  }
+  .fretCell {
+    height: 1.36rem;
+    border-block: 1px solid var(--fretboard-wire);
+    background: linear-gradient(
+      to right,
+      transparent calc(50% - 0.6px),
+      var(--fretboard-string) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  }
+  .atNut tr:first-child .fretCell { border-block-start: 3px solid var(--fretboard-nut); }
+
+  .dot {
+    display: inline-grid;
+    place-items: center;
+    vertical-align: middle;
+    border-radius: 50%;
+    inline-size: 1.2rem;
+    block-size: 1.2rem;
+    font-size: var(--text-2xs);
+    line-height: 1;
+    font-weight: var(--weight-semibold);
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
+  }
+
+  .dot[data-bass='true'] {
+    color: var(--accent-contrast);
+    background: var(--accent-primary);
+  }
+
+  .diagram figcaption {
+    display: grid;
+    gap: var(--space-1);
+    margin-block-start: var(--space-1);
+    text-align: center;
+  }
+  .diagram figcaption > span {
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    overflow-wrap: anywhere;
+  }
+
+  .tab {
+    display: flex;
+    margin-inline-start: var(--fret-number-width);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    user-select: all;
+    -webkit-user-select: all;
+  }
+  .tab[data-left-handed='true'] { flex-direction: row-reverse; }
+  .tab > span { flex: 1 1 0; }
+}

@@ -1,4 +1,4 @@
-import { Fragment, useId, type CSSProperties } from 'react';
+import { Fragment, useId, type CSSProperties, type ReactNode } from 'react';
 import type { locateChordShape, ShapeCluster, ShapeGroup } from '../../domain/chordShapeGroups';
 import {
   formatChordSymbol,
@@ -41,26 +41,28 @@ function hasSourceVariations({ choices }: ShapeCluster) {
 interface ShapeOptionProps {
   readonly frets: Frets;
   readonly tuning: GuitarTuningConfig;
+  readonly chord: ChordSpec;
+  readonly accidentalStyle: AccidentalStyle;
   readonly leftHanded: boolean;
   readonly relation?: string;
 }
 
-function ShapeOption({ frets, tuning, leftHanded, relation }: ShapeOptionProps) {
+function ShapeOption({ frets, tuning, chord, accidentalStyle, leftHanded, relation }: ShapeOptionProps) {
   const { t } = useI18n();
-  const diagram = chordDiagram(frets, tuning, { leftHanded });
+  const diagram = chordDiagram(frets, tuning, { leftHanded, chord, accidentalStyle });
   const { min, max } = diagram;
   const position = min !== max
     ? t('chords.editor.fretRange', { from: min, to: max })
     : max ? t('chords.editor.fret', { fret: max }) : t('chords.editor.open');
   return (
     <>
-      {relation && <b className={styles.relation}>{relation}</b>}
+      <b className={styles.relation}>{relation}</b>
       <ChordShapeThumbnail diagram={diagram} />
       <span className={styles.shapeDescription}>
         <strong>{position}</strong>
         <span>{t('chords.editor.stringSet', { strings: stringSet(frets) })}</span>
       </span>
-      <code className={styles.shapeTab}>{formatFretTab(frets)}</code>
+      <code className="sr-only">{formatFretTab(frets)}</code>
     </>
   );
 }
@@ -74,12 +76,13 @@ interface PickerProps {
   readonly selected: ReturnType<typeof locateChordShape>;
   readonly count: number;
   readonly leftHanded: boolean;
+  readonly voicingControls: ReactNode;
   readonly onChange: (frets: Frets, sourceFrets?: Frets) => void;
 }
 
 /** Displays the active chord diagram and grouped selectable voicing thumbnails. */
 export function ChordShapePicker({
-  chord, accidentalStyle, tuning, frets, groups, selected, count, leftHanded, onChange,
+  chord, accidentalStyle, tuning, frets, groups, selected, count, leftHanded, voicingControls, onChange,
 }: PickerProps) {
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
@@ -116,6 +119,8 @@ export function ChordShapePicker({
           <ShapeOption
             frets={shape.frets}
             tuning={tuning}
+            chord={chord}
+            accidentalStyle={accidentalStyle}
             leftHanded={leftHanded}
             relation={addedTones(extensions) ?? (related ? t('chords.editor.sourceShape') : undefined)}
           />
@@ -132,7 +137,14 @@ export function ChordShapePicker({
       >
         {referenceOnly && (
           <div className={styles.sourceChoice}>
-            <ShapeOption frets={parent.frets} tuning={tuning} leftHanded={leftHanded} relation={t('chords.editor.sourceShape')} />
+            <ShapeOption
+              frets={parent.frets}
+              tuning={tuning}
+              chord={chord}
+              accidentalStyle={accidentalStyle}
+              leftHanded={leftHanded}
+              relation={t('chords.editor.sourceShape')}
+            />
           </div>
         )}
         {cards}
@@ -146,19 +158,22 @@ export function ChordShapePicker({
         <h2>{symbol}</h2>
         <span role="status">{t('chords.editor.shapes', { count })}</span>
       </header>
-      {frets && (
-        <ChordShapeDiagram
-          tuning={tuning}
-          chord={chord}
-          accidentalStyle={accidentalStyle}
-          frets={frets}
-          symbol={symbol}
-          greeneLabel={greeneLabel}
-          leftHanded={leftHanded}
-        />
-      )}
+      <div className={styles.selectedShape}>
+        {frets && (
+          <ChordShapeDiagram
+            tuning={tuning}
+            chord={chord}
+            accidentalStyle={accidentalStyle}
+            frets={frets}
+            symbol={symbol}
+            greeneLabel={greeneLabel}
+            leftHanded={leftHanded}
+          />
+        )}
+        {voicingControls}
+      </div>
       {count ? (
-        <fieldset className={styles.shapeField}>
+        <fieldset className={styles.shapeField} style={{ '--shape-strings': tuning.stringCount } as CSSProperties}>
           <legend>{t('chords.editor.choose')}</legend>
           {hasFamilies && (
             <div className={styles.familyControls}>

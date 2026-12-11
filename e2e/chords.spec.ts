@@ -17,6 +17,50 @@ async function diagramFrets(step: Locator) {
     strings.map(string => string.getAttribute('data-fret')).join(' '));
 }
 
+async function expectAlignedStrings(chart: Locator, tab: string) {
+  const columns = await chart.evaluate(element => {
+    const main = element.tagName === 'FIGURE';
+    const strings = element.querySelectorAll(main ? 'thead th[scope="col"]' : '[data-string]');
+    const glyphCenter = (node: Element) => {
+      const text = document.createRange();
+      text.selectNodeContents(node);
+      const bounds = text.getBoundingClientRect();
+      return bounds.left + bounds.width / 2;
+    };
+    return [...strings].map(string => {
+      const number = string.getAttribute('data-string');
+      const mark = main
+        ? element.querySelector(`thead td[data-string="${number}"] [aria-hidden="true"]`)
+        : string.querySelector('[data-string-mark]');
+      const token = main
+        ? element.querySelector(`figcaption code [data-string="${number}"]`)
+        : string.querySelector('[data-fret-label]');
+      const grid = main ? element.querySelector('tbody') : mark?.nextElementSibling;
+      if (!token || !grid) throw new Error(`Missing grid or fret underneath string ${number}`);
+      const column = string.getBoundingClientRect();
+      const middle = column.left + column.width / 2;
+      return {
+        number: Number(number),
+        token: token.textContent?.trim(),
+        mark: mark?.textContent?.trim() ?? '',
+        tokenOffset: Math.abs(glyphCenter(token) - middle),
+        markOffset: mark?.textContent?.trim() ? Math.abs(glyphCenter(mark) - middle) : 0,
+        belowGrid: token.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom - 1,
+      };
+    });
+  });
+  const tokens = tab.split(' ');
+  expect(columns).toHaveLength(tokens.length);
+  for (const column of columns) {
+    const token = tokens[tokens.length - column.number];
+    expect(column.token).toBe(token);
+    expect(column.mark).toBe(token === 'x' ? '×' : token === '0' ? '○' : '');
+    expect(column.tokenOffset).toBeLessThanOrEqual(1.5);
+    expect(column.markOffset).toBeLessThanOrEqual(1.5);
+    expect(column.belowGrid).toBe(true);
+  }
+}
+
 async function expectCompactVoicingFamilies(families: Locator) {
   const layout = await families.evaluateAll(groups => groups.map(group => ({
     bounds: group.getBoundingClientRect().toJSON(),
@@ -117,6 +161,10 @@ test('mirrors the sequence diagram in left-handed mode and keeps the tab in read
   const step = sequenceSteps(page).first();
   await expect(step).toContainText('1 x x 2 3 x');
   expect(await diagramFrets(step)).toBe('x 3 2 x x 1');
+  const main = page.locator('figure').filter({ has: page.getByRole('table', { name: 'Dm/F chord shape' }) });
+  await expect(main.locator('figcaption code')).toHaveText('1 x x 2 3 x');
+  await expectAlignedStrings(main, '1 x x 2 3 x');
+  await expectAlignedStrings(stepDiagram(step), '1 x x 2 3 x');
   const bassString = stepDiagram(step).locator('[data-string="6"]');
   await expect(bassString.getByText('F', { exact: true })).toHaveAttribute('data-bass', 'true');
 });
@@ -134,7 +182,8 @@ test('respells a saved B-flat 9sus4 without changing its fingering', async ({ pa
   const spellingBox = await spelling.boundingBox();
   if (!tuningBox || !spellingBox) throw new Error('Expected tuning and spelling controls');
   expect(spellingBox.x).toBeGreaterThanOrEqual(tuningBox.x + tuningBox.width);
-  expect(Math.abs(spellingBox.y - tuningBox.y)).toBeLessThan(tuningBox.height);
+  expect(Math.abs(spellingBox.y - tuningBox.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(spellingBox.height - tuningBox.height)).toBeLessThanOrEqual(1);
 
   await sequence.getByLabel('String count').selectOption('7');
   await tuning.selectOption('7-bb-standard');
@@ -223,6 +272,53 @@ test('keeps the chord and scale controls within a phone viewport', async ({ page
   await page.getByLabel('Open sequence').selectOption('minor-ii-v');
   await expect(page.getByRole('region', { name: /G♯ Locrian ♮2 with/ })).toBeVisible();
   await assertLayoutAndControlGeometry(page, 'Chords on mobile', { maxSelectHeightPx: 50 });
+});
+
+test('aligns the open C grip across diagrams and puts voicing controls after the chart', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/chords');
+  await page.getByLabel('Open sequence').selectOption('blank');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const main = page.locator('figure').filter({ has: page.getByRole('table', { name: 'C chord shape' }) });
+  const step = stepDiagram(sequenceSteps(page).first());
+  const shape = page.getByRole('group', { name: 'Choose a shape' })
+    .locator('label:has(input:checked) [data-start-fret]');
+  const inversion = page.getByRole('combobox', { name: 'Inversion', exact: true });
+  const spacing = page.getByRole('radiogroup', { name: 'Spacing', exact: true });
+  const help = page.getByRole('button', { name: 'Voicing help', exact: true });
+  const inversionHelp = page.getByText('Inversion sets which chord tone is lowest.');
+  const message = page.getByText('Close spans up to one octave. Spread spans more than one octave.');
+  await expect(message).toBeHidden();
+  await help.focus();
+  await help.press('Enter');
+  await expect(message).toBeVisible();
+  await expect(inversionHelp).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(message).toBeHidden();
+  await expect(help).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeDisabled();
+  await expect(page.getByText('Low to high · x = mute · 0 = open')).toBeHidden();
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const chart of [main, step, shape]) await expectAlignedStrings(chart, 'x 3 2 0 1 0');
+    const [table, figure, inv, space, seq, picker] = await Promise.all(
+      [main.getByRole('table'), main, inversion, spacing, step, shape].map(locator => locator.boundingBox()),
+    );
+    if (!table || !figure || !inv || !space || !seq || !picker) throw new Error('Expected chart and voicing controls');
+    expect(picker.width).toBeCloseTo(seq.width, 0);
+    expect(picker.height).toBeCloseTo(seq.height, 0);
+    expect(inv.y + inv.height).toBeLessThanOrEqual(space.y);
+    for (const control of [inv, space]) {
+      if (width === 1280) {
+        expect(control.x).toBeGreaterThanOrEqual(figure.x + figure.width);
+        expect(control.y + control.height).toBeGreaterThan(table.y);
+        expect(control.y).toBeLessThan(table.y + table.height);
+      } else {
+        expect(control.y).toBeGreaterThanOrEqual(figure.y + figure.height);
+      }
+    }
+  }
 });
 
 test('stacks full-width chord panels and lets the page scroll through shapes on desktop and phone', async ({ page }) => {
@@ -341,7 +437,13 @@ test('keeps the seven-string sharp eleven beside its four-note V-2 source across
   expect(await diagramFrets(sequenceSteps(page).first())).toBe(extended);
   await major9.click();
   await expect(original).toBeChecked();
-  await expect(page.locator('figcaption')).toContainText('V-2 · Shell + 9 · Drop 2');
+  const caption = page.locator('figcaption');
+  const familyLabel = caption.getByText('V-2 · Shell + 9 · Drop 2', { exact: true });
+  await expect(familyLabel).toBeVisible();
+  const readoutBounds = await caption.locator('code').boundingBox();
+  const familyBounds = await familyLabel.boundingBox();
+  if (!readoutBounds || !familyBounds) throw new Error('Expected the fret readout and voicing family');
+  expect(familyBounds.y).toBeGreaterThanOrEqual(readoutBounds.y + readoutBounds.height);
   await sharp11.click();
   await expect(variation.getByRole('radio')).toBeChecked();
   await expect(variation.getByText('+ ♯11', { exact: true })).toBeVisible();

@@ -1,31 +1,32 @@
 @layer components {
   .thumbnail {
-    --mark-height: 0.7rem;
-    --row-height: 0.49rem;
+    --mark-height: 0.95rem;
+    --row-height: 1.13rem;
+    --label-height: 1.05rem;
     position: relative;
-    display: flex;
-    min-inline-size: 0;
-    block-size: calc(var(--mark-height) + var(--row-height) * var(--rows));
+    display: inline-flex;
+    inline-size: max-content;
+    padding-inline-start: 1.05rem;
+    margin-block: var(--space-1);
     color: var(--thumbnail-ink, var(--text-primary));
     font-family: var(--font-mono);
   }
 
   .string {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-inline-size: 0;
+    display: grid;
+    grid-template-rows: var(--mark-height) calc(var(--row-height) * var(--rows)) var(--label-height);
+    inline-size: 1.17rem;
+    flex: none;
     text-align: center;
   }
 
   .mark {
-    block-size: var(--mark-height);
-    font-size: 0.58rem;
+    font-size: 0.78rem;
     line-height: var(--mark-height);
   }
+  .mark[data-bass='true'] { color: var(--accent-primary); }
 
   .grid {
-    flex: 1;
     position: relative;
     border-block-end: 1px solid var(--fretboard-wire);
     background-image:
@@ -39,35 +40,25 @@
     position: absolute;
     inset-inline-start: 50%;
     transform: translate(-50%, -50%);
-    inline-size: 0.33rem;
-    block-size: 0.33rem;
-    border-radius: 50%;
-    background: currentColor;
-  }
-
-  .labeled {
-    --mark-height: 0.95rem;
-    --row-height: 1.13rem;
-    padding-inline-start: 1.05rem;
-    margin-block: var(--space-1);
-  }
-  .labeled .string { flex: none; inline-size: 1.17rem; }
-  .labeled .mark { font-size: 0.78rem; }
-  .labeled .mark[data-bass='true'] { color: var(--accent-primary); }
-  .labeled .dot {
     display: grid;
     place-items: center;
     inline-size: 1rem;
     block-size: 1rem;
+    border-radius: 50%;
     font-size: 0.62rem;
     line-height: 1;
     font-weight: var(--weight-semibold);
     color: var(--btn-primary-text);
     background: var(--btn-primary-bg);
   }
-  .labeled .dot[data-bass='true'] {
+  .dot[data-bass='true'] {
     color: var(--accent-contrast);
     background: var(--accent-primary);
+  }
+  .fret {
+    font-size: var(--text-xs);
+    line-height: var(--label-height);
+    color: var(--text-secondary);
   }
   .position {
     position: absolute;

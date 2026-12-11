@@ -239,6 +239,8 @@
     padding-inline: clamp(var(--space-4), 3vw, var(--space-8));
   }
 
+  .mainChords { padding-inline: var(--space-3); }
+
   .container {
     max-inline-size: var(--content-max-width);
     margin-inline: auto;

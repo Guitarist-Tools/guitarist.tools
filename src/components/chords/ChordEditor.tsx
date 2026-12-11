@@ -15,7 +15,7 @@ import type { FretCountOption } from '../../domain/modes/types';
 import type { GuitarTuningConfig } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
-import { Card, SegmentedControl } from '../ui/Primitives';
+import { Button, Card, SegmentedControl } from '../ui/Primitives';
 import { groupChordShapes, locateChordShape, matchShapeChoices, type ShapeGroup } from '../../domain/chordShapeGroups';
 import { ChordShapePicker } from './ChordShapePicker';
 import styles from './ChordEditor.module.css';
@@ -59,13 +59,11 @@ function NoteSelect({
   label,
   value,
   accidentalStyle,
-  chord,
   onChange,
 }: {
   label: string;
   value: number;
   accidentalStyle: AccidentalStyle;
-  chord?: ChordSpec;
   onChange: (value: number) => void;
 }) {
   const selectId = useId();
@@ -75,7 +73,7 @@ function NoteSelect({
       <select id={selectId} value={value} onChange={(event) => onChange(Number(event.target.value))}>
         {CHORD_NOTE_NAMES.map((_, pc) => (
           <option key={pc} value={pc}>
-            {chord ? formatChordNote(pc, accidentalStyle, chord) : formatChordRoot(pc, accidentalStyle)}
+            {formatChordRoot(pc, accidentalStyle)}
           </option>
         ))}
       </select>
@@ -194,53 +192,64 @@ function BassAndSpacingControls({
 }) {
   const { t } = useI18n();
   const inversionId = useId();
+  const inversionHelpId = useId();
   const spacingHelpId = useId();
+  const slash = construction === 'slash';
   const bassLayer = chord.lower ?? chord;
   const bassIntervals = getChordQuality(bassLayer.quality).intervals;
 
   return (
-    <>
-      <div className={styles.bottomControls}>
-        {construction === 'slash' ? (
-          <NoteSelect
-            label={t('chords.editor.slashBass')}
-            value={chord.bassPc ?? chord.rootPc}
-            accidentalStyle={accidentalStyle}
-            chord={chord}
-            onChange={(bassPc) => onChange({ ...chord, bassPc })}
-          />
-        ) : (
-          <label className={styles.selectField} htmlFor={inversionId}>
-            {t(chord.lower ? 'chords.editor.lowerInversion' : 'chords.editor.inversion')}
-            <select
-              id={inversionId}
-              value={chord.inversion}
-              onChange={(event) => onChange({ ...chord, inversion: Number(event.target.value) })}
-            >
-              {bassIntervals.map((interval, index) => (
-                <option key={index} value={index}>
-                  {t(index === 0 ? 'chords.editor.rootBass' : 'chords.editor.invertedBass', {
-                    index,
-                    note: formatChordNote((bassLayer.rootPc + interval) % 12, accidentalStyle, bassLayer),
-                  })}
-                </option>
-              ))}
-            </select>
+    <div className={styles.voicingControls}>
+      <div className={styles.selectField}>
+        <div className={styles.voicingLabel}>
+          <label htmlFor={inversionId}>
+            {t(slash ? 'chords.editor.slashBass' : chord.lower ? 'chords.editor.lowerInversion' : 'chords.editor.inversion')}
           </label>
-        )}
-        <div className={styles.selectField}>
-          <span>{t('chords.editor.spacing')}</span>
-          <SegmentedControl<ChordSpec['spacing']>
-            ariaLabel={t('chords.editor.spacing')}
-            ariaDescribedBy={spacingHelpId}
-            value={chord.spacing}
-            options={SPACINGS.map((value) => ({ value, label: t(`chords.editor.${value}`) }))}
-            onChange={(spacing) => onChange({ ...chord, spacing })}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="help"
+            className={styles.helpButton}
+            aria-label={t('chords.editor.voicingHelpLabel')}
+            popoverTarget={inversionHelpId}
           />
+          <div id={inversionHelpId} popover="auto" className={styles.voicingHelp}>
+            {!slash && <p id={`${inversionHelpId}-note`}>{t('chords.editor.inversionHelp')}</p>}
+            <p id={spacingHelpId}>{t('chords.editor.spacingHelp')}</p>
+          </div>
         </div>
+        <select
+          id={inversionId}
+          aria-describedby={slash ? undefined : `${inversionHelpId}-note`}
+          value={slash ? chord.bassPc ?? chord.rootPc : chord.inversion}
+          onChange={(event) => {
+            const value = Number(event.target.value);
+            onChange(slash ? { ...chord, bassPc: value } : { ...chord, inversion: value });
+          }}
+        >
+          {slash ? CHORD_NOTE_NAMES.map((_, pc) => (
+            <option key={pc} value={pc}>{formatChordNote(pc, accidentalStyle, chord)}</option>
+          )) : bassIntervals.map((interval, index) => (
+            <option key={index} value={index}>
+              {t(index === 0 ? 'chords.editor.rootBass' : 'chords.editor.invertedBass', {
+                index,
+                note: formatChordNote((bassLayer.rootPc + interval) % 12, accidentalStyle, bassLayer),
+              })}
+            </option>
+          ))}
+        </select>
       </div>
-      <p id={spacingHelpId} className={styles.help}>{t('chords.editor.spacingHelp')}</p>
-    </>
+      <div className={styles.selectField}>
+        <span>{t('chords.editor.spacing')}</span>
+        <SegmentedControl<ChordSpec['spacing']>
+          ariaLabel={t('chords.editor.spacing')}
+          ariaDescribedBy={spacingHelpId}
+          value={chord.spacing}
+          options={SPACINGS.map((value) => ({ value, label: t(`chords.editor.${value}`) }))}
+          onChange={(spacing) => onChange({ ...chord, spacing })}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -375,22 +384,6 @@ export function ChordEditor({
             />
           </div>
         )}
-        <MobileDisclosure
-          label={
-            construction === 'slash'
-              ? `${t('chords.editor.slashBass')} & ${t('chords.editor.spacing')}`
-              : `${t(chord.lower ? 'chords.editor.lowerInversion' : 'chords.editor.inversion')} & ${t('chords.editor.spacing')}`
-          }
-          summaryHint={t(`chords.editor.${chord.spacing}`)}
-          icon="tune"
-        >
-          <BassAndSpacingControls
-            chord={chord}
-            construction={construction}
-            accidentalStyle={accidentalStyle}
-            onChange={changeChord}
-          />
-        </MobileDisclosure>
       </Card>
       <ChordShapePicker
         chord={chord}
@@ -401,6 +394,21 @@ export function ChordEditor({
         count={choices.length}
         selected={selected}
         leftHanded={leftHanded}
+        voicingControls={(
+          <MobileDisclosure
+            className={styles.voicingDisclosure}
+            label={`${t(construction === 'slash' ? 'chords.editor.slashBass' : chord.lower ? 'chords.editor.lowerInversion' : 'chords.editor.inversion')} & ${t('chords.editor.spacing')}`}
+            summaryHint={t(`chords.editor.${chord.spacing}`)}
+            icon="tune"
+          >
+            <BassAndSpacingControls
+              chord={chord}
+              construction={construction}
+              accidentalStyle={accidentalStyle}
+              onChange={changeChord}
+            />
+          </MobileDisclosure>
+        )}
         onChange={(shape, parentFrets) => {
           setPreview({ chord, tuning, numFrets, frets: shape, sourceFrets: parentFrets, choices, groups });
           onShapeChange(shape, parentFrets);

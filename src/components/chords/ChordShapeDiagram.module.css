@@ -1,11 +1,11 @@
 @layer components {
   .diagram {
     --fret-number-width: 1.1rem;
-    --inset: var(--space-2);
+    --inline-inset: clamp(var(--space-2), 3cqi, var(--space-6));
     box-sizing: border-box;
-    inline-size: min(100%, calc(var(--fret-number-width) + var(--string-count) * 1.8rem + 2 * var(--inset)));
+    inline-size: min(100%, calc(var(--fret-number-width) + var(--string-count) * 1.8rem + 2 * var(--inline-inset)));
     margin: 0;
-    padding: var(--inset);
+    padding: var(--space-3) var(--inline-inset);
     align-self: start;
     background: var(--surface-sunken);
     border-radius: var(--card-radius);

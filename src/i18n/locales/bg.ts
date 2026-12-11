@@ -1027,5 +1027,5 @@ export const bg: TranslationDictionary = {
   "sync.computerRigs": "Ригове на компютъра",
   "sync.syncAllRigs": "Синхронизирай всички",
   "sync.downloadRig": "Синхронизирай",
-  "sync.noComputerRigs": "Все още няма потребителски ригове на компютъра. Запазете риг (вкл. TONE3000) на компютъра и обновете.",
+  "sync.noComputerRigs": "Все още няма потребителски ригове на компютъра. Запазете риг на компютъра и обновете.",
 };

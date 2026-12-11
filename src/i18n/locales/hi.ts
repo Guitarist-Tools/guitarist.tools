@@ -1011,5 +1011,5 @@ export const hi: TranslationDictionary = {
   "sync.computerRigs": "कंप्यूटर पर रिग्स",
   "sync.syncAllRigs": "सभी रिग्स सिंक करें",
   "sync.downloadRig": "रिग सिंक करें",
-  "sync.noComputerRigs": "आपके कंप्यूटर पर अभी कोई कस्टम रिग नहीं मिला। डेस्कटॉप रिग बिल्डर में रिग (TONE3000 सहित) सेव करें और रीफ्रेश करें।",
+  "sync.noComputerRigs": "आपके कंप्यूटर पर अभी कोई कस्टम रिग नहीं मिला। डेस्कटॉप रिग बिल्डर में रिग सेव करें और रीफ्रेश करें।",
 };

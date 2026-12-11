@@ -1003,7 +1003,7 @@ export const en = {
   // Device Pairing & Two-Way Sync (Desktop <-> Mobile)
   'sync.title': 'Pair & Sync with Computer',
   'sync.desktopSubtitle': 'Pair your iPhone or Android over local Wi-Fi to sync statistics, progress, tabs, routines, rigs, and extracted songs two-way.',
-  'sync.mobileSubtitle': 'Pair with your computer on the same Wi-Fi to two-way sync statistics, practice progress, tabs, rigs (including TONE3000 captures), and extracted songs for offline play.',
+  'sync.mobileSubtitle': 'Pair with your computer on the same Wi-Fi to two-way sync statistics, practice progress, tabs, saved rigs, and extracted songs for offline play.',
   'sync.pairedBadge': 'Paired',
   'sync.listeningBadge': 'Ready to Pair',
   'sync.localWifiBadge': 'Local Wi-Fi',
@@ -1026,7 +1026,7 @@ export const en = {
   'sync.computerRigs': 'Rigs on Computer',
   'sync.syncAllRigs': 'Sync All Rigs',
   'sync.downloadRig': 'Sync Rig',
-  'sync.noComputerRigs': 'No custom rigs found on your computer yet. Save a rig (including TONE3000 captures) in Desktop Rig Builder, then tap Refresh.',
+  'sync.noComputerRigs': 'No custom rigs found on your computer yet. Save a rig in Desktop Rig Builder, then tap Refresh.',
   'sync.syncSongsBtn': 'Pair & Sync Songs',
   'sync.mobileSongsSubtitle': 'Play extracted multi-stem songs offline on iPhone. Pair with your computer to sync new songs and progress.',
   'sync.mobileSongsEmpty': 'Pair with your computer above to download extracted multi-stem songs onto your iPhone for offline play-along, looping, and speed control.',

@@ -1011,5 +1011,5 @@ export const ja: TranslationDictionary = {
   "sync.computerRigs": "PC上のリグ",
   "sync.syncAllRigs": "すべて同期",
   "sync.downloadRig": "同期",
-  "sync.noComputerRigs": "PCにカスタムリグがありません。デスクトップのリグビルダーでリグ（TONE3000含む）を保存してから更新してください。",
+  "sync.noComputerRigs": "PCにカスタムリグがありません。デスクトップのリグビルダーでリグを保存してから更新してください。",
 };

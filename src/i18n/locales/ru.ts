@@ -1011,5 +1011,5 @@ export const ru: TranslationDictionary = {
   "sync.computerRigs": "Риги на компьютере",
   "sync.syncAllRigs": "Синхронизировать все",
   "sync.downloadRig": "Синхронизировать",
-  "sync.noComputerRigs": "На компьютере пока нет сохранённых ригов. Сохраните риг (включая TONE3000) на компьютере и нажмите Обновить.",
+  "sync.noComputerRigs": "На компьютере пока нет сохранённых ригов. Сохраните риг на компьютере и нажмите Обновить.",
 };

@@ -13,14 +13,26 @@ export interface RuntimeCapabilities {
   readonly isTabUploadAvailable: boolean;
   /** Local AI stem separation & Python sidecar require the Desktop app (macOS/Windows/Linux). */
   readonly isTrackExtractionAvailable: boolean;
+  /** TONE3000 OAuth integration is supported on Desktop and desktop Web, not mobile iOS/Android. */
+  readonly isTone3000Available: boolean;
   /** Concise short label for audio connection buttons ("Interface" vs "Mic"). */
   readonly inputShortLabel: string;
 }
 
-/** Returns true when the current WebView user agent belongs to iOS or Android. */
+/** Returns true when the current WebView user agent belongs to iOS, iPadOS, or Android. */
 export function isMobileUserAgent(userAgent?: string): boolean {
   const ua = userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent : '');
-  return /iphone|ipad|ipod|android/i.test(ua);
+  if (/iphone|ipad|ipod|android/i.test(ua)) return true;
+  if (
+    userAgent === undefined &&
+    typeof navigator !== 'undefined' &&
+    /macintosh/i.test(ua) &&
+    typeof navigator.maxTouchPoints === 'number' &&
+    navigator.maxTouchPoints > 1
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -40,6 +52,7 @@ export function getRuntimeCapabilities(
     audioBackend: isNative ? 'native' : 'web-audio',
     isTabUploadAvailable: true,
     isTrackExtractionAvailable: isNative && !isMobileNativeApp,
+    isTone3000Available: !isMobile,
     inputShortLabel: isNative ? 'Interface' : 'Mic',
   };
 }

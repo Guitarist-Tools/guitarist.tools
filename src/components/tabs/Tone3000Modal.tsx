@@ -6,6 +6,7 @@ import {
   saveCabinetIrBytes,
   saveNamJson,
 } from '../../audio/namLibraryDb';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import {
   cancelT3kSignIn,
   downloadT3kModelBytes,
@@ -248,7 +249,7 @@ export function Tone3000Modal({
   );
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !getRuntimeCapabilities().isTone3000Available) return;
     let active = true;
     void getT3kStatus()
       .then((st) => {
@@ -540,6 +541,10 @@ export function Tone3000Modal({
   const selectedTone = tones.find((t) => t.id === selectedToneId) ?? null;
   const selectedModels = selectedTone ? (modelsByTone[selectedTone.id] ?? []) : [];
   const auditionLabels = [auditioning.nam?.label, auditioning.ir?.label].filter(Boolean);
+
+  if (!getRuntimeCapabilities().isTone3000Available) {
+    return null;
+  }
 
   return (
     <ModalDialog open={open} title="TONE3000 Library" size="xl" onClose={handleClose}>

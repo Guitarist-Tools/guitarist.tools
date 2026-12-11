@@ -1011,5 +1011,5 @@ export const ko: TranslationDictionary = {
   "sync.computerRigs": "컴퓨터의 리그",
   "sync.syncAllRigs": "모든 리그 동기화",
   "sync.downloadRig": "동기화",
-  "sync.noComputerRigs": "컴퓨터에 사용자 리그가 없습니다. 데스크톱 리그 빌더에서 리그(TONE3000 포함)를 저장한 후 새로고침하세요.",
+  "sync.noComputerRigs": "컴퓨터에 사용자 리그가 없습니다. 데스크톱 리그 빌더에서 리그를 저장한 후 새로고침하세요.",
 };

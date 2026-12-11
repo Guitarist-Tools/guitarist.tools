@@ -1011,5 +1011,5 @@ export const zh: TranslationDictionary = {
   "sync.computerRigs": "电脑上的预设",
   "sync.syncAllRigs": "同步全部预设",
   "sync.downloadRig": "同步预设",
-  "sync.noComputerRigs": "电脑上暂无自定义预设。请在桌面端 Rig Builder 中保存预设（含 TONE3000），然后点击刷新。",
+  "sync.noComputerRigs": "电脑上暂无自定义预设。请在桌面端 Rig Builder 中保存预设，然后点击刷新。",
 };

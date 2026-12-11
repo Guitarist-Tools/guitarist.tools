@@ -1011,5 +1011,5 @@ export const de: TranslationDictionary = {
   "sync.computerRigs": "Rigs auf dem Computer",
   "sync.syncAllRigs": "Alle Rigs laden",
   "sync.downloadRig": "Rig laden",
-  "sync.noComputerRigs": "Noch keine eigenen Rigs auf dem Computer. Speichere ein Rig (inkl. TONE3000) am Desktop und tippe auf Aktualisieren.",
+  "sync.noComputerRigs": "Noch keine eigenen Rigs auf dem Computer. Speichere ein Rig am Desktop und tippe auf Aktualisieren.",
 };

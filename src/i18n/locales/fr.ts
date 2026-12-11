@@ -1011,5 +1011,5 @@ export const fr: TranslationDictionary = {
   "sync.computerRigs": "Rigs sur l’ordinateur",
   "sync.syncAllRigs": "Tout synchroniser",
   "sync.downloadRig": "Synchroniser",
-  "sync.noComputerRigs": "Aucun rig personnalisé trouvé sur votre ordinateur. Enregistrez un rig (y compris TONE3000) sur ordinateur puis actualisez.",
+  "sync.noComputerRigs": "Aucun rig personnalisé trouvé sur votre ordinateur. Enregistrez un rig sur ordinateur puis actualisez.",
 };

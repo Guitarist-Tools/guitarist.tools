@@ -6,6 +6,7 @@ import {
   type SavedRigPreset,
 } from '../domain/pedalboard';
 import { TabPlaybackEngine } from '../audio/guitarSynth';
+import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
   deleteDesktopUserPreset,
   overwriteDesktopUserPreset,
@@ -27,6 +28,7 @@ import styles from '../components/rig/RigBuilder.module.css';
 
 export default function RigBuilderPage() {
   const { t } = useI18n();
+  const { isTone3000Available } = getRuntimeCapabilities();
   const { data, setPedalboard, selectRigPreset, saveRigPreset, deleteRigPreset } = usePractice();
   const mode = useWorkspaceMode();
   const engineRef = useRef<TabPlaybackEngine | null>(null);
@@ -224,7 +226,12 @@ export default function RigBuilderPage() {
     a.download = `${slug}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showAppToast({ tone: 'success', message: `Exported "${exportName}.json" (with TONE3000 IDs).` });
+    showAppToast({
+      tone: 'success',
+      message: isTone3000Available
+        ? `Exported "${exportName}.json" (with TONE3000 IDs).`
+        : `Exported "${exportName}.json".`,
+    });
   };
 
   const handleImportJson = async (file: File | null) => {
@@ -601,7 +608,11 @@ export default function RigBuilderPage() {
                 variant="secondary"
                 size="sm"
                 icon="download"
-                title="Export Rig Preset JSON (embeds TONE3000 IDs)"
+                title={
+                  isTone3000Available
+                    ? 'Export Rig Preset JSON (embeds TONE3000 IDs)'
+                    : 'Export Rig Preset JSON'
+                }
                 onClick={handleExportJson}
               >
                 Export
@@ -635,22 +646,23 @@ export default function RigBuilderPage() {
             e.target.value = '';
           }}
         />
-        {(data.pedalboard.nam.modelTone3000 || data.pedalboard.nam.irTone3000) && (
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
-            {data.pedalboard.nam.modelTone3000 && (
-              <Badge tone="accent">
-                TONE3000 Amp #{data.pedalboard.nam.modelTone3000.tone_id} / Model #
-                {data.pedalboard.nam.modelTone3000.model_id}
-              </Badge>
-            )}
-            {data.pedalboard.nam.irTone3000 && (
-              <Badge tone="accent">
-                TONE3000 IR #{data.pedalboard.nam.irTone3000.tone_id} / Model #
-                {data.pedalboard.nam.irTone3000.model_id}
-              </Badge>
-            )}
-          </div>
-        )}
+        {isTone3000Available &&
+          (data.pedalboard.nam.modelTone3000 || data.pedalboard.nam.irTone3000) && (
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+              {data.pedalboard.nam.modelTone3000 && (
+                <Badge tone="accent">
+                  TONE3000 Amp #{data.pedalboard.nam.modelTone3000.tone_id} / Model #
+                  {data.pedalboard.nam.modelTone3000.model_id}
+                </Badge>
+              )}
+              {data.pedalboard.nam.irTone3000 && (
+                <Badge tone="accent">
+                  TONE3000 IR #{data.pedalboard.nam.irTone3000.tone_id} / Model #
+                  {data.pedalboard.nam.irTone3000.model_id}
+                </Badge>
+              )}
+            </div>
+          )}
       </Card>
 
       <RigBoardView

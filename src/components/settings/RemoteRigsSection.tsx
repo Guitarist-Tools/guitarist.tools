@@ -1,3 +1,4 @@
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { formatStorageBytes } from '../../state/desktopStorage';
 import type { RemoteRigSummary } from '../../sync/syncApi';
@@ -23,6 +24,7 @@ export function RemoteRigsSection({
   onSyncAllRigs,
 }: RemoteRigsSectionProps) {
   const { t } = useI18n();
+  const { isTone3000Available } = getRuntimeCapabilities();
   const unsyncedCount = remoteRigs.filter((r) => !r.syncedLocally).length;
 
   return (
@@ -61,7 +63,7 @@ export function RemoteRigsSection({
                 <div className={styles.songInfo}>
                   <span className={styles.songTitle}>
                     {rig.name}{' '}
-                    {rig.isTone3000 && <Badge tone="accent">TONE3000</Badge>}
+                    {isTone3000Available && rig.isTone3000 && <Badge tone="accent">TONE3000</Badge>}
                   </span>
                   {subtitle && <span className={styles.songMeta}>{subtitle}</span>}
                 </div>

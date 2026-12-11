@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/useI18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { TabPlaybackEngine } from '../../audio/guitarSynth';
@@ -21,6 +22,7 @@ export interface LiveRigPickerProps {
  * and 1-tap riff preview so guitarists can audition how each NAM rig sounds.
  */
 export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
+  const { t } = useI18n();
   const isPhone = useIsPhone();
   const navigate = useNavigate();
   const { data, selectRigPreset, setGlobalRigEnabled } = usePractice();
@@ -201,7 +203,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
                   {liveRig.isBypass && <Badge tone="neutral">Active</Badge>}
                 </span>
                 <span className={styles.rowSub}>
-                  No NAM processing — hear your amp modeler or audio interface directly
+                  {t('songs.directInput')}
                 </span>
               </span>
               {liveRig.isBypass && (

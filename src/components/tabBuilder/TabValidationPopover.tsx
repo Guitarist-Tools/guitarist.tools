@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import type { TabScoreIssue, TabScoreValidationReport } from '../../domain/tabValidation';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './TabBuilder.module.css';
 
 export interface TabValidationPopoverProps {
@@ -21,6 +22,7 @@ export function TabValidationPopover({
   onFixIssue,
   onFixAllSafe,
 }: TabValidationPopoverProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const popId = `gp8-check-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const anchorName = `--${popId}-anchor`;
@@ -61,6 +63,9 @@ export function TabValidationPopover({
   const totalCount = report.issues.length;
   const hasErrors = report.errorCount > 0;
   const hasWarnings = report.warningCount > 0;
+  const summary = totalCount === 0
+    ? t('ui.scoreClean')
+    : t('ui.scoreIssues', { errors: report.errorCount, warnings: report.warningCount });
 
   return (
     <div className={styles.popoverWrap}>
@@ -76,11 +81,7 @@ export function TabValidationPopover({
         aria-haspopup="dialog"
         aria-controls={popId}
         onClick={() => openOrToggle(false)}
-        title={`Check Score / Bar Durations (F4) — ${
-          totalCount === 0
-            ? 'No issues found'
-            : `${report.errorCount} error(s), ${report.warningCount} warning(s)`
-        }`}
+        title={`${t('ui.scoreCheck')} (F4) · ${summary}`}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           {hasErrors ? 'error' : hasWarnings ? 'warning' : 'check_circle'}
@@ -94,16 +95,12 @@ export function TabValidationPopover({
         popover="auto"
         className={`${styles.gpPopoverPanel} ${styles.gpValidationPanel}`}
         style={{ positionAnchor: anchorName } as React.CSSProperties}
-        aria-label="Score validation inspector"
+        aria-label={t('ui.scoreCheck')}
       >
         <div className={styles.gpValidationHeader}>
           <div>
-            <div className={styles.gpPopHeading}>Check Score (F4)</div>
-            <div className={styles.gpValidationSummary}>
-              {totalCount === 0
-                ? 'All measures, articulations, repeats & fret spans look clean.'
-                : `${report.errorCount} error${report.errorCount === 1 ? '' : 's'} · ${report.warningCount} warning${report.warningCount === 1 ? '' : 's'}`}
-            </div>
+            <div className={styles.gpPopHeading}>{t('ui.scoreCheck')} (F4)</div>
+            {totalCount > 0 && <div className={styles.gpValidationSummary}>{summary}</div>}
           </div>
           {report.fixableCount > 0 && (
             <button
@@ -111,7 +108,7 @@ export function TabValidationPopover({
               className={`${styles.gpChip} ${styles.gpChipPrimary}`}
               onClick={onFixAllSafe}
             >
-              Fix All Safe ({report.fixableCount})
+              {t('ui.fixSafe')} ({report.fixableCount})
             </button>
           )}
         </div>
@@ -121,7 +118,7 @@ export function TabValidationPopover({
             <span className="material-symbols-outlined" aria-hidden="true">
               verified
             </span>
-            <span>Score passed all Guitar Pro rhythm &amp; notation checks.</span>
+            <span>{summary}</span>
           </div>
         ) : (
           <ul className={styles.gpIssueList}>
@@ -142,7 +139,7 @@ export function TabValidationPopover({
                     className={styles.gpChip}
                     onClick={() => onJumpToIssue(issue)}
                   >
-                    Jump
+                    {t('today.jump')}
                   </button>
                   {issue.fixable && (
                     <button
@@ -150,7 +147,7 @@ export function TabValidationPopover({
                       className={`${styles.gpChip} ${styles.gpChipPrimary}`}
                       onClick={() => onFixIssue(issue)}
                     >
-                      {issue.fixLabel ?? 'Fix'}
+                      {issue.fixLabel ?? t('ui.fix')}
                     </button>
                   )}
                 </div>

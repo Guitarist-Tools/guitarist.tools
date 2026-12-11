@@ -407,21 +407,21 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
 
       <ModalDialog
         open={pendingDelete !== null}
-        title="Delete block from signal chain?"
+        title={t('common.delete')}
         onClose={() => setPendingDelete(null)}
         footer={
           <>
             <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="danger" onClick={handleConfirmDeletePedal}>
-              Delete Block
+              {t('common.delete')}
             </Button>
           </>
         }
       >
         <p className={styles.subtitle}>
-          Are you sure you want to remove <strong>{pendingDelete?.label}</strong> from the current rig signal chain?
+          {pendingDelete && t('ui.deleteBlock', { name: pendingDelete.label })}
         </p>
       </ModalDialog>
     </>

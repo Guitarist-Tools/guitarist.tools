@@ -363,8 +363,8 @@ function DesktopTabBuilderToolbar({
                 className={`${styles.inlineField} ${isBarTempoOverride ? styles.inlineFieldTempoActive : ''}`}
                 title={
                   isBarTempoOverride
-                    ? `Active bar tempo (♩=${bpm} BPM) — updates automatically across tempo changes`
-                    : 'Tempo in BPM'
+                    ? t('ui.barTempo', { bpm })
+                    : `${t('common.tempo')} (BPM)`
                 }
               >
                 <span>BPM</span>
@@ -656,7 +656,7 @@ function DesktopTabBuilderToolbar({
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.ghost)}
                   onClick={onToggleGhostNote}
-                  title="Ghost note — soft velocity (O)"
+                  title={`${t('ui.ghost')} (O)`}
                 >
                   (n)
                 </button>
@@ -665,7 +665,7 @@ function DesktopTabBuilderToolbar({
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.letRing)}
                   onClick={onToggleLetRing}
-                  title="Let ring — extended sustain (I)"
+                  title={`${t('ui.letRing')} (I)`}
                 >
                   L.R.
                 </button>
@@ -686,7 +686,7 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   onClick={onOpenCommandPalette}
-                  title="Guitar Pro Command Palette — search any effect, bar tool, or fix (Cmd/Ctrl+E)"
+                  title={`${t('ui.tabCommands')} (Cmd/Ctrl+E)`}
                 >
                   {typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
                     ? '⌘E'

@@ -7,6 +7,7 @@ import {
   type PointerEvent,
   type WheelEvent,
 } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './RotaryKnob.module.css';
 
 export interface RotaryKnobProps {
@@ -67,6 +68,7 @@ export function RotaryKnob({
   disabled = false,
   onChange,
 }: RotaryKnobProps) {
+  const { t } = useI18n();
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ startY: number; startVal: number } | null>(null);
 
@@ -186,7 +188,7 @@ export function RotaryKnob({
         aria-valuenow={clampedVal}
         aria-valuetext={formatted}
         aria-disabled={disabled || undefined}
-        title={`${label}: ${formatted} — Drag up/down or use arrow keys. Double-click to reset.`}
+        title={`${label} ${formatted}. ${t('ui.knobHint')}`}
         className={`${styles.dial} ${size === 'sm' ? styles.dialSm : ''}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

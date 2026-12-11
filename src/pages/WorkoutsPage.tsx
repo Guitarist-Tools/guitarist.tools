@@ -35,6 +35,7 @@ import { BlockEditorModal } from '../components/builder/BlockEditorModal';
 import { ExerciseLibraryPalette } from '../components/builder/ExerciseLibraryPalette';
 import { useBuilderPointerDrag } from '../components/builder/useBuilderPointerDrag';
 import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './WorkoutsPage.module.css';
 
 const DEFAULT_NEW_ROUTINE_NAME = 'New Practice Routine';
@@ -130,8 +131,8 @@ export default function WorkoutsPage() {
     upsertCustomWorkout(fresh);
     setSelectedId(fresh.id);
     clearIdParamIfPresent();
-    setLiveAnnouncement('Created new practice routine.');
-  }, [activeInstrument, clearIdParamIfPresent, upsertCustomWorkout]);
+    setLiveAnnouncement(t('builder.created'));
+  }, [activeInstrument, clearIdParamIfPresent, t, upsertCustomWorkout]);
 
   // Honor /workouts?new=1 from Today by immediately creating a fresh routine on canvas
   useEffect(() => {
@@ -282,23 +283,22 @@ export default function WorkoutsPage() {
         {liveAnnouncement}
       </span>
 
-      <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('builder.kicker')}</span>
-          <h1 className={styles.title}>{t('builder.title')}</h1>
-          <p className={styles.subtitle}>{t('builder.emptyCanvas')}</p>
-        </div>
-        <div className={styles.headerActions}>
-          <DeviceSyncTrigger
-            modalOpen={syncModalOpen}
-            onModalOpenChange={setSyncModalOpen}
-            onSynced={handleRoutineSynced}
-          />
-          <Button variant="primary" icon="add" onClick={handleCreateNewRoutine}>
-            {t('builder.newRoutine')}
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title={t('builder.title')}
+        subtitle={t('builder.subtitle')}
+        actions={
+          <>
+            <DeviceSyncTrigger
+              modalOpen={syncModalOpen}
+              onModalOpenChange={setSyncModalOpen}
+              onSynced={handleRoutineSynced}
+            />
+            <Button variant="primary" icon="add" onClick={handleCreateNewRoutine}>
+              {t('builder.newRoutine')}
+            </Button>
+          </>
+        }
+      />
 
       <div className={styles.savedStrip} role="tablist" aria-label={t('today.savedRoutines')}>
         {visibleWorkouts.map((w) => {
@@ -382,7 +382,7 @@ export default function WorkoutsPage() {
                         variant="secondary"
                         size="sm"
                         icon="more_horiz"
-                        aria-label="Routine actions"
+                        aria-label={t('builder.actions')}
                         onClick={() => setRoutineSheetOpen(true)}
                       />
                     ) : (
@@ -435,8 +435,8 @@ export default function WorkoutsPage() {
                     </span>
                     <p className={activeDrag?.isOverCanvas ? styles.emptyDropActiveText : undefined}>
                       {activeDrag?.isOverCanvas
-                        ? `Drop to add “${activeDrag.payload.label}”`
-                        : 'Drag exercises or songs from the Exercise Library on the right, or click + Add.'}
+                        ? t('builder.drop', { name: activeDrag.payload.label })
+                        : t('ui.addToRoutine')}
                     </p>
                   </div>
                 ) : (
@@ -465,7 +465,7 @@ export default function WorkoutsPage() {
                         >
                           <span
                             className={styles.dragHandle}
-                            title="Drag to reorder"
+                            title={t('builder.reorder')}
                             aria-hidden="true"
                             onPointerDown={(e) =>
                               startPointerDrag(
@@ -770,8 +770,7 @@ export default function WorkoutsPage() {
         </Card>
 
         <MobileDisclosure
-          label="Add Exercises & Songs"
-          summaryHint="Library"
+          label={t('builder.addItems')}
           icon="add_circle"
         >
           <ExerciseLibraryPalette
@@ -864,8 +863,7 @@ export default function WorkoutsPage() {
         }
       >
         <p className={styles.subtitle}>
-          Remove <strong>{selectedWorkout?.name}</strong> and its {blockCount} exercise blocks? Past session
-          statistics will remain in Statistics.
+          {t('builder.deleteBody', { name: selectedWorkout?.name ?? '', count: blockCount })}
         </p>
       </ModalDialog>
     </div>

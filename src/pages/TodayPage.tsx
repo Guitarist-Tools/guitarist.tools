@@ -20,6 +20,7 @@ import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { Badge, Button, Card } from '../components/ui/Primitives';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './TodayPage.module.css';
 
 export default function TodayPage() {
@@ -86,34 +87,33 @@ export default function TodayPage() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('today.kicker')}</span>
-          <h1 className={styles.title}>{t('today.title')}</h1>
-        </div>
-
-        {isPhone ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            icon="more_horiz"
-            aria-label="More actions"
-            aria-haspopup="dialog"
-            onClick={() => setMoreActionsOpen(true)}
-          />
-        ) : (
-          todayWorkout && (
+      <PageHeader
+        title={t('today.title')}
+        subtitle={t('today.subtitle')}
+        actions={
+          isPhone ? (
             <Button
               variant="secondary"
-              size="md"
-              icon="tune"
-              onClick={() => navigate('/workouts?new=1')}
-            >
-              {t('today.newRoutine')}
-            </Button>
+              size="sm"
+              icon="more_horiz"
+              aria-label={t('today.moreActions')}
+              aria-haspopup="dialog"
+              onClick={() => setMoreActionsOpen(true)}
+            />
+          ) : (
+            todayWorkout && (
+              <Button
+                variant="secondary"
+                size="md"
+                icon="tune"
+                onClick={() => navigate('/workouts?new=1')}
+              >
+                {t('today.newRoutine')}
+              </Button>
+            )
           )
-        )}
-      </header>
+        }
+      />
 
       <section className={styles.statsStrip} aria-label={t('today.title')}>
         <div className={styles.statCell}>
@@ -133,7 +133,7 @@ export default function TodayPage() {
           <div className={styles.heroTop}>
             <div>
               <div className={styles.badges}>
-                {!isPhone && <Badge tone="accent">{t('today.todayFocus')}</Badge>}
+                {!isPhone && <Badge tone="accent">{t('today.activeToday')}</Badge>}
                 <Badge tone="neutral">{exactMinutes} {t('common.min')}</Badge>
                 <Badge tone="neutral">
                   {todayWorkout.blocks.length}{' '}
@@ -206,9 +206,6 @@ export default function TodayPage() {
         <Card className={styles.heroCard}>
           <div className={styles.heroTop}>
             <div>
-              <div className={styles.badges}>
-                <Badge tone="accent">{t('today.getStarted')}</Badge>
-              </div>
               <h2 className={styles.heroTitle}>{t('today.emptyTitle')}</h2>
               <p className={styles.subtitle}>{t('today.emptySub')}</p>
             </div>

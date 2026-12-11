@@ -793,7 +793,7 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
               <Badge tone={pitch.noteName ? 'info' : 'neutral'}>
                 {pitch.noteName
                   ? `Live: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
-                  : 'Pluck your bass…'}
+                  : t('bass.drill.playNote')}
               </Badge>
               {pitch.error && (
                 <span role="alert">

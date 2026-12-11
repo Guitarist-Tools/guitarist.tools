@@ -1,3 +1,5 @@
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { useId, useState } from 'react';
 import { hasAcceptedExtension, useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import { usePractice } from '../../state/store';
@@ -26,25 +28,27 @@ const ACCEPTED_AUDIO_EXTENSIONS = [
 const ACCEPTED_EXTENSIONS =
   '.mp3,.wav,.flac,.ogg,.oga,.opus,.m4a,.mp4,audio/mpeg,audio/wav,audio/flac,audio/x-flac,audio/ogg,audio/opus,audio/mp4,video/mp4';
 
+const AUDIO_FORMAT_LIST = ACCEPTED_AUDIO_EXTENSIONS.map((extension) => extension.slice(1).toUpperCase()).join(', ');
+
 const MODE_OPTIONS: readonly {
   readonly value: SeparationMode;
   readonly title: string;
-  readonly detail: string;
+  readonly detailKey: TranslationKey;
 }[] = [
   {
     value: 'ensemble',
     title: 'Studio Ensemble',
-    detail: 'MDX-Net HQ4 vocal removal + HT-Demucs 6-stem instruments',
+    detailKey: 'songs.ensembleDetail',
   },
   {
     value: 'fast_6stem',
     title: 'Fast 6-Stem',
-    detail: 'Single-pass HT-Demucs 6-stem (~1 min per song on Apple Silicon)',
+    detailKey: 'songs.fastDetail',
   },
   {
     value: 'ultra_roformer',
     title: 'Ultra BS-RoFormer',
-    detail: 'Maximum vocal isolation via BS-RoFormer + HT-Demucs 6-stem',
+    detailKey: 'songs.roformerDetail',
   },
 ];
 
@@ -54,9 +58,9 @@ export function TrackUploadDropzone({
   errorMessage,
   onSubmit,
 }: TrackUploadDropzoneProps) {
+  const { t } = useI18n();
   const fileInputId = useId();
   const modeHintId = useId();
-  const guitarHintId = useId();
   const formatSelectId = useId();
   const splitCheckboxId = useId();
 
@@ -72,7 +76,7 @@ export function TrackUploadDropzone({
     if (!file) return;
     if (!hasAcceptedExtension(file.name, ACCEPTED_AUDIO_EXTENSIONS)) {
       setDropError(
-        `Unsupported file "${file.name}". Please choose an MP3, WAV, FLAC, OGG, Opus, M4A, or MP4 file.`,
+        t('songs.invalidFormat', { name: file.name, formats: AUDIO_FORMAT_LIST }),
       );
       return;
     }
@@ -86,7 +90,7 @@ export function TrackUploadDropzone({
     onFileDrop: (file) => acceptAudioFile(file),
     onRejectedFile: (fileName) =>
       setDropError(
-        `Unsupported file "${fileName}". Please drop an MP3, WAV, FLAC, OGG, Opus, M4A, or MP4 file.`,
+        t('songs.invalidFormat', { name: fileName, formats: AUDIO_FORMAT_LIST }),
       ),
     onError: (message) => setDropError(message),
     onDragActiveChange: setIsDragOver,
@@ -144,31 +148,29 @@ export function TrackUploadDropzone({
             <>
               <span className={styles.dropTitle}>{selectedFile.name}</span>
               <span className={`${styles.dropSub} mono-tabular`}>
-                {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB &middot; ready to separate
+                {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
               </span>
             </>
           ) : (
             <>
-              <span className={styles.dropTitle}>Drop an MP3, WAV, FLAC, OGG, Opus, or MP4 track here</span>
-              <span className={styles.dropSub}>
-                Audio is decoded locally and saved to your portable Desktop data folder
-              </span>
+              <span className={styles.dropTitle}>{t('songs.dropRecording')}</span>
+              <span className={styles.dropSub}>{AUDIO_FORMAT_LIST}</span>
             </>
           )}
           <label htmlFor={fileInputId} className={styles.browseLabel}>
             <span className="material-symbols-outlined" aria-hidden="true">
               folder_open
             </span>
-            <span>{selectedFile ? 'Change File' : 'Browse Files'}</span>
+            <span>{selectedFile ? t('songs.changeFile') : t('songs.browseFiles')}</span>
           </label>
         </div>
 
         <fieldset className={styles.fieldset}>
-          <legend className="sr-only">Separation options</legend>
+          <legend className="sr-only">{t('songs.separationOptions')}</legend>
 
           <div>
             <span className={styles.sectionLabel} id={modeHintId}>
-              Separation Pipeline
+              {t('songs.separationModel')}
             </span>
             <div className={styles.modeGrid} role="radiogroup" aria-labelledby={modeHintId}>
               {MODE_OPTIONS.map((option) => (
@@ -187,7 +189,7 @@ export function TrackUploadDropzone({
                   />
                   <span className={styles.modeCardCopy}>
                     <strong>{option.title}</strong>
-                    <small>{option.detail}</small>
+                    <small>{t(option.detailKey)}</small>
                   </span>
                 </label>
               ))}
@@ -197,7 +199,7 @@ export function TrackUploadDropzone({
           <div className={styles.fieldRow}>
             <div className={styles.fieldGroup}>
               <label className={styles.sectionLabel} htmlFor={formatSelectId}>
-                Export Format
+                {t('songs.exportFormat')}
               </label>
               <select
                 id={formatSelectId}
@@ -208,28 +210,24 @@ export function TrackUploadDropzone({
                   })
                 }
               >
-                <option value="wav">WAV — Lossless 16-bit PCM</option>
-                <option value="mp3">MP3 — 320 kbps High Quality</option>
+                <option value="wav">WAV · 16-bit PCM</option>
+                <option value="mp3">MP3 · 320 kbps</option>
               </select>
             </div>
 
             <div className={styles.fieldGroup}>
-              <span className={styles.sectionLabel}>Guitar Sub-Splitting</span>
-              <span id={guitarHintId} className={styles.fieldHint}>
-                Splits the isolated guitar stem into Lead Guitar and Rhythm Guitar using mid/side + spectral salience.
-              </span>
+              <span className={styles.sectionLabel}>{t('songs.guitarTracks')}</span>
               <label className={styles.checkboxLabel} htmlFor={splitCheckboxId}>
                 <input
                   id={splitCheckboxId}
                   type="checkbox"
                   className={styles.accentCheckbox}
                   checked={splitGuitar}
-                  aria-describedby={guitarHintId}
                   onChange={(event) =>
                     updateTrackStudioPrefs({ defaultSplitGuitar: event.target.checked })
                   }
                 />
-                <span>Extract Lead &amp; Rhythm Guitar tracks</span>
+                <span>{t('songs.splitGuitar')}</span>
               </label>
             </div>
           </div>
@@ -251,7 +249,7 @@ export function TrackUploadDropzone({
             icon="auto_awesome"
             disabled={!selectedFile || isUploading || !isEngineReady}
           >
-            {isUploading ? 'Uploading…' : 'Extract Tracks'}
+            {isUploading ? t('songs.uploading') : t('songs.extract')}
           </Button>
         </div>
       </form>

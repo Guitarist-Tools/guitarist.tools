@@ -11,6 +11,7 @@ import { useIsPhone } from '../hooks/useIsPhone';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './ToolsPage.module.css';
 
 export default function ToolsPage() {
@@ -78,40 +79,44 @@ export default function ToolsPage() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <h1 className={styles.title}>{t('tools.title')}</h1>
-        {isPhone ? (
-          <div className={styles.phoneSegmented}>
-            <SegmentedControl<ToolsPanelId>
-              ariaLabel={t('tools.title')}
-              value={activePhonePanel}
-              onChange={togglePanel}
-              options={STUDIO_PANELS.map((panel) => ({
-                value: panel,
-                label: labels[panel],
-              }))}
-            />
-          </div>
-        ) : (
-          <div className={styles.panelToggles} role="group" aria-label={t('tools.title')}>
-            {STUDIO_PANELS.map((panel) => {
-              const visible = visiblePanels.includes(panel);
-              return (
-                <Button
-                  key={panel}
-                  size="sm"
-                  variant={visible ? 'primary' : 'secondary'}
-                  aria-pressed={visible}
-                  aria-controls={visible ? `studio-${panel}` : undefined}
-                  onClick={() => togglePanel(panel)}
-                >
-                  {labels[panel]}
-                </Button>
-              );
-            })}
-          </div>
-        )}
-      </header>
+      <PageHeader
+        title={t('tools.title')}
+        subtitle={t('tools.subtitle')}
+        stackActionsOnPhone
+        actions={
+          isPhone ? (
+            <div className={styles.phoneSegmented}>
+              <SegmentedControl<ToolsPanelId>
+                ariaLabel={t('tools.title')}
+                value={activePhonePanel}
+                onChange={togglePanel}
+                options={STUDIO_PANELS.map((panel) => ({
+                  value: panel,
+                  label: labels[panel],
+                }))}
+              />
+            </div>
+          ) : (
+            <div className={styles.panelToggles} role="group" aria-label={t('tools.title')}>
+              {STUDIO_PANELS.map((panel) => {
+                const visible = visiblePanels.includes(panel);
+                return (
+                  <Button
+                    key={panel}
+                    size="sm"
+                    variant={visible ? 'primary' : 'secondary'}
+                    aria-pressed={visible}
+                    aria-controls={visible ? `studio-${panel}` : undefined}
+                    onClick={() => togglePanel(panel)}
+                  >
+                    {labels[panel]}
+                  </Button>
+                );
+              })}
+            </div>
+          )
+        }
+      />
 
       {visiblePanels.length === 0 && <p className={styles.empty}>{t('tools.emptyLayout')}</p>}
       {visiblePanels.includes('fretboard') && (

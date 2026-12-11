@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import {
   changeTuningStringCount,
   formatTuningNotesLowToHigh,
@@ -41,8 +40,6 @@ export function GuitarTuningCard() {
 
   const titleText =
     activeInstrument === 'bass' ? t('settings.tuning.titleBass') : t('settings.tuning.title');
-  const subtitleText =
-    activeInstrument === 'bass' ? t('settings.tuning.subBass') : t('settings.tuning.sub');
 
   const handleStringCountChange = (nextKey: StringCountKey) => {
     const nextCount = Number(nextKey) as GuitarStringCount;
@@ -59,7 +56,7 @@ export function GuitarTuningCard() {
       <div className={styles.headerRow}>
         <div>
           <h2 className={styles.title}>{titleText}</h2>
-          <p className={styles.subtitle}>{subtitleText}</p>
+          <p className={styles.subtitle}>{t('settings.tuning.sub')}</p>
         </div>
 
         <SegmentedControl<StringCountKey>
@@ -119,20 +116,19 @@ export function GuitarTuningCard() {
 
       <div
         className={styles.stringsGrid}
-        style={{ '--string-count': tuning.stringCount } as CSSProperties}
         role="group"
-        aria-label="Per-string open pitch adjustments"
+        aria-label={t('settings.tuning.adjust')}
       >
         {stringsLowToHigh.map((str) => (
           <div key={`${tuning.stringCount}-${str.stringIndex}`} className={styles.stringTile}>
-            <span className={styles.stringOrd}>{str.name}</span>
+            <span className={styles.stringOrd}>{str.stringIndex + 1}</span>
             <span className={`${styles.stringNote} mono-tabular`}>{str.label}</span>
             <div className={styles.stepper}>
               <button
                 type="button"
                 className={styles.stepBtn}
                 disabled={str.midi <= MIN_OPEN_STRING_MIDI}
-                aria-label={`Tune ${str.name} string down half step`}
+                aria-label={t('settings.tuning.down', { string: str.stringIndex + 1 })}
                 onClick={() => setGuitarTuning(setTuningStringMidi(tuning, str.stringIndex, str.midi - 1))}
               >
                 −
@@ -141,7 +137,7 @@ export function GuitarTuningCard() {
                 type="button"
                 className={styles.stepBtn}
                 disabled={str.midi >= MAX_OPEN_STRING_MIDI}
-                aria-label={`Tune ${str.name} string up half step`}
+                aria-label={t('settings.tuning.up', { string: str.stringIndex + 1 })}
                 onClick={() => setGuitarTuning(setTuningStringMidi(tuning, str.stringIndex, str.midi + 1))}
               >
                 +

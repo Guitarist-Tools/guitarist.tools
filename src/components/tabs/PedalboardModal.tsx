@@ -8,6 +8,7 @@ import {
 } from '../../domain/pedalboard';
 import type { RigAuditionControls } from '../../audio/guitarSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { RigBoardView } from '../rig/RigBoardView';
 import { Button, ModalDialog } from '../ui/Primitives';
@@ -39,6 +40,7 @@ export function PedalboardModal({
   onAuditionRiff,
   onClose,
 }: PedalboardModalProps) {
+  const { t } = useI18n();
   const { data, selectRigPreset, saveRigPreset } = usePractice();
   const { isTone3000Available } = getRuntimeCapabilities();
   const [newRigName, setNewRigName] = useState('');
@@ -71,7 +73,7 @@ export function PedalboardModal({
     };
     saveRigPreset(preset);
     setNewRigName('');
-    setSavedNotice(`Saved "${trimmed}" to your rigs.`);
+    setSavedNotice(t('ui.savedRig', { name: trimmed }));
   };
 
   const handleClose = () => {

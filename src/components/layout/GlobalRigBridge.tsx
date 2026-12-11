@@ -6,6 +6,7 @@ import {
   useLiveSongRig,
 } from '../../audio/liveSongRigController';
 import type { PedalboardConfig, SavedRigPreset } from '../../domain/pedalboard';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './AppShell.module.css';
 
 interface GlobalRigBridgeProps {
@@ -34,6 +35,7 @@ export default function GlobalRigBridge({
   onExternalStop,
   onOpenRigBuilder,
 }: GlobalRigBridgeProps) {
+  const { t } = useI18n();
   const globalRig = useLiveSongRig(savedRigs);
 
   useEffect(() => {
@@ -50,7 +52,7 @@ export default function GlobalRigBridge({
   const activeName =
     globalRig.activeRig?.name ??
     savedRigs.find((r) => r.id === activeRigId)?.name ??
-    'Global Rig';
+    t('tabs.rig');
 
   const errorText = globalRig.error ?? globalRig.loadError;
   const barToneClass = errorText
@@ -62,28 +64,28 @@ export default function GlobalRigBridge({
         : styles.globalRigBarNeutral;
 
   const statusLabel = errorText
-    ? 'Error'
+    ? t('ui.error')
     : globalRig.awaitingHeadphones
-      ? 'Headphones needed'
+      ? t('ui.headphones')
       : globalRig.isLive
         ? globalRig.latencyMs !== null
-          ? `Live · ${globalRig.latencyMs.toFixed(1)} ms`
-          : 'Live'
+          ? `${t('rhythm.live')} · ${globalRig.latencyMs.toFixed(1)} ms`
+          : t('rhythm.live')
         : globalRig.isConnecting
-          ? 'Starting…'
-          : 'Active preset';
+          ? t('ui.starting')
+          : t('ui.activePreset');
 
   return (
     <div
       className={`${styles.globalRigBar} ${barToneClass}`}
       role="region"
-      aria-label="Active global rig"
+      aria-label={t('ui.globalRig')}
     >
       <NavLink
         to="/rig-builder"
         onClick={onOpenRigBuilder}
         className={styles.globalRigInfo}
-        title="Open Rig Builder"
+        title={t('palette.goRig')}
       >
         <span
           className={`${styles.globalRigDot} ${
@@ -99,12 +101,12 @@ export default function GlobalRigBridge({
         />
         <span className={styles.globalRigName}>{activeName}</span>
         <span className={`${styles.globalRigMeta} mono-tabular`}>{statusLabel}</span>
-        <span className="sr-only"> — Open Rig Builder</span>
+        <span className="sr-only">. {t('palette.goRig')}</span>
       </NavLink>
 
       {(globalRig.awaitingHeadphones || errorText) && (
         <span className={styles.globalRigAlert} role="alert">
-          {errorText ?? 'Built-in mic detected — put on headphones before enabling output.'}
+          {errorText ?? t('ui.micNotice')}
         </span>
       )}
 
@@ -115,7 +117,7 @@ export default function GlobalRigBridge({
             className={styles.globalRigConfirmBtn}
             onClick={globalRig.confirmHeadphones}
           >
-            Confirm Headphones
+            {t('rig.live.headphonesConfirm')}
           </button>
         )}
         <button
@@ -123,7 +125,7 @@ export default function GlobalRigBridge({
           className={styles.globalRigBypassBtn}
           onClick={onBypass}
         >
-          Bypass
+          {t('ui.bypass')}
         </button>
       </div>
     </div>

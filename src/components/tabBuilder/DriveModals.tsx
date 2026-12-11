@@ -5,6 +5,7 @@ import {
   type TabFolder,
   type TabLibraryState,
 } from '../../domain/tabBuilder';
+import { useI18n } from '../../i18n/useI18n';
 import { Button, ModalDialog } from '../ui/Primitives';
 import type { DriveContextTarget } from './DriveContextMenu';
 import styles from '../../pages/TabBuilderPage.module.css';
@@ -26,10 +27,10 @@ interface DriveModalsProps {
   onConfirmDelete: () => void;
 }
 
-function formatFolderPath(folders: readonly TabFolder[], folderId: string | null): string {
-  if (!folderId) return 'My Tabs';
+function formatFolderPath(root: string, folders: readonly TabFolder[], folderId: string | null): string {
+  if (!folderId) return root;
   const trail = getFolderBreadcrumbs(folders, folderId);
-  return ['My Tabs', ...trail.map((f) => f.name)].join(' / ');
+  return [root, ...trail.map((f) => f.name)].join(' / ');
 }
 
 /** Native `<dialog>` modals for folder/tab naming and destructive delete confirmation. */
@@ -44,6 +45,7 @@ export function DriveModals({
   onCancelDelete,
   onConfirmDelete,
 }: DriveModalsProps) {
+  const { t } = useI18n();
   const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -55,21 +57,19 @@ export function DriveModals({
 
   const nameTitle =
     nameModal?.mode === 'rename-folder'
-      ? 'Rename Folder'
+      ? t('ui.renameFolder')
       : nameModal?.mode === 'rename-tab'
-        ? 'Rename Tab'
-        : 'New Folder';
+        ? t('ui.renameTab')
+        : t('tabs.newFolder');
 
-  const nameLabel = nameModal?.mode === 'rename-tab' ? 'Tab Name' : 'Folder Name';
-  const nameSaveText = nameModal?.mode === 'create-folder' ? 'Create Folder' : 'Save Name';
+  const nameLabel = t(nameModal?.mode === 'rename-tab' ? 'ui.tabName' : 'ui.folderName');
+  const nameSaveText = t(nameModal?.mode === 'create-folder' ? 'ui.createFolder' : 'common.save');
 
   const folderImpact =
     deleteTarget?.kind === 'folder' ? countFolderContents(library, deleteTarget.item.id) : null;
   const deleteTitle = deleteTarget
-    ? deleteTarget.kind === 'folder'
-      ? `Delete "${deleteTarget.item.name}"?`
-      : `Delete "${deleteTarget.item.title}"?`
-    : 'Confirm Delete';
+    ? t('ui.deleteItem', { name: deleteTarget.kind === 'folder' ? deleteTarget.item.name : deleteTarget.item.title })
+    : t('common.delete');
 
   return (
     <>
@@ -80,7 +80,7 @@ export function DriveModals({
         footer={
           <>
             <Button variant="ghost" onClick={onCloseNameModal}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" onClick={onSaveNameModal} disabled={!nameDraft.trim()}>
               {nameSaveText}
@@ -103,7 +103,7 @@ export function DriveModals({
         </label>
         {nameModal?.mode === 'create-folder' && (
           <p className={styles.modalHint}>
-            Location: <strong>{formatFolderPath(library.folders, nameModal.parentId)}</strong>
+            {t('ui.folderPath')} <strong>{formatFolderPath(t('tabs.myTabs'), library.folders, nameModal.parentId)}</strong>
           </p>
         )}
       </ModalDialog>
@@ -116,47 +116,25 @@ export function DriveModals({
           <>
             {/* Put initial focus on the safe action in destructive confirmations */}
             <Button ref={cancelBtnRef} variant="secondary" autoFocus onClick={onCancelDelete}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="danger" onClick={onConfirmDelete}>
-              Delete
+              {t('common.delete')}
             </Button>
           </>
         }
       >
-        {deleteTarget?.kind === 'folder' && folderImpact && (
-          <p className={styles.confirmCopy}>
-            {folderImpact.subfolderCount > 0 || folderImpact.tabCount > 0 ? (
-              <>
-                This will permanently remove <strong>{deleteTarget.item.name}</strong> along with{' '}
-                <strong>
-                  {[
-                    folderImpact.subfolderCount > 0
-                      ? `${folderImpact.subfolderCount} ${folderImpact.subfolderCount === 1 ? 'subfolder' : 'subfolders'}`
-                      : null,
-                    folderImpact.tabCount > 0
-                      ? `${folderImpact.tabCount} ${folderImpact.tabCount === 1 ? 'tab' : 'tabs'}`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' and ')}
-                </strong>{' '}
-                inside it. This action cannot be undone.
-              </>
-            ) : (
-              <>
-                Are you sure you want to permanently delete the empty folder{' '}
-                <strong>{deleteTarget.item.name}</strong>?
-              </>
-            )}
-          </p>
-        )}
-        {deleteTarget?.kind === 'tab' && (
-          <p className={styles.confirmCopy}>
-            Are you sure you want to permanently delete <strong>{deleteTarget.item.title}</strong>?
-            This action cannot be undone.
-          </p>
-        )}
+        <p className={styles.confirmCopy}>
+          {folderImpact && (folderImpact.subfolderCount > 0 || folderImpact.tabCount > 0) && (
+            <>
+              {t('ui.deleteContents', {
+                folders: folderImpact.subfolderCount,
+                tabs: folderImpact.tabCount,
+              })}{' '}
+            </>
+          )}
+          {t('ui.deleteWarning')}
+        </p>
       </ModalDialog>
     </>
   );

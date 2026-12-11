@@ -48,6 +48,8 @@ import {
   type RhythmDiagnosticSummary,
 } from '../../audio/nativeRhythmBridge';
 import { stopAllWebMetronomes } from '../../audio/metronome';
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { usePractice } from '../../state/store';
 import {
   advanceSpeedRampOnPass,
@@ -64,10 +66,10 @@ import { TimingTelemetryCard } from './TimingTelemetryCard';
 import { LatencyTestBench } from './LatencyTestBench';
 import styles from './RhythmSyncMonitor.module.css';
 
-const SOUNDS: readonly { value: MetronomeSound; label: string }[] = [
-  { value: 'woodblock', label: 'Wood' },
-  { value: 'synth', label: 'Click' },
-  { value: 'cowbell', label: 'Bell' },
+const SOUNDS: readonly { value: MetronomeSound; labelKey: TranslationKey }[] = [
+  { value: 'woodblock', labelKey: 'metronome.wood' },
+  { value: 'synth', labelKey: 'metronome.click' },
+  { value: 'cowbell', labelKey: 'metronome.bell' },
 ];
 
 const CLICK_SUBDIVISIONS: readonly { value: ClickSubdivision; label: string; title: string }[] = [
@@ -91,6 +93,7 @@ export function NativeCoreAudioSync({
   workoutContext?: WorkoutContext;
 }) {
   useScreenShortcuts('metronome');
+  const { t } = useI18n();
   const {
     data,
     logBpm,
@@ -809,17 +812,17 @@ export function NativeCoreAudioSync({
             <div className={styles.badges}>
               {!isPhone && (
                 <Badge tone="success">
-                  Native Rust {hal?.driverBackend ?? devices?.driverBackend ?? 'Audio'}
+                  {hal?.driverBackend ?? devices?.driverBackend ?? t('rhythm.native')}
                 </Badge>
               )}
-              <Badge tone="neutral">Goal {pattern.graduationBpm} BPM</Badge>
-              {exerciseStats.bestBpm && <Badge tone="accent">PB {exerciseStats.bestBpm} BPM</Badge>}
+              <Badge tone="neutral">{t('rhythm.goalBpm', { bpm: pattern.graduationBpm })}</Badge>
+              {exerciseStats.bestBpm && <Badge tone="accent">{t('stats.kpi.pb')} {exerciseStats.bestBpm} BPM</Badge>}
             </div>
             <h2 className={styles.patternTitle}>{pattern.title}</h2>
             <p className={styles.patternSub}>{pattern.subtitle}</p>
           </div>
           <SegmentedControl<RhythmPatternId>
-            ariaLabel="Rhythm pattern"
+            ariaLabel={t('rhythm.pattern')}
             value={patternId}
             onChange={handleSelectPattern}
             options={RHYTHM_PATTERNS.map((p) => ({
@@ -834,14 +837,11 @@ export function NativeCoreAudioSync({
         <Card className={styles.controlCard}>
           <div className={styles.cardTop}>
             <div>
-              <h3 className={styles.cardHeading}>Audio Interface Routing</h3>
-              <p className={styles.cardHint}>
-                Direct native {hal?.driverBackend ?? devices?.driverBackend ?? 'Rust'} audio — works with any amp
-                modeler or USB interface.
-              </p>
+              <h3 className={styles.cardHeading}>{t('settings.audio.title')}</h3>
+              <p className={styles.cardHint}>{t('rhythm.nativeSetup')}</p>
             </div>
             <Badge tone={isConnecting ? 'accent' : engineRunning ? 'success' : 'danger'}>
-              {isConnecting ? 'Connecting…' : engineRunning ? 'Live' : 'Stopped'}
+              {t(isConnecting ? 'ui.starting' : engineRunning ? 'rhythm.live' : 'rhythm.stopped')}
             </Badge>
           </div>
 
@@ -853,7 +853,7 @@ export function NativeCoreAudioSync({
 
           <div className={styles.meterWrap}>
             <div className={styles.meterLabelRow}>
-              <span>Active Channel Peak vs. Pick Gate</span>
+              <span>{t('rhythm.inputLevelVsGate')}</span>
               <span className="mono-tabular">{Math.round(threshold * 1000)}</span>
             </div>
             <div className={styles.levelTrack} aria-hidden="true">
@@ -863,15 +863,15 @@ export function NativeCoreAudioSync({
           </div>
 
           <MobileDisclosure
-            label="Interface & Gate Settings"
-            summaryHint={`Gate ${Math.round(threshold * 1000)}`}
+            label={t('rhythm.audioGate')}
+            summaryHint={`${t('rig.live.gate')} ${Math.round(threshold * 1000)}`}
             icon="tune"
           >
             <div className={styles.mobileDisclosureStack}>
               {devices && (
                 <>
                   <label className={styles.inlineField}>
-                    <span>Input Device</span>
+                    <span>{t('rhythm.inputDevice')}</span>
                     <select
                       value={inputDevice}
                       onChange={(e) => {
@@ -888,7 +888,7 @@ export function NativeCoreAudioSync({
                   </label>
 
                   <label className={styles.inlineField}>
-                    <span>Output Device</span>
+                    <span>{t('rhythm.outputDevice')}</span>
                     <select
                       value={outputDevice}
                       onChange={(e) => {
@@ -906,14 +906,14 @@ export function NativeCoreAudioSync({
 
                   {hasAdvancedAudioDevices(devices) && (
                     <label className={styles.inlineField}>
-                      <span>Endpoints</span>
+                      <span>{t('rhythm.endpoints')}</span>
                       <Button
                         variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
                         size="sm"
                         aria-pressed={showAdvancedEndpoints}
                         onClick={() => setShowAdvancedEndpoints((v) => !v)}
                       >
-                        {showAdvancedEndpoints ? 'All ALSA' : 'Clean'}
+                        {t(showAdvancedEndpoints ? 'rhythm.allAlsa' : 'rhythm.filtered')}
                       </Button>
                     </label>
                   )}
@@ -921,7 +921,7 @@ export function NativeCoreAudioSync({
               )}
 
               <label className={styles.inlineField}>
-                <span>Input Channels</span>
+                <span>{t('rhythm.channel')}</span>
                 <select
                   value={channelMode}
                   onChange={(e) => {
@@ -930,24 +930,19 @@ export function NativeCoreAudioSync({
                     void updateNativeAudioParams({ channelMode: e.target.value });
                   }}
                 >
-                  <option value="auto">Auto (Strongest Active Channel — Any Interface)</option>
-                  <option value="ch1-2">Ch 1–2 (Main / Hi-Z Inputs)</option>
-                  <option value="ch3-4">Ch 3–4 (Dry DI / Aux Pair)</option>
-                  <option value="ch5-6">Ch 5–6 (Multi-Ch DI Pair)</option>
-                  <option value="ch7-8">Ch 7–8 (Helix / 8ch Dry DI)</option>
-                  <option value="ch1">Ch 1 Only</option>
-                  <option value="ch2">Ch 2 Only</option>
-                  <option value="ch3">Ch 3 Only</option>
-                  <option value="ch4">Ch 4 Only</option>
-                  <option value="ch5">Ch 5 Only</option>
-                  <option value="ch6">Ch 6 Only</option>
-                  <option value="ch7">Ch 7 Only</option>
-                  <option value="ch8">Ch 8 Only</option>
+                  <option value="auto">{t('settings.audio.strongest')}</option>
+                  <option value="ch1-2">{t('rig.live.channel', { n: '1–2' })} ({t('settings.audio.main')} / Hi-Z)</option>
+                  <option value="ch3-4">{t('rig.live.channel', { n: '3–4' })} (Dry DI / Aux)</option>
+                  <option value="ch5-6">{t('rig.live.channel', { n: '5–6' })} ({t('settings.audio.multi')})</option>
+                  <option value="ch7-8">{t('rig.live.channel', { n: '7–8' })} (Helix / 8ch Dry DI)</option>
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                    <option key={n} value={`ch${n}`}>{t('rig.live.channel', { n })}</option>
+                  ))}
                 </select>
               </label>
 
               <div className={styles.inlineField}>
-                <span>Headphone Monitor</span>
+                <span>{t('rhythm.monitor')}</span>
                 <ExerciseMonitorControl
                   enabled={monitorEnabled}
                   gain={monitorGain}
@@ -965,10 +960,10 @@ export function NativeCoreAudioSync({
                 />
               </div>
 
-              <div className={styles.channelMeters} aria-label="Live per-channel input activity">
-                {(['Ch 1', 'Ch 2', 'Ch 3', 'Ch 4'] as const).map((label, idx) => (
-                  <div key={label} className={styles.chMeterItem}>
-                    <span className="mono-tabular">{label}</span>
+              <div className={styles.channelMeters} aria-label={t('rhythm.levels')}>
+                {[1, 2, 3, 4].map((n, idx) => (
+                  <div key={n} className={styles.chMeterItem}>
+                    <span className="mono-tabular">{t('rig.live.channel', { n })}</span>
                     <div className={styles.chTrack}>
                       <div
                         ref={(el) => {
@@ -983,9 +978,10 @@ export function NativeCoreAudioSync({
 
               <label className={styles.sliderField}>
                 <div className={styles.sliderTop}>
-                  <span>Pick Sensitivity Gate (lower = more sensitive)</span>
+                  <span>{t('rhythm.pickSensitivity')}</span>
                   <span className="mono-tabular">{Math.round(threshold * 1000)}</span>
                 </div>
+                <span className={styles.calHint}>{t('rhythm.lowerGate')}</span>
                 <input
                   type="range"
                   min={0.003}
@@ -1008,10 +1004,10 @@ export function NativeCoreAudioSync({
         <Card className={styles.controlCard}>
           <div className={styles.cardTop}>
             <div>
-              <h3 className={styles.cardHeading}>Hardware Metronome Lock</h3>
-              <p className={styles.cardHint}>Rendered sample-accurately inside the native Rust audio callback.</p>
+              <h3 className={styles.cardHeading}>{t('rhythm.hwMetronomeLock')}</h3>
+              <p className={styles.cardHint}>{t('rhythm.clockHint')}</p>
             </div>
-            <div className={styles.soundChips} role="radiogroup" aria-label="Click sound">
+            <div className={styles.soundChips} role="radiogroup" aria-label={t('tools.metronome')}>
               {SOUNDS.map((s) => (
                 <button
                   key={s.value}
@@ -1024,7 +1020,7 @@ export function NativeCoreAudioSync({
                     void updateNativeAudioParams({ soundType: s.value });
                   }}
                 >
-                  {s.label}
+                  {t(s.labelKey)}
                 </button>
               ))}
             </div>
@@ -1032,16 +1028,16 @@ export function NativeCoreAudioSync({
 
           <div className={styles.bpmRow}>
             <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} aria-label="Decrease tempo by 5 BPM" onClick={() => updateBpm(bpm - 5)}>−5</button>
-              <button type="button" className={styles.nudgeBtn} aria-label="Decrease tempo by 1 BPM" onClick={() => updateBpm(bpm - 1)}>−1</button>
+              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 5 })} onClick={() => updateBpm(bpm - 5)}>−5</button>
+              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 1 })} onClick={() => updateBpm(bpm - 1)}>−1</button>
             </div>
             <div className={styles.bpmReadout}>
               <span className={`${styles.bpmDigits} mono-tabular`}>{bpm}</span>
               <span className={styles.bpmUnit}>BPM</span>
             </div>
             <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} aria-label="Increase tempo by 1 BPM" onClick={() => updateBpm(bpm + 1)}>+1</button>
-              <button type="button" className={styles.nudgeBtn} aria-label="Increase tempo by 5 BPM" onClick={() => updateBpm(bpm + 5)}>+5</button>
+              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 1 })} onClick={() => updateBpm(bpm + 1)}>+1</button>
+              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 5 })} onClick={() => updateBpm(bpm + 5)}>+5</button>
             </div>
           </div>
 
@@ -1050,18 +1046,18 @@ export function NativeCoreAudioSync({
             min={40}
             max={240}
             value={bpm}
-            aria-label="Tempo BPM"
+            aria-label={`${t('common.tempo')} (BPM)`}
             onChange={(e) => updateBpm(Number(e.target.value))}
           />
 
           <MobileDisclosure
-            label="Click, Ramp & Cycle"
+            label={t('rhythm.clickCycle')}
             summaryHint={`${clickSubdivision} · ${playBars}/${restBars}`}
             icon="speed"
           >
             <div className={styles.mobileDisclosureStack}>
               <div className={styles.calibrateRow}>
-                <span className={styles.calHint}>Skill Ladder</span>
+                <span className={styles.calHint}>{t('rhythm.skillLadder')}</span>
                 <SpeedRampControl
                   config={speedRampConfig}
                   state={speedRampState}
@@ -1074,8 +1070,8 @@ export function NativeCoreAudioSync({
               </div>
 
               <div className={styles.calibrateRow}>
-                <span className={styles.calHint}>Click Subdivision</span>
-                <div className={styles.soundChips} role="radiogroup" aria-label="Metronome click subdivision">
+                <span className={styles.calHint}>{t('rhythm.clickSubdivision')}</span>
+                <div className={styles.soundChips} role="radiogroup" aria-label={t('rhythm.clickSubdivision')}>
                   {CLICK_SUBDIVISIONS.map((sub) => (
                     <button
                       key={sub.value}
@@ -1093,8 +1089,8 @@ export function NativeCoreAudioSync({
               </div>
 
               <div className={styles.calibrateRow}>
-                <span className={styles.calHint}>Play / Rest Cycle</span>
-                <div className={styles.soundChips} role="radiogroup" aria-label="Play and rest bar cycle">
+                <span className={styles.calHint}>{t('rhythm.playCycle')}</span>
+                <div className={styles.soundChips} role="radiogroup" aria-label={t('rhythm.playCycle')}>
                   {BAR_CYCLE_PRESETS.map((preset) => {
                     const isSelected = playBars === preset.playBars && restBars === preset.restBars;
                     return (
@@ -1115,27 +1111,27 @@ export function NativeCoreAudioSync({
 
               <div className={styles.cycleCustomRow}>
                 <label className={styles.cycleSelect}>
-                  <span>Play bars</span>
+                  <span>{t('rhythm.playBars')}</span>
                   <select
                     value={playBars}
                     onChange={(e) => handleCycleChange(Number(e.target.value), restBars)}
                   >
                     {[1, 2, 3, 4, 8].map((n) => (
                       <option key={n} value={n}>
-                        {n} {n === 1 ? 'bar' : 'bars'}
+                        {n}
                       </option>
                     ))}
                   </select>
                 </label>
                 <label className={styles.cycleSelect}>
-                  <span>Rest bars</span>
+                  <span>{t('rhythm.restBars')}</span>
                   <select
                     value={restBars}
                     onChange={(e) => handleCycleChange(playBars, Number(e.target.value))}
                   >
                     {[0, 1, 2, 4].map((n) => (
                       <option key={n} value={n}>
-                        {n === 0 ? 'None (continuous)' : `${n} ${n === 1 ? 'bar' : 'bars'}`}
+                        {n === 0 ? t('metronome.noAccent') : n}
                       </option>
                     ))}
                   </select>
@@ -1153,7 +1149,7 @@ export function NativeCoreAudioSync({
               disabled={isConnecting || !engineRunning}
               onClick={togglePlay}
             >
-              {isPlaying ? 'Stop Sync' : 'Start Sync'}
+              {t(isPlaying ? 'common.stop' : 'common.start')}
             </Button>
             {!isPhone && (
               <Button
@@ -1165,7 +1161,7 @@ export function NativeCoreAudioSync({
                 disabled={isConnecting || !engineRunning}
                 onClick={() => void handleToggleDiagnostics()}
               >
-                {diagRecording ? `Stop Debug (${diagCountdown}s)` : 'Capture 10s Debug'}
+                {diagRecording ? `${t('common.stop')} (${diagCountdown} s)` : t('rhythm.captureDebug')}
               </Button>
             )}
             <Button
@@ -1180,7 +1176,7 @@ export function NativeCoreAudioSync({
                 window.setTimeout(() => setJustLogged(false), 1600);
               }}
             >
-              {justLogged ? 'Logged!' : `Log ${bpm}`}
+              {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}
             </Button>
           </div>
           {diagError && (
@@ -1190,7 +1186,7 @@ export function NativeCoreAudioSync({
           )}
           {diagSummary && (
             <div className={styles.cardHint} role="status" style={{ marginBlockStart: '0.5rem' }}>
-              <strong>Debug saved ({diagSummary.durationSecs}s @ {diagSummary.bpm} BPM):</strong>{' '}
+              <strong>{t('rhythm.debugSaved')} ({diagSummary.durationSecs} s · {diagSummary.bpm} BPM)</strong>{' '}
               {diagSummary.attackCount} attacks · {diagSummary.stepCount} steps · Max Ch1–4:{' '}
               <span className="mono-tabular">
                 {diagSummary.maxChannelPeaks.map((v) => v.toFixed(3)).join(' / ')}
@@ -1208,7 +1204,7 @@ export function NativeCoreAudioSync({
         <div className={styles.scopeHeader}>
           <div>
             <div className={styles.badges}>
-              <h3 className={styles.cardHeading}>Live Waveform vs. Metronome Grid (1 Bar)</h3>
+              <h3 className={styles.cardHeading}>{t('rhythm.waveformTitle')}</h3>
               <Badge
                 className="mono-tabular"
                 tone={!isPlaying ? 'neutral' : barPhase.mode === 'rest' ? 'info' : 'success'}
@@ -1227,15 +1223,15 @@ export function NativeCoreAudioSync({
             <p className={styles.cardHint}>{pattern.coachingTip}</p>
           </div>
           <div className={styles.legendRow}>
-            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotTight}`} /> Tight (±25ms)</span>
-            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotClose}`} /> Close (±55ms)</span>
-            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotOff}`} /> Off-Grid</span>
+            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotTight}`} /> {t('rhythm.tight')}</span>
+            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotClose}`} /> {t('rhythm.close')}</span>
+            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotOff}`} /> {t('rhythm.offGrid')}</span>
           </div>
         </div>
 
         <RhythmSyncCanvas pattern={pattern} stateRef={canvasStateRef} isActive={isPlaying} />
 
-        <div className={styles.stepGrid}>
+        <div className={styles.stepGrid} aria-label={t('rhythm.meterStep')}>
           {Array.from({ length: SLOTS_PER_BAR }, (_, slot) => {
             const isTarget = isTargetSlot(pattern, slot);
             const isCurrent = isPlaying && activeSlot === slot;

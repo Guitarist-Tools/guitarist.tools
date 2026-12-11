@@ -5,35 +5,18 @@
     gap: var(--space-5);
   }
 
-  .header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding-block-end: var(--space-4);
-    border-block-end: 1px solid var(--border-subtle);
-  }
-
-  .kicker {
-    display: inline-block;
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-medium);
-    color: var(--text-muted);
-    margin-block-end: 0.2rem;
-  }
-
-  .title {
-    font-size: var(--text-2xl);
-    letter-spacing: -0.025em;
-  }
-
-  .subtitle {
+  .dialogDescription {
     font-size: var(--text-sm);
     color: var(--text-secondary);
-    max-inline-size: 46rem;
     margin-block-start: var(--space-1);
+  }
+
+  .rigButtonName {
+    min-inline-size: 0;
+    max-inline-size: 25ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .headerActions {
@@ -41,13 +24,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-  }
-
-  .uploadHeaderLeft {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
   }
 
   .uploadViewWrap {
@@ -1185,13 +1161,27 @@
   .webGateDesc {
     font-size: var(--text-sm);
     color: var(--text-secondary);
-    max-inline-size: 46rem;
     margin-block-start: var(--space-1);
+  }
+
+  .webDetails {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+
+  .webDetails summary {
+    cursor: pointer;
+    color: var(--text-primary);
+  }
+
+  .webDetails > p,
+  .webDetails .webGateReasons {
+    margin-block-start: var(--space-2);
   }
 
   .webGateReasons {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
     gap: var(--space-3);
   }
 

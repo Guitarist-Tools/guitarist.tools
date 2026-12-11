@@ -10,6 +10,7 @@ import {
   type T3kModel,
   type T3kTone,
 } from '../../audio/tone3000Client';
+import { useI18n } from '../../i18n/useI18n';
 import { Badge, Button } from '../ui/Primitives';
 import styles from './Tone3000Modal.module.css';
 
@@ -26,6 +27,7 @@ export function Tone3000ApiSettingsPanel({
   onSave,
   onCancel,
 }: ApiSettingsPanelProps) {
+  const { t } = useI18n();
   const pubKeyId = useId();
   const redirectId = useId();
   const keyHelpId = useId();
@@ -34,7 +36,7 @@ export function Tone3000ApiSettingsPanel({
   return (
     <form
       className={styles.settingsBox}
-      aria-label="TONE3000 OAuth settings"
+      aria-label={t('ui.toneAdvanced')}
       onSubmit={(e) => {
         e.preventDefault();
         if (isSecretKey) return;
@@ -42,14 +44,14 @@ export function Tone3000ApiSettingsPanel({
       }}
     >
       <div className={styles.settingsHead}>
-        <span className={styles.settingsTitle}>OAuth &amp; API Configuration</span>
+        <span className={styles.settingsTitle}>{t('ui.toneAdvanced')}</span>
         <span className={styles.settingsHint}>
-          Optional — leave defaults unless using a custom TONE3000 OAuth client.
+          {t('ui.oauthHint')}
         </span>
       </div>
       <div className={styles.settingsFields}>
         <div className={styles.settingsField}>
-          <label htmlFor={pubKeyId}>Publishable Key</label>
+          <label htmlFor={pubKeyId}>{t('ui.oauthKey')}</label>
           <input
             id={pubKeyId}
             type="text"
@@ -68,12 +70,12 @@ export function Tone3000ApiSettingsPanel({
             className={isSecretKey ? styles.fieldErrorText : styles.fieldHelpText}
           >
             {isSecretKey
-              ? 'Use a Publishable Key (t3k_pub_…), never a Secret Key (t3k_cs_…).'
-              : 'Public client ID starting with t3k_pub_…'}
+              ? t('ui.oauthSecret')
+              : 't3k_pub_…'}
           </span>
         </div>
         <div className={styles.settingsField}>
-          <label htmlFor={redirectId}>Redirect URI</label>
+          <label htmlFor={redirectId}>{t('ui.redirect')}</label>
           <input
             id={redirectId}
             type="text"
@@ -87,16 +89,16 @@ export function Tone3000ApiSettingsPanel({
             onChange={(e) => onChangeConfig({ ...config, redirectUri: e.target.value })}
           />
           <span className={styles.fieldHelpText}>
-            Use your OAuth callback URL, or &quot;auto&quot; on desktop if port 3001 is busy.
+            {t('ui.oauthCallback')}
           </span>
         </div>
       </div>
       <div className={styles.settingsActions}>
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
+          {t('common.cancel')}
         </Button>
         <Button type="submit" variant="primary" size="sm" disabled={isSecretKey}>
-          Save Settings
+          {t('ui.saveSettings')}
         </Button>
       </div>
     </form>
@@ -126,16 +128,16 @@ export function Tone3000SignInView({
   onSignIn,
   onCancelSignIn,
 }: SignInViewProps) {
+  const { t } = useI18n();
   return (
     <div className={styles.signInWrap}>
       <div className={styles.signInHero}>
         <div className={styles.signInBadgeIcon} aria-hidden="true">
           <span className="material-symbols-outlined">cloud_download</span>
         </div>
-        <h3 className={styles.signInTitle}>Connect to TONE3000</h3>
+        <h3 className={styles.signInTitle}>{t('ui.toneConnect')}</h3>
         <p className={styles.signInSubtitle}>
-          Sign in with your free TONE3000 account via OAuth PKCE to browse community NAM amp
-          captures &amp; Cabinet IRs, audition them live on your rig, and save favorites offline.
+          {t('ui.toneIntro')}
         </p>
 
         <div className={styles.featureStrip}>
@@ -144,8 +146,8 @@ export function Tone3000SignInView({
               search
             </span>
             <div>
-              <strong>Search &amp; Filter</strong>
-              <span>Amps, full rigs, pedals, NAM A2 &amp; .wav IRs</span>
+              <strong>{t('common.search')}</strong>
+              <span>{t('ui.gearList')}</span>
             </div>
           </div>
           <div className={styles.featureTile}>
@@ -153,8 +155,8 @@ export function Tone3000SignInView({
               hearing
             </span>
             <div>
-              <strong>Instant Live Audition</strong>
-              <span>Preview on your rig — reverts automatically on close</span>
+              <strong>{t('ui.tonePreview')}</strong>
+              <span>{t('ui.toneRevert')}</span>
             </div>
           </div>
           <div className={styles.featureTile}>
@@ -162,8 +164,8 @@ export function Tone3000SignInView({
               library_add_check
             </span>
             <div>
-              <strong>Offline Rig Library</strong>
-              <span>Save captures locally and sync them with your rigs</span>
+              <strong>{t('ui.toneLibrary')}</strong>
+              <span>{t('ui.toneSync')}</span>
             </div>
           </div>
         </div>
@@ -186,11 +188,11 @@ export function Tone3000SignInView({
             disabled={authBusy}
             onClick={() => void onSignIn()}
           >
-            {authBusy ? 'Waiting for Browser Sign-In…' : 'Sign In with TONE3000'}
+            {t(authBusy ? 'ui.toneWait' : 'ui.toneSignIn')}
           </Button>
           {authBusy && (
             <Button variant="secondary" icon="close" onClick={onCancelSignIn}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           )}
         </div>
@@ -203,7 +205,7 @@ export function Tone3000SignInView({
             aria-expanded={showSettings}
             onClick={onToggleSettings}
           >
-            {showSettings ? 'Hide OAuth Settings' : 'Advanced OAuth Settings'}
+            {t(showSettings ? 'ui.toneHide' : 'ui.toneAdvanced')}
           </Button>
         </div>
       </div>
@@ -298,6 +300,7 @@ export function Tone3000ToneDetail({
   onRevertAudition,
   onSaveModel,
 }: ToneDetailProps) {
+  const { t } = useI18n();
   const [expandedToneId, setExpandedToneId] = useState<number | null>(null);
 
   if (!tone) {
@@ -306,10 +309,9 @@ export function Tone3000ToneDetail({
         <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
           graphic_eq
         </span>
-        <p className={styles.emptyTitle}>Select a tone to inspect</p>
+        <p className={styles.emptyTitle}>{t('ui.toneSelect')}</p>
         <p className={styles.emptySub}>
-          Choose any capture from the list to audition its individual models live or save them into
-          your local rig library.
+          {t('ui.toneSelectHelp')}
         </p>
       </div>
     );
@@ -449,8 +451,7 @@ export function Tone3000ToneDetail({
           <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
             inventory_2
           </span>
-          <p className={styles.emptyTitle}>No downloadable models</p>
-          <p className={styles.emptySub}>This tone entry does not expose downloadable files.</p>
+          <p className={styles.emptyTitle}>{t('ui.noModels')}</p>
         </div>
       ) : (
         <ul className={styles.scrollList} aria-label="Available models">

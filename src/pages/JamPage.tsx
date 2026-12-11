@@ -43,6 +43,7 @@ import {
   type JamSessionSettings,
 } from '../jam/types';
 import { usePractice } from '../state/store';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './JamPage.module.css';
 
 export default function JamPage() {
@@ -65,16 +66,11 @@ function JamExperimentalGate({ onEnable }: { readonly onEnable: () => void }) {
   const navigate = useNavigate();
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('jam.kicker')}</span>
-          <div className={styles.titleRow}>
-            <h1 className={styles.title}>{t('jam.title')}</h1>
-            <Badge tone="info">{t('settings.experimental.badge')}</Badge>
-          </div>
-          <p className={styles.subtitle}>{t('jam.subtitle')}</p>
-        </div>
-      </header>
+      <PageHeader
+        title={t('jam.title')}
+        subtitle={t('jam.subtitle')}
+        badges={<Badge tone="info">{t('settings.experimental.badge')}</Badge>}
+      />
 
       <Card className={styles.setupCard}>
         <h2 className={styles.panelTitle}>{t('jam.experimentalGateTitle')}</h2>
@@ -367,29 +363,29 @@ function DesktopJamStudio() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('jam.kicker')}</span>
-          <div className={styles.titleRow}>
-            <h1 className={styles.title}>{t('jam.title')}</h1>
+      <PageHeader
+        title={t('jam.title')}
+        subtitle={t('jam.subtitle')}
+        badges={
+          <>
             <Badge tone="info">{t('settings.experimental.badge')}</Badge>
-            <Badge tone={isRunning ? 'success' : isReady ? 'accent' : 'neutral'}>
-              {isRunning
-                ? t('jam.badgeLive')
-                : starting
-                  ? t('jam.badgeLoading')
-                  : isReady
-                    ? t('jam.badgeReady')
-                    : status && !status.supported
-                      ? t('jam.desktopOnly')
-                      : t('jam.badgeSetupNeeded')}
-            </Badge>
-          </div>
-          <p className={styles.subtitle}>{t('jam.subtitle')}</p>
-        </div>
-
-        {isReady && (
-          <div className={styles.transportActions}>
+            {status && (
+              <Badge tone={isRunning ? 'success' : isReady ? 'accent' : 'neutral'}>
+                {isRunning
+                  ? t('jam.badgeLive')
+                  : starting
+                    ? t('jam.badgeLoading')
+                    : isReady
+                      ? t('jam.badgeReady')
+                      : !status.supported
+                        ? t('jam.desktopOnly')
+                        : t('jam.badgeSetupNeeded')}
+              </Badge>
+            )}
+          </>
+        }
+        actions={isReady && (
+          <>
             <Button
               variant={isRunning ? 'danger' : 'primary'}
               icon={isRunning ? 'stop' : 'play_arrow'}
@@ -411,9 +407,9 @@ function DesktopJamStudio() {
                 {t('jam.resetPhraseBtn')}
               </Button>
             )}
-          </div>
+          </>
         )}
-      </header>
+      />
 
       {!status ? (
         <Card className={styles.setupCard}>

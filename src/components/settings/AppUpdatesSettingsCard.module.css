@@ -11,7 +11,7 @@
     align-items: center;
     gap: var(--space-3);
     flex-wrap: wrap;
-    flex-shrink: 0;
+    max-inline-size: 100%;
   }
 
   .switchLabel {
@@ -21,6 +21,7 @@
     min-block-size: max(2rem, var(--target-size));
     cursor: pointer;
     user-select: none;
+    max-inline-size: 100%;
   }
 
   /* Accessible pill switch styling across Chromium, Firefox, and Safari/WebKit */
@@ -75,7 +76,7 @@
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     color: var(--text-primary);
-    min-inline-size: 4.5rem;
+    overflow-wrap: anywhere;
   }
 
   .statusRow {
@@ -91,6 +92,7 @@
   .statusText {
     font-size: var(--text-xs);
     color: var(--text-secondary);
+    overflow-wrap: anywhere;
   }
 
   .statusAccent {

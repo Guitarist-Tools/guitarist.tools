@@ -5,30 +5,6 @@
     gap: var(--space-5);
   }
 
-  .header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding-block-end: var(--space-4);
-    border-block-end: 1px solid var(--border-subtle);
-  }
-
-  .kicker {
-    display: inline-block;
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-medium);
-    color: var(--text-muted);
-    margin-block-end: 0.2rem;
-  }
-
-  .title {
-    font-size: var(--text-2xl);
-    letter-spacing: -0.025em;
-  }
-
   .subtitle {
     font-size: var(--text-sm);
     color: var(--text-secondary);
@@ -41,17 +17,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-  }
-
-  .namStatusBadge {
-    display: inline-flex;
-    justify-content: center;
-    min-inline-size: 8.4rem;
-    max-inline-size: 12rem;
-    text-align: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   /* Saved Rig Preset Bar */
@@ -331,10 +296,9 @@
   .chainStrip > span:last-child {
     flex-shrink: 1;
     min-inline-size: 0;
-    max-inline-size: 52%;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-inline-size: 60%;
+    text-align: end;
+    overflow-wrap: anywhere;
   }
 
   /* Dark Anodized Dual-Rail Studio Rack */
@@ -750,14 +714,6 @@
     text-overflow: ellipsis;
   }
 
-  .headerTitleGroup {
-    min-inline-size: 0;
-  }
-
-  .titleRow {
-    display: block;
-  }
-
   .phonePresetBar {
     display: flex;
     flex-direction: column;
@@ -812,44 +768,13 @@
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
-    .headerTitleGroup {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .titleRow {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-2);
-    }
 
     .page {
       gap: var(--space-3);
     }
 
-    .header {
-      flex-direction: column;
-      align-items: stretch;
-      gap: var(--space-2);
-      padding-block-end: var(--space-3);
-    }
-
-    .header .kicker,
-    .header .subtitle {
-      display: none;
-    }
-
-    .title {
-      font-size: var(--text-xl);
-    }
-
-    .namStatusBadge {
-      min-inline-size: auto;
-      max-inline-size: 10rem;
-    }
-
     .headerActions {
+      inline-size: 100%;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--space-2);
@@ -901,25 +826,10 @@
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
-    .header {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-      padding-block-end: var(--space-2);
-    }
-
-    .titleRow {
-      justify-content: flex-start;
-    }
-
-    .title {
-      font-size: var(--text-lg);
-    }
 
     .headerActions {
       display: inline-flex;
-      flex-wrap: nowrap;
-      flex-shrink: 0;
+      inline-size: auto;
     }
 
     .phonePresetBar {

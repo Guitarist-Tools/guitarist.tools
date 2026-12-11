@@ -5,43 +5,6 @@
     gap: var(--space-5);
   }
 
-  .header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--space-4);
-    padding-block-end: var(--space-4);
-    border-block-end: 1px solid var(--border-subtle);
-  }
-
-  .kicker {
-    display: inline-block;
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-medium);
-    color: var(--text-muted);
-    margin-block-end: 0.2rem;
-  }
-
-  .title {
-    font-size: var(--text-2xl);
-    letter-spacing: -0.025em;
-  }
-
-  .subtitle {
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    max-inline-size: 62ch;
-    margin-block-start: var(--space-1);
-  }
-
-  .headerActions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
   /* Two-pane Google-Drive-style layout */
   .driveLayout {
     display: grid;
@@ -770,27 +733,9 @@
       gap: var(--space-3);
     }
 
-    .header {
-      align-items: center;
-      flex-wrap: nowrap;
-      gap: var(--space-2);
-      padding-block-end: var(--space-3);
-    }
-
-    .kicker,
-    .subtitle,
     .dragHintTag,
     .driveSidebarHint {
       display: none;
-    }
-
-    .title {
-      font-size: var(--text-xl);
-    }
-
-    .headerActions {
-      flex-wrap: nowrap;
-      flex-shrink: 0;
     }
 
     .driveLayout {
@@ -867,14 +812,6 @@
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .page {
       gap: var(--space-2);
-    }
-
-    .header {
-      padding-block-end: var(--space-2);
-    }
-
-    .title {
-      font-size: var(--text-lg);
     }
 
     .folderGrid,

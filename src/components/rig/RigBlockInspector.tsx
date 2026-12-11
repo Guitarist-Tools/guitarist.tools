@@ -9,7 +9,6 @@ import {
   type GuitarPickupId,
   type PedalboardConfig,
 } from '../../domain/pedalboard';
-import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
@@ -99,11 +98,7 @@ export function RigBlockInspector({
                   : 'Speaker Cabinet Impulse Response (IR)'}
               </h2>
               <p className={styles.inspectorDesc}>
-                {isAmp
-                  ? getRuntimeCapabilities().isTone3000Available
-                    ? 'Select a bundled TONE3000 .nam amp capture, import custom .nam files, and shape gain, gate, EQ, and pickup voicing.'
-                    : 'Select a bundled .nam amp capture, import custom .nam files, and shape gain, gate, EQ, and pickup voicing.'
-                  : 'Pair your NAM amp head with a bundled .wav speaker cabinet IR or import your own impulse response.'}
+                {t(isAmp ? 'ui.ampHint' : 'ui.cabHint')}
               </p>
             </div>
           </div>

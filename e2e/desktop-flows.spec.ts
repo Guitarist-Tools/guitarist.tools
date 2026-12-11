@@ -21,7 +21,7 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     await page.waitForTimeout(250);
 
     // Verify Desktop-only cards rendered with data from Rust IPC commands
-    await expect(page.getByText('Desktop Data Folder & Portable Storage')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Data folder', exact: true })).toBeVisible();
     await expect(page.locator('input[value="/Users/test/GuitaristTools"]').first()).toBeVisible();
     await expect(page.getByText('HT-Demucs 6-Stem').first()).toBeVisible();
 
@@ -161,7 +161,7 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     await page.waitForTimeout(200);
 
     // Enable AI Jam Mode (Experimental)
-    const jamSwitch = page.getByRole('switch', { name: /AI Jam Mode \(Experimental\)/i });
+    const jamSwitch = page.getByRole('switch', { name: 'AI Jam', exact: true });
     await expect(jamSwitch).toBeVisible();
     await expect(jamSwitch).not.toBeChecked();
     await jamSwitch.click();
@@ -171,7 +171,7 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     const advancedSummary = page.locator('summary', { hasText: /Advanced Config/i });
     await expect(advancedSummary).toBeVisible();
     await advancedSummary.click();
-    const modelSelect = page.getByLabel(/AI Jam Model Variant/i);
+    const modelSelect = page.getByLabel(/^AI Jam model$/i);
     await expect(modelSelect).toBeVisible();
     await expect(modelSelect.locator('option')).toHaveCount(5);
     await expect(page.getByText('Magenta RealTime 3 — 8-bit Compact (8 Codebooks)').first()).toBeVisible();
@@ -187,9 +187,9 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     // Wait for debounced practice persistence then reload and confirm persistence
     await page.waitForTimeout(350);
     await page.reload();
-    await expect(page.getByRole('switch', { name: /AI Jam Mode \(Experimental\)/i })).toBeChecked();
+    await expect(page.getByRole('switch', { name: 'AI Jam', exact: true })).toBeChecked();
     await page.locator('summary', { hasText: /Advanced Config/i }).click();
-    await expect(page.getByLabel(/AI Jam Model Variant/i)).toHaveValue('magenta_mrt3_q4');
+    await expect(page.getByLabel(/^AI Jam model$/i)).toHaveValue('magenta_mrt3_q4');
 
     // Navigate to AI Jam Studio and verify selected 4-bit model carries over cleanly inside Advanced expander
     await gotoAppRoute(page, '#/jam');

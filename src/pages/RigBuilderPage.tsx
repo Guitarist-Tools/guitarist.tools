@@ -26,6 +26,7 @@ import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { showAppToast } from '../components/ui/AppToast';
 import { useIsPhone } from '../hooks/useIsPhone';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from '../components/rig/RigBuilder.module.css';
 
 export default function RigBuilderPage() {
@@ -137,7 +138,7 @@ export default function RigBuilderPage() {
     if (!activeSavedRig || activeSavedRig.isFactory) {
       showAppToast({
         tone: 'info',
-        message: 'Factory presets are read-only — use Save As New to create your own preset.',
+        message: t('rig.factoryReadOnly'),
       });
       return;
     }
@@ -175,7 +176,7 @@ export default function RigBuilderPage() {
       saveRigPreset(next);
       showAppToast({
         tone: 'success',
-        message: `Saved "${trimmed}" — synced with User Presets.`,
+        message: t('ui.savedRig', { name: trimmed }),
       });
     } finally {
       presetBusyRef.current = false;
@@ -225,7 +226,7 @@ export default function RigBuilderPage() {
       };
       saveRigPreset(next);
       setRigNameDraft(uniqueName);
-      showAppToast({ tone: 'success', message: `Created new user preset "${uniqueName}".` });
+      showAppToast({ tone: 'success', message: t('ui.savedRig', { name: uniqueName }) });
     } finally {
       presetBusyRef.current = false;
       setIsPresetBusy(false);
@@ -249,9 +250,7 @@ export default function RigBuilderPage() {
     URL.revokeObjectURL(url);
     showAppToast({
       tone: 'success',
-      message: isTone3000Available
-        ? `Exported "${exportName}.json" (with TONE3000 IDs).`
-        : `Exported "${exportName}.json".`,
+      message: t('ui.exportedFile', { file: `${slug}.json` }),
     });
   };
 
@@ -269,7 +268,7 @@ export default function RigBuilderPage() {
         : imported;
       saveRigPreset(finalPreset);
       setRigNameDraft(finalPreset.name);
-      showAppToast({ tone: 'success', message: `Imported preset "${finalPreset.name}".` });
+      showAppToast({ tone: 'success', message: t('rig.imported', { name: finalPreset.name }) });
     } catch (err) {
       showAppToast({
         tone: 'danger',
@@ -308,7 +307,7 @@ export default function RigBuilderPage() {
         setRigNameDraft(sameVoicingRemaining[0].name);
       }
       setConfirmDeleteOpen(false);
-      showAppToast({ tone: 'info', message: `Deleted user preset "${deletedName}".` });
+      showAppToast({ tone: 'info', message: t('rig.deleted', { name: deletedName }) });
     } finally {
       presetBusyRef.current = false;
       setIsPresetBusy(false);
@@ -330,10 +329,8 @@ export default function RigBuilderPage() {
   const presetSheetActions: MobileSheetAction[] = [
     {
       id: 'global-rig',
-      label: globalRigEnabled ? 'Use Globally: On (Tap to Turn Off)' : 'Use Rig Globally',
-      subtitle: globalRigEnabled
-        ? `Playing "${activeSavedRig?.name ?? 'Current Rig'}" across the entire app`
-        : 'Keep this rig active across Songs, Tabs, Exercises & Chords',
+      label: globalRigEnabled ? t('rig.globalOff') : t('rig.global'),
+      subtitle: globalRigEnabled ? activeSavedRig?.name : t('rig.globalHint'),
       icon: globalRigEnabled ? 'speaker' : 'public',
       tone: globalRigEnabled ? 'accent' : 'default',
       active: globalRigEnabled,
@@ -341,7 +338,7 @@ export default function RigBuilderPage() {
     },
     {
       id: 'catalog',
-      label: 'Browse Preset Catalog',
+      label: t('rig.catalogHint'),
       icon: 'library_music',
       onSelect: () => setPresetCatalogOpen(true),
     },
@@ -349,7 +346,7 @@ export default function RigBuilderPage() {
       ? [
           {
             id: 'tone3000',
-            label: 'Browse TONE3000…',
+            label: t('rig.browseTone'),
             icon: 'cloud_download',
             onSelect: () => setT3kModalOpen(true),
           },
@@ -383,13 +380,13 @@ export default function RigBuilderPage() {
     },
     {
       id: 'import',
-      label: 'Import Rig JSON',
+      label: t('rig.importJson'),
       icon: 'upload_file',
       onSelect: () => importInputRef.current?.click(),
     },
     {
       id: 'export',
-      label: 'Export Rig JSON',
+      label: t('rig.exportJson'),
       icon: 'download',
       onSelect: handleExportJson,
     },
@@ -408,93 +405,66 @@ export default function RigBuilderPage() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.headerTitleGroup}>
-          <span className={styles.kicker}>{t('rig.kicker')}</span>
-          <div className={styles.titleRow}>
-            <h1 className={styles.title}>{t('rig.title')}</h1>
-            {isPhone && (
-              <Badge
-                className={styles.namStatusBadge}
-                title={namStatus.message}
-                tone={
-                  namStatus.state === 'ready'
-                    ? 'success'
-                    : namStatus.state === 'error'
-                      ? 'danger'
-                      : namStatus.state === 'loading'
-                        ? 'accent'
-                        : 'neutral'
-                }
-              >
-                {namStatus.state === 'ready'
-                  ? t('rig.namActive')
+      <PageHeader
+        title={t('rig.title')}
+        subtitle={t('rig.subtitle')}
+        stackActionsOnPhone
+        badges={
+          <Badge
+            title={namStatus.message}
+            tone={
+              namStatus.state === 'ready'
+                ? 'success'
+                : namStatus.state === 'error'
+                  ? 'danger'
                   : namStatus.state === 'loading'
-                    ? t('common.loading')
-                    : namStatus.state === 'error'
-                      ? 'NAM Error'
-                      : t('rig.namReady')}
-              </Badge>
-            )}
-          </div>
-          <p className={styles.subtitle}>{t('rig.subtitle')}</p>
-        </div>
-
-        <div className={styles.headerActions}>
-          {!isPhone && (
-            <Badge
-              className={styles.namStatusBadge}
-              title={namStatus.message}
-              tone={
-                namStatus.state === 'ready'
-                  ? 'success'
-                  : namStatus.state === 'error'
-                    ? 'danger'
-                    : namStatus.state === 'loading'
-                      ? 'accent'
-                      : 'neutral'
-              }
-            >
-              {namStatus.state === 'ready'
-                ? t('rig.namActive')
-                : namStatus.state === 'loading'
-                  ? t('common.loading')
-                  : namStatus.state === 'error'
-                    ? 'NAM Error'
-                    : t('rig.namReady')}
-            </Badge>
-          )}
-          {isBassBoard ? (
-            <Button
-              variant="primary"
-              size="sm"
-              icon="graphic_eq"
-              onClick={() => engineRef.current?.auditionBassGroove()}
-            >
-              {t('rig.auditionBass')}
-            </Button>
-          ) : (
-            <>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="music_note"
-                onClick={() => engineRef.current?.auditionCleanChord()}
-              >
-                {t('rig.auditionChord')}
-              </Button>
+                    ? 'accent'
+                    : 'neutral'
+            }
+          >
+            {namStatus.state === 'ready'
+              ? t('rig.namActive')
+              : namStatus.state === 'loading'
+                ? t('common.loading')
+                : namStatus.state === 'error'
+                  ? 'NAM Error'
+                  : t('rig.namReady')}
+          </Badge>
+        }
+        actions={
+          <div className={styles.headerActions}>
+            {isBassBoard ? (
               <Button
                 variant="primary"
                 size="sm"
-                icon="electric_bolt"
-                onClick={() => engineRef.current?.auditionMetalRiff()}
+                icon="graphic_eq"
+                onClick={() => engineRef.current?.auditionBassGroove()}
               >
-                {t('rig.auditionRiff')}
+                {t('rig.auditionBass')}
               </Button>
-            </>
-          )}
-        </div>
-      </header>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="music_note"
+                  onClick={() => engineRef.current?.auditionCleanChord()}
+                >
+                  {t('rig.auditionChord')}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon="electric_bolt"
+                  onClick={() => engineRef.current?.auditionMetalRiff()}
+                >
+                  {t('rig.auditionRiff')}
+                </Button>
+              </>
+            )}
+          </div>
+        }
+      />
 
       <LiveInputPanel board={data.pedalboard} />
 
@@ -510,7 +480,7 @@ export default function RigBuilderPage() {
                   aria-label={t('rig.presets')}
                 >
                   {visibleUserRigs.length > 0 && (
-                    <optgroup label="User Presets">
+                    <optgroup label={t('rig.userPresets')}>
                       {visibleUserRigs.map((rig) => (
                         <option key={rig.id} value={rig.id}>
                           ★ {rig.name}
@@ -519,7 +489,7 @@ export default function RigBuilderPage() {
                     </optgroup>
                   )}
                   {visibleFactoryRigs.length > 0 && (
-                    <optgroup label="Factory Presets (Read-Only)">
+                    <optgroup label={t('rig.factoryPresets')}>
                       {visibleFactoryRigs.map((rig) => (
                         <option key={rig.id} value={rig.id}>
                           {rig.name}
@@ -533,7 +503,7 @@ export default function RigBuilderPage() {
                 variant="secondary"
                 size="sm"
                 icon="more_horiz"
-                aria-label="Preset actions"
+                aria-label={t('rig.presetActions')}
                 onClick={() => setPresetSheetOpen(true)}
               />
             </div>
@@ -549,11 +519,11 @@ export default function RigBuilderPage() {
                 onClick={handleToggleGlobalRig}
               >
                 <span className={styles.globalToggleLead}>
-                  <span>Use globally</span>
+                  <span>{t('rig.global')}</span>
                 </span>
                 <span className={styles.globalToggleTrailing} aria-hidden="true">
                   <span className={styles.globalToggleState}>
-                    {globalRigEnabled ? 'On' : 'Off'}
+                    {globalRigEnabled ? t('common.on') : t('common.off')}
                   </span>
                   <span className={styles.globalToggleTrack}>
                     <span className={styles.globalToggleThumb} />
@@ -568,7 +538,7 @@ export default function RigBuilderPage() {
                   type="text"
                   value={rigNameDraft}
                   aria-label={t('rig.rigName')}
-                  placeholder="Rig name…"
+                  placeholder={t('rig.rigName')}
                   onChange={(e) => setRigNameDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -615,7 +585,7 @@ export default function RigBuilderPage() {
                       onChange={(e) => handleSelectRig(e.target.value)}
                     >
                       {visibleUserRigs.length > 0 && (
-                        <optgroup label="User Presets">
+                        <optgroup label={t('rig.userPresets')}>
                           {visibleUserRigs.map((rig) => (
                             <option key={rig.id} value={rig.id}>
                               ★ {rig.name}
@@ -624,7 +594,7 @@ export default function RigBuilderPage() {
                         </optgroup>
                       )}
                       {visibleFactoryRigs.length > 0 && (
-                        <optgroup label="Factory Presets (Read-Only)">
+                        <optgroup label={t('rig.factoryPresets')}>
                           {visibleFactoryRigs.map((rig) => (
                             <option key={rig.id} value={rig.id}>
                               {rig.name}
@@ -640,10 +610,10 @@ export default function RigBuilderPage() {
                   variant="secondary"
                   size="sm"
                   icon="library_music"
-                  title="Browse, search, and preview all saved rig presets"
+                  title={t('rig.catalogHint')}
                   onClick={() => setPresetCatalogOpen(true)}
                 >
-                  Catalog
+                  {t('rig.catalog')}
                 </Button>
 
                 {isTone3000Available && (
@@ -651,8 +621,8 @@ export default function RigBuilderPage() {
                     variant="secondary"
                     size="sm"
                     icon="cloud_download"
-                    aria-label="Browse TONE3000 library"
-                    title="Browse and audition community NAM full rigs, amp captures, and cabinet IRs from TONE3000"
+                    aria-label={t('rig.browseTone')}
+                    title={t('rig.browseTone')}
                     onClick={() => setT3kModalOpen(true)}
                   >
                     TONE3000…
@@ -666,14 +636,10 @@ export default function RigBuilderPage() {
                   className={`${styles.globalToggleBtn} ${
                     globalRigEnabled ? styles.globalToggleBtnActive : ''
                   }`}
-                  title={
-                    globalRigEnabled
-                      ? 'Playing this rig globally across every page (click to turn off)'
-                      : 'Keep this rig playing live globally across Songs, Tabs, Exercises, and Chords'
-                  }
+                  title={globalRigEnabled ? t('rig.globalOff') : t('rig.globalHint')}
                   onClick={handleToggleGlobalRig}
                 >
-                  <span>Use globally</span>
+                  <span>{t('rig.global')}</span>
                   <span className={styles.globalToggleTrack} aria-hidden="true">
                     <span className={styles.globalToggleThumb} />
                   </span>
@@ -710,8 +676,8 @@ export default function RigBuilderPage() {
                   disabled={!canOverwriteActiveRig || isPresetBusy}
                   title={
                     canOverwriteActiveRig
-                      ? `Overwrite user preset "${activeSavedRig?.name}"`
-                      : 'Factory presets are read-only — use Save As New'
+                      ? t('rig.overwrite', { name: activeSavedRig?.name ?? '' })
+                      : t('rig.factoryReadOnly')
                   }
                   onClick={() => void handleSaveCurrent()}
                 >
@@ -731,10 +697,10 @@ export default function RigBuilderPage() {
                   size="sm"
                   icon="upload_file"
                   disabled={isPresetBusy}
-                  title="Import a Rig Preset JSON (compatible with standalone rig)"
+                  title={t('rig.importJson')}
                   onClick={() => importInputRef.current?.click()}
                 >
-                  Import
+                  {t('common.import')}
                 </Button>
                 <Button
                   variant="secondary"
@@ -742,23 +708,19 @@ export default function RigBuilderPage() {
                   icon="download"
                   title={
                     isTone3000Available
-                      ? 'Export Rig Preset JSON (embeds TONE3000 IDs)'
-                      : 'Export Rig Preset JSON'
+                      ? `${t('rig.exportJson')} (${t('rig.withIds')})`
+                      : t('rig.exportJson')
                   }
                   onClick={handleExportJson}
                 >
-                  Export
+                  {t('common.export')}
                 </Button>
                 <Button
                   variant="danger"
                   size="sm"
                   icon="delete"
                   disabled={!canDeleteActiveRig || isPresetBusy}
-                  title={
-                    canDeleteActiveRig
-                      ? 'Delete this user preset'
-                      : 'Factory presets cannot be deleted'
-                  }
+                  title={canDeleteActiveRig ? t('rig.deleteRig') : t('rig.cannotDelete')}
                   onClick={() => setConfirmDeleteOpen(true)}
                 >
                   {t('common.delete')}
@@ -773,7 +735,7 @@ export default function RigBuilderPage() {
           accept=".json,application/json"
           className="sr-only"
           tabIndex={-1}
-          aria-label="Import Rig Preset JSON file"
+          aria-label={t('rig.importJson')}
           onChange={(e) => {
             void handleImportJson(e.target.files?.[0] ?? null);
             e.target.value = '';
@@ -872,8 +834,8 @@ export default function RigBuilderPage() {
         }
       >
         <p className={styles.subtitle}>
-          {t('rig.deleteConfirmLead')} <strong>{activeSavedRig?.name}</strong>?{' '}
-          {t('rig.deleteConfirmWarning')}
+          {t('ui.deleteItem', { name: activeSavedRig?.name ?? '' })}{' '}
+          {t('ui.deleteWarning')}
         </p>
       </ModalDialog>
     </div>

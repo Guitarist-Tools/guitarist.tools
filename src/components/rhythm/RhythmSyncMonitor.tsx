@@ -495,6 +495,14 @@ export function RhythmSyncMonitor({
   });
   const exerciseStats = getExerciseStats(pattern.linkedExerciseId, data.bpmLogs);
   const isConnected = inputSnap.status === 'connected';
+  const inputHint = isConnected
+    ? [
+        inputSnap.engineMode === 'worklet' ? 'AudioWorklet 2.7 ms' : 'Analyser',
+        `${(inputSnap.sampleRate / 1000).toFixed(1)} kHz`,
+        `${inputSnap.detectedChannelCount} ch`,
+        ...(inputSnap.hardwareLatencyMs > 0 ? [`OS ~${inputSnap.hardwareLatencyMs} ms`] : []),
+      ].join(' · ')
+    : t('rhythm.connectHint');
   const gatePercent = Math.min(100, Math.round((inputSnap.threshold / 0.25) * 100));
 
   return (
@@ -505,14 +513,14 @@ export function RhythmSyncMonitor({
             <div className={styles.badges}>
               <Badge tone="accent">{t('rhythm.liveBadge')}</Badge>
               <Badge tone="neutral">{t('rhythm.goalBpm', { bpm: pattern.graduationBpm })}</Badge>
-              {exerciseStats.bestBpm && <Badge tone="success">PB {exerciseStats.bestBpm} BPM</Badge>}
+              {exerciseStats.bestBpm && <Badge tone="success">{t('stats.kpi.pb')} {exerciseStats.bestBpm} BPM</Badge>}
             </div>
             <h2 className={styles.patternTitle}>{pattern.title}</h2>
             <p className={styles.patternSub}>{pattern.subtitle}</p>
           </div>
 
           <SegmentedControl<RhythmPatternId>
-            ariaLabel="Rhythm pattern"
+            ariaLabel={t('rhythm.pattern')}
             value={patternId}
             onChange={handleSelectPattern}
             options={RHYTHM_PATTERNS.map((p) => ({ value: p.id, label: p.shortLabel }))}
@@ -525,18 +533,7 @@ export function RhythmSyncMonitor({
           <div className={styles.cardTop}>
             <div className={styles.cardHeadCopy}>
               <h3 className={styles.cardHeading}>{t('rhythm.guitarInput')}</h3>
-              <p
-                className={styles.cardHint}
-                title={
-                  isConnected
-                    ? `${inputSnap.engineMode === 'worklet' ? 'AudioWorklet 2.7ms' : 'Analyser'} · ${(inputSnap.sampleRate / 1000).toFixed(1)}kHz · ${inputSnap.detectedChannelCount}ch${inputSnap.hardwareLatencyMs > 0 ? ` · OS ~${inputSnap.hardwareLatencyMs}ms` : ''}`
-                    : 'Connect USB-C interface (e.g. Fractal AM4) or mic to view live waveform.'
-                }
-              >
-                {isConnected
-                  ? `${inputSnap.engineMode === 'worklet' ? 'AudioWorklet 2.7ms' : 'Analyser'} · ${(inputSnap.sampleRate / 1000).toFixed(1)}kHz · ${inputSnap.detectedChannelCount}ch${inputSnap.hardwareLatencyMs > 0 ? ` · OS ~${inputSnap.hardwareLatencyMs}ms` : ''}`
-                  : t('rhythm.connectHint')}
-              </p>
+              <p className={styles.cardHint} title={inputHint}>{inputHint}</p>
             </div>
             <Button
               variant={isConnected ? 'secondary' : 'primary'}
@@ -570,8 +567,8 @@ export function RhythmSyncMonitor({
           </div>
 
           <MobileDisclosure
-            label="Audio & Gate Settings"
-            summaryHint={`Gate ${Math.round(inputSnap.threshold * 1000)} · ${inputSnap.latencyMs > 0 ? '+' : ''}${inputSnap.latencyMs}ms`}
+            label={t('rhythm.audioGate')}
+            summaryHint={`${t('rig.live.gate')} ${Math.round(inputSnap.threshold * 1000)} · ${inputSnap.latencyMs > 0 ? '+' : ''}${inputSnap.latencyMs} ms`}
             icon="tune"
           >
             <div className={styles.mobileDisclosureStack}>
@@ -587,7 +584,7 @@ export function RhythmSyncMonitor({
                   ) : (
                     inputSnap.devices.map((d, i) => (
                       <option key={d.deviceId || i} value={d.deviceId}>
-                        {d.label || `Audio Input ${i + 1}`}
+                        {d.label || `${t('rig.live.input')} ${i + 1}`}
                       </option>
                     ))
                   )}
@@ -596,7 +593,7 @@ export function RhythmSyncMonitor({
 
               {isConnected && inputSnap.detectedChannelCount >= 2 && (
                 <label className={styles.inlineField}>
-                  <span>Input Channel</span>
+                  <span>{t('rhythm.channel')}</span>
                   <select
                     value={inputSnap.channelMode}
                     onChange={(e) => rhythmInput.setChannelMode(e.target.value as WebInputChannelMode)}
@@ -616,6 +613,7 @@ export function RhythmSyncMonitor({
                     <span>{t('rhythm.pickSensitivity')}</span>
                     <span className="mono-tabular">{Math.round(inputSnap.threshold * 1000)}</span>
                   </div>
+                  <span className={styles.calHint}>{t('rhythm.lowerGate')}</span>
                   <input
                     type="range"
                     min={0.01}
@@ -697,10 +695,10 @@ export function RhythmSyncMonitor({
 
           <div className={styles.bpmRow}>
             <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm - 5)}>
+              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 5 })} onClick={() => updateBpm(bpm - 5)}>
                 −5
               </button>
-              <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm - 1)}>
+              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.slower', { bpm: 1 })} onClick={() => updateBpm(bpm - 1)}>
                 −1
               </button>
             </div>
@@ -711,10 +709,10 @@ export function RhythmSyncMonitor({
             </div>
 
             <div className={styles.nudgePair}>
-              <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm + 1)}>
+              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 1 })} onClick={() => updateBpm(bpm + 1)}>
                 +1
               </button>
-              <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm + 5)}>
+              <button type="button" className={styles.nudgeBtn} aria-label={t('rhythm.faster', { bpm: 5 })} onClick={() => updateBpm(bpm + 5)}>
                 +5
               </button>
             </div>
@@ -726,12 +724,12 @@ export function RhythmSyncMonitor({
             max={240}
             value={bpm}
             onChange={(e) => updateBpm(Number(e.target.value))}
-            aria-label="Tempo slider"
+            aria-label={`${t('common.tempo')} (BPM)`}
           />
 
           <MobileDisclosure
-            label="Click & Speed Ramp"
-            summaryHint={`${clickSubdivision} click`}
+            label={t('rhythm.clickSettings')}
+            summaryHint={`${clickSubdivision} ${t('metronome.click')}`}
             icon="speed"
           >
             <div className={styles.mobileDisclosureStack}>
@@ -813,7 +811,7 @@ export function RhythmSyncMonitor({
 
         <RhythmSyncCanvas pattern={pattern} stateRef={canvasStateRef} isActive={isPlaying} />
 
-        <div className={styles.stepGrid} aria-label="16th-note bar rhythm pattern">
+        <div className={styles.stepGrid} aria-label={t('rhythm.meterStep')}>
           {Array.from({ length: SLOTS_PER_BAR }, (_, slot) => {
             const isTarget = isTargetSlot(pattern, slot);
             const isCurrent = isPlaying && activeSlot === slot;

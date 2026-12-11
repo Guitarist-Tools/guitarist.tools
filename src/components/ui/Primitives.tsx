@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './Primitives.module.css';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -75,6 +76,7 @@ export function ProgressBar({
   tone?: 'accent' | 'success';
   label?: string;
 }) {
+  const { t } = useI18n();
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
   return (
     <div
@@ -83,7 +85,7 @@ export function ProgressBar({
       aria-valuenow={clamped}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-label={label ?? 'Progress'}
+      aria-label={label ?? t('ui.progress')}
     >
       <div className={`${styles.progressFill} ${styles[`fill_${tone}`]}`} style={{ inlineSize: `${clamped}%` }} />
     </div>
@@ -184,6 +186,7 @@ export function ModalDialog({
   dialogClassName?: string;
   dismissible?: boolean;
 }) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -279,7 +282,7 @@ export function ModalDialog({
               onClick={() => {
                 if (dismissible) onClose();
               }}
-              aria-label="Close dialog"
+              aria-label={t('ui.closeDialog')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 close

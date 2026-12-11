@@ -34,7 +34,6 @@
     font-size: var(--text-sm);
     color: var(--text-secondary);
     margin-block-start: var(--space-1);
-    max-inline-size: 40rem;
   }
 
   .controlGrid {
@@ -519,7 +518,7 @@
     }
 
     .patternSub,
-    .cardHint {
+    .scopeCard .cardHint {
       display: none;
     }
 

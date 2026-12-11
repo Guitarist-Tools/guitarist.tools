@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useI18n } from '../../i18n/useI18n';
 import { Badge, Card } from '../ui/Primitives';
+import { PageHeader } from '../ui/PageHeader';
 import styles from '../../pages/TrackExtractionPage.module.css';
 
 const RELEASES_URL = 'https://github.com/Guitarist-Tools/guitarist.tools/releases/latest';
@@ -14,17 +15,16 @@ export function JamModeWebGate() {
   const { t } = useI18n();
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('jam.kicker')}</span>
-          <h1 className={styles.title}>{t('jam.title')}</h1>
-          <p className={styles.subtitle}>{t('jam.subtitle')}</p>
-        </div>
-        <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
-          <Badge tone="info">{t('settings.experimental.badge')}</Badge>
-          <Badge tone="info">{t('jam.desktopOnly')}</Badge>
-        </div>
-      </header>
+      <PageHeader
+        title={t('jam.title')}
+        subtitle={t('jam.subtitle')}
+        badges={
+          <>
+            <Badge tone="info">{t('settings.experimental.badge')}</Badge>
+            <Badge tone="info">{t('jam.desktopOnly')}</Badge>
+          </>
+        }
+      />
 
       <Card className={styles.webGateCard}>
         <div className={styles.webGateHeader}>
@@ -37,22 +37,25 @@ export function JamModeWebGate() {
           </div>
         </div>
 
-        <div className={styles.webGateReasons}>
-          <div className={styles.webGateReason}>
-            <strong>{t('jam.webGateReason1Title')}</strong>
-            <p>{t('jam.webGateReason1Body')}</p>
-          </div>
+        <details className={styles.webDetails}>
+          <summary>{t('songs.technicalDetails')}</summary>
+          <div className={styles.webGateReasons}>
+            <div className={styles.webGateReason}>
+              <strong>{t('jam.webGateReason1Title')}</strong>
+              <p>{t('jam.webGateReason1Body')}</p>
+            </div>
 
-          <div className={styles.webGateReason}>
-            <strong>{t('jam.webGateReason2Title')}</strong>
-            <p>{t('jam.webGateReason2Body')}</p>
-          </div>
+            <div className={styles.webGateReason}>
+              <strong>{t('jam.webGateReason2Title')}</strong>
+              <p>{t('jam.webGateReason2Body')}</p>
+            </div>
 
-          <div className={styles.webGateReason}>
-            <strong>{t('jam.webGateReason3Title')}</strong>
-            <p>{t('jam.webGateReason3Body')}</p>
+            <div className={styles.webGateReason}>
+              <strong>{t('jam.webGateReason3Title')}</strong>
+              <p>{t('jam.webGateReason3Body')}</p>
+            </div>
           </div>
-        </div>
+        </details>
 
         <div className={styles.webGateActions}>
           <a

@@ -1,4 +1,5 @@
 import type { BpmLogEntry } from '../../domain/types';
+import { useI18n } from '../../i18n/useI18n';
 
 /** Lightweight SVG sparkline visualizing BPM progression history for an exercise. */
 export function BpmSparkline({
@@ -8,6 +9,7 @@ export function BpmSparkline({
   entries: readonly BpmLogEntry[];
   targetBpm?: number;
 }) {
+  const { t } = useI18n();
   if (entries.length < 2) return null;
   const recent = entries.slice(-12);
   const values = recent.map((e) => e.bpm);
@@ -33,7 +35,7 @@ export function BpmSparkline({
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      aria-label={`BPM trend from ${recent[0]!.bpm} to ${recent[recent.length - 1]!.bpm}`}
+      aria-label={t('ui.bpmTrend', { from: recent[0]!.bpm, to: recent[recent.length - 1]!.bpm })}
       style={{ overflow: 'visible' }}
     >
       {targetY !== null && (

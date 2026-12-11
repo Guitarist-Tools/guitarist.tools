@@ -245,7 +245,7 @@ export function NamAmpPanel({
                 .
               </>
             ) : (
-              ' Import local .nam files or sync saved rigs from your computer.'
+              ` ${t('ui.syncRigs')}`
             )}
           </p>
 
@@ -463,9 +463,7 @@ export function NamAmpPanel({
             </div>
           ) : (
             <div className={styles.cabBypassNotice}>
-              <span>
-                Speaker cabinet convolution is bypassed — ideal for Full-Rig (Amp+Cab) <code>.nam</code> captures.
-              </span>
+              <span>{t('ui.cabBypass')}</span>
               <Button
                 variant="secondary"
                 size="sm"
@@ -508,13 +506,10 @@ export function NamAmpPanel({
         }
       >
         <p className={styles.namHint}>
-          {t('rig.deleteConfirmLead')}{' '}
-          <strong>
-            {pendingDelete?.kind === 'nam'
-              ? pendingDelete.profile.name
-              : pendingDelete?.ir.name}
-          </strong>
-          ? {t('rig.deleteConfirmWarning')}
+          {t('ui.deleteItem', {
+            name: pendingDelete?.kind === 'nam' ? pendingDelete.profile.name : pendingDelete?.ir.name ?? '',
+          })}{' '}
+          {t('ui.deleteWarning')}
         </p>
       </ModalDialog>
     </div>

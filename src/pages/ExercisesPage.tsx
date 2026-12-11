@@ -11,11 +11,10 @@ import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
 import { NativeCoreAudioSync } from '../components/rhythm/NativeCoreAudioSync';
 import { CallResponseDrill } from '../components/rhythm/CallResponseDrill';
 import { RhythmSyncMonitor } from '../components/rhythm/RhythmSyncMonitor';
-import { Card } from '../components/ui/Primitives';
+import { Badge, Card } from '../components/ui/Primitives';
 import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { EXERCISE_MAP } from '../data/exercises';
 import {
-  EXERCISE_CATEGORIES,
   getGroupedInteractiveExercisesForMode,
   INTERACTIVE_EXERCISES,
   parseRhythmPatternParam,
@@ -28,6 +27,7 @@ import type { TranslationKey } from '../i18n/locales/en';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './ExercisesPage.module.css';
 
 const CATEGORY_KEYS: Readonly<Record<ExerciseCategoryId, TranslationKey>> = {
@@ -190,8 +190,6 @@ export default function ExercisesPage() {
   const grouped = useMemo(() => getGroupedInteractiveExercisesForMode(mode), [mode]);
   const activeSpec =
     INTERACTIVE_EXERCISES.find((ex) => ex.id === activeTab) ?? INTERACTIVE_EXERCISES[0]!;
-  const activeCategory =
-    EXERCISE_CATEGORIES.find((c) => c.id === activeSpec.category) ?? EXERCISE_CATEGORIES[0]!;
 
   const handleTabChange = (nextTab: ExerciseTabId) => {
     updateExercisePrefs('exercisesNav', { lastTab: nextTab });
@@ -232,33 +230,6 @@ export default function ExercisesPage() {
 
   return (
     <div className={`${styles.shell} ${railCollapsed ? styles.shellRailCollapsed : ''}`}>
-      {/* Compact mobile / narrow-screen grouped selector */}
-      <div className={styles.mobileBar}>
-        <label className={styles.mobilePicker}>
-          <span className="sr-only">{t('exercises.title')}</span>
-          <select
-            value={activeTab}
-            onChange={(e) => handleTabChange(e.target.value as ExerciseTabId)}
-            aria-label={t('exercises.title')}
-          >
-            {grouped.map(({ category, exercises }) => (
-              <optgroup key={category.id} label={t(CATEGORY_KEYS[category.id])}>
-                {exercises.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {t(EXERCISE_LABEL_KEYS[ex.id])}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-            {outsideCurrentMode && (
-              <optgroup label={t('exercises.outsideMode.group')}>
-                <option value={activeSpec.id}>{t(EXERCISE_LABEL_KEYS[activeSpec.id])}</option>
-              </optgroup>
-            )}
-          </select>
-        </label>
-      </div>
-
       {/* Scalable categorized desktop sidebar rail */}
       {!railCollapsed && (
         <aside className={styles.rail} aria-label={t('exercises.title')}>
@@ -309,30 +280,54 @@ export default function ExercisesPage() {
 
       {/* Active exercise workspace */}
       <div className={styles.main}>
-        <header className={styles.header}>
-          <div className={styles.headerTop}>
-            {railCollapsed && (
-              <button
-                type="button"
-                className={styles.railExpandBtn}
-                onClick={() => setRailCollapsed(false)}
-                aria-label={t('exercises.title')}
-                title={t('exercises.title')}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  left_panel_open
-                </span>
-                <span>{t('exercises.title')}</span>
-              </button>
-            )}
-            <span className={styles.kicker}>
-              {t(CATEGORY_KEYS[activeCategory.id])} ·{' '}
+        <PageHeader
+          title={t(EXERCISE_LABEL_KEYS[activeSpec.id])}
+          subtitle={t(EXERCISE_DESC_KEYS[activeSpec.id])}
+          badges={
+            <Badge tone="neutral">
               {isDesktopApp ? t('exercises.badge.lowLatency') : t('exercises.badge.realTimeMic')}
-            </span>
-          </div>
-          <h1 className={styles.title}>{t(EXERCISE_LABEL_KEYS[activeSpec.id])}</h1>
-          <p className={styles.subtitle}>{t(EXERCISE_DESC_KEYS[activeSpec.id])}</p>
-        </header>
+            </Badge>
+          }
+          leading={
+            <>
+              <select
+                className={styles.mobilePicker}
+                value={activeTab}
+                onChange={(e) => handleTabChange(e.target.value as ExerciseTabId)}
+                aria-label={t('exercises.title')}
+              >
+                {grouped.map(({ category, exercises }) => (
+                  <optgroup key={category.id} label={t(CATEGORY_KEYS[category.id])}>
+                    {exercises.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        {t(EXERCISE_LABEL_KEYS[ex.id])}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                {outsideCurrentMode && (
+                  <optgroup label={t('exercises.outsideMode.group')}>
+                    <option value={activeSpec.id}>{t(EXERCISE_LABEL_KEYS[activeSpec.id])}</option>
+                  </optgroup>
+                )}
+              </select>
+              {railCollapsed && (
+                <button
+                  type="button"
+                  className={styles.railExpandBtn}
+                  onClick={() => setRailCollapsed(false)}
+                  aria-label={t('exercises.title')}
+                  title={t('exercises.title')}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    left_panel_open
+                  </span>
+                  <span>{t('exercises.title')}</span>
+                </button>
+              )}
+            </>
+          }
+        />
 
         {outsideCurrentMode && (
           <p className={styles.outsideModeBanner} role="status">

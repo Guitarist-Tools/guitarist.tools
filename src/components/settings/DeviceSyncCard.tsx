@@ -237,7 +237,7 @@ export function DeviceSyncCard({
     const targetPin = (overridePin ?? pinInput).trim();
     if (!targetHost) return;
     if (!isNative) {
-      setError('Install the iOS or Desktop app to pair over local Wi-Fi.');
+      setError(t('sync.nativeOnly'));
       return;
     }
     setBusyAction('pair');
@@ -248,7 +248,7 @@ export function DeviceSyncCard({
       setPinInput('');
       showAppToast({
         tone: 'success',
-        message: `Paired with ${next.pairedDeviceName ?? 'your computer'}!`,
+        message: t('sync.paired', { name: next.pairedDeviceName ?? t('common.desktop') }),
       });
       const [songs, rigs] = await Promise.all([
         listRemoteSongs().catch(() => []),
@@ -278,7 +278,7 @@ export function DeviceSyncCard({
       setStatus(next);
       setRemoteSongs([]);
       setRemoteRigs([]);
-      showAppToast({ tone: 'info', message: 'Unpaired from computer.' });
+      showAppToast({ tone: 'info', message: t('sync.unpaired') });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -304,7 +304,7 @@ export function DeviceSyncCard({
       await refreshStatus();
       showAppToast({
         tone: 'success',
-        message: `Two-way sync complete (${formatSyncSummary(result.summary, result.pushedSummary)})`,
+        message: formatSyncSummary(result.summary, result.pushedSummary, t),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -321,7 +321,7 @@ export function DeviceSyncCard({
       setSongProgress(null);
       await refreshStatus();
       onSongsSynced?.(downloaded);
-      showAppToast({ tone: 'success', message: `Synced "${song.title}" for offline playback.` });
+      showAppToast({ tone: 'success', message: t('sync.songAvailable', { name: song.title }) });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setSongProgress(null);
@@ -337,7 +337,7 @@ export function DeviceSyncCard({
       await deleteSyncedSong(song.id);
       await refreshStatus();
       onSongsSynced?.();
-      showAppToast({ tone: 'info', message: `Removed "${song.title}" from this device.` });
+      showAppToast({ tone: 'info', message: t('sync.songRemoved', { name: song.title }) });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -348,7 +348,7 @@ export function DeviceSyncCard({
   const handleSyncAllSongs = async () => {
     const unsynced = remoteSongs.filter((s) => !s.syncedLocally);
     if (unsynced.length === 0) {
-      showAppToast({ tone: 'info', message: 'All computer songs are already synced.' });
+      showAppToast({ tone: 'info', message: t('sync.allSongsSynced') });
       return;
     }
     setBusyAction('songs-all');
@@ -362,7 +362,7 @@ export function DeviceSyncCard({
       await refreshStatus();
       showAppToast({
         tone: 'success',
-        message: `Synced ${unsynced.length} song${unsynced.length === 1 ? '' : 's'} to this device.`,
+        message: t('sync.songsSynced', { count: unsynced.length }),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -378,7 +378,7 @@ export function DeviceSyncCard({
     try {
       await downloadRemoteRig(rig.id);
       await refreshStatus();
-      showAppToast({ tone: 'success', message: `Synced rig "${rig.name}" to this device.` });
+      showAppToast({ tone: 'success', message: t('sync.rigAvailable', { name: rig.name }) });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -389,7 +389,7 @@ export function DeviceSyncCard({
   const handleSyncAllRigs = async () => {
     const unsynced = remoteRigs.filter((r) => !r.syncedLocally);
     if (unsynced.length === 0) {
-      showAppToast({ tone: 'info', message: 'All computer rigs are already synced.' });
+      showAppToast({ tone: 'info', message: t('sync.allRigsSynced') });
       return;
     }
     setBusyAction('rigs-all');
@@ -401,7 +401,7 @@ export function DeviceSyncCard({
       await refreshStatus();
       showAppToast({
         tone: 'success',
-        message: `Synced ${unsynced.length} rig${unsynced.length === 1 ? '' : 's'} to this device.`,
+        message: t('sync.rigsSynced', { count: unsynced.length }),
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -451,7 +451,7 @@ export function DeviceSyncCard({
       </span>
       <span className={styles.syncResultText}>
         {lastSyncLabel ? `${lastSyncLabel} · ` : ''}
-        {formatSyncSummary(lastSyncResult.summary, lastSyncResult.pushedSummary)}
+        {formatSyncSummary(lastSyncResult.summary, lastSyncResult.pushedSummary, t)}
       </span>
     </div>
   ) : null;
@@ -530,7 +530,7 @@ export function DeviceSyncCard({
                   </div>
                 ) : (
                   <span className={styles.subtitle}>
-                    Device paired! Click &ldquo;{t('sync.newPin')}&rdquo; to pair another phone.
+                    {t('sync.pairAnother', { action: t('sync.newPin') })}
                   </span>
                 )}
                 <div className={styles.addrRow}>
@@ -539,8 +539,8 @@ export function DeviceSyncCard({
                 </div>
                 {status.pairedClients.length > 0 && (
                   <span className={styles.subtitle}>
-                    Paired: {status.pairedClients.join(', ')}
-                    {lastSyncLabel ? ` · Last sync ${lastSyncLabel}` : ''}
+                    {t('sync.paired', { name: status.pairedClients.join(', ') })}
+                    {lastSyncLabel ? ` · ${t('sync.lastSync', { time: lastSyncLabel })}` : ''}
                   </span>
                 )}
               </div>
@@ -557,11 +557,11 @@ export function DeviceSyncCard({
               <div className={styles.pairedBanner}>
                 <div className={styles.pairedMeta}>
                   <span className={styles.pairedName}>
-                    {status.pairedDeviceName ?? 'Desktop Computer'}
+                    {status.pairedDeviceName ?? t('common.desktop')}
                   </span>
                   <span className={styles.pairedSub}>
                     {status.pairedHost}
-                    {lastSyncLabel ? ` · Synced ${lastSyncLabel}` : ''}
+                    {lastSyncLabel ? ` · ${t('sync.lastSync', { time: lastSyncLabel })}` : ''}
                   </span>
                 </div>
                 <Button
@@ -592,7 +592,7 @@ export function DeviceSyncCard({
                   disabled={busyAction !== null}
                   onClick={() => void refreshStatus()}
                 >
-                  {t('sync.refreshSongs')}
+                  {t('settings.refresh')}
                 </Button>
               </div>
 
@@ -624,7 +624,7 @@ export function DeviceSyncCard({
                       percent={Math.round(
                         (songProgress.completedFiles / Math.max(1, songProgress.totalFiles)) * 100,
                       )}
-                      label={`${songProgress.songTitle} download progress`}
+                      label={t('settings.models.download', { name: songProgress.songTitle })}
                     />
                   </div>
                 )}
@@ -644,7 +644,7 @@ export function DeviceSyncCard({
                             </span>
                             <span className={styles.songMeta}>
                               {song.artist ? `${song.artist} · ` : ''}
-                              {song.stemCount} stems · {formatStorageBytes(song.totalBytes)}
+                              {t('sync.stems', { count: song.stemCount })} · {formatStorageBytes(song.totalBytes)}
                             </span>
                           </div>
                           {song.syncedLocally ? (
@@ -655,7 +655,7 @@ export function DeviceSyncCard({
                                 size="sm"
                                 icon="delete_outline"
                                 disabled={busyAction !== null}
-                                aria-label={`Remove ${song.title} from this device`}
+                                aria-label={t('sync.removeSong', { name: song.title })}
                                 onClick={() => void handleRemoveSyncedSong(song)}
                               />
                             </div>
@@ -677,9 +677,7 @@ export function DeviceSyncCard({
                 )}
                 {routineUnsyncedCount > 0 && (
                   <p className={styles.subtitle}>
-                    {routineUnsyncedCount === 1
-                      ? t('sync.routineSongsHintOne')
-                      : t('sync.routineSongsHint', { count: routineUnsyncedCount })}
+                    {t('sync.routineSongsHint', { count: routineUnsyncedCount })}
                   </p>
                 )}
               </div>
@@ -704,14 +702,14 @@ export function DeviceSyncCard({
                     setScannerOpen(true);
                   }}
                 >
-                  {busyAction === 'pair' ? t('sync.pairing') : 'Scan QR Code'}
+                  {busyAction === 'pair' ? t('sync.pairing') : t('sync.scan')}
                 </Button>
                 <p className={styles.qrHeroHint}>
-                  Open Settings → Sync on your computer, start pairing, and point your camera at the QR code.
+                  {t('sync.scanHint', { action: t('sync.startPairing') })}
                 </p>
               </div>
 
-              <MobileDisclosure label="Enter address manually" icon="keyboard">
+              <MobileDisclosure label={t('sync.enterManually')} icon="keyboard">
                 <div className={styles.manualForm}>
                   <div className={styles.formGrid}>
                     <label className={styles.field}>

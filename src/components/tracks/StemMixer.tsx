@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/useI18n';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import {
@@ -158,6 +159,7 @@ export function StemMixer({
   onBeatMapDetected,
   workoutContext,
 }: StemMixerProps) {
+  const { t } = useI18n();
   useScreenShortcuts('mixer');
   const {
     data: practiceData,
@@ -2210,8 +2212,8 @@ export function StemMixer({
                 aria-label="Auto-Balance song and guitar"
                 title={
                   autoBalance.isAdjusting
-                    ? 'Actively balancing song volume to your guitar'
-                    : 'Automatically adjust song volume while you play so your guitar stays clear'
+                    ? t('songs.adjustingLevel')
+                    : t('songs.autoBalance')
                 }
                 onClick={handleToggleAutoBalance}
               >

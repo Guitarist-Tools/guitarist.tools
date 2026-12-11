@@ -34,6 +34,7 @@ import {
 } from '../../tracks/tabSyncMath';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './BlockEditorModal.module.css';
 
 interface WidgetConfigFieldsProps {
@@ -52,6 +53,7 @@ export function WidgetConfigFields({
   tabCandidates = EMPTY_TAB_CANDIDATES,
   onChange,
 }: WidgetConfigFieldsProps) {
+  const { t } = useI18n();
   const { data } = usePractice();
   const guitarTuning = data.guitarTuning;
   const tuningStringLabels = useMemo(() => getTuningStringLabels(guitarTuning), [guitarTuning]);
@@ -623,7 +625,7 @@ export function WidgetConfigFields({
               </optgroup>
             )}
             {tabOnlySongs.length > 0 && (
-              <optgroup label="From Your Tabs Library">
+              <optgroup label={t('tabs.myTabs')}>
                 {tabOnlySongs.map((song) => (
                   <option key={song.key} value={song.key}>
                     {song.title}

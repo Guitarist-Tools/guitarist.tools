@@ -126,6 +126,8 @@ export async function assertLayoutAndControlGeometry(
 
     const selectIssues: SelectGeometryIssue[] = [];
     for (const select of Array.from(document.querySelectorAll('select'))) {
+      // Closed mobile disclosures may report placeholder sizes for hidden content.
+      if (!select.checkVisibility()) continue;
       if (select.hasAttribute('multiple') || (select.size && select.size > 1)) continue;
       const style = window.getComputedStyle(select);
       const rect = select.getBoundingClientRect();

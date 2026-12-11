@@ -263,8 +263,8 @@ test.describe('Exercise Progression Statistics & Pattern Insights', () => {
       });
       expect(radarClipIssues, `SkillRadar SVG label clipping (${theme})`).toEqual([]);
       for (const subtitleText of [
-        'Stacked practice time across workouts, exercises, tabs, and songs.',
-        'Last 16 weeks of daily guitar practice — click any day to inspect.',
+        'Time spent on routines, exercises, tabs and songs.',
+        'Select a day to review the last 16 weeks of practice.',
       ]) {
         const lineCount = await page.getByText(subtitleText).evaluate((el) => {
           const range = document.createRange();
@@ -277,14 +277,14 @@ test.describe('Exercise Progression Statistics & Pattern Insights', () => {
 
       // 2. Switch to Exercises tab and verify all analytics visualizations
       await page.getByRole('tab', { name: /Exercises/i }).click();
-      await expect(page.getByRole('heading', { name: 'All 9 Exercises Mastery' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Exercise progress (9)' })).toBeVisible();
       await expect(page.getByText(/^1 run ·/).first()).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Speed vs. Accuracy Frontier' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Speed vs. accuracy' })).toBeVisible();
       await expect(
         page.getByRole('heading', { name: 'Timing, Intonation & Legato Diagnostics' }),
       ).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Weak-Spot Hotspots' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Actionable Pattern Coaching' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Common mistakes' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Practice suggestions' })).toBeVisible();
 
       // Verify clean ceiling & breakdown badges and weak-spot hotspots from seeded data
       await expect(page.getByText('Clean ceiling: 140 BPM').first()).toBeVisible();
@@ -307,7 +307,7 @@ test.describe('Exercise Progression Statistics & Pattern Insights', () => {
       await expect(page.getByRole('heading', { name: 'Gallop 16ths' })).toBeVisible();
       await expect(page.getByText('Tight Hits').first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'Timing Jitter' })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Speed vs. Accuracy Frontier' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Speed vs. accuracy' })).toBeVisible();
 
       await assertLayoutAndControlGeometry(page, `Statistics Drilldown (${theme})`);
 
@@ -336,7 +336,7 @@ test.describe('Exercise Progression Statistics & Pattern Insights', () => {
     await assertLayoutAndControlGeometry(page, 'Mobile Statistics Overview');
 
     await page.getByRole('tab', { name: /Exercises/i }).click();
-    await expect(page.getByRole('heading', { name: 'All 9 Exercises Mastery' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Exercise progress (9)' })).toBeVisible();
     await assertLayoutAndControlGeometry(page, 'Mobile Statistics Exercises');
 
     errors.assertClean();

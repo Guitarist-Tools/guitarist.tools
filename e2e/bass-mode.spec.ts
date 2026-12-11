@@ -27,18 +27,18 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
       await bassRadio.click();
       await expect(bassRadio).toHaveAttribute('aria-checked', 'true');
 
-      // Verify Bass Setup & Tuning shows 4/5/6 string controls and defaults to 4-string E1-A1-D2-G2
-      await expect(page.getByRole('heading', { name: 'Bass Setup & Tuning' })).toBeVisible();
-      const fiveStringRadio = page.getByRole('radio', { name: '5 Strings' });
+      // Verify Bass tuning shows 4/5/6 string controls and defaults to 4-string E1-A1-D2-G2
+      await expect(page.getByRole('heading', { name: 'Bass tuning' })).toBeVisible();
+      const fiveStringRadio = page.getByRole('radio', { name: '5 strings' });
       await fiveStringRadio.click();
       await expect(fiveStringRadio).toHaveAttribute('aria-checked', 'true');
       await assertLayoutAndControlGeometry(page, `Settings Bass 5-String (${theme})`);
 
       // 2. Verify park-on-switch: switching to Guitar restores 6-string guitar, returning to Bass restores 5-string bass!
       await page.getByRole('radio', { name: 'Guitar', exact: true }).click();
-      await expect(page.getByRole('radio', { name: '6 Strings' })).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByRole('radio', { name: '6 strings' })).toHaveAttribute('aria-checked', 'true');
       await bassRadio.click();
-      await expect(page.getByRole('radio', { name: '5 Strings' })).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByRole('radio', { name: '5 strings' })).toHaveAttribute('aria-checked', 'true');
 
       // 3. Verify Bass Exercises rail hides guitar-only drills and exposes all 5 Bass fretboard drills
       await gotoAppRoute(page, '#/exercises');
@@ -89,12 +89,12 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
       await expect(radarSvg).toContainText('Fretboard');
 
       await page.getByRole('tab', { name: /Exercises/i }).click();
-      await expect(page.getByText('All 9 Exercises Mastery')).toBeVisible();
+      await expect(page.getByText('Exercise progress (9)')).toBeVisible();
       await assertLayoutAndControlGeometry(page, `Statistics Bass (${theme})`);
 
       // Toggle Statistics filter to All and verify all 14 exercises appear
       await instrumentGroup.getByRole('radio', { name: 'All', exact: true }).click();
-      await expect(page.getByText('All 14 Exercises Mastery')).toBeVisible();
+      await expect(page.getByText('Exercise progress (14)')).toBeVisible();
 
       // 5. Switch to Advanced Bass (4th quadrant of 2x2 matrix) and verify Scale Explorer on 5-string bass
       await gotoAppRoute(page, '#/settings');

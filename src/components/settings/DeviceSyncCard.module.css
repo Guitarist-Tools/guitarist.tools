@@ -18,7 +18,7 @@
     flex-direction: column;
     gap: 0.2rem;
     min-inline-size: 0;
-    flex: 1;
+    flex: 1 1 18rem;
   }
 
   .title {
@@ -29,6 +29,7 @@
   }
 
   .subtitle {
+    overflow-wrap: anywhere;
     margin: 0;
     font-size: var(--text-xs);
     color: var(--text-secondary);

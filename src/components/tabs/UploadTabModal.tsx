@@ -31,6 +31,8 @@ import {
   SUPPORTED_TAB_FILE_ACCEPT,
   type ImportedTabTrack,
 } from '../../audio/tabImport';
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { usePractice } from '../../state/store';
@@ -40,7 +42,7 @@ import styles from './UploadTabModal.module.css';
 
 interface TrackRoleOption {
   value: TabTrackRole;
-  label: string;
+  label: TranslationKey;
   defaultName: string;
   icon: string;
 }
@@ -58,17 +60,17 @@ const ACCEPTED_TAB_EXTENSIONS = [
 ] as const;
 
 const TRACK_ROLE_OPTIONS: readonly TrackRoleOption[] = [
-  { value: 'rhythm', label: 'Rhythm', defaultName: 'Rhythm Guitar', icon: 'graphic_eq' },
-  { value: 'lead', label: 'Lead', defaultName: 'Lead Guitar', icon: 'bolt' },
-  { value: 'solo', label: 'Solo', defaultName: 'Solo Section', icon: 'auto_awesome' },
-  { value: 'clean', label: 'Clean / Intro', defaultName: 'Clean / Intro', icon: 'music_note' },
-  { value: 'bass', label: 'Bass', defaultName: 'Bass', icon: 'waves' },
-  { value: 'custom', label: 'Custom', defaultName: 'Custom Track', icon: 'tune' },
+  { value: 'rhythm', label: 'tabs.rhythm', defaultName: 'Rhythm Guitar', icon: 'graphic_eq' },
+  { value: 'lead', label: 'ui.lead', defaultName: 'Lead Guitar', icon: 'bolt' },
+  { value: 'solo', label: 'ui.solo', defaultName: 'Solo Section', icon: 'auto_awesome' },
+  { value: 'clean', label: 'ui.clean', defaultName: 'Clean / Intro', icon: 'music_note' },
+  { value: 'bass', label: 'settings.workspace.bass', defaultName: 'Bass', icon: 'waves' },
+  { value: 'custom', label: 'settings.tuning.custom', defaultName: 'Custom Track', icon: 'tune' },
 ];
 
-function formatFolderOptionPath(folders: readonly TabFolder[], folderId: string): string {
+function formatFolderOptionPath(root: string, folders: readonly TabFolder[], folderId: string): string {
   const trail = getFolderBreadcrumbs(folders, folderId);
-  return ['My Tabs', ...trail.map((f) => f.name)].join(' / ');
+  return [root, ...trail.map((f) => f.name)].join(' / ');
 }
 
 export interface UploadTabModalProps {
@@ -87,6 +89,7 @@ export function UploadTabModal({
   onClose,
   onImported,
 }: UploadTabModalProps) {
+  const { t } = useI18n();
   const { data } = usePractice();
   const mode = useWorkspaceMode();
   const idPrefix = useId();
@@ -135,7 +138,7 @@ export function UploadTabModal({
       file.type.startsWith('image/') ||
       isSupportedTabFileName(file.name);
     if (!ok) {
-      setError('Please select a .pdf, tab image (.png / .jpg / .webp), Guitar Pro (.gp), or MusicXML (.musicxml / .xml) file.');
+      setError(t('ui.tabFiles'));
       return;
     }
     setSelectedFile(file);
@@ -154,10 +157,7 @@ export function UploadTabModal({
     enabled: open && sourceMode === 'pdf' && !isParsing,
     acceptedExtensions: ACCEPTED_TAB_EXTENSIONS,
     onFileDrop: (file) => acceptTabFile(file),
-    onRejectedFile: () =>
-      setError(
-        'Please select a .pdf, tab image (.png / .jpg / .webp), Guitar Pro (.gp), or MusicXML (.musicxml / .xml) file.',
-      ),
+    onRejectedFile: () => setError(t('ui.tabFiles')),
     onError: (message) => setError(message),
     onDragActiveChange: setIsDraggingFile,
   });
@@ -196,11 +196,11 @@ export function UploadTabModal({
     try {
       setIsParsing(true);
       setElapsedSec(0);
-      setProgress({ phase: 'encoding', message: 'Preparing import…', logs: ['Preparing local zero-Python import…'] });
+      setProgress({ phase: 'encoding', message: t('ui.importing'), logs: [] });
 
       if (sourceMode === 'pdf') {
         if (!selectedFile) {
-          setError('Choose a tab file (.pdf, .gp, or .musicxml) to upload.');
+          setError(t('ui.tabFiles'));
           return;
         }
         sourceFileName = selectedFile.name;
@@ -225,7 +225,7 @@ export function UploadTabModal({
       } else {
         ascii = asciiInput.trim();
         if (!ascii) {
-          setError(`Paste a ${tabTuning.stringCount}-string ASCII tab.`);
+          setError(t('ui.pasteStrings', { count: tabTuning.stringCount }));
           return;
         }
       }
@@ -241,7 +241,7 @@ export function UploadTabModal({
         parsedBars && parsedBars.length > 0 ? parsedBars : parseAsciiTabToBars(ascii, effectiveTuning);
       const bars = recomputeBarsMidiForTuning(rawBars, effectiveTuning);
       if (bars.length === 0) {
-        setError(`Could not detect any ${effectiveTuning.stringCount}-string tab bars.`);
+        setError(t('ui.noBars', { count: effectiveTuning.stringCount }));
         return;
       }
 
@@ -331,38 +331,38 @@ export function UploadTabModal({
   return (
     <ModalDialog
       open={open}
-      title="Upload Tab (PDF, Image, Guitar Pro, MusicXML, or ASCII)"
+      title={t('tabs.uploadTab')}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" icon="upload_file" disabled={isParsing} onClick={() => void handleImport()}>
             {isParsing
               ? progress?.phase === 'streaming'
-                ? 'Receiving Response…'
-                : 'Importing…'
-              : 'Import & Edit Tab'}
+                ? t('ui.receiving')
+                : t('ui.importing')
+              : t('ui.importTab')}
           </Button>
         </>
       }
     >
       <div className={styles.row}>
         <SegmentedControl<'pdf' | 'ascii'>
-          ariaLabel="Tab input source"
+          ariaLabel={t('ui.tabSource')}
           value={sourceMode}
           onChange={setSourceMode}
           options={[
-            { value: 'pdf', label: 'Upload File' },
-            { value: 'ascii', label: 'Paste ASCII' },
+            { value: 'pdf', label: t('ui.chooseFile') },
+            { value: 'ascii', label: t('ui.pasteAscii') },
           ]}
         />
         <TabTuningControl value={tabTuning} onChange={setTabTuning} showLabel />
       </div>
 
       <div className={styles.field}>
-        <label htmlFor={folderSelectId}>Save to Folder</label>
+        <label htmlFor={folderSelectId}>{t('ui.folderPath')}</label>
         <select
           id={folderSelectId}
           name="targetFolder"
@@ -370,10 +370,10 @@ export function UploadTabModal({
           value={targetFolderId}
           onChange={(e) => setTargetFolderId(e.target.value)}
         >
-          <option value="">My Tabs (Root)</option>
+          <option value="">{t('tabs.myTabs')}</option>
           {folders.map((folder) => (
             <option key={folder.id} value={folder.id}>
-              {formatFolderOptionPath(folders, folder.id)}
+              {formatFolderOptionPath(t('tabs.myTabs'), folders, folder.id)}
             </option>
           ))}
         </select>
@@ -382,32 +382,32 @@ export function UploadTabModal({
       <div className={styles.gridTwo}>
         <label className={styles.field}>
           <span>
-            Tab Title <span className={styles.optionalTag}>(optional)</span>
+            {t('ui.tabName')} <span className={styles.optionalTag}>({t('ui.optional')})</span>
           </span>
           <input
             type="text"
             name="songTitle"
             value={songTitle}
             onChange={(e) => setSongTitle(e.target.value)}
-            placeholder={sourceMode === 'pdf' ? 'Auto from PDF or filename' : 'e.g. Seek & Destroy'}
+            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : 'e.g. Seek & Destroy'}
           />
         </label>
         <label className={styles.field}>
           <span>
-            Artist <span className={styles.optionalTag}>(optional)</span>
+            {t('ui.artist')} <span className={styles.optionalTag}>({t('ui.optional')})</span>
           </span>
           <input
             type="text"
             name="songArtist"
             value={songArtist}
             onChange={(e) => setSongArtist(e.target.value)}
-            placeholder={sourceMode === 'pdf' ? 'Auto from PDF' : 'e.g. Metallica'}
+            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : 'e.g. Metallica'}
           />
         </label>
       </div>
 
       <fieldset className={styles.partFieldset}>
-        <legend className={styles.partLegend}>Track Part</legend>
+        <legend className={styles.partLegend}>{t('ui.trackPart')}</legend>
         <div className={styles.partGrid}>
           {TRACK_ROLE_OPTIONS.map((opt) => {
             const radioId = `${idPrefix}-role-${opt.value}`;
@@ -426,7 +426,7 @@ export function UploadTabModal({
                   <span className={`material-symbols-outlined ${styles.partChipIcon}`} aria-hidden="true">
                     {opt.icon}
                   </span>
-                  <span>{opt.label}</span>
+                  <span>{t(opt.label)}</span>
                 </label>
               </div>
             );
@@ -436,7 +436,7 @@ export function UploadTabModal({
 
       <div className={styles.gridTwo}>
         <label className={styles.field}>
-          <span>Track Label</span>
+          <span>{t('ui.trackName')}</span>
           <input
             type="text"
             name="trackName"
@@ -447,7 +447,7 @@ export function UploadTabModal({
 
         <label className={styles.field}>
           <span>
-            Base BPM <span className={styles.optionalTag}>(optional)</span>
+            BPM <span className={styles.optionalTag}>({t('ui.optional')})</span>
           </span>
           <input
             type="text"
@@ -459,14 +459,12 @@ export function UploadTabModal({
               setBpmInput(e.target.value);
               if (error) setError(null);
             }}
-            placeholder={sourceMode === 'pdf' ? 'Auto from PDF' : 'e.g. 140'}
+            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : 'e.g. 140'}
             aria-describedby={bpmHelpId}
             aria-invalid={error?.includes('BPM') ? 'true' : undefined}
           />
           <span id={bpmHelpId} className={styles.fieldHint}>
-            {sourceMode === 'pdf'
-              ? 'Leave blank to read tempo from the PDF (40–260).'
-              : 'Optional override (40–260, defaults to 120).'}
+            {t(sourceMode === 'pdf' ? 'ui.fileTempo' : 'ui.asciiTempo')}
           </span>
         </label>
       </div>
@@ -509,33 +507,35 @@ export function UploadTabModal({
               <>
                 <span className={styles.fileDropName}>{selectedFile.name}</span>
                 <span className={styles.fileDropMeta}>
-                  {(selectedFile.size / 1024).toFixed(0)} KB · Click or drop another file to replace
+                  {(selectedFile.size / 1024).toFixed(0)} KB · {t('ui.replaceFile')}
                 </span>
               </>
             ) : (
-              <span>Click to choose or drop a PDF (.pdf), Tab Image (.png/.jpg/.webp), Guitar Pro (.gp), or MusicXML</span>
+              <>
+                <span>{t('ui.tabFiles')}</span>
+                <span className={styles.fileDropMeta}>{ACCEPTED_TAB_EXTENSIONS.join(' · ')}</span>
+              </>
             )}
           </button>
 
           <div className={styles.field}>
-            <span>
-              Tab Importer Engine{' '}
-              <span className={styles.optionalTag}>
-                {data.geminiApiKey?.trim()
-                  ? `(Gemini Vision ${GEMINI_TAB_MODEL} + local OMR context for Ultimate Guitar, scanned PDFs & tab images · instant offline parser for Vector PDF, .gp/.gpx & MusicXML)`
-                  : `(Gemini API key required for Ultimate Guitar, raster PDFs & tab images · .gp/.gpx, MusicXML & Vector PDFs work offline)`}
-              </span>
+            <span className={styles.fieldHint}>
+              {t('ui.offlineImport')}{' '}
+              {data.geminiApiKey?.trim()
+                ? t('ui.geminiImport', { model: GEMINI_TAB_MODEL })
+                : t('ui.geminiRequired')}
             </span>
             <Link to="/settings" onClick={onClose} style={{ fontSize: 'var(--text-xs)', color: 'var(--accent-primary)' }}>
-              {data.geminiApiKey?.trim() ? 'Manage Gemini Vision API key in Settings →' : 'Add Gemini API key in Settings for Ultimate Guitar PDFs →'}
+              {t('nav.settings')} · {t('settings.gemini.title')}
             </Link>
           </div>
         </>
       ) : (
         <label className={styles.field}>
           <span>
-            {tabTuning.stringCount}-String ASCII{' '}
-            {inferTuningInstrument(tabTuning) === 'bass' ? 'Bass' : 'Guitar'} Tab
+            {t('ui.personalTab')} ·{' '}
+            {t(inferTuningInstrument(tabTuning) === 'bass' ? 'settings.workspace.bass' : 'settings.workspace.guitar')} ·{' '}
+            {t('settings.tuning.strings', { count: tabTuning.stringCount })}
           </span>
           <textarea
             rows={8}

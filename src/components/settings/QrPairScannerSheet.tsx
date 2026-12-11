@@ -4,6 +4,8 @@ import {
   parsePairingQrPayload,
   type ParsedPairingQr,
 } from '../../sync/pairingQr';
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { MobileActionSheet } from '../ui/MobileActionSheet';
 import { Button } from '../ui/Primitives';
 import styles from './QrPairScannerSheet.module.css';
@@ -25,13 +27,13 @@ function stopStream(stream: MediaStream | null): void {
   }
 }
 
-async function decodeImageFile(file: File): Promise<string | null> {
+async function decodeImageFile(file: File, readError: string): Promise<string | null> {
   const objectUrl = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('Could not read the selected photo.'));
+      el.onerror = () => reject(new Error(readError));
       el.src = objectUrl;
     });
     const longest = Math.max(img.naturalWidth, img.naturalHeight, 1);
@@ -53,14 +55,13 @@ async function decodeImageFile(file: File): Promise<string | null> {
  * Recognizes Desktop `gt-pair://` QR codes offline via BarcodeDetector + lazy `jsqr`.
  */
 export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSheetProps) {
+  const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const onScannedRef = useRef(onScanned);
   const [cameraState, setCameraState] = useState<'starting' | 'ready' | 'unavailable'>('starting');
-  const [hint, setHint] = useState<string>(
-    'Point your camera at the QR code in Settings → Sync on your computer.',
-  );
+  const [hint, setHint] = useState<TranslationKey | Error>('sync.qrAim');
 
   useEffect(() => {
     onScannedRef.current = onScanned;
@@ -105,7 +106,7 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
           if (videoRef.current) videoRef.current.srcObject = null;
           onScannedRef.current(parsed);
         } else {
-          setHint('QR code detected, but it is not a Guitarist Tools pairing code.');
+          setHint('sync.qrWrong');
         }
       } finally {
         decoding = false;
@@ -114,11 +115,11 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
 
     const startCamera = async () => {
       setCameraState('starting');
-      setHint('Point your camera at the QR code in Settings → Sync on your computer.');
+      setHint('sync.qrAim');
 
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraState('unavailable');
-        setHint('Live camera preview is unavailable here. Use "Scan from Photo" below.');
+        setHint('sync.qrCamera');
         return;
       }
 
@@ -151,9 +152,7 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
       } catch {
         if (!cancelled) {
           setCameraState('unavailable');
-          setHint(
-            'Camera access was blocked or unavailable. Allow Camera access in iOS Settings or tap "Scan from Photo" below.',
-          );
+          setHint('sync.qrCamera');
         }
       }
     };
@@ -179,20 +178,20 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
     e.target.value = '';
     if (!file) return;
     try {
-      const raw = await decodeImageFile(file);
+      const raw = await decodeImageFile(file, t('sync.qrReadError'));
       const parsed = raw ? parsePairingQrPayload(raw) : null;
       if (parsed) {
         onScanned(parsed);
       } else {
-        setHint('No Guitarist Tools pairing QR code found in that photo. Try getting closer and centering the QR code.');
+        setHint('sync.qrPhotoMissing');
       }
     } catch (err) {
-      setHint(err instanceof Error ? err.message : 'Could not scan that photo.');
+      setHint(err instanceof Error ? err : 'sync.qrReadError');
     }
   };
 
   return (
-    <MobileActionSheet open={open} onClose={onClose} title="Scan Computer QR Code">
+    <MobileActionSheet open={open} onClose={onClose} title={t('sync.scan')}>
       <div className={styles.wrap}>
         {cameraState !== 'unavailable' ? (
           <div className={styles.viewport}>
@@ -202,7 +201,7 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
               playsInline
               muted
               autoPlay
-              aria-label="QR code camera preview"
+              aria-label={t('sync.qrPreview')}
             />
             <div className={styles.reticle} aria-hidden="true">
               <span className={`${styles.corner} ${styles.cornerTl}`} />
@@ -212,7 +211,7 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
               {cameraState === 'ready' && <span className={styles.scanLine} />}
             </div>
             {cameraState === 'starting' && (
-              <div className={styles.loadingOverlay}>Starting camera…</div>
+              <div className={styles.loadingOverlay}>{t('sync.qrStarting')}</div>
             )}
           </div>
         ) : (
@@ -224,7 +223,7 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
         )}
 
         <canvas ref={canvasRef} className={styles.hiddenCanvas} aria-hidden="true" />
-        <p className={styles.hint}>{hint}</p>
+        <p className={styles.hint}>{hint instanceof Error ? hint.message : t(hint)}</p>
 
         <input
           ref={fileInputRef}
@@ -242,10 +241,10 @@ export function QrPairScannerSheet({ open, onScanned, onClose }: QrPairScannerSh
             icon="photo_camera"
             onClick={() => fileInputRef.current?.click()}
           >
-            Scan from Photo
+            {t('sync.qrPhoto')}
           </Button>
           <Button variant="ghost" size="md" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
         </div>
       </div>

@@ -32,6 +32,7 @@ import { showAppToast } from '../ui/AppToast';
 import { TabTuningControl } from '../tabs/TabTuningControl';
 import { TabBuilderEditor } from '../tabBuilder/TabBuilderEditor';
 import { WidgetConfigFields } from './WidgetConfigFields';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './BlockEditorModal.module.css';
 
 export interface BlockEditorModalProps {
@@ -69,6 +70,7 @@ function hasAnyNotes(bars: readonly TabBar[]): boolean {
  * duration, BPM, coaching cues, and optional Tab Builder tablature.
  */
 export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalProps) {
+  const { t } = useI18n();
   const { data } = usePractice();
   const { library, upsertTab } = useTabLibrary();
   const { extractedJobs } = useAvailableSongs(Boolean(block));
@@ -139,7 +141,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       updatedAt: now,
     });
     setLinkedTabId(docId);
-    showAppToast({ tone: 'success', message: 'Saved to My Tabs library' });
+    showAppToast({ tone: 'success', message: t('common.saved') });
   };
 
   const handleSubmit = () => {
@@ -186,15 +188,15 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
     <ModalDialog
       open={Boolean(block)}
       size="xl"
-      title={`Configure: ${block.title}`}
+      title={`${t('builder.configure')} · ${block.title}`}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" icon="save" onClick={handleSubmit}>
-            Apply Changes
+            {t('common.save')}
           </Button>
         </>
       }
@@ -272,12 +274,12 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       </label>
 
       {widget.type === 'timer' && (
-        <section className={styles.tabBuilderSection} aria-label="Exercise Tab Builder">
+        <section className={styles.tabBuilderSection} aria-label={t('nav.tabs')}>
           <div className={styles.tabBuilderHeader}>
             <div>
-              <span className={styles.sectionHeading}>Exercise Tablature (Tab Builder)</span>
+              <span className={styles.sectionHeading}>{t('nav.tabs')}</span>
               <p className={styles.sectionSub}>
-                Click any string line to place frets, or load a saved tab from your folders.
+                {t('ui.tabEntry')}
               </p>
             </div>
 
@@ -288,9 +290,9 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                 className={styles.librarySelect}
                 value={linkedTabId}
                 onChange={(e) => handleLoadFromLibrary(e.target.value)}
-                aria-label="Load saved tab from My Tabs library"
+                aria-label={t('ui.loadTab')}
               >
-                <option value="">Load from My Tabs…</option>
+                <option value="">{t('ui.loadTab')}…</option>
                 {library.tabs.map((t) => (
                   <option key={t.id} value={t.id}>
                     {formatTabOptionLabel(t.id)}
@@ -305,7 +307,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                 disabled={!hasAnyNotes(tabBars)}
                 onClick={handleSaveToLibrary}
               >
-                Save to My Tabs
+                {t('ui.saveLibrary')}
               </Button>
 
               <Button
@@ -336,7 +338,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                   });
                 }}
               >
-                Export PDF
+                {t('ui.exportPdf')}
               </Button>
 
               {hasAnyNotes(tabBars) && (
@@ -349,7 +351,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                     setLinkedTabId('');
                   }}
                 >
-                  Clear
+                  {t('common.clear')}
                 </Button>
               )}
             </div>

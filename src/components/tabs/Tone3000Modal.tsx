@@ -39,6 +39,7 @@ import {
   type T3kTone,
   type T3kUser,
 } from '../../audio/tone3000Client';
+import { useI18n } from '../../i18n/useI18n';
 import { showAppToast } from '../ui/AppToast';
 import { Badge, Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import {
@@ -155,6 +156,7 @@ export function Tone3000Modal({
   onLibraryChanged,
   onClose,
 }: Tone3000ModalProps) {
+  const { t } = useI18n();
   const [internalSavedNamIds, setInternalSavedNamIds] = useState<Set<string>>(() => new Set());
   const [internalSavedIrIds, setInternalSavedIrIds] = useState<Set<string>>(() => new Set());
   const savedNamIds = savedNamIdsProp ?? internalSavedNamIds;
@@ -294,7 +296,7 @@ export function Tone3000Modal({
       nextA2?: boolean;
       nextQuery?: string;
     }) => {
-      const t = opts?.nextTab ?? tab;
+      const selectedTab = opts?.nextTab ?? tab;
       const p = opts?.nextPage ?? page;
       const f = opts?.nextFormat ?? format;
       const g = opts?.nextGear ?? gear;
@@ -305,10 +307,10 @@ export function Tone3000Modal({
       const epoch = authEpochRef.current;
       setLoadingFeed(true);
       setFeedError(null);
-      setStatusMessage('Loading TONE3000 tones…');
+      setStatusMessage(t('common.loading'));
       try {
         const res = await fetchT3kFeed({
-          tab: t,
+          tab: selectedTab,
           query: q,
           format: f,
           gear: g,
@@ -324,8 +326,8 @@ export function Tone3000Modal({
         setTotal(res.total);
         setStatusMessage(
           res.data.length === 0
-            ? 'No matching tones found.'
-            : `Showing ${res.data.length} of ${res.total} tones.`,
+            ? t('ui.noTones')
+            : t('ui.toneCount', { shown: res.data.length, total: res.total }),
         );
         const first = res.data[0];
         if (first) {
@@ -336,14 +338,14 @@ export function Tone3000Modal({
       } catch (err) {
         if (!openRef.current || reqId !== feedSeqRef.current || epoch !== authEpochRef.current) return;
         setFeedError(err instanceof Error ? err.message : String(err));
-        setStatusMessage('Failed to load tones from TONE3000.');
+        setStatusMessage(t('ui.toneFailed'));
       } finally {
         if (reqId === feedSeqRef.current) {
           setLoadingFeed(false);
         }
       }
     },
-    [a2Only, format, gear, loadModels, page, query, sort, tab],
+    [a2Only, format, gear, loadModels, page, query, sort, t, tab],
   );
 
   useEffect(() => {
@@ -385,10 +387,10 @@ export function Tone3000Modal({
       setAuditioning({});
       clearAuditionCaches();
       if (!silent) {
-        showAppToast({ tone: 'info', message: 'Reverted live audition to your previous rig.' });
+        showAppToast({ tone: 'info', message: t('ui.toneRestored') });
       }
     },
-    [auditionControls, commitBoardChange],
+    [auditionControls, commitBoardChange, t],
   );
 
   const handleClose = useCallback(() => {
@@ -412,14 +414,14 @@ export function Tone3000Modal({
   const handleSaveConfig = async () => {
     setAuthError(null);
     if (config.publishableKey.trim().startsWith('t3k_cs_')) {
-      setAuthError('Use the Publishable Key (t3k_pub_...), never the Secret Key (t3k_cs_...).');
+      setAuthError(t('ui.oauthSecret'));
       return;
     }
     try {
       const saved = await updateT3kConfig(config);
       setConfig(saved);
       setShowSettings(false);
-      showAppToast({ tone: 'success', message: 'TONE3000 OAuth settings saved.' });
+      showAppToast({ tone: 'success', message: t('ui.oauthSaved') });
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : String(err));
     }
@@ -427,7 +429,7 @@ export function Tone3000Modal({
 
   const handleSignIn = async () => {
     if (config.publishableKey.trim().startsWith('t3k_cs_')) {
-      setAuthError('Use the Publishable Key (t3k_pub_...), never the Secret Key (t3k_cs_...).');
+      setAuthError(t('ui.oauthSecret'));
       return;
     }
     setAuthBusy(true);
@@ -450,7 +452,7 @@ export function Tone3000Modal({
 
   const handleSelectInBrowser = async () => {
     if (config.publishableKey.trim().startsWith('t3k_cs_')) {
-      setAuthError('Use the Publishable Key (t3k_pub_...), never the Secret Key (t3k_cs_...).');
+      setAuthError(t('ui.oauthSecret'));
       return;
     }
     setAuthBusy(true);
@@ -556,7 +558,7 @@ export function Tone3000Modal({
             return next;
           });
           clearAuditionCaches('ir');
-          showAppToast({ tone: 'success', message: `Saved & loaded IR "${model.name}".` });
+          showAppToast({ tone: 'success', message: t('ui.toneLoaded', { name: model.name }) });
         } else {
           const auditionId = `t3k-audition-ir-${model.id}`;
           registerAuditionCabinetIr(auditionId, bytes);
@@ -595,7 +597,7 @@ export function Tone3000Modal({
             pickTone3000AuditionSample(getRigVoicing(nextBoard), tone),
             nextBoard,
           );
-          setStatusMessage(`Auditioning ${model.name} — playing preview.`);
+          setStatusMessage(t('ui.tonePlaying', { name: model.name }));
         }
       } else {
         const json = new TextDecoder().decode(bytes);
@@ -632,7 +634,7 @@ export function Tone3000Modal({
             return next;
           });
           clearAuditionCaches('nam');
-          showAppToast({ tone: 'success', message: `Saved & loaded "${model.name}" to your rig.` });
+          showAppToast({ tone: 'success', message: t('ui.toneLoaded', { name: model.name }) });
         } else {
           const auditionId = `t3k-audition-nam-${model.id}`;
           const meta = registerAuditionNamJson(auditionId, json, `${displayName}.nam`, assetRef);
@@ -673,7 +675,7 @@ export function Tone3000Modal({
             pickTone3000AuditionSample(getRigVoicing(nextBoard), tone),
             nextBoard,
           );
-          setStatusMessage(`Auditioning ${model.name} — playing preview.`);
+          setStatusMessage(t('ui.tonePlaying', { name: model.name }));
         }
       }
       return true;
@@ -716,7 +718,7 @@ export function Tone3000Modal({
             : t,
         ),
       );
-      setStatusMessage(nextFav ? `Added ${tone.title} to favorites.` : `Removed ${tone.title} from favorites.`);
+      setStatusMessage(t(nextFav ? 'ui.toneAdded' : 'ui.toneRemoved', { name: tone.title }));
     } catch (err) {
       if (openRef.current && epoch === authEpochRef.current) {
         setModelsError(err instanceof Error ? err.message : String(err));
@@ -904,7 +906,7 @@ export function Tone3000Modal({
                     <span className={styles.auditionHint}>
                       {engineStatus?.state === 'error' && engineStatus.message
                         ? engineStatus.message
-                        : 'Temporary preview on your rig — reverts automatically if you close without saving.'}
+                        : t('ui.toneRevert')}
                     </span>
                   </div>
                 </div>
@@ -998,7 +1000,7 @@ export function Tone3000Modal({
                           tab === 'search'
                             ? 'Search amps, pedals, artists, or tags…'
                             : tab === 'favorites'
-                              ? 'Filter your favorites…'
+                              ? t('ui.filterFavorites')
                               : 'Filter download history…'
                         }
                         autoCorrect="off"
@@ -1164,11 +1166,9 @@ export function Tone3000Modal({
                       <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
                         search_off
                       </span>
-                      <p className={styles.emptyTitle}>No tones found</p>
+                      <p className={styles.emptyTitle}>{t('ui.noTones')}</p>
                       <p className={styles.emptySub}>
-                        {hasActiveFilters
-                          ? 'Try broadening your search query or clearing active filters.'
-                          : 'Nothing here yet — browse TONE3000 to discover captures.'}
+                        {t(hasActiveFilters ? 'ui.searchAgain' : 'ui.browseTones')}
                       </p>
                       <div className={styles.emptyActions}>
                         {hasActiveFilters && (

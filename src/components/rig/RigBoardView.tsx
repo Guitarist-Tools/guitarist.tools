@@ -421,7 +421,7 @@ export function RigBoardView({ board, namStatus, onChangeBoard }: RigBoardViewPr
         }
       >
         <p className={styles.subtitle}>
-          Remove <strong>{pendingDelete?.label}</strong> from the current rig signal chain?
+          Are you sure you want to remove <strong>{pendingDelete?.label}</strong> from the current rig signal chain?
         </p>
       </ModalDialog>
     </>

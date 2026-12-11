@@ -682,7 +682,8 @@ export default function RigBuilderPage() {
         }
       >
         <p className={styles.subtitle}>
-          Remove <strong>{activeSavedRig?.name}</strong> from your saved rigs?
+          {t('rig.deleteConfirmLead')} <strong>{activeSavedRig?.name}</strong>?{' '}
+          {t('rig.deleteConfirmWarning')}
         </p>
       </ModalDialog>
     </div>

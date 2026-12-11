@@ -150,7 +150,11 @@ interface OverflowSheetProps {
   readonly hasSplitGuitar: boolean;
   readonly guitarMode: 'split' | 'combined';
   readonly activeRigLabel: string;
+  readonly hasActiveRig: boolean;
+  readonly autoBalanceEnabled: boolean;
+  readonly isAutoAdjusting: boolean;
   readonly onOpenRigPicker: () => void;
+  readonly onToggleAutoBalance: () => void;
   readonly onToggleGuitarMode: () => void;
   readonly onResetMix: () => void;
   readonly onRequestDelete?: () => void;
@@ -163,7 +167,11 @@ export function MobileMixerOverflowSheet({
   hasSplitGuitar,
   guitarMode,
   activeRigLabel,
+  hasActiveRig,
+  autoBalanceEnabled,
+  isAutoAdjusting,
   onOpenRigPicker,
+  onToggleAutoBalance,
   onToggleGuitarMode,
   onResetMix,
   onRequestDelete,
@@ -175,8 +183,24 @@ export function MobileMixerOverflowSheet({
       label: 'Play-Through NAM Rig',
       subtitle: activeRigLabel,
       icon: 'speaker',
-      tone: 'accent',
+      tone: hasActiveRig ? 'accent' : 'default',
+      active: hasActiveRig,
       onSelect: onOpenRigPicker,
+    },
+    {
+      id: 'auto-balance',
+      label: autoBalanceEnabled
+        ? 'Auto-Balance Song & Guitar: On'
+        : 'Auto-Balance Song & Guitar',
+      subtitle: autoBalanceEnabled
+        ? isAutoAdjusting
+          ? 'Actively trimming song mix so your guitar cuts through'
+          : 'Listening — keeps song balanced below your guitar & remembers level'
+        : 'Gently adjusts song volume while you play so your guitar stays clear',
+      icon: 'auto_fix_high',
+      tone: autoBalanceEnabled ? 'accent' : 'default',
+      active: autoBalanceEnabled,
+      onSelect: onToggleAutoBalance,
     },
     ...(hasSplitGuitar
       ? [
@@ -190,7 +214,7 @@ export function MobileMixerOverflowSheet({
       : []),
     {
       id: 'reset-mix',
-      label: 'Reset All Stems to 100%',
+      label: 'Reset Mix & Master to 100%',
       icon: 'restart_alt',
       onSelect: onResetMix,
     },

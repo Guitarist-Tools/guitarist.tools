@@ -83,6 +83,7 @@ export function MobileVerticalFader({
           step={0.01}
           value={state.volume}
           aria-label={`${stem.label} volume`}
+          aria-orientation="vertical"
           aria-valuetext={state.isMuted ? 'Muted' : `${pct} percent`}
           className={styles.verticalRange}
           onChange={handleVolumeChange}

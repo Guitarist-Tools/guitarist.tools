@@ -31,7 +31,15 @@ import styles from '../components/rig/RigBuilder.module.css';
 export default function RigBuilderPage() {
   const { t } = useI18n();
   const { isTone3000Available } = getRuntimeCapabilities();
-  const { data, setPedalboard, selectRigPreset, saveRigPreset, deleteRigPreset } = usePractice();
+  const {
+    data,
+    setPedalboard,
+    selectRigPreset,
+    setGlobalRigEnabled,
+    saveRigPreset,
+    deleteRigPreset,
+  } = usePractice();
+  const globalRigEnabled = data.globalRigEnabled === true;
   const mode = useWorkspaceMode();
   const engineRef = useRef<TabPlaybackEngine | null>(null);
   const [namStatus, setNamStatus] = useState<{
@@ -307,7 +315,26 @@ export default function RigBuilderPage() {
     }
   };
 
+  const handleToggleGlobalRig = () => {
+    const next = !globalRigEnabled;
+    setGlobalRigEnabled(next);
+    if (!next) {
+      void import('../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
+    }
+  };
+
   const presetSheetActions: MobileSheetAction[] = [
+    {
+      id: 'global-rig',
+      label: globalRigEnabled ? 'Use Globally: On (Tap to Turn Off)' : 'Use Rig Globally',
+      subtitle: globalRigEnabled
+        ? `Playing "${activeSavedRig?.name ?? 'Current Rig'}" across the entire app`
+        : 'Keep this rig active across Songs, Tabs, Exercises & Chords',
+      icon: globalRigEnabled ? 'speaker' : 'public',
+      tone: globalRigEnabled ? 'accent' : 'default',
+      active: globalRigEnabled,
+      onSelect: handleToggleGlobalRig,
+    },
     {
       id: 'catalog',
       label: 'Browse Preset Catalog',
@@ -507,6 +534,30 @@ export default function RigBuilderPage() {
               />
             </div>
 
+            <div className={styles.phoneGlobalRigRow}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={globalRigEnabled}
+                className={`${styles.globalToggleBtn} ${styles.globalToggleBtnFull} ${
+                  globalRigEnabled ? styles.globalToggleBtnActive : ''
+                }`}
+                onClick={handleToggleGlobalRig}
+              >
+                <span className={styles.globalToggleLead}>
+                  <span>Use globally</span>
+                </span>
+                <span className={styles.globalToggleTrailing} aria-hidden="true">
+                  <span className={styles.globalToggleState}>
+                    {globalRigEnabled ? 'On' : 'Off'}
+                  </span>
+                  <span className={styles.globalToggleTrack}>
+                    <span className={styles.globalToggleThumb} />
+                  </span>
+                </span>
+              </button>
+            </div>
+
             {phoneRenameOpen && (
               <div className={styles.phoneRenameRow}>
                 <input
@@ -606,6 +657,26 @@ export default function RigBuilderPage() {
                     TONE3000…
                   </Button>
                 )}
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={globalRigEnabled}
+                  className={`${styles.globalToggleBtn} ${
+                    globalRigEnabled ? styles.globalToggleBtnActive : ''
+                  }`}
+                  title={
+                    globalRigEnabled
+                      ? 'Playing this rig globally across every page (click to turn off)'
+                      : 'Keep this rig playing live globally across Songs, Tabs, Exercises, and Chords'
+                  }
+                  onClick={handleToggleGlobalRig}
+                >
+                  <span>Use globally</span>
+                  <span className={styles.globalToggleTrack} aria-hidden="true">
+                    <span className={styles.globalToggleThumb} />
+                  </span>
+                </button>
               </div>
             </div>
 

@@ -3,9 +3,12 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { formatStorageBytes, writeDesktopDocument } from '../../state/desktopStorage';
 import { usePractice } from '../../state/store';
+import { flushTabLibraryToDisk } from '../../state/tabLibraryDb';
 import { generateQrMatrix } from '../../sync/qrCodeSvg';
 import type { ParsedPairingQr } from '../../sync/pairingQr';
 import {
+  collectRoutineSongIds,
+  computeLocalSyncSnapshot,
   deleteSyncedSong,
   downloadRemoteRig,
   downloadRemoteSong,
@@ -17,18 +20,20 @@ import {
   startDevicePairingServer,
   stopDevicePairingServer,
   subscribeSongSyncProgress,
+  subscribeSyncDataUpdated,
   syncProgressTwoWay,
   unpairDesktop,
   type DeviceSyncStatus,
   type RemoteRigSummary,
   type RemoteSongSummary,
   type SongSyncProgressEvent,
+  type SyncMergeSummary,
 } from '../../sync/syncApi';
 import { mirrorAllIndexedDbRigAssetsToDisk } from '../../sync/rigAssetSync';
 import type { TrackJobRecord } from '../../tracks/types';
 import { showAppToast } from '../ui/AppToast';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
-import { Badge, Button, Card } from '../ui/Primitives';
+import { Badge, Button, Card, ProgressBar } from '../ui/Primitives';
 import { QrPairScannerSheet } from './QrPairScannerSheet';
 import { RemoteRigsSection } from './RemoteRigsSection';
 import styles from './DeviceSyncCard.module.css';
@@ -42,15 +47,20 @@ interface DeviceSyncCardProps {
   readonly embedded?: boolean;
 }
 
-function QrCodeGraphic({ value }: { value: string }) {
+function QrCodeGraphic({ value, label }: { value: string; label: string }) {
   const matrix = useMemo(() => generateQrMatrix(value), [value]);
   if (!matrix) return null;
   const n = matrix.length;
   const quiet = 2;
   const viewSize = n + quiet * 2;
   return (
-    <div className={styles.qrWrap} aria-label="Pairing QR code">
-      <svg className={styles.qrSvg} viewBox={`0 0 ${viewSize} ${viewSize}`} role="img">
+    <div className={styles.qrWrap}>
+      <svg
+        className={styles.qrSvg}
+        viewBox={`0 0 ${viewSize} ${viewSize}`}
+        role="img"
+        aria-label={label}
+      >
         <rect width={viewSize} height={viewSize} fill="#ffffff" />
         {matrix.map((row, r) =>
           row.map((on, c) =>
@@ -102,6 +112,17 @@ export function DeviceSyncCard({
   const [remoteSongs, setRemoteSongs] = useState<RemoteSongSummary[]>([]);
   const [remoteRigs, setRemoteRigs] = useState<RemoteRigSummary[]>([]);
   const [songProgress, setSongProgress] = useState<SongSyncProgressEvent | null>(null);
+  const [lastSyncResult, setLastSyncResult] = useState<{
+    readonly summary: SyncMergeSummary;
+    readonly pushedSummary?: SyncMergeSummary;
+    readonly syncedAtIso: string;
+  } | null>(null);
+
+  const localSnapshot = useMemo(() => computeLocalSyncSnapshot(data), [data]);
+  const routineSongIds = useMemo(
+    () => collectRoutineSongIds(data.customWorkouts),
+    [data.customWorkouts],
+  );
 
   const refreshStatus = useCallback(async () => {
     if (!isNative) return;
@@ -156,26 +177,39 @@ export function DeviceSyncCard({
   useEffect(() => {
     if (!isNative) return;
     let active = true;
-    let unsub: (() => void) | null = null;
+    let unsubSong: (() => void) | null = null;
+    let unsubData: (() => void) | null = null;
     void subscribeSongSyncProgress((ev) => {
       if (active) setSongProgress(ev);
     }).then((fn) => {
-      if (active) unsub = fn;
+      if (active) unsubSong = fn;
+      else fn();
+    });
+    void subscribeSyncDataUpdated((summary) => {
+      if (!active) return;
+      setLastSyncResult({ summary, syncedAtIso: new Date().toISOString() });
+      void refreshStatus();
+    }).then((fn) => {
+      if (active) unsubData = fn;
       else fn();
     });
     return () => {
       active = false;
-      unsub?.();
+      unsubSong?.();
+      unsubData?.();
     };
-  }, [isNative]);
+  }, [isNative, refreshStatus]);
 
   const handleStartHost = async () => {
     setBusyAction('host');
     setError(null);
     try {
-      // Flush latest saved rigs and mirror downloaded TONE3000 .nam/.wav assets to disk before serving.
-      await writeDesktopDocument('practice', JSON.stringify(data)).catch(() => {});
-      await mirrorAllIndexedDbRigAssetsToDisk().catch(() => 0);
+      // Flush latest practice (stats, routines & exercises, rigs) and tab library to disk before serving.
+      await Promise.all([
+        writeDesktopDocument('practice', JSON.stringify(data)).catch(() => {}),
+        flushTabLibraryToDisk().catch(() => {}),
+        mirrorAllIndexedDbRigAssetsToDisk().catch(() => 0),
+      ]);
       const next = await startDevicePairingServer();
       setStatus(next);
     } catch (err) {
@@ -256,13 +290,21 @@ export function DeviceSyncCard({
     setBusyAction('sync');
     setError(null);
     try {
-      // Flush latest in-memory statistics & progress to disk right before merging with Desktop.
-      await writeDesktopDocument('practice', JSON.stringify(data));
+      // Flush latest in-memory statistics, routines & exercises, and tab library to disk before merging.
+      await Promise.all([
+        writeDesktopDocument('practice', JSON.stringify(data)),
+        flushTabLibraryToDisk().catch(() => {}),
+      ]);
       const result = await syncProgressTwoWay();
+      setLastSyncResult({
+        summary: result.summary,
+        pushedSummary: result.pushedSummary,
+        syncedAtIso: result.syncedAtIso,
+      });
       await refreshStatus();
       showAppToast({
         tone: 'success',
-        message: `Two-way sync complete (${formatSyncSummary(result.summary)})`,
+        message: `Two-way sync complete (${formatSyncSummary(result.summary, result.pushedSummary)})`,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -368,28 +410,74 @@ export function DeviceSyncCard({
     }
   };
 
-  const lastSyncLabel = formatLastSync(status?.lastSyncIso ?? null);
+  const lastSyncLabel = formatLastSync(lastSyncResult?.syncedAtIso ?? status?.lastSyncIso ?? null);
   const unsyncedCount = remoteSongs.filter((s) => !s.syncedLocally).length;
+  const routineUnsyncedCount = remoteSongs.filter(
+    (s) => !s.syncedLocally && routineSongIds.has(s.id),
+  ).length;
+
+  const scopeOverview = (
+    <dl className={styles.scopeGrid} aria-label={t('sync.scopeLabel')}>
+      <div className={styles.scopeItem}>
+        <dt className={styles.scopeLabel}>{t('sync.scopeRoutines')}</dt>
+        <dd className={`${styles.scopeValue} mono-tabular`}>
+          {localSnapshot.routineCount}{' '}
+          {localSnapshot.routineCount === 1 ? t('sync.scopeRoutineOne') : t('sync.scopeRoutineMany')}
+          {' · '}
+          {localSnapshot.routineExerciseCount}{' '}
+          {localSnapshot.routineExerciseCount === 1 ? t('common.exercise') : t('common.exercises')}
+        </dd>
+      </div>
+      <div className={styles.scopeItem}>
+        <dt className={styles.scopeLabel}>{t('sync.scopeStats')}</dt>
+        <dd className={`${styles.scopeValue} mono-tabular`}>
+          {localSnapshot.statsCount} {t('sync.scopeLogged')}
+        </dd>
+      </div>
+      <div className={styles.scopeItem}>
+        <dt className={styles.scopeLabel}>{t('sync.scopeProgress')}</dt>
+        <dd className={`${styles.scopeValue} mono-tabular`}>
+          {localSnapshot.bpmRecordCount} BPM · {localSnapshot.graduatedStageCount}{' '}
+          {t('sync.scopeStages')}
+        </dd>
+      </div>
+    </dl>
+  );
+
+  const lastSyncBanner = lastSyncResult ? (
+    <div className={styles.syncResultBanner} role="status" aria-live="polite">
+      <span className="material-symbols-outlined" aria-hidden="true">
+        check_circle
+      </span>
+      <span className={styles.syncResultText}>
+        {lastSyncLabel ? `${lastSyncLabel} · ` : ''}
+        {formatSyncSummary(lastSyncResult.summary, lastSyncResult.pushedSummary)}
+      </span>
+    </div>
+  ) : null;
+
+  const statusBadge = status?.isPaired ? (
+    <Badge tone="success">{t('sync.pairedBadge')}</Badge>
+  ) : status?.serverRunning ? (
+    <Badge tone="accent">{t('sync.listeningBadge')}</Badge>
+  ) : (
+    <Badge tone="neutral">{t('sync.localWifiBadge')}</Badge>
+  );
 
   const cardContent = (
     <>
-      {!embedded && (
-        <div className={styles.header}>
-          <div className={styles.headerCopy}>
-            <h2 className={styles.title}>{t('sync.title')}</h2>
-            <p className={styles.subtitle}>
-              {isMobileRole ? t('sync.mobileSubtitle') : t('sync.desktopSubtitle')}
-            </p>
-          </div>
-          {status?.isPaired ? (
-            <Badge tone="success">{t('sync.pairedBadge')}</Badge>
-          ) : status?.serverRunning ? (
-            <Badge tone="accent">{t('sync.listeningBadge')}</Badge>
-          ) : (
-            <Badge tone="neutral">{t('sync.localWifiBadge')}</Badge>
-          )}
+      <div className={styles.header}>
+        <div className={styles.headerCopy}>
+          {!embedded && <h2 className={styles.title}>{t('sync.title')}</h2>}
+          <p className={styles.subtitle}>
+            {isMobileRole ? t('sync.mobileSubtitle') : t('sync.desktopSubtitle')}
+          </p>
         </div>
-      )}
+        {statusBadge}
+      </div>
+
+      {scopeOverview}
+      {lastSyncBanner}
 
       {/* Desktop Host Mode: Allow iPhone / Android to pair and sync two-way */}
       {!isMobileRole && isNative && (
@@ -419,7 +507,7 @@ export function DeviceSyncCard({
             ) : (
               <Button
                 variant="primary"
-                size="sm"
+                size="md"
                 icon="phonelink_setup"
                 disabled={busyAction !== null}
                 onClick={() => void handleStartHost()}
@@ -431,7 +519,9 @@ export function DeviceSyncCard({
 
           {status?.serverRunning && status.serverHost && (
             <div className={styles.hostPanel}>
-              {status.pairingUri && <QrCodeGraphic value={status.pairingUri} />}
+              {status.pairingUri && (
+                <QrCodeGraphic value={status.pairingUri} label={t('sync.qrAriaLabel')} />
+              )}
               <div className={styles.hostDetails}>
                 {status.pairingPin ? (
                   <div className={styles.pinBox}>
@@ -530,17 +620,12 @@ export function DeviceSyncCard({
                       {songProgress.songTitle}: {songProgress.currentFile} (
                       {songProgress.completedFiles}/{songProgress.totalFiles})
                     </span>
-                    <div className={styles.progressBar}>
-                      <div
-                        className={styles.progressFill}
-                        style={{
-                          inlineSize: `${Math.round(
-                            (songProgress.completedFiles / Math.max(1, songProgress.totalFiles)) *
-                              100,
-                          )}%`,
-                        }}
-                      />
-                    </div>
+                    <ProgressBar
+                      percent={Math.round(
+                        (songProgress.completedFiles / Math.max(1, songProgress.totalFiles)) * 100,
+                      )}
+                      label={`${songProgress.songTitle} download progress`}
+                    />
                   </div>
                 )}
 
@@ -548,41 +633,54 @@ export function DeviceSyncCard({
                   <p className={styles.subtitle}>{t('sync.noComputerSongs')}</p>
                 ) : (
                   <div className={styles.songList}>
-                    {remoteSongs.map((song) => (
-                      <div key={song.id} className={styles.songRow}>
-                        <div className={styles.songInfo}>
-                          <span className={styles.songTitle}>{song.title}</span>
-                          <span className={styles.songMeta}>
-                            {song.artist ? `${song.artist} · ` : ''}
-                            {song.stemCount} stems · {formatStorageBytes(song.totalBytes)}
-                          </span>
-                        </div>
-                        {song.syncedLocally ? (
-                          <div className={styles.songSyncedActions}>
-                            <Badge tone="success">{t('sync.syncedBadge')}</Badge>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              icon="delete_outline"
-                              disabled={busyAction !== null}
-                              aria-label={`Remove ${song.title} from this device`}
-                              onClick={() => void handleRemoveSyncedSong(song)}
-                            />
+                    {remoteSongs.map((song) => {
+                      const inRoutine = routineSongIds.has(song.id);
+                      return (
+                        <div key={song.id} className={styles.songRow}>
+                          <div className={styles.songInfo}>
+                            <span className={styles.songTitleRow}>
+                              <span className={styles.songTitle}>{song.title}</span>
+                              {inRoutine && <Badge tone="accent">{t('sync.inRoutineBadge')}</Badge>}
+                            </span>
+                            <span className={styles.songMeta}>
+                              {song.artist ? `${song.artist} · ` : ''}
+                              {song.stemCount} stems · {formatStorageBytes(song.totalBytes)}
+                            </span>
                           </div>
-                        ) : (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            icon="download"
-                            disabled={busyAction !== null}
-                            onClick={() => void handleDownloadSong(song)}
-                          >
-                            {t('sync.downloadSong')}
-                          </Button>
-                        )}
-                      </div>
-                    ))}
+                          {song.syncedLocally ? (
+                            <div className={styles.songSyncedActions}>
+                              <Badge tone="success">{t('sync.syncedBadge')}</Badge>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                icon="delete_outline"
+                                disabled={busyAction !== null}
+                                aria-label={`Remove ${song.title} from this device`}
+                                onClick={() => void handleRemoveSyncedSong(song)}
+                              />
+                            </div>
+                          ) : (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              icon="download"
+                              disabled={busyAction !== null}
+                              onClick={() => void handleDownloadSong(song)}
+                            >
+                              {t('sync.downloadSong')}
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
+                )}
+                {routineUnsyncedCount > 0 && (
+                  <p className={styles.subtitle}>
+                    {routineUnsyncedCount === 1
+                      ? t('sync.routineSongsHintOne')
+                      : t('sync.routineSongsHint', { count: routineUnsyncedCount })}
+                  </p>
                 )}
               </div>
 
@@ -664,7 +762,11 @@ export function DeviceSyncCard({
         </>
       )}
 
-      {error && <p className={styles.errorText}>{error}</p>}
+      {error && (
+        <p className={styles.errorText} role="alert">
+          {error}
+        </p>
+      )}
     </>
   );
 

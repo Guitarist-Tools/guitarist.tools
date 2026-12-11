@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
-import { NativeLiveRig, type NativeLiveRigSnapshot } from './nativeLiveRig';
+import { getSharedNativeLiveRig, type NativeLiveRigSnapshot } from './nativeLiveRig';
 import { isTauriRuntime } from './nativeRhythmBridge';
 
 export type SelectRigOutcome = 'live' | 'awaiting-headphones' | 'error' | 'web';
@@ -29,10 +29,11 @@ export class SongLiveRigController {
   private readonly isNative: () => boolean;
   private selectedRigId: string | null = null;
   private listeners = new Set<() => void>();
+  private externalStopListeners = new Set<() => void>();
   private state: SongLiveRigState;
 
   constructor(
-    engine: LiveRigEngineAdapter = new NativeLiveRig(),
+    engine: LiveRigEngineAdapter = getSharedNativeLiveRig(),
     isNative: () => boolean = isTauriRuntime,
   ) {
     this.engine = engine;
@@ -83,18 +84,51 @@ export class SongLiveRigController {
     return 'live';
   }
 
+  /** Activates or updates the app-wide global rig using the active rig ID and live pedalboard config. */
+  public async activateGlobalRig(
+    rigId: string,
+    board: PedalboardConfig,
+  ): Promise<SelectRigOutcome> {
+    this.selectedRigId = rigId;
+    this.publish();
+    if (!this.isNative()) return 'web';
+
+    const currentStatus = this.engine.getSnapshot().status;
+    if (currentStatus === 'live') {
+      await this.engine.syncBoard(board);
+    } else if (currentStatus !== 'connecting') {
+      await this.engine.start(board);
+    }
+
+    const next = this.engine.getSnapshot();
+    if (next.status === 'error' || next.loadError) return 'error';
+    if (next.awaitingHeadphones) return 'awaiting-headphones';
+    return 'live';
+  }
+
   /** Confirms headphones when using a built-in microphone input so output can safely unmute. */
   public confirmHeadphones(): void {
     this.engine.confirmHeadphones();
   }
 
-  /** Stops the song live rig (e.g. when Rig Builder takes exclusive ownership of live audio). */
+  public subscribeExternalStop = (listener: () => void): (() => void) => {
+    this.externalStopListeners.add(listener);
+    return () => {
+      this.externalStopListeners.delete(listener);
+    };
+  };
+
+  /** Stops the song live rig (e.g. when another audio engine takes exclusive ownership). */
   public async stop(): Promise<void> {
-    if (this.selectedRigId === null && this.engine.getSnapshot().status === 'idle') {
+    const wasSelected = this.selectedRigId !== null;
+    if (!wasSelected && this.engine.getSnapshot().status === 'idle') {
       return;
     }
     this.selectedRigId = null;
     this.publish();
+    if (wasSelected) {
+      this.externalStopListeners.forEach((listener) => listener());
+    }
     if (this.isNative()) {
       await this.engine.stop();
     }
@@ -114,6 +148,24 @@ const sharedSongLiveRig = new SongLiveRigController();
 /** Stops any active Song Studio live NAM play-through (called before Rig Builder opens streams). */
 export function stopSharedSongLiveRig(): Promise<void> {
   return sharedSongLiveRig.stop();
+}
+
+/** Activates or hot-swaps the app-wide global play-through rig from persisted PracticeData. */
+export function activateGlobalLiveRig(
+  rigId: string,
+  board: PedalboardConfig,
+): Promise<SelectRigOutcome> {
+  return sharedSongLiveRig.activateGlobalRig(rigId, board);
+}
+
+/** Switches the app-wide global play-through rig into Bypass (stopping live DSP). */
+export function bypassGlobalLiveRig(): Promise<void> {
+  return sharedSongLiveRig.selectBypass();
+}
+
+/** Subscribes to external stops (e.g., Tuner/Exercises taking exclusive native capture). */
+export function subscribeExternalGlobalRigStop(listener: () => void): () => void {
+  return sharedSongLiveRig.subscribeExternalStop(listener);
 }
 
 export interface UseLiveSongRigResult {

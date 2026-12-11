@@ -223,6 +223,159 @@
     flex-direction: column;
   }
 
+  .globalRigBar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-block: 0.35rem;
+    padding-inline: clamp(var(--space-4), 3vw, var(--space-8));
+    font-size: var(--text-xs);
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .globalRigBarLive {
+    background: color-mix(in oklab, var(--status-success) 10%, var(--surface-panel));
+    border-block-end-color: color-mix(in oklab, var(--status-success) 32%, var(--border-subtle));
+  }
+
+  .globalRigBarNeutral {
+    background: color-mix(in oklab, var(--accent-primary) 8%, var(--surface-panel));
+    border-block-end-color: color-mix(in oklab, var(--accent-primary) 26%, var(--border-subtle));
+  }
+
+  .globalRigBarWarn {
+    background: color-mix(in oklab, var(--status-warning) 12%, var(--surface-panel));
+    border-block-end-color: color-mix(in oklab, var(--status-warning) 36%, var(--border-subtle));
+  }
+
+  .globalRigBarDanger {
+    background: color-mix(in oklab, var(--status-danger) 12%, var(--surface-panel));
+    border-block-end-color: color-mix(in oklab, var(--status-danger) 36%, var(--border-subtle));
+  }
+
+  .globalRigInfo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-inline-size: 0;
+    min-block-size: max(1.75rem, var(--target-size));
+    padding-block: 0.2rem;
+    border-radius: var(--radius-xs);
+    color: var(--text-primary);
+    text-decoration: none;
+  }
+
+  .globalRigInfo:hover .globalRigName {
+    text-decoration: underline;
+  }
+
+  .globalRigDot {
+    inline-size: 0.45rem;
+    block-size: 0.45rem;
+    border-radius: 999px;
+    background: var(--accent-primary);
+    flex-shrink: 0;
+  }
+
+  .globalRigDotLive {
+    background: var(--status-success);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--status-success) 28%, transparent);
+  }
+
+  .globalRigDotWarn {
+    background: var(--status-warning);
+  }
+
+  .globalRigDotDanger {
+    background: var(--status-danger);
+  }
+
+  .globalRigName {
+    font-weight: var(--weight-semibold);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .globalRigMeta {
+    color: var(--text-secondary);
+    font-size: var(--text-2xs);
+    white-space: nowrap;
+  }
+
+  .globalRigAlert {
+    color: var(--text-primary);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-medium);
+    flex: 1 1 14rem;
+  }
+
+  .globalRigActions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-shrink: 0;
+  }
+
+  .globalRigConfirmBtn,
+  .globalRigBypassBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: max(1.75rem, var(--target-size));
+    padding: 0 0.65rem;
+    border-radius: var(--control-radius);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color var(--duration-fast) ease,
+      border-color var(--duration-fast) ease;
+  }
+
+  .globalRigConfirmBtn {
+    border: 1px solid transparent;
+    background: var(--btn-primary-bg);
+    color: var(--btn-primary-text);
+  }
+
+  .globalRigConfirmBtn:hover {
+    background: var(--btn-primary-hover);
+  }
+
+  .globalRigBypassBtn {
+    border: 1px solid color-mix(in oklab, var(--text-muted) 75%, var(--surface-panel));
+    background: var(--surface-panel);
+    color: var(--text-primary);
+  }
+
+  .globalRigBypassBtn:hover {
+    border-color: var(--accent-primary);
+    background: var(--surface-elevated);
+  }
+
+  @media (max-width: 900px) {
+    .globalRigBar {
+      padding-inline: var(--space-3);
+    }
+  }
+
+  @media (max-width: 640px), (pointer: coarse) {
+    .globalRigInfo,
+    .globalRigConfirmBtn,
+    .globalRigBypassBtn {
+      min-block-size: max(2.75rem, var(--target-size));
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .globalRigBar {
+      padding-block-start: max(0.35rem, env(safe-area-inset-top, 0px));
+    }
+  }
+
   .mobileHeader {
     display: none;
   }

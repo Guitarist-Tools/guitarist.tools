@@ -173,6 +173,115 @@
     box-sizing: border-box;
   }
 
+  .globalToggleBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    block-size: 2.125rem;
+    min-block-size: 2.125rem;
+    padding-inline: 0.65rem;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: border-color var(--duration-fast) ease,
+      background-color var(--duration-fast) ease,
+      color var(--duration-fast) ease;
+  }
+
+  .globalToggleBtn:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-raised);
+  }
+
+  .globalToggleBtn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .globalToggleBtnActive {
+    border-color: color-mix(in oklab, var(--status-success) 55%, var(--border-strong));
+    background: color-mix(in oklab, var(--status-success) 12%, var(--surface-panel));
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+  }
+
+  .globalToggleLead {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .globalToggleTrailing {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .globalToggleTrack {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    inline-size: 1.85rem;
+    block-size: 1.05rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: var(--text-muted);
+    transition: background-color var(--duration-fast) ease;
+    flex-shrink: 0;
+    box-sizing: border-box;
+  }
+
+  .globalToggleBtnActive .globalToggleTrack {
+    background: var(--status-success);
+  }
+
+  .globalToggleThumb {
+    inline-size: 0.78rem;
+    block-size: 0.78rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+    transform: translateX(0.08rem);
+    transition: transform var(--duration-fast) ease;
+    box-sizing: border-box;
+  }
+
+  .globalToggleBtnActive .globalToggleThumb {
+    transform: translateX(0.84rem);
+  }
+
+  .phoneGlobalRigRow {
+    display: flex;
+  }
+
+  .globalToggleBtnFull {
+    inline-size: 100%;
+    min-block-size: max(2.75rem, var(--target-size));
+    block-size: auto;
+    padding-block: 0.45rem;
+    padding-inline: 0.75rem;
+    justify-content: space-between;
+  }
+
+  .globalToggleState {
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .globalToggleBtnActive .globalToggleState {
+    color: var(--status-success);
+  }
+
   .provenanceStrip {
     display: flex;
     flex-wrap: wrap;
@@ -668,6 +777,13 @@
     gap: var(--space-2);
   }
 
+  .phonePresetRow :global(button) {
+    min-block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+    block-size: 2.75rem;
+    box-sizing: border-box;
+  }
+
   .phonePresetSelectWrap {
     flex: 1;
     min-inline-size: 0;
@@ -676,12 +792,16 @@
   .phonePresetSelectWrap select {
     inline-size: 100%;
     max-inline-size: 100%;
+    block-size: 2.75rem;
     min-block-size: 2.75rem;
+    padding-block: 0;
+    line-height: 1.2;
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    box-sizing: border-box;
   }
 
   .phoneRenameRow {
@@ -805,9 +925,35 @@
       flex-wrap: nowrap;
       flex-shrink: 0;
     }
+
+    .phonePresetBar {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .phonePresetRow {
+      flex: 1 1 16rem;
+    }
+
+    .phoneGlobalRigRow {
+      flex: 0 0 auto;
+    }
+
+    .globalToggleBtnFull {
+      inline-size: auto;
+      gap: 0.55rem;
+    }
   }
 
   @media (pointer: coarse) {
+    .presetBar :global(button),
+    .presetActions :global(button),
+    .globalToggleBtn {
+      min-block-size: var(--target-size);
+      block-size: auto;
+    }
+
     .knobRange {
       --slider-thumb-size: 1.35rem;
       min-block-size: var(--target-size);

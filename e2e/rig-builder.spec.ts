@@ -46,7 +46,25 @@ test.describe('P0: Rig Builder — Functional & Visual Regression Suite', () => 
     await page.keyboard.press('ArrowUp');
     await expect(inputKnob).toHaveAttribute('aria-valuenow', String(initialInputVal + 1));
 
-    // Open searchable Rig Preset Catalog, verify constant height across item counts, preview, and load
+    // Open searchable Rig Preset Catalog, verify single Catalog button, constant height, preview, and load
+    await expect(page.getByRole('button', { name: /^Catalog$/i })).toHaveCount(1);
+    const globalRigSwitch = page.getByRole('switch', { name: /Use globally/i });
+    await expect(globalRigSwitch).toBeVisible();
+    await expect(globalRigSwitch).toHaveAttribute('aria-checked', 'false');
+    await globalRigSwitch.click();
+    await expect(globalRigSwitch).toHaveAttribute('aria-checked', 'true');
+
+    // Global rig persists across routes and reload, and can be bypassed from the global bar
+    await gotoAppRoute(page, '#/');
+    const globalBar = page.getByRole('region', { name: 'Active global rig' });
+    await expect(globalBar).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
+    await page.getByRole('region', { name: 'Active global rig' }).getByRole('button', { name: 'Bypass' }).click();
+    await expect(page.getByRole('region', { name: 'Active global rig' })).toHaveCount(0);
+    await gotoAppRoute(page, '#/rig-builder');
+    await expect(page.getByRole('switch', { name: /Use globally/i })).toHaveAttribute('aria-checked', 'false');
+
     await page.getByRole('button', { name: /Catalog/i }).click();
     const catalogDialog = page.locator('dialog[open]').first();
     await expect(catalogDialog.getByRole('heading', { name: 'Rig Preset Catalog' })).toBeVisible();

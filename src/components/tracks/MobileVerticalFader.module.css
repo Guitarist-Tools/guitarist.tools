@@ -8,7 +8,7 @@
     min-inline-size: 3.15rem;
     max-inline-size: 5.5rem;
     block-size: 100%;
-    padding: 0.5rem 0.25rem 0.45rem;
+    padding: 0.5rem 0.25rem 0.55rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: color-mix(in oklab, var(--surface-panel) 90%, var(--surface-sunken));
@@ -169,8 +169,14 @@
   }
 
   /* Invisible hit-area expansion to preserve >= 44px touch ergonomics without stretching the circle */
-  .muteIconBtn::after,
   .soloBtn::after {
+    content: '';
+    position: absolute;
+    inset-block: -7px;
+    inset-inline: -5px;
+  }
+
+  .muteIconBtn::after {
     content: '';
     position: absolute;
     inset: -5px;
@@ -212,9 +218,9 @@
     min-block-size: 1.9rem;
     padding: 0;
     border-radius: var(--radius-xs);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid color-mix(in oklab, var(--text-muted) 75%, var(--surface-panel));
     background: var(--surface-sunken);
-    color: var(--text-muted);
+    color: var(--text-secondary);
     font-size: 0.68rem;
     font-weight: var(--weight-bold);
     cursor: pointer;
@@ -225,6 +231,73 @@
     border-color: var(--stem-accent, var(--accent-primary));
     background: var(--stem-accent, var(--accent-primary));
     color: #09090b;
+  }
+
+  .masterChannel {
+    flex: 0 0 3.35rem;
+    min-inline-size: 3.35rem;
+    max-inline-size: 3.85rem;
+    border-color: color-mix(in oklab, var(--accent-primary) 35%, var(--border-subtle));
+    background: color-mix(in oklab, var(--accent-primary) 6%, var(--surface-panel));
+  }
+
+  .masterChannelMuted {
+    border-color: var(--border-subtle);
+    background: var(--surface-panel);
+  }
+
+  .faderRailMuted {
+    opacity: 0.55;
+  }
+
+  .masterPct {
+    color: var(--accent-primary);
+  }
+
+  .masterPctMuted {
+    color: var(--text-muted);
+  }
+
+  .masterLabel {
+    color: var(--accent-primary);
+  }
+
+  .masterLabelMuted {
+    color: var(--text-muted);
+  }
+
+  .autoBtn {
+    inline-size: 2.6rem;
+    min-inline-size: 2.6rem;
+    font-size: 0.62rem;
+    letter-spacing: 0.01em;
+  }
+
+  .autoBtnActive {
+    border-color: var(--status-success);
+    background: color-mix(in oklab, var(--status-success) 18%, var(--surface-panel));
+    color: var(--status-success);
+  }
+
+  @keyframes autoAdjustPulse {
+    0%,
+    100% {
+      box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--status-success) 45%, transparent);
+    }
+    50% {
+      box-shadow: 0 0 0 3.5px color-mix(in oklab, var(--status-success) 25%, transparent);
+    }
+  }
+
+  .autoBtnPulse {
+    animation: autoAdjustPulse 1.4s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .autoBtnPulse {
+      animation: none;
+      box-shadow: 0 0 0 2px color-mix(in oklab, var(--status-success) 45%, transparent);
+    }
   }
 
   @media (max-width: 400px) {
@@ -258,15 +331,36 @@
       min-block-size: 2rem;
     }
 
+    .muteIconBtn::after {
+      inset: -6px;
+    }
+
     .muteIconBtn :global(.material-symbols-outlined) {
       --icon-size: 1rem;
     }
 
     .soloBtn {
-      inline-size: 1.9rem;
-      block-size: 1.4rem;
-      min-inline-size: 1.9rem;
-      min-block-size: 1.4rem;
+      inline-size: 2rem;
+      block-size: 1.75rem;
+      min-inline-size: 2rem;
+      min-block-size: 1.75rem;
+      margin-block-start: 0.08rem;
+    }
+
+    .soloBtn::after {
+      inset-block: -8px;
+      inset-inline: -7px;
+    }
+
+    .autoBtn {
+      inline-size: 2.45rem;
+      min-inline-size: 2.45rem;
+    }
+
+    .masterChannel {
+      flex: 0 0 3.35rem;
+      min-inline-size: 3.35rem;
+      max-inline-size: 3.6rem;
     }
   }
 }

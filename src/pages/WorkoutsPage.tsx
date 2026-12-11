@@ -26,6 +26,7 @@ import {
 } from '../tracks/tabSyncMath';
 import { getTrackDisplayMetadata } from '../tracks/trackMetadata';
 import { useAvailableSongs } from '../tracks/useAvailableSongs';
+import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
@@ -33,6 +34,7 @@ import { useIsPhone } from '../hooks/useIsPhone';
 import { BlockEditorModal } from '../components/builder/BlockEditorModal';
 import { ExerciseLibraryPalette } from '../components/builder/ExerciseLibraryPalette';
 import { useBuilderPointerDrag } from '../components/builder/useBuilderPointerDrag';
+import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
 import styles from './WorkoutsPage.module.css';
 
 const DEFAULT_NEW_ROUTINE_NAME = 'New Practice Routine';
@@ -101,10 +103,16 @@ export default function WorkoutsPage() {
     }
   }
   const isPhone = useIsPhone();
+  const caps = getRuntimeCapabilities();
+  const isMobileNativeApp = caps.isMobileNativeApp;
   const [editingBlock, setEditingBlock] = useState<WorkoutBlock | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [routineSheetOpen, setRoutineSheetOpen] = useState(false);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const handleRoutineSynced = useCallback(() => {
+    setLiveAnnouncement(t('sync.syncedAnnouncement'));
+  }, [t]);
 
   const dropZoneRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
@@ -165,13 +173,24 @@ export default function WorkoutsPage() {
 
   const insertBlock = (block: WorkoutBlock, atIndex?: number) => {
     if (!selectedWorkout) return;
+    const stampedBlock: WorkoutBlock = { ...block, updatedAt: new Date().toISOString() };
     const blocks = [...selectedWorkout.blocks];
     if (atIndex !== undefined && atIndex >= 0 && atIndex <= blocks.length) {
-      blocks.splice(atIndex, 0, block);
+      blocks.splice(atIndex, 0, stampedBlock);
     } else {
-      blocks.push(block);
+      blocks.push(stampedBlock);
     }
-    persistDraft({ ...selectedWorkout, blocks });
+    let nextDeleted = selectedWorkout.deletedBlockIds;
+    if (nextDeleted && stampedBlock.id in nextDeleted) {
+      const rest = { ...nextDeleted };
+      delete rest[stampedBlock.id];
+      nextDeleted = Object.keys(rest).length > 0 ? rest : undefined;
+    }
+    persistDraft({
+      ...selectedWorkout,
+      blocks,
+      ...(nextDeleted ? { deletedBlockIds: nextDeleted } : { deletedBlockIds: undefined }),
+    });
   };
 
   const handleAddPreset = (preset: HighLevelExercisePreset, atIndex?: number) => {
@@ -199,17 +218,23 @@ export default function WorkoutsPage() {
 
   const removeBlock = (blockId: string) => {
     if (!selectedWorkout) return;
+    const deletedAtIso = new Date().toISOString();
     persistDraft({
       ...selectedWorkout,
       blocks: selectedWorkout.blocks.filter((b) => b.id !== blockId),
+      deletedBlockIds: {
+        ...(selectedWorkout.deletedBlockIds ?? {}),
+        [blockId]: deletedAtIso,
+      },
     });
   };
 
   const updateBlock = (updated: WorkoutBlock) => {
     if (!selectedWorkout) return;
+    const stamped: WorkoutBlock = { ...updated, updatedAt: new Date().toISOString() };
     persistDraft({
       ...selectedWorkout,
-      blocks: selectedWorkout.blocks.map((b) => (b.id === updated.id ? updated : b)),
+      blocks: selectedWorkout.blocks.map((b) => (b.id === stamped.id ? stamped : b)),
     });
   };
 
@@ -263,9 +288,16 @@ export default function WorkoutsPage() {
           <h1 className={styles.title}>{t('builder.title')}</h1>
           <p className={styles.subtitle}>{t('builder.emptyCanvas')}</p>
         </div>
-        <Button variant="primary" icon="add" onClick={handleCreateNewRoutine}>
-          {t('builder.newRoutine')}
-        </Button>
+        <div className={styles.headerActions}>
+          <DeviceSyncTrigger
+            modalOpen={syncModalOpen}
+            onModalOpenChange={setSyncModalOpen}
+            onSynced={handleRoutineSynced}
+          />
+          <Button variant="primary" icon="add" onClick={handleCreateNewRoutine}>
+            {t('builder.newRoutine')}
+          </Button>
+        </div>
       </header>
 
       <div className={styles.savedStrip} role="tablist" aria-label={t('today.savedRoutines')}>
@@ -766,6 +798,16 @@ export default function WorkoutsPage() {
                     label: t('today.useToday'),
                     icon: 'today',
                     onSelect: () => setActiveTodayWorkout(selectedWorkout.id),
+                  } satisfies MobileSheetAction,
+                ]
+              : []),
+            ...(isMobileNativeApp
+              ? [
+                  {
+                    id: 'sync-settings',
+                    label: t('sync.manageAction'),
+                    icon: 'sync',
+                    onSelect: () => setSyncModalOpen(true),
                   } satisfies MobileSheetAction,
                 ]
               : []),

@@ -1,6 +1,22 @@
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
+import type { PracticeData, Workout } from '../domain/types';
 import type { TrackJobRecord } from '../tracks/types';
 import { hydrateDiskRigAssetsToIndexedDb } from './rigAssetSync';
+import {
+  broadcastLocalSyncReload,
+  subscribeSyncDataUpdated,
+  SYNC_RELOAD_EVENT,
+  SYNC_SONGS_UPDATED_EVENT,
+  type SyncMergeSummary,
+} from './syncEvents';
+
+export {
+  broadcastLocalSyncReload,
+  subscribeSyncDataUpdated,
+  SYNC_RELOAD_EVENT,
+  SYNC_SONGS_UPDATED_EVENT,
+  type SyncMergeSummary,
+};
 
 export interface DeviceSyncStatus {
   readonly serverRunning: boolean;
@@ -18,17 +34,45 @@ export interface DeviceSyncStatus {
   readonly syncedSongCount: number;
 }
 
-export interface SyncMergeSummary {
-  readonly addedActivities: number;
-  readonly totalActivities: number;
-  readonly addedBpmLogs: number;
-  readonly addedSessions: number;
-  readonly addedWorkouts: number;
-  readonly addedTabs: number;
-  readonly addedFolders: number;
-  readonly addedRigs: number;
-  readonly addedRigAssets?: number;
-  readonly addedChordSequences: number;
+export interface LocalSyncSnapshot {
+  readonly routineCount: number;
+  readonly routineExerciseCount: number;
+  readonly statsCount: number;
+  readonly bpmRecordCount: number;
+  readonly graduatedStageCount: number;
+  readonly customRigCount: number;
+  readonly chordSequenceCount: number;
+}
+
+/** Summarizes the local progress, stats, routines, and exercises included in two-way sync. */
+export function computeLocalSyncSnapshot(data: PracticeData): LocalSyncSnapshot {
+  let routineExerciseCount = 0;
+  for (const w of data.customWorkouts) {
+    routineExerciseCount += w.blocks.length;
+  }
+  const customRigCount = data.savedRigs.filter((r) => !r.isFactory).length;
+  return {
+    routineCount: data.customWorkouts.length,
+    routineExerciseCount,
+    statsCount: data.practiceActivities.length + data.sessions.length,
+    bpmRecordCount: Object.keys(data.lastBpmByExercise).length,
+    graduatedStageCount: data.graduatedStageIds.length,
+    customRigCount,
+    chordSequenceCount: data.chordSequences.length,
+  };
+}
+
+/** Collects extracted song job IDs referenced by song exercise blocks inside custom routines. */
+export function collectRoutineSongIds(workouts: readonly Workout[]): Set<string> {
+  const ids = new Set<string>();
+  for (const workout of workouts) {
+    for (const block of workout.blocks) {
+      if (block.widget?.type === 'song' && block.widget.trackJobId) {
+        ids.add(block.widget.trackJobId);
+      }
+    }
+  }
+  return ids;
 }
 
 export interface RemoteRigSummary {
@@ -48,7 +92,10 @@ export interface RemoteRigSummary {
 export interface TwoWaySyncResult {
   readonly syncedAtIso: string;
   readonly computerName: string;
+  /** Items received and merged onto this device from the computer. */
   readonly summary: SyncMergeSummary;
+  /** Items pushed from this device and merged onto the computer. */
+  readonly pushedSummary?: SyncMergeSummary;
 }
 
 export interface RemoteSongSummary {
@@ -73,9 +120,6 @@ export interface SongSyncProgressEvent {
   readonly bytesDownloaded: number;
 }
 
-export const SYNC_RELOAD_EVENT = 'gt:device-sync-reload';
-export const SYNC_SONGS_UPDATED_EVENT = 'gt:device-sync-songs-updated';
-
 export interface SyncedSongsUpdateDetail {
   readonly addedJob?: TrackJobRecord;
   readonly removedJobId?: string;
@@ -84,12 +128,6 @@ export interface SyncedSongsUpdateDetail {
 async function getInvoke() {
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke;
-}
-
-/** Dispatches an in-app reload event so PracticeProvider and TabLibrary hydrate merged disk state. */
-export function broadcastLocalSyncReload(): void {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(SYNC_RELOAD_EVENT));
 }
 
 /** Notifies mounted song library views immediately when a synced song is downloaded or removed. */
@@ -198,28 +236,73 @@ export async function subscribeSongSyncProgress(
   };
 }
 
-export async function subscribeSyncDataUpdated(
-  onUpdated: (summary: SyncMergeSummary) => void,
-): Promise<() => void> {
-  if (!isTauriRuntime()) return () => {};
-  const { listen } = await import('@tauri-apps/api/event');
-  const unlisten = await listen<SyncMergeSummary>('sync:data-updated', (ev) => {
-    broadcastLocalSyncReload();
-    onUpdated(ev.payload);
-  });
-  return () => {
-    void Promise.resolve(unlisten()).catch(() => {});
-  };
+function pluralize(count: number, singular: string, plural: string): string {
+  return count === 1 ? singular : plural;
 }
 
-/** Formats a human-readable summary of newly merged records from a two-way sync. */
-export function formatSyncSummary(summary: SyncMergeSummary): string {
+function formatSummaryDeltaParts(summary: SyncMergeSummary): string[] {
   const parts: string[] = [];
+  const updatedWorkouts = summary.updatedWorkouts ?? 0;
+  if (summary.addedWorkouts > 0 && updatedWorkouts > 0) {
+    parts.push(`+${summary.addedWorkouts} new · ${updatedWorkouts} updated routines`);
+  } else if (summary.addedWorkouts > 0) {
+    parts.push(`+${summary.addedWorkouts} ${pluralize(summary.addedWorkouts, 'routine', 'routines')}`);
+  } else if (updatedWorkouts > 0) {
+    parts.push(`${updatedWorkouts} ${pluralize(updatedWorkouts, 'routine', 'routines')} updated`);
+  }
   if (summary.addedActivities > 0) parts.push(`+${summary.addedActivities} stats`);
-  if (summary.addedWorkouts > 0) parts.push(`+${summary.addedWorkouts} routines`);
-  if (summary.addedTabs > 0) parts.push(`+${summary.addedTabs} tabs`);
-  if (summary.addedRigs > 0) parts.push(`+${summary.addedRigs} rigs`);
-  if ((summary.addedRigAssets ?? 0) > 0) parts.push(`+${summary.addedRigAssets} models/IRs`);
-  if (summary.addedChordSequences > 0) parts.push(`+${summary.addedChordSequences} chords`);
-  return parts.length > 0 ? parts.join(' · ') : 'Everything already up to date';
+  if (summary.addedSessions > 0 && summary.addedActivities === 0) {
+    parts.push(`+${summary.addedSessions} ${pluralize(summary.addedSessions, 'session', 'sessions')}`);
+  }
+  if (summary.addedBpmLogs > 0) {
+    parts.push(`+${summary.addedBpmLogs} ${pluralize(summary.addedBpmLogs, 'BPM log', 'BPM logs')}`);
+  }
+  if (summary.addedTabs > 0) {
+    parts.push(`+${summary.addedTabs} ${pluralize(summary.addedTabs, 'tab', 'tabs')}`);
+  }
+  if (summary.addedFolders > 0) {
+    parts.push(`+${summary.addedFolders} ${pluralize(summary.addedFolders, 'folder', 'folders')}`);
+  }
+  if (summary.addedRigs > 0) {
+    parts.push(`+${summary.addedRigs} ${pluralize(summary.addedRigs, 'rig', 'rigs')}`);
+  }
+  if ((summary.addedRigAssets ?? 0) > 0) {
+    const assets = summary.addedRigAssets ?? 0;
+    parts.push(`+${assets} ${pluralize(assets, 'model/IR', 'models/IRs')}`);
+  }
+  if (summary.addedChordSequences > 0) {
+    parts.push(
+      `+${summary.addedChordSequences} ${pluralize(summary.addedChordSequences, 'chord', 'chords')}`,
+    );
+  }
+  return parts;
+}
+
+/**
+ * Formats a human-readable summary of newly merged records from a two-way sync.
+ * Combines received (`summary`) and pushed (`pushedSummary`) counts so pushing local
+ * routine/exercise edits from iPhone never falsely displays "Everything already up to date".
+ */
+export function formatSyncSummary(
+  summary: SyncMergeSummary,
+  pushedSummary?: SyncMergeSummary | null,
+): string {
+  const receivedParts = formatSummaryDeltaParts(summary);
+  const pushedParts = pushedSummary ? formatSummaryDeltaParts(pushedSummary) : [];
+
+  if (receivedParts.length > 0 && pushedParts.length > 0) {
+    return `Received ${receivedParts.join(' · ')} · Sent ${pushedParts.join(' · ')}`;
+  }
+  if (receivedParts.length > 0) {
+    return receivedParts.join(' · ');
+  }
+  if (pushedParts.length > 0) {
+    return `Sent ${pushedParts.join(' · ')}`;
+  }
+  const totalW = summary.totalWorkouts ?? pushedSummary?.totalWorkouts ?? 0;
+  const totalEx = summary.totalRoutineExercises ?? pushedSummary?.totalRoutineExercises ?? 0;
+  if (totalW > 0) {
+    return `All up to date — ${totalW} ${pluralize(totalW, 'routine', 'routines')} (${totalEx} ${pluralize(totalEx, 'exercise', 'exercises')}) in sync`;
+  }
+  return 'Everything already up to date';
 }

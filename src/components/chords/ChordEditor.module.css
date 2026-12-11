@@ -76,6 +76,7 @@
     --quality-card-min-width: 6.25rem;
     --quality-card-padding: var(--space-2);
     position: relative;
+    overflow-x: clip;
   }
 
   .extensionField {
@@ -99,9 +100,10 @@
   }
 
   .qualityGrid {
-    --quality-card-width: max(
+    --quality-card-width: clamp(
       var(--quality-card-min-width),
-      calc(var(--quality-text-width, 5.125rem) + 2 * var(--quality-card-padding) + 2px)
+      calc(var(--quality-text-width, 5.125rem) + 2 * var(--quality-card-padding) + 2px),
+      11.5rem
     );
     display: grid;
     grid-template-columns: repeat(auto-fill, min(100%, var(--quality-card-width)));
@@ -202,6 +204,10 @@
   }
   .sourceDisclosure > div { padding-inline: 0; }
 
+  .selectedShape:has(.sourceDisclosure) > .voicingDisclosure {
+    align-self: stretch;
+  }
+
   @container (min-width: 32rem) {
     .selectedShape:has(.sourceDisclosure) {
       display: grid;
@@ -224,6 +230,10 @@
       flex-direction: column;
       align-items: flex-start;
       gap: var(--space-3);
+    }
+
+    .voicingDisclosure {
+      align-self: stretch;
     }
   }
 
@@ -352,7 +362,6 @@
   }
 
   .voicingDisclosure {
-    align-self: stretch;
     min-inline-size: 0;
     max-inline-size: 100%;
   }

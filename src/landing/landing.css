@@ -1455,15 +1455,16 @@
   }
 
   .hw-stage {
-    position: relative;
-    display: flex;
-    align-items: flex-end;
-    padding-inline-end: 0;
-    padding-block-end: 0.75rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 12.75rem;
+    align-items: end;
+    gap: 1.15rem;
+    padding-block-end: 0.25rem;
   }
 
   .hw-laptop {
-    inline-size: 74%;
+    inline-size: 100%;
+    min-inline-size: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1482,8 +1483,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.45rem 4.75rem 0.45rem 0.75rem;
+    gap: 0.45rem;
+    padding: 0.45rem 0.7rem;
     background: var(--surface-rail);
     border-block-end: 1px solid var(--border-subtle);
   }
@@ -1530,10 +1531,10 @@
   }
 
   .hw-laptop-screen {
-    padding: 0.9rem 4.75rem 1.05rem 0.95rem;
+    padding: 0.85rem 0.9rem 0.95rem;
     display: flex;
     flex-direction: column;
-    gap: 0.75rem;
+    gap: 0.7rem;
     background: var(--surface-canvas);
   }
 
@@ -1667,12 +1668,9 @@
     background: var(--border-strong);
   }
 
-  /* Overlapping Realistic Smartphone Frame */
+  /* Realistic Smartphone Frame */
   .hw-phone {
-    position: absolute;
-    inset-inline-end: 0;
-    inset-block-end: 0;
-    inline-size: 13.75rem;
+    inline-size: 100%;
     border-radius: 1.85rem;
     border: 3px solid var(--border-strong);
     background: var(--surface-panel);
@@ -1681,7 +1679,6 @@
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    z-index: 2;
   }
 
   .hw-phone-status {
@@ -1904,24 +1901,17 @@
     }
 
     .hw-stage {
-      flex-direction: column;
-      align-items: center;
-      gap: 1rem;
-      padding-inline-end: 0;
+      grid-template-columns: 1fr;
+      justify-items: center;
+      gap: 1.1rem;
     }
 
     .hw-laptop {
       inline-size: 96%;
     }
 
-    .hw-laptop-topbar,
-    .hw-laptop-screen {
-      padding-inline-end: 0.95rem;
-    }
-
     .hw-phone {
-      position: static;
-      inline-size: min(100%, 16rem);
+      inline-size: min(100%, 15.5rem);
     }
     .landing-header-inner {
       padding: 0.55rem 0.75rem;

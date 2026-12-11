@@ -22,11 +22,11 @@ export const landingEn = {
   'hero.eyebrow': 'Free & Open Source · Guitar & Bass · Local AI Jam · Offline-First',
   'hero.title': 'Practice guitar, bass, author tabs, and jam with local AI',
   'hero.subtitle':
-    'guitarist.tools is a free, offline-first practice studio for desktop, web, and mobile. Separate songs into stems, shed 14 guitar & bass drills, write 4–8 string tabs, jam through NAM + TONE3000 rigs, and jam live with on-device Google Magenta RealTime 3.',
+    'guitarist.tools is a free, offline-first practice studio for desktop, web, and native iOS & Android. Separate songs into stems, turn your phone into a live NAM + TONE3000 amp, shed 14 guitar & bass drills, write 4–8 string tabs, and jam live with on-device Google Magenta RealTime 3.',
   'hero.ctaWeb': 'Try Web Version',
   'hero.ctaDownload': 'Download Latest Release',
   'hero.ctaHint':
-    'Runs offline in your browser & as an installable Mobile PWA — sync songs in progress, tabs & practice logs to your phone via your own files. Grab the desktop release (macOS, Windows, Linux) for local stem extraction, low-latency USB audio, and Apple Silicon AI Jam.',
+    'Run in your browser or install the native iOS & Android mobile app to use your phone as a live NAM + TONE3000 amp and sync songs in progress from desktop via local QR pairing. Grab the desktop release (macOS, Windows, Linux) for local stem extraction, USB audio, and Apple Silicon AI Jam.',
 
   'jam.kicker': 'Experimental · Google Magenta RealTime 3',
   'jam.title': 'Jam live with an on-device AI band',
@@ -72,17 +72,17 @@ export const landingEn = {
     'Built natively down to Low B (30.9 Hz) with new Berklee Positions (5-cue sliding teleprompter & F1–F4 fingering), 3NPS & Octave Shifts, Horizontal Runs, and Walking Arpeggios.',
   'studios.bassCta': 'Explore Bass Exercises',
 
-  'sync.kicker': 'Offline-First · Mobile & Desktop',
-  'sync.title': 'Practice on your phone. Sync songs in progress. Own your data.',
-  'sync.p1Title': 'Mobile Support & Offline PWA',
+  'sync.kicker': 'Offline-First · Native iOS & Android App',
+  'sync.title': 'Use your phone as a NAM amp. Sync songs in progress. Own your data.',
+  'sync.p1Title': 'Installable Mobile App — Phone as a NAM + TONE3000 Amp',
   'sync.p1Desc':
-    'Install right on iOS or Android with Service Worker caching and screen Wake Lock so your phone stays awake while you shed.',
+    'Install natively on iOS or Android, plug in a pocket USB interface, and turn your phone into a real Neural Amp Modeler + TONE3000 rig with live stem play-through and landscape mode.',
   'sync.p2Title': 'Sync Songs in Progress with Your Phone',
   'sync.p2Desc':
-    'Point your portable data folder to iCloud, Dropbox, or Google Drive — or export 1-click JSON — to carry active songs, loops, tabs, and streaks across devices.',
+    'Pair directly with your desktop over local Wi-Fi using the built-in QR scanner — or sync via iCloud, Dropbox, or JSON — to carry separated stems, loops, tabs, and progress straight to your phone.',
   'sync.p3Title': 'Offline-First · You Own Your Data',
   'sync.p3Desc':
-    'Zero accounts, zero cloud lock-in, zero subscriptions. Practice on a plane or backstage with Wi-Fi off — every JSON file and stem lives on your hardware.',
+    'Zero accounts, zero cloud lock-in, zero subscriptions. Practice on a plane or backstage with Wi-Fi off — every rig, stem, and JSON file lives on your hardware.',
   'sync.desktopLabel': 'Desktop Studio',
   'sync.tabStudio': 'Studio View',
   'sync.tabFiles': 'Inspect Files',
@@ -127,7 +127,8 @@ export const landingEn = {
     'Dial in clean, crunch, or high-gain tones using real Neural Amp Modeler (NAM) captures, cabinet impulse responses, overdrive pedals, and reverb. Save as many presets as you like and switch rigs seamlessly whenever you play back tabs or practice.',
   'feat3.b1': 'Real-time Neural Amp Modeler (.nam) captures & cabinet IRs in-app',
   'feat3.b2': 'Drag-and-drop signal chain with pre-amp pedals and post-FX loop',
-  'feat3.b3': '1-click TONE3000 captures, guitar & bass presets, plus a standalone native GPU rig',
+  'feat3.b3':
+    '1-click TONE3000 captures, phone-as-an-amp on the iOS & Android app, plus a standalone native GPU rig',
 
   'spot1.kicker': '04 · Practice Analytics & Drills',
   'spot1.title': 'Measure mastery, clean BPM ceilings, and timing drift',
@@ -144,8 +145,8 @@ export const landingEn = {
   'pill2.copy': 'Mirrored fretboards app-wide',
   'pill3.title': 'Standalone GPU Rig',
   'pill3.copy': 'Native low-latency NAM app',
-  'pill4.title': 'Offline-First & Phone Sync',
-  'pill4.copy': 'Mobile PWA · You own your data',
+  'pill4.title': 'Mobile App & Offline Sync',
+  'pill4.copy': 'Phone NAM amp · QR sync · You own your data',
 
   'demo.kicker': 'See it in action',
   'demo.title': 'Watch a quick walkthrough',

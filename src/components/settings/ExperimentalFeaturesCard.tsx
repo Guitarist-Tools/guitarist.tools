@@ -7,6 +7,7 @@ import {
 import { useI18n } from '../../i18n/useI18n';
 import { getJamEngineStatus } from '../../jam/jamApi';
 import {
+  getJamModelOption,
   JAM_MODEL_OPTIONS,
   resolveSelectedJamModel,
   type JamEngineStatus,
@@ -17,8 +18,8 @@ import settingsStyles from '../../pages/SettingsPage.module.css';
 import switchStyles from './LeftHandedSettingsCard.module.css';
 
 /**
- * Opt-in toggle and model variant picker for experimental studio capabilities
- * (currently AI Jam Mode with Magenta RealTime 3: 4-bit Fast GPTQ & 8-bit Studio).
+ * Opt-in toggle and collapsible Advanced Model Configuration picker for experimental studio
+ * capabilities (Magenta RealTime 3 across all 5 precision/codebook variants).
  */
 export function ExperimentalFeaturesCard() {
   const { t } = useI18n();
@@ -47,13 +48,16 @@ export function ExperimentalFeaturesCard() {
   }, [enabled]);
 
   const selectedModelId = resolveSelectedJamModel(data.experimentalAiJamModel, jamStatus);
+  const selectedModelMeta = getJamModelOption(selectedModelId);
   const recommendedModelId: JamModelId = jamStatus?.recommendedModelId ?? MAGENTA_MRT3_Q4_MODEL_ID;
   const isSelectedInstalled = Boolean(jamStatus?.installedModels.includes(selectedModelId));
 
   const formatOptionLabel = (id: JamModelId): string => {
-    const base =
-      id === MAGENTA_MRT3_Q4_MODEL_ID ? t('jam.modelQ4Label') : t('jam.modelBaseLabel');
-    return id === recommendedModelId ? `${base} · ${t('jam.modelRecommendedTag')}` : base;
+    const meta = getJamModelOption(id);
+    const parts = [t(meta.labelKey)];
+    if (id === recommendedModelId) parts.push(t('jam.modelRecommendedTag'));
+    if (jamStatus?.installedModels.includes(id)) parts.push(t('jam.statusReady'));
+    return parts.join(' · ');
   };
 
   return (
@@ -90,52 +94,59 @@ export function ExperimentalFeaturesCard() {
       </div>
 
       {enabled && (
-        <div className={settingsStyles.subOptionRow}>
-          <div className={settingsStyles.subOptionCopy}>
-            <div className={settingsStyles.inlineTitleRow}>
-              <label htmlFor={modelSelectId} className={settingsStyles.subOptionLabel}>
-                {t('settings.experimental.aiJamModelLabel')}
-              </label>
-              {jamStatus?.chipName && <Badge tone="neutral">{jamStatus.chipName}</Badge>}
-              {jamStatus && (
-                <Badge tone={isSelectedInstalled ? 'success' : 'neutral'}>
-                  {isSelectedInstalled ? t('jam.statusReady') : t('jam.statusNotInstalled')}
-                </Badge>
-              )}
-            </div>
-            <p id={modelDescId} className={settingsStyles.sectionSub}>
-              {selectedModelId === MAGENTA_MRT3_Q4_MODEL_ID
-                ? t('jam.modelQ4Desc')
-                : t('jam.modelBaseDesc')}
-            </p>
-          </div>
-
-          <div className={settingsStyles.languageControl}>
-            <span
-              className={`material-symbols-outlined ${settingsStyles.languageIcon}`}
-              aria-hidden="true"
-            >
-              tune
+        <details className={settingsStyles.advancedDetails}>
+          <summary className={settingsStyles.advancedSummary}>
+            <span>{t('jam.advancedConfigTitle')}</span>
+            <span className={settingsStyles.advancedSummaryMeta}>
+              {t(selectedModelMeta.labelKey)}
             </span>
-            <select
-              id={modelSelectId}
-              className={settingsStyles.modelSelect}
-              value={selectedModelId}
-              aria-describedby={modelDescId}
-              onChange={(e) => {
-                if (isJamModelId(e.target.value)) {
-                  setExperimentalAiJamModel(e.target.value);
-                }
-              }}
-            >
-              {JAM_MODEL_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {formatOptionLabel(opt.id)}
-                </option>
-              ))}
-            </select>
+          </summary>
+
+          <div className={settingsStyles.subOptionRow}>
+            <div className={settingsStyles.subOptionCopy}>
+              <div className={settingsStyles.inlineTitleRow}>
+                <label htmlFor={modelSelectId} className={settingsStyles.subOptionLabel}>
+                  {t('settings.experimental.aiJamModelLabel')}
+                </label>
+                {jamStatus?.chipName && <Badge tone="neutral">{jamStatus.chipName}</Badge>}
+                {jamStatus && (
+                  <Badge tone={isSelectedInstalled ? 'success' : 'neutral'}>
+                    {isSelectedInstalled ? t('jam.statusReady') : t('jam.statusNotInstalled')}
+                  </Badge>
+                )}
+              </div>
+              <p id={modelDescId} className={settingsStyles.sectionSub}>
+                {t(selectedModelMeta.descKey)}
+              </p>
+            </div>
+
+            <div className={settingsStyles.languageControl}>
+              <span
+                className={`material-symbols-outlined ${settingsStyles.languageIcon}`}
+                aria-hidden="true"
+              >
+                tune
+              </span>
+              <select
+                id={modelSelectId}
+                className={settingsStyles.modelSelect}
+                value={selectedModelId}
+                aria-describedby={modelDescId}
+                onChange={(e) => {
+                  if (isJamModelId(e.target.value)) {
+                    setExperimentalAiJamModel(e.target.value);
+                  }
+                }}
+              >
+                {JAM_MODEL_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {formatOptionLabel(opt.id)}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-        </div>
+        </details>
       )}
     </Card>
   );

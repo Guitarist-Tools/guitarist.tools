@@ -32,7 +32,13 @@ ROLE_TO_INDEX: dict[str, int] = {name: idx for idx, name in enumerate(VALID_ROLE
 DEFAULT_PROMPT = "warm jazz trio, upright bass, brushed drums"
 DEFAULT_ROLE = "bass+drums"
 DEFAULT_MLXFN_NAME = "mrt3_base"
-VALID_MLXFN_NAMES: tuple[str, ...] = ("mrt3_base", "mrt3_base_q4_g64")
+VALID_MLXFN_NAMES: tuple[str, ...] = (
+    "mrt3_base",
+    "mrt3_q8_cb8",
+    "mrt3_q6_g64",
+    "mrt3_mixed_d8_b5",
+    "mrt3_base_q4_g64",
+)
 STYLE_RVQ_LEVELS = 6
 AUDIO_RVQ_LEVELS = 8
 STYLE_NUM_TOKENS = 12

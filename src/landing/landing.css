@@ -1455,36 +1455,63 @@
   }
 
   .hw-stage {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 12.75rem;
-    align-items: end;
-    gap: 1.15rem;
-    padding-block-end: 0.25rem;
+    position: relative;
+    padding-inline: 1rem 1.4rem;
+    padding-block: 0.25rem 1.75rem;
   }
 
+  /* Authentic 16:10 Widescreen MacBook Pro Silhouette */
   .hw-laptop {
-    inline-size: 100%;
-    min-inline-size: 0;
+    inline-size: 92%;
     display: flex;
     flex-direction: column;
     align-items: center;
   }
 
   .hw-laptop-lid {
+    position: relative;
     inline-size: 100%;
-    border-radius: 0.85rem 0.85rem 0.25rem 0.25rem;
-    border: 2px solid var(--border-strong);
-    background: var(--surface-panel);
+    min-block-size: 16.25rem;
+    border-radius: 0.95rem 0.95rem 0.2rem 0.2rem;
+    border: 7px solid #1b1b22;
+    box-shadow:
+      0 0 0 1.5px var(--border-strong),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+      var(--shadow-lg);
+    background: var(--surface-canvas);
     overflow: hidden;
-    box-shadow: var(--shadow-lg);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .hw-laptop-camera-notch {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    inline-size: 3.6rem;
+    block-size: 0.58rem;
+    border-radius: 0 0 0.45rem 0.45rem;
+    background: #1b1b22;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 3;
+  }
+
+  .hw-camera-dot {
+    inline-size: 0.22rem;
+    block-size: 0.22rem;
+    border-radius: var(--radius-full);
+    background: #38bdf8;
+    opacity: 0.65;
   }
 
   .hw-laptop-topbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.45rem;
-    padding: 0.45rem 0.7rem;
+    gap: 0.55rem;
+    padding: 0.52rem 0.75rem 0.42rem;
     background: var(--surface-rail);
     border-block-end: 1px solid var(--border-subtle);
   }
@@ -1492,11 +1519,12 @@
   .hw-traffic-lights {
     display: inline-flex;
     gap: 0.32rem;
+    flex-shrink: 0;
   }
 
   .hw-traffic-lights span {
-    inline-size: 0.55rem;
-    block-size: 0.55rem;
+    inline-size: 0.52rem;
+    block-size: 0.52rem;
     border-radius: var(--radius-full);
   }
 
@@ -1514,38 +1542,55 @@
 
   .hw-laptop-title {
     font-family: var(--font-mono);
-    font-size: 0.68rem;
+    font-size: 0.66rem;
     color: var(--text-secondary);
     white-space: nowrap;
   }
 
   .hw-wifi-pill {
     font-family: var(--font-mono);
-    font-size: 0.64rem;
-    padding: 0.12rem 0.45rem;
+    font-size: 0.6rem;
+    padding: 0.1rem 0.42rem;
     border-radius: var(--radius-full);
     background: var(--status-success-soft);
-    color: var(--status-success);
-    border: 1px solid color-mix(in oklab, var(--status-success) 35%, transparent);
+    color: var(--text-primary);
+    border: 1px solid color-mix(in oklab, var(--status-success) 45%, var(--border-subtle));
     white-space: nowrap;
   }
 
   .hw-laptop-screen {
-    padding: 0.85rem 0.9rem 0.95rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.7rem;
+    flex: 1;
+    padding: 0.65rem 0.75rem 0.75rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+    gap: 0.65rem;
+    align-items: stretch;
     background: var(--surface-canvas);
   }
 
+  .hw-laptop-main {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.55rem;
+    min-inline-size: 0;
+  }
+
+  .hw-laptop-ghost-rail {
+    border-radius: var(--radius-md);
+    border: 1px dashed var(--border-subtle);
+    background: var(--surface-sunken);
+    opacity: 0.55;
+  }
+
   .hw-laptop-song {
-    padding: 0.7rem 0.8rem;
+    padding: 0.55rem 0.68rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.4rem;
   }
 
   .hw-laptop-song-head {
@@ -1615,16 +1660,16 @@
   .hw-qr-box {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.65rem 0.75rem;
+    gap: 0.65rem;
+    padding: 0.52rem 0.65rem;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
   }
 
   .hw-qr-svg {
-    inline-size: 3.35rem;
-    block-size: 3.35rem;
+    inline-size: 2.95rem;
+    block-size: 2.95rem;
     flex-shrink: 0;
     border-radius: 0.35rem;
     border: 1px solid var(--border-subtle);
@@ -1651,34 +1696,50 @@
 
   .hw-laptop-base {
     position: relative;
-    inline-size: 108%;
-    block-size: 0.7rem;
-    border-radius: 0.15rem 0.15rem 0.6rem 0.6rem;
-    background: linear-gradient(180deg, var(--surface-raised), var(--surface-elevated));
-    border: 1px solid var(--border-strong);
-    border-block-start: none;
+    inline-size: 112%;
+    block-size: 0.92rem;
+    border-radius: 0.12rem 0.12rem 0.75rem 0.75rem;
+    background: linear-gradient(180deg, #52525e 0%, #2c2c35 42%, #1a1a21 100%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-block-start: 1px solid rgba(255, 255, 255, 0.28);
     display: flex;
     justify-content: center;
   }
 
   .hw-laptop-notch {
-    inline-size: 4rem;
-    block-size: 0.25rem;
-    border-radius: 0 0 0.25rem 0.25rem;
-    background: var(--border-strong);
+    inline-size: 4.75rem;
+    block-size: 0.3rem;
+    border-radius: 0 0 0.35rem 0.35rem;
+    background: #14141a;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-block-start: none;
   }
 
-  /* Realistic Smartphone Frame */
+  .hw-laptop-shadow {
+    inline-size: 102%;
+    block-size: 0.55rem;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.48), transparent 72%);
+    margin-block-start: -0.15rem;
+  }
+
+  /* Overlapping Realistic Smartphone Frame (Resting on Right Edge of MacBook) */
   .hw-phone {
-    inline-size: 100%;
-    border-radius: 1.85rem;
-    border: 3px solid var(--border-strong);
+    position: absolute;
+    inset-inline-end: 0;
+    inset-block-end: 0;
+    inline-size: 12.6rem;
+    border-radius: 1.75rem;
+    border: 4px solid #22222a;
     background: var(--surface-panel);
-    box-shadow: var(--shadow-lg), 0 0 0 1px var(--border-subtle);
-    padding: 0.5rem 0.65rem 0.45rem;
+    box-shadow:
+      0 0 0 1.5px var(--border-strong),
+      0 22px 46px rgba(0, 0, 0, 0.55);
+    padding: 0.45rem 0.58rem 0.42rem;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.44rem;
+    z-index: 4;
   }
 
   .hw-phone-status {
@@ -1901,16 +1962,31 @@
     }
 
     .hw-stage {
-      grid-template-columns: 1fr;
-      justify-items: center;
-      gap: 1.1rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.15rem;
+      padding: 0;
     }
 
     .hw-laptop {
-      inline-size: 96%;
+      inline-size: 94%;
+    }
+
+    .hw-laptop-lid {
+      aspect-ratio: auto;
+    }
+
+    .hw-laptop-screen {
+      grid-template-columns: 1fr;
+    }
+
+    .hw-laptop-ghost-rail {
+      display: none;
     }
 
     .hw-phone {
+      position: static;
       inline-size: min(100%, 15.5rem);
     }
     .landing-header-inner {

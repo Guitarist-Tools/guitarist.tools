@@ -10,7 +10,27 @@ import { normalizeParkedWorkspaces, normalizePedalboardConfig } from './modes/wo
 import type { SavedRigPreset } from './pedalboard';
 import type { PracticeData } from './types';
 
-export const MAX_LOG_HISTORY = 2000;
+export const MAX_LOG_HISTORY = 5000;
+
+function trimNewestBpmLogs(
+  logs: readonly PracticeData['bpmLogs'][number][],
+): PracticeData['bpmLogs'] {
+  if (logs.length <= MAX_LOG_HISTORY) return [...logs];
+  // Keep the newest entries regardless of whether input is ascending (local) or descending (synced).
+  return [...logs]
+    .sort((a, b) => (a.dateIso ?? '').localeCompare(b.dateIso ?? ''))
+    .slice(-MAX_LOG_HISTORY);
+}
+
+function trimNewestSessions(
+  sessions: readonly PracticeData['sessions'][number][],
+): PracticeData['sessions'] {
+  if (sessions.length <= MAX_LOG_HISTORY) return [...sessions];
+  // Sessions are stored newest-first (index 0 = latest).
+  return [...sessions]
+    .sort((a, b) => (b.dateIso ?? '').localeCompare(a.dateIso ?? ''))
+    .slice(0, MAX_LOG_HISTORY);
+}
 
 function isPlainObject(val: unknown): val is Record<string, unknown> {
   return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
@@ -37,6 +57,23 @@ function mergeSavedRigs(
     (r) => !existingIds.has(r.id) && !dismissed.has(r.id),
   );
   return newFactoryRigs.length > 0 ? [...validRigs, ...newFactoryRigs] : validRigs;
+}
+
+const MAX_SYNC_TOMBSTONES = 500;
+
+function normalizeTombstoneMap(raw: unknown): Record<string, string> | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const entries = Object.entries(raw).filter(
+    (pair): pair is [string, string] =>
+      pair[0].length > 0 && typeof pair[1] === 'string' && pair[1].length > 0,
+  );
+  if (entries.length === 0) return undefined;
+  entries.sort((a, b) => b[1].localeCompare(a[1]));
+  const out: Record<string, string> = {};
+  for (const [id, iso] of entries.slice(0, MAX_SYNC_TOMBSTONES)) {
+    out[id] = iso;
+  }
+  return out;
 }
 
 function normalizeLastSubdivisions(raw: unknown): Record<string, 1 | 2 | 3 | 4> {
@@ -79,6 +116,14 @@ export function normalizePracticeDataWithDefaults(
     defaults.pedalboard,
   );
 
+  const deletedPracticeActivityIds = normalizeTombstoneMap(parsed.deletedPracticeActivityIds);
+  const deletedWorkoutIds = normalizeTombstoneMap(parsed.deletedWorkoutIds);
+  const activeTodayWorkoutUpdatedAt =
+    typeof parsed.activeTodayWorkoutUpdatedAt === 'string' &&
+    parsed.activeTodayWorkoutUpdatedAt.trim().length > 0
+      ? parsed.activeTodayWorkoutUpdatedAt
+      : undefined;
+
   return {
     ...defaults,
     ...parsed,
@@ -105,27 +150,36 @@ export function normalizePracticeDataWithDefaults(
         ? parsed.lastBpmByExercise
         : defaults.lastBpmByExercise,
     bpmLogs: Array.isArray(parsed.bpmLogs)
-      ? parsed.bpmLogs.slice(-MAX_LOG_HISTORY)
+      ? trimNewestBpmLogs(parsed.bpmLogs)
       : defaults.bpmLogs,
     sessions: Array.isArray(parsed.sessions)
-      ? parsed.sessions.slice(-MAX_LOG_HISTORY)
+      ? trimNewestSessions(parsed.sessions)
       : defaults.sessions,
     practiceActivities: Array.isArray(parsed.practiceActivities)
       ? normalizePracticeActivities(parsed.practiceActivities)
       : defaults.practiceActivities,
+    ...(deletedPracticeActivityIds ? { deletedPracticeActivityIds } : { deletedPracticeActivityIds: undefined }),
     customWorkouts: Array.isArray(parsed.customWorkouts)
       ? parsed.customWorkouts
       : defaults.customWorkouts,
+    ...(deletedWorkoutIds ? { deletedWorkoutIds } : { deletedWorkoutIds: undefined }),
     activeTodayWorkoutId:
       typeof parsed.activeTodayWorkoutId === 'string'
         ? parsed.activeTodayWorkoutId
         : undefined,
+    ...(activeTodayWorkoutUpdatedAt
+      ? { activeTodayWorkoutUpdatedAt }
+      : { activeTodayWorkoutUpdatedAt: undefined }),
     tabSongs: Array.isArray(parsed.tabSongs) ? parsed.tabSongs : defaults.tabSongs,
     chordSequences: normalizeChordSequences(parsed.chordSequences),
     savedRigs: mergeSavedRigs(parsed.savedRigs, defaults.savedRigs, dismissedFactoryRigIds),
     dismissedFactoryRigIds,
     activeRigId:
       typeof parsed.activeRigId === 'string' ? parsed.activeRigId : defaults.activeRigId,
+    globalRigEnabled:
+      typeof parsed.globalRigEnabled === 'boolean'
+        ? parsed.globalRigEnabled
+        : (defaults.globalRigEnabled ?? false),
     language:
       typeof parsed.language === 'string' ? normalizeLocale(parsed.language) : defaults.language,
     checkForUpdates:

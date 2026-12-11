@@ -22,6 +22,17 @@
     border-block-end: 1px solid var(--border-subtle);
   }
 
+  .header > div:first-child {
+    min-inline-size: 0;
+  }
+
+  .headerActions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
   .kicker {
     display: inline-block;
     font-family: var(--font-mono);
@@ -520,7 +531,7 @@
 
     .header {
       align-items: center;
-      flex-wrap: nowrap;
+      flex-wrap: wrap;
       gap: var(--space-2);
       padding-block-end: var(--space-3);
     }

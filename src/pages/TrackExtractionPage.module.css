@@ -114,6 +114,52 @@
     cursor: not-allowed;
   }
 
+  .autoBalanceBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-block-size: 1.65rem;
+    padding: 0 0.45rem;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-panel);
+    color: var(--text-secondary);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-semibold);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .autoBalanceBtn :global(.material-symbols-outlined) {
+    --icon-size: 0.9rem;
+  }
+
+  .autoBalanceBtn:hover {
+    border-color: var(--accent-primary);
+    color: var(--text-primary);
+  }
+
+  .autoBalanceBtnActive {
+    border-color: color-mix(in oklab, var(--status-success) 60%, var(--border-subtle));
+    background: color-mix(in oklab, var(--status-success) 14%, var(--surface-panel));
+    color: var(--status-success);
+  }
+
+  .autoBalanceBtnAdjusting {
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--status-success) 35%, transparent);
+  }
+
+  .masterVolumeMuted {
+    color: var(--status-danger);
+    font-weight: var(--weight-semibold);
+  }
+
+  @media (pointer: coarse) {
+    .autoBalanceBtn {
+      min-block-size: var(--target-size);
+    }
+  }
+
   .masterVolumeBtn :global(.material-symbols-outlined) {
     font-size: 1.05rem;
   }
@@ -127,7 +173,7 @@
 
   .transportSlider {
     flex: 0 0 auto;
-    inline-size: 8.5rem;
+    inline-size: clamp(5.75rem, 7.5vw, 8.5rem);
   }
 
   .playToggleBtn {

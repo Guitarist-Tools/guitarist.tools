@@ -35,6 +35,64 @@
     line-height: 1.5;
   }
 
+  .scopeGrid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2);
+    margin: 0;
+  }
+
+  .scopeItem {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-inline-size: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-sunken);
+  }
+
+  .scopeLabel {
+    margin: 0;
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-medium);
+    color: var(--text-muted);
+    letter-spacing: 0.02em;
+  }
+
+  .scopeValue {
+    margin: 0;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .syncResultBanner {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid color-mix(in oklab, var(--status-success) 38%, var(--border-subtle));
+    background: color-mix(in oklab, var(--status-success) 10%, var(--surface-sunken));
+    color: var(--text-primary);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+  }
+
+  .syncResultBanner > .material-symbols-outlined {
+    font-size: 1rem;
+    color: var(--status-success);
+    flex-shrink: 0;
+  }
+
+  .syncResultText {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
   .hostPanel {
     display: grid;
     grid-template-columns: auto 1fr;
@@ -164,13 +222,19 @@
     min-block-size: 2.75rem;
     padding: 0.5rem 0.75rem;
     border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-strong);
     background: var(--surface-sunken);
     color: var(--text-primary);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
     inline-size: 100%;
     box-sizing: border-box;
+    transition: border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .field input:focus {
+    outline: none;
+    border-color: var(--accent-primary);
   }
 
   .actionsRow {
@@ -185,6 +249,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
+    flex-wrap: wrap;
     padding: var(--space-3);
     border-radius: var(--radius-md);
     border: 1px solid color-mix(in oklab, var(--status-success) 35%, var(--border-subtle));
@@ -267,6 +332,14 @@
     flex: 1;
   }
 
+  .songTitleRow {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    flex-wrap: wrap;
+  }
+
   .songTitle {
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
@@ -274,6 +347,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    max-inline-size: 100%;
   }
 
   .embeddedWrap {
@@ -311,7 +385,24 @@
     color: var(--status-danger);
   }
 
-  @media (width <= 640px) {
+  @media (width <= 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .scopeGrid {
+      grid-template-columns: 1fr;
+      gap: 0.35rem;
+    }
+
+    .scopeItem {
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding: 0.45rem var(--space-3);
+    }
+
+    .scopeValue {
+      text-align: end;
+    }
+
     .hostPanel {
       grid-template-columns: 1fr;
       justify-items: center;
@@ -324,11 +415,18 @@
 
     .actionsRow > * {
       flex: 1 1 auto;
+      min-block-size: 2.75rem;
+      white-space: normal;
+      text-align: center;
     }
 
     .songRow {
       flex-direction: row;
       align-items: center;
+    }
+
+    .songRow button {
+      min-block-size: 2.75rem;
     }
   }
 }

@@ -87,7 +87,11 @@ pub struct SongSyncProgressEvent {
 pub struct TwoWaySyncResult {
     pub synced_at_iso: String,
     pub computer_name: String,
+    /// Items received and merged onto this device from the computer.
     pub summary: SyncMergeSummary,
+    /// Items pushed from this device and merged onto the computer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pushed_summary: Option<SyncMergeSummary>,
 }
 
 struct ServerHandle {
@@ -387,30 +391,55 @@ impl DeviceSyncManager {
             return Err(msg.to_string());
         }
 
-        // Merge the computer's unified state back into local while keeping this device's local UI prefs.
-        let (final_practice, mut local_summary) = match resp.get("practice") {
-            Some(remote_p) if remote_p.is_object() => {
-                merge_practice_documents(&local_practice, remote_p)
-            }
-            _ => (local_practice, SyncMergeSummary::default()),
-        };
-        let (final_tabs, added_tabs, added_folders) = match resp.get("tabLibrary") {
-            Some(remote_t) if remote_t.is_object() => merge_tab_libraries(&local_tabs, remote_t),
-            _ => (local_tabs, 0, 0),
-        };
-        local_summary.added_tabs = added_tabs;
-        local_summary.added_folders = added_folders;
+        let pushed_summary: Option<SyncMergeSummary> = resp
+            .get("summary")
+            .cloned()
+            .and_then(|v| serde_json::from_value(v).ok());
 
-        if final_practice.is_object() {
-            let serialized = serde_json::to_string(&final_practice)
-                .map_err(|e| format!("Failed serializing merged practice: {e}"))?;
-            storage.write_document("practice", &serialized)?;
-        }
-        if final_tabs.is_object() {
-            let serialized = serde_json::to_string(&final_tabs)
-                .map_err(|e| format!("Failed serializing merged tab library: {e}"))?;
-            storage.write_document("tab-library", &serialized)?;
-        }
+        // Atomically re-read local disk state and merge the computer's unified state back into local
+        // while keeping this device's local UI prefs and any concurrent edits intact.
+        let (final_practice, mut local_summary) =
+            storage.with_document_lock(|| -> Result<(Value, SyncMergeSummary), String> {
+                let latest_local_practice = storage
+                    .read_document("practice")
+                    .ok()
+                    .flatten()
+                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                    .unwrap_or(local_practice);
+                let latest_local_tabs = storage
+                    .read_document("tab-library")
+                    .ok()
+                    .flatten()
+                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                    .unwrap_or(local_tabs);
+
+                let (final_practice, mut local_summary) = match resp.get("practice") {
+                    Some(remote_p) if remote_p.is_object() => {
+                        merge_practice_documents(&latest_local_practice, remote_p)
+                    }
+                    _ => (latest_local_practice, SyncMergeSummary::default()),
+                };
+                let (final_tabs, added_tabs, added_folders) = match resp.get("tabLibrary") {
+                    Some(remote_t) if remote_t.is_object() => {
+                        merge_tab_libraries(&latest_local_tabs, remote_t)
+                    }
+                    _ => (latest_local_tabs, 0, 0),
+                };
+                local_summary.added_tabs = added_tabs;
+                local_summary.added_folders = added_folders;
+
+                if final_practice.is_object() {
+                    let serialized = serde_json::to_string(&final_practice)
+                        .map_err(|e| format!("Failed serializing merged practice: {e}"))?;
+                    storage.write_document_unlocked("practice", &serialized)?;
+                }
+                if final_tabs.is_object() {
+                    let serialized = serde_json::to_string(&final_tabs)
+                        .map_err(|e| format!("Failed serializing merged tab library: {e}"))?;
+                    storage.write_document_unlocked("tab-library", &serialized)?;
+                }
+                Ok((final_practice, local_summary))
+            })?;
 
         // Pull any missing custom/TONE3000 .nam/.wav assets referenced by synced rigs (non-fatal on older hosts).
         if let Ok(downloaded_assets) =
@@ -428,6 +457,7 @@ impl DeviceSyncManager {
             synced_at_iso: synced_at,
             computer_name,
             summary: local_summary,
+            pushed_summary,
         })
     }
 

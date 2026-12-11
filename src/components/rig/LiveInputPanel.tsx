@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PedalboardConfig } from '../../domain/pedalboard';
 import {
   assessInputLevel,
@@ -11,15 +11,15 @@ import {
   MONITOR_TRIM_MAX_DB,
   MONITOR_TRIM_MIN_DB,
 } from '../../audio/liveMonitorMath';
-import { stopSharedSongLiveRig } from '../../audio/liveSongRigController';
 import {
+  getSharedNativeLiveRig,
   LIVE_BUFFER_OPTIONS,
   listLiveRigDrivers,
-  NativeLiveRig,
   peakToMeter,
   type LiveRigDriverOption,
   type NativeLiveRigSnapshot,
 } from '../../audio/nativeLiveRig';
+import { usePractice } from '../../state/store';
 import {
   getAudioDeviceDisplayName,
   hasAdvancedAudioDevices,
@@ -35,6 +35,7 @@ import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n, type TranslateFn } from '../../i18n/useI18n';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
+import { showAppToast } from '../ui/AppToast';
 import styles from './LiveInputPanel.module.css';
 
 function describeAlert(snap: NativeLiveRigSnapshot, t: TranslateFn): { text: string; danger: boolean } | null {
@@ -157,13 +158,28 @@ export function LiveInputPanel({ board }: { board: PedalboardConfig }) {
 
 function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const { t } = useI18n();
-  const [rig] = useState(() => new NativeLiveRig());
+  const { data, setGlobalRigEnabled } = usePractice();
+  const globalRigEnabled = data.globalRigEnabled === true;
+  const globalRigEnabledRef = useRef(globalRigEnabled);
+  useLayoutEffect(() => {
+    globalRigEnabledRef.current = globalRigEnabled;
+  }, [globalRigEnabled]);
+  const [rig] = useState(() => getSharedNativeLiveRig());
   const [audioOpen, setAudioOpen] = useState(false);
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
   const snap = useSyncExternalStore(rig.subscribe, rig.getSnapshot);
   const { asioDrivers, hasWasapi, osDevices, defaultAsioId } = useAudioInventory();
 
-  useEffect(() => () => void rig.stop(), [rig]);
+  // Only stop local Play Live on unmount when Global Rig is OFF; when Global Rig is ON,
+  // keep playing seamlessly across all pages.
+  useEffect(
+    () => () => {
+      if (!globalRigEnabledRef.current) {
+        void rig.stop();
+      }
+    },
+    [rig],
+  );
   useEffect(() => {
     void rig.syncBoard(board);
   }, [board, rig]);
@@ -171,10 +187,14 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const isOn = snap.status === 'live' || snap.status === 'connecting';
   const toggle = () => {
     if (isOn) {
+      if (globalRigEnabled) {
+        setGlobalRigEnabled(false);
+        showAppToast({ tone: 'info', message: 'Live monitoring and Global Rig bypassed.' });
+      }
       void rig.stop();
       return;
     }
-    void stopSharedSongLiveRig().then(() => rig.start(board));
+    void rig.start(board);
   };
   const meter = peakToMeter(snap.rig?.inputPeak ?? 0);
   const clipping = (snap.rig?.inputPeak ?? 0) >= 0.98;

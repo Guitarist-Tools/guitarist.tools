@@ -238,6 +238,18 @@ export class NativeLiveRig {
   private micOutputAllowed = false;
   private recentPeaks: number[] = [];
   private session = 0;
+  private meterOnly = false;
+  private meterPeak = 0;
+  private opChain: Promise<void> = Promise.resolve();
+
+  private enqueueOp<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.opChain.then(fn, fn);
+    this.opChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
 
   public getSnapshot = (): NativeLiveRigSnapshot => this.snapshot;
 
@@ -246,45 +258,150 @@ export class NativeLiveRig {
     return () => this.listeners.delete(listener);
   };
 
-  public async start(board: PedalboardConfig): Promise<void> {
-    const session = ++this.session;
-    this.board = board;
-    this.loadedModelId = undefined;
-    this.loadedIrKey = undefined;
-    this.sentPedalsSig = undefined;
-    this.recentPeaks = [];
-    this.update({ status: 'connecting', error: null, loadError: null, awaitingHeadphones: false, heldPeak: 0 });
-    try {
-      const prefs = loadNativeAudioPrefs();
-      await invoke('live_rig_set_params', {
-        params: buildRigParams(board, this.snapshot.trimDb, this.snapshot.inputGateDb),
-      });
-      const rig = await this.openStreams(
-        this.snapshot.inputDevice ?? prefs.inputDevice,
-        this.snapshot.outputDevice ?? prefs.outputDevice,
-      );
-      if (session !== this.session) return;
-      const safe = rig.inputIsInterface || this.micOutputAllowed;
-      if (safe) await invoke('live_rig_set_output_open', { open: true });
-      const activeDriver = rig.driverId || this.snapshot.driver;
-      this.update({ status: 'live', rig, driver: activeDriver, awaitingHeadphones: !safe });
-      this.startPolling(session);
-      await this.syncBoard(board);
-    } catch (err) {
-      if (session !== this.session) return;
-      this.update({ status: 'error', error: errorText(err), rig: null });
+  /** Returns the latest live guitar input peak (0–1), whether play-through or silent metering is active. */
+  public getLiveInputPeak(): number {
+    if (this.snapshot.status === 'live' && this.snapshot.rig) {
+      return this.snapshot.rig.inputPeak;
     }
+    return this.meterOnly ? this.meterPeak : 0;
   }
 
-  public async stop(): Promise<void> {
+  /**
+   * Starts silent input-only metering (output stays closed, zero NAM DSP) so features like
+   * Song Auto-Balance can read an external amp modeler's USB level while the rig is in Bypass.
+   */
+  public startMeterOnly(): Promise<void> {
+    return this.enqueueOp(async () => {
+      if (
+        this.snapshot.status === 'live' ||
+        this.snapshot.status === 'connecting' ||
+        this.meterOnly
+      ) {
+        return;
+      }
+      const session = ++this.session;
+      this.meterOnly = true;
+      this.meterPeak = 0;
+      try {
+        const prefs = loadNativeAudioPrefs();
+        await this.openStreams(
+          this.snapshot.inputDevice ?? prefs.inputDevice,
+          this.snapshot.outputDevice ?? prefs.outputDevice,
+          true,
+        );
+        if (session !== this.session) {
+          // A stop/start superseded this in-flight meter startup; avoid leaking a native stream.
+          if (this.snapshot.status === 'idle' && !this.meterOnly) {
+            await invoke('live_rig_stop').catch(() => {});
+          }
+          return;
+        }
+        await invoke('live_rig_set_output_open', { open: false });
+        this.stopPolling();
+        this.pollId = window.setInterval(() => {
+          void invoke<NativeRigStatus>('live_rig_status')
+            .then((rig) => {
+              if (session !== this.session || !this.meterOnly) return;
+              if (!rig.running) {
+                this.meterOnly = false;
+                this.meterPeak = 0;
+                this.stopPolling();
+                return;
+              }
+              this.meterPeak = rig.inputPeak;
+            })
+            .catch(() => {
+              // Missed poll only delays peak update.
+            });
+        }, POLL_MS);
+      } catch {
+        if (session === this.session) {
+          this.meterOnly = false;
+          this.meterPeak = 0;
+        }
+      }
+    });
+  }
+
+  /** Stops silent input-only metering without disturbing an active play-through rig. */
+  public stopMeterOnly(): Promise<void> {
+    return this.enqueueOp(async () => {
+      if (!this.meterOnly) return;
+      this.session++;
+      this.meterOnly = false;
+      this.meterPeak = 0;
+      this.stopPolling();
+      try {
+        await invoke('live_rig_stop');
+      } catch {
+        // Ignore cleanup errors when stopping silent meter.
+      }
+    });
+  }
+
+  public start(board: PedalboardConfig): Promise<void> {
+    this.board = board;
+    return this.enqueueOp(async () => {
+      const session = ++this.session;
+      this.meterOnly = false;
+      this.meterPeak = 0;
+      this.loadedModelId = undefined;
+      this.loadedIrKey = undefined;
+      this.sentPedalsSig = undefined;
+      this.recentPeaks = [];
+      const activeBoard = this.board ?? board;
+      this.update({
+        status: 'connecting',
+        error: null,
+        loadError: null,
+        awaitingHeadphones: false,
+        heldPeak: 0,
+      });
+      try {
+        const prefs = loadNativeAudioPrefs();
+        await invoke('live_rig_set_params', {
+          params: buildRigParams(activeBoard, this.snapshot.trimDb, this.snapshot.inputGateDb),
+        });
+        const rig = await this.openStreams(
+          this.snapshot.inputDevice ?? prefs.inputDevice,
+          this.snapshot.outputDevice ?? prefs.outputDevice,
+          false,
+        );
+        if (session !== this.session) {
+          if (this.snapshot.status === 'idle' && !this.meterOnly) {
+            await invoke('live_rig_stop').catch(() => {});
+          }
+          return;
+        }
+        const safe = rig.inputIsInterface || this.micOutputAllowed;
+        if (safe) await invoke('live_rig_set_output_open', { open: true });
+        const activeDriver = rig.driverId || this.snapshot.driver;
+        this.update({ status: 'live', rig, driver: activeDriver, awaitingHeadphones: !safe });
+        this.startPolling(session);
+        await this.syncBoard(this.board ?? activeBoard);
+      } catch (err) {
+        if (session !== this.session) return;
+        this.update({ status: 'error', error: errorText(err), rig: null });
+      }
+    });
+  }
+
+  public stop(): Promise<void> {
     this.session++;
+    this.meterOnly = false;
+    this.meterPeak = 0;
     this.stopPolling();
+    // Enqueue `live_rig_stop` BEFORE notifying subscribers so any subscriber that reacts to
+    // `status: 'idle'` (e.g. Song Auto-Balance starting silent metering) always chains AFTER stop.
+    const pendingStop = this.enqueueOp(async () => {
+      try {
+        await invoke('live_rig_stop');
+      } catch (err) {
+        this.update({ status: 'error', error: errorText(err) });
+      }
+    });
     this.update({ status: 'idle', rig: null, awaitingHeadphones: false, loadError: null });
-    try {
-      await invoke('live_rig_stop');
-    } catch (err) {
-      this.update({ status: 'error', error: errorText(err) });
-    }
+    return pendingStop;
   }
 
   /**
@@ -345,28 +462,40 @@ export class NativeLiveRig {
     }
   }
 
-  private async reopenStreamsLive(): Promise<boolean> {
-    const session = this.session;
-    const wasOpen = !this.snapshot.awaitingHeadphones;
-    try {
-      const prefs = loadNativeAudioPrefs();
-      const rig = await this.openStreams(
-        this.snapshot.inputDevice ?? prefs.inputDevice,
-        this.snapshot.outputDevice ?? prefs.outputDevice,
-      );
-      if (session !== this.session) return false;
-      if (wasOpen) await invoke('live_rig_set_output_open', { open: true });
-      this.update({ rig, driver: rig.driverId || this.snapshot.driver, error: null });
-      return true;
-    } catch (err) {
-      if (session !== this.session) return false;
-      this.stopPolling();
-      this.update({ status: 'error', error: errorText(err), rig: null });
-      return false;
-    }
+  private reopenStreamsLive(): Promise<boolean> {
+    return this.enqueueOp(async () => {
+      const session = this.session;
+      const wasOpen = !this.snapshot.awaitingHeadphones;
+      try {
+        const prefs = loadNativeAudioPrefs();
+        const rig = await this.openStreams(
+          this.snapshot.inputDevice ?? prefs.inputDevice,
+          this.snapshot.outputDevice ?? prefs.outputDevice,
+          false,
+        );
+        if (session !== this.session) {
+          if (this.snapshot.status === 'idle' && !this.meterOnly) {
+            await invoke('live_rig_stop').catch(() => {});
+          }
+          return false;
+        }
+        if (wasOpen) await invoke('live_rig_set_output_open', { open: true });
+        this.update({ rig, driver: rig.driverId || this.snapshot.driver, error: null });
+        return true;
+      } catch (err) {
+        if (session !== this.session) return false;
+        this.stopPolling();
+        this.update({ status: 'error', error: errorText(err), rig: null });
+        return false;
+      }
+    });
   }
 
-  private openStreams(inputDevice: string | null, outputDevice: string | null): Promise<NativeRigStatus> {
+  private openStreams(
+    inputDevice: string | null,
+    outputDevice: string | null,
+    meterOnly = false,
+  ): Promise<NativeRigStatus> {
     return invoke<NativeRigStatus>('live_rig_start', {
       config: {
         inputDevice,
@@ -375,6 +504,7 @@ export class NativeLiveRig {
         inputChannel: this.snapshot.inputChannel,
         outputPair: this.snapshot.outputPair,
         driver: this.snapshot.driver,
+        meterOnly,
       },
     });
   }
@@ -505,4 +635,14 @@ export class NativeLiveRig {
     this.snapshot = { ...this.snapshot, ...patch };
     this.listeners.forEach((l) => l());
   }
+}
+
+let sharedNativeLiveRigInstance: NativeLiveRig | null = null;
+
+/** Returns the single app-wide native live rig controller shared across Rig Builder, Songs, and AppShell. */
+export function getSharedNativeLiveRig(): NativeLiveRig {
+  if (!sharedNativeLiveRigInstance) {
+    sharedNativeLiveRigInstance = new NativeLiveRig();
+  }
+  return sharedNativeLiveRigInstance;
 }

@@ -9,6 +9,8 @@ pub mod convolver;
 pub mod engine;
 pub mod filters;
 pub mod gate;
+#[cfg(target_os = "ios")]
+pub mod ios_remoteio;
 pub mod modulation;
 pub mod pedals;
 pub mod plugin_host;

@@ -61,6 +61,7 @@ import {
   buildRepertoireColumns,
 } from '../components/statistics/statsTableColumns';
 import { WorkoutsStatsTab } from '../components/statistics/WorkoutsStatsTab';
+import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
 import { Button, Card, SegmentedControl } from '../components/ui/Primitives';
 import styles from './StatisticsPage.module.css';
 
@@ -440,6 +441,7 @@ export default function StatisticsPage() {
               { value: 'all', label: t('stats.range.all') },
             ]}
           />
+          <DeviceSyncTrigger size="md" />
           {!isPhone && (
             <Button variant="secondary" icon="tune" onClick={() => navigate('/workouts')}>
               {t('stats.openBuilder')}

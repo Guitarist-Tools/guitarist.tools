@@ -581,6 +581,7 @@ unsafe extern "C" fn asio_buffer_switch(double_buffer_index: i32, _direct_proces
 
     let mut offset = 0usize;
     let mut peak = 0.0f32;
+    let meter_only = state.meters.meter_only.load(Ordering::Relaxed);
     while offset < total {
         let n = (total - offset).min(MAX_BLOCK);
         if let Some(in_bufs) = state.in_buffers.get(in_ch) {
@@ -595,6 +596,19 @@ unsafe extern "C" fn asio_buffer_switch(double_buffer_index: i32, _direct_proces
             });
         } else {
             state.left[..n].fill(0.0);
+        }
+
+        if meter_only {
+            // Silent zero-DSP input metering (e.g. Song Auto-Balance while Rig is in Bypass):
+            // zero every ASIO output channel so live guitar never leaks through monitors.
+            for (ch, out_buf) in state.out_buffers.iter().enumerate() {
+                // SAFETY: ASIO driver guarantees each `out_buf[buf_idx]` holds `total` samples.
+                unsafe {
+                    zero_asio_samples(out_buf[buf_idx], state.out_types[ch], offset, n);
+                }
+            }
+            offset += n;
+            continue;
         }
 
         state.meters.push_pitch_samples(&state.left[..n]);

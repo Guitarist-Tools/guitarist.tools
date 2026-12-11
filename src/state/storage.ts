@@ -45,6 +45,7 @@ export function createInitialPracticeData(): PracticeData {
     pedalboard: createDefaultPedalboard(),
     savedRigs: createDefaultSavedRigs(),
     activeRigId: 'metal-5153',
+    globalRigEnabled: false,
     metronomeSound: 'woodblock',
     metronomeSubdivision: 1,
     lastSubdivisionByExercise: {},

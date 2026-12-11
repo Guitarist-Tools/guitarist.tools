@@ -89,6 +89,7 @@ import type {
 } from '../../tracks/types';
 import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
 import { usePlayAlongRecorder } from '../../tracks/usePlayAlongRecorder';
+import { useSongAutoBalance } from '../../tracks/useSongAutoBalance';
 import { useSyncedTabAlignment } from '../../tracks/useSyncedTabAlignment';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
@@ -180,6 +181,9 @@ export function StemMixer({
     return {
       masterVolume: base?.masterVolume ?? 1.0,
       stemVolumes: base?.stemVolumes ?? {},
+      ...(base?.stemMuted ? { stemMuted: base.stemMuted } : {}),
+      ...(base?.stemSolo ? { stemSolo: base.stemSolo } : {}),
+      ...(base?.autoBalance !== undefined ? { autoBalance: base.autoBalance } : {}),
       ...(base?.guitarMode ? { guitarMode: base.guitarMode } : {}),
       playbackRate: clampSongPlaybackRate(initialPlaybackRate),
     };
@@ -245,6 +249,9 @@ export function StemMixer({
   const sectionAppliedSourceRef = useRef<'none' | 'fallback' | 'tab'>('none');
   const sectionZoomKeyRef = useRef<string | null>(null);
   const lastNonZeroMasterVolRef = useRef(savedMixPreset?.masterVolume || 1.0);
+  const [autoBalanceEnabled, setAutoBalanceEnabled] = useState(
+    () => savedMixPreset?.autoBalance === true,
+  );
 
   // Resizable right-panel video split state (default 70% song / 30% video)
   const [isDraggingSplitter, setIsDraggingSplitter] = useState(false);
@@ -583,7 +590,10 @@ export function StemMixer({
     masterVolume?: number;
     playbackRate?: number;
     guitarMode?: GuitarMixMode;
+    autoBalance?: boolean;
     stemVolumes?: Record<string, number>;
+    stemMuted?: Record<string, boolean>;
+    stemSolo?: Record<string, boolean>;
   } | null>(null);
   const mixSaveTimerRef = useRef<number | null>(null);
 
@@ -599,12 +609,18 @@ export function StemMixer({
   }, [job.id, saveTrackMixPreset]);
 
   const scheduleMixPresetSave = useCallback(
-    (patch: {
-      masterVolume?: number;
-      playbackRate?: number;
-      guitarMode?: GuitarMixMode;
-      stemVolumes?: Record<string, number>;
-    }) => {
+    (
+      patch: {
+        masterVolume?: number;
+        playbackRate?: number;
+        guitarMode?: GuitarMixMode;
+        autoBalance?: boolean;
+        stemVolumes?: Record<string, number>;
+        stemMuted?: Record<string, boolean>;
+        stemSolo?: Record<string, boolean>;
+      },
+      immediate = false,
+    ) => {
       const prev = pendingMixPatchRef.current ?? {};
       pendingMixPatchRef.current = {
         ...prev,
@@ -612,7 +628,17 @@ export function StemMixer({
         ...(prev.stemVolumes || patch.stemVolumes
           ? { stemVolumes: { ...prev.stemVolumes, ...patch.stemVolumes } }
           : {}),
+        ...(prev.stemMuted || patch.stemMuted
+          ? { stemMuted: { ...prev.stemMuted, ...patch.stemMuted } }
+          : {}),
+        ...(prev.stemSolo || patch.stemSolo
+          ? { stemSolo: { ...prev.stemSolo, ...patch.stemSolo } }
+          : {}),
       };
+      if (immediate) {
+        flushPendingMixSave();
+        return;
+      }
       if (mixSaveTimerRef.current !== null) {
         window.clearTimeout(mixSaveTimerRef.current);
       }
@@ -627,14 +653,52 @@ export function StemMixer({
     };
   }, [flushPendingMixSave]);
 
+  const handleAutoAdjustMaster = useCallback(
+    (next: number) => {
+      if (next > 0.001) lastNonZeroMasterVolRef.current = next;
+      setAudioMasterVolume(next);
+    },
+    [setAudioMasterVolume],
+  );
+
+  const handleCommitSettledMaster = useCallback(
+    (settled: number) => {
+      scheduleMixPresetSave({ masterVolume: settled }, true);
+    },
+    [scheduleMixPresetSave],
+  );
+
+  const autoBalance = useSongAutoBalance({
+    enabled: autoBalanceEnabled,
+    isPlaying: audio.isPlaying,
+    masterVolume: audio.masterVolume,
+    getMasterRms: audio.getMasterRms,
+    onAdjustMasterVolume: handleAutoAdjustMaster,
+    onCommitSettledMasterVolume: handleCommitSettledMaster,
+  });
+  const notifyManualMasterChange = autoBalance.notifyManualMasterChange;
+
   const handleMasterVolumeChange = useCallback(
     (next: number) => {
+      notifyManualMasterChange();
       if (next > 0.001) lastNonZeroMasterVolRef.current = next;
       setAudioMasterVolume(next);
       scheduleMixPresetSave({ masterVolume: next });
     },
-    [setAudioMasterVolume, scheduleMixPresetSave],
+    [notifyManualMasterChange, scheduleMixPresetSave, setAudioMasterVolume],
   );
+
+  const handleToggleAutoBalance = useCallback(() => {
+    const next = !autoBalanceEnabled;
+    setAutoBalanceEnabled(next);
+    if (next && audio.masterVolume <= 0.001) {
+      const restored = lastNonZeroMasterVolRef.current || 1.0;
+      setAudioMasterVolume(restored);
+      scheduleMixPresetSave({ autoBalance: next, masterVolume: restored }, true);
+    } else {
+      scheduleMixPresetSave({ autoBalance: next }, true);
+    }
+  }, [audio.masterVolume, autoBalanceEnabled, scheduleMixPresetSave, setAudioMasterVolume]);
 
   const handlePlaybackRateChange = useCallback(
     (next: number) => {
@@ -720,12 +784,30 @@ export function StemMixer({
     [setAudioStemVolume, scheduleMixPresetSave],
   );
 
+  const handleToggleStemMute = useCallback(
+    (stemId: string) => {
+      const cur = audio.mixState[stemId] ?? DEFAULT_STEM_MIX_STATE;
+      toggleStemMute(stemId);
+      scheduleMixPresetSave({ stemMuted: { [stemId]: !cur.isMuted } });
+    },
+    [audio.mixState, scheduleMixPresetSave, toggleStemMute],
+  );
+
+  const handleToggleStemSolo = useCallback(
+    (stemId: string) => {
+      const cur = audio.mixState[stemId] ?? DEFAULT_STEM_MIX_STATE;
+      toggleStemSolo(stemId);
+      scheduleMixPresetSave({ stemSolo: { [stemId]: !cur.isSolo } });
+    },
+    [audio.mixState, scheduleMixPresetSave, toggleStemSolo],
+  );
+
   const handleGuitarModeChange = useCallback(
     (mode: GuitarMixMode) => {
       setAudioGuitarMode(mode);
-      saveTrackMixPreset(job.id, { guitarMode: mode });
+      scheduleMixPresetSave({ guitarMode: mode }, true);
     },
-    [setAudioGuitarMode, job.id, saveTrackMixPreset],
+    [scheduleMixPresetSave, setAudioGuitarMode],
   );
 
   const handleToggleMasterMute = useCallback(() => {
@@ -2110,9 +2192,32 @@ export function StemMixer({
                 }
                 onChange={(e) => handleMasterVolumeChange(Number(e.target.value) / 100)}
               />
-              <span className={styles.masterVolumePct}>
-                {Math.round(audio.masterVolume * 100)}%
+              <span
+                className={`${styles.masterVolumePct} ${
+                  audio.masterVolume <= 0.001 ? styles.masterVolumeMuted : ''
+                }`}
+              >
+                {audio.masterVolume <= 0.001 ? 'MUTE' : `${Math.round(audio.masterVolume * 100)}%`}
               </span>
+              <button
+                type="button"
+                className={`${styles.autoBalanceBtn} ${
+                  autoBalanceEnabled ? styles.autoBalanceBtnActive : ''
+                } ${autoBalance.isAdjusting ? styles.autoBalanceBtnAdjusting : ''}`}
+                aria-pressed={autoBalanceEnabled}
+                aria-label="Auto-Balance song and guitar"
+                title={
+                  autoBalance.isAdjusting
+                    ? 'Actively balancing song volume to your guitar'
+                    : 'Automatically adjust song volume while you play so your guitar stays clear'
+                }
+                onClick={handleToggleAutoBalance}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  auto_fix_high
+                </span>
+                <span>Auto</span>
+              </button>
             </div>
 
             {audio.hasSplitGuitar && (
@@ -2265,8 +2370,8 @@ export function StemMixer({
                 viewStartRatio={viewWindow.startRatio}
                 viewEndRatio={viewWindow.endRatio}
                 onVolumeChange={handleStemVolumeChange}
-                onToggleMute={toggleStemMute}
-                onToggleSolo={toggleStemSolo}
+                onToggleMute={handleToggleStemMute}
+                onToggleSolo={handleToggleStemSolo}
                 onSeekRatio={handleWaveformSeek}
                 onWheelNavigate={handleStemWheelNavigate}
               />

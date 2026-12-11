@@ -383,43 +383,64 @@ fn handle_merge(
         return;
     };
 
-    let local_practice = storage
-        .read_document("practice")
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .unwrap_or(Value::Null);
-    let local_tabs = storage
-        .read_document("tab-library")
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-        .unwrap_or(Value::Null);
+    let merge_result = storage.with_document_lock(
+        || -> Result<(Value, Value, super::merge::SyncMergeSummary), String> {
+            let local_practice = storage
+                .read_document("practice")
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .unwrap_or(Value::Null);
+            let local_tabs = storage
+                .read_document("tab-library")
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .unwrap_or(Value::Null);
 
-    let (merged_practice, mut summary) = match req.practice {
-        Some(ref remote_p) if !remote_p.is_null() => {
-            merge_practice_documents(&local_practice, remote_p)
+            let (merged_practice, mut summary) = match req.practice {
+                Some(ref remote_p) if !remote_p.is_null() => {
+                    merge_practice_documents(&local_practice, remote_p)
+                }
+                _ => (local_practice, super::merge::SyncMergeSummary::default()),
+            };
+
+            let (merged_tabs, added_tabs, added_folders) = match req.tab_library {
+                Some(ref remote_t) if !remote_t.is_null() => {
+                    merge_tab_libraries(&local_tabs, remote_t)
+                }
+                _ => (local_tabs, 0, 0),
+            };
+            summary.added_tabs = added_tabs;
+            summary.added_folders = added_folders;
+
+            if merged_practice.is_object() {
+                let serialized = serde_json::to_string(&merged_practice)
+                    .map_err(|e| format!("Failed serializing merged practice: {e}"))?;
+                storage.write_document_unlocked("practice", &serialized)?;
+            }
+            if merged_tabs.is_object() {
+                let serialized = serde_json::to_string(&merged_tabs)
+                    .map_err(|e| format!("Failed serializing merged tab library: {e}"))?;
+                storage.write_document_unlocked("tab-library", &serialized)?;
+            }
+
+            Ok((merged_practice, merged_tabs, summary))
+        },
+    );
+
+    let (merged_practice, merged_tabs, summary) = match merge_result {
+        Ok(triple) => triple,
+        Err(err) => {
+            write_json_response(
+                stream,
+                500,
+                "Internal Server Error",
+                &json!({ "detail": format!("Failed persisting merged sync state: {err}") }),
+            );
+            return;
         }
-        _ => (local_practice, super::merge::SyncMergeSummary::default()),
     };
-
-    let (merged_tabs, added_tabs, added_folders) = match req.tab_library {
-        Some(ref remote_t) if !remote_t.is_null() => merge_tab_libraries(&local_tabs, remote_t),
-        _ => (local_tabs, 0, 0),
-    };
-    summary.added_tabs = added_tabs;
-    summary.added_folders = added_folders;
-
-    if merged_practice.is_object()
-        && let Ok(serialized) = serde_json::to_string(&merged_practice)
-    {
-        let _ = storage.write_document("practice", &serialized);
-    }
-    if merged_tabs.is_object()
-        && let Ok(serialized) = serde_json::to_string(&merged_tabs)
-    {
-        let _ = storage.write_document("tab-library", &serialized);
-    }
 
     let now_epoch = super::now_iso_utc();
     if let Ok(mut guard) = state.lock() {

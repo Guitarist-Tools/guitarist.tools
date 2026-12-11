@@ -59,14 +59,9 @@ import { normalizeLocale, type LocaleCode } from '../i18n/catalog';
 import { isJamModelId, type JamModelId } from '../audio/localModelsApi';
 import { MASTERY_STAGES } from '../data/stages';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
-import { listDesktopUserPresets } from '../audio/rigPresetsBridge';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
-import {
-  hydrateDiskRigAssetsToIndexedDb,
-  mirrorAllIndexedDbRigAssetsToDisk,
-} from '../sync/rigAssetSync';
-import { SYNC_RELOAD_EVENT, subscribeSyncDataUpdated } from '../sync/syncApi';
+import { SYNC_RELOAD_EVENT, subscribeSyncDataUpdated } from '../sync/syncEvents';
 import {
   createInitialPracticeData,
   loadPracticeData,
@@ -143,6 +138,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, [rawData]);
 
   const latestDataRef = useRef(data);
+  const autosaveTimerRef = useRef<number | null>(null);
+  const suppressNextDiskWriteRef = useRef(false);
+  const flushImmediatelyRef = useRef(false);
   useEffect(() => {
     latestDataRef.current = data;
   }, [data]);
@@ -174,6 +172,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
 
       if (!active) return;
       try {
+        const { listDesktopUserPresets } = await import('../audio/rigPresetsBridge');
         const diskPresets = await listDesktopUserPresets();
         if (!active) return;
         setData((prev) => {
@@ -223,9 +222,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       }
 
       if (!active) return;
-      await hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
+      const rigAssetSync = await import('../sync/rigAssetSync').catch(() => null);
+      if (!active || !rigAssetSync) return;
+      await rigAssetSync.hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
       if (!getRuntimeCapabilities().isMobileNativeApp) {
-        void mirrorAllIndexedDbRigAssetsToDisk().catch(() => 0);
+        void rigAssetSync.mirrorAllIndexedDbRigAssetsToDisk().catch(() => 0);
       }
     };
     void hydrateDesktop();
@@ -238,18 +239,33 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
-    const reloadMergedPractice = async () => {
-      try {
-        await hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
-        const diskJson = await readDesktopDocument('practice');
-        if (!active || !diskJson) return;
-        const parsed = JSON.parse(diskJson) as Partial<PracticeData>;
-        const normalized = normalizePracticeData(parsed);
-        savePracticeData(normalized);
-        setData(normalized);
-      } catch {
-        // Ignore malformed disk read; keep in-memory state intact.
+    let reloadInFlight: Promise<void> | null = null;
+    const reloadMergedPractice = () => {
+      // Cancel any pending debounced autosave synchronously before awaiting disk I/O so
+      // stale pre-sync React state can never overwrite freshly merged `practice.json`.
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
       }
+      if (reloadInFlight) return reloadInFlight;
+      reloadInFlight = (async () => {
+        try {
+          const rigAssetSync = await import('../sync/rigAssetSync').catch(() => null);
+          await rigAssetSync?.hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
+          const diskJson = await readDesktopDocument('practice');
+          if (!active || !diskJson) return;
+          const parsed = JSON.parse(diskJson) as Partial<PracticeData>;
+          const normalized = normalizePracticeData(parsed);
+          savePracticeData(normalized);
+          suppressNextDiskWriteRef.current = true;
+          setData(normalized);
+        } catch {
+          // Ignore malformed disk read; keep in-memory state intact.
+        } finally {
+          reloadInFlight = null;
+        }
+      })();
+      return reloadInFlight;
     };
     const onLocalReload = () => {
       void reloadMergedPractice();
@@ -270,13 +286,33 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    if (suppressNextDiskWriteRef.current) {
+      suppressNextDiskWriteRef.current = false;
+      return;
+    }
+    const writeNow = () => {
+      autosaveTimerRef.current = null;
       savePracticeData(data);
       if (isTauriRuntime() && desktopHydratedRef.current) {
         void writeDesktopDocument('practice', JSON.stringify(data)).catch(() => {});
       }
-    }, 250);
-    return () => window.clearTimeout(timer);
+    };
+    if (flushImmediatelyRef.current) {
+      flushImmediatelyRef.current = false;
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+      writeNow();
+      return;
+    }
+    autosaveTimerRef.current = window.setTimeout(writeNow, 250);
+    return () => {
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+    };
   }, [data]);
 
   // Flush the latest snapshot immediately if the window closes before the debounce fires
@@ -474,10 +510,18 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       const mergedStemVolumes = patch.stemVolumes
         ? { ...existing.stemVolumes, ...patch.stemVolumes }
         : existing.stemVolumes;
+      const mergedStemMuted = patch.stemMuted
+        ? { ...(existing.stemMuted ?? {}), ...patch.stemMuted }
+        : existing.stemMuted;
+      const mergedStemSolo = patch.stemSolo
+        ? { ...(existing.stemSolo ?? {}), ...patch.stemSolo }
+        : existing.stemSolo;
       const resolvedPlaybackRate =
         patch.playbackRate !== undefined
           ? clampSongPlaybackRate(patch.playbackRate)
           : existing.playbackRate;
+      const resolvedAutoBalance =
+        patch.autoBalance !== undefined ? patch.autoBalance : existing.autoBalance;
       const nextPreset = {
         masterVolume:
           patch.masterVolume !== undefined
@@ -487,7 +531,15 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         ...(patch.guitarMode ?? existing.guitarMode
           ? { guitarMode: patch.guitarMode ?? existing.guitarMode }
           : {}),
+        ...(resolvedAutoBalance !== undefined ? { autoBalance: resolvedAutoBalance } : {}),
         stemVolumes: mergedStemVolumes,
+        ...(mergedStemMuted && Object.keys(mergedStemMuted).length > 0
+          ? { stemMuted: mergedStemMuted }
+          : {}),
+        ...(mergedStemSolo && Object.keys(mergedStemSolo).length > 0
+          ? { stemSolo: mergedStemSolo }
+          : {}),
+        updatedAt: new Date().toISOString(),
       };
       return {
         ...prev,
@@ -530,6 +582,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logBpm = useCallback((exerciseId: string, bpm: number, subdivision: Subdivision, note?: string) => {
+    flushImmediatelyRef.current = true;
     const activeInstrument = latestDataRef.current.workspaceMode?.instrument;
     const entry: BpmLogEntry = {
       id: makeId('bpm'),
@@ -549,6 +602,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const recordSession = useCallback((record: Omit<SessionRecord, 'id' | 'dateIso'>) => {
+    flushImmediatelyRef.current = true;
     const activeInstrument = record.instrument ?? latestDataRef.current.workspaceMode?.instrument;
     const entry: SessionRecord = {
       ...record,
@@ -560,16 +614,34 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const upsertPracticeActivity = useCallback((entry: PracticeActivityEntry) => {
-    setData((prev) => ({
-      ...prev,
-      practiceActivities: upsertPracticeActivityList(prev.practiceActivities, entry),
-    }));
+    flushImmediatelyRef.current = true;
+    setData((prev) => {
+      let nextDeleted = prev.deletedPracticeActivityIds;
+      if (nextDeleted && entry.id in nextDeleted) {
+        const rest = { ...nextDeleted };
+        delete rest[entry.id];
+        nextDeleted = Object.keys(rest).length > 0 ? rest : undefined;
+      }
+      return {
+        ...prev,
+        practiceActivities: upsertPracticeActivityList(prev.practiceActivities, entry),
+        ...(nextDeleted !== prev.deletedPracticeActivityIds
+          ? { deletedPracticeActivityIds: nextDeleted }
+          : {}),
+      };
+    });
   }, []);
 
   const deletePracticeActivity = useCallback((entryId: string) => {
+    flushImmediatelyRef.current = true;
+    const deletedAtIso = new Date().toISOString();
     setData((prev) => ({
       ...prev,
       practiceActivities: prev.practiceActivities.filter((entry) => entry.id !== entryId),
+      deletedPracticeActivityIds: {
+        ...(prev.deletedPracticeActivityIds ?? {}),
+        [entryId]: deletedAtIso,
+      },
     }));
   }, []);
 
@@ -587,49 +659,81 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const upsertCustomWorkout = useCallback((workout: Workout) => {
+    flushImmediatelyRef.current = true;
     const stamped: Workout = { ...workout, updatedAt: new Date().toISOString() };
     setData((prev) => {
       const exists = prev.customWorkouts.some((w) => w.id === stamped.id);
       const customWorkouts = exists
         ? prev.customWorkouts.map((w) => (w.id === stamped.id ? stamped : w))
         : [stamped, ...prev.customWorkouts];
-      return { ...prev, customWorkouts };
+      let nextDeleted = prev.deletedWorkoutIds;
+      if (nextDeleted && stamped.id in nextDeleted) {
+        const rest = { ...nextDeleted };
+        delete rest[stamped.id];
+        nextDeleted = Object.keys(rest).length > 0 ? rest : undefined;
+      }
+      return {
+        ...prev,
+        customWorkouts,
+        ...(nextDeleted !== prev.deletedWorkoutIds ? { deletedWorkoutIds: nextDeleted } : {}),
+      };
     });
   }, []);
 
   const deleteCustomWorkout = useCallback((workoutId: string) => {
-    setData((prev) => ({
-      ...prev,
-      customWorkouts: prev.customWorkouts.filter((w) => w.id !== workoutId),
-      activeTodayWorkoutId:
-        prev.activeTodayWorkoutId === workoutId ? undefined : prev.activeTodayWorkoutId,
-      parkedWorkspaces: scrubDeletedWorkoutFromParked(prev.parkedWorkspaces, workoutId),
-    }));
+    flushImmediatelyRef.current = true;
+    const deletedAtIso = new Date().toISOString();
+    setData((prev) => {
+      const clearedActive = prev.activeTodayWorkoutId === workoutId;
+      return {
+        ...prev,
+        customWorkouts: prev.customWorkouts.filter((w) => w.id !== workoutId),
+        deletedWorkoutIds: {
+          ...(prev.deletedWorkoutIds ?? {}),
+          [workoutId]: deletedAtIso,
+        },
+        activeTodayWorkoutId: clearedActive ? undefined : prev.activeTodayWorkoutId,
+        ...(clearedActive ? { activeTodayWorkoutUpdatedAt: deletedAtIso } : {}),
+        parkedWorkspaces: scrubDeletedWorkoutFromParked(prev.parkedWorkspaces, workoutId),
+      };
+    });
   }, []);
 
   const setActiveTodayWorkout = useCallback((workoutId: string | undefined) => {
+    flushImmediatelyRef.current = true;
+    const updatedAt = new Date().toISOString();
     setData((prev) => ({
       ...prev,
       activeTodayWorkoutId: workoutId,
+      activeTodayWorkoutUpdatedAt: updatedAt,
     }));
   }, []);
 
   const applyVoiceRoutine = useCallback((workout: Workout) => {
+    const nowIso = new Date().toISOString();
     const stamped: Workout = {
       ...workout,
       source: workout.source ?? 'voice',
       isPinned: true,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
     setData((prev) => {
       const exists = prev.customWorkouts.some((w) => w.id === stamped.id);
       const customWorkouts = exists
         ? prev.customWorkouts.map((w) => (w.id === stamped.id ? stamped : w))
         : [stamped, ...prev.customWorkouts];
+      let nextDeleted = prev.deletedWorkoutIds;
+      if (nextDeleted && stamped.id in nextDeleted) {
+        const rest = { ...nextDeleted };
+        delete rest[stamped.id];
+        nextDeleted = Object.keys(rest).length > 0 ? rest : undefined;
+      }
       return {
         ...prev,
         customWorkouts,
         activeTodayWorkoutId: stamped.id,
+        activeTodayWorkoutUpdatedAt: nowIso,
+        ...(nextDeleted !== prev.deletedWorkoutIds ? { deletedWorkoutIds: nextDeleted } : {}),
       };
     });
   }, []);
@@ -671,6 +775,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
 
   const setPedalboard = useCallback((pedalboard: PedalboardConfig) => {
     setData((prev) => ({ ...prev, pedalboard }));
+  }, []);
+
+  const setGlobalRigEnabled = useCallback((enabled: boolean) => {
+    setData((prev) => (prev.globalRigEnabled === enabled ? prev : { ...prev, globalRigEnabled: enabled }));
   }, []);
 
   const selectRigPreset = useCallback((rigId: string) => {
@@ -825,6 +933,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       deleteChordSequence,
       setPedalboard,
       selectRigPreset,
+      setGlobalRigEnabled,
       saveRigPreset,
       deleteRigPreset,
       setGeminiApiKey,
@@ -873,6 +982,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       deleteChordSequence,
       setPedalboard,
       selectRigPreset,
+      setGlobalRigEnabled,
       saveRigPreset,
       deleteRigPreset,
       setGeminiApiKey,

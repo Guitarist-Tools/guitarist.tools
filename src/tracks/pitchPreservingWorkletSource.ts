@@ -8,6 +8,33 @@
  */
 export const PITCH_PRESERVING_WORKLET_NAME = 'wsola-pitch-restorer';
 
+const WSOLA_GRAIN_SIZE = 2048;
+const WSOLA_HALF_GRAIN = WSOLA_GRAIN_SIZE / 2;
+const WSOLA_SEARCH_RADIUS = 192;
+const WSOLA_SAFETY_MARGIN = 512;
+const WSOLA_BYPASS_EPSILON = 0.002;
+
+/**
+ * Computes the steady-state acoustic group delay (in seconds) introduced by
+ * `WsolaPitchRestorerProcessor` at a given stem playback rate.
+ *
+ * At 1.0x speed the worklet runs in bit-exact 0-latency bypass. At any other rate,
+ * both overlapped Hann grains peak at `baseDelay - halfGrain * (pitchRatio - 1)` samples
+ * behind the write head. Compensating count-in and metronome scheduling by this exact
+ * latency keeps clicks phase-locked to the slowed-down or sped-up song audio.
+ */
+export function computePitchRestorerLatencySec(playbackRate: number, sampleRate: number): number {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) return 0;
+  const safeRate = Math.max(0.5, Math.min(2, playbackRate || 1));
+  const pitchRatio = Math.max(0.5, Math.min(2.2, 1 / safeRate));
+  if (Math.abs(pitchRatio - 1.0) < WSOLA_BYPASS_EPSILON) return 0;
+
+  const catchUp = WSOLA_GRAIN_SIZE * Math.max(0, pitchRatio - 1);
+  const baseDelay = Math.ceil(catchUp) + WSOLA_SEARCH_RADIUS + WSOLA_SAFETY_MARGIN;
+  const midDelaySamples = baseDelay - WSOLA_HALF_GRAIN * (pitchRatio - 1);
+  return Math.max(0, midDelaySamples / sampleRate);
+}
+
 export const PITCH_PRESERVING_WORKLET_SOURCE = `
 class WsolaPitchRestorerProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -138,10 +165,10 @@ class WsolaPitchRestorerProcessor extends AudioWorkletProcessor {
     const baseDelay = this.computeBaseDelay(pitchRatio);
 
     if (!this.initialized) {
-      const startPos = this.writePos - baseDelay;
-      this.grainA.readPos = startPos;
+      const midDelay = baseDelay - this.halfGrain * (pitchRatio - 1);
+      this.grainA.readPos = this.writePos - baseDelay;
       this.grainA.phase = 0;
-      this.grainB.readPos = startPos;
+      this.grainB.readPos = this.writePos - midDelay;
       this.grainB.phase = this.halfGrain;
       this.initialized = true;
     }
@@ -162,12 +189,12 @@ class WsolaPitchRestorerProcessor extends AudioWorkletProcessor {
       rR[wIdx] = r;
       this.writePos += 1;
 
-      if (gA.phase >= this.grainSize) {
+      if (gA.phase >= this.grainSize || this.writePos - gA.readPos < 4) {
         const nominal = this.writePos - baseDelay;
         gA.readPos = this.findBestStart(nominal, gB.readPos);
         gA.phase = 0;
       }
-      if (gB.phase >= this.grainSize) {
+      if (gB.phase >= this.grainSize || this.writePos - gB.readPos < 4) {
         const nominal = this.writePos - baseDelay;
         gB.readPos = this.findBestStart(nominal, gA.readPos);
         gB.phase = 0;
@@ -231,7 +258,7 @@ export async function createPitchPreservingNode(
       numberOfOutputs: 1,
       outputChannelCount: [2],
       parameterData: {
-        pitchRatio: 1 / Math.max(0.5, Math.min(1.5, initialPlaybackRate || 1)),
+        pitchRatio: 1 / Math.max(0.5, Math.min(2, initialPlaybackRate || 1)),
       },
     });
     return node;

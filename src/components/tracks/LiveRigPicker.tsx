@@ -23,7 +23,7 @@ export interface LiveRigPickerProps {
 export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
   const isPhone = useIsPhone();
   const navigate = useNavigate();
-  const { data } = usePractice();
+  const { data, selectRigPreset, setGlobalRigEnabled } = usePractice();
   const liveRig = useLiveSongRig(data.savedRigs);
   const [query, setQuery] = useState('');
   const [previewingRigId, setPreviewingRigId] = useState<string | null>(null);
@@ -154,7 +154,14 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
       {(liveRig.error || liveRig.loadError) && (
         <div className={`${styles.statusBanner} ${styles.statusDanger}`} role="alert">
           <p className={styles.statusCopy}>{liveRig.error ?? liveRig.loadError}</p>
-          <Button variant="secondary" size="sm" onClick={() => void liveRig.selectBypass()}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setGlobalRigEnabled(false);
+              void liveRig.selectBypass();
+            }}
+          >
             Switch to Bypass
           </Button>
         </div>
@@ -178,6 +185,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
               aria-pressed={liveRig.isBypass}
               className={styles.rowMainBtn}
               onClick={() => {
+                setGlobalRigEnabled(false);
                 void liveRig.selectBypass();
                 handleClose();
               }}
@@ -219,6 +227,8 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
                 className={styles.rowMainBtn}
                 onClick={() => {
                   stopPreview();
+                  selectRigPreset(rig.id);
+                  setGlobalRigEnabled(true);
                   void liveRig.selectRig(rig).then((outcome) => {
                     if (outcome === 'live' || outcome === 'web') {
                       handleClose();

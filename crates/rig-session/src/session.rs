@@ -380,6 +380,7 @@ impl RigSession {
             input_channel: self.input_channel,
             output_pair: self.output_pair,
             driver,
+            meter_only: false,
         });
     }
 

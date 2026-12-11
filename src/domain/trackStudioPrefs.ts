@@ -17,7 +17,12 @@ export interface TrackMixPreset {
   readonly masterVolume: number;
   readonly playbackRate?: number;
   readonly guitarMode?: TrackGuitarMixPreference;
+  readonly autoBalance?: boolean;
   readonly stemVolumes: Readonly<Record<string, number>>;
+  readonly stemMuted?: Readonly<Record<string, boolean>>;
+  readonly stemSolo?: Readonly<Record<string, boolean>>;
+  /** ISO timestamp of the latest edit to this song's mix preset (for two-way sync LWW merge). */
+  readonly updatedAt?: string;
 }
 
 export const MIN_SONG_PLAYBACK_RATE = 0.5;
@@ -144,11 +149,37 @@ export function normalizeTrackMixPreset(raw: unknown): TrackMixPreset | null {
       }
     }
   }
+  const stemMuted: Record<string, boolean> = {};
+  if (candidate.stemMuted && typeof candidate.stemMuted === 'object') {
+    for (const [stemId, muted] of Object.entries(candidate.stemMuted)) {
+      if (typeof muted === 'boolean') {
+        stemMuted[stemId] = muted;
+      }
+    }
+  }
+  const stemSolo: Record<string, boolean> = {};
+  if (candidate.stemSolo && typeof candidate.stemSolo === 'object') {
+    for (const [stemId, solo] of Object.entries(candidate.stemSolo)) {
+      if (typeof solo === 'boolean') {
+        stemSolo[stemId] = solo;
+      }
+    }
+  }
+  const autoBalance =
+    typeof candidate.autoBalance === 'boolean' ? candidate.autoBalance : undefined;
+  const updatedAt =
+    typeof candidate.updatedAt === 'string' && candidate.updatedAt.trim().length > 0
+      ? candidate.updatedAt
+      : undefined;
   return {
     masterVolume,
     ...(playbackRate !== undefined ? { playbackRate } : {}),
     ...(guitarMode ? { guitarMode } : {}),
+    ...(autoBalance !== undefined ? { autoBalance } : {}),
     stemVolumes,
+    ...(Object.keys(stemMuted).length > 0 ? { stemMuted } : {}),
+    ...(Object.keys(stemSolo).length > 0 ? { stemSolo } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
   };
 }
 

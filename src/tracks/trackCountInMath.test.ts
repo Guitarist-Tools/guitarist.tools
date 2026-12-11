@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { EffectiveBeat } from './beatMapMath';
+import { computePitchRestorerLatencySec } from './pitchPreservingWorkletSource';
 import {
   buildCountInPlan,
   getCountInLiveState,
+  reanchorLoopPassesForRateChange,
   resolveLoopPassDisplay,
   type ScheduledLoopPass,
 } from './trackCountInMath';
@@ -151,5 +153,84 @@ describe('trackCountInMath', () => {
       { passNumber: 1, countInStartAt: 5.03, songStartAt: 5.03, songEndAt: 9.03, audioStartOffset: 11.2 },
     ];
     expect(resolveLoopPassDisplay(5.01, legacyPass, plan, 1.0)!.countInState).toBeNull();
+  });
+
+  it('keeps countInState visible through pickup leadInOffsetSec at 50% speed while advancing playhead', () => {
+    const beats: EffectiveBeat[] = [makeBeat(0.25, 120, 4, 0)];
+    // At 0.5x: 60 BPM, 1.0s per beat, 4.0s total count-in, leadInOffsetSec = 0.5s
+    const plan = buildCountInPlan(beats, 0, 120, 4, 1, 0.5)!;
+    expect(plan.totalDurationSec).toBeCloseTo(4.0, 5);
+    expect(plan.leadInOffsetSec).toBeCloseTo(0.5, 5);
+
+    const passes: ScheduledLoopPass[] = [
+      {
+        passNumber: 1,
+        countInStartAt: 10.0,
+        songStartAt: 13.5,
+        songEndAt: 21.5,
+        audioStartOffset: 0,
+        hasCountIn: true,
+      },
+    ];
+
+    // At 13.75s (halfway through pickup before Beat 1 at 14.0s): Beat 4 is still displayed and songTime has moved to 0.125s
+    const duringPickup = resolveLoopPassDisplay(13.75, passes, plan, 0.5)!;
+    expect(duringPickup.countInState?.currentBeat).toBe(4);
+    expect(duringPickup.songTime).toBeCloseTo(0.125, 5);
+
+    // At 14.05s (just past Beat 1): count-in overlay clears and songTime is 0.275s
+    const afterBeatOne = resolveLoopPassDisplay(14.05, passes, plan, 0.5)!;
+    expect(afterBeatOne.countInState).toBeNull();
+    expect(afterBeatOne.songTime).toBeCloseTo(0.275, 5);
+  });
+
+  it('re-anchors loop passes cleanly when slowing down mid-loop so Pass 2 count-in never starts early', () => {
+    const plan = buildCountInPlan([], 10, 120, 4, 1, 1.0)!;
+    // Loop [10..18] (8s) started at 1.0x: Pass 1 audio [2..10), Pass 2 count-in already pre-scheduled at 10!
+    const passes: ScheduledLoopPass[] = [
+      { passNumber: 1, countInStartAt: 0, songStartAt: 2, songEndAt: 10, audioStartOffset: 10, hasCountIn: true },
+      { passNumber: 2, countInStartAt: 10, songStartAt: 12, songEndAt: 20, audioStartOffset: 10, hasCountIn: true },
+    ];
+
+    // At audioNow = 6.0 (songTime = 14.0, 4s of song left), user slows down from 1.0x to 0.5x!
+    const res = reanchorLoopPassesForRateChange(passes, 6.0, 1.0, 0.5, 18.0, plan)!;
+    expect(res.wasInCountIn).toBe(false);
+    expect(res.passNumber).toBe(1);
+    expect(res.currentSongPos).toBeCloseTo(14.0, 5);
+    // Pre-scheduled Pass 2 at old songEndAt=10 MUST be dropped!
+    expect(res.passes).toHaveLength(1);
+    // Remaining 4s of song at 0.5x takes 8s real time -> new songEndAt = 6.0 + 8.0 = 14.0 (NOT 10.0!)
+    expect(res.passes[0]!.songEndAt).toBeCloseTo(14.0, 5);
+
+    // Simulate a second slider drag step 0.5s later (audioNow = 6.5) from 0.5x to 0.75x:
+    // Audio only moved 0.5 * 0.5 = 0.25s -> songPos = 14.25s, remaining = 3.75s -> 5.0s real time -> songEndAt = 11.5
+    const step2 = reanchorLoopPassesForRateChange(res.passes, 6.5, 0.5, 0.75, 18.0, plan)!;
+    expect(step2.currentSongPos).toBeCloseTo(14.25, 5);
+    expect(step2.passes[0]!.songEndAt).toBeCloseTo(11.5, 5);
+  });
+
+  it('detects speed change during active count-in so count-in restarts cleanly at the new tempo', () => {
+    const plan = buildCountInPlan([], 10, 120, 4, 1, 1.0)!; // 2.0s count-in
+    const passes: ScheduledLoopPass[] = [
+      { passNumber: 2, countInStartAt: 10, songStartAt: 12, songEndAt: 20, audioStartOffset: 10, hasCountIn: true },
+    ];
+
+    const res = reanchorLoopPassesForRateChange(passes, 10.8, 1.0, 0.75, 18.0, plan)!;
+    expect(res.wasInCountIn).toBe(true);
+    expect(res.passNumber).toBe(2);
+    expect(res.currentSongPos).toBe(10);
+  });
+
+  it('computes exact WSOLA pitch-restorer group delay (0 at 1.0x, exact positive delay at slowed/sped rates)', () => {
+    expect(computePitchRestorerLatencySec(1.0, 48000)).toBe(0);
+    expect(computePitchRestorerLatencySec(1.0, 0)).toBe(0);
+
+    // At 0.5x (pitchRatio = 2.0): baseDelay = 2048 + 192 + 512 = 2752; midDelay = 2752 - 1024 = 1728 -> 36ms @ 48kHz
+    expect(computePitchRestorerLatencySec(0.5, 48000)).toBeCloseTo(1728 / 48000, 6);
+    // At 0.75x (pitchRatio = 4/3): baseDelay = ceil(2048/3) + 704 = 1387; midDelay = 1387 - 1024/3
+    const expected75 = (1387 - 1024 * (1 / 0.75 - 1)) / 48000;
+    expect(computePitchRestorerLatencySec(0.75, 48000)).toBeCloseTo(expected75, 6);
+    // At 1.25x (pitchRatio = 0.8): baseDelay = 704; midDelay = 704 - 1024 * (-0.2) = 908.8
+    expect(computePitchRestorerLatencySec(1.25, 48000)).toBeCloseTo(908.8 / 48000, 6);
   });
 });

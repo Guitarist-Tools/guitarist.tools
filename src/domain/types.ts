@@ -113,6 +113,8 @@ export interface WorkoutBlock {
   links?: ResourceLink[];
   songId?: string;
   songPart?: 'rhythm' | 'solo';
+  /** ISO timestamp of the latest block edit (enables per-exercise merge across synced devices). */
+  updatedAt?: string;
 }
 
 export interface Workout {
@@ -126,6 +128,8 @@ export interface Workout {
   instrument?: InstrumentFamily;
   voiceTranscript?: string;
   blocks: WorkoutBlock[];
+  /** Tombstones (`blockId -> deletedAtIso`) so deleted exercises propagate across synced devices. */
+  deletedBlockIds?: Record<string, string>;
   updatedAt: string;
 }
 
@@ -214,15 +218,23 @@ export interface PracticeData {
   sessions: SessionRecord[];
   /** Unified automatic telemetry log across workouts, standalone exercises, tabs, and songs. */
   practiceActivities: PracticeActivityEntry[];
+  /** Tombstones (`activityId -> deletedAtIso`) so deleted activities propagate cleanly across synced devices. */
+  deletedPracticeActivityIds?: Record<string, string>;
   customWorkouts: Workout[];
+  /** Tombstones (`workoutId -> deletedAtIso`) so deleted routines propagate cleanly across synced devices. */
+  deletedWorkoutIds?: Record<string, string>;
   /** Optional ID of the custom routine currently active as Today's workout. */
   activeTodayWorkoutId?: string;
+  /** Timestamp of the last `activeTodayWorkoutId` selection for two-way sync LWW resolution. */
+  activeTodayWorkoutUpdatedAt?: string;
   tabSongs: UploadedTabSong[];
   chordSequences: readonly ChordSequence[];
   pedalboard: PedalboardConfig;
   savedRigs: SavedRigPreset[];
   dismissedFactoryRigIds?: string[];
   activeRigId?: string;
+  /** Whether the active rig preset plays live globally across all pages and app restarts (false = Bypass). */
+  globalRigEnabled?: boolean;
   geminiApiKey?: string;
   /** User-selected interface language persisted across sessions; defaults to `'en'`. */
   language?: LocaleCode;

@@ -2,7 +2,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 use std::process::Command;
-use std::sync::RwLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -56,8 +57,11 @@ pub struct DesktopStorage {
     config_dir: PathBuf,
     default_data_dir: PathBuf,
     active_data_dir: RwLock<PathBuf>,
+    doc_lock: Mutex<()>,
     is_portable: bool,
 }
+
+static ATOMIC_WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 impl DesktopStorage {
     pub fn new(
@@ -80,6 +84,7 @@ impl DesktopStorage {
             config_dir,
             default_data_dir,
             active_data_dir: RwLock::new(initial_dir),
+            doc_lock: Mutex::new(()),
             is_portable,
         })
     }
@@ -121,6 +126,18 @@ impl DesktopStorage {
         self.data_dir().join("jam")
     }
 
+    /// Serializes multi-step read-modify-write document operations (such as two-way LAN sync merge).
+    pub fn with_document_lock<F, R>(&self, f: F) -> R
+    where
+        F: FnOnce() -> R,
+    {
+        let _guard = self
+            .doc_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        f()
+    }
+
     pub fn read_document(&self, doc_key: &str) -> Result<Option<String>, String> {
         let filename = resolve_document_filename(doc_key)?;
         let path = self.data_dir().join(filename);
@@ -133,6 +150,15 @@ impl DesktopStorage {
     }
 
     pub fn write_document(&self, doc_key: &str, json_content: &str) -> Result<(), String> {
+        let _guard = self
+            .doc_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.write_document_unlocked(doc_key, json_content)
+    }
+
+    /// Writes a portable JSON document assuming the caller already holds `with_document_lock`.
+    pub fn write_document_unlocked(&self, doc_key: &str, json_content: &str) -> Result<(), String> {
         let filename = resolve_document_filename(doc_key)?;
         let parsed: serde_json::Value = serde_json::from_str(json_content)
             .map_err(|e| format!("Invalid JSON payload for {filename}: {e}"))?;
@@ -313,10 +339,20 @@ fn ensure_layout(data_dir: &Path) -> Result<(), String> {
 }
 
 fn atomic_write_string(path: &Path, content: &str) -> Result<(), String> {
-    let tmp_path = path.with_extension("json.tmp");
+    let seq = ATOMIC_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let pid = std::process::id();
+    let base_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("document.json");
+    let tmp_path = path.with_file_name(format!(".{base_name}.{pid}.{seq}.tmp"));
     fs::write(&tmp_path, content)
         .map_err(|e| format!("Failed to write temporary file {}: {e}", tmp_path.display()))?;
-    fs::rename(&tmp_path, path).map_err(|e| format!("Failed to replace {}: {e}", path.display()))
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!("Failed to replace {}: {err}", path.display()));
+    }
+    Ok(())
 }
 
 fn read_storage_config(config_dir: &Path) -> StorageConfig {

@@ -3,6 +3,12 @@ import { EXERCISE_MAP } from './exercises';
 import { SONG_MAP } from './songs';
 import { songToBlock, templateToBlock } from '../domain/progress';
 
+/**
+ * Deterministic epoch seed timestamp for the factory default routine so a fresh install
+ * on a second device never clobbers a user's customized exercises during two-way LAN sync.
+ */
+export const DEFAULT_PRESET_SEED_UPDATED_AT = '1970-01-01T00:00:00.000Z';
+
 /** Ready-to-run custom workout presets the user can launch immediately or clone/edit. */
 export function createDefaultCustomWorkouts(): Workout[] {
   const caged = EXERCISE_MAP.get('warmup-caged-eminor')!;
@@ -24,7 +30,7 @@ export function createDefaultCustomWorkouts(): Workout[] {
         templateToBlock(bends, 'full'),
         songToBlock(seek, 'rhythm', undefined, 15),
       ],
-      updatedAt: new Date().toISOString(),
+      updatedAt: DEFAULT_PRESET_SEED_UPDATED_AT,
     },
   ];
 }

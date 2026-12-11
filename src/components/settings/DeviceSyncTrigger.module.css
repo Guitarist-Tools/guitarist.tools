@@ -1,0 +1,50 @@
+@layer components {
+  .triggerBtn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .statusDot {
+    inline-size: 0.45rem;
+    block-size: 0.45rem;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .dotSuccess {
+    background: var(--status-success);
+  }
+
+  .dotAccent {
+    background: var(--accent-primary);
+  }
+
+  .spinIcon {
+    animation: syncTriggerSpin 900ms linear infinite;
+  }
+
+  .loadingText {
+    margin: 0;
+    padding: var(--space-4) 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    text-align: center;
+  }
+
+  @keyframes syncTriggerSpin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spinIcon {
+      animation: none;
+    }
+  }
+}

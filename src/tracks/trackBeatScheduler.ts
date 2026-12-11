@@ -57,14 +57,22 @@ export class TrackBeatScheduler {
   }
 
   /** Re-anchors playback rate in-place without tearing down audio nodes or interrupting playback. */
-  public setPlaybackRate(nextRate: number, nowAudioTime: number, currentSongOffset: number): void {
+  public setPlaybackRate(
+    nextRate: number,
+    anchorAudioTime: number,
+    currentSongOffset: number,
+  ): void {
     const clamped = Math.max(0.25, Math.min(2, nextRate || 1));
     this.playbackRate = clamped;
     if (!this.isRunning || !this.ctx) return;
-    if (nowAudioTime < this.startAtAudioTime) return;
-    this.startAtAudioTime = nowAudioTime;
+    // Skip re-anchoring only when genuinely waiting on a future count-in (>100ms ahead),
+    // not when a small positive WSOLA latency-compensation delta places `startAtAudioTime` ~20-40ms ahead.
+    if (this.startAtAudioTime - this.ctx.currentTime > 0.1) return;
+    this.startAtAudioTime = anchorAudioTime;
     this.startSongOffset = currentSongOffset;
-    this.scheduledUntilSongElapsed = 0.005 * clamped;
+    const elapsedSinceAnchor = Math.max(0, this.ctx.currentTime - anchorAudioTime);
+    this.scheduledUntilSongElapsed = (elapsedSinceAnchor + 0.005) * clamped;
+    this.lastScheduledAudioTime = -1;
   }
 
   public start(

@@ -12,7 +12,7 @@ import {
 } from '../domain/tabLibraryMigration';
 import type { UploadedTabSong } from '../domain/tabModel';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
-import { SYNC_RELOAD_EVENT } from '../sync/syncApi';
+import { SYNC_RELOAD_EVENT, subscribeSyncDataUpdated } from '../sync/syncEvents';
 
 const DB_NAME = 'guitarist_tools_tab_library_v1';
 const STORE_NAME = 'library';
@@ -209,6 +209,13 @@ export function __resetTabLibraryCacheForTests(): void {
 /** Forces a fresh reload of `tab-library.json` from native disk after two-way device sync. */
 export async function reloadTabLibraryFromDisk(): Promise<TabLibraryState | null> {
   if (!isTauriRuntime()) return null;
+  if (persistTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  if (persistInFlight) {
+    await persistInFlight;
+  }
   try {
     const rawDisk = await readDesktopDocument('tab-library');
     if (!rawDisk) return null;
@@ -217,7 +224,22 @@ export async function reloadTabLibraryFromDisk(): Promise<TabLibraryState | null
     const ensured = ensureSongsFolder(parsed);
     memoryCache = ensured.library;
     latestRevision += 1;
+    lastPersistedRevision = latestRevision;
     writeLocalFallback(JSON.stringify(ensured.library));
+    const db = await openLibraryDb();
+    if (db) {
+      await new Promise<void>((resolve) => {
+        try {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).put(ensured.library, RECORD_KEY);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+      db.close();
+    }
     broadcastSync(ensured.library, latestRevision);
     return ensured.library;
   } catch {
@@ -229,6 +251,11 @@ if (typeof window !== 'undefined') {
   window.addEventListener(SYNC_RELOAD_EVENT, () => {
     void reloadTabLibraryFromDisk();
   });
+  if (isTauriRuntime()) {
+    void subscribeSyncDataUpdated(() => {
+      void reloadTabLibraryFromDisk();
+    });
+  }
 }
 
 /** Loads the nested folder & tabs collection from Desktop disk (or IndexedDB + localStorage on web). */
@@ -300,6 +327,20 @@ export async function saveTabLibrary(state: TabLibraryState): Promise<void> {
   memoryCache = state;
   broadcastSync(state, latestRevision);
   await flushPersistQueue();
+}
+
+/** Ensures the latest Tab Builder library (including custom tabs linked to routines) is flushed to native disk before sync. */
+export async function flushTabLibraryToDisk(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  if (memoryCache) {
+    await flushPersistQueue();
+    await writeDesktopDocument('tab-library', JSON.stringify(memoryCache)).catch(() => {});
+    return;
+  }
+  const loaded = await loadTabLibrary().catch(() => null);
+  if (loaded) {
+    await writeDesktopDocument('tab-library', JSON.stringify(loaded)).catch(() => {});
+  }
 }
 
 /** Migrates any legacy `practice.json` `tabSongs` into the unified `Songs` directory on disk & IDB. */

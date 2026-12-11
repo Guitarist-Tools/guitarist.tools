@@ -33,7 +33,10 @@ export interface TrackMixPresetPatch {
   readonly masterVolume?: number;
   readonly playbackRate?: number;
   readonly guitarMode?: TrackGuitarMixPreference;
+  readonly autoBalance?: boolean;
   readonly stemVolumes?: Readonly<Record<string, number>>;
+  readonly stemMuted?: Readonly<Record<string, boolean>>;
+  readonly stemSolo?: Readonly<Record<string, boolean>>;
 }
 
 export type ExercisePrefsSection = keyof ExercisePreferences;
@@ -82,6 +85,7 @@ export interface PracticeContextValue {
   deleteChordSequence: (sequenceId: string) => void;
   setPedalboard: (board: PedalboardConfig) => void;
   selectRigPreset: (rigId: string) => void;
+  setGlobalRigEnabled: (enabled: boolean) => void;
   saveRigPreset: (rig: SavedRigPreset) => void;
   deleteRigPreset: (rigId: string) => void;
   setGeminiApiKey: (key: string) => void;

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import type { Workout } from '../domain/types';
+import { createInitialPracticeData } from '../state/storage';
 import type { TrackJobRecord } from '../tracks/types';
 import { generateQrMatrix } from './qrCodeSvg';
-import { applySyncedSongUpdate, formatSyncSummary } from './syncApi';
+import {
+  applySyncedSongUpdate,
+  collectRoutineSongIds,
+  computeLocalSyncSnapshot,
+  formatSyncSummary,
+} from './syncApi';
 
 describe('device sync utilities', () => {
   it('generates a valid square QR matrix with finder patterns for pairing URIs', () => {
@@ -17,7 +24,7 @@ describe('device sync utilities', () => {
     expect(matrix![3]![3]).toBe(true);
   });
 
-  it('formats two-way sync summaries cleanly', () => {
+  it('formats two-way sync summaries cleanly including pushed routine edits and BPM/session progress', () => {
     expect(
       formatSyncSummary({
         addedActivities: 5,
@@ -30,7 +37,58 @@ describe('device sync utilities', () => {
         addedRigs: 0,
         addedChordSequences: 2,
       }),
-    ).toBe('+5 stats · +1 routines · +3 tabs · +2 chords');
+    ).toBe('+1 routine · +5 stats · +2 BPM logs · +3 tabs · +2 chords');
+
+    expect(
+      formatSyncSummary({
+        addedActivities: 0,
+        totalActivities: 10,
+        addedBpmLogs: 3,
+        addedSessions: 2,
+        addedWorkouts: 0,
+        updatedWorkouts: 1,
+        totalWorkouts: 2,
+        totalRoutineExercises: 9,
+        addedTabs: 0,
+        addedFolders: 0,
+        addedRigs: 0,
+        addedChordSequences: 0,
+      }),
+    ).toBe('1 routine updated · +2 sessions · +3 BPM logs');
+
+    // Pushing routine edits from iPhone to Mac (local received 0, host merged 1 updated routine)
+    expect(
+      formatSyncSummary(
+        {
+          addedActivities: 0,
+          totalActivities: 10,
+          addedBpmLogs: 0,
+          addedSessions: 0,
+          addedWorkouts: 0,
+          updatedWorkouts: 0,
+          totalWorkouts: 2,
+          totalRoutineExercises: 8,
+          addedTabs: 0,
+          addedFolders: 0,
+          addedRigs: 0,
+          addedChordSequences: 0,
+        },
+        {
+          addedActivities: 0,
+          totalActivities: 10,
+          addedBpmLogs: 0,
+          addedSessions: 0,
+          addedWorkouts: 0,
+          updatedWorkouts: 1,
+          totalWorkouts: 2,
+          totalRoutineExercises: 8,
+          addedTabs: 0,
+          addedFolders: 0,
+          addedRigs: 0,
+          addedChordSequences: 0,
+        },
+      ),
+    ).toBe('Sent 1 routine updated');
 
     expect(
       formatSyncSummary({
@@ -54,12 +112,61 @@ describe('device sync utilities', () => {
         addedBpmLogs: 0,
         addedSessions: 0,
         addedWorkouts: 0,
+        updatedWorkouts: 0,
+        totalWorkouts: 2,
+        totalRoutineExercises: 9,
+        addedTabs: 0,
+        addedFolders: 0,
+        addedRigs: 0,
+        addedChordSequences: 0,
+      }),
+    ).toBe('All up to date — 2 routines (9 exercises) in sync');
+
+    expect(
+      formatSyncSummary({
+        addedActivities: 0,
+        totalActivities: 10,
+        addedBpmLogs: 0,
+        addedSessions: 0,
+        addedWorkouts: 0,
         addedTabs: 0,
         addedFolders: 0,
         addedRigs: 0,
         addedChordSequences: 0,
       }),
     ).toBe('Everything already up to date');
+  });
+
+  it('computes local sync snapshot and collects song IDs embedded inside routines', () => {
+    const data = createInitialPracticeData();
+    const snapshot = computeLocalSyncSnapshot(data);
+    expect(snapshot.routineCount).toBe(1);
+    expect(snapshot.routineExerciseCount).toBe(5);
+
+    const routines: Workout[] = [
+      {
+        id: 'r1',
+        name: 'Metal Warmup',
+        description: '',
+        updatedAt: '2026-12-10T00:00:00Z',
+        blocks: [
+          {
+            id: 'b1',
+            exerciseId: 'widget-song',
+            title: 'Master of Puppets',
+            category: 'song-rhythm',
+            mode: 'timer',
+            durationMin: 15,
+            defaultBpm: 120,
+            subdivision: 1,
+            beatsPerBar: 4,
+            cues: [],
+            widget: { type: 'song', trackJobId: 'job-mop', songTitle: 'Master of Puppets' },
+          },
+        ],
+      },
+    ];
+    expect(Array.from(collectRoutineSongIds(routines))).toEqual(['job-mop']);
   });
 
   it('upserts newly downloaded synced songs and removes deleted songs cleanly', () => {

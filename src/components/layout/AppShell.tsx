@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+
+const GlobalRigBridge = lazy(() => import('./GlobalRigBridge'));
 import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
@@ -11,6 +13,7 @@ import { trackWebPageView } from '../../utils/analytics';
 import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { AppToastHost } from '../ui/AppToastHost';
+import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { CommandPalette } from './CommandPalette';
@@ -142,7 +145,7 @@ function matchesMoreNavItem(itemTo: string, pathname: string, search: string): b
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const { data } = usePractice();
+  const { data, setGlobalRigEnabled } = usePractice();
   const { isDesktopApp, isMobileNativeApp, isTrackExtractionAvailable } = getRuntimeCapabilities();
   const location = useLocation();
   const navigate = useNavigate();
@@ -155,6 +158,18 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
+
+  const globalRigEnabled = data.globalRigEnabled === true;
+  const activeGlobalRigId = data.activeRigId ?? data.savedRigs[0]?.id ?? null;
+
+  const handleBypassGlobalRig = () => {
+    setGlobalRigEnabled(false);
+    void import('../../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
+    showAppToast({ tone: 'info', message: 'Global rig bypassed.' });
+    window.requestAnimationFrame(() => {
+      document.getElementById('main-content')?.focus();
+    });
+  };
 
   const experimentalAiJam = data.experimentalAiJam === true;
   const showAiJamNav = !isMobileNativeApp && experimentalAiJam;
@@ -436,8 +451,28 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <UpdateBanner />
 
+        {globalRigEnabled && (
+          <Suspense fallback={null}>
+            <GlobalRigBridge
+              activeRigId={activeGlobalRigId}
+              pedalboard={data.pedalboard}
+              savedRigs={data.savedRigs}
+              showStatusBar={
+                !mobileImmersive &&
+                !location.pathname.startsWith('/rig-builder') &&
+                !(isPhone && location.pathname.startsWith('/track-extraction'))
+              }
+              skipBoardSync={location.pathname.startsWith('/rig-builder')}
+              onBypass={handleBypassGlobalRig}
+              onExternalStop={() => setGlobalRigEnabled(false)}
+              onOpenRigBuilder={(e) => handleGuardedNavClick(e, '/rig-builder')}
+            />
+          </Suspense>
+        )}
+
         <main
           id="main-content"
+          tabIndex={-1}
           className={`${styles.main} ${isFullWidthStudio ? styles.mainFluid : ''} ${location.pathname === '/chords' ? styles.mainChords : ''}`}
         >
           <div className={`${styles.container} ${isFullWidthStudio ? styles.containerFluid : ''} ${isFretboardScreen ? styles.fretboardScreen : ''}`}>

@@ -1028,6 +1028,35 @@ export const TabSheetView = memo(function TabSheetView({
         return;
       }
 
+      // Measure scroll target BEFORE mutating DOM classes so we never force a synchronous layout reflow.
+      let pendingScrollTarget: number | null = null;
+      let pendingScrollIntoViewEl: HTMLElement | null = null;
+      if (autoScrollMode !== 'none' && nextSysIdx >= 0 && nextSysIdx !== lastSysIdx) {
+        lastSysIdx = nextSysIdx;
+        const sysEl = systemElByIdx.get(nextSysIdx);
+        if (sysEl) {
+          if (autoScrollMode === 'container-top' && scroller) {
+            const sysRect = sysEl.getBoundingClientRect();
+            const scrollerRect = scroller.getBoundingClientRect();
+            const isAlreadyVisible =
+              !isPlayingRef.current &&
+              sysRect.top >= scrollerRect.top - 4 &&
+              sysRect.bottom <= scrollerRect.bottom + 4;
+            if (!isAlreadyVisible) {
+              const targetTop =
+                sysEl.offsetParent === scroller
+                  ? Math.max(0, sysEl.offsetTop - 8)
+                  : Math.max(0, scroller.scrollTop + (sysRect.top - scrollerRect.top) - 8);
+              if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
+                pendingScrollTarget = targetTop;
+              }
+            }
+          } else {
+            pendingScrollIntoViewEl = sysEl;
+          }
+        }
+      }
+
       const measureEl = measureElByBar.get(pos.bar);
       if (measureEl) {
         const lane = measureEl.querySelector<HTMLElement>(`[data-col-step="${pos.step}"]`);
@@ -1049,39 +1078,10 @@ export const TabSheetView = memo(function TabSheetView({
         }
       }
 
-      if (autoScrollMode !== 'none') {
-        if (nextSysIdx >= 0 && nextSysIdx !== lastSysIdx) {
-          lastSysIdx = nextSysIdx;
-          const sysEl = systemElByIdx.get(nextSysIdx);
-          if (sysEl) {
-            if (autoScrollMode === 'container-top' && scroller) {
-              if (!isPlayingRef.current) {
-                const sysRect = sysEl.getBoundingClientRect();
-                const scrollerRect = scroller.getBoundingClientRect();
-                const isAlreadyVisible =
-                  sysRect.top >= scrollerRect.top - 4 && sysRect.bottom <= scrollerRect.bottom + 4;
-                // When paused and clicking a visible bar, keep scroll position steady under the pointer
-                if (isAlreadyVisible) {
-                  return;
-                }
-              }
-              const targetTop =
-                sysEl.offsetParent === scroller
-                  ? Math.max(0, sysEl.offsetTop - 8)
-                  : Math.max(
-                      0,
-                      scroller.scrollTop +
-                        (sysEl.getBoundingClientRect().top - scroller.getBoundingClientRect().top) -
-                        8,
-                    );
-              if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
-                scroller.scrollTop = targetTop;
-              }
-            } else {
-              sysEl.scrollIntoView({ behavior: 'auto', block: 'nearest' });
-            }
-          }
-        }
+      if (pendingScrollTarget !== null && scroller) {
+        scroller.scrollTop = pendingScrollTarget;
+      } else if (pendingScrollIntoViewEl) {
+        pendingScrollIntoViewEl.scrollIntoView({ behavior: 'auto', block: 'nearest' });
       }
     });
 

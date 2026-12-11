@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::Path;
 
 use serde::Serialize;
@@ -9,6 +9,8 @@ use crate::audio::hal::HalLatencyReport;
 
 const MAX_DIAG_SECONDS: usize = 20;
 const DIAG_CHANNELS: usize = 4;
+const MAX_DIAG_EVENTS: usize = 8_192;
+const MAX_DIAG_TRACE: usize = 10_000;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -113,20 +115,33 @@ impl DiagnosticRecorder {
         self.audio_frames.extend_from_slice(&chunk[..take]);
     }
 
+    pub fn reset(&mut self) {
+        self.active = false;
+        self.config = None;
+        self.audio_frames.clear();
+        self.audio_frames.shrink_to_fit();
+        self.steps.clear();
+        self.steps.shrink_to_fit();
+        self.attacks.clear();
+        self.attacks.shrink_to_fit();
+        self.trace.clear();
+        self.trace.shrink_to_fit();
+    }
+
     pub fn push_step(&mut self, step: NativeStepEvent) {
-        if self.active {
+        if self.active && self.steps.len() < MAX_DIAG_EVENTS {
             self.steps.push(step);
         }
     }
 
     pub fn push_attack(&mut self, attack: NativeAttackEvent) {
-        if self.active {
+        if self.active && self.attacks.len() < MAX_DIAG_EVENTS {
             self.attacks.push(attack);
         }
     }
 
     pub fn push_trace(&mut self, point: DetectorTracePoint) {
-        if self.active {
+        if self.active && self.trace.len() < MAX_DIAG_TRACE {
             self.trace.push(point);
         }
     }
@@ -196,8 +211,7 @@ impl DiagnosticRecorder {
         fs::write(&json_path, serialized)
             .map_err(|e| format!("Failed to write rhythm diagnostics JSON: {e}"))?;
 
-        self.audio_frames.clear();
-        self.audio_frames.shrink_to_fit();
+        self.reset();
         Ok(summary)
     }
 }
@@ -211,32 +225,36 @@ pub fn write_float32_wav(path: &Path, sample_rate: u32, frames: &[[f32; 4]]) -> 
     let data_bytes = (frames.len() * (block_align as usize)) as u32;
     let riff_size = 36u32.saturating_add(data_bytes);
 
-    let mut file = File::create(path).map_err(|e| format!("Failed to create WAV file: {e}"))?;
-    let mut header = Vec::with_capacity(44);
-    header.extend_from_slice(b"RIFF");
-    header.extend_from_slice(&riff_size.to_le_bytes());
-    header.extend_from_slice(b"WAVE");
-    header.extend_from_slice(b"fmt ");
-    header.extend_from_slice(&16u32.to_le_bytes());
-    header.extend_from_slice(&3u16.to_le_bytes()); // IEEE float
-    header.extend_from_slice(&channels.to_le_bytes());
-    header.extend_from_slice(&sample_rate.to_le_bytes());
-    header.extend_from_slice(&byte_rate.to_le_bytes());
-    header.extend_from_slice(&block_align.to_le_bytes());
-    header.extend_from_slice(&bits_per_sample.to_le_bytes());
-    header.extend_from_slice(b"data");
-    header.extend_from_slice(&data_bytes.to_le_bytes());
-    file.write_all(&header)
+    let file = File::create(path).map_err(|e| format!("Failed to create WAV file: {e}"))?;
+    let mut writer = BufWriter::with_capacity(64 * 1024, file);
+    let mut header = [0u8; 44];
+    header[0..4].copy_from_slice(b"RIFF");
+    header[4..8].copy_from_slice(&riff_size.to_le_bytes());
+    header[8..12].copy_from_slice(b"WAVE");
+    header[12..16].copy_from_slice(b"fmt ");
+    header[16..20].copy_from_slice(&16u32.to_le_bytes());
+    header[20..22].copy_from_slice(&3u16.to_le_bytes()); // IEEE float
+    header[22..24].copy_from_slice(&channels.to_le_bytes());
+    header[24..28].copy_from_slice(&sample_rate.to_le_bytes());
+    header[28..32].copy_from_slice(&byte_rate.to_le_bytes());
+    header[32..34].copy_from_slice(&block_align.to_le_bytes());
+    header[34..36].copy_from_slice(&bits_per_sample.to_le_bytes());
+    header[36..40].copy_from_slice(b"data");
+    header[40..44].copy_from_slice(&data_bytes.to_le_bytes());
+    writer
+        .write_all(&header)
         .map_err(|e| format!("Failed to write WAV header: {e}"))?;
 
-    let mut bytes = Vec::with_capacity(frames.len() * 16);
     for frame in frames {
         for &sample in frame {
-            bytes.extend_from_slice(&sample.to_le_bytes());
+            writer
+                .write_all(&sample.to_le_bytes())
+                .map_err(|e| format!("Failed to write WAV audio data: {e}"))?;
         }
     }
-    file.write_all(&bytes)
-        .map_err(|e| format!("Failed to write WAV audio data: {e}"))?;
+    writer
+        .flush()
+        .map_err(|e| format!("Failed to flush WAV audio data: {e}"))?;
     Ok(())
 }
 

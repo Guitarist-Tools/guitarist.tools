@@ -58,10 +58,16 @@ class NativeGuitarBridgeProcessor extends AudioWorkletProcessor {
     this.lastR = 0;
     this.smoothedErrSec = 0;
     this.integralErrSec = 0;
+    this.disposed = false;
 
     this.port.onmessage = (event) => {
       const msg = event.data;
       if (!msg) return;
+      if (msg.type === 'dispose') {
+        this.disposed = true;
+        this.port.onmessage = null;
+        return;
+      }
       if (msg.type === 'reset') {
         this.writeIndex = 0;
         this.readPos = 0;
@@ -102,6 +108,7 @@ class NativeGuitarBridgeProcessor extends AudioWorkletProcessor {
   }
 
   process(_inputs, outputs) {
+    if (this.disposed) return false;
     const output = outputs[0];
     if (!output || output.length === 0) return true;
     const outL = output[0];

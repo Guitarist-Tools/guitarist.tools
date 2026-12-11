@@ -182,19 +182,21 @@ export default function StatisticsPage() {
     () => buildExerciseMasteryOverview(periodEntries, allFeed, undefined, allowedExerciseIds),
     [periodEntries, allFeed, allowedExerciseIds],
   );
+  const needsExercisesAnalytics = activeTab === 'exercises';
   const speedFrontier = useMemo(
-    () => buildSpeedAccuracyFrontier(periodExerciseEntries),
-    [periodExerciseEntries],
+    () => buildSpeedAccuracyFrontier(needsExercisesAnalytics ? periodExerciseEntries : []),
+    [needsExercisesAnalytics, periodExerciseEntries],
   );
   const exerciseDiagnostics = useMemo(
-    () => buildTimingPitchDiagnostics(periodExerciseEntries),
-    [periodExerciseEntries],
+    () => buildTimingPitchDiagnostics(needsExercisesAnalytics ? periodExerciseEntries : []),
+    [needsExercisesAnalytics, periodExerciseEntries],
   );
   const weakSpotHotspots = useMemo(
-    () => buildWeakSpotHotspots(periodExerciseEntries, 8),
-    [periodExerciseEntries],
+    () => (needsExercisesAnalytics ? buildWeakSpotHotspots(periodExerciseEntries, 8) : []),
+    [needsExercisesAnalytics, periodExerciseEntries],
   );
   const patternInsights = useMemo(() => {
+    if (!needsExercisesAnalytics) return [];
     const scopedExercises =
       categoryFilter === 'all'
         ? masteryExercises
@@ -211,6 +213,7 @@ export default function StatisticsPage() {
       weakSpotHotspots,
     );
   }, [
+    needsExercisesAnalytics,
     categoryFilter,
     masteryExercises,
     skillPillars,
@@ -232,17 +235,18 @@ export default function StatisticsPage() {
         : data.sessions.filter((s) => (s.instrument ?? 'guitar') === effectiveInstrumentFilter),
     [data.sessions, effectiveInstrumentFilter],
   );
+  const needsWorkoutsAnalytics = activeTab === 'workouts';
   const routineStats = useMemo(
-    () => buildAllRoutineStats(scopedWorkouts, scopedSessions),
-    [scopedWorkouts, scopedSessions],
+    () => (needsWorkoutsAnalytics ? buildAllRoutineStats(scopedWorkouts, scopedSessions) : []),
+    [needsWorkoutsAnalytics, scopedWorkouts, scopedSessions],
   );
   const scopedBpmLogs = useMemo(
-    () => filterBpmLogsByInstrument(data.bpmLogs, effectiveInstrumentFilter),
-    [data.bpmLogs, effectiveInstrumentFilter],
+    () => (needsWorkoutsAnalytics ? filterBpmLogsByInstrument(data.bpmLogs, effectiveInstrumentFilter) : []),
+    [needsWorkoutsAnalytics, data.bpmLogs, effectiveInstrumentFilter],
   );
   const bpmRecords = useMemo(
-    () => buildUnifiedBpmRecords(scopedBpmLogs, allFeed),
-    [scopedBpmLogs, allFeed],
+    () => (needsWorkoutsAnalytics ? buildUnifiedBpmRecords(scopedBpmLogs, allFeed) : []),
+    [needsWorkoutsAnalytics, scopedBpmLogs, allFeed],
   );
   const customIds = useMemo(
     () => new Set(data.customWorkouts.map((w) => w.id)),

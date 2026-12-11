@@ -1,4 +1,4 @@
-import { useRef, type ChangeEvent, type CSSProperties } from 'react';
+import { memo, useRef, type ChangeEvent, type CSSProperties } from 'react';
 import { getStemVisualMeta } from '../../tracks/mobileMixPresets';
 import type { StemMetadata, TrackMixState } from '../../tracks/types';
 import styles from './MobileVerticalFader.module.css';
@@ -19,7 +19,7 @@ const MAX_GAIN = 1.5;
  * Keeps a native accessible `<input type="range">` as a full-strip invisible hit layer
  * while rendering a geometrically locked vertical fill bar and console fader cap (0px drift, 0ms lag).
  */
-export function MobileVerticalFader({
+export const MobileVerticalFader = memo(function MobileVerticalFader({
   stem,
   state,
   isSilencedBySolo,
@@ -115,4 +115,4 @@ export function MobileVerticalFader({
       </button>
     </div>
   );
-}
+});

@@ -63,6 +63,8 @@ export function MobileWaveformBar({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const playheadRef = useRef<HTMLSpanElement | null>(null);
   const timeRef = useRef<HTMLSpanElement | null>(null);
+  const trackWidthRef = useRef<number>(0);
+  const lastWholeSecRef = useRef<number>(-1);
   const dragModeRef = useRef<DragTarget | null>(null);
   const anchorTimeRef = useRef<number>(0);
   const [draggingHandle, setDraggingHandle] = useState<'start' | 'end' | null>(null);
@@ -73,14 +75,29 @@ export function MobileWaveformBar({
     (timeSec: number) => {
       const ratio = Math.max(0, Math.min(1, timeSec / safeDuration));
       if (playheadRef.current) {
-        playheadRef.current.style.insetInlineStart = `calc(2px + (100% - 4px) * ${ratio.toFixed(4)})`;
+        const w = trackWidthRef.current;
+        if (w > 4) {
+          const px = 2 + (w - 4) * ratio - 1;
+          playheadRef.current.style.transform = `translate3d(${px.toFixed(2)}px, 0, 0)`;
+        }
       }
       if (timeRef.current && !dragModeRef.current?.startsWith('loop-')) {
-        timeRef.current.textContent = formatTrackTime(timeSec);
+        const wholeSec = Math.floor(Math.max(0, timeSec));
+        if (wholeSec !== lastWholeSecRef.current) {
+          lastWholeSecRef.current = wholeSec;
+          timeRef.current.textContent = formatTrackTime(timeSec);
+        }
       }
     },
     [safeDuration],
   );
+
+  const syncPlayheadRef = useRef(syncPlayhead);
+  const getCurrentTimeRef = useRef(getCurrentTime);
+  useEffect(() => {
+    syncPlayheadRef.current = syncPlayhead;
+    getCurrentTimeRef.current = getCurrentTime;
+  }, [syncPlayhead, getCurrentTime]);
 
   useEffect(() => {
     syncPlayhead(getCurrentTime());
@@ -99,6 +116,8 @@ export function MobileWaveformBar({
     const draw = () => {
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
+      trackWidthRef.current = trackRef.current?.clientWidth ?? rect.width;
+      syncPlayheadRef.current(getCurrentTimeRef.current());
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(rect.width * dpr);
       canvas.height = Math.round(rect.height * dpr);

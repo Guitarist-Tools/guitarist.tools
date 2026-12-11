@@ -604,6 +604,8 @@ export function useMultiTrackAudio(
       void createPitchPreservingNode(targetCtx, playbackRateRef.current).then((node) => {
         if (!node || audioContextRef.current !== targetCtx) {
           try {
+            node?.port.postMessage({ type: 'dispose' });
+            node?.port.close();
             node?.disconnect();
           } catch {
             // Ignore teardown race.
@@ -636,14 +638,32 @@ export function useMultiTrackAudio(
     }
   }, []);
 
+  const stemsRef = useRef(stems);
   useEffect(() => {
+    stemsRef.current = stems;
+  }, [stems]);
+  const stemsKey = stems.map((s) => `${s.id}:${s.filename ?? ''}`).join('|');
+
+  useEffect(() => {
+    const currentStems = stemsRef.current;
     const abortController = new AbortController();
     let isCancelled = false;
 
-    if (stems.length > 0) {
+    if (currentStems.length > 0) {
       const { ctx } = ensureAudioOutputBus();
+      const isCompactTouch =
+        typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 640);
+      const decodeConcurrency = isCompactTouch ? 1 : 2;
 
-      void loadAndDecodeStems(ctx, apiBaseUrl, jobId, stems, abortController.signal)
+      void loadAndDecodeStems(
+        ctx,
+        apiBaseUrl,
+        jobId,
+        currentStems,
+        abortController.signal,
+        decodeConcurrency,
+      )
         .then((decoded) => {
           if (isCancelled) return;
           buffersRef.current = decoded.buffers;
@@ -679,6 +699,7 @@ export function useMultiTrackAudio(
       isCancelled = true;
       abortController.abort();
       playSessionIdRef.current += 1;
+      const wasPlaying = isPlayingRef.current;
       isPlayingRef.current = false;
       stopActiveSources();
       buffersRef.current = {};
@@ -703,6 +724,8 @@ export function useMultiTrackAudio(
           // Already disconnected.
         }
         try {
+          pitchNodeToDisconnect?.port.postMessage({ type: 'dispose' });
+          pitchNodeToDisconnect?.port.close();
           pitchNodeToDisconnect?.disconnect();
         } catch {
           // Already disconnected.
@@ -721,14 +744,14 @@ export function useMultiTrackAudio(
           void ctxToClose.close().catch(() => {});
         }
       };
-      if (ctxToClose && ctxToClose.state === 'running') {
+      if (wasPlaying && ctxToClose && ctxToClose.state === 'running') {
         // Allow the 16ms fade-out to flush pure silence through CoreAudio before closing the device
         window.setTimeout(closeContext, 48);
       } else {
         closeContext();
       }
     };
-  }, [apiBaseUrl, jobId, stems, stopActiveSources, ensureAudioOutputBus, emitPlaybackTime]);
+  }, [apiBaseUrl, jobId, stemsKey, stopActiveSources, ensureAudioOutputBus, emitPlaybackTime]);
 
   const startPlaybackFrom = useCallback(
     (
@@ -1093,7 +1116,17 @@ export function useMultiTrackAudio(
 
       // Await AudioContext wake-up (suspended or WebKit interrupted) before computing hardware clock timestamps
       if (isAudioContextInterrupted(ctx.state)) {
-        void ctx.resume().then(launch).catch(() => {});
+        void ctx.resume().then(launch).catch((err: unknown) => {
+          if (playSessionIdRef.current === sessionId) {
+            isPlayingRef.current = false;
+            setIsPlaying(false);
+            setLoadError(
+              err instanceof Error
+                ? `Audio output could not resume: ${err.message}`
+                : 'Audio output could not resume. Tap Play again.',
+            );
+          }
+        });
       } else {
         launch();
       }

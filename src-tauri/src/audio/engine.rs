@@ -416,6 +416,10 @@ impl CoreAudioEngine {
             .store(false, Ordering::Relaxed);
         self.params.loopback_active.store(false, Ordering::Relaxed);
         self.params.diag_recording.store(false, Ordering::Relaxed);
+        self.diagnostics
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reset();
         let (reply_tx, reply_rx) = bounded(1);
         if self
             .cmd_tx
@@ -845,7 +849,7 @@ fn open_streams(
         rig_core::mobile_audio::MobileAudioSessionConfig {
             preferred_input_name: cfg.input_device.as_deref(),
             sample_rate: 48_000,
-            buffer_frames: cfg.buffer_frames.max(64),
+            buffer_frames: cfg.buffer_frames.clamp(32, 1024),
         },
     )?;
 
@@ -1163,13 +1167,26 @@ where
     let worker_params = Arc::clone(&params);
     thread::spawn(move || {
         let mut last_had_pitch = false;
+        let mut last_sent_sig: Option<(i32, i32)> = None;
         while let Ok(mut buf) = pitch_rx.recv() {
             let min_freq_hz =
                 f64::from(worker_params.min_pitch_deci_hz.load(Ordering::Relaxed)) / 10.0;
             let detected = detect_pitch_with_min_freq(&buf, sr, 0.0025, min_freq_hz);
-            if detected.is_some() || last_had_pitch {
-                last_had_pitch = detected.is_some();
-                let _ = pitch_event_tx.try_send(AudioEvent::Pitch(detected));
+            match detected {
+                Some(ref pitch) => {
+                    let sig = (pitch.midi_note, (pitch.cents * 10.0).round() as i32);
+                    if last_sent_sig != Some(sig) {
+                        last_sent_sig = Some(sig);
+                        last_had_pitch = true;
+                        let _ = pitch_event_tx.try_send(AudioEvent::Pitch(detected));
+                    }
+                }
+                None if last_had_pitch => {
+                    last_had_pitch = false;
+                    last_sent_sig = None;
+                    let _ = pitch_event_tx.try_send(AudioEvent::Pitch(None));
+                }
+                None => {}
             }
             buf.clear();
             let _ = pitch_recycle_tx.try_send(buf);

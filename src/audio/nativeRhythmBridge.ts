@@ -34,6 +34,8 @@ export interface NativeAudioPreferences {
 
 const AUDIO_PREFS_KEY = 'guitarist_tools_native_audio_prefs_v1';
 const AUDIO_PREFS_EVENT = 'guitarist-tools:native-audio-prefs-changed';
+let cachedAudioPrefsRaw: string | null | undefined = undefined;
+let cachedAudioPrefs: NativeAudioPreferences | null = null;
 
 export function clampMonitorGain(gain: number): number {
   if (!Number.isFinite(gain)) return 1;
@@ -61,8 +63,14 @@ export function loadNativeAudioPrefs(): NativeAudioPreferences {
   }
   try {
     const raw = window.localStorage.getItem(AUDIO_PREFS_KEY);
-    if (!raw) return normalizeAudioPrefs(null);
-    return normalizeAudioPrefs(JSON.parse(raw) as Partial<NativeAudioPreferences>);
+    if (cachedAudioPrefs !== null && raw === cachedAudioPrefsRaw) {
+      return cachedAudioPrefs;
+    }
+    cachedAudioPrefsRaw = raw;
+    cachedAudioPrefs = raw
+      ? normalizeAudioPrefs(JSON.parse(raw) as Partial<NativeAudioPreferences>)
+      : normalizeAudioPrefs(null);
+    return cachedAudioPrefs;
   } catch {
     return normalizeAudioPrefs(null);
   }
@@ -90,6 +98,8 @@ export function saveNativeAudioPrefs(prefs: Partial<NativeAudioPreferences>): vo
       ...prefs,
     });
     const serialized = JSON.stringify(merged);
+    cachedAudioPrefsRaw = serialized;
+    cachedAudioPrefs = merged;
     window.localStorage.setItem(AUDIO_PREFS_KEY, serialized);
     window.dispatchEvent(new CustomEvent<NativeAudioPreferences>(AUDIO_PREFS_EVENT, { detail: merged }));
     if (isTauriRuntime()) {

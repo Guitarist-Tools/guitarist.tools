@@ -266,6 +266,7 @@ export class RhythmInputEngine {
         }
       }
 
+      if (!this.source) return false;
       const node = new AudioWorkletNode(ctx, 'guitar-onset-processor', {
         numberOfInputs: 1,
         numberOfOutputs: 1,

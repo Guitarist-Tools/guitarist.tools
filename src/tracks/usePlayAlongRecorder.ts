@@ -1088,6 +1088,8 @@ export function usePlayAlongRecorder(
   // Always release hardware camera, mic, audio graph, and unfinished file handles on unmount
   useEffect(() => {
     return () => {
+      isEnabledRef.current = false;
+      audioArmGenRef.current += 1;
       calibrationCleanupRef.current?.();
       calibrationCleanupRef.current = null;
       autoBalanceCleanupRef.current?.();

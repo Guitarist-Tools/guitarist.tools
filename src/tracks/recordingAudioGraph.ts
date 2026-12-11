@@ -673,6 +673,12 @@ export class PlayAlongAudioGraph {
     if (!branch) return;
     this.recordingBranch = null;
     if (branch.nativeBridgeNode) {
+      try {
+        branch.nativeBridgeNode.port.postMessage({ type: 'dispose' });
+        branch.nativeBridgeNode.port.close();
+      } catch {
+        // Already closed.
+      }
       branch.nativeBridgeNode.port.onmessage = null;
     }
     safeDisconnect(this.mixOutputBus, branch.backingSyncDelayNode);

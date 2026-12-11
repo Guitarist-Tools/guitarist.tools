@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { isTauriRuntime } from './audio/nativeRhythmBridge';
 import { getRuntimeCapabilities } from './audio/runtimeCapabilities';
-import { handleWebOAuthCallbackIfPresent } from './audio/tone3000Client';
 import './styles/index.css';
 import App from './App';
 
@@ -17,16 +16,7 @@ if (getRuntimeCapabilities().isMobileNativeApp) {
   }
 }
 
-const rootEl = document.getElementById('root');
-if (handleWebOAuthCallbackIfPresent()) {
-  if (rootEl) {
-    const msg = document.createElement('p');
-    msg.style.padding = '2rem';
-    msg.style.fontFamily = 'system-ui, sans-serif';
-    msg.textContent = 'TONE3000 authentication complete. You may close this window.';
-    rootEl.replaceChildren(msg);
-  }
-} else if (rootEl) {
+function mountApp(rootEl: HTMLElement): void {
   createRoot(rootEl).render(
     <StrictMode>
       <HashRouter>
@@ -34,6 +24,33 @@ if (handleWebOAuthCallbackIfPresent()) {
       </HashRouter>
     </StrictMode>,
   );
+}
+
+const rootEl = document.getElementById('root');
+const hasPotentialOAuthCallback =
+  typeof window !== 'undefined' &&
+  !isTauriRuntime() &&
+  window.location.search.includes('code=') &&
+  window.location.search.includes('state=');
+
+if (hasPotentialOAuthCallback && rootEl) {
+  void import('./audio/tone3000Client')
+    .then(({ handleWebOAuthCallbackIfPresent }) => {
+      if (handleWebOAuthCallbackIfPresent()) {
+        const msg = document.createElement('p');
+        msg.style.padding = '2rem';
+        msg.style.fontFamily = 'system-ui, sans-serif';
+        msg.textContent = 'TONE3000 authentication complete. You may close this window.';
+        rootEl.replaceChildren(msg);
+      } else {
+        mountApp(rootEl);
+      }
+    })
+    .catch(() => {
+      mountApp(rootEl);
+    });
+} else if (rootEl) {
+  mountApp(rootEl);
 }
 
 if (!isTauriRuntime() && 'serviceWorker' in navigator && import.meta.env.PROD) {

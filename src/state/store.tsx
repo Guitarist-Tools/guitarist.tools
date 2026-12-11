@@ -292,9 +292,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }
     const writeNow = () => {
       autosaveTimerRef.current = null;
-      savePracticeData(data);
+      const serialized = savePracticeData(data);
       if (isTauriRuntime() && desktopHydratedRef.current) {
-        void writeDesktopDocument('practice', JSON.stringify(data)).catch(() => {});
+        void writeDesktopDocument('practice', serialized).catch((err) => {
+          console.warn('[PracticeProvider] Failed to write practice.json:', err);
+        });
       }
     };
     if (flushImmediatelyRef.current) {
@@ -319,9 +321,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const flushNow = () => {
       const snapshot = latestDataRef.current;
-      savePracticeData(snapshot);
+      const serialized = savePracticeData(snapshot);
       if (isTauriRuntime() && desktopHydratedRef.current) {
-        void writeDesktopDocument('practice', JSON.stringify(snapshot)).catch(() => {});
+        void writeDesktopDocument('practice', serialized).catch((err) => {
+          console.warn('[PracticeProvider] Failed to flush practice.json:', err);
+        });
       }
     };
     window.addEventListener('pagehide', flushNow);

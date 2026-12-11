@@ -17,12 +17,13 @@ export async function loadAndDecodeStems(
   jobId: string,
   stems: readonly StemMetadata[],
   signal?: AbortSignal,
+  concurrency = 2,
 ): Promise<DecodedStemSet> {
   const buffers: Record<string, AudioBuffer> = {};
   const waveforms: Record<string, Float32Array> = {};
   let duration = 0;
 
-  const concurrency = 2;
+  const safeConcurrency = Math.max(1, Math.min(2, Math.round(concurrency)));
   let nextIdx = 0;
 
   const worker = async (): Promise<void> => {
@@ -43,7 +44,7 @@ export async function loadAndDecodeStems(
     }
   };
 
-  await Promise.all(Array.from({ length: Math.min(concurrency, stems.length) }, () => worker()));
+  await Promise.all(Array.from({ length: Math.min(safeConcurrency, stems.length) }, () => worker()));
 
   return { buffers, waveforms, duration };
 }

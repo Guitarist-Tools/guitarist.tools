@@ -71,6 +71,13 @@ class WsolaPitchRestorerProcessor extends AudioWorkletProcessor {
     // Two alternating 50%-overlapped grains (exact COLA: hann[p] + hann[p + N/2] === 1)
     this.grainA = { readPos: 0, phase: 0 };
     this.grainB = { readPos: 0, phase: this.halfGrain };
+    this.disposed = false;
+    this.port.onmessage = (event) => {
+      if (event.data && event.data.type === 'dispose') {
+        this.disposed = true;
+        this.port.onmessage = null;
+      }
+    };
   }
 
   readInterp(ring, pos) {
@@ -123,6 +130,7 @@ class WsolaPitchRestorerProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs, parameters) {
+    if (this.disposed) return false;
     const input = inputs[0];
     const output = outputs[0];
     if (!output || output.length === 0) return true;

@@ -46,6 +46,8 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
   useEffect(() => {
     if (!open) {
       stopPreviewAudio();
+      previewEngineRef.current?.dispose();
+      previewEngineRef.current = null;
     }
   }, [open]);
 

@@ -12,6 +12,7 @@ import {
   deleteSyncedSong,
   downloadRemoteRig,
   downloadRemoteSong,
+  forgetPairedClients,
   formatSyncSummary,
   getDeviceSyncStatus,
   listRemoteRigs,
@@ -21,6 +22,7 @@ import {
   stopDevicePairingServer,
   subscribeSongSyncProgress,
   subscribeSyncDataUpdated,
+  subscribeSyncStatusUpdated,
   syncProgressTwoWay,
   unpairDesktop,
   type DeviceSyncStatus,
@@ -179,6 +181,7 @@ export function DeviceSyncCard({
     let active = true;
     let unsubSong: (() => void) | null = null;
     let unsubData: (() => void) | null = null;
+    let unsubStatus: (() => void) | null = null;
     void subscribeSongSyncProgress((ev) => {
       if (active) setSongProgress(ev);
     }).then((fn) => {
@@ -193,10 +196,24 @@ export function DeviceSyncCard({
       if (active) unsubData = fn;
       else fn();
     });
+    void subscribeSyncStatusUpdated((detail) => {
+      if (!active) return;
+      if (detail.event === 'paired') {
+        showAppToast({
+          tone: 'success',
+          message: `Paired with ${detail.clientName ?? 'your phone'}!`,
+        });
+      }
+      void refreshStatus();
+    }).then((fn) => {
+      if (active) unsubStatus = fn;
+      else fn();
+    });
     return () => {
       active = false;
       unsubSong?.();
       unsubData?.();
+      unsubStatus?.();
     };
   }, [isNative, refreshStatus]);
 
@@ -225,6 +242,20 @@ export function DeviceSyncCard({
     try {
       const next = await stopDevicePairingServer();
       setStatus(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleForgetPairedClients = async () => {
+    setBusyAction('unpair');
+    setError(null);
+    try {
+      const next = await forgetPairedClients();
+      setStatus(next);
+      showAppToast({ tone: 'info', message: 'Unpaired mobile devices from this computer.' });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -456,7 +487,10 @@ export function DeviceSyncCard({
     </div>
   ) : null;
 
-  const statusBadge = status?.isPaired ? (
+  const hasPairedPhones = !isMobileRole && (status?.pairedClients.length ?? 0) > 0;
+  const isHostOrClientPaired = isMobileRole ? Boolean(status?.isPaired) : hasPairedPhones;
+
+  const statusBadge = isHostOrClientPaired ? (
     <Badge tone="success">{t('sync.pairedBadge')}</Badge>
   ) : status?.serverRunning ? (
     <Badge tone="accent">{t('sync.listeningBadge')}</Badge>
@@ -482,6 +516,31 @@ export function DeviceSyncCard({
       {/* Desktop Host Mode: Allow iPhone / Android to pair and sync two-way */}
       {!isMobileRole && isNative && (
         <>
+          {hasPairedPhones && (
+            <div className={styles.pairedBanner}>
+              <div className={styles.pairedMeta}>
+                <span className={styles.pairedName}>
+                  {status?.pairedClients.join(', ')}
+                </span>
+                <span className={styles.pairedSub}>
+                  {status?.serverRunning && status.serverHost
+                    ? `Ready to sync on ${status.serverHost}`
+                    : 'Sync server paused'}
+                  {lastSyncLabel ? ` · Last sync ${lastSyncLabel}` : ''}
+                </span>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="link_off"
+                disabled={busyAction !== null}
+                onClick={() => void handleForgetPairedClients()}
+              >
+                {t('sync.unpair')}
+              </Button>
+            </div>
+          )}
+
           <div className={styles.actionsRow}>
             {status?.serverRunning ? (
               <>
@@ -517,32 +576,20 @@ export function DeviceSyncCard({
             )}
           </div>
 
-          {status?.serverRunning && status.serverHost && (
+          {status?.serverRunning && status.serverHost && status.pairingPin && (
             <div className={styles.hostPanel}>
               {status.pairingUri && (
                 <QrCodeGraphic value={status.pairingUri} label={t('sync.qrAriaLabel')} />
               )}
               <div className={styles.hostDetails}>
-                {status.pairingPin ? (
-                  <div className={styles.pinBox}>
-                    <span className={styles.pinLabel}>{t('sync.pinLabel')}</span>
-                    <span className={styles.pinCode}>{formatPinDisplay(status.pairingPin)}</span>
-                  </div>
-                ) : (
-                  <span className={styles.subtitle}>
-                    Device paired! Click &ldquo;{t('sync.newPin')}&rdquo; to pair another phone.
-                  </span>
-                )}
+                <div className={styles.pinBox}>
+                  <span className={styles.pinLabel}>{t('sync.pinLabel')}</span>
+                  <span className={styles.pinCode}>{formatPinDisplay(status.pairingPin)}</span>
+                </div>
                 <div className={styles.addrRow}>
                   <span className={styles.pinLabel}>{t('sync.addressLabel')}</span>
                   <code className={styles.addrCode}>{status.serverHost}</code>
                 </div>
-                {status.pairedClients.length > 0 && (
-                  <span className={styles.subtitle}>
-                    Paired: {status.pairedClients.join(', ')}
-                    {lastSyncLabel ? ` · Last sync ${lastSyncLabel}` : ''}
-                  </span>
-                )}
               </div>
             </div>
           )}

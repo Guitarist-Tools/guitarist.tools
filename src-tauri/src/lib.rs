@@ -748,12 +748,13 @@ async fn start_device_pairing_server(
 
 #[tauri::command]
 async fn stop_device_pairing_server(
+    app: AppHandle,
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
 ) -> Result<DeviceSyncStatus, String> {
     let storage = Arc::clone(storage.inner());
     let sync_mgr = Arc::clone(sync_mgr.inner());
-    tauri::async_runtime::spawn_blocking(move || sync_mgr.stop_pairing_server(&storage))
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.stop_pairing_server(&app, &storage))
         .await
         .map_err(|e| format!("Failed stopping pairing server: {e}"))
 }
@@ -784,6 +785,19 @@ async fn unpair_desktop(
     tauri::async_runtime::spawn_blocking(move || sync_mgr.unpair_desktop(&storage))
         .await
         .map_err(|e| format!("Device unpair failed: {e}"))?
+}
+
+#[tauri::command]
+async fn forget_paired_clients(
+    app: AppHandle,
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.forget_paired_clients(&app, &storage))
+        .await
+        .map_err(|e| format!("Failed forgetting paired devices: {e}"))?
 }
 
 #[tauri::command]
@@ -964,6 +978,7 @@ pub fn run() {
     let jam_manager = Arc::new(JamEngineManager::new());
     let jam_manager_for_exit = Arc::clone(&jam_manager);
     let sync_manager = Arc::new(DeviceSyncManager::new());
+    let sync_manager_for_boot = Arc::clone(&sync_manager);
     let sync_manager_for_exit = Arc::clone(&sync_manager);
     let recording_manager = Arc::new(VideoRecordingManager::new());
     let recording_manager_for_exit = Arc::clone(&recording_manager);
@@ -1002,18 +1017,24 @@ pub fn run() {
             )?);
             app.manage(Arc::clone(&storage));
 
-            // Pre-warm the local Songs sidecar in the background on desktop so opening Songs is instant.
+            // Pre-warm the local Songs sidecar and auto-resume LAN sync for previously paired phones on desktop.
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
                 let boot_handle = app.handle().clone();
                 let boot_storage = Arc::clone(&storage);
                 let boot_tracks = Arc::clone(&tracks_manager_for_boot);
+                let boot_sync = Arc::clone(&sync_manager_for_boot);
                 std::thread::spawn(move || {
+                    let _ =
+                        boot_sync.auto_start_if_paired(&boot_handle, &boot_storage, &boot_tracks);
                     let _ = boot_tracks.ensure_started(&boot_handle, &boot_storage);
                 });
             }
             #[cfg(any(target_os = "ios", target_os = "android"))]
-            let _ = &tracks_manager_for_boot;
+            {
+                let _ = &tracks_manager_for_boot;
+                let _ = &sync_manager_for_boot;
+            }
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("main")
                 && let Err(error) = window.with_webview(linux_media::configure)
@@ -1103,6 +1124,7 @@ pub fn run() {
             stop_device_pairing_server,
             pair_with_desktop,
             unpair_desktop,
+            forget_paired_clients,
             sync_progress_two_way,
             list_remote_songs,
             download_remote_song,

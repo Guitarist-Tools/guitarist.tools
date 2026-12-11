@@ -21,6 +21,12 @@ interface ChordShapeDiagramProps {
   readonly chord: ChordSpec;
   readonly accidentalStyle: AccidentalStyle;
   readonly leftHanded: boolean;
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly tableLabel?: string;
+  readonly addedLabel?: string;
+  readonly sourceFrets?: Frets;
+  readonly window?: { readonly start: number; readonly rows: number };
 }
 
 /** Accessible tabular chord diagram showing open, muted, and fretted string positions. */
@@ -32,15 +38,31 @@ export function ChordShapeDiagram({
   chord,
   accidentalStyle,
   leftHanded,
+  title,
+  subtitle,
+  tableLabel,
+  addedLabel,
+  sourceFrets,
+  window: fretWindow,
 }: ChordShapeDiagramProps) {
   const { t } = useI18n();
-  const { start, rows: rowCount, strings } = chordDiagram(frets, tuning, { leftHanded, chord, accidentalStyle });
+  const diagram = chordDiagram(frets, tuning, { leftHanded, chord, accidentalStyle });
+  const { start, rows: rowCount } = fretWindow ?? diagram;
+  const { strings } = diagram;
   const lowToHigh = leftHanded ? [...strings].reverse() : strings;
   const rows = Array.from({ length: rowCount }, (_, i) => i + start);
+  const isAdded = (stringIndex: number) => sourceFrets?.[stringIndex] === null;
 
   return (
     <figure className={styles.diagram} style={{ '--string-count': strings.length } as CSSProperties}>
-      <table aria-label={t('chords.editor.diagram', { symbol })}>
+      {(title || subtitle || addedLabel) && (
+        <header className={styles.heading}>
+          {title && <h3>{title}</h3>}
+          {subtitle && <small className={styles.subtitle}>{subtitle}</small>}
+          {addedLabel && <small className={styles.legend}>{addedLabel}</small>}
+        </header>
+      )}
+      <table aria-label={tableLabel ?? t('chords.editor.diagram', { symbol })} data-start-fret={start}>
         <colgroup>
           <col className={styles.fretNumber} />
           <col span={strings.length} />
@@ -73,8 +95,10 @@ export function ChordShapeDiagram({
                     </>
                   ) : fret === 0 ? (
                     <>
-                      <span aria-hidden="true" data-bass={isBass}>○</span>
-                      <span className="sr-only">{t('chords.editor.open')}</span>
+                      <span aria-hidden="true" data-bass={isBass} data-added={isAdded(stringIndex) || undefined}>○</span>
+                      <span className="sr-only">
+                        {t('chords.editor.open')}{isAdded(stringIndex) && ` · ${t('chords.editor.addedNote')}`}
+                      </span>
                     </>
                   ) : null}
                 </td>
@@ -91,9 +115,12 @@ export function ChordShapeDiagram({
               {strings.map(({ stringIndex, fret, isBass, note }) => (
                 <td key={stringIndex} data-string={stringIndex + 1} className={styles.fretCell}>
                   {fret === row && (
-                    <span className={styles.dot} data-bass={isBass}>
-                      {note}
-                    </span>
+                    <>
+                      <span className={styles.dot} data-bass={isBass} data-added={isAdded(stringIndex) || undefined}>
+                        {note}
+                      </span>
+                      {isAdded(stringIndex) && <span className="sr-only"> {t('chords.editor.addedNote')}</span>}
+                    </>
                   )}
                 </td>
               ))}

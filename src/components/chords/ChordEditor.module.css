@@ -35,6 +35,8 @@
   .resultHeading h2 {
     font-size: var(--text-2xl);
   }
+  .resultHeading { justify-content: flex-start; }
+  .resultHeading > button { margin-inline-start: auto; }
   .resultHeading > span {
     color: var(--text-muted);
     font-size: var(--text-xs);
@@ -183,6 +185,40 @@
     gap: var(--space-5);
   }
 
+  .selectedShape:has(.sourceDisclosure) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+  .sourceDisclosure {
+    align-self: stretch;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .sourceDisclosure > summary:focus-visible { outline-offset: -2px; }
+  .sourceDisclosure > summary > span:not([aria-hidden]) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .sourceDisclosure > div { padding-inline: 0; }
+
+  @container (min-width: 32rem) {
+    .selectedShape:has(.sourceDisclosure) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2) var(--space-5);
+    }
+    .sourceDisclosure {
+      grid-column: 1;
+      grid-row: 2;
+    }
+    .selectedShape:has(.sourceDisclosure) > .voicingDisclosure {
+      grid-column: 2;
+      grid-row: 1;
+      align-self: center;
+    }
+  }
+
   @container (max-width: 30rem) {
     .selectedShape {
       flex-direction: column;
@@ -246,17 +282,9 @@
     }
   }
 
-  .shapeField {
-    container: picker / inline-size;
-  }
-  .familyControls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    margin-block-end: var(--space-2);
-  }
   .systemLink {
+    display: inline-block;
+    margin-block-end: var(--space-2);
     font-size: var(--text-xs);
     color: var(--text-secondary);
     text-underline-offset: 0.18em;
@@ -274,24 +302,7 @@
     gap: var(--space-2);
   }
 
-  .relatedShapes {
-    --max-span: 1;
-    display: grid;
-    grid-column: span min(var(--max-span), var(--shape-count));
-    grid-template-columns: repeat(min(var(--max-span), var(--shape-count)), minmax(0, 1fr));
-    gap: var(--space-1);
-    padding: 1px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--control-radius);
-    background: var(--surface-sunken);
-  }
-  /* Leave room for the widest, eight-string cards and the gaps between them. */
-  @container picker (min-width: 23.25rem) { .relatedShapes { --max-span: 2; } }
-  @container picker (min-width: 35rem) { .relatedShapes { --max-span: 3; } }
-  @container picker (min-width: 46.75rem) { .relatedShapes { --max-span: 4; } }
-
-  .shapeChoice,
-  .sourceChoice {
+  .shapeChoice {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     justify-items: center;
@@ -302,10 +313,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .sourceChoice {
-    border-radius: var(--control-radius);
-    color: var(--text-secondary);
-  }
   .relation {
     justify-self: stretch;
     min-block-size: 1rem;

@@ -6,6 +6,10 @@ function sequenceSteps(page: Page) {
   return page.getByRole('list', { name: 'Sequence' }).getByRole('listitem').locator(':scope > button:first-child');
 }
 
+function selectedFigure(page: Page) {
+  return page.locator('figure').filter({ has: page.getByRole('table', { name: / chord shape$/ }) });
+}
+
 function stepDiagram(step: Locator) {
   return step.locator('..').getByRole('img');
 }
@@ -113,7 +117,7 @@ test('transposes a cadence in position, chooses another voicing and reopens the 
   expect(await diagramFrets(steps.last())).toBe(chosen);
   await expect(steps.first()).toHaveText(firstChord);
   await steps.last().click();
-  await expect(page.locator('figcaption code')).toHaveText(chosen);
+  await expect(selectedFigure(page).locator('figcaption code')).toHaveText(chosen);
   await page.getByRole('textbox', { name: 'Sequence' }).fill('A minor cadence');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await open.selectOption('blank');
@@ -208,7 +212,7 @@ test('respells a saved B-flat 9sus4 without changing its fingering', async ({ pa
     const diagram = page.getByRole('table', { name: `${symbol} chord shape`, exact: true });
     await expect(diagram.locator('tbody').getByText(seventh, { exact: true })).toBeVisible();
     expect(await diagramFrets(step)).toBe(frets);
-    await expect(page.locator('figcaption code')).toHaveText(frets);
+    await expect(selectedFigure(page).locator('figcaption code')).toHaveText(frets);
     await expect(shape.getByRole('radio')).toBeChecked();
     await expect(saved).toBeDisabled();
   }
@@ -413,7 +417,7 @@ test('keeps extension columns fixed across roots and fits symbols and names on o
   await expect(quality.getByRole('radio', { name: 'Dominant 11', exact: true })).toBeChecked();
 });
 
-test('keeps the seven-string sharp eleven beside its four-note V-2 source across edits and reload', async ({ page }) => {
+async function openSevenStringSharpEleven(page: Page) {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/chords');
   await page.getByLabel('Open sequence').selectOption('blank');
@@ -422,94 +426,188 @@ test('keeps the seven-string sharp eleven beside its four-note V-2 source across
   await page.getByRole('combobox', { name: 'Root', exact: true }).selectOption('2');
   await page.getByRole('radio', { name: 'Jazz', exact: true }).click();
   await page.getByRole('radio', { name: 'Extensions', exact: true }).click();
-  const major9 = page.getByRole('radio', { name: 'Major 9', exact: true });
-  const sharp11 = page.getByRole('radio', { name: 'Major 9 sharp 11', exact: true });
-  await sharp11.click();
+  await page.getByRole('radio', { name: 'Major 9 sharp 11', exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.reload();
+}
 
+function sourceComparison(page: Page) {
+  const table = page.getByRole('table', { name: 'Four-note source', exact: true });
+  return {
+    main: selectedFigure(page),
+    source: page.locator('figure').filter({ has: table }),
+    toggle: page.getByRole('button', { name: 'Compare source', exact: true }),
+  };
+}
+
+async function expectAddedStop(figure: Locator, string: number, note: string) {
+  const added = figure.locator('[data-added="true"]');
+  await expect(added).toHaveCount(1);
+  const cell = figure.locator(`td[data-string="${string}"]:has([data-added="true"])`);
+  await expect(cell.locator('[data-added="true"]')).toHaveText(note);
+  await expect(cell).toHaveAccessibleName(/added note/i);
+}
+
+async function expectAccessibleShapePanel(page: Page) {
+  const audit = await new AxeBuilder({ page }).include('section:has(figure)')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(audit.violations.filter(issue => issue.impact === 'critical' || issue.impact === 'serious')).toEqual([]);
+}
+
+test('compares exact sources without moving playable shapes and restores the source after harmony edits', async ({ page }) => {
+  await openSevenStringSharpEleven(page);
+  const { main, source, toggle } = sourceComparison(page);
+  const picker = page.getByRole('group', { name: 'Choose a shape' });
+  const families = picker.getByRole('group', { name: /^(V-\d|Other shapes$)/ });
+  const v2 = picker.getByRole('group', { name: 'V-2 · Drop 2', exact: true });
   const extended = 'x x 6 5 7 6 5';
   const basic = 'x x 6 5 7 6 x';
-  const family = page.getByRole('group', { name: 'V-2 · Drop 2', exact: true });
-  const variation = family.locator('label').filter({ has: page.getByText(extended, { exact: true }) });
-  const original = family.getByRole('radio', { name: new RegExp(basic) });
-  await variation.click();
+  const variation = v2.getByRole('radio', { name: new RegExp(extended) });
+  const original = v2.getByRole('radio', { name: new RegExp(basic) });
+  const major9 = page.getByRole('radio', { name: 'Major 9', exact: true });
+  const sharp11 = page.getByRole('radio', { name: 'Major 9 sharp 11', exact: true });
+  const saved = page.getByRole('button', { name: 'Saved', exact: true });
+
+  const openExtension = picker.getByRole('radio', { name: /4 3 0 3 x 3 x/ });
+  await openExtension.check();
+  await expect(source.locator('figcaption code')).toHaveText('4 3 x 3 x 3 x');
+  await expectAddedStop(main, 5, '○');
+
+  // This grip and its source have different natural starting frets (2 and 3).
+  const lowerGrip = v2.getByRole('radio', { name: /4 3 5 3 2 x x/ });
+  await lowerGrip.focus();
+  await lowerGrip.press('Space');
+  await expect(lowerGrip).toBeChecked();
+  await expect(source.locator('figcaption code')).toHaveText('4 3 5 3 x x x');
+  const fretsShown = (figure: Locator) => figure.locator('tbody th[scope="row"]').allTextContents();
+  const rows = await fretsShown(main);
+  expect(rows).toContain('2');
+  expect(await fretsShown(source)).toEqual(rows);
+  await expectAddedStop(main, 3, 'G♯');
+
+  await variation.check();
   expect(await diagramFrets(sequenceSteps(page).first())).toBe(extended);
+  await expect(source.locator('figcaption code')).toHaveText(basic);
+  await expect(source.locator('input,button,select')).toHaveCount(0);
+  await expectAccessibleShapePanel(page);
+  await expectAddedStop(main, 1, 'G♯');
+  const [grip, parent, inversion] = await Promise.all([
+    main, source, page.getByRole('combobox', { name: 'Inversion', exact: true }),
+  ].map(locator => locator.boundingBox()));
+  if (!grip || !parent || !inversion) throw new Error('Expected both diagrams and the voicing controls');
+  expect(parent.x).toBeGreaterThanOrEqual(grip.x + grip.width);
+  expect(inversion.x).toBeGreaterThanOrEqual(parent.x + parent.width);
+  expect(parent.y).toBeCloseTo(grip.y, 0);
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.reload();
+  await expect(variation).toBeChecked();
+  await expect(source.locator('figcaption code')).toHaveText(basic);
+  await expectCompactVoicingFamilies(families);
+  await expect(picker.getByText('Four-note source', { exact: true })).toHaveCount(0);
+  const grid = () => families.evaluateAll(groups => groups.map(group => {
+    const origin = group.getBoundingClientRect();
+    return Array.from(group.querySelectorAll('label'), card => {
+      const bounds = card.getBoundingClientRect();
+      return [card.querySelector('code')?.textContent, bounds.left - origin.left, bounds.top - origin.top];
+    });
+  }));
+
+  const layout = await grid();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.focus();
+  await toggle.press('Space');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(source).toBeHidden();
+  await expectAccessibleShapePanel(page);
+  expect(await grid()).toEqual(layout);
+  await expect(variation).toBeChecked();
+  await expect(saved).toBeDisabled();
+  const withoutSource = await main.boundingBox();
+  expect(withoutSource?.x).toBeCloseTo(grip.x, 0);
+
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(source).toBeHidden();
+  await expect(variation).toBeChecked();
+  await toggle.focus();
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(source.locator('figcaption code')).toHaveText(basic);
+  expect(await grid()).toEqual(layout);
+  await expect(saved).toBeDisabled();
+
   await major9.click();
   await expect(original).toBeChecked();
-  const caption = page.locator('figcaption');
+  await expect(main.locator('figcaption code')).toHaveText(basic);
+  await expect(source).toBeHidden();
+  await expect(toggle).toBeHidden();
+  const caption = main.locator('figcaption');
   const familyLabel = caption.getByText('V-2 · Shell + 9 · Drop 2', { exact: true });
-  await expect(familyLabel).toBeVisible();
   const readoutBounds = await caption.locator('code').boundingBox();
   const familyBounds = await familyLabel.boundingBox();
   if (!readoutBounds || !familyBounds) throw new Error('Expected the fret readout and voicing family');
   expect(familyBounds.y).toBeGreaterThanOrEqual(readoutBounds.y + readoutBounds.height);
   await sharp11.click();
-  await expect(variation.getByRole('radio')).toBeChecked();
-  await expect(variation.getByText('+ ♯11', { exact: true })).toBeVisible();
-  await expect(page.locator('figcaption')).toContainText('V-2 + ♯11');
-  const source = variation.locator('xpath=preceding-sibling::*[1]');
-  await expect(source).toContainText('Four-note source');
-  await expect(source.locator('code')).toHaveText(basic);
-  await expect(source.locator('input, button')).toHaveCount(0);
-  const from = await source.boundingBox();
-  const to = await variation.boundingBox();
-  if (!from || !to) throw new Error('Expected both source and variation on screen');
-  expect(to.y).toBeCloseTo(from.y);
-  expect(to.x).toBeGreaterThanOrEqual(from.x + from.width);
-  expect(to.x - (from.x + from.width)).toBeLessThan(16);
+  await expect(variation).toBeChecked();
+  await expect(source.locator('figcaption code')).toHaveText(basic);
 
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.reload();
-  await expect(variation.getByRole('radio')).toBeChecked();
-  await expect(source.locator('code')).toHaveText(basic);
-
-  const picker = page.getByRole('group', { name: 'Choose a shape' });
-  const toggle = page.getByRole('button', { name: 'Four-note sources', exact: true });
-  const saved = page.getByRole('button', { name: 'Saved', exact: true });
-  const families = picker.getByRole('group', { name: /^(V-\d|Other shapes$)/ });
-  const familyTabs = () => families.evaluateAll(groups => groups.map(group => ({
-    family: group.querySelector('h3')?.textContent,
-    tabs: Array.from(group.querySelectorAll('label code'), tab => tab.textContent),
-  })));
-  const playable = await familyTabs();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await toggle.focus();
-  await page.keyboard.press('Space');
-  await expect(toggle).toBeFocused();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await expect(picker.getByText('Four-note source', { exact: true }).filter({ visible: true })).toHaveCount(0);
-  expect(await familyTabs()).toEqual(playable);
-  await expectCompactVoicingFamilies(families);
-  await expect(variation.getByRole('radio')).toBeChecked();
-  await expect(saved).toBeDisabled();
-
-  await page.reload();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await expect(variation.getByRole('radio')).toBeChecked();
-  await toggle.focus();
-  await page.keyboard.press('Enter');
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-  await expect(source.locator('code')).toHaveText(basic);
-  await expect(variation.getByRole('radio')).toBeChecked();
-  await expect(saved).toBeDisabled();
-  await major9.click();
-  await expect(original).toBeChecked();
-
-  // The same five notes can also come from adding the ninth to a different four-note shape.
-  await sharp11.click();
+  // The exact same five notes can be reached by adding a ninth to a different source.
   await page.getByRole('radio', { name: 'Major 7 sharp 11', exact: true }).click();
   const alternateSource = 'x x 6 5 7 x 5';
-  const v3 = page.getByRole('group', { name: 'V-3', exact: true });
+  const v3 = picker.getByRole('group', { name: 'V-3', exact: true });
   await expect(v3.getByRole('radio', { name: new RegExp(alternateSource) })).toBeChecked();
   await sharp11.click();
-  const fromV3 = v3.locator('label').filter({ has: page.getByText(extended, { exact: true }) });
-  await expect(fromV3.getByRole('radio')).toBeChecked();
-  await expect(fromV3.getByText('+ 9', { exact: true })).toBeVisible();
+  const fromV3 = v3.getByRole('radio', { name: new RegExp(extended) });
+  await expect(fromV3).toBeChecked();
+  await expect(main.locator('figcaption')).toContainText('V-3 + 9');
+  await expectAddedStop(main, 2, 'E');
+  await expect(source.locator('figcaption code')).toHaveText(alternateSource);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.reload();
-  await expect(fromV3.getByRole('radio')).toBeChecked();
-  await expect(fromV3.locator('..').getByText(alternateSource, { exact: true })).toBeVisible();
+  await expect(fromV3).toBeChecked();
+  await expect(source.locator('figcaption code')).toHaveText(alternateSource);
+});
+
+test.describe('phone source comparison', () => {
+  test.use({ hasTouch: true });
+
+  test('discloses the exact source on demand in portrait and short landscape', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openSevenStringSharpEleven(page);
+    const picker = page.getByRole('group', { name: 'Choose a shape' });
+    const choice = picker.getByRole('group', { name: 'V-2 · Drop 2', exact: true })
+      .getByRole('radio', { name: /x x 6 5 7 6 5/ });
+    await choice.check();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const { main, source, toggle } = sourceComparison(page);
+    const details = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Four-note source' }) });
+    const summary = details.locator(':scope > summary');
+    for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+      await page.setViewportSize(viewport);
+      await page.reload();
+      await expect(main.locator('figcaption code')).toHaveText('x x 6 5 7 6 5');
+      await expect(choice).toBeChecked();
+      await expect(toggle).toBeHidden();
+      await expect(summary).toBeVisible();
+      await expect(details).toHaveJSProperty('open', false);
+      await expect(source).toBeHidden();
+      if (viewport.width === 390) await expectAccessibleShapePanel(page);
+      await summary.focus();
+      await summary.press('Enter');
+      await expect(details).toHaveJSProperty('open', true);
+      await expect(source.locator('figcaption code')).toHaveText('x x 6 5 7 6 x');
+      await expectAddedStop(main, 1, 'G♯');
+      if (viewport.width === 390) await expectAccessibleShapePanel(page);
+      await expect(choice).toBeChecked();
+      await expect(picker.getByText('Four-note source', { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeDisabled();
+      await assertLayoutAndControlGeometry(page, 'Expanded four-note source', { maxSelectHeightPx: 50 });
+      await summary.press('Space');
+      await expect(details).toHaveJSProperty('open', false);
+    }
+  });
 });
 
 test('builds and reorders a slash chord and a polychord from the Studio sidebar', async ({ page }) => {

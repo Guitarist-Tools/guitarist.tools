@@ -1,4 +1,5 @@
 import {
+  CHORD_QUALITIES,
   chordShapeDistance,
   findChordVoicings,
   getChordQuality,
@@ -6,7 +7,7 @@ import {
   type ChordShape,
   type ChordSpec,
 } from './chordVoicings';
-import type { Fret } from './chordCatalog';
+import { bassPitchClass, type Fret } from './chordCatalog';
 import type { FretCountOption } from './modes/types';
 import { CHORD_TONE_CHIPS } from './scaleCatalog';
 import type { GuitarTuningConfig } from './tuning';
@@ -176,6 +177,43 @@ export function locateChordShape(groups: readonly ShapeGroup[], frets: ChordShap
     }
   }
   return null;
+}
+
+/** Name a four-stop source only when the retained chord degrees identify a catalog quality. */
+export function identifySourceChord(
+  chord: ChordSpec,
+  tuning: GuitarTuningConfig,
+  source: ChordShape,
+): ChordSpec | undefined {
+  if (chord.lower || source.frets.length !== tuning.stringCount) return undefined;
+  const pitches = source.frets.flatMap((fret, i) => fret === null ? [] : [tuning.midiNotes[i]! + fret]);
+  const pitchClasses = new Set(pitches.map(midi => midi % 12));
+  const bass = bassPitchClass(chord);
+  if (pitches.length !== 4 || pitchClasses.size !== 4 || Math.min(...pitches) % 12 !== bass) return undefined;
+
+  // Keep the original harmonic roles: the same fret can be a sharp eleventh or a flat fifth.
+  const retained = getChordQuality(chord.quality).intervals.filter(n => pitchClasses.has((chord.rootPc + n) % 12));
+  const hasIndependentBass = chord.bassPc === bass && !retained.some(n => (chord.rootPc + n) % 12 === bass);
+  if (retained.length + Number(hasIndependentBass) !== pitchClasses.size) return undefined;
+
+  let best: ChordSpec | undefined;
+  let fewestMembers = Infinity;
+  for (const quality of CHORD_QUALITIES) {
+    if (!quality.required.every(member => retained.includes(member))
+      || !retained.every(member => quality.intervals.includes(member))) continue;
+    const bassIndex = quality.intervals.findIndex(n => (chord.rootPc + n) % 12 === bass);
+    if (bassIndex < 0 && !hasIndependentBass) continue;
+    const candidate: ChordSpec = { ...chord, quality: quality.id, inversion: Math.max(0, bassIndex), spacing: 'any' };
+    if (!isChordShapeValid(candidate, tuning, source, 24)) continue;
+    // Prefer the quality that implies the fewest omitted tones. Equal matches are ambiguous.
+    if (quality.intervals.length < fewestMembers) {
+      best = candidate;
+      fewestMembers = quality.intervals.length;
+    } else if (quality.intervals.length === fewestMembers) {
+      best = undefined;
+    }
+  }
+  return best;
 }
 
 /** Keeps nearby and familiar shapes in stable picker slots as the user edits chord harmony. */

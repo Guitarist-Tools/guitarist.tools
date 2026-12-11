@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { groupChordShapes } from './chordShapeGroups';
-import { DEFAULT_CHORD_SPEC, type ChordShape } from './chordVoicings';
+import { groupChordShapes, identifySourceChord } from './chordShapeGroups';
+import { DEFAULT_CHORD_SPEC, formatChordSymbol, type ChordShape } from './chordVoicings';
 import { getTuningConfigByPresetId } from './tuning';
 
 const tuning = getTuningConfigByPresetId('7-bb-standard')!;
@@ -9,6 +9,38 @@ const maj9: ChordShape = { frets: [null, 6, 7, 5, 6, null, null] };
 const sharpEleven: ChordShape = { frets: [5, 6, 7, 5, 6, null, null] };
 
 describe('four-note voicing groups and added extensions', () => {
+  it('names each exact source of the same seven-string Dmaj9(♯11) grip', () => {
+    const chord = { ...d, quality: 'maj9#11' } as const;
+    expect(identifySourceChord(chord, tuning, maj9)?.quality).toBe('maj9');
+    const withoutNinth = { frets: [5, null, 7, 5, 6, null, null] };
+    expect(identifySourceChord(chord, tuning, withoutNinth)?.quality).toBe('maj7#11');
+  });
+
+  it('keeps a sharp eleventh distinct from a flat fifth when naming the four notes', () => {
+    const custom = { ...tuning, midiNotes: [66, 64, 58, 48, 43, 38, 33] };
+    const open = { frets: [0, 0, 0, 0, null, null, null] };
+    for (const quality of ['7#11', '7b5'] as const) {
+      expect(identifySourceChord({ ...DEFAULT_CHORD_SPEC, quality }, custom, open)?.quality).toBe(quality);
+    }
+  });
+
+  it('preserves the inversion or independent slash bass of a source', () => {
+    const open = { frets: [0, 0, 0, 0, null, null, null] };
+    const inverted = identifySourceChord({ ...d, quality: 'maj9#11', inversion: 1 },
+      { ...tuning, midiNotes: [76, 73, 62, 54, 46, 39, 34] }, open);
+    const slash = identifySourceChord({ ...d, quality: 'maj9', bassPc: 0 },
+      { ...tuning, midiNotes: [66, 62, 61, 48, 43, 38, 33] }, open);
+    expect(inverted && formatChordSymbol(inverted)).toBe('Dmaj9/F♯');
+    expect(slash && formatChordSymbol(slash)).toBe('Dmaj7/C');
+  });
+
+  it('leaves a source unnamed when no catalog quality describes its degrees', () => {
+    // C E G F♯: no seventh. Calling this a catalog maj7(♯11) would add an absent major seventh.
+    const custom = { ...tuning, midiNotes: [66, 64, 55, 48, 43, 38, 33] };
+    const open = { frets: [0, 0, 0, 0, null, null, null] };
+    expect(identifySourceChord({ ...DEFAULT_CHORD_SPEC, quality: 'maj9#11' }, custom, open)).toBeUndefined();
+  });
+
   it('keeps the seven-string sharp eleven with its unchanged V-2 source, also after reload', () => {
     const direct = groupChordShapes({ ...d, quality: 'maj9' }, tuning, [maj9]);
     expect(direct).toEqual([{ group: 2, clusters: [{ parent: maj9, choices: [{ shape: maj9, extensions: [] }] }] }]);

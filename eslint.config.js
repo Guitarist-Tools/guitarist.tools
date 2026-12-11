@@ -6,7 +6,17 @@ import tseslint from 'typescript-eslint';
 import { defineConfig, globalIgnores } from 'eslint/config';
 
 export default defineConfig([
-  globalIgnores(['dist', 'public/sw.js', 'src-tauri', 'playwright-report', 'test-results', '.worktrees']),
+  globalIgnores([
+    'dist',
+    'dist-portable',
+    'dist-runtime',
+    'public/sw.js',
+    'src-tauri',
+    'crates',
+    'playwright-report',
+    'test-results',
+    '.worktrees',
+  ]),
   {
     files: ['**/*.{ts,tsx}'],
     ignores: ['e2e/**', 'playwright.config.ts'],

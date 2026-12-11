@@ -228,6 +228,7 @@
   }
 
   .voicingControls {
+    box-sizing: border-box;
     display: grid;
     inline-size: max-content;
     max-inline-size: 100%;

@@ -31,6 +31,7 @@
   }
 
   .settings {
+    box-sizing: border-box;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: start;
@@ -50,7 +51,8 @@
   }
 
   .name input { width: 100%; min-block-size: max(var(--target-size), 1.85rem); }
-  .field > select { block-size: 1.7rem; min-block-size: 1.7rem; padding-block: 0; }
+  .settings select { block-size: max(1.7rem, var(--target-size)); }
+  .field > select { padding-block: 0; }
 
   .transpose {
     padding-block: var(--space-2);

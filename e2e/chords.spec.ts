@@ -275,7 +275,26 @@ test('keeps the chord and scale controls within a phone viewport', async ({ page
   await gotoAppRoute(page, '#/chords');
   await page.getByLabel('Open sequence').selectOption('minor-ii-v');
   await expect(page.getByRole('region', { name: /G♯ Locrian ♮2 with/ })).toBeVisible();
+  const sequence = page.getByRole('region', { name: 'Sequence', exact: true });
+  const settings = sequence.locator('summary', { hasText: 'Sequence' });
+  const spelling = sequence.getByRole('combobox', { name: 'Spelling' });
+  await expect(spelling).toBeHidden();
+  await expect(sequence.getByRole('group', { name: 'Transpose', exact: true })).toBeVisible();
+  await settings.click();
+  await expect(spelling).toBeVisible();
+  await expect(sequence.getByRole('combobox', { name: 'Tuning', exact: true })).toBeVisible();
   await assertLayoutAndControlGeometry(page, 'Chords on mobile', { maxSelectHeightPx: 50 });
+  await settings.click();
+  await expect(spelling).toBeHidden();
+
+  const add = sequence.getByRole('button', { name: 'Add chord' });
+  await add.click();
+  await add.click();
+  const strip = sequence.getByRole('list', { name: 'Sequence' });
+  const last = sequenceSteps(page).last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 0.9 });
+  await expect.poll(() => strip.evaluate(list => list.scrollLeft)).toBeGreaterThan(0);
 });
 
 test('aligns the open C grip across diagrams and puts voicing controls after the chart', async ({ page }) => {
@@ -305,6 +324,15 @@ test('aligns the open C grip across diagrams and puts voicing controls after the
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
+    if (width === 390) {
+      const voicing = page.locator('summary', { hasText: 'Inversion & Spacing' });
+      await expect(voicing).toBeVisible();
+      await expect(inversion).toBeHidden();
+      await expect(spacing).toBeHidden();
+      await voicing.click();
+      await expect(inversion).toBeVisible();
+      await expect(spacing).toBeVisible();
+    }
     for (const chart of [main, step, shape]) await expectAlignedStrings(chart, 'x 3 2 0 1 0');
     const [table, figure, inv, space, seq, picker] = await Promise.all(
       [main.getByRole('table'), main, inversion, spacing, step, shape].map(locator => locator.boundingBox()),
@@ -421,6 +449,8 @@ async function openSevenStringSharpEleven(page: Page) {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/chords');
   await page.getByLabel('Open sequence').selectOption('blank');
+  const sequenceSettings = page.getByRole('region', { name: 'Sequence', exact: true }).locator('summary');
+  if (await sequenceSettings.isVisible()) await sequenceSettings.click();
   await page.getByLabel('String count').selectOption('7');
   await page.getByRole('combobox', { name: 'Tuning', exact: true }).selectOption('7-bb-standard');
   await page.getByRole('combobox', { name: 'Root', exact: true }).selectOption('2');

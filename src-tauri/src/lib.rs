@@ -3,7 +3,7 @@ mod audio_decode;
 mod dropped_files;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod jam;
-#[cfg(target_os = "linux")]
+#[cfg(any(test, target_os = "linux"))]
 mod linux_media;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod mobile_stubs;

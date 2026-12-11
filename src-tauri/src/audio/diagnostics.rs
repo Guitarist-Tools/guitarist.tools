@@ -150,10 +150,9 @@ impl DiagnosticRecorder {
         let mut max_selected = 0.0_f32;
         let mut max_fast_env = 0.0_f32;
         for pt in &self.trace {
-            for (ch, max) in max_ch.iter_mut().enumerate() {
-                let peak = pt.channel_peaks[ch];
-                if peak > *max {
-                    *max = peak;
+            for ch in 0..4 {
+                if pt.channel_peaks[ch] > max_ch[ch] {
+                    max_ch[ch] = pt.channel_peaks[ch];
                 }
             }
             if pt.selected_peak > max_selected {

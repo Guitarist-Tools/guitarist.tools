@@ -5,7 +5,7 @@ import {
   getRigVoicing,
   type SavedRigPreset,
 } from '../domain/pedalboard';
-import { TabPlaybackEngine } from '../audio/guitarSynth';
+import { TabPlaybackEngine, type RigAuditionControls } from '../audio/guitarSynth';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
   deleteDesktopUserPreset,
@@ -104,6 +104,15 @@ export default function RigBuilderPage() {
       loopRange: null,
     });
   }, [data.pedalboard]);
+
+  const auditionControls = useMemo<RigAuditionControls>(
+    () => ({
+      prepare: () => engineRef.current?.prepareAudio(),
+      play: (sample, boardOverride) => engineRef.current?.auditionSample(sample, boardOverride),
+      stop: () => engineRef.current?.stop(),
+    }),
+    [],
+  );
 
   const handleSelectRig = (rigId: string) => {
     selectRigPreset(rigId);
@@ -668,6 +677,7 @@ export default function RigBuilderPage() {
       <RigBoardView
         board={data.pedalboard}
         namStatus={namStatus}
+        auditionControls={auditionControls}
         onChangeBoard={setPedalboard}
       />
 

@@ -60,7 +60,7 @@ export const landingEs: LandingDictionary = {
   'nav.themeDark': 'Oscuro',
   'nav.langAria': 'Seleccionar idioma',
 
-  'hero.eyebrow': 'Gratis y Open Source · Guitarra y Bajo · 11 idiomas',
+  'hero.eyebrow': 'Gratis y Open Source · Offline\u2011First · IA local',
   'hero.title': 'Practica guitarra, bajo y escribe tablaturas',
   'hero.subtitle':
     'guitarist.tools es un estudio de práctica gratuito y open source que uso cada día. Separa canciones en pistas, escribe tablaturas de 4–8 cuerdas, explora teoría en 24 trastes y toca con rigs NAM.',

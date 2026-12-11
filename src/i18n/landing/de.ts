@@ -60,7 +60,7 @@ export const landingDe: LandingDictionary = {
   'nav.themeDark': 'Dunkel',
   'nav.langAria': 'Sprache auswählen',
 
-  'hero.eyebrow': 'Kostenlos & Open Source · Gitarre & Bass · 11 Sprachen',
+  'hero.eyebrow': 'Kostenlos & Open Source · Offline\u2011First · Lokale KI',
   'hero.title': 'Übe Gitarre, Bass und schreibe Tabs',
   'hero.subtitle':
     'guitarist.tools ist ein kostenloses Open-Source-Übungsstudio, das ich täglich nutze. Trenne Songs in Stems, schreibe 4–8-Saiter-Tabs, erkunde 24-Bund-Theorie und jamme über NAM-Rigs.',

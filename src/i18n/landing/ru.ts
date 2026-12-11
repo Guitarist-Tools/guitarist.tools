@@ -60,7 +60,7 @@ export const landingRu: LandingDictionary = {
   'nav.themeDark': 'Тёмная',
   'nav.langAria': 'Выбрать язык',
 
-  'hero.eyebrow': 'Бесплатно и Open Source · Гитара и бас · 11 языков',
+  'hero.eyebrow': 'Open Source · Офлайн · Локальный ИИ',
   'hero.title': 'Занимайтесь на гитаре, басу и пишите табы',
   'hero.subtitle':
     'guitarist.tools — бесплатная open-source студия, которой я пользуюсь каждый день. Разделяйте треки на стемы, пишите 4–8-струнные табы, изучайте 24-ладовую теорию и играйте через NAM-риги.',

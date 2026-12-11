@@ -353,20 +353,26 @@
   .eyebrow-pill {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.3rem 0.8rem;
-    border-radius: var(--radius-full);
+    justify-content: center;
+    gap: 0.45rem;
+    max-inline-size: 100%;
+    padding: 0.28rem clamp(0.65rem, 2vw, 0.85rem);
+    border-radius: 1.25rem;
     border: 1px solid var(--border-strong);
     background: var(--surface-panel);
     color: var(--text-secondary);
     font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: clamp(0.64rem, 1.8vw, 0.72rem);
+    line-height: 1.4;
     letter-spacing: 0.01em;
+    text-align: center;
+    text-wrap: balance;
   }
 
   .eyebrow-dot {
     inline-size: 0.42rem;
     block-size: 0.42rem;
+    flex-shrink: 0;
     border-radius: var(--radius-full);
     background: var(--accent-primary);
   }
@@ -1370,11 +1376,14 @@
   .studio-badge {
     display: inline-flex;
     align-items: center;
+    max-inline-size: 100%;
     padding: 0.22rem 0.65rem;
-    border-radius: var(--radius-full);
+    border-radius: 1.25rem;
     font-family: var(--font-mono);
     font-size: 0.7rem;
+    line-height: 1.35;
     font-weight: var(--weight-semibold);
+    text-wrap: balance;
     border: 1px solid var(--border-strong);
   }
 

@@ -60,7 +60,7 @@ export const landingJa: LandingDictionary = {
   'nav.themeDark': 'ダーク',
   'nav.langAria': '言語を選択',
 
-  'hero.eyebrow': '無料 & オープンソース · ギター & ベース · 11言語',
+  'hero.eyebrow': '無料 & オープンソース · オフライン対応 · ローカル AI',
   'hero.title': 'ギター・ベース練習とTAB作成をひとつに',
   'hero.subtitle':
     'guitarist.toolsは毎日の練習に使う無料・オープンソースの練習スタジオです。曲をステム分離し、4〜8弦TABを作成、24フレット理論を探求し、NAMリグで演奏できます。',

@@ -19,7 +19,7 @@ export const landingEn = {
   'nav.themeDark': 'Dark',
   'nav.langAria': 'Select language',
 
-  'hero.eyebrow': 'Free & Open Source · Guitar & Bass · Local AI Jam · Offline-First',
+  'hero.eyebrow': 'Free & Open Source · Offline\u2011First · Local AI',
   'hero.title': 'Practice guitar, bass, author tabs, and jam with local AI',
   'hero.subtitle':
     'guitarist.tools is a free, offline-first practice studio for desktop, web, and native iOS & Android. Separate songs into stems, turn your phone into a live NAM + TONE3000 amp, shed 14 guitar & bass drills, write 4–8 string tabs, and jam live with on-device Google Magenta RealTime 3.',

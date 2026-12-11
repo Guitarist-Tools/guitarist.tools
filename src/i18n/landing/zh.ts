@@ -60,7 +60,7 @@ export const landingZh: LandingDictionary = {
   'nav.themeDark': '深色',
   'nav.langAria': '选择语言',
 
-  'hero.eyebrow': '免费开源 · 吉他与贝斯 · 11 种语言',
+  'hero.eyebrow': '免费开源 · 离线优先 · 本地 AI',
   'hero.title': '吉他、贝斯练习与制谱一站完成',
   'hero.subtitle':
     'guitarist.tools 是我每天使用的免费开源练习工作室。本地分离歌曲音轨、编写 4–8 弦六线谱、探索 24 品乐理，并通过 NAM 音箱模拟演奏。',

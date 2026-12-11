@@ -60,7 +60,7 @@ export const landingKo: LandingDictionary = {
   'nav.themeDark': '다크',
   'nav.langAria': '언어 선택',
 
-  'hero.eyebrow': '무료 오픈소스 · 기타 & 베이스 · 11개 언어',
+  'hero.eyebrow': '무료 오픈소스 · 오프라인 우선 · 로컬 AI',
   'hero.title': '기타·베이스 연습과 탭 작성을 한곳에서',
   'hero.subtitle':
     'guitarist.tools는 매일 연습에 쓰는 무료 오픈소스 스튜디오입니다. 곡을 스템으로 분리하고, 4~8현 탭을 작성하며, 24프렛 이론을 탐색하고 NAM 릭으로 연주하세요.',

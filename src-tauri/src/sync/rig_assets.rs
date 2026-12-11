@@ -268,14 +268,12 @@ pub fn extract_rig_asset_ids(rig: &Value) -> Vec<(String, String)> {
     refs
 }
 
-/// Returns all user-created (non-factory) rigs from `practice.json` with local paths stripped.
-pub fn collect_user_rigs_from_practice(storage: &DesktopStorage) -> Vec<Value> {
-    let Ok(Some(raw)) = storage.read_document("practice") else {
-        return Vec::new();
-    };
-    let Ok(parsed) = serde_json::from_str::<Value>(&raw) else {
-        return Vec::new();
-    };
+fn read_practice_json(storage: &DesktopStorage) -> Option<Value> {
+    let raw = storage.read_document("practice").ok()??;
+    serde_json::from_str::<Value>(&raw).ok()
+}
+
+fn collect_user_rigs_from_doc(parsed: &Value) -> Vec<Value> {
     let Some(rigs) = parsed.get("savedRigs").and_then(Value::as_array) else {
         return Vec::new();
     };
@@ -285,12 +283,291 @@ pub fn collect_user_rigs_from_practice(storage: &DesktopStorage) -> Vec<Value> {
         .collect()
 }
 
-/// Builds the full Desktop `/sync/rigs` catalog from `practice.json` and `<data_dir>/rig-assets/`.
-pub fn build_desktop_rigs_catalog(storage: &DesktopStorage) -> RemoteRigsCatalog {
-    RemoteRigsCatalog {
-        rigs: collect_user_rigs_from_practice(storage),
-        assets: load_rig_asset_index(storage),
+fn load_existing_rig_assets(storage: &DesktopStorage) -> Vec<RigAssetEntry> {
+    let dir = storage.rig_assets_dir();
+    load_rig_asset_index(storage)
+        .into_iter()
+        .filter(|entry| {
+            asset_filename(&entry.kind, &entry.id).is_ok_and(|fname| dir.join(fname).is_file())
+        })
+        .collect()
+}
+
+fn looks_like_full_rig_capture(entry: &RigAssetEntry) -> bool {
+    if let Some(gear) = entry
+        .tone3000
+        .as_ref()
+        .and_then(|t| t.get("gear"))
+        .and_then(Value::as_str)
+    {
+        let g = gear.to_ascii_lowercase();
+        if g.contains("cab") || g.contains("full") {
+            return true;
+        }
     }
+    let lower = entry.name.to_ascii_lowercase();
+    lower.contains(" cab")
+        || lower.contains("_cab")
+        || lower.contains("-cab")
+        || lower.contains("full rig")
+        || lower.contains("full-rig")
+        || lower.contains("full_rig")
+}
+
+fn synthesize_active_pedalboard_rig(
+    parsed: &Value,
+    asset_map: &HashMap<(&str, &str), &RigAssetEntry>,
+    covered_assets: &HashSet<(String, String)>,
+    seen_rig_ids: &HashSet<String>,
+) -> Option<Value> {
+    let board = parsed.get("pedalboard")?.as_object()?;
+    let nam = board.get("nam")?.as_object()?;
+    let active_nam_id = nam
+        .get("activeProfileId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let active_ir_id = nam
+        .get("activeIrId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    let custom_nam = active_nam_id
+        .and_then(|id| asset_map.get(&("nam", id)).copied())
+        .filter(|e| !covered_assets.contains(&("nam".to_string(), e.id.clone())));
+    let custom_ir = active_ir_id
+        .and_then(|id| asset_map.get(&("ir", id)).copied())
+        .filter(|e| !covered_assets.contains(&("ir".to_string(), e.id.clone())));
+
+    if custom_nam.is_none() && custom_ir.is_none() {
+        return None;
+    }
+
+    let (rig_id, name) = if let Some(nam_entry) = custom_nam {
+        let display = nam
+            .get("activeProfileName")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(nam_entry.name.as_str())
+            .to_string();
+        (format!("asset-rig-{}", nam_entry.id), display)
+    } else {
+        let ir_entry = custom_ir?;
+        let amp_label = nam
+            .get("activeProfileName")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let display = amp_label.map_or_else(
+            || ir_entry.name.clone(),
+            |amp| format!("{amp} + {}", ir_entry.name),
+        );
+        (format!("asset-rig-{}", ir_entry.id), display)
+    };
+
+    if seen_rig_ids.contains(&rig_id) {
+        return None;
+    }
+
+    let voicing = board
+        .get("voicing")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("guitar");
+    let tagline = custom_nam
+        .and_then(|e| {
+            e.tone3000
+                .as_ref()
+                .and_then(|t| t.get("tone_title"))
+                .and_then(Value::as_str)
+        })
+        .unwrap_or("Active Computer Rig");
+
+    Some(serde_json::json!({
+        "id": rig_id,
+        "name": name,
+        "tagline": tagline,
+        "isFactory": false,
+        "voicing": voicing,
+        "board": Value::Object(board.clone()),
+        "updatedAt": "",
+    }))
+}
+
+fn synthesize_rig_for_nam_asset(entry: &RigAssetEntry) -> Value {
+    let display_name = if entry.name.trim().is_empty() {
+        entry.id.as_str()
+    } else {
+        entry.name.trim()
+    };
+    let tagline = entry
+        .tone3000
+        .as_ref()
+        .and_then(|t| t.get("tone_title"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("NAM Amp Capture");
+    let cab_enabled = !looks_like_full_rig_capture(entry);
+    let model_t3k = entry.tone3000.clone().unwrap_or(Value::Null);
+
+    serde_json::json!({
+        "id": format!("asset-rig-{}", entry.id),
+        "name": display_name,
+        "tagline": tagline,
+        "isFactory": false,
+        "voicing": "guitar",
+        "board": {
+            "pickup": "humbucker-bridge",
+            "voicing": "guitar",
+            "pedals": [],
+            "nam": {
+                "enabled": true,
+                "activeProfileId": entry.id,
+                "activeProfileName": display_name,
+                "inputDb": 0,
+                "outputDb": 0,
+                "normalize": true,
+                "gateThresholdDb": -60,
+                "eqEnabled": false,
+                "bass": 50,
+                "mid": 50,
+                "treble": 50,
+                "cabEnabled": cab_enabled,
+                "activeIrId": "ir-mesa-v30",
+                "activeIrName": "Mesa 4x12 V30 (SM57)",
+                "doubleTrack": true,
+                "modelTone3000": model_t3k,
+                "irTone3000": Value::Null
+            }
+        },
+        "updatedAt": "",
+    })
+}
+
+fn synthesize_rig_for_ir_asset(entry: &RigAssetEntry) -> Value {
+    let display_name = if entry.name.trim().is_empty() {
+        entry.id.as_str()
+    } else {
+        entry.name.trim()
+    };
+    let tagline = entry
+        .tone3000
+        .as_ref()
+        .and_then(|t| t.get("tone_title"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Cabinet IR Capture");
+    let ir_t3k = entry.tone3000.clone().unwrap_or(Value::Null);
+
+    serde_json::json!({
+        "id": format!("asset-rig-{}", entry.id),
+        "name": display_name,
+        "tagline": tagline,
+        "isFactory": false,
+        "voicing": "guitar",
+        "board": {
+            "pickup": "humbucker-bridge",
+            "voicing": "guitar",
+            "pedals": [],
+            "nam": {
+                "enabled": true,
+                "activeProfileId": "nam-5153",
+                "activeProfileName": "EVH 5150 III High-Gain (NAM)",
+                "inputDb": 0,
+                "outputDb": 0,
+                "normalize": true,
+                "gateThresholdDb": -60,
+                "eqEnabled": false,
+                "bass": 50,
+                "mid": 50,
+                "treble": 50,
+                "cabEnabled": true,
+                "activeIrId": entry.id,
+                "activeIrName": display_name,
+                "doubleTrack": true,
+                "modelTone3000": Value::Null,
+                "irTone3000": ir_t3k
+            }
+        },
+        "updatedAt": "",
+    })
+}
+
+/// Builds the full Desktop `/sync/rigs` catalog from `practice.json` and `<data_dir>/rig-assets/`.
+///
+/// Includes:
+/// 1. Explicitly saved non-factory rigs from `practice.json`'s `savedRigs`.
+/// 2. The active `pedalboard` when it uses downloaded/custom `.nam` or `.wav` assets not yet saved as a preset.
+/// 3. Any remaining downloaded/custom `.nam` captures and standalone `.wav` IRs mirrored in `<data_dir>/rig-assets/`.
+pub fn build_desktop_rigs_catalog(storage: &DesktopStorage) -> RemoteRigsCatalog {
+    let assets = load_existing_rig_assets(storage);
+    let asset_map: HashMap<(&str, &str), &RigAssetEntry> = assets
+        .iter()
+        .map(|a| ((a.kind.as_str(), a.id.as_str()), a))
+        .collect();
+
+    let parsed = read_practice_json(storage);
+    let mut rigs = parsed
+        .as_ref()
+        .map_or_else(Vec::new, collect_user_rigs_from_doc);
+
+    let mut covered_assets: HashSet<(String, String)> = HashSet::new();
+    let mut seen_rig_ids: HashSet<String> = HashSet::new();
+    for rig in &rigs {
+        if let Some(id) = rig.get("id").and_then(Value::as_str) {
+            seen_rig_ids.insert(id.to_string());
+        }
+        for pair in extract_rig_asset_ids(rig) {
+            covered_assets.insert(pair);
+        }
+    }
+
+    if let Some(ref doc) = parsed
+        && let Some(active_rig) =
+            synthesize_active_pedalboard_rig(doc, &asset_map, &covered_assets, &seen_rig_ids)
+    {
+        if let Some(id) = active_rig.get("id").and_then(Value::as_str) {
+            seen_rig_ids.insert(id.to_string());
+        }
+        for pair in extract_rig_asset_ids(&active_rig) {
+            covered_assets.insert(pair);
+        }
+        rigs.push(active_rig);
+    }
+
+    for entry in &assets {
+        if entry.kind != "nam" || covered_assets.contains(&("nam".to_string(), entry.id.clone())) {
+            continue;
+        }
+        let synth = synthesize_rig_for_nam_asset(entry);
+        if let Some(id) = synth.get("id").and_then(Value::as_str)
+            && !seen_rig_ids.contains(id)
+        {
+            seen_rig_ids.insert(id.to_string());
+            covered_assets.insert(("nam".to_string(), entry.id.clone()));
+            rigs.push(synth);
+        }
+    }
+
+    for entry in &assets {
+        if entry.kind != "ir" || covered_assets.contains(&("ir".to_string(), entry.id.clone())) {
+            continue;
+        }
+        let synth = synthesize_rig_for_ir_asset(entry);
+        if let Some(id) = synth.get("id").and_then(Value::as_str)
+            && !seen_rig_ids.contains(id)
+        {
+            seen_rig_ids.insert(id.to_string());
+            covered_assets.insert(("ir".to_string(), entry.id.clone()));
+            rigs.push(synth);
+        }
+    }
+
+    RemoteRigsCatalog { rigs, assets }
 }
 
 /// Summarizes remote computer rigs and marks `synced_locally` true only when both the rig preset
@@ -569,5 +846,145 @@ mod tests {
         // Once both assets exist locally -> synced_locally becomes true.
         let after = summarize_remote_rigs(&catalog, &local_practice, &[nam_asset, ir_asset]);
         assert!(after[0].synced_locally);
+    }
+
+    #[test]
+    fn exposes_active_pedalboard_and_downloaded_tone3000_assets_even_without_saved_user_rigs() {
+        let (root, storage) = temp_storage("active_t3k");
+        upsert_local_rig_asset_bytes(
+            &storage,
+            "t3k-nam-929406",
+            "nam",
+            "PV 5050 LD Gain II FAT T9 CAB",
+            br#"{"version":"0.5.4","architecture":"WaveNet"}"#,
+            Some(json!({
+                "tone_id": 115_002,
+                "model_id": 929_406,
+                "tone_title": "Peavey 5150 Block Letter",
+                "model_name": "PV 5050 LD Gain II FAT T9 CAB"
+            })),
+        )
+        .expect("mirror active nam");
+        upsert_local_rig_asset_bytes(
+            &storage,
+            "t3k-ir-762692",
+            "ir",
+            "Orange V30 4x12",
+            b"RIFF....WAVEfmt ",
+            Some(json!({
+                "tone_id": 90_730,
+                "model_id": 762_692,
+                "tone_title": "Orange V30 4x12"
+            })),
+        )
+        .expect("mirror active ir");
+        upsert_local_rig_asset_bytes(
+            &storage,
+            "t3k-nam-111111",
+            "nam",
+            "Friedman BE100 Head",
+            br#"{"version":"0.5.4","architecture":"WaveNet"}"#,
+            Some(json!({
+                "tone_id": 500,
+                "model_id": 111_111,
+                "tone_title": "Friedman BE-100"
+            })),
+        )
+        .expect("mirror extra nam");
+
+        let practice = json!({
+            "savedRigs": [
+                {
+                    "id": "metal-5153",
+                    "name": "Modern Metal (5150 III + Mesa)",
+                    "isFactory": true,
+                    "board": { "nam": { "activeProfileId": "nam-5153" } }
+                }
+            ],
+            "pedalboard": {
+                "pickup": "humbucker-bridge",
+                "voicing": "guitar",
+                "pedals": [],
+                "nam": {
+                    "enabled": true,
+                    "activeProfileId": "t3k-nam-929406",
+                    "activeProfileName": "PV 5050 LD Gain II FAT T9 CAB",
+                    "activeIrId": "t3k-ir-762692",
+                    "activeIrName": "Orange V30 4x12",
+                    "cabEnabled": false,
+                    "modelTone3000": { "tone_id": 115_002, "model_id": 929_406 },
+                    "irTone3000": { "tone_id": 90_730, "model_id": 762_692 }
+                }
+            }
+        });
+        storage
+            .write_document("practice", &practice.to_string())
+            .expect("write practice");
+
+        let catalog = build_desktop_rigs_catalog(&storage);
+        assert_eq!(catalog.assets.len(), 3);
+        // Active board covers t3k-nam-929406 + t3k-ir-762692; extra NAM becomes a second rig.
+        assert_eq!(catalog.rigs.len(), 2);
+        assert_eq!(catalog.rigs[0]["id"], "asset-rig-t3k-nam-929406");
+        assert_eq!(catalog.rigs[0]["name"], "PV 5050 LD Gain II FAT T9 CAB");
+        assert_eq!(catalog.rigs[0]["board"]["nam"]["cabEnabled"], false);
+        assert_eq!(catalog.rigs[1]["id"], "asset-rig-t3k-nam-111111");
+        assert_eq!(catalog.rigs[1]["name"], "Friedman BE100 Head");
+        assert_eq!(catalog.rigs[1]["board"]["nam"]["cabEnabled"], true);
+
+        let summaries = summarize_remote_rigs(&catalog, &json!({ "savedRigs": [] }), &[]);
+        assert_eq!(summaries.len(), 2);
+        assert_eq!(summaries[0].asset_count, 2);
+        assert!(summaries[0].is_tone3000);
+        assert!(!summaries[0].synced_locally);
+        assert_eq!(summaries[1].asset_count, 1);
+        assert!(summaries[1].is_tone3000);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn does_not_duplicate_assets_already_covered_by_saved_user_rig() {
+        let (root, storage) = temp_storage("no_dup");
+        upsert_local_rig_asset_bytes(
+            &storage,
+            "t3k-nam-929406",
+            "nam",
+            "PV 5050",
+            br#"{"version":"0.5.4"}"#,
+            Some(json!({ "tone_id": 115_002, "model_id": 929_406 })),
+        )
+        .expect("mirror nam");
+
+        let practice = json!({
+            "savedRigs": [
+                {
+                    "id": "my-custom-5150",
+                    "name": "My 5150 Preset",
+                    "isFactory": false,
+                    "board": {
+                        "nam": {
+                            "activeProfileId": "t3k-nam-929406",
+                            "activeProfileName": "PV 5050"
+                        }
+                    }
+                }
+            ],
+            "pedalboard": {
+                "nam": {
+                    "activeProfileId": "t3k-nam-929406",
+                    "activeProfileName": "PV 5050"
+                }
+            }
+        });
+        storage
+            .write_document("practice", &practice.to_string())
+            .expect("write practice");
+
+        let catalog = build_desktop_rigs_catalog(&storage);
+        assert_eq!(catalog.rigs.len(), 1);
+        assert_eq!(catalog.rigs[0]["id"], "my-custom-5150");
+
+        let _ = fs::remove_dir_all(root);
     }
 }

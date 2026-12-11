@@ -565,9 +565,13 @@
 
   .phonePresetSelectWrap select {
     inline-size: 100%;
+    max-inline-size: 100%;
     min-block-size: 2.75rem;
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .phoneRenameRow {

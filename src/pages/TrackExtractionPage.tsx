@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLiveSongRig } from '../audio/liveSongRigController';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
+import { formatRigButtonLabel } from '../domain/rigSearch';
 import { useI18n } from '../i18n/useI18n';
 import { revealDesktopDataDir } from '../state/desktopStorage';
 import { usePractice } from '../state/store';
@@ -387,9 +388,10 @@ function DesktopTrackExtractionStudio() {
               size="sm"
               icon="speaker"
               aria-haspopup="dialog"
+              title={liveRig.activeRig ? `Play-through rig: ${liveRig.activeRig.name}` : 'Play-through rig: Bypass'}
               onClick={() => setRigPickerOpen(true)}
             >
-              {liveRig.activeRig ? `Rig: ${liveRig.activeRig.name}` : 'Rig: Bypass'}
+              {formatRigButtonLabel(liveRig.activeRig?.name)}
             </Button>
             <Button
               variant="secondary"

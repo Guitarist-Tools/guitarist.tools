@@ -18,6 +18,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
+    flex-shrink: 0;
     min-inline-size: 0;
   }
 
@@ -49,7 +50,7 @@
     align-items: center;
     gap: 0.35rem;
     min-block-size: max(2.35rem, var(--target-size));
-    max-inline-size: 9.5rem;
+    max-inline-size: 8.25rem;
     padding-inline: 0.7rem;
     border-radius: var(--control-radius);
     border: 1px solid var(--border-subtle);

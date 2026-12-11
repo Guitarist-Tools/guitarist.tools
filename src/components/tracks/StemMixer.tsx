@@ -24,6 +24,7 @@ import {
 } from '../../domain/trackStudioPrefs';
 import { revealDesktopDataDir } from '../../state/desktopStorage';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { formatRigButtonLabel } from '../../domain/rigSearch';
 import { usePractice } from '../../state/store';
 import { useTabLibrary } from '../../state/tabLibraryDb';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
@@ -2338,9 +2339,10 @@ export function StemMixer({
                 size="sm"
                 icon="speaker"
                 aria-haspopup="dialog"
+                title={activeRigName ? `Play-through rig: ${activeRigName}` : 'Play-through rig: Bypass'}
                 onClick={onOpenRigPicker}
               >
-                {activeRigName ? `Rig: ${activeRigName}` : 'Rig: Bypass'}
+                {formatRigButtonLabel(activeRigName)}
               </Button>
             )}
             {onEditMetadata && (

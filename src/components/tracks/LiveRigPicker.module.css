@@ -196,19 +196,30 @@
 
   .rowTitleLine {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.35rem;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .rowTitleLine > :not(.rowTitle) {
+    flex-shrink: 0;
   }
 
   .rowTitle {
+    min-inline-size: 0;
+    flex: 0 1 auto;
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .rowSub {
+    min-inline-size: 0;
+    max-inline-size: 100%;
     font-size: var(--text-xs);
     color: var(--text-muted);
     line-height: 1.35;

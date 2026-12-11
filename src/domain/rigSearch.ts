@@ -90,6 +90,14 @@ export function matchesBypassQuery(query: string): boolean {
   return BYPASS_KEYWORDS.some((kw) => fuzzyScoreText(kw, q) > 0);
 }
 
+/** Formats a compact button label for the active play-through rig so long names never break headers. */
+export function formatRigButtonLabel(rigName: string | null | undefined, maxChars = 22): string {
+  const trimmed = rigName?.trim();
+  if (!trimmed) return 'Rig: Bypass';
+  const short = trimmed.length > maxChars ? `${trimmed.slice(0, maxChars - 1).trimEnd()}…` : trimmed;
+  return `Rig: ${short}`;
+}
+
 /** Builds a concise, human-readable one-line summary of a rig's NAM amp, cabinet, and active pedals. */
 export function summarizeRigTone(rig: SavedRigPreset): string {
   const parts: string[] = [];

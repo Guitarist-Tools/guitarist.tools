@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultPedalboard, createPedalInstance, type SavedRigPreset } from './pedalboard';
 import {
   filterAndSortRigs,
+  formatRigButtonLabel,
   fuzzyScoreRig,
   fuzzyScoreText,
   matchesBypassQuery,
@@ -133,5 +134,17 @@ describe('summarizeRigTone', () => {
       activePedals: 1,
     });
     expect(summarizeRigTone(rig)).toBe('Pedals only · 1 pedal');
+  });
+});
+
+describe('formatRigButtonLabel', () => {
+  it('returns Rig: Bypass when empty and truncates long custom rig names cleanly', () => {
+    expect(formatRigButtonLabel(null)).toBe('Rig: Bypass');
+    expect(formatRigButtonLabel('5150 Lead')).toBe('Rig: 5150 Lead');
+    const longLabel = formatRigButtonLabel(
+      'Custom Mesa Boogie Dual Rectifier Modern High Gain Lead v2',
+    );
+    expect(longLabel.endsWith('…')).toBe(true);
+    expect(longLabel.length).toBeLessThanOrEqual(27);
   });
 });

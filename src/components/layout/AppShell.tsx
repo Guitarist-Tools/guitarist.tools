@@ -321,9 +321,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div key={group.labelKey} className={styles.navGroup}>
               <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
               <div className={styles.navGroupList}>
-                {group.items
-                  .filter((item) => !item.experimentalFlag || experimentalAiJam)
-                  .map((item) => (
+                {group.items.map((item) => (
                   <NavLink
                     key={item.to}
                     to={item.to}
@@ -337,7 +335,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       {item.icon}
                     </span>
                     <span className={styles.sideLinkLabel}>{t(item.labelKey)}</span>
-                    {item.desktopOnly && !isTrackExtractionAvailable && (
+                    {item.desktopOnly && !isTrackExtractionAvailable && !isMobileNativeApp && (
                       <span className={styles.desktopTag}>{t('common.desktop')}</span>
                     )}
                   </NavLink>

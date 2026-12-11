@@ -81,7 +81,7 @@ export function AmpHeadBlock({
       >
         <span className={hw.ampBrandLogo}>{spec.brand}</span>
         <span className={hw.ampModelTag} title={profileLabel}>
-          {spec.model}
+          {spec.brand === 'NAM' && profileLabel ? profileLabel : spec.model}
         </span>
       </div>
 

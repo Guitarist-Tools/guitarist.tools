@@ -516,13 +516,15 @@
 
   @media (max-width: 640px) {
     .languageControl,
-    .languageSelect {
+    .languageSelect,
+    .modelSelect {
       inline-size: 100%;
     }
   }
 
   @media (pointer: coarse) {
-    .languageSelect {
+    .languageSelect,
+    .modelSelect {
       min-block-size: var(--target-size);
     }
 

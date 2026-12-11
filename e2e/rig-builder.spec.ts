@@ -21,6 +21,42 @@ test.describe('P0: Rig Builder — Functional & Visual Regression Suite', () => 
     await gotoAppRoute(page, '#/rig-builder');
     await assertLayoutAndControlGeometry(page, 'Rig Builder (initial)');
 
+    // 0. Verify Preset Bar controls share aligned height, Catalog opens with search/preview, and knobs replace sliders
+    const presetBarHeights = await page.evaluate(() => {
+      const sel = document.querySelector<HTMLElement>('main select');
+      const inp = document.querySelector<HTMLElement>('main input[type="text"]');
+      const catalogBtn = Array.from(document.querySelectorAll<HTMLElement>('main button')).find((b) =>
+        b.textContent?.includes('Catalog'),
+      );
+      return {
+        selectH: sel ? Math.round(sel.getBoundingClientRect().height) : 0,
+        inputH: inp ? Math.round(inp.getBoundingClientRect().height) : 0,
+        catalogH: catalogBtn ? Math.round(catalogBtn.getBoundingClientRect().height) : 0,
+      };
+    });
+    expect(Math.abs(presetBarHeights.selectH - presetBarHeights.inputH)).toBeLessThanOrEqual(2);
+    expect(Math.abs(presetBarHeights.inputH - presetBarHeights.catalogH)).toBeLessThanOrEqual(2);
+
+    // Rotary knobs replace <input type="range"> sliders in the NAM & pedal inspector
+    await expect(page.locator('#main-content input[type="range"]')).toHaveCount(0);
+    const inputKnob = page.getByRole('slider', { name: 'Input' });
+    await expect(inputKnob).toBeVisible();
+    const initialInputVal = Number(await inputKnob.getAttribute('aria-valuenow'));
+    await inputKnob.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(inputKnob).toHaveAttribute('aria-valuenow', String(initialInputVal + 1));
+
+    // Open searchable Rig Preset Catalog, filter, preview, and load a preset
+    await page.getByRole('button', { name: /Catalog/i }).click();
+    const catalogDialog = page.locator('dialog[open]').first();
+    await expect(catalogDialog.getByRole('heading', { name: 'Rig Preset Catalog' })).toBeVisible();
+    await catalogDialog.getByRole('searchbox', { name: 'Search rig presets' }).fill('British');
+    await expect(catalogDialog.getByText(/British Crunch/i)).toBeVisible();
+    await catalogDialog.getByRole('button', { name: /Preview British Crunch/i }).click();
+    await catalogDialog.getByRole('button', { name: /Load British Crunch/i }).click();
+    await expect(catalogDialog).toBeHidden();
+    await expect(page.locator('main input[type="text"]').first()).toHaveValue(/British Crunch/i);
+
     // 1. Toggle NAM Amplifier power switch (ON -> STBY -> ON)
     const ampPowerBtn = page.getByRole('button', { name: /^(ON|STBY) — / }).first();
     await expect(ampPowerBtn).toBeVisible();

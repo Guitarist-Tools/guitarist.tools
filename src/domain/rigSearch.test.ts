@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultPedalboard, createPedalInstance, type SavedRigPreset } from './pedalboard';
 import {
+  classifyRigPresetCategory,
   filterAndSortRigs,
   formatRigButtonLabel,
   fuzzyScoreRig,
   fuzzyScoreText,
   matchesBypassQuery,
+  pickRigPreviewSample,
   summarizeRigTone,
 } from './rigSearch';
 
@@ -98,6 +100,26 @@ describe('filterAndSortRigs', () => {
     const twinNamed = makeRig('a', 'Fender Sparkle', { ampName: 'Vox AC30' });
     const ampOnly = makeRig('b', 'Studio Clean', { ampName: 'Fender Sparkle' });
     expect(fuzzyScoreRig(twinNamed, 'fender')).toBeGreaterThan(fuzzyScoreRig(ampOnly, 'fender'));
+  });
+
+  it('classifies rig presets and selects matching preview samples', () => {
+    const clean = makeRig('c', 'Fender Deluxe Clean', { ampName: 'Fender Deluxe Reverb' });
+    const crunch = makeRig('r', 'British Crunch', { ampName: 'Vox AC10' });
+    const metal = makeRig('m', 'Modern Metal', { ampName: 'EVH 5150 III' });
+    const bass: SavedRigPreset = {
+      ...makeRig('b', 'P-Bass Studio', { ampName: 'Ampeg SVT' }),
+      voicing: 'bass',
+    };
+
+    expect(classifyRigPresetCategory(clean)).toBe('clean');
+    expect(classifyRigPresetCategory(crunch)).toBe('crunch');
+    expect(classifyRigPresetCategory(metal)).toBe('high-gain');
+    expect(classifyRigPresetCategory(bass)).toBe('bass');
+
+    expect(pickRigPreviewSample(clean)).toBe('chord');
+    expect(pickRigPreviewSample(crunch)).toBe('riff');
+    expect(pickRigPreviewSample(metal)).toBe('riff');
+    expect(pickRigPreviewSample(bass)).toBe('bass');
   });
 });
 

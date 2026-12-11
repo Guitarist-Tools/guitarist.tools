@@ -2117,6 +2117,11 @@ export function TabBuilderEditor({
           open={pedalboardOpen}
           board={data.pedalboard}
           namStatus={namStatus}
+          auditionControls={{
+            prepare: () => engineRef.current?.prepareAudio(),
+            play: (sample, boardOverride) => engineRef.current?.auditionSample(sample, boardOverride),
+            stop: () => engineRef.current?.stop(),
+          }}
           onChange={setPedalboard}
           onAuditionClean={() => engineRef.current?.auditionCleanChord()}
           onAuditionRiff={() => engineRef.current?.auditionMetalRiff()}

@@ -46,12 +46,21 @@ test.describe('P0: Rig Builder — Functional & Visual Regression Suite', () => 
     await page.keyboard.press('ArrowUp');
     await expect(inputKnob).toHaveAttribute('aria-valuenow', String(initialInputVal + 1));
 
-    // Open searchable Rig Preset Catalog, filter, preview, and load a preset
+    // Open searchable Rig Preset Catalog, verify constant height across item counts, preview, and load
     await page.getByRole('button', { name: /Catalog/i }).click();
     const catalogDialog = page.locator('dialog[open]').first();
     await expect(catalogDialog.getByRole('heading', { name: 'Rig Preset Catalog' })).toBeVisible();
-    await catalogDialog.getByRole('searchbox', { name: 'Search rig presets' }).fill('British');
+    const fullHeight = Math.round((await catalogDialog.boundingBox())?.height ?? 0);
+    expect(fullHeight).toBeGreaterThan(200);
+    const catalogSearch = catalogDialog.getByRole('searchbox', { name: 'Search rig presets' });
+    await catalogSearch.fill('zzzz_no_matching_rig');
+    await expect(catalogDialog.getByText('No matching rig presets')).toBeVisible();
+    const emptyHeight = Math.round((await catalogDialog.boundingBox())?.height ?? 0);
+    expect(Math.abs(fullHeight - emptyHeight)).toBeLessThanOrEqual(2);
+    await catalogSearch.fill('British');
     await expect(catalogDialog.getByText(/British Crunch/i)).toBeVisible();
+    const singleHeight = Math.round((await catalogDialog.boundingBox())?.height ?? 0);
+    expect(Math.abs(fullHeight - singleHeight)).toBeLessThanOrEqual(2);
     await catalogDialog.getByRole('button', { name: /Preview British Crunch/i }).click();
     await catalogDialog.getByRole('button', { name: /Load British Crunch/i }).click();
     await expect(catalogDialog).toBeHidden();

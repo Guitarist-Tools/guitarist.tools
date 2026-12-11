@@ -209,7 +209,7 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, '#/rig-builder');
-    // Strictly one consolidated TONE3000 trigger button exists in the Rig Builder inspector
+    // Strictly one consolidated TONE3000 trigger button exists in the Rig Builder preset bar
     await expect(page.getByRole('button', { name: /TONE3000/i })).toHaveCount(1);
     await page.getByRole('button', { name: /Browse TONE3000 library/i }).click();
 
@@ -250,7 +250,7 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, '#/rig-builder');
-    // Strictly one consolidated TONE3000 trigger button exists in the Rig Builder inspector
+    // Strictly one consolidated TONE3000 trigger button exists in the Rig Builder preset bar
     await expect(page.getByRole('button', { name: /TONE3000/i })).toHaveCount(1);
     await page.getByRole('button', { name: /Browse TONE3000 library/i }).click();
 
@@ -293,15 +293,14 @@ test.describe('TONE3000 Library Modal — Design System, Workflows & WCAG AA', (
     await expect(dialog.getByRole('tab', { name: 'Trending' })).toHaveAttribute('aria-selected', 'true');
     await expect(dialog.getByRole('heading', { name: '5150 III Blue Channel — Studio Crunch' })).toBeVisible();
 
-    // Closing modal, selecting Speaker Cabinet, and clicking the single TONE3000 button opens to Cab IR
+    // Closing modal and selecting a stompbox pedal keeps the top-level TONE3000 button visible
     await dialog.getByRole('button', { name: /Close/i }).first().click();
     await expect(dialog).toBeHidden();
-    await page.getByRole('button', { name: /Speaker Cabinet .* select to configure/i }).first().click();
+    await page.getByLabel(/Tube Screamer .* click to configure/i).first().click();
     await expect(page.getByRole('button', { name: /TONE3000/i })).toHaveCount(1);
     await page.getByRole('button', { name: /Browse TONE3000 library/i }).click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('radio', { name: 'Cab IR', exact: true })).toHaveAttribute('aria-checked', 'true');
-    await expect(dialog.getByRole('heading', { name: 'Mesa 4x12 V30 SM57 Off-Axis IR' })).toBeVisible();
+    await expect(dialog.getByRole('radio', { name: 'NAM', exact: true })).toHaveAttribute('aria-checked', 'true');
 
     expect(errors.pageErrors).toEqual([]);
     const unexpectedConsoleErrors = errors.consoleErrors.filter(

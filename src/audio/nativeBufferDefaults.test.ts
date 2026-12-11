@@ -4,6 +4,7 @@ import {
   getDefaultNativeBufferFrames,
   isLinuxDesktopPlatform,
   LINUX_DEFAULT_NATIVE_BUFFER_FRAMES,
+  MOBILE_DEFAULT_NATIVE_BUFFER_FRAMES,
 } from './nativeBufferDefaults';
 
 describe('nativeBufferDefaults', () => {
@@ -21,5 +22,11 @@ describe('nativeBufferDefaults', () => {
     );
     expect(getDefaultNativeBufferFrames('MacIntel', 'Macintosh')).toBe(DEFAULT_NATIVE_BUFFER_FRAMES);
     expect(getDefaultNativeBufferFrames('Win32', 'Windows NT 10.0')).toBe(DEFAULT_NATIVE_BUFFER_FRAMES);
+    expect(getDefaultNativeBufferFrames('iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)')).toBe(
+      MOBILE_DEFAULT_NATIVE_BUFFER_FRAMES,
+    );
+    expect(getDefaultNativeBufferFrames('Linux armv8l', 'Mozilla/5.0 (Linux; Android 14; Pixel 8)')).toBe(
+      MOBILE_DEFAULT_NATIVE_BUFFER_FRAMES,
+    );
   });
 });

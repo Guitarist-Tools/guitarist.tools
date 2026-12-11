@@ -258,6 +258,109 @@ impl OnsetDetector {
 }
 
 pub use rig_core::metronome::{ClickVoice, click_tier_for_slot};
+use rig_core::rig::ring::{DriftPolicy, SampleRing};
+
+/// Transparently passes signals up to `0.85` peak and softly limits hotter sums
+/// (e.g. loud guitar chords mixed with a metronome click) into `[-1.0, 1.0]` without hard clipping.
+#[inline]
+pub fn soft_limit_monitor(sample: f32) -> f32 {
+    const KNEE: f32 = 0.85;
+    const HEADROOM: f32 = 1.0 - KNEE;
+    if !sample.is_finite() {
+        return 0.0;
+    }
+    let abs_x = sample.abs();
+    if abs_x <= KNEE {
+        sample
+    } else {
+        sample.signum() * (KNEE + HEADROOM * ((abs_x - KNEE) / HEADROOM).tanh())
+    }
+}
+
+/// Real-time lock-free consumer draining guitar monitor samples from the input-to-output SPSC
+/// `SampleRing`, with adaptive drift cushion and ~5 ms click-free gain smoothing.
+pub struct GuitarMonitorDrain {
+    policy: DriftPolicy,
+    primed: bool,
+    smoothed_gain: f32,
+    smooth_coeff: f32,
+    block_ready: bool,
+    rendered_frames: u64,
+    warmup_frames: u64,
+}
+
+impl GuitarMonitorDrain {
+    pub fn new(buffer_frames: usize, sample_rate: f32) -> Self {
+        let sr = sample_rate.max(8_000.0);
+        // ~5 ms one-pole smoothing avoids audible pops when toggling monitor on/off or adjusting gain.
+        let smooth_coeff = 1.0 - (-1.0 / (0.005 * sr)).exp();
+        Self {
+            policy: DriftPolicy::for_buffer(buffer_frames.max(32)),
+            primed: false,
+            smoothed_gain: 0.0,
+            smooth_coeff,
+            block_ready: false,
+            rendered_frames: 0,
+            warmup_frames: (sr * 0.5) as u64,
+        }
+    }
+
+    /// Prepares the ring buffer for one output callback of `block_frames` frames.
+    pub fn begin_block(&mut self, ring: &SampleRing, block_frames: usize, active: bool) {
+        if !active {
+            // Once gain has faded out, flush any leftover samples so re-enabling starts fresh.
+            if self.smoothed_gain < 1e-4 {
+                self.smoothed_gain = 0.0;
+                self.primed = false;
+                self.block_ready = false;
+                let leftover = ring.len();
+                if leftover > 0 {
+                    ring.skip(leftover);
+                }
+            }
+            return;
+        }
+
+        self.policy.adapt_buffer(block_frames);
+        let fill = ring.len();
+        if !self.primed {
+            if fill < self.policy.target.max(block_frames) {
+                self.block_ready = false;
+                return;
+            }
+            self.primed = true;
+        }
+        ring.skip(self.policy.excess_for_block(fill, block_frames));
+        self.block_ready = true;
+    }
+
+    /// Consumes one guitar monitor sample (or `0.0` while muted/buffering) with smoothed gain.
+    #[inline]
+    pub fn next_sample(&mut self, ring: &SampleRing, active: bool, target_gain: f32) -> f32 {
+        let goal = if active {
+            target_gain.clamp(0.0, 2.0)
+        } else {
+            0.0
+        };
+        self.smoothed_gain += (goal - self.smoothed_gain) * self.smooth_coeff;
+
+        if !self.block_ready {
+            return 0.0;
+        }
+
+        let Some(raw) = ring.pop() else {
+            if active && self.rendered_frames > self.warmup_frames {
+                self.policy = self.policy.grown();
+            }
+            self.primed = false;
+            self.block_ready = false;
+            return 0.0;
+        };
+
+        self.rendered_frames = self.rendered_frames.saturating_add(1);
+        raw * self.smoothed_gain
+    }
+}
 
 /// Writes the metronome click strictly to the primary stereo monitoring pair (Ch 1–2)
 /// and silences auxiliary output channels (Ch 3–4, Ch 5–8) so multi-channel USB guitar
@@ -514,5 +617,62 @@ mod tests {
             assert!((hits[0] - 0.20).abs() < 0.025);
             assert!((hits[1] - 0.70).abs() < 0.025);
         }
+    }
+
+    #[test]
+    fn soft_limit_monitor_is_transparent_below_knee_and_bounded_above() {
+        assert!((soft_limit_monitor(0.0) - 0.0).abs() < 1e-6);
+        assert!((soft_limit_monitor(0.5) - 0.5).abs() < 1e-6);
+        assert!((soft_limit_monitor(-0.85) - (-0.85)).abs() < 1e-6);
+        let warm = soft_limit_monitor(0.95);
+        assert!(
+            warm > 0.85 && warm < 0.95,
+            "expected soft knee compression, got {warm}"
+        );
+        let hot = soft_limit_monitor(2.5);
+        assert!(
+            hot > 0.95 && hot <= 1.0,
+            "expected bounded clip in (0.95, 1.0], got {hot}"
+        );
+        let neg_hot = soft_limit_monitor(-3.0);
+        assert!((-1.0..-0.95).contains(&neg_hot));
+        assert!((soft_limit_monitor(f32::NAN) - 0.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn guitar_monitor_drain_mutes_when_disabled_and_ramps_smoothly_when_enabled() {
+        let ring = SampleRing::new(1024);
+        let mut drain = GuitarMonitorDrain::new(64, 48_000.0);
+
+        // Push stale audio while disabled: output stays silent and ring is flushed.
+        for _ in 0..128 {
+            assert!(ring.push(0.5));
+        }
+        drain.begin_block(&ring, 64, false);
+        for _ in 0..64 {
+            assert!((drain.next_sample(&ring, false, 1.0) - 0.0).abs() < 1e-6);
+        }
+        assert_eq!(ring.len(), 0);
+
+        // Enable monitor and stream steady 64-frame input/output blocks; gain ramps smoothly.
+        let mut prev = 0.0_f32;
+        for _ in 0..16 {
+            for _ in 0..64 {
+                assert!(ring.push(0.4));
+            }
+            drain.begin_block(&ring, 64, true);
+            for _ in 0..64 {
+                let s = drain.next_sample(&ring, true, 1.25);
+                assert!(
+                    s >= prev - 1e-6,
+                    "gain ramp must be monotonic: {prev} -> {s}"
+                );
+                prev = s;
+            }
+        }
+        assert!(
+            (prev - 0.5).abs() < 0.02,
+            "expected settled gain 0.4 * 1.25 = 0.5, got {prev}"
+        );
     }
 }

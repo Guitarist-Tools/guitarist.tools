@@ -292,7 +292,7 @@ test('Studio tempo multipliers align with Note value on desktop and fit in a nar
   await expect(half).toHaveText('÷2');
   await expect(double).toHaveText('×2');
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [1440, 1280, 1056, 390, 320]) {
+  for (const width of [1440, 1280, 1056, 650, 390, 320]) {
     await page.setViewportSize({ width, height: 850 });
     const [bounds, menu, halve, twice, nudgeDown, nudgeUp, bpm] = await Promise.all(
       [deck, note, half, double, slower, faster, number].map((control) => control.boundingBox()),
@@ -302,7 +302,7 @@ test('Studio tempo multipliers align with Note value on desktop and fit in a nar
     }
     expect(Math.abs(halve.x - menu.x), `÷2 left edge at ${width}px`).toBeLessThanOrEqual(1);
     expect(Math.abs(twice.x + twice.width - menu.x - menu.width), `×2 right edge at ${width}px`).toBeLessThanOrEqual(1);
-    if (width >= 1056) {
+    if (width >= 650) {
       expect(nudgeDown.x + nudgeDown.width).toBeLessThanOrEqual(halve.x + 1);
       expect(twice.x + twice.width).toBeLessThanOrEqual(nudgeUp.x + 1);
     } else {
@@ -315,10 +315,12 @@ test('Studio tempo multipliers align with Note value on desktop and fit in a nar
       expect(button.x).toBeGreaterThanOrEqual(Math.max(0, bounds.x) - 1);
       expect(button.x + button.width).toBeLessThanOrEqual(Math.min(width, bounds.x + bounds.width) + 1);
     }
-    const tunerBox = await tuner.boundingBox();
-    if (!tunerBox) throw new Error('Missing tuner card');
-    if (width === 1440) expect(tunerBox.y).toBeCloseTo(bounds.y, 1);
-    if (width <= 390) expect(tunerBox.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+    if (width > 640) {
+      const tunerBox = await tuner.boundingBox();
+      if (!tunerBox) throw new Error('Missing tuner card');
+      if (width === 1440) expect(tunerBox.y).toBeCloseTo(bounds.y, 1);
+      if (width === 650) expect(tunerBox.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+    }
     // Both nudge groups keep their reading order and fit inside the card.
     for (const group of [leftControls, rightControls]) {
       let previousRight = bounds.x;

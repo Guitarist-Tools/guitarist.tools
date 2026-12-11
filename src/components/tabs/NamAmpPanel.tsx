@@ -11,9 +11,16 @@ import {
   type StoredIrMeta,
 } from '../../audio/namLibraryDb';
 import type { T3kFormatFilter } from '../../audio/tone3000Client';
-import { Badge, Button } from '../ui/Primitives';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { useI18n } from '../../i18n/useI18n';
+import { SYNC_RIG_ASSETS_UPDATED_EVENT } from '../../sync/rigAssetSync';
+import { Badge, Button, ModalDialog } from '../ui/Primitives';
 import { Tone3000Modal } from './Tone3000Modal';
 import styles from './PedalboardModal.module.css';
+
+type PendingAssetDelete =
+  | { kind: 'nam'; profile: NamProfileMetadata }
+  | { kind: 'ir'; ir: StoredIrMeta };
 
 interface NamAmpPanelProps {
   board: PedalboardConfig;
@@ -23,10 +30,14 @@ interface NamAmpPanelProps {
 
 /** Exclusive Neural Amp Modeler (NAM WASM) amp head & real `.wav` Speaker Cabinet IR configurator. */
 export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelProps) {
+  const { t } = useI18n();
+  const { isTone3000Available } = getRuntimeCapabilities();
   const { nam } = board;
   const [profiles, setProfiles] = useState<NamProfileMetadata[]>([]);
   const [irs, setIrs] = useState<StoredIrMeta[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingAssetDelete | null>(null);
+  const [isDeletingAsset, setIsDeletingAsset] = useState(false);
   const [t3kModal, setT3kModal] = useState<{ open: boolean; format: T3kFormatFilter }>({
     open: false,
     format: 'nam',
@@ -47,10 +58,15 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
       setProfiles(nextProfiles);
       setIrs(nextIrs);
     });
+    const onAssetsUpdated = () => {
+      void reloadLibrary();
+    };
+    window.addEventListener(SYNC_RIG_ASSETS_UPDATED_EVENT, onAssetsUpdated);
     return () => {
       active = false;
+      window.removeEventListener(SYNC_RIG_ASSETS_UPDATED_EVENT, onAssetsUpdated);
     };
-  }, []);
+  }, [reloadLibrary]);
 
   const savedNamIds = useMemo(() => new Set(profiles.map((p) => p.id)), [profiles]);
   const savedIrIds = useMemo(() => new Set(irs.map((ir) => ir.id)), [irs]);
@@ -135,6 +151,21 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
     }
   };
 
+  const handleConfirmDeleteAsset = async () => {
+    if (!pendingDelete || isDeletingAsset) return;
+    setIsDeletingAsset(true);
+    try {
+      if (pendingDelete.kind === 'nam') {
+        await handleDeleteNam(pendingDelete.profile);
+      } else {
+        await handleDeleteIr(pendingDelete.ir);
+      }
+      setPendingDelete(null);
+    } finally {
+      setIsDeletingAsset(false);
+    }
+  };
+
   const activeMeta = profiles.find((p) => p.id === nam.activeProfileId) ?? null;
 
   return (
@@ -177,15 +208,17 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
               e.target.value = '';
             }}
           />
-          <Button
-            variant="secondary"
-            size="sm"
-            icon="cloud_download"
-            aria-label="Browse TONE3000 NAM amp captures"
-            onClick={() => setT3kModal({ open: true, format: 'nam' })}
-          >
-            TONE3000…
-          </Button>
+          {isTone3000Available && (
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="cloud_download"
+              aria-label="Browse TONE3000 NAM amp captures"
+              onClick={() => setT3kModal({ open: true, format: 'nam' })}
+            >
+              TONE3000…
+            </Button>
+          )}
           <Button variant="primary" size="sm" icon="upload_file" onClick={() => namInputRef.current?.click()}>
             Load Custom .nam
           </Button>
@@ -194,15 +227,23 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
 
       <p className={styles.namHint}>
         Real 48 kHz dry electric guitar DI multi-samples (round-robin + dual-mono stereo double-tracking)
-        feeding Steven Atkinson&apos;s <code>NeuralAmpModelerCore</code> WASM &amp; <code>.wav</code> speaker IRs. Import more captures from{' '}
-        <a href="https://www.tone3000.com/" target="_blank" rel="noreferrer" className={styles.namLink}>
-          TONE3000
-        </a>{' '}
-        or{' '}
-        <a href="https://tonehunt.org/" target="_blank" rel="noreferrer" className={styles.namLink}>
-          ToneHunt
-        </a>
-        .
+        feeding Steven Atkinson&apos;s <code>NeuralAmpModelerCore</code> WASM &amp; <code>.wav</code> speaker IRs.
+        {isTone3000Available ? (
+          <>
+            {' '}
+            Import more captures from{' '}
+            <a href="https://www.tone3000.com/" target="_blank" rel="noreferrer" className={styles.namLink}>
+              TONE3000
+            </a>{' '}
+            or{' '}
+            <a href="https://tonehunt.org/" target="_blank" rel="noreferrer" className={styles.namLink}>
+              ToneHunt
+            </a>
+            .
+          </>
+        ) : (
+          ' Import local .nam files or sync saved rigs from your computer.'
+        )}
       </p>
 
       <div className={styles.namProfileList} role="radiogroup" aria-label="Neural Amp Modeler amp captures">
@@ -241,7 +282,7 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
                 <button
                   type="button"
                   className={styles.iconBtn}
-                  onClick={() => void handleDeleteNam(profile)}
+                  onClick={() => setPendingDelete({ kind: 'nam', profile })}
                   aria-label={`Delete ${profile.name}`}
                   title="Remove saved .nam capture"
                 >
@@ -379,15 +420,17 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
             }}
           />
           <div className={styles.toolbarGroup}>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="cloud_download"
-              aria-label="Browse TONE3000 cabinet IRs"
-              onClick={() => setT3kModal({ open: true, format: 'ir' })}
-            >
-              TONE3000…
-            </Button>
+            {isTone3000Available && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="cloud_download"
+                aria-label="Browse TONE3000 cabinet IRs"
+                onClick={() => setT3kModal({ open: true, format: 'ir' })}
+              >
+                TONE3000…
+              </Button>
+            )}
             <Button variant="secondary" size="sm" icon="speaker" onClick={() => irInputRef.current?.click()}>
               Load Custom .wav IR
             </Button>
@@ -419,7 +462,7 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
                     <button
                       type="button"
                       className={styles.iconBtn}
-                      onClick={() => void handleDeleteIr(ir)}
+                      onClick={() => setPendingDelete({ kind: 'ir', ir })}
                       aria-label={`Delete IR ${ir.name}`}
                     >
                       ×
@@ -438,16 +481,52 @@ export function NamAmpPanel({ board, engineStatus, onChangeBoard }: NamAmpPanelP
         </div>
       )}
 
-      <Tone3000Modal
-        open={t3kModal.open}
-        initialFormat={t3kModal.format}
-        board={board}
-        savedNamIds={savedNamIds}
-        savedIrIds={savedIrIds}
-        onChangeBoard={onChangeBoard}
-        onLibraryChanged={reloadLibrary}
-        onClose={() => setT3kModal((cur) => ({ ...cur, open: false }))}
-      />
+      {isTone3000Available && (
+        <Tone3000Modal
+          open={t3kModal.open}
+          initialFormat={t3kModal.format}
+          board={board}
+          savedNamIds={savedNamIds}
+          savedIrIds={savedIrIds}
+          onChangeBoard={onChangeBoard}
+          onLibraryChanged={reloadLibrary}
+          onClose={() => setT3kModal((cur) => ({ ...cur, open: false }))}
+        />
+      )}
+
+      <ModalDialog
+        open={pendingDelete !== null}
+        title={
+          pendingDelete?.kind === 'ir'
+            ? t('rig.deleteIrModalTitle')
+            : t('rig.deleteNamModalTitle')
+        }
+        onClose={() => setPendingDelete(null)}
+        footer={
+          <>
+            <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={isDeletingAsset}
+              onClick={() => void handleConfirmDeleteAsset()}
+            >
+              {t('common.delete')}
+            </Button>
+          </>
+        }
+      >
+        <p className={styles.namHint}>
+          {t('rig.deleteConfirmLead')}{' '}
+          <strong>
+            {pendingDelete?.kind === 'nam'
+              ? pendingDelete.profile.name
+              : pendingDelete?.ir.name}
+          </strong>
+          ? {t('rig.deleteConfirmWarning')}
+        </p>
+      </ModalDialog>
     </div>
   );
 }

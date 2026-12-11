@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react';
 import styles from './Primitives.module.css';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   size?: 'sm' | 'md' | 'lg';
   icon?: string;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 export function Button({
@@ -169,6 +170,7 @@ export function ModalDialog({
   children,
   footer,
   size = 'md',
+  dismissible = true,
 }: {
   open: boolean;
   title: string;
@@ -176,6 +178,7 @@ export function ModalDialog({
   children: ReactNode;
   footer?: ReactNode;
   size?: 'md' | 'xl';
+  dismissible?: boolean;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -210,7 +213,7 @@ export function ModalDialog({
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog || 'closedBy' in HTMLDialogElement.prototype) return;
+    if (!dialog || !dismissible || 'closedBy' in HTMLDialogElement.prototype) return;
 
     let pressedOutside = false;
     const isOutside = (e: PointerEvent) => {
@@ -230,15 +233,24 @@ export function ModalDialog({
       dialog.removeEventListener('pointerdown', onDown);
       dialog.removeEventListener('pointerup', onUp);
     };
-  }, []);
+  }, [dismissible]);
 
   return (
     <dialog
       ref={dialogRef}
       className={`${styles.modal} ${size === 'xl' ? styles.modalWide : ''}`}
       aria-labelledby={titleId}
+      onCancel={(e) => {
+        if (!dismissible) {
+          e.preventDefault();
+        }
+      }}
       onClose={() => {
         if (dialogRef.current) dialogRef.current.returnValue = '';
+        if (!dismissible && open && dialogRef.current && !dialogRef.current.open) {
+          dialogRef.current.showModal();
+          return;
+        }
         const prev = previousFocusRef.current;
         previousFocusRef.current = null;
         onClose();
@@ -248,7 +260,7 @@ export function ModalDialog({
           });
         }
       }}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...({ closedby: dismissible ? 'any' : 'none' } as Record<string, string>)}
     >
       {open ? (
         <>
@@ -256,7 +268,15 @@ export function ModalDialog({
             <h2 id={titleId} className={styles.modalTitle}>
               {title}
             </h2>
-            <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close dialog">
+            <button
+              type="button"
+              className={styles.closeBtn}
+              disabled={!dismissible}
+              onClick={() => {
+                if (dismissible) onClose();
+              }}
+              aria-label="Close dialog"
+            >
               <span className="material-symbols-outlined" aria-hidden="true">
                 close
               </span>

@@ -7,6 +7,7 @@ use std::time::Duration;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{Receiver, Sender, bounded};
+use rig_core::rig::ring::SampleRing;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 
@@ -23,8 +24,8 @@ use crate::audio::diagnostics::{
     DetectorTracePoint, DiagnosticRecorder, RhythmDiagnosticConfig, RhythmDiagnosticSummary,
 };
 use crate::audio::dsp::{
-    ChannelSelect, ClickVoice, OnsetDetector, OnsetProfile, click_tier_for_slot,
-    summarize_latency_ms, write_stereo_monitor_frame,
+    ChannelSelect, ClickVoice, GuitarMonitorDrain, OnsetDetector, OnsetProfile,
+    click_tier_for_slot, soft_limit_monitor, summarize_latency_ms, write_stereo_monitor_frame,
 };
 use crate::audio::hal::{
     HalLatencyReport, device_nominal_sample_rate, native_driver_name, query_hal_latency,
@@ -51,6 +52,12 @@ pub struct EngineStartConfig {
     pub min_pitch_hz: Option<f32>,
     #[serde(default)]
     pub onset_profile: Option<String>,
+    /// Optional dry guitar passthrough into the stereo headphone output (defaults to `false`).
+    #[serde(default)]
+    pub monitor_enabled: Option<bool>,
+    /// Linear gain for guitar headphone monitoring (`0.0..=2.0`, defaults to `1.0`).
+    #[serde(default)]
+    pub monitor_gain: Option<f32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -68,6 +75,10 @@ pub struct EngineParamPatch {
     pub min_pitch_hz: Option<f32>,
     #[serde(default)]
     pub onset_profile: Option<String>,
+    #[serde(default)]
+    pub monitor_enabled: Option<bool>,
+    #[serde(default)]
+    pub monitor_gain: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -104,6 +115,8 @@ pub struct EngineStatusSnapshot {
     pub metronome_playing: bool,
     pub channel_mode: String,
     pub fine_trim_ms: f64,
+    pub monitor_enabled: bool,
+    pub monitor_gain: f32,
     pub hal: Option<HalLatencyReport>,
 }
 
@@ -141,6 +154,10 @@ struct SharedParams {
     min_pitch_deci_hz: AtomicU32,
     /// Onset detection profile (`0` = Guitar, `1` = Bass).
     onset_profile_code: AtomicU8,
+    /// Dry guitar headphone monitoring toggle (defaults to `false` to prevent feedback/doubling).
+    monitor_enabled: AtomicBool,
+    /// Dry guitar headphone monitoring gain in thousandths (`0..=2000`, i.e. `0.0..=2.0`).
+    monitor_gain_milli: AtomicU32,
 }
 
 impl SharedParams {
@@ -162,7 +179,20 @@ impl SharedParams {
             pitch_win_ms: AtomicU32::new(80),
             min_pitch_deci_hz: AtomicU32::new(300),
             onset_profile_code: AtomicU8::new(0),
+            monitor_enabled: AtomicBool::new(false),
+            monitor_gain_milli: AtomicU32::new(1000),
         }
+    }
+
+    fn set_monitor_gain(&self, gain: f32) {
+        if gain.is_finite() {
+            let milli = (gain.clamp(0.0, 2.0) * 1000.0).round() as u32;
+            self.monitor_gain_milli.store(milli, Ordering::Relaxed);
+        }
+    }
+
+    fn monitor_gain(&self) -> f32 {
+        self.monitor_gain_milli.load(Ordering::Relaxed) as f32 / 1000.0
     }
 
     fn set_pitch_window_ms(&self, ms: u32) {
@@ -214,6 +244,9 @@ impl SharedParams {
         self.set_pitch_window_ms(cfg.pitch_window_ms.unwrap_or(80));
         self.set_min_pitch_hz(cfg.min_pitch_hz.unwrap_or(30.0));
         self.set_onset_profile_str(cfg.onset_profile.as_deref().unwrap_or("guitar"));
+        self.monitor_enabled
+            .store(cfg.monitor_enabled.unwrap_or(false), Ordering::Relaxed);
+        self.set_monitor_gain(cfg.monitor_gain.unwrap_or(1.0));
     }
 
     fn channel_select(&self) -> ChannelSelect {
@@ -485,6 +518,14 @@ impl CoreAudioEngine {
         if let Some(ref profile) = patch.onset_profile {
             self.params.set_onset_profile_str(profile);
         }
+        if let Some(enabled) = patch.monitor_enabled {
+            self.params
+                .monitor_enabled
+                .store(enabled, Ordering::Relaxed);
+        }
+        if let Some(gain) = patch.monitor_gain {
+            self.params.set_monitor_gain(gain);
+        }
     }
 
     pub fn status(&self) -> EngineStatusSnapshot {
@@ -492,6 +533,8 @@ impl CoreAudioEngine {
             .meta
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let monitor_enabled = self.params.monitor_enabled.load(Ordering::Relaxed);
+        let monitor_gain = self.params.monitor_gain();
         guard.as_ref().map_or_else(
             || EngineStatusSnapshot {
                 running: false,
@@ -499,6 +542,8 @@ impl CoreAudioEngine {
                 channel_mode: "auto".into(),
                 fine_trim_ms: f64::from(self.params.fine_trim_micros.load(Ordering::Relaxed))
                     / 1000.0,
+                monitor_enabled,
+                monitor_gain,
                 hal: None,
             },
             |r| EngineStatusSnapshot {
@@ -507,6 +552,8 @@ impl CoreAudioEngine {
                 channel_mode: r.channel_mode.clone(),
                 fine_trim_ms: f64::from(self.params.fine_trim_micros.load(Ordering::Relaxed))
                     / 1000.0,
+                monitor_enabled,
+                monitor_gain,
                 hal: Some(r.hal.clone()),
             },
         )
@@ -708,6 +755,8 @@ fn recover_unstable_stream(
         return;
     };
     let was_playing = params.metronome_playing.load(Ordering::Relaxed);
+    cfg.monitor_enabled = Some(params.monitor_enabled.load(Ordering::Relaxed));
+    cfg.monitor_gain = Some(params.monitor_gain());
     if let Some(running) = active_streams.take() {
         running.stop_dispatcher.store(true, Ordering::Relaxed);
     }
@@ -775,6 +824,14 @@ fn recover_unstable_stream(
     );
 }
 
+fn resolve_device_label(raw_name: String, mobile_active: String) -> String {
+    if !mobile_active.is_empty() && raw_name.eq_ignore_ascii_case("Default Device") {
+        mobile_active
+    } else {
+        raw_name
+    }
+}
+
 fn open_streams(
     app: AppHandle,
     cfg: EngineStartConfig,
@@ -784,6 +841,14 @@ fn open_streams(
     cmd_tx: Sender<StreamCommand>,
     generation: u64,
 ) -> Result<(RunningStreams, ActiveMeta, EngineStatusSnapshot), String> {
+    let mobile_session = rig_core::mobile_audio::configure_low_latency_session(
+        rig_core::mobile_audio::MobileAudioSessionConfig {
+            preferred_input_name: cfg.input_device.as_deref(),
+            sample_rate: 48_000,
+            buffer_frames: cfg.buffer_frames.max(64),
+        },
+    )?;
+
     let host = cpal::default_host();
     let input_device = select_device(
         host.input_devices().map_err(|e| e.to_string())?,
@@ -799,12 +864,14 @@ fn open_streams(
     )
     .ok_or_else(|| format!("No {} audio output device found.", native_driver_name()))?;
 
-    let in_name = input_device
+    let raw_in = input_device
         .description()
         .map_or_else(|_| "Input".into(), |d| d.name().to_string());
-    let out_name = output_device
+    let raw_out = output_device
         .description()
         .map_or_else(|_| "Output".into(), |d| d.name().to_string());
+    let in_name = resolve_device_label(raw_in, mobile_session.active_input_name);
+    let out_name = resolve_device_label(raw_out, mobile_session.active_output_name);
 
     let mut in_spec = resolve_stream_spec(&input_device, true, cfg.buffer_frames)?;
     let mut out_spec = resolve_stream_spec(&output_device, false, cfg.buffer_frames)?;
@@ -882,6 +949,8 @@ fn open_streams(
         metronome_playing: params.metronome_playing.load(Ordering::Relaxed),
         channel_mode: cfg.channel_mode.clone(),
         fine_trim_ms: cfg.fine_trim_ms,
+        monitor_enabled: params.monitor_enabled.load(Ordering::Relaxed),
+        monitor_gain: params.monitor_gain(),
         hal: Some(hal.clone()),
     };
 
@@ -927,6 +996,7 @@ fn open_synchronized_stream_pair(
             ..*out_config
         };
         let (tx, rx): (Sender<AudioEvent>, Receiver<AudioEvent>) = bounded(2048);
+        let monitor_ring = SampleRing::new((effective_frames as usize).max(128) * 16);
 
         let input_stream = match build_input_stream_for_format(
             input_device,
@@ -934,6 +1004,7 @@ fn open_synchronized_stream_pair(
             in_format,
             Arc::clone(params),
             tx.clone(),
+            Arc::clone(&monitor_ring),
         ) {
             Ok(s) => s,
             Err(err) => {
@@ -948,6 +1019,8 @@ fn open_synchronized_stream_pair(
             out_format,
             Arc::clone(params),
             tx,
+            monitor_ring,
+            effective_frames as usize,
         ) {
             Ok(s) => s,
             Err(err) => {
@@ -980,12 +1053,21 @@ fn build_input_stream_for_format(
     sample_format: SampleFormat,
     params: Arc<SharedParams>,
     tx: Sender<AudioEvent>,
+    monitor_ring: Arc<SampleRing>,
 ) -> Result<Stream, String> {
     match sample_format {
-        SampleFormat::F32 => build_input_stream_typed::<f32>(device, config, params, tx),
-        SampleFormat::I32 => build_input_stream_typed::<i32>(device, config, params, tx),
-        SampleFormat::I16 => build_input_stream_typed::<i16>(device, config, params, tx),
-        SampleFormat::U16 => build_input_stream_typed::<u16>(device, config, params, tx),
+        SampleFormat::F32 => {
+            build_input_stream_typed::<f32>(device, config, params, tx, monitor_ring)
+        }
+        SampleFormat::I32 => {
+            build_input_stream_typed::<i32>(device, config, params, tx, monitor_ring)
+        }
+        SampleFormat::I16 => {
+            build_input_stream_typed::<i16>(device, config, params, tx, monitor_ring)
+        }
+        SampleFormat::U16 => {
+            build_input_stream_typed::<u16>(device, config, params, tx, monitor_ring)
+        }
         other => Err(format!("Unsupported input sample format: {other:?}")),
     }
 }
@@ -996,12 +1078,42 @@ fn build_output_stream_for_format(
     sample_format: SampleFormat,
     params: Arc<SharedParams>,
     tx: Sender<AudioEvent>,
+    monitor_ring: Arc<SampleRing>,
+    buffer_frames: usize,
 ) -> Result<Stream, String> {
     match sample_format {
-        SampleFormat::F32 => build_output_stream_typed::<f32>(device, config, params, tx),
-        SampleFormat::I32 => build_output_stream_typed::<i32>(device, config, params, tx),
-        SampleFormat::I16 => build_output_stream_typed::<i16>(device, config, params, tx),
-        SampleFormat::U16 => build_output_stream_typed::<u16>(device, config, params, tx),
+        SampleFormat::F32 => build_output_stream_typed::<f32>(
+            device,
+            config,
+            params,
+            tx,
+            monitor_ring,
+            buffer_frames,
+        ),
+        SampleFormat::I32 => build_output_stream_typed::<i32>(
+            device,
+            config,
+            params,
+            tx,
+            monitor_ring,
+            buffer_frames,
+        ),
+        SampleFormat::I16 => build_output_stream_typed::<i16>(
+            device,
+            config,
+            params,
+            tx,
+            monitor_ring,
+            buffer_frames,
+        ),
+        SampleFormat::U16 => build_output_stream_typed::<u16>(
+            device,
+            config,
+            params,
+            tx,
+            monitor_ring,
+            buffer_frames,
+        ),
         other => Err(format!("Unsupported output sample format: {other:?}")),
     }
 }
@@ -1015,6 +1127,7 @@ fn build_input_stream_typed<T>(
     config: &StreamConfig,
     params: Arc<SharedParams>,
     tx: Sender<AudioEvent>,
+    monitor_ring: Arc<SampleRing>,
 ) -> Result<Stream, String>
 where
     T: cpal::SizedSample,
@@ -1092,6 +1205,7 @@ where
                     (sr_usize.saturating_mul(active_win_ms) / 1000).clamp(3072, max_pitch_win);
                 let is_loopback = params.loopback_active.load(Ordering::Relaxed);
                 let is_diag = params.diag_recording.load(Ordering::Relaxed);
+                let monitor_active = !is_loopback && params.monitor_enabled.load(Ordering::Relaxed);
                 let threshold = if is_loopback {
                     (params.threshold_milli.load(Ordering::Relaxed) as f32 / 1000.0).min(0.018)
                 } else {
@@ -1151,6 +1265,9 @@ where
                     }
 
                     let s = channel_sel.extract(&frame_f32);
+                    if monitor_active {
+                        let _ = monitor_ring.push(s);
+                    }
                     let pitch_sample = match channel_sel {
                         ChannelSelect::Single(idx) if idx < channels => frame_f32[idx],
                         _ => frame_f32.get(sticky_pitch_ch).copied().unwrap_or(s),
@@ -1290,6 +1407,8 @@ fn build_output_stream_typed<T>(
     config: &StreamConfig,
     params: Arc<SharedParams>,
     tx: Sender<AudioEvent>,
+    monitor_ring: Arc<SampleRing>,
+    buffer_frames: usize,
 ) -> Result<Stream, String>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
@@ -1299,6 +1418,7 @@ where
     let sr_f32 = config.sample_rate as f32;
 
     let mut click_voice = ClickVoice::new();
+    let mut monitor_drain = GuitarMonitorDrain::new(buffer_frames, sr_f32);
     let mut was_playing = false;
     let mut samples_until_next_slot: f64 = 0.0;
     let mut slot_in_bar: u32 = 0;
@@ -1324,6 +1444,11 @@ where
                 let click_sub_code = params.click_subdivision_code.load(Ordering::Relaxed);
                 let samples_per_slot = (60.0 / bpm / 4.0) * sr; // 16th-note grid
                 let bar_dur_sec = (60.0 / bpm) * 4.0;
+                let monitor_active = !params.loopback_active.load(Ordering::Relaxed)
+                    && params.monitor_enabled.load(Ordering::Relaxed);
+                let monitor_gain = params.monitor_gain();
+                let block_frames = data.len() / channels;
+                monitor_drain.begin_block(&monitor_ring, block_frames, monitor_active);
 
                 // Check for loopback ping request
                 let ping_seq = params.loopback_trigger_seq.load(Ordering::Relaxed);
@@ -1382,7 +1507,11 @@ where
                         samples_until_next_slot -= 1.0;
                     }
 
-                    let out = T::from_sample(click_voice.next_sample(sr_f32));
+                    let click_sample = click_voice.next_sample(sr_f32);
+                    let guitar_sample =
+                        monitor_drain.next_sample(&monitor_ring, monitor_active, monitor_gain);
+                    let mixed = soft_limit_monitor(click_sample + guitar_sample);
+                    let out = T::from_sample(mixed);
                     let silence = T::from_sample(0.0_f32);
                     write_stereo_monitor_frame(frame, out, silence);
                 }

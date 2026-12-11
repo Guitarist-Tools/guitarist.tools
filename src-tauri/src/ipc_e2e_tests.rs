@@ -320,11 +320,28 @@ fn live_rig_and_audio_engine_ipc_commands_handle_state_and_dsp_updates() {
             "patch": {
                 "pitchWindowMs": 115,
                 "minPitchHz": 20.0,
-                "onsetProfile": "bass"
+                "onsetProfile": "bass",
+                "monitorEnabled": true,
+                "monitorGain": 1.25
             }
         }),
     )
-    .expect("update_audio_params should accept bass DSP profile patch");
+    .expect("update_audio_params should accept bass DSP + headphone monitor patch");
+
+    let status_after_monitor = invoke_ipc(&webview, "get_audio_status", json!({}))
+        .expect("get_audio_status should report updated monitor settings");
+    assert_eq!(status_after_monitor["monitorEnabled"], true);
+    assert!(
+        (status_after_monitor["monitorGain"].as_f64().unwrap_or(0.0) - 1.25).abs() < 0.01,
+        "expected monitorGain ~= 1.25, got {status_after_monitor}"
+    );
+
+    invoke_ipc(
+        &webview,
+        "update_audio_params",
+        json!({ "patch": { "monitorEnabled": false } }),
+    )
+    .expect("update_audio_params should disable headphone monitoring");
 
     invoke_ipc(
         &webview,

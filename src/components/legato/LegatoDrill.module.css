@@ -645,4 +645,18 @@
   .statWarn {
     color: var(--status-danger);
   }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .tabSheetWrap {
+      padding: var(--space-2) var(--space-3);
+    }
+
+    .tabSystem {
+      min-inline-size: 0;
+    }
+
+    .tabClefCol {
+      inline-size: 2.2rem;
+    }
+  }
 }

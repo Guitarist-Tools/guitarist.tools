@@ -1,0 +1,916 @@
+//! Desktop LAN Pairing & Two-Way Sync HTTP server.
+//!
+//! Runs on `0.0.0.0:<ephemeral_port>` only when the user enables Pairing / Sync on Desktop.
+//! Enforces constant-time 6-digit PIN verification (max 5 failed attempts, 10-minute expiry),
+//! 256-bit Bearer token auth for all data/song endpoints, and strict path-segment validation.
+
+use std::fs;
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tauri::{AppHandle, Emitter};
+
+use crate::storage::DesktopStorage;
+use crate::tracks::TracksEngineManager;
+
+use super::http::{
+    content_type_for_name, find_artwork_in_dir, http_json_request, is_safe_segment, percent_decode,
+    read_http_request, stream_file_response, write_cors_preflight, write_json_response,
+};
+use super::merge::{merge_practice_documents, merge_tab_libraries};
+use super::rig_assets::{
+    build_desktop_rigs_catalog, content_type_for_kind, resolve_rig_asset_file,
+};
+use super::{ct_eq, generate_hex_token, generate_six_digit_pin};
+
+const PIN_TTL: Duration = Duration::from_secs(600);
+const MAX_PIN_ATTEMPTS: u32 = 5;
+
+/// Shared mutable state for an active Desktop LAN sync server.
+pub struct LanServerState {
+    pub device_name: String,
+    pub active_pin: Option<String>,
+    pub pin_expires_at: Option<Instant>,
+    pub failed_pin_attempts: u32,
+    pub authorized_tokens: Vec<String>,
+    pub paired_clients: Vec<String>,
+    pub last_sync_iso: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PairRequest {
+    pin: String,
+    device_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MergeRequest {
+    practice: Option<Value>,
+    tab_library: Option<Value>,
+}
+
+/// Summary of an extracted Desktop song advertised to paired mobile devices.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteSongSummary {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub duration_seconds: f64,
+    pub stem_count: usize,
+    pub total_bytes: u64,
+    pub has_artwork: bool,
+    pub has_beat_map: bool,
+    pub mode: String,
+    pub synced_locally: bool,
+}
+
+/// Spawns the LAN Pairing & Sync HTTP server and returns the bound TCP port.
+pub fn spawn_lan_server(
+    app: AppHandle,
+    storage: Arc<DesktopStorage>,
+    tracks_mgr: Arc<TracksEngineManager>,
+    state: Arc<Mutex<LanServerState>>,
+    stop_flag: Arc<AtomicBool>,
+) -> Result<u16, String> {
+    let listener = TcpListener::bind("0.0.0.0:0")
+        .map_err(|e| format!("Failed binding LAN sync server: {e}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| format!("Failed reading LAN sync port: {e}"))?
+        .port();
+    let _ = listener.set_nonblocking(true);
+
+    thread::spawn(move || {
+        while !stop_flag.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    let app_c = app.clone();
+                    let st = Arc::clone(&storage);
+                    let tr = Arc::clone(&tracks_mgr);
+                    let shared = Arc::clone(&state);
+                    thread::spawn(move || {
+                        handle_lan_request(&mut stream, &app_c, &st, &tr, &shared);
+                    });
+                }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(35));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    Ok(port)
+}
+
+/// Issues a fresh 6-digit pairing PIN valid for 10 minutes.
+pub fn rotate_pairing_pin(state: &Mutex<LanServerState>) -> Result<String, String> {
+    let pin = generate_six_digit_pin()?;
+    let mut guard = state
+        .lock()
+        .map_err(|_| "Sync server state lock poisoned".to_string())?;
+    guard.active_pin = Some(pin.clone());
+    guard.pin_expires_at = Some(Instant::now() + PIN_TTL);
+    guard.failed_pin_attempts = 0;
+    Ok(pin)
+}
+
+fn handle_lan_request(
+    stream: &mut TcpStream,
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    tracks_mgr: &TracksEngineManager,
+    state: &Mutex<LanServerState>,
+) {
+    let Ok(req) = read_http_request(stream) else {
+        return;
+    };
+    if req.method == "OPTIONS" {
+        write_cors_preflight(stream);
+        return;
+    }
+
+    let path = req.path.trim_end_matches('/');
+
+    if req.method == "GET" && path == "/sync/ping" {
+        let device_name = state.lock().map_or_else(
+            |_| "Guitarist Tools Desktop".to_string(),
+            |g| g.device_name.clone(),
+        );
+        write_json_response(
+            stream,
+            200,
+            "OK",
+            &json!({
+                "app": "guitarist.tools",
+                "deviceName": device_name,
+                "version": env!("CARGO_PKG_VERSION"),
+            }),
+        );
+        return;
+    }
+
+    if req.method == "POST" && path == "/sync/pair" {
+        handle_pair(stream, &req.body, state);
+        return;
+    }
+
+    if !verify_bearer(req.headers.get("authorization").map(String::as_str), state) {
+        write_json_response(
+            stream,
+            401,
+            "Unauthorized",
+            &json!({ "detail": "Invalid or expired pairing token. Pair your device again." }),
+        );
+        return;
+    }
+
+    if req.method == "POST" && path == "/sync/merge" {
+        handle_merge(stream, &req.body, app, storage, state);
+        return;
+    }
+
+    if req.method == "GET" && path == "/sync/songs" {
+        let songs = collect_desktop_songs(app, storage, tracks_mgr);
+        write_json_response(stream, 200, "OK", &songs);
+        return;
+    }
+
+    if req.method == "GET" && path == "/sync/rigs" {
+        let catalog = build_desktop_rigs_catalog(storage);
+        write_json_response(stream, 200, "OK", &catalog);
+        return;
+    }
+
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    if req.method == "GET"
+        && segments.len() == 4
+        && segments[0] == "sync"
+        && segments[1] == "rig-assets"
+    {
+        let kind = percent_decode(segments[2]);
+        let asset_id = percent_decode(segments[3]);
+        handle_rig_asset_download(stream, storage, &kind, &asset_id);
+        return;
+    }
+
+    if segments.len() >= 4 && segments[0] == "sync" && segments[1] == "songs" {
+        let job_id = percent_decode(segments[2]);
+        if !is_safe_segment(&job_id) {
+            write_json_response(
+                stream,
+                400,
+                "Bad Request",
+                &json!({ "detail": "Invalid song id" }),
+            );
+            return;
+        }
+        handle_song_subroute(stream, app, storage, tracks_mgr, &job_id, &segments[3..]);
+        return;
+    }
+
+    write_json_response(
+        stream,
+        404,
+        "Not Found",
+        &json!({ "detail": "Sync endpoint not found" }),
+    );
+}
+
+fn handle_rig_asset_download(
+    stream: &mut TcpStream,
+    storage: &DesktopStorage,
+    kind: &str,
+    asset_id: &str,
+) {
+    if !matches!(kind, "nam" | "ir") || !is_safe_segment(asset_id) {
+        write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Invalid rig asset request" }),
+        );
+        return;
+    }
+    let Some((_entry, path)) = resolve_rig_asset_file(storage, kind, asset_id) else {
+        write_json_response(
+            stream,
+            404,
+            "Not Found",
+            &json!({ "detail": "Rig asset not found" }),
+        );
+        return;
+    };
+    stream_file_response(stream, &path, content_type_for_kind(kind), None);
+}
+
+fn handle_pair(stream: &mut TcpStream, body: &[u8], state: &Mutex<LanServerState>) {
+    let Ok(payload) = serde_json::from_slice::<PairRequest>(body) else {
+        write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Expected JSON body with 6-digit pin" }),
+        );
+        return;
+    };
+
+    let clean_pin: String = payload.pin.chars().filter(char::is_ascii_digit).collect();
+
+    let Ok(mut guard) = state.lock() else {
+        write_json_response(
+            stream,
+            500,
+            "Internal Server Error",
+            &json!({ "detail": "Sync lock error" }),
+        );
+        return;
+    };
+
+    let expired = guard.pin_expires_at.is_none_or(|exp| Instant::now() > exp);
+    let Some(expected_pin) = guard.active_pin.clone() else {
+        write_json_response(
+            stream,
+            403,
+            "Forbidden",
+            &json!({ "detail": "Pairing PIN is not active. Generate a new PIN on your computer." }),
+        );
+        return;
+    };
+    if expired || guard.failed_pin_attempts >= MAX_PIN_ATTEMPTS {
+        guard.active_pin = None;
+        write_json_response(
+            stream,
+            403,
+            "Forbidden",
+            &json!({ "detail": "Pairing PIN expired. Generate a fresh PIN on your computer." }),
+        );
+        return;
+    }
+    if !ct_eq(clean_pin.as_bytes(), expected_pin.as_bytes()) {
+        guard.failed_pin_attempts += 1;
+        if guard.failed_pin_attempts >= MAX_PIN_ATTEMPTS {
+            guard.active_pin = None;
+        }
+        write_json_response(
+            stream,
+            401,
+            "Unauthorized",
+            &json!({ "detail": "Incorrect 6-digit pairing PIN." }),
+        );
+        return;
+    }
+
+    let Ok(token) = generate_hex_token() else {
+        write_json_response(
+            stream,
+            500,
+            "Internal Server Error",
+            &json!({ "detail": "Failed generating pairing token" }),
+        );
+        return;
+    };
+
+    // Consume the one-time PIN and register the paired device token.
+    guard.active_pin = None;
+    guard.failed_pin_attempts = 0;
+    guard.authorized_tokens.push(token.clone());
+    let client_name = payload
+        .device_name
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "iPhone / Mobile".to_string());
+    if !guard.paired_clients.contains(&client_name) {
+        guard.paired_clients.push(client_name);
+    }
+    let device_name = guard.device_name.clone();
+    drop(guard);
+
+    write_json_response(
+        stream,
+        200,
+        "OK",
+        &json!({
+            "token": token,
+            "deviceName": device_name,
+            "version": env!("CARGO_PKG_VERSION"),
+        }),
+    );
+}
+
+fn handle_merge(
+    stream: &mut TcpStream,
+    body: &[u8],
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    state: &Mutex<LanServerState>,
+) {
+    let Ok(req) = serde_json::from_slice::<MergeRequest>(body) else {
+        write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Invalid sync merge payload" }),
+        );
+        return;
+    };
+
+    let local_practice = storage
+        .read_document("practice")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or(Value::Null);
+    let local_tabs = storage
+        .read_document("tab-library")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .unwrap_or(Value::Null);
+
+    let (merged_practice, mut summary) = match req.practice {
+        Some(ref remote_p) if !remote_p.is_null() => {
+            merge_practice_documents(&local_practice, remote_p)
+        }
+        _ => (local_practice, super::merge::SyncMergeSummary::default()),
+    };
+
+    let (merged_tabs, added_tabs, added_folders) = match req.tab_library {
+        Some(ref remote_t) if !remote_t.is_null() => merge_tab_libraries(&local_tabs, remote_t),
+        _ => (local_tabs, 0, 0),
+    };
+    summary.added_tabs = added_tabs;
+    summary.added_folders = added_folders;
+
+    if merged_practice.is_object()
+        && let Ok(serialized) = serde_json::to_string(&merged_practice)
+    {
+        let _ = storage.write_document("practice", &serialized);
+    }
+    if merged_tabs.is_object()
+        && let Ok(serialized) = serde_json::to_string(&merged_tabs)
+    {
+        let _ = storage.write_document("tab-library", &serialized);
+    }
+
+    let now_epoch = super::now_iso_utc();
+    if let Ok(mut guard) = state.lock() {
+        guard.last_sync_iso = Some(now_epoch);
+    }
+    let _ = app.emit("sync:data-updated", &summary);
+
+    write_json_response(
+        stream,
+        200,
+        "OK",
+        &json!({
+            "practice": merged_practice,
+            "tabLibrary": merged_tabs,
+            "summary": summary,
+        }),
+    );
+}
+
+fn verify_bearer(header: Option<&str>, state: &Mutex<LanServerState>) -> bool {
+    let Some(raw) = header else {
+        return false;
+    };
+    let Some(token) = raw.strip_prefix("Bearer ").map(str::trim) else {
+        return false;
+    };
+    if token.is_empty() {
+        return false;
+    }
+    state.lock().is_ok_and(|guard| {
+        guard
+            .authorized_tokens
+            .iter()
+            .any(|t| ct_eq(t.as_bytes(), token.as_bytes()))
+    })
+}
+
+fn fetch_jobs_from_tracks_api(api_url: &str) -> Result<Vec<Value>, String> {
+    let (code, val) = http_json_request(api_url, "GET", "/jobs", None, None)?;
+    if code != 200 {
+        return Err(format!("Tracks API /jobs returned HTTP {code}"));
+    }
+    Ok(val.as_array().cloned().unwrap_or_default())
+}
+
+fn fetch_tracks_api_jobs(
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    tracks_mgr: &TracksEngineManager,
+) -> Option<(String, Vec<Value>)> {
+    let status = tracks_mgr.status(app, storage);
+    let api_url = if status.running {
+        status.api_url?
+    } else {
+        match tracks_mgr.ensure_started(app, storage) {
+            Ok(started) => started.api_url?,
+            Err(err) => {
+                eprintln!("[sync] Failed starting tracks engine for song sync: {err}");
+                return None;
+            }
+        }
+    };
+    match fetch_jobs_from_tracks_api(&api_url) {
+        Ok(jobs) => Some((api_url, jobs)),
+        Err(err) => {
+            eprintln!("[sync] Failed fetching desktop songs from {api_url}: {err}");
+            None
+        }
+    }
+}
+
+fn collect_desktop_songs(
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    tracks_mgr: &TracksEngineManager,
+) -> Vec<RemoteSongSummary> {
+    let Some((_, jobs)) = fetch_tracks_api_jobs(app, storage, tracks_mgr) else {
+        return Vec::new();
+    };
+    summarize_desktop_jobs(&jobs, &storage.tracks_dir())
+}
+
+/// Converts raw `tracks-engine` job records and on-disk track directories into syncable song summaries.
+pub fn summarize_desktop_jobs(jobs: &[Value], tracks_dir: &Path) -> Vec<RemoteSongSummary> {
+    jobs.iter()
+        .filter_map(|job| summarize_single_job(job, tracks_dir))
+        .collect()
+}
+
+fn summarize_single_job(job: &Value, tracks_dir: &Path) -> Option<RemoteSongSummary> {
+    if job.get("status").and_then(Value::as_str) != Some("completed") {
+        return None;
+    }
+    let id = job.get("id").and_then(Value::as_str)?;
+    if !is_safe_segment(id) {
+        return None;
+    }
+
+    let title = job
+        .get("song_title")
+        .or_else(|| job.get("title"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            job.get("original_filename")
+                .or_else(|| job.get("originalFilename"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+        })
+        .unwrap_or("Untitled Song")
+        .to_string();
+    let artist = job
+        .get("artist")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let duration_seconds = job
+        .get("duration_seconds")
+        .or_else(|| job.get("durationSeconds"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let stems = job.get("stems").and_then(Value::as_array);
+    let stem_count = stems.map_or(0, Vec::len);
+    let job_dir = tracks_dir.join(id);
+    let disk_bytes = dir_file_bytes(&job_dir.join("stems"));
+    let total_bytes = if disk_bytes > 0 {
+        disk_bytes
+    } else {
+        stems.map_or(0, |list| {
+            list.iter()
+                .filter_map(|s| s.get("size_bytes").and_then(Value::as_u64))
+                .sum()
+        })
+    };
+    let has_artwork = job
+        .get("has_artwork")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        || find_artwork_in_dir(&job_dir).is_some();
+    let has_beat_map = job
+        .get("beat_map_status")
+        .and_then(Value::as_str)
+        .is_some_and(|s| s == "ready")
+        || job_dir.join("beat_map.json").is_file()
+        || job_dir.join("beat-map.json").is_file();
+    let mode = job
+        .get("mode")
+        .and_then(Value::as_str)
+        .unwrap_or("fast")
+        .to_string();
+
+    Some(RemoteSongSummary {
+        id: id.to_string(),
+        title,
+        artist,
+        duration_seconds,
+        stem_count,
+        total_bytes,
+        has_artwork,
+        has_beat_map,
+        mode,
+        synced_locally: false,
+    })
+}
+
+fn load_job_beat_map(api_url: &str, job_id: &str, job_dir: &Path) -> Option<Value> {
+    http_json_request(
+        api_url,
+        "GET",
+        &format!("/jobs/{job_id}/beat-map"),
+        None,
+        None,
+    )
+    .ok()
+    .filter(|(code, _)| *code == 200)
+    .map(|(_, v)| v)
+    .or_else(|| read_beat_map_from_disk(job_dir))
+}
+
+fn read_beat_map_from_disk(job_dir: &Path) -> Option<Value> {
+    ["beat_map.json", "beat-map.json"].iter().find_map(|name| {
+        let raw = fs::read_to_string(job_dir.join(name)).ok()?;
+        serde_json::from_str::<Value>(&raw).ok()
+    })
+}
+
+fn handle_song_subroute(
+    stream: &mut TcpStream,
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    tracks_mgr: &TracksEngineManager,
+    job_id: &str,
+    rest: &[&str],
+) {
+    let job_dir = storage.tracks_dir().join(job_id);
+    match rest {
+        ["manifest"] => {
+            if let Some((api_url, jobs)) = fetch_tracks_api_jobs(app, storage, tracks_mgr)
+                && let Some(job) = jobs
+                    .into_iter()
+                    .find(|j| j.get("id").and_then(Value::as_str) == Some(job_id))
+            {
+                let beat_map = load_job_beat_map(&api_url, job_id, &job_dir);
+                write_json_response(
+                    stream,
+                    200,
+                    "OK",
+                    &json!({ "job": job, "beatMap": beat_map }),
+                );
+                return;
+            }
+            write_json_response(
+                stream,
+                404,
+                "Not Found",
+                &json!({ "detail": "Song manifest not found" }),
+            );
+        }
+        ["artwork"] => {
+            if let Some(art) = find_artwork_in_dir(&job_dir) {
+                let name = art
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("artwork.jpg");
+                stream_file_response(stream, &art, content_type_for_name(name), None);
+            } else {
+                write_json_response(
+                    stream,
+                    404,
+                    "Not Found",
+                    &json!({ "detail": "Artwork not found" }),
+                );
+            }
+        }
+        ["stems", raw_name] => {
+            let stem_name = percent_decode(raw_name);
+            if !is_safe_segment(&stem_name) {
+                write_json_response(
+                    stream,
+                    400,
+                    "Bad Request",
+                    &json!({ "detail": "Invalid stem filename" }),
+                );
+                return;
+            }
+            let stem_path = resolve_stem_file(&job_dir, &stem_name);
+            match stem_path {
+                Some(path) => {
+                    let resolved_name = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&stem_name);
+                    stream_file_response(stream, &path, content_type_for_name(resolved_name), None);
+                }
+                None => write_json_response(
+                    stream,
+                    404,
+                    "Not Found",
+                    &json!({ "detail": "Stem file not found" }),
+                ),
+            }
+        }
+        _ => write_json_response(
+            stream,
+            404,
+            "Not Found",
+            &json!({ "detail": "Unknown song sync resource" }),
+        ),
+    }
+}
+
+fn resolve_stem_file(job_dir: &Path, stem_name: &str) -> Option<PathBuf> {
+    let direct = job_dir.join("stems").join(stem_name);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let root_direct = job_dir.join(stem_name);
+    if root_direct.is_file() {
+        return Some(root_direct);
+    }
+    // Some tracks-engine routes pass logical stem name ("drums") while file is "drums.mp3" / "drums.wav".
+    for ext in ["mp3", "wav", "flac", "ogg"] {
+        let candidate = job_dir.join("stems").join(format!("{stem_name}.{ext}"));
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn dir_file_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter_map(|e| e.metadata().ok())
+        .filter(fs::Metadata::is_file)
+        .map(|m| m.len())
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::net::TcpListener;
+    use std::thread;
+
+    use serde_json::json;
+
+    use super::{
+        fetch_jobs_from_tracks_api, load_job_beat_map, resolve_stem_file, summarize_desktop_jobs,
+    };
+    use crate::sync::http::{read_http_request, write_json_response};
+
+    fn make_temp_dir(prefix: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "{prefix}_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("time")
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn summarizes_completed_tracks_engine_jobs_with_artwork_stems_and_beat_map() {
+        let tracks_dir = make_temp_dir("gt_sync_songs");
+        let trooper_dir = tracks_dir.join("18f83bf0f054");
+        fs::create_dir_all(trooper_dir.join("stems")).expect("mkdir stems");
+        fs::write(trooper_dir.join("artwork.jpg"), b"fakejpg").expect("write artwork");
+        fs::write(trooper_dir.join("beat_map.json"), r#"{"median_bpm":160.0}"#)
+            .expect("write beat_map");
+        fs::write(trooper_dir.join("stems/lead_guitar.wav"), vec![0u8; 1024]).expect("write stem");
+        fs::write(trooper_dir.join("stems/drums.wav"), vec![0u8; 2048]).expect("write stem");
+
+        let jobs = vec![
+            json!({
+                "id": "18f83bf0f054",
+                "status": "completed",
+                "song_title": "The Trooper",
+                "artist": "Iron Maiden",
+                "original_filename": "Iron Maiden - The Trooper.mp4",
+                "duration_seconds": 252.5,
+                "mode": "ensemble",
+                "has_artwork": false,
+                "beat_map_status": "none",
+                "stems": [
+                    { "id": "lead_guitar", "filename": "lead_guitar.wav", "size_bytes": 1024 },
+                    { "id": "drums", "filename": "drums.wav", "size_bytes": 2048 }
+                ]
+            }),
+            json!({
+                "id": "fallback01",
+                "status": "completed",
+                "song_title": "   ",
+                "original_filename": "Holy Diver.mp3",
+                "duration_seconds": 351.0,
+                "mode": "fast_6stem",
+                "has_artwork": true,
+                "beat_map_status": "ready",
+                "stems": [
+                    { "id": "guitar", "filename": "guitar.mp3", "size_bytes": 4096 }
+                ]
+            }),
+            json!({
+                "id": "queued01",
+                "status": "queued",
+                "song_title": "Still Processing"
+            }),
+            json!({
+                "id": "../escape",
+                "status": "completed",
+                "song_title": "Unsafe"
+            }),
+        ];
+
+        let summaries = summarize_desktop_jobs(&jobs, &tracks_dir);
+        assert_eq!(summaries.len(), 2);
+
+        let first = &summaries[0];
+        assert_eq!(first.id, "18f83bf0f054");
+        assert_eq!(first.title, "The Trooper");
+        assert_eq!(first.artist, "Iron Maiden");
+        assert_eq!(first.stem_count, 2);
+        assert_eq!(first.total_bytes, 3072);
+        assert!(first.has_artwork);
+        assert!(first.has_beat_map);
+        assert_eq!(first.mode, "ensemble");
+        assert!(!first.synced_locally);
+
+        let second = &summaries[1];
+        assert_eq!(second.id, "fallback01");
+        assert_eq!(second.title, "Holy Diver.mp3");
+        assert_eq!(second.total_bytes, 4096);
+        assert!(second.has_artwork);
+        assert!(second.has_beat_map);
+
+        let _ = fs::remove_dir_all(&tracks_dir);
+    }
+
+    #[test]
+    fn fetch_jobs_from_tracks_api_hits_prefixed_api_jobs_endpoint() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock tracks-engine");
+        let port = listener.local_addr().expect("addr").port();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let req = read_http_request(&mut stream).expect("read req");
+            if req.path == "/api/jobs" {
+                write_json_response(
+                    &mut stream,
+                    200,
+                    "OK",
+                    &json!([
+                        {
+                            "id": "song1",
+                            "status": "completed",
+                            "song_title": "Paranoid",
+                            "artist": "Black Sabbath",
+                            "original_filename": "paranoid.mp3",
+                            "duration_seconds": 170.0,
+                            "mode": "ensemble",
+                            "stems": [{ "id": "guitar", "filename": "guitar.wav", "size_bytes": 512 }]
+                        }
+                    ]),
+                );
+            } else {
+                write_json_response(
+                    &mut stream,
+                    404,
+                    "Not Found",
+                    &json!({ "detail": format!("Unexpected path {}", req.path) }),
+                );
+            }
+        });
+
+        let api_url = format!("http://127.0.0.1:{port}/api");
+        let jobs = fetch_jobs_from_tracks_api(&api_url).expect("fetch from /api/jobs");
+        server.join().expect("server thread");
+
+        let tracks_dir = make_temp_dir("gt_sync_api_jobs");
+        let summaries = summarize_desktop_jobs(&jobs, &tracks_dir);
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].title, "Paranoid");
+        assert_eq!(summaries[0].artist, "Black Sabbath");
+        assert_eq!(summaries[0].total_bytes, 512);
+
+        let _ = fs::remove_dir_all(&tracks_dir);
+    }
+
+    #[test]
+    fn load_job_beat_map_uses_prefixed_api_and_falls_back_to_disk() {
+        let job_dir = make_temp_dir("gt_sync_beatmap");
+        fs::write(job_dir.join("beat_map.json"), r#"{"median_bpm":128.0}"#)
+            .expect("write beat_map.json");
+
+        // Case 1: API serves /api/jobs/{id}/beat-map -> returns API payload.
+        let listener_ok = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port_ok = listener_ok.local_addr().expect("addr").port();
+        let server_ok = thread::spawn(move || {
+            let (mut stream, _) = listener_ok.accept().expect("accept");
+            let req = read_http_request(&mut stream).expect("req");
+            assert_eq!(req.path, "/api/jobs/abc/beat-map");
+            write_json_response(&mut stream, 200, "OK", &json!({ "median_bpm": 144.0 }));
+        });
+        let from_api =
+            load_job_beat_map(&format!("http://127.0.0.1:{port_ok}/api"), "abc", &job_dir)
+                .expect("beat map from api");
+        server_ok.join().expect("join ok");
+        assert_eq!(from_api["median_bpm"], 144.0);
+
+        // Case 2: API returns 404 -> falls back to disk beat_map.json.
+        let listener_404 = TcpListener::bind("127.0.0.1:0").expect("bind 404");
+        let port_404 = listener_404.local_addr().expect("addr 404").port();
+        let server_404 = thread::spawn(move || {
+            let (mut stream, _) = listener_404.accept().expect("accept");
+            let _ = read_http_request(&mut stream).expect("req");
+            write_json_response(
+                &mut stream,
+                404,
+                "Not Found",
+                &json!({ "detail": "missing" }),
+            );
+        });
+        let from_disk =
+            load_job_beat_map(&format!("http://127.0.0.1:{port_404}/api"), "abc", &job_dir)
+                .expect("beat map from disk fallback");
+        server_404.join().expect("join 404");
+        assert_eq!(from_disk["median_bpm"], 128.0);
+
+        let _ = fs::remove_dir_all(&job_dir);
+    }
+
+    #[test]
+    fn resolve_stem_file_handles_exact_filename_and_logical_stem_id() {
+        let job_dir = make_temp_dir("gt_sync_stem_resolve");
+        fs::create_dir_all(job_dir.join("stems")).expect("mkdir");
+        fs::write(job_dir.join("stems/lead_guitar.wav"), b"wav").expect("write wav");
+
+        assert!(resolve_stem_file(&job_dir, "lead_guitar.wav").is_some());
+        assert_eq!(
+            resolve_stem_file(&job_dir, "lead_guitar")
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string())),
+            Some("lead_guitar.wav".to_string())
+        );
+        assert!(resolve_stem_file(&job_dir, "missing_stem").is_none());
+
+        let _ = fs::remove_dir_all(&job_dir);
+    }
+}

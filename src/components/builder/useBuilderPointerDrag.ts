@@ -262,6 +262,8 @@ export function useBuilderPointerDrag({
   const startPointerDrag = useCallback(
     (payload: BuilderDragPayload, e: ReactPointerEvent<HTMLElement>) => {
       if (e.button !== 0 || dragSessionRef.current) return;
+      // Preserve native vertical touch scrolling on mobile; mobile users add via "+ Add" and reorder via buttons.
+      if (e.pointerType === 'touch') return;
       // Ignore drags starting on interactive buttons/inputs inside a row
       const targetEl = e.target as HTMLElement | null;
       if (targetEl?.closest('button, input, select, textarea, a')) return;

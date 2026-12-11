@@ -115,14 +115,9 @@ export function DriveModals({
         footer={
           <>
             {/* Put initial focus on the safe action in destructive confirmations */}
-            <button
-              ref={cancelBtnRef}
-              type="button"
-              className={styles.confirmCancelBtn}
-              onClick={onCancelDelete}
-            >
+            <Button ref={cancelBtnRef} variant="secondary" autoFocus onClick={onCancelDelete}>
               Cancel
-            </button>
+            </Button>
             <Button variant="danger" onClick={onConfirmDelete}>
               Delete
             </Button>

@@ -9,9 +9,10 @@
     align-items: center;
     justify-content: center;
     gap: 0.28rem;
-    min-block-size: 1.75rem;
-    padding: 0.18rem 0.5rem;
-    border-radius: var(--radius-sm);
+    min-block-size: var(--toolbar-h, 2.1rem);
+    block-size: var(--toolbar-h, auto);
+    padding: 0.18rem 0.55rem;
+    border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
     color: var(--text-secondary);
@@ -72,8 +73,10 @@
   .popoverPanel {
     box-sizing: border-box;
     inline-size: min(22rem, calc(100vi - 1.5rem));
+    max-block-size: calc(100dvb - 1rem);
     padding: var(--space-3);
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: var(--surface-panel);
@@ -195,7 +198,7 @@
 
   .presetRow {
     display: grid;
-    grid-template-columns: auto repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.25rem;
   }
 
@@ -258,5 +261,22 @@
   .resetBtn:hover {
     color: var(--text-primary);
     border-color: var(--border-strong);
+  }
+
+  @media (pointer: coarse) {
+    .triggerBtn,
+    .statusChip,
+    .numInput,
+    .inlineNum,
+    .presetBtn,
+    .resetBtn {
+      min-block-size: var(--target-size);
+      block-size: auto;
+    }
+
+    .presetBtn,
+    .resetBtn {
+      min-inline-size: var(--target-size);
+    }
   }
 }

@@ -118,7 +118,7 @@ test('Metronome and Tuner cards match heights side by side and stacked', async (
   await expect(cards).toHaveCount(2);
   await page.evaluate(() => document.fonts.ready);
 
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 650]) {
     await page.setViewportSize({ width, height: 900 });
     const [metronome, tuner] = await cards.evaluateAll((elements) =>
       elements.map((card) => {

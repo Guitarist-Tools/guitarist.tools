@@ -492,6 +492,58 @@
     font-weight: var(--weight-extrabold);
   }
 
+  .mobileDisclosureStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .wrapper,
+    .controlGrid {
+      gap: var(--space-2);
+    }
+
+    .patternCard {
+      order: -2;
+      padding: var(--space-2) var(--space-3);
+    }
+
+    .scopeCard {
+      order: -1;
+      padding: var(--space-2) var(--space-3);
+    }
+
+    .patternHeader {
+      gap: var(--space-2);
+    }
+
+    .patternSub,
+    .cardHint {
+      display: none;
+    }
+
+    .controlCard {
+      gap: var(--space-2);
+    }
+
+    .bpmRow {
+      flex-wrap: nowrap;
+      gap: var(--space-1);
+    }
+
+    .bpmDigits {
+      font-size: 1.85rem;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .nudgeBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+    }
+  }
+
   @media (max-width: 600px) {
     .stepGrid {
       grid-template-columns: repeat(8, minmax(0, 1fr));

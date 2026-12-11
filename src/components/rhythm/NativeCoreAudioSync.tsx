@@ -1,6 +1,7 @@
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { deriveAudioInputConfig } from '../../domain/dspConfig';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
@@ -21,9 +22,13 @@ import {
   type ScheduledTarget,
 } from '../../domain/rhythm';
 import { hasAdvancedAudioDevices } from '../../audio/audioDeviceFormatting';
+import { stopSharedSongLiveRig } from '../../audio/liveSongRigController';
 import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
+import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import {
+  clampMonitorGain,
   hydrateNativeAudioPrefsFromDesktop,
   listNativeAudioDevices,
   loadNativeAudioPrefs,
@@ -35,6 +40,7 @@ import {
   stopNativeAudioEngine,
   stopRhythmDiagnostics,
   subscribeNativeAudioEvents,
+  subscribeNativeAudioPrefs,
   updateNativeAudioParams,
   type ClickSubdivision,
   type HalLatencyReport,
@@ -94,6 +100,7 @@ export function NativeCoreAudioSync({
     updateExercisePrefs,
   } = usePractice();
   const savedGallop = data.exercisePrefs.gallop;
+  const isPhone = useIsPhone();
   const activeInstrument = data.workspaceMode?.instrument ?? 'guitar';
   const dspConfig = useMemo(
     () => deriveAudioInputConfig(activeInstrument, data.guitarTuning),
@@ -121,6 +128,10 @@ export function NativeCoreAudioSync({
   const [outputDevice, setOutputDevice] = useState<string>('');
   const [bufferFrames, setBufferFrames] = useState<number>(savedGallop.bufferFrames);
   const [channelMode, setChannelMode] = useState<string>('auto');
+  const [monitorEnabled, setMonitorEnabled] = useState<boolean>(
+    () => loadNativeAudioPrefs().monitorEnabled,
+  );
+  const [monitorGain, setMonitorGain] = useState<number>(() => loadNativeAudioPrefs().monitorGain);
   const clickSubdivision = savedGallop.clickSubdivision;
   const [threshold, setThreshold] = useState<number>(savedGallop.threshold);
   const [fineTrimMs, setFineTrimMs] = useState<number>(savedGallop.fineTrimMs);
@@ -237,6 +248,8 @@ export function NativeCoreAudioSync({
       stopAllWebMetronomes();
       try {
         const activeDsp = dspConfigRef.current;
+        const audioPrefs = loadNativeAudioPrefs();
+        await stopSharedSongLiveRig();
         const status = await startNativeAudioEngine({
           inputDevice: opts.inDev || null,
           outputDevice: opts.outDev || null,
@@ -250,8 +263,10 @@ export function NativeCoreAudioSync({
           pitchWindowMs: activeDsp.pitchWindowMs,
           minPitchHz: activeDsp.minPitchHz,
           onsetProfile: activeDsp.onsetProfile,
+          monitorEnabled: audioPrefs.monitorEnabled,
+          monitorGain: audioPrefs.monitorGain,
         });
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || !status) return;
         setEngineRunning(status.running);
         setIsPlaying(status.metronomePlaying);
         canvasStateRef.current.isPlaying = status.metronomePlaying;
@@ -309,6 +324,8 @@ export function NativeCoreAudioSync({
         setInputDevice(recIn);
         setOutputDevice(recOut);
         setChannelMode(bestCh);
+        setMonitorEnabled(prefs.monitorEnabled);
+        setMonitorGain(prefs.monitorGain);
         void startCoreAudio({
           inDev: recIn,
           outDev: recOut,
@@ -335,6 +352,17 @@ export function NativeCoreAudioSync({
     };
     // Run once on mount to auto-connect Fractal AM4 / CoreAudio.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    return subscribeNativeAudioPrefs((prefs) => {
+      setMonitorEnabled(prefs.monitorEnabled);
+      setMonitorGain(prefs.monitorGain);
+      void updateNativeAudioParams({
+        monitorEnabled: prefs.monitorEnabled,
+        monitorGain: prefs.monitorGain,
+      }).catch(() => {});
+    });
   }, []);
 
   // Subscribe to real-time Rust CoreAudio events
@@ -770,9 +798,11 @@ export function NativeCoreAudioSync({
         <div className={styles.patternHeader}>
           <div>
             <div className={styles.badges}>
-              <Badge tone="success">
-                Native Rust {hal?.driverBackend ?? devices?.driverBackend ?? 'Audio'}
-              </Badge>
+              {!isPhone && (
+                <Badge tone="success">
+                  Native Rust {hal?.driverBackend ?? devices?.driverBackend ?? 'Audio'}
+                </Badge>
+              )}
               <Badge tone="neutral">Goal {pattern.graduationBpm} BPM</Badge>
               {exerciseStats.bestBpm && <Badge tone="accent">PB {exerciseStats.bestBpm} BPM</Badge>}
             </div>
@@ -783,7 +813,10 @@ export function NativeCoreAudioSync({
             ariaLabel="Rhythm pattern"
             value={patternId}
             onChange={handleSelectPattern}
-            options={RHYTHM_PATTERNS.map((p) => ({ value: p.id, label: p.shortLabel }))}
+            options={RHYTHM_PATTERNS.map((p) => ({
+              value: p.id,
+              label: isPhone ? p.shortLabel.replace(/\s*\(.*\)$/, '') : p.shortLabel,
+            }))}
           />
         </div>
       </Card>
@@ -809,100 +842,6 @@ export function NativeCoreAudioSync({
             </div>
           )}
 
-          {devices && (
-            <>
-              <label className={styles.inlineField}>
-                <span>Input Device</span>
-                <select
-                  value={inputDevice}
-                  onChange={(e) => {
-                    saveNativeAudioPrefs({ inputDevice: e.target.value });
-                    handleRestartWith({ inDev: e.target.value });
-                  }}
-                >
-                  <AudioDeviceSelectOptions
-                    devices={devices.inputs}
-                    selectedValue={inputDevice}
-                    showAdvanced={showAdvancedEndpoints}
-                  />
-                </select>
-              </label>
-
-              <label className={styles.inlineField}>
-                <span>Output Device</span>
-                <select
-                  value={outputDevice}
-                  onChange={(e) => {
-                    saveNativeAudioPrefs({ outputDevice: e.target.value });
-                    handleRestartWith({ outDev: e.target.value });
-                  }}
-                >
-                  <AudioDeviceSelectOptions
-                    devices={devices.outputs}
-                    selectedValue={outputDevice}
-                    showAdvanced={showAdvancedEndpoints}
-                  />
-                </select>
-              </label>
-
-              {hasAdvancedAudioDevices(devices) && (
-                <label className={styles.inlineField}>
-                  <span>Endpoints</span>
-                  <Button
-                    variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
-                    size="sm"
-                    aria-pressed={showAdvancedEndpoints}
-                    onClick={() => setShowAdvancedEndpoints((v) => !v)}
-                  >
-                    {showAdvancedEndpoints ? 'All ALSA' : 'Clean'}
-                  </Button>
-                </label>
-              )}
-            </>
-          )}
-
-          <label className={styles.inlineField}>
-            <span>Input Channels</span>
-            <select
-              value={channelMode}
-              onChange={(e) => {
-                setChannelMode(e.target.value);
-                saveNativeAudioPrefs({ channelMode: e.target.value });
-                void updateNativeAudioParams({ channelMode: e.target.value });
-              }}
-            >
-              <option value="auto">Auto (Strongest Active Channel — Any Interface)</option>
-              <option value="ch1-2">Ch 1–2 (Main / Hi-Z Inputs)</option>
-              <option value="ch3-4">Ch 3–4 (Dry DI / Aux Pair)</option>
-              <option value="ch5-6">Ch 5–6 (Multi-Ch DI Pair)</option>
-              <option value="ch7-8">Ch 7–8 (Helix / 8ch Dry DI)</option>
-              <option value="ch1">Ch 1 Only</option>
-              <option value="ch2">Ch 2 Only</option>
-              <option value="ch3">Ch 3 Only</option>
-              <option value="ch4">Ch 4 Only</option>
-              <option value="ch5">Ch 5 Only</option>
-              <option value="ch6">Ch 6 Only</option>
-              <option value="ch7">Ch 7 Only</option>
-              <option value="ch8">Ch 8 Only</option>
-            </select>
-          </label>
-
-          <div className={styles.channelMeters} aria-label="Live per-channel input activity">
-            {(['Ch 1', 'Ch 2', 'Ch 3', 'Ch 4'] as const).map((label, idx) => (
-              <div key={label} className={styles.chMeterItem}>
-                <span className="mono-tabular">{label}</span>
-                <div className={styles.chTrack}>
-                  <div
-                    ref={(el) => {
-                      chBarRefs.current[idx] = el;
-                    }}
-                    className={styles.chFill}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
           <div className={styles.meterWrap}>
             <div className={styles.meterLabelRow}>
               <span>Active Channel Peak vs. Pick Gate</span>
@@ -914,26 +853,147 @@ export function NativeCoreAudioSync({
             </div>
           </div>
 
-          <label className={styles.sliderField}>
-            <div className={styles.sliderTop}>
-              <span>Pick Sensitivity Gate (lower = more sensitive)</span>
-              <span className="mono-tabular">{Math.round(threshold * 1000)}</span>
+          <MobileDisclosure
+            label="Interface & Gate Settings"
+            summaryHint={`Gate ${Math.round(threshold * 1000)}`}
+            icon="tune"
+          >
+            <div className={styles.mobileDisclosureStack}>
+              {devices && (
+                <>
+                  <label className={styles.inlineField}>
+                    <span>Input Device</span>
+                    <select
+                      value={inputDevice}
+                      onChange={(e) => {
+                        saveNativeAudioPrefs({ inputDevice: e.target.value });
+                        handleRestartWith({ inDev: e.target.value });
+                      }}
+                    >
+                      <AudioDeviceSelectOptions
+                        devices={devices.inputs}
+                        selectedValue={inputDevice}
+                        showAdvanced={showAdvancedEndpoints}
+                      />
+                    </select>
+                  </label>
+
+                  <label className={styles.inlineField}>
+                    <span>Output Device</span>
+                    <select
+                      value={outputDevice}
+                      onChange={(e) => {
+                        saveNativeAudioPrefs({ outputDevice: e.target.value });
+                        handleRestartWith({ outDev: e.target.value });
+                      }}
+                    >
+                      <AudioDeviceSelectOptions
+                        devices={devices.outputs}
+                        selectedValue={outputDevice}
+                        showAdvanced={showAdvancedEndpoints}
+                      />
+                    </select>
+                  </label>
+
+                  {hasAdvancedAudioDevices(devices) && (
+                    <label className={styles.inlineField}>
+                      <span>Endpoints</span>
+                      <Button
+                        variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
+                        size="sm"
+                        aria-pressed={showAdvancedEndpoints}
+                        onClick={() => setShowAdvancedEndpoints((v) => !v)}
+                      >
+                        {showAdvancedEndpoints ? 'All ALSA' : 'Clean'}
+                      </Button>
+                    </label>
+                  )}
+                </>
+              )}
+
+              <label className={styles.inlineField}>
+                <span>Input Channels</span>
+                <select
+                  value={channelMode}
+                  onChange={(e) => {
+                    setChannelMode(e.target.value);
+                    saveNativeAudioPrefs({ channelMode: e.target.value });
+                    void updateNativeAudioParams({ channelMode: e.target.value });
+                  }}
+                >
+                  <option value="auto">Auto (Strongest Active Channel — Any Interface)</option>
+                  <option value="ch1-2">Ch 1–2 (Main / Hi-Z Inputs)</option>
+                  <option value="ch3-4">Ch 3–4 (Dry DI / Aux Pair)</option>
+                  <option value="ch5-6">Ch 5–6 (Multi-Ch DI Pair)</option>
+                  <option value="ch7-8">Ch 7–8 (Helix / 8ch Dry DI)</option>
+                  <option value="ch1">Ch 1 Only</option>
+                  <option value="ch2">Ch 2 Only</option>
+                  <option value="ch3">Ch 3 Only</option>
+                  <option value="ch4">Ch 4 Only</option>
+                  <option value="ch5">Ch 5 Only</option>
+                  <option value="ch6">Ch 6 Only</option>
+                  <option value="ch7">Ch 7 Only</option>
+                  <option value="ch8">Ch 8 Only</option>
+                </select>
+              </label>
+
+              <div className={styles.inlineField}>
+                <span>Headphone Monitor</span>
+                <ExerciseMonitorControl
+                  enabled={monitorEnabled}
+                  gain={monitorGain}
+                  onToggle={(next) => {
+                    setMonitorEnabled(next);
+                    saveNativeAudioPrefs({ monitorEnabled: next });
+                    void updateNativeAudioParams({ monitorEnabled: next });
+                  }}
+                  onChangeGain={(next) => {
+                    const clamped = clampMonitorGain(next);
+                    setMonitorGain(clamped);
+                    saveNativeAudioPrefs({ monitorGain: clamped });
+                    void updateNativeAudioParams({ monitorGain: clamped });
+                  }}
+                />
+              </div>
+
+              <div className={styles.channelMeters} aria-label="Live per-channel input activity">
+                {(['Ch 1', 'Ch 2', 'Ch 3', 'Ch 4'] as const).map((label, idx) => (
+                  <div key={label} className={styles.chMeterItem}>
+                    <span className="mono-tabular">{label}</span>
+                    <div className={styles.chTrack}>
+                      <div
+                        ref={(el) => {
+                          chBarRefs.current[idx] = el;
+                        }}
+                        className={styles.chFill}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <label className={styles.sliderField}>
+                <div className={styles.sliderTop}>
+                  <span>Pick Sensitivity Gate (lower = more sensitive)</span>
+                  <span className="mono-tabular">{Math.round(threshold * 1000)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.003}
+                  max={0.15}
+                  step={0.002}
+                  value={threshold}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setThreshold(v);
+                    canvasStateRef.current.threshold = v;
+                    updateExercisePrefs('gallop', { threshold: v });
+                    void updateNativeAudioParams({ threshold: v });
+                  }}
+                />
+              </label>
             </div>
-            <input
-              type="range"
-              min={0.003}
-              max={0.15}
-              step={0.002}
-              value={threshold}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setThreshold(v);
-                canvasStateRef.current.threshold = v;
-                updateExercisePrefs('gallop', { threshold: v });
-                void updateNativeAudioParams({ threshold: v });
-              }}
-            />
-          </label>
+          </MobileDisclosure>
         </Card>
 
         <Card className={styles.controlCard}>
@@ -985,87 +1045,95 @@ export function NativeCoreAudioSync({
             onChange={(e) => updateBpm(Number(e.target.value))}
           />
 
-          <div className={styles.calibrateRow}>
-            <span className={styles.calHint}>Skill Ladder</span>
-            <SpeedRampControl
-              config={speedRampConfig}
-              state={speedRampState}
-              bounds={GALLOP_BPM_RAMP_BOUNDS}
-              passNoun="bars"
-              supportsAccuracyGate
-              onChangeConfig={handleChangeSpeedRamp}
-              onResetRamp={handleResetSpeedRamp}
-            />
-          </div>
+          <MobileDisclosure
+            label="Click, Ramp & Cycle"
+            summaryHint={`${clickSubdivision} · ${playBars}/${restBars}`}
+            icon="speed"
+          >
+            <div className={styles.mobileDisclosureStack}>
+              <div className={styles.calibrateRow}>
+                <span className={styles.calHint}>Skill Ladder</span>
+                <SpeedRampControl
+                  config={speedRampConfig}
+                  state={speedRampState}
+                  bounds={GALLOP_BPM_RAMP_BOUNDS}
+                  passNoun="bars"
+                  supportsAccuracyGate
+                  onChangeConfig={handleChangeSpeedRamp}
+                  onResetRamp={handleResetSpeedRamp}
+                />
+              </div>
 
-          <div className={styles.calibrateRow}>
-            <span className={styles.calHint}>Click Subdivision</span>
-            <div className={styles.soundChips} role="radiogroup" aria-label="Metronome click subdivision">
-              {CLICK_SUBDIVISIONS.map((sub) => (
-                <button
-                  key={sub.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={clickSubdivision === sub.value}
-                  title={sub.title}
-                  className={`${styles.soundChip} ${clickSubdivision === sub.value ? styles.soundChipActive : ''}`}
-                  onClick={() => handleClickSubdivisionChange(sub.value)}
-                >
-                  {sub.label}
-                </button>
-              ))}
-            </div>
-          </div>
+              <div className={styles.calibrateRow}>
+                <span className={styles.calHint}>Click Subdivision</span>
+                <div className={styles.soundChips} role="radiogroup" aria-label="Metronome click subdivision">
+                  {CLICK_SUBDIVISIONS.map((sub) => (
+                    <button
+                      key={sub.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={clickSubdivision === sub.value}
+                      title={sub.title}
+                      className={`${styles.soundChip} ${clickSubdivision === sub.value ? styles.soundChipActive : ''}`}
+                      onClick={() => handleClickSubdivisionChange(sub.value)}
+                    >
+                      {sub.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          <div className={styles.calibrateRow}>
-            <span className={styles.calHint}>Play / Rest Cycle</span>
-            <div className={styles.soundChips} role="radiogroup" aria-label="Play and rest bar cycle">
-              {BAR_CYCLE_PRESETS.map((preset) => {
-                const isSelected = playBars === preset.playBars && restBars === preset.restBars;
-                return (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    className={`${styles.soundChip} ${isSelected ? styles.soundChipActive : ''}`}
-                    onClick={() => handleCycleChange(preset.playBars, preset.restBars)}
+              <div className={styles.calibrateRow}>
+                <span className={styles.calHint}>Play / Rest Cycle</span>
+                <div className={styles.soundChips} role="radiogroup" aria-label="Play and rest bar cycle">
+                  {BAR_CYCLE_PRESETS.map((preset) => {
+                    const isSelected = playBars === preset.playBars && restBars === preset.restBars;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        className={`${styles.soundChip} ${isSelected ? styles.soundChipActive : ''}`}
+                        onClick={() => handleCycleChange(preset.playBars, preset.restBars)}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className={styles.cycleCustomRow}>
+                <label className={styles.cycleSelect}>
+                  <span>Play bars</span>
+                  <select
+                    value={playBars}
+                    onChange={(e) => handleCycleChange(Number(e.target.value), restBars)}
                   >
-                    {preset.label}
-                  </button>
-                );
-              })}
+                    {[1, 2, 3, 4, 8].map((n) => (
+                      <option key={n} value={n}>
+                        {n} {n === 1 ? 'bar' : 'bars'}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className={styles.cycleSelect}>
+                  <span>Rest bars</span>
+                  <select
+                    value={restBars}
+                    onChange={(e) => handleCycleChange(playBars, Number(e.target.value))}
+                  >
+                    {[0, 1, 2, 4].map((n) => (
+                      <option key={n} value={n}>
+                        {n === 0 ? 'None (continuous)' : `${n} ${n === 1 ? 'bar' : 'bars'}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
             </div>
-          </div>
-
-          <div className={styles.cycleCustomRow}>
-            <label className={styles.cycleSelect}>
-              <span>Play bars</span>
-              <select
-                value={playBars}
-                onChange={(e) => handleCycleChange(Number(e.target.value), restBars)}
-              >
-                {[1, 2, 3, 4, 8].map((n) => (
-                  <option key={n} value={n}>
-                    {n} {n === 1 ? 'bar' : 'bars'}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={styles.cycleSelect}>
-              <span>Rest bars</span>
-              <select
-                value={restBars}
-                onChange={(e) => handleCycleChange(playBars, Number(e.target.value))}
-              >
-                {[0, 1, 2, 4].map((n) => (
-                  <option key={n} value={n}>
-                    {n === 0 ? 'None (continuous)' : `${n} ${n === 1 ? 'bar' : 'bars'}`}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          </MobileDisclosure>
 
           <div className={styles.transportRow}>
             <Button
@@ -1078,15 +1146,17 @@ export function NativeCoreAudioSync({
             >
               {isPlaying ? 'Stop Sync' : 'Start Sync'}
             </Button>
-            <Button
-              variant={diagRecording ? 'danger' : 'secondary'}
-              size="md"
-              icon={diagRecording ? 'stop_circle' : 'bug_report'}
-              disabled={isConnecting || !engineRunning}
-              onClick={() => void handleToggleDiagnostics()}
-            >
-              {diagRecording ? `Stop Debug (${diagCountdown}s)` : 'Capture 10s Debug'}
-            </Button>
+            {!isPhone && (
+              <Button
+                variant={diagRecording ? 'danger' : 'secondary'}
+                size="md"
+                icon={diagRecording ? 'stop_circle' : 'bug_report'}
+                disabled={isConnecting || !engineRunning}
+                onClick={() => void handleToggleDiagnostics()}
+              >
+                {diagRecording ? `Stop Debug (${diagCountdown}s)` : 'Capture 10s Debug'}
+              </Button>
+            )}
             <Button
               variant={justLogged ? 'primary' : 'secondary'}
               size="md"

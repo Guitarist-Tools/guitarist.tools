@@ -6,6 +6,7 @@ import { formatTuningSummary, type GuitarTuningConfig } from '../../domain/tunin
 import type { CagedShape, ScaleType } from '../../domain/types';
 import { useI18n } from '../../i18n/useI18n';
 import { Card } from '../ui/Primitives';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { ExplorerRadioGroup, type RadioOption } from './ExplorerRadioGroup';
 import { Fretboard, FretboardLegend } from './Fretboard';
 import styles from './FretboardExplorer.module.css';
@@ -94,72 +95,78 @@ export function ClassicCagedExplorer({
         />
       </div>
 
-      <div className={styles.controlBar}>
-        <label className={styles.selectField}>
-          <span>{t('tools.key')}</span>
-          <select
-            value={tools.cagedKeyIndex}
-            onChange={(e) => onUpdateTools({ cagedKeyIndex: Number(e.target.value) })}
-          >
-            {NOTES.map((note, idx) => (
-              <option key={note} value={idx}>
-                {note}
-              </option>
-            ))}
-          </select>
-        </label>
+      <MobileDisclosure
+        label="Key, Scale & Overlays"
+        summaryHint={formatScaleTitle(tools.cagedKeyIndex, tools.cagedScaleType)}
+        icon="tune"
+      >
+        <div className={styles.controlBar}>
+          <label className={styles.selectField}>
+            <span>{t('tools.key')}</span>
+            <select
+              value={tools.cagedKeyIndex}
+              onChange={(e) => onUpdateTools({ cagedKeyIndex: Number(e.target.value) })}
+            >
+              {NOTES.map((note, idx) => (
+                <option key={note} value={idx}>
+                  {note}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <label className={styles.selectField}>
-          <span>{t('tools.scale')}</span>
-          <select
-            value={tools.cagedScaleType}
-            onChange={(e) => onUpdateTools({ cagedScaleType: e.target.value as ScaleType })}
-          >
-            {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
-              <option key={key} value={key}>
-                {SCALE_DEFINITIONS[key].label}
-              </option>
-            ))}
-          </select>
-        </label>
+          <label className={styles.selectField}>
+            <span>{t('tools.scale')}</span>
+            <select
+              value={tools.cagedScaleType}
+              onChange={(e) => onUpdateTools({ cagedScaleType: e.target.value as ScaleType })}
+            >
+              {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
+                <option key={key} value={key}>
+                  {SCALE_DEFINITIONS[key].label}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <button
-          type="button"
-          aria-pressed={tools.cagedLabelMode === 'intervals'}
-          className={`${styles.chip} ${tools.cagedLabelMode === 'intervals' ? styles.chipOn : ''}`}
-          onClick={() =>
-            onUpdateTools({
-              cagedLabelMode: tools.cagedLabelMode === 'notes' ? 'intervals' : 'notes',
-            })
-          }
-        >
-          {tools.cagedLabelMode === 'notes' ? t('tools.notes') : t('tools.intervals')}
-        </button>
-        <button
-          type="button"
-          aria-pressed={tools.cagedShowPentatonic}
-          className={`${styles.chip} ${tools.cagedShowPentatonic ? styles.chipOn : ''}`}
-          onClick={() => onUpdateTools({ cagedShowPentatonic: !tools.cagedShowPentatonic })}
-        >
-          {t('tools.pentatonic')}
-        </button>
-        <button
-          type="button"
-          aria-pressed={tools.cagedShowChord}
-          className={`${styles.chip} ${tools.cagedShowChord ? styles.chipOn : ''}`}
-          onClick={() => onUpdateTools({ cagedShowChord: !tools.cagedShowChord })}
-        >
-          {t('tools.triads')}
-        </button>
-        <button
-          type="button"
-          aria-pressed={tools.cagedShowBluesNote}
-          className={`${styles.chip} ${tools.cagedShowBluesNote ? styles.chipOn : ''}`}
-          onClick={() => onUpdateTools({ cagedShowBluesNote: !tools.cagedShowBluesNote })}
-        >
-          {t('tools.blueNote')}
-        </button>
-      </div>
+          <button
+            type="button"
+            aria-pressed={tools.cagedLabelMode === 'intervals'}
+            className={`${styles.chip} ${tools.cagedLabelMode === 'intervals' ? styles.chipOn : ''}`}
+            onClick={() =>
+              onUpdateTools({
+                cagedLabelMode: tools.cagedLabelMode === 'notes' ? 'intervals' : 'notes',
+              })
+            }
+          >
+            {tools.cagedLabelMode === 'notes' ? t('tools.notes') : t('tools.intervals')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={tools.cagedShowPentatonic}
+            className={`${styles.chip} ${tools.cagedShowPentatonic ? styles.chipOn : ''}`}
+            onClick={() => onUpdateTools({ cagedShowPentatonic: !tools.cagedShowPentatonic })}
+          >
+            {t('tools.pentatonic')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={tools.cagedShowChord}
+            className={`${styles.chip} ${tools.cagedShowChord ? styles.chipOn : ''}`}
+            onClick={() => onUpdateTools({ cagedShowChord: !tools.cagedShowChord })}
+          >
+            {t('tools.triads')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={tools.cagedShowBluesNote}
+            className={`${styles.chip} ${tools.cagedShowBluesNote ? styles.chipOn : ''}`}
+            onClick={() => onUpdateTools({ cagedShowBluesNote: !tools.cagedShowBluesNote })}
+          >
+            {t('tools.blueNote')}
+          </button>
+        </div>
+      </MobileDisclosure>
 
       <Fretboard
         getNote={cagedGetNote}

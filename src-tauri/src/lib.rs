@@ -1,19 +1,39 @@
 mod audio;
 mod audio_decode;
 mod dropped_files;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod jam;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+mod mobile_stubs;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod models_manager;
 mod portable;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod python_env;
 mod recording;
 mod recording_audio;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod runtime_pack;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod sidecars;
 mod storage;
+mod sync;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod tone3000;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod tracks;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod uv_bootstrap;
 mod webview_debug;
+
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use mobile_stubs as jam;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use mobile_stubs as models_manager;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use mobile_stubs as tone3000;
+#[cfg(any(target_os = "ios", target_os = "android"))]
+use mobile_stubs as tracks;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,6 +51,9 @@ use models_manager::{LocalModelStatus, StandaloneEnvironmentSummary};
 use recording::{RecordingSaveResult, RecordingSessionStart, VideoRecordingManager};
 use recording_audio::{PlayAlongAudioCapture, PlayAlongCaptureInfo};
 use storage::{DesktopStorage, DesktopStorageInfo};
+use sync::rig_assets::{RemoteRigSummary, RigAssetEntry, RigAssetPayload};
+use sync::server::RemoteSongSummary;
+use sync::{DeviceSyncManager, DeviceSyncStatus, TwoWaySyncResult};
 use tauri::{AppHandle, Manager, RunEvent, State};
 use tracks::{TracksEngineManager, TracksEngineStatus};
 
@@ -212,10 +235,24 @@ fn open_url_in_system_browser(url: &str) -> Result<(), String> {
             .status()
     };
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    ))]
     let status = std::process::Command::new("xdg-open")
         .arg(safe_url)
         .status();
+
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let status: std::io::Result<std::process::ExitStatus> = {
+        let _ = safe_url;
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "External browser launch is handled by the mobile OS webview",
+        ))
+    };
 
     match status {
         Ok(exit) if exit.success() => Ok(()),
@@ -677,6 +714,223 @@ async fn stop_jam_session(
         .map_err(|e| format!("Failed to stop AI Jam session: {e}"))
 }
 
+// ---------------------------------------------------------------------------
+// Two-Way LAN Device Pairing & Sync (Desktop <-> iPhone / Android)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn get_device_sync_status(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.status(&storage))
+        .await
+        .map_err(|e| format!("Failed reading device sync status: {e}"))
+}
+
+#[tauri::command]
+async fn start_device_pairing_server(
+    app: AppHandle,
+    storage: State<'_, Arc<DesktopStorage>>,
+    tracks_mgr: State<'_, Arc<TracksEngineManager>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let tracks_mgr = Arc::clone(tracks_mgr.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.start_pairing_server(&app, &storage, &tracks_mgr)
+    })
+    .await
+    .map_err(|e| format!("Failed starting pairing server: {e}"))?
+}
+
+#[tauri::command]
+async fn stop_device_pairing_server(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.stop_pairing_server(&storage))
+        .await
+        .map_err(|e| format!("Failed stopping pairing server: {e}"))
+}
+
+#[tauri::command]
+async fn pair_with_desktop(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    host_port: String,
+    pin: String,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.pair_with_desktop(&storage, &host_port, &pin)
+    })
+    .await
+    .map_err(|e| format!("Device pairing failed: {e}"))?
+}
+
+#[tauri::command]
+async fn unpair_desktop(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.unpair_desktop(&storage))
+        .await
+        .map_err(|e| format!("Device unpair failed: {e}"))?
+}
+
+#[tauri::command]
+async fn sync_progress_two_way(
+    app: AppHandle,
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+) -> Result<TwoWaySyncResult, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.sync_progress_two_way(&app, &storage))
+        .await
+        .map_err(|e| format!("Two-way sync failed: {e}"))?
+}
+
+#[tauri::command]
+async fn list_remote_songs(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+) -> Result<Vec<RemoteSongSummary>, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.list_remote_songs(&storage))
+        .await
+        .map_err(|e| format!("Failed listing remote songs: {e}"))?
+}
+
+#[tauri::command]
+async fn download_remote_song(
+    app: AppHandle,
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    job_id: String,
+) -> Result<serde_json::Value, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.download_remote_song(&app, &storage, &job_id)
+    })
+    .await
+    .map_err(|e| format!("Song download failed: {e}"))?
+}
+
+#[tauri::command]
+async fn delete_synced_song(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    job_id: String,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.remove_synced_song(&storage, &job_id))
+        .await
+        .map_err(|e| format!("Delete synced song failed: {e}"))?
+}
+
+#[tauri::command]
+async fn list_remote_rigs(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+) -> Result<Vec<RemoteRigSummary>, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || sync_mgr.list_remote_rigs(&storage))
+        .await
+        .map_err(|e| format!("Failed listing remote rigs: {e}"))?
+}
+
+#[tauri::command]
+async fn download_remote_rig(
+    app: AppHandle,
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    rig_id: String,
+) -> Result<RemoteRigSummary, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.download_remote_rig(&app, &storage, &rig_id)
+    })
+    .await
+    .map_err(|e| format!("Rig download failed: {e}"))?
+}
+
+#[tauri::command]
+async fn upsert_local_rig_asset(
+    storage: State<'_, Arc<DesktopStorage>>,
+    id: String,
+    kind: String,
+    name: String,
+    data_base64: String,
+    tone3000: Option<serde_json::Value>,
+) -> Result<RigAssetEntry, String> {
+    let storage = Arc::clone(storage.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync::rig_assets::upsert_local_rig_asset(
+            &storage,
+            &id,
+            &kind,
+            &name,
+            &data_base64,
+            tone3000,
+        )
+    })
+    .await
+    .map_err(|e| format!("Failed storing rig asset: {e}"))?
+}
+
+#[tauri::command]
+async fn delete_local_rig_asset(
+    storage: State<'_, Arc<DesktopStorage>>,
+    id: String,
+    kind: String,
+) -> Result<(), String> {
+    let storage = Arc::clone(storage.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync::rig_assets::delete_local_rig_asset(&storage, &id, &kind)
+    })
+    .await
+    .map_err(|e| format!("Failed deleting rig asset: {e}"))?
+}
+
+#[tauri::command]
+async fn list_local_rig_assets(
+    storage: State<'_, Arc<DesktopStorage>>,
+) -> Result<Vec<RigAssetEntry>, String> {
+    let storage = Arc::clone(storage.inner());
+    tauri::async_runtime::spawn_blocking(move || sync::rig_assets::load_rig_asset_index(&storage))
+        .await
+        .map_err(|e| format!("Failed listing rig assets: {e}"))
+}
+
+#[tauri::command]
+async fn read_local_rig_asset(
+    storage: State<'_, Arc<DesktopStorage>>,
+    id: String,
+    kind: String,
+) -> Result<Option<RigAssetPayload>, String> {
+    let storage = Arc::clone(storage.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync::rig_assets::read_local_rig_asset(&storage, &id, &kind)
+    })
+    .await
+    .map_err(|e| format!("Failed reading rig asset: {e}"))?
+}
+
 #[cfg(all(target_os = "linux", webkit_needs_dmabuf_workaround))]
 fn configure_webkit_rendering() {
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
@@ -706,6 +960,8 @@ pub fn run() {
     let tracks_manager_for_exit = Arc::clone(&tracks_manager);
     let jam_manager = Arc::new(JamEngineManager::new());
     let jam_manager_for_exit = Arc::clone(&jam_manager);
+    let sync_manager = Arc::new(DeviceSyncManager::new());
+    let sync_manager_for_exit = Arc::clone(&sync_manager);
     let recording_manager = Arc::new(VideoRecordingManager::new());
     let recording_manager_for_exit = Arc::clone(&recording_manager);
     let tone3000_manager = Arc::new(tone3000::Tone3000Manager::new());
@@ -727,6 +983,7 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            let _ = rig_core::mobile_audio::configure_playback_session();
             let config_dir = app
                 .path()
                 .app_config_dir()
@@ -742,13 +999,18 @@ pub fn run() {
             )?);
             app.manage(Arc::clone(&storage));
 
-            // Pre-warm the local Songs sidecar in the background at app launch so opening Songs is instant.
-            let boot_handle = app.handle().clone();
-            let boot_storage = Arc::clone(&storage);
-            let boot_tracks = Arc::clone(&tracks_manager_for_boot);
-            std::thread::spawn(move || {
-                let _ = boot_tracks.ensure_started(&boot_handle, &boot_storage);
-            });
+            // Pre-warm the local Songs sidecar in the background on desktop so opening Songs is instant.
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            {
+                let boot_handle = app.handle().clone();
+                let boot_storage = Arc::clone(&storage);
+                let boot_tracks = Arc::clone(&tracks_manager_for_boot);
+                std::thread::spawn(move || {
+                    let _ = boot_tracks.ensure_started(&boot_handle, &boot_storage);
+                });
+            }
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            let _ = &tracks_manager_for_boot;
             Ok(())
         })
         .manage(Arc::new(CoreAudioEngine::new()))
@@ -758,6 +1020,7 @@ pub fn run() {
         .manage(play_along_capture)
         .manage(tracks_manager)
         .manage(jam_manager)
+        .manage(sync_manager)
         .manage(dropped_files)
         .invoke_handler(tauri::generate_handler![
             list_audio_devices,
@@ -826,6 +1089,21 @@ pub fn run() {
             update_jam_params,
             reset_jam_context,
             stop_jam_session,
+            get_device_sync_status,
+            start_device_pairing_server,
+            stop_device_pairing_server,
+            pair_with_desktop,
+            unpair_desktop,
+            sync_progress_two_way,
+            list_remote_songs,
+            download_remote_song,
+            delete_synced_song,
+            list_remote_rigs,
+            download_remote_rig,
+            upsert_local_rig_asset,
+            delete_local_rig_asset,
+            list_local_rig_assets,
+            read_local_rig_asset,
         ])
         .build(context)
     {
@@ -844,11 +1122,16 @@ pub fn run() {
             &recording_manager_for_exit,
             &tracks_manager_for_exit,
             &jam_manager_for_exit,
+            &sync_manager_for_exit,
             &tone3000_manager_for_exit,
         );
     });
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Coordinates clean shutdown across all managed desktop/mobile subsystems"
+)]
 fn handle_run_event(
     event: RunEvent,
     dropped_files: &DroppedFilesAllowlist,
@@ -856,6 +1139,7 @@ fn handle_run_event(
     recording_manager: &VideoRecordingManager,
     tracks_manager: &TracksEngineManager,
     jam_manager: &JamEngineManager,
+    sync_manager: &DeviceSyncManager,
     tone3000_manager: &tone3000::Tone3000Manager,
 ) {
     match event {
@@ -874,6 +1158,7 @@ fn handle_run_event(
             recording_manager.cancel_all();
             tracks_manager.stop();
             jam_manager.stop(true);
+            sync_manager.shutdown();
             tone3000_manager.cancel_sign_in();
         }
         _ => {}

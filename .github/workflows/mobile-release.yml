@@ -1,0 +1,100 @@
+name: Build Mobile Apps (iOS & Android)
+
+on:
+  push:
+    branches:
+      - mobile
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Build iOS App (CoreAudio Low-Latency)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - name: Install Rust iOS targets
+        run: |
+          rustup show active-toolchain
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - name: Install frontend dependencies & build web assets
+        run: npm ci && npm run build
+      - name: Verify iOS Rust library compilation
+        run: |
+          cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios --lib
+          cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios-sim --lib
+      - name: Build iOS Simulator .app bundle
+        run: |
+          brew install xcodegen
+          mkdir -p src-tauri/gen/apple/Externals src-tauri/gen/apple/assets
+          (cd src-tauri/gen/apple && xcodegen generate)
+          xcodebuild \
+            -project src-tauri/gen/apple/guitarist-tools-desktop.xcodeproj \
+            -scheme guitarist-tools-desktop_iOS \
+            -configuration debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath src-tauri/gen/apple/build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guitarist-tools-ios-sim
+          path: src-tauri/gen/apple/build/DerivedData/Build/Products/debug-iphonesimulator/Guitarist Tools.app
+          if-no-files-found: error
+
+  build-android:
+    name: Build Android APK & AAB (AAudio Low-Latency)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Configure Android SDK, NDK & Rust Android targets
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "::error::Could not locate sdkmanager under $SDK_ROOT/cmdline-tools"
+            exit 1
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          rustup show active-toolchain
+          rustup target add aarch64-linux-android
+      - name: Install frontend dependencies & build web assets
+        run: npm ci && npm run build
+      - name: Build Android APK & AAB
+        run: npx tauri android build --apk --aab --target aarch64 --ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guitarist-tools-android
+          path: |
+            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+            src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error

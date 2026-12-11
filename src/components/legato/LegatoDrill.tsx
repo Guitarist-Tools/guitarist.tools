@@ -353,7 +353,7 @@ export function LegatoDrill({
           <div className={styles.actionGroup}>
             <button
               type="button"
-              className={`${styles.toolBtn} ${listenEnabled ? styles.toolBtnPrimary : ''}`}
+              className={`${styles.toolBtn} ${!listenEnabled ? styles.toolBtnPrimary : styles.toolBtnActive}`}
               aria-pressed={listenEnabled}
               onClick={() => {
                 primeLivePitchAudioContext();
@@ -361,7 +361,7 @@ export function LegatoDrill({
               }}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
-                {listenEnabled ? 'mic' : 'mic_off'}
+                {listenEnabled ? 'graphic_eq' : 'mic'}
               </span>
               <span>
                 {pitch.isConnecting

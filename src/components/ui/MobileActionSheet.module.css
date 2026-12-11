@@ -1,0 +1,236 @@
+@layer components {
+  .sheet {
+    position: fixed;
+    inset-block: auto 0;
+    inset-inline: 0;
+    margin: 0;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    max-block-size: min(85dvh, 40rem);
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-primary);
+    overflow: hidden;
+  }
+
+  .sheet[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sheet::backdrop {
+    background: var(--backdrop-scrim);
+    backdrop-filter: blur(4px);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  .panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    max-block-size: min(85dvh, 40rem);
+    background: var(--surface-panel);
+    border-block-start: 1px solid var(--border-strong);
+    border-start-start-radius: var(--radius-lg);
+    border-start-end-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    padding-inline: max(var(--space-3), env(safe-area-inset-left, 0px))
+      max(var(--space-3), env(safe-area-inset-right, 0px));
+    overflow: hidden;
+  }
+
+  .handleBar {
+    display: flex;
+    justify-content: center;
+    flex-shrink: 0;
+    padding-block: var(--space-2) var(--space-1);
+  }
+
+  .handlePill {
+    inline-size: 2.25rem;
+    block-size: 0.24rem;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-shrink: 0;
+    padding: var(--space-1) var(--space-1) var(--space-2);
+    border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .scrollBody {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding-block-end: max(var(--space-6), calc(env(safe-area-inset-bottom, 0px) + var(--space-4)));
+  }
+
+  .title {
+    flex: 1;
+    min-inline-size: 0;
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .closeBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    padding: 0;
+    inline-size: 44px;
+    block-size: 44px;
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    border-radius: var(--radius-sm);
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    --icon-size: 1.25rem;
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .closeBtn:hover {
+      background: var(--surface-elevated);
+      color: var(--text-primary);
+    }
+
+    .actionRow:hover:not(:disabled) {
+      background: var(--surface-elevated);
+    }
+  }
+
+  .actionList {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-block: var(--space-2);
+  }
+
+  .actionRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    inline-size: 100%;
+    min-block-size: 48px;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--text-primary);
+    text-align: start;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .actionRow:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .actionActive {
+    background: color-mix(in oklab, var(--accent-primary) 12%, transparent);
+    border-color: color-mix(in oklab, var(--accent-primary) 35%, transparent);
+  }
+
+  .actionAccent {
+    color: var(--accent-primary);
+  }
+
+  .actionDanger {
+    color: var(--status-danger);
+  }
+
+  .actionIcon {
+    --icon-size: 1.25rem;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+
+  .actionActive .actionIcon,
+  .actionAccent .actionIcon {
+    color: var(--accent-primary);
+  }
+
+  .actionDanger .actionIcon {
+    color: var(--status-danger);
+  }
+
+  .actionCopy {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .actionLabel {
+    font-size: var(--text-base);
+    font-weight: var(--weight-medium);
+    line-height: 1.25;
+  }
+
+  .actionSub {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.3;
+  }
+
+  .activeCheck {
+    --icon-size: 1.1rem;
+    color: var(--accent-primary);
+    flex-shrink: 0;
+  }
+
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-block: var(--space-3) var(--space-1);
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .sheet {
+      inset-inline: auto;
+      inset-inline-start: 50%;
+      transform: translateX(-50%);
+      max-inline-size: min(36rem, 88vw);
+      max-block-size: 92dvh;
+    }
+
+    .panel {
+      max-block-size: 92dvh;
+    }
+
+    .scrollBody {
+      padding-block-end: max(var(--space-4), calc(env(safe-area-inset-bottom, 0px) + var(--space-2)));
+    }
+
+    .actionList {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-1);
+    }
+
+    .actionRow {
+      min-block-size: max(42px, var(--target-size));
+      padding: var(--space-1) var(--space-2);
+    }
+  }
+}

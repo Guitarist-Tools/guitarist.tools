@@ -5,10 +5,12 @@ import {
   resolveMatchingDeviceValue,
 } from '../../audio/audioDeviceFormatting';
 import {
+  clampMonitorGain,
   hydrateNativeAudioPrefsFromDesktop,
   listNativeAudioDevices,
   loadNativeAudioPrefs,
   saveNativeAudioPrefs,
+  updateNativeAudioParams,
   type NativeAudioDeviceList,
   type NativeAudioPreferences,
 } from '../../audio/nativeRhythmBridge';
@@ -73,6 +75,12 @@ export function AudioInterfaceSettingsCard() {
       saveNativeAudioPrefs(next);
       return next;
     });
+    if (patch.monitorEnabled !== undefined || patch.monitorGain !== undefined) {
+      void updateNativeAudioParams({
+        ...(patch.monitorEnabled !== undefined ? { monitorEnabled: patch.monitorEnabled } : {}),
+        ...(patch.monitorGain !== undefined ? { monitorGain: patch.monitorGain } : {}),
+      }).catch(() => {});
+    }
   };
 
   return (
@@ -161,6 +169,49 @@ export function AudioInterfaceSettingsCard() {
             <option value="ch4">Ch 4 Only</option>
           </select>
         </label>
+      </div>
+
+      <div className={styles.monitorBox}>
+        <div className={styles.rowBetween}>
+          <div>
+            <h3 className={styles.monitorTitle}>Guitar Headphone Monitor (Exercises)</h3>
+            <p className={styles.sectionSub}>
+              Sends low-latency dry guitar audio to your headphones during exercises. Enable for USB
+              interfaces without hardware headphone monitoring (e.g. iRig USB); leave off with amp
+              modelers (Fractal, Helix) or speakers to prevent doubling or feedback.
+            </p>
+          </div>
+          <label className={styles.toggleControl}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.monitorEnabled}
+              aria-label="Enable guitar headphone monitor during exercises"
+              className={`${styles.switchBtn} ${prefs.monitorEnabled ? styles.switchBtnOn : ''}`}
+              onClick={() => updatePref({ monitorEnabled: !prefs.monitorEnabled })}
+            >
+              <span className={styles.switchThumb} aria-hidden="true" />
+            </button>
+            <span>{prefs.monitorEnabled ? 'On' : 'Off'}</span>
+          </label>
+        </div>
+
+        {prefs.monitorEnabled && (
+          <label className={styles.monitorGainRow}>
+            <span>Monitor Gain</span>
+            <input
+              type="range"
+              min={0}
+              max={2}
+              step={0.05}
+              value={prefs.monitorGain}
+              aria-label="Guitar headphone monitor gain"
+              aria-valuetext={`${Math.round(prefs.monitorGain * 100)}%`}
+              onChange={(e) => updatePref({ monitorGain: clampMonitorGain(Number(e.target.value)) })}
+            />
+            <span className="mono-tabular">{Math.round(prefs.monitorGain * 100)}%</span>
+          </label>
+        )}
       </div>
 
       {hasAdvancedAudioDevices(devices) && (

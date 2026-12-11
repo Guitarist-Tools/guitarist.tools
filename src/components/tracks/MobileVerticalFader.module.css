@@ -1,0 +1,272 @@
+@layer components {
+  .channel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    flex: 1 0 3.35rem;
+    min-inline-size: 3.15rem;
+    max-inline-size: 5.5rem;
+    block-size: 100%;
+    padding: 0.5rem 0.25rem 0.45rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: color-mix(in oklab, var(--surface-panel) 90%, var(--surface-sunken));
+    transition: border-color var(--duration-fast) var(--ease-standard),
+      opacity var(--duration-fast) var(--ease-standard);
+  }
+
+  .channelSolo {
+    border-color: color-mix(in oklab, var(--stem-accent) 60%, var(--border-subtle));
+    background: color-mix(in oklab, var(--stem-accent) 8%, var(--surface-panel));
+  }
+
+  .channelDimmed {
+    opacity: 0.55;
+  }
+
+  .pctReadout {
+    font-size: 0.64rem;
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0.02em;
+    color: var(--text-muted);
+    line-height: 1;
+  }
+
+  .faderTrackWrap {
+    --thumb-w: 1.8rem;
+    --thumb-h: 1rem;
+    position: relative;
+    flex: 1;
+    min-block-size: 6.5rem;
+    inline-size: 100%;
+    margin-block-end: 0.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .faderRail {
+    position: relative;
+    inline-size: 0.48rem;
+    block-size: 100%;
+    border-radius: 999px;
+    background: var(--surface-sunken);
+    box-shadow: inset 0 0 0 1px var(--border-subtle);
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .faderFill {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    block-size: calc(var(--thumb-h) / 2 + (100% - var(--thumb-h)) * var(--fill-ratio, 0.6667));
+    border-radius: 999px;
+    background: linear-gradient(
+      to top,
+      color-mix(in oklab, var(--stem-accent) 72%, transparent),
+      var(--stem-accent)
+    );
+    transition: opacity 80ms ease;
+  }
+
+  .faderFillEmpty {
+    block-size: 0;
+    opacity: 0;
+  }
+
+  .unityMark {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: calc(var(--thumb-h) / 2 + (100% - var(--thumb-h)) * 0.6667);
+    block-size: 1.5px;
+    background: color-mix(in oklab, var(--text-primary) 34%, transparent);
+  }
+
+  .faderThumb {
+    position: absolute;
+    inset-inline-start: 50%;
+    inset-block-end: calc(var(--thumb-h) / 2 + (100% - var(--thumb-h)) * var(--thumb-ratio, 0.6667));
+    inline-size: var(--thumb-w);
+    block-size: var(--thumb-h);
+    transform: translate(-50%, 50%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    border: 2px solid var(--stem-accent);
+    background: var(--surface-elevated);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.42);
+    pointer-events: none;
+    transition: border-color var(--duration-fast) ease;
+  }
+
+  .faderThumbMuted {
+    border-color: var(--border-strong);
+  }
+
+  .faderThumbLine {
+    inline-size: 60%;
+    block-size: 1.5px;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--text-primary) 45%, transparent);
+  }
+
+  /* Invisible full-strip native range input for accessible keyboard & touch drag */
+  .verticalRange {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    min-block-size: 100%;
+    margin: 0;
+    padding: 0;
+    opacity: 0;
+    appearance: none;
+    writing-mode: vertical-lr;
+    direction: rtl;
+    cursor: ns-resize;
+    touch-action: none;
+  }
+
+  .verticalRange::-webkit-slider-runnable-track {
+    block-size: 100%;
+    inline-size: 100%;
+    margin: 0;
+  }
+
+  .verticalRange::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
+    inline-size: 2rem;
+    block-size: 2rem;
+  }
+
+  .faderTrackWrap:has(.verticalRange:focus-visible) .faderThumb {
+    outline: 2px solid var(--stem-accent);
+    outline-offset: 2px;
+  }
+
+  .muteIconBtn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2.35rem;
+    block-size: 2.35rem;
+    min-inline-size: 2.35rem;
+    min-block-size: 2.35rem;
+    padding: 0;
+    border-radius: 999px;
+    border: 1.5px solid color-mix(in oklab, var(--stem-accent, var(--accent-primary)) 55%, var(--border-subtle));
+    background: color-mix(in oklab, var(--stem-accent, var(--accent-primary)) 14%, var(--surface-elevated));
+    color: color-mix(in oklab, var(--stem-accent, var(--accent-primary)) 72%, var(--text-primary));
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 80ms ease, background-color var(--duration-fast) ease;
+  }
+
+  /* Invisible hit-area expansion to preserve >= 44px touch ergonomics without stretching the circle */
+  .muteIconBtn::after,
+  .soloBtn::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+  }
+
+  .muteIconBtn:active {
+    transform: scale(0.92);
+  }
+
+  .muteIconBtn :global(.material-symbols-outlined) {
+    --icon-size: 1.15rem;
+  }
+
+  .muteIconBtnMuted {
+    border-color: var(--border-subtle);
+    background: var(--surface-sunken);
+    color: var(--text-muted);
+  }
+
+  .stemLabel {
+    font-size: 0.68rem;
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+    line-height: 1.1;
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .soloBtn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2.25rem;
+    block-size: 1.9rem;
+    min-inline-size: 2.25rem;
+    min-block-size: 1.9rem;
+    padding: 0;
+    border-radius: var(--radius-xs);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-sunken);
+    color: var(--text-muted);
+    font-size: 0.68rem;
+    font-weight: var(--weight-bold);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .soloBtnActive {
+    border-color: var(--stem-accent, var(--accent-primary));
+    background: var(--stem-accent, var(--accent-primary));
+    color: #09090b;
+  }
+
+  @media (max-width: 400px) {
+    .channel {
+      flex: 1 0 2.95rem;
+      min-inline-size: 2.85rem;
+      padding: 0.4rem 0.18rem 0.4rem;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .channel {
+      gap: 0.24rem;
+      padding: 0.35rem 0.2rem 0.3rem;
+      flex: 1 1 0;
+      min-inline-size: 2.8rem;
+      max-inline-size: 7.5rem;
+    }
+
+    .faderTrackWrap {
+      --thumb-w: 1.65rem;
+      --thumb-h: 0.88rem;
+      min-block-size: 4.2rem;
+      margin-block-end: 0.15rem;
+    }
+
+    .muteIconBtn {
+      inline-size: 2rem;
+      block-size: 2rem;
+      min-inline-size: 2rem;
+      min-block-size: 2rem;
+    }
+
+    .muteIconBtn :global(.material-symbols-outlined) {
+      --icon-size: 1rem;
+    }
+
+    .soloBtn {
+      inline-size: 1.9rem;
+      block-size: 1.4rem;
+      min-inline-size: 1.9rem;
+      min-block-size: 1.4rem;
+    }
+  }
+}

@@ -8,6 +8,7 @@
   }
 
   .popover {
+    inset: auto;
     margin: 0;
     padding: 0;
     border: 1px solid var(--border-strong);
@@ -16,8 +17,10 @@
     color: var(--text-primary);
     box-shadow: var(--shadow-lg);
     min-inline-size: 13.5rem;
-    max-inline-size: 18rem;
-    overflow: hidden;
+    max-inline-size: min(18rem, calc(100vi - 1rem));
+    max-block-size: min(76dvh, calc(100dvb - 1rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
     position-area: block-end span-inline-end;
     position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
   }
@@ -62,13 +65,17 @@
   }
 
   .item :global(.material-symbols-outlined) {
-    font-size: 1rem;
+    --icon-size: 1rem;
     color: var(--text-secondary);
   }
 
-  .item:hover,
+  .item:hover {
+    background: color-mix(in oklab, var(--text-primary) 8%, transparent);
+  }
+
   .item:focus-visible {
-    outline: none;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
     background: color-mix(in oklab, var(--text-primary) 8%, transparent);
   }
 
@@ -145,7 +152,7 @@
   }
 
   .artworkFallbackIcon {
-    font-size: 2rem;
+    --icon-size: 2rem;
     opacity: 0.65;
   }
 

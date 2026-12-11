@@ -78,8 +78,8 @@
 
   .columnHeader {
     display: grid;
-    grid-template-columns: minmax(20rem, 2.6fr) minmax(13rem, 1.3fr) minmax(9.5rem, 0.9fr) minmax(8rem, 0.8fr) 10.25rem;
-    gap: var(--space-4);
+    grid-template-columns: minmax(14rem, 2.4fr) minmax(10.5rem, 1.25fr) minmax(7.5rem, 0.9fr) minmax(6.75rem, 0.8fr) 9.5rem;
+    gap: var(--space-3);
     align-items: center;
     padding: var(--space-2) var(--space-4);
     border-block-end: 1px solid var(--border-subtle);
@@ -104,8 +104,8 @@
 
   .trackRow {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 10.25rem;
-    gap: var(--space-4);
+    grid-template-columns: minmax(0, 1fr) 9.5rem;
+    gap: var(--space-3);
     align-items: center;
     padding-inline-end: var(--space-4);
     transition: background-color var(--duration-fast) var(--ease-standard);
@@ -121,8 +121,8 @@
 
   .trackOpenBtn {
     display: grid;
-    grid-template-columns: minmax(20rem, 2.6fr) minmax(13rem, 1.3fr) minmax(9.5rem, 0.9fr) minmax(8rem, 0.8fr);
-    gap: var(--space-4);
+    grid-template-columns: minmax(14rem, 2.4fr) minmax(10.5rem, 1.25fr) minmax(7.5rem, 0.9fr) minmax(6.75rem, 0.8fr);
+    gap: var(--space-3);
     align-items: center;
     padding: var(--space-3) 0 var(--space-3) var(--space-4);
     text-align: start;

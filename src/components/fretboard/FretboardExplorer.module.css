@@ -268,4 +268,56 @@
     background: var(--surface-sunken);
     border: 1.5px dashed var(--border-strong);
   }
+
+  .mobileControlsStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .mobileCategoryWrap {
+    display: none;
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .explorerCard {
+      gap: var(--space-2);
+    }
+
+    .explorerTitle {
+      font-size: var(--text-lg);
+    }
+
+    .desktopCategoryWrap {
+      display: none;
+    }
+
+    .mobileCategoryWrap {
+      display: flex;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .explorerSub,
+    .tierLegend {
+      display: none;
+    }
+
+    .explorerTop {
+      gap: var(--space-2);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .shapeBtn,
+    .degreeChip {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+    }
+
+    .rangeInputs select {
+      min-block-size: var(--target-size);
+      block-size: auto;
+    }
+  }
 }

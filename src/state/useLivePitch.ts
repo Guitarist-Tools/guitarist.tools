@@ -7,10 +7,12 @@ import {
   getAudioDeviceDisplayName,
 } from '../audio/audioDeviceFormatting';
 import { getDefaultNativeBufferFrames } from '../audio/nativeBufferDefaults';
+import { stopSharedSongLiveRig } from '../audio/liveSongRigController';
 import { deriveAudioInputConfig } from '../domain/dspConfig';
 import { NOTES } from '../domain/music';
 import { PracticeContext } from './practiceContext';
 import {
+  clampMonitorGain,
   hydrateNativeAudioPrefsFromDesktop,
   isTauriRuntime,
   listNativeAudioDevices,
@@ -19,6 +21,7 @@ import {
   startNativeAudioEngine,
   stopNativeAudioEngine,
   subscribeNativeAudioEvents,
+  subscribeNativeAudioPrefs,
   updateNativeAudioParams,
 } from '../audio/nativeRhythmBridge';
 import { tunerEngine } from '../audio/tunerEngine';
@@ -48,8 +51,13 @@ export interface LivePitchState {
   selectedDeviceId: string;
   channelMode: string;
   channelOptions: readonly LivePitchChannelOption[];
+  canMonitor: boolean;
+  monitorEnabled: boolean;
+  monitorGain: number;
   selectDevice: (deviceId: string) => void;
   setChannelMode: (mode: string) => void;
+  setMonitorEnabled: (enabled: boolean) => void;
+  setMonitorGain: (gain: number) => void;
   retry: () => void;
 }
 
@@ -74,6 +82,9 @@ interface LivePitchDataState {
   selectedDeviceId: string;
   channelMode: string;
   channelOptions: readonly LivePitchChannelOption[];
+  canMonitor: boolean;
+  monitorEnabled: boolean;
+  monitorGain: number;
 }
 
 const IDLE_DATA: LivePitchDataState = {
@@ -91,6 +102,9 @@ const IDLE_DATA: LivePitchDataState = {
   selectedDeviceId: '',
   channelMode: 'auto',
   channelOptions: [],
+  canMonitor: false,
+  monitorEnabled: false,
+  monitorGain: 1,
 };
 
 const NATIVE_CHANNEL_OPTIONS: readonly LivePitchChannelOption[] = [
@@ -199,6 +213,39 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
     tunerEngine.setChannelMode(mode as WebInputChannelMode);
   }, []);
 
+  const setMonitorEnabled = useCallback((nextEnabled: boolean) => {
+    saveNativeAudioPrefs({ monitorEnabled: nextEnabled });
+    setState((prev) => ({ ...prev, monitorEnabled: nextEnabled }));
+    if (isTauriRuntime() && !usingWebFallbackRef.current) {
+      void updateNativeAudioParams({ monitorEnabled: nextEnabled }).catch(() => {});
+    }
+  }, []);
+
+  const setMonitorGain = useCallback((gain: number) => {
+    const clamped = clampMonitorGain(gain);
+    saveNativeAudioPrefs({ monitorGain: clamped });
+    setState((prev) => ({ ...prev, monitorGain: clamped }));
+    if (isTauriRuntime() && !usingWebFallbackRef.current) {
+      void updateNativeAudioParams({ monitorGain: clamped }).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    return subscribeNativeAudioPrefs((prefs) => {
+      setState((prev) =>
+        prev.monitorEnabled === prefs.monitorEnabled && prev.monitorGain === prefs.monitorGain
+          ? prev
+          : { ...prev, monitorEnabled: prefs.monitorEnabled, monitorGain: prefs.monitorGain },
+      );
+      if (enabled && isTauriRuntime() && !usingWebFallbackRef.current) {
+        void updateNativeAudioParams({
+          monitorEnabled: prefs.monitorEnabled,
+          monitorGain: prefs.monitorGain,
+        }).catch(() => {});
+      }
+    });
+  }, [enabled]);
+
   const retry = useCallback(() => {
     primeLivePitchAudioContext();
     if (isTauriRuntime() && !usingWebFallbackRef.current) {
@@ -252,6 +299,9 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           selectedDeviceId: snap.selectedDeviceId,
           channelMode: snap.channelMode,
           channelOptions,
+          canMonitor: false,
+          monitorEnabled: false,
+          monitorGain: 1,
         });
       };
 
@@ -395,6 +445,8 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           unsubEvents = unsub;
 
           const activeDsp = dspConfigRef.current;
+          await stopSharedSongLiveRig();
+          if (cancelled) return;
           nativeStartRequested = true;
           const status = await startNativeAudioEngine({
             inputDevice: recIn,
@@ -408,6 +460,8 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             pitchWindowMs: activeDsp.pitchWindowMs,
             minPitchHz: activeDsp.minPitchHz,
             onsetProfile: activeDsp.onsetProfile,
+            monitorEnabled: prefs.monitorEnabled,
+            monitorGain: prefs.monitorGain,
           });
           if (cancelled) return;
 
@@ -430,6 +484,9 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             selectedDeviceId: recIn ?? '',
             channelMode: chMode,
             channelOptions,
+            canMonitor: true,
+            monitorEnabled: status.monitorEnabled ?? prefs.monitorEnabled,
+            monitorGain: status.monitorGain ?? prefs.monitorGain,
           }));
         } catch (nativeErr) {
           if (cancelled) return;
@@ -476,6 +533,8 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
     ...active,
     selectDevice,
     setChannelMode,
+    setMonitorEnabled,
+    setMonitorGain,
     retry,
   };
 }

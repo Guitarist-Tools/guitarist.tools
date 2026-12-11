@@ -91,6 +91,8 @@
   .cell {
     inline-size: 0.82rem;
     block-size: 0.82rem;
+    min-inline-size: 0;
+    min-block-size: 0;
     border-radius: 3px;
     border: 1px solid var(--border-subtle);
     background: var(--surface-sunken);

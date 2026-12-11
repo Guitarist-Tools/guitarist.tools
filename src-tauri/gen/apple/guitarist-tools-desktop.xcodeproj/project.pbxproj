@@ -1,0 +1,574 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		11305C139824E3A0F76EAF7B /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 1EEC45A96B808D3F76C29097 /* CoreAudio.framework */; };
+		1F3874D6C7B89E02B1508A4D /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 77B1D2242193C46E7E42990F /* assets */; };
+		207EA924AB148BB320866DC7 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2E4E048E75D9670A684E9BBB /* WebKit.framework */; };
+		2732913C9BD495DBB7376437 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 52FD2D87EE2B35DEAC0C6028 /* UIKit.framework */; };
+		3E1D9E0A1CAA1803D685F36C /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 81674F55D7C5EB369881ED06 /* main.mm */; };
+		411AF0A63FDA8927257ACF3E /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B80F2C9ACE3DBA9867FEE666 /* libapp.a */; };
+		4BA720553FE60B633D324AE5 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = A67718C50D77FE4C6C6ECF20 /* LaunchScreen.storyboard */; };
+		5E598025359EAACBD96F226D /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 89BE73C38662801C8CD28A37 /* CoreGraphics.framework */; };
+		95EE80AFB3CF1F762352AD86 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D014A74B90CD9A6D0B6D5F14 /* Security.framework */; };
+		AF71819C71972D60A1E2E02E /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 68B540FDF9A3D091B5C02B9B /* AudioToolbox.framework */; };
+		B0B5CB79B64BB4D126880837 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E47DED5895177D26723ADC10 /* MetalKit.framework */; };
+		BE28BA2F5F4D1DBC29C669AE /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8F7C2E875526A2E6D5E741A4 /* AVFoundation.framework */; };
+		BF70582E5549FCFB8741D87D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 937E4E833559753EE2C902EE /* Assets.xcassets */; };
+		CD66AC8F3E0E651D1CD7F10A /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F229E1D61C6DDDDFE92B55F2 /* QuartzCore.framework */; };
+		ED79484CCF2AF1DAF79C45A7 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6646F818CD8937F772828AA3 /* Metal.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		072762B1F77805F567AD5B29 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		08B99689A286C5705A3DBBD7 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		09CC934C3755426FE88DBE67 /* recording.rs */ = {isa = PBXFileReference; path = recording.rs; sourceTree = "<group>"; };
+		0BBDD466BE7FD9BE1073395E /* engine.rs */ = {isa = PBXFileReference; path = engine.rs; sourceTree = "<group>"; };
+		0F653AF54758CFF50CAD4D5A /* recording_audio.rs */ = {isa = PBXFileReference; path = recording_audio.rs; sourceTree = "<group>"; };
+		10BF1324053B73C474BEB85C /* guitarist-tools-desktop_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "guitarist-tools-desktop_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		153216D9F073551F34D2EDDE /* setup.rs */ = {isa = PBXFileReference; path = setup.rs; sourceTree = "<group>"; };
+		18DB2E3E4051DF41C5DFAD74 /* webview_debug.rs */ = {isa = PBXFileReference; path = webview_debug.rs; sourceTree = "<group>"; };
+		1EEC45A96B808D3F76C29097 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
+		2E4E048E75D9670A684E9BBB /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
+		2F183F9C41074389AAA69487 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
+		30F6A730699CC59BD5B0E437 /* uv_bootstrap.rs */ = {isa = PBXFileReference; path = uv_bootstrap.rs; sourceTree = "<group>"; };
+		342D82E1DF0C7B99C3D0EDD2 /* models_manager.rs */ = {isa = PBXFileReference; path = models_manager.rs; sourceTree = "<group>"; };
+		3EE7FC00F5A895134CCFE937 /* loopback.rs */ = {isa = PBXFileReference; path = loopback.rs; sourceTree = "<group>"; };
+		5195104F9F98BC6C2AADD443 /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		52FD2D87EE2B35DEAC0C6028 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		59A1D7B86F53D724816F59E7 /* storage.rs */ = {isa = PBXFileReference; path = storage.rs; sourceTree = "<group>"; };
+		6300B8169953B667EEC73CA6 /* guitarist-tools-desktop_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "guitarist-tools-desktop_iOS.entitlements"; sourceTree = "<group>"; };
+		6646F818CD8937F772828AA3 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		68B540FDF9A3D091B5C02B9B /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
+		69841E2DFDBB95E4563606C7 /* tone3000.rs */ = {isa = PBXFileReference; path = tone3000.rs; sourceTree = "<group>"; };
+		6D04EF5A87550EA3C75A52E2 /* local_tracks.rs */ = {isa = PBXFileReference; path = local_tracks.rs; sourceTree = "<group>"; };
+		6D1CFE24280B9DBCF45BE06F /* audio_bridge.rs */ = {isa = PBXFileReference; path = audio_bridge.rs; sourceTree = "<group>"; };
+		6EF624C6B437FC8FB7C9E242 /* runtime_pack.rs */ = {isa = PBXFileReference; path = runtime_pack.rs; sourceTree = "<group>"; };
+		769D58ECC17C39DDA21191CF /* audio_decode.rs */ = {isa = PBXFileReference; path = audio_decode.rs; sourceTree = "<group>"; };
+		7750F10D8340849B9369BAF7 /* main.rs */ = {isa = PBXFileReference; path = main.rs; sourceTree = "<group>"; };
+		77B1D2242193C46E7E42990F /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
+		7F9C52E0C60DDC69701F2855 /* commands.rs */ = {isa = PBXFileReference; path = commands.rs; sourceTree = "<group>"; };
+		81674F55D7C5EB369881ED06 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
+		81EF02196522E34D65D7447F /* protocol.rs */ = {isa = PBXFileReference; path = protocol.rs; sourceTree = "<group>"; };
+		89313CB9283D746A67EA4333 /* clock.rs */ = {isa = PBXFileReference; path = clock.rs; sourceTree = "<group>"; };
+		89BE73C38662801C8CD28A37 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		8F7C2E875526A2E6D5E741A4 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		92AAF11970F62F89B8471324 /* sidecars.rs */ = {isa = PBXFileReference; path = sidecars.rs; sourceTree = "<group>"; };
+		937E4E833559753EE2C902EE /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		975C034AB1545AE5E32F16AD /* manager.rs */ = {isa = PBXFileReference; path = manager.rs; sourceTree = "<group>"; };
+		988BA4716B3C57A12AD5A99A /* portable.rs */ = {isa = PBXFileReference; path = portable.rs; sourceTree = "<group>"; };
+		A01ED159C0526C0235983446 /* pitch.rs */ = {isa = PBXFileReference; path = pitch.rs; sourceTree = "<group>"; };
+		A67718C50D77FE4C6C6ECF20 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		A8FB175F305BCC2E04882C6A /* mod.rs */ = {isa = PBXFileReference; path = mod.rs; sourceTree = "<group>"; };
+		ADFEBC3BB5E27812D707BDD2 /* merge.rs */ = {isa = PBXFileReference; path = merge.rs; sourceTree = "<group>"; };
+		B80F2C9ACE3DBA9867FEE666 /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		C2C488A4026D9F21EE70F804 /* mobile_stubs.rs */ = {isa = PBXFileReference; path = mobile_stubs.rs; sourceTree = "<group>"; };
+		C489828B380D89346C352BE4 /* ipc_e2e_tests.rs */ = {isa = PBXFileReference; path = ipc_e2e_tests.rs; sourceTree = "<group>"; };
+		D014A74B90CD9A6D0B6D5F14 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		E2B58D324DB57E51BDC144F9 /* http.rs */ = {isa = PBXFileReference; path = http.rs; sourceTree = "<group>"; };
+		E47DED5895177D26723ADC10 /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		E50E4F362FF5ED97C4C3DE95 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
+		E63794A48E19CCCFEDFB3DB1 /* diagnostics.rs */ = {isa = PBXFileReference; path = diagnostics.rs; sourceTree = "<group>"; };
+		E8ABDB0A625508CE9E823FD5 /* server.rs */ = {isa = PBXFileReference; path = server.rs; sourceTree = "<group>"; };
+		EE887C3870ED662F9EC24912 /* tracks.rs */ = {isa = PBXFileReference; path = tracks.rs; sourceTree = "<group>"; };
+		EF2BB791F03FFF84D9E6AEE0 /* python_env.rs */ = {isa = PBXFileReference; path = python_env.rs; sourceTree = "<group>"; };
+		F229E1D61C6DDDDFE92B55F2 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		F289DE15E2BB6863FB06BCCA /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		FDAF4E42C9CF952B41FAB1F8 /* dropped_files.rs */ = {isa = PBXFileReference; path = dropped_files.rs; sourceTree = "<group>"; };
+		FFECDA437536B534FC1E42C3 /* dsp.rs */ = {isa = PBXFileReference; path = dsp.rs; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		EDB327A8D8479E9DD1FCA5C5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				411AF0A63FDA8927257ACF3E /* libapp.a in Frameworks */,
+				BE28BA2F5F4D1DBC29C669AE /* AVFoundation.framework in Frameworks */,
+				AF71819C71972D60A1E2E02E /* AudioToolbox.framework in Frameworks */,
+				11305C139824E3A0F76EAF7B /* CoreAudio.framework in Frameworks */,
+				5E598025359EAACBD96F226D /* CoreGraphics.framework in Frameworks */,
+				ED79484CCF2AF1DAF79C45A7 /* Metal.framework in Frameworks */,
+				B0B5CB79B64BB4D126880837 /* MetalKit.framework in Frameworks */,
+				CD66AC8F3E0E651D1CD7F10A /* QuartzCore.framework in Frameworks */,
+				95EE80AFB3CF1F762352AD86 /* Security.framework in Frameworks */,
+				2732913C9BD495DBB7376437 /* UIKit.framework in Frameworks */,
+				207EA924AB148BB320866DC7 /* WebKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		19CF984E81B423A4B0B89745 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				68B540FDF9A3D091B5C02B9B /* AudioToolbox.framework */,
+				8F7C2E875526A2E6D5E741A4 /* AVFoundation.framework */,
+				1EEC45A96B808D3F76C29097 /* CoreAudio.framework */,
+				89BE73C38662801C8CD28A37 /* CoreGraphics.framework */,
+				B80F2C9ACE3DBA9867FEE666 /* libapp.a */,
+				6646F818CD8937F772828AA3 /* Metal.framework */,
+				E47DED5895177D26723ADC10 /* MetalKit.framework */,
+				F229E1D61C6DDDDFE92B55F2 /* QuartzCore.framework */,
+				D014A74B90CD9A6D0B6D5F14 /* Security.framework */,
+				52FD2D87EE2B35DEAC0C6028 /* UIKit.framework */,
+				2E4E048E75D9670A684E9BBB /* WebKit.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		1EC57D02ECF4E911ADB48843 /* audio */ = {
+			isa = PBXGroup;
+			children = (
+				89313CB9283D746A67EA4333 /* clock.rs */,
+				E63794A48E19CCCFEDFB3DB1 /* diagnostics.rs */,
+				FFECDA437536B534FC1E42C3 /* dsp.rs */,
+				0BBDD466BE7FD9BE1073395E /* engine.rs */,
+				3EE7FC00F5A895134CCFE937 /* loopback.rs */,
+				5195104F9F98BC6C2AADD443 /* mod.rs */,
+				A01ED159C0526C0235983446 /* pitch.rs */,
+				B7D4533C3447809B6FF6E985 /* rig */,
+			);
+			path = audio;
+			sourceTree = "<group>";
+		};
+		2E629BDF14AF89496CC31D95 /* guitarist-tools-desktop_iOS */ = {
+			isa = PBXGroup;
+			children = (
+				6300B8169953B667EEC73CA6 /* guitarist-tools-desktop_iOS.entitlements */,
+				F289DE15E2BB6863FB06BCCA /* Info.plist */,
+			);
+			path = "guitarist-tools-desktop_iOS";
+			sourceTree = "<group>";
+		};
+		39DE2CE5672077D9D63D7FFB = {
+			isa = PBXGroup;
+			children = (
+				77B1D2242193C46E7E42990F /* assets */,
+				937E4E833559753EE2C902EE /* Assets.xcassets */,
+				A67718C50D77FE4C6C6ECF20 /* LaunchScreen.storyboard */,
+				625F88C9C6BCC09D233B3BFD /* Externals */,
+				2E629BDF14AF89496CC31D95 /* guitarist-tools-desktop_iOS */,
+				B25A2F190229E6D60D42D74B /* Sources */,
+				6965E2D947175CC9D0580055 /* src */,
+				19CF984E81B423A4B0B89745 /* Frameworks */,
+				A40368C78A5F62364637AF97 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		3D06668F7862A37E11E5C9FA /* bindings */ = {
+			isa = PBXGroup;
+			children = (
+				2F183F9C41074389AAA69487 /* bindings.h */,
+			);
+			path = bindings;
+			sourceTree = "<group>";
+		};
+		625F88C9C6BCC09D233B3BFD /* Externals */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = Externals;
+			sourceTree = "<group>";
+		};
+		6965E2D947175CC9D0580055 /* src */ = {
+			isa = PBXGroup;
+			children = (
+				769D58ECC17C39DDA21191CF /* audio_decode.rs */,
+				FDAF4E42C9CF952B41FAB1F8 /* dropped_files.rs */,
+				C489828B380D89346C352BE4 /* ipc_e2e_tests.rs */,
+				E50E4F362FF5ED97C4C3DE95 /* lib.rs */,
+				7750F10D8340849B9369BAF7 /* main.rs */,
+				C2C488A4026D9F21EE70F804 /* mobile_stubs.rs */,
+				342D82E1DF0C7B99C3D0EDD2 /* models_manager.rs */,
+				988BA4716B3C57A12AD5A99A /* portable.rs */,
+				EF2BB791F03FFF84D9E6AEE0 /* python_env.rs */,
+				0F653AF54758CFF50CAD4D5A /* recording_audio.rs */,
+				09CC934C3755426FE88DBE67 /* recording.rs */,
+				6EF624C6B437FC8FB7C9E242 /* runtime_pack.rs */,
+				92AAF11970F62F89B8471324 /* sidecars.rs */,
+				59A1D7B86F53D724816F59E7 /* storage.rs */,
+				69841E2DFDBB95E4563606C7 /* tone3000.rs */,
+				EE887C3870ED662F9EC24912 /* tracks.rs */,
+				30F6A730699CC59BD5B0E437 /* uv_bootstrap.rs */,
+				18DB2E3E4051DF41C5DFAD74 /* webview_debug.rs */,
+				1EC57D02ECF4E911ADB48843 /* audio */,
+				BB9BF958061A03C2AB3A3584 /* jam */,
+				FE45446C311BD2BC286EEDE1 /* sync */,
+			);
+			name = src;
+			path = ../../src;
+			sourceTree = "<group>";
+		};
+		993F9B53691F03BB8457BA8A /* guitarist-tools-desktop */ = {
+			isa = PBXGroup;
+			children = (
+				81674F55D7C5EB369881ED06 /* main.mm */,
+				3D06668F7862A37E11E5C9FA /* bindings */,
+			);
+			path = "guitarist-tools-desktop";
+			sourceTree = "<group>";
+		};
+		A40368C78A5F62364637AF97 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				10BF1324053B73C474BEB85C /* guitarist-tools-desktop_iOS.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		B25A2F190229E6D60D42D74B /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				993F9B53691F03BB8457BA8A /* guitarist-tools-desktop */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		B7D4533C3447809B6FF6E985 /* rig */ = {
+			isa = PBXGroup;
+			children = (
+				7F9C52E0C60DDC69701F2855 /* commands.rs */,
+				08B99689A286C5705A3DBBD7 /* mod.rs */,
+			);
+			path = rig;
+			sourceTree = "<group>";
+		};
+		BB9BF958061A03C2AB3A3584 /* jam */ = {
+			isa = PBXGroup;
+			children = (
+				6D1CFE24280B9DBCF45BE06F /* audio_bridge.rs */,
+				975C034AB1545AE5E32F16AD /* manager.rs */,
+				072762B1F77805F567AD5B29 /* mod.rs */,
+				81EF02196522E34D65D7447F /* protocol.rs */,
+				153216D9F073551F34D2EDDE /* setup.rs */,
+			);
+			path = jam;
+			sourceTree = "<group>";
+		};
+		FE45446C311BD2BC286EEDE1 /* sync */ = {
+			isa = PBXGroup;
+			children = (
+				E2B58D324DB57E51BDC144F9 /* http.rs */,
+				6D04EF5A87550EA3C75A52E2 /* local_tracks.rs */,
+				ADFEBC3BB5E27812D707BDD2 /* merge.rs */,
+				A8FB175F305BCC2E04882C6A /* mod.rs */,
+				E8ABDB0A625508CE9E823FD5 /* server.rs */,
+			);
+			path = sync;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		562A4B9CBDA1686A11E4BBAF /* guitarist-tools-desktop_iOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B18A339A53FAE99C861D082B /* Build configuration list for PBXNativeTarget "guitarist-tools-desktop_iOS" */;
+			buildPhases = (
+				C71769A052687A019A7C58DC /* Build Rust Code */,
+				874DEBF6A86D47C54DF720E2 /* Sources */,
+				F61F40E9EC200CD651CDC148 /* Resources */,
+				EDB327A8D8479E9DD1FCA5C5 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = "guitarist-tools-desktop_iOS";
+			packageProductDependencies = (
+			);
+			productName = "guitarist-tools-desktop_iOS";
+			productReference = 10BF1324053B73C474BEB85C /* guitarist-tools-desktop_iOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		784D4266CA5BD5A5211459DE /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = A01D0E92A0A8149C0F1CFB33 /* Build configuration list for PBXProject "guitarist-tools-desktop" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 39DE2CE5672077D9D63D7FFB;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A40368C78A5F62364637AF97 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				562A4B9CBDA1686A11E4BBAF /* guitarist-tools-desktop_iOS */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		F61F40E9EC200CD651CDC148 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BF70582E5549FCFB8741D87D /* Assets.xcassets in Resources */,
+				4BA720553FE60B633D324AE5 /* LaunchScreen.storyboard in Resources */,
+				1F3874D6C7B89E02B1508A4D /* assets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		C71769A052687A019A7C58DC /* Build Rust Code */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust Code";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a",
+				"$(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "export PATH=\"$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH\"\nnode ../../../scripts/ios-xcode-build.mjs -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		874DEBF6A86D47C54DF720E2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3E1D9E0A1CAA1803D685F36C /* main.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		3A5BFAB43D571700D9392EF3 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "guitarist-tools-desktop_iOS/guitarist-tools-desktop_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "guitarist-tools-desktop_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = tools.guitarist.studio;
+				PRODUCT_NAME = "Guitarist Tools";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
+		C6DE82818EAAF72DA45BE0FB /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES = YES;
+				ARCHS = (
+					arm64,
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = "guitarist-tools-desktop_iOS/guitarist-tools-desktop_iOS.entitlements";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_BITCODE = NO;
+				"EXCLUDED_ARCHS[sdk=iphoneos*]" = x86_64;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				INFOPLIST_FILE = "guitarist-tools-desktop_iOS/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = "$(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = tools.guitarist.studio;
+				PRODUCT_NAME = "Guitarist Tools";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALID_ARCHS = arm64;
+			};
+			name = release;
+		};
+		C7EE5C6AA086651363164841 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = release;
+		};
+		C888CDFF554F7C700F205EEB /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A01D0E92A0A8149C0F1CFB33 /* Build configuration list for PBXProject "guitarist-tools-desktop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C888CDFF554F7C700F205EEB /* debug */,
+				C7EE5C6AA086651363164841 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		B18A339A53FAE99C861D082B /* Build configuration list for PBXNativeTarget "guitarist-tools-desktop_iOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3A5BFAB43D571700D9392EF3 /* debug */,
+				C6DE82818EAAF72DA45BE0FB /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 784D4266CA5BD5A5211459DE /* Project object */;
+}

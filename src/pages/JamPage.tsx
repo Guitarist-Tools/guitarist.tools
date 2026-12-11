@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import {
   downloadLocalModel,
   MAGENTA_MRT3_MODEL_ID,
@@ -37,7 +38,10 @@ import type { JamEngineStatus, JamMetricsEvent, JamSessionSettings } from '../ja
 import styles from './JamPage.module.css';
 
 export default function JamPage() {
-  const { isTrackExtractionAvailable } = getRuntimeCapabilities();
+  const { isTrackExtractionAvailable, isMobileNativeApp } = getRuntimeCapabilities();
+  if (isMobileNativeApp) {
+    return <Navigate to="/" replace />;
+  }
   if (!isTrackExtractionAvailable) {
     return <JamModeWebGate />;
   }

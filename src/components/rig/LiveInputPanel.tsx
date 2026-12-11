@@ -11,6 +11,7 @@ import {
   MONITOR_TRIM_MAX_DB,
   MONITOR_TRIM_MIN_DB,
 } from '../../audio/liveMonitorMath';
+import { stopSharedSongLiveRig } from '../../audio/liveSongRigController';
 import {
   LIVE_BUFFER_OPTIONS,
   listLiveRigDrivers,
@@ -30,6 +31,7 @@ import {
   loadNativeAudioPrefs,
   type NativeAudioDeviceList,
 } from '../../audio/nativeRhythmBridge';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n, type TranslateFn } from '../../i18n/useI18n';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
@@ -139,7 +141,11 @@ function useAudioInventory(): AudioInventory {
 /** Desktop live play-through: guitar → native NAM amp + cab → interface outputs. */
 export function LiveInputPanel({ board }: { board: PedalboardConfig }) {
   const { t } = useI18n();
+  const isPhone = useIsPhone();
   if (!isTauriRuntime()) {
+    if (isPhone) {
+      return <p className={styles.webCompactNote}>{t('rig.live.desktopOnly')}</p>;
+    }
     return (
       <Card>
         <p className={styles.alert}>{t('rig.live.desktopOnly')}</p>
@@ -163,7 +169,13 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   }, [board, rig]);
 
   const isOn = snap.status === 'live' || snap.status === 'connecting';
-  const toggle = () => void (isOn ? rig.stop() : rig.start(board));
+  const toggle = () => {
+    if (isOn) {
+      void rig.stop();
+      return;
+    }
+    void stopSharedSongLiveRig().then(() => rig.start(board));
+  };
   const meter = peakToMeter(snap.rig?.inputPeak ?? 0);
   const clipping = (snap.rig?.inputPeak ?? 0) >= 0.98;
   const gateEnabled = isInputGateEnabled(snap.inputGateDb);

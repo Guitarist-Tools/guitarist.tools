@@ -47,6 +47,7 @@ import {
   type StrumPracticeMode,
 } from '../../domain/strummingPatterns';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
+import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { usePractice } from '../../state/store';
 import { Button } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
@@ -1039,6 +1040,15 @@ export function StrummingPatternsDrill() {
               </option>
             ))}
           </select>
+        )}
+
+        {pitch.canMonitor && (
+          <ExerciseMonitorControl
+            enabled={pitch.monitorEnabled}
+            gain={pitch.monitorGain}
+            onToggle={pitch.setMonitorEnabled}
+            onChangeGain={pitch.setMonitorGain}
+          />
         )}
       </div>
     </section>

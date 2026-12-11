@@ -16,9 +16,15 @@
     background-color: var(--surface-canvas);
     color: var(--text-primary);
     scroll-behavior: smooth;
-    scroll-padding-block-start: 10.5rem;
+    scroll-padding-block-start: 1.5rem;
     user-select: none;
     -webkit-user-select: none;
+  }
+
+  @media (min-width: 901px) {
+    html {
+      scroll-padding-block-start: 10.5rem;
+    }
   }
 
   /* Explicitly re-enable text selection only for editable inputs or opt-in selectable regions */
@@ -35,6 +41,13 @@
   @media (max-width: 900px) {
     html {
       scroll-padding-bottom: calc(var(--nav-mobile-height) + env(safe-area-inset-bottom, 0px) + var(--space-4));
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    html {
+      scroll-padding-block-start: 1rem;
+      scroll-padding-bottom: env(safe-area-inset-bottom, 0px);
     }
   }
 
@@ -158,6 +171,23 @@
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
   }
 
+  @media (pointer: coarse) {
+    :where(input[type='range']) {
+      min-block-size: var(--target-size);
+    }
+
+    :where(input[type='range'])::-webkit-slider-thumb {
+      inline-size: 22px;
+      block-size: 22px;
+      margin-block-start: -9px;
+    }
+
+    :where(input[type='range'])::-moz-range-thumb {
+      inline-size: 22px;
+      block-size: 22px;
+    }
+  }
+
   :where(button) {
     cursor: pointer;
     background: transparent;
@@ -182,14 +212,20 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
     padding: 0;
-    max-inline-size: min(38rem, calc(100vi - var(--space-8)));
-    max-block-size: min(86dvb, 48rem);
+    max-inline-size: min(
+      38rem,
+      calc(100vi - var(--space-8) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    );
+    max-block-size: min(
+      calc(86dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      48rem
+    );
     inline-size: 100%;
     box-shadow: var(--surface-highlight), var(--shadow-lg);
   }
 
   dialog::backdrop {
-    background: rgba(5, 6, 9, 0.74);
+    background: var(--backdrop-scrim);
     backdrop-filter: blur(8px);
     overflow: hidden;
     overscroll-behavior: contain;
@@ -203,7 +239,6 @@
     justify-content: center;
     inline-size: 1em;
     block-size: 1em;
-    font-size: 0.96rem;
     line-height: 1;
     user-select: none;
     flex-shrink: 0;
@@ -316,4 +351,27 @@
   overflow: hidden;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+/* Native iOS app ergonomics: prevent WebKit auto-zoom on form control focus (<16px) and double-tap zoom.
+   Unlayered so it cleanly overrides `@layer components` compact font sizes on iOS WebKit only. */
+@supports (-webkit-touch-callout: none) {
+  html {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  input:not(
+      [type='checkbox'],
+      [type='radio'],
+      [type='range'],
+      [type='button'],
+      [type='submit'],
+      [type='reset'],
+      [type='file']
+    ),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
+  }
 }

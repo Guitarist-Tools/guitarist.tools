@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatLoggedDuration, getRoutinePlayStats, getWorkoutExactDurationMin } from '../domain/routineStats';
 import {
@@ -13,14 +13,19 @@ import {
   resolveBlockWidget,
 } from '../domain/routineWidgets';
 import { filterWorkoutsByInstrument, resolveActiveTodayWorkout } from '../domain/todayWorkout';
+import { useIsPhone } from '../hooks/useIsPhone';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
+import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
+import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { Badge, Button, Card } from '../components/ui/Primitives';
 import styles from './TodayPage.module.css';
 
 export default function TodayPage() {
   const { t } = useI18n();
+  const isPhone = useIsPhone();
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
   const { data, setActiveTodayWorkout, upsertCustomWorkout } = usePractice();
   const mode = useWorkspaceMode();
   const activeInstrument = mode.instrument.id;
@@ -54,6 +59,31 @@ export default function TodayPage() {
     setActiveTodayWorkout(starter.id);
   };
 
+  const phoneHeaderActions: MobileSheetAction[] = [
+    ...(todayWorkout
+      ? [
+          {
+            id: 'edit-routine',
+            label: t('today.editInBuilder'),
+            icon: 'tune',
+            onSelect: () => navigate(`/workouts?id=${encodeURIComponent(todayWorkout.id)}`),
+          },
+        ]
+      : []),
+    {
+      id: 'new-routine',
+      label: t('today.newRoutine'),
+      icon: 'add',
+      onSelect: () => navigate('/workouts?new=1'),
+    },
+    {
+      id: 'statistics',
+      label: t('nav.statistics'),
+      icon: 'bar_chart',
+      onSelect: () => navigate('/statistics'),
+    },
+  ];
+
   return (
     <div className={styles.page}>
       <header className={styles.header}>
@@ -62,15 +92,26 @@ export default function TodayPage() {
           <h1 className={styles.title}>{t('today.title')}</h1>
         </div>
 
-        {todayWorkout && (
+        {isPhone ? (
           <Button
             variant="secondary"
-            size="md"
-            icon="tune"
-            onClick={() => navigate('/workouts?new=1')}
-          >
-            {t('today.newRoutine')}
-          </Button>
+            size="sm"
+            icon="more_horiz"
+            aria-label="More actions"
+            aria-haspopup="dialog"
+            onClick={() => setMoreActionsOpen(true)}
+          />
+        ) : (
+          todayWorkout && (
+            <Button
+              variant="secondary"
+              size="md"
+              icon="tune"
+              onClick={() => navigate('/workouts?new=1')}
+            >
+              {t('today.newRoutine')}
+            </Button>
+          )
         )}
       </header>
 
@@ -92,18 +133,20 @@ export default function TodayPage() {
           <div className={styles.heroTop}>
             <div>
               <div className={styles.badges}>
-                <Badge tone="accent">{t('today.todayFocus')}</Badge>
+                {!isPhone && <Badge tone="accent">{t('today.todayFocus')}</Badge>}
                 <Badge tone="neutral">{exactMinutes} {t('common.min')}</Badge>
                 <Badge tone="neutral">
                   {todayWorkout.blocks.length}{' '}
                   {todayWorkout.blocks.length === 1 ? t('common.exercise') : t('common.exercises')}
                 </Badge>
-                <Badge tone="info">
-                  {t('today.played', {
-                    count: todayStats?.playCount ?? 0,
-                    unit: (todayStats?.playCount ?? 0) === 1 ? t('common.timeSingular') : t('common.timePlural'),
-                  })}
-                </Badge>
+                {!isPhone && (
+                  <Badge tone="info">
+                    {t('today.played', {
+                      count: todayStats?.playCount ?? 0,
+                      unit: (todayStats?.playCount ?? 0) === 1 ? t('common.timeSingular') : t('common.timePlural'),
+                    })}
+                  </Badge>
+                )}
               </div>
               <h2 className={styles.heroTitle}>{todayWorkout.name}</h2>
             </div>
@@ -113,19 +156,22 @@ export default function TodayPage() {
                 variant="primary"
                 size="lg"
                 icon="play_arrow"
+                className={styles.startPrimaryBtn}
                 disabled={todayWorkout.blocks.length === 0}
                 onClick={() => navigate(`/session/${todayWorkout.id}`)}
               >
                 {t('today.startSession')}
               </Button>
-              <Button
-                variant="secondary"
-                size="md"
-                icon="tune"
-                onClick={() => navigate(`/workouts?id=${encodeURIComponent(todayWorkout.id)}`)}
-              >
-                {t('today.editInBuilder')}
-              </Button>
+              {!isPhone && (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  icon="tune"
+                  onClick={() => navigate(`/workouts?id=${encodeURIComponent(todayWorkout.id)}`)}
+                >
+                  {t('today.editInBuilder')}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -141,13 +187,15 @@ export default function TodayPage() {
                       {block.durationMin}m · {formatWidgetSummary(block)}
                     </div>
                   </div>
-                  <Badge tone="accent">{getWidgetBadgeLabel(widget, block)}</Badge>
+                  {!isPhone && <Badge tone="accent">{getWidgetBadgeLabel(widget, block)}</Badge>}
                   <Button
                     variant="ghost"
                     size="sm"
+                    icon={isPhone ? 'chevron_right' : undefined}
+                    aria-label={isPhone ? `${t('today.jump')}: ${block.title}` : undefined}
                     onClick={() => navigate(`/session/${todayWorkout.id}?step=${index}`)}
                   >
-                    {t('today.jump')}
+                    {!isPhone && t('today.jump')}
                   </Button>
                 </li>
               );
@@ -189,81 +237,105 @@ export default function TodayPage() {
         </Card>
       )}
 
-      {savedHistory.length > 0 && (
-        <Card className={styles.sectionCard}>
-          <div className={styles.cardHeader}>
-            <div>
-              <h2 className={styles.cardTitle}>{t('today.routineHistory')}</h2>
-              <p className={styles.cardSub}>{t('today.routineHistorySub')}</p>
+      {savedHistory.length > 0 && (() => {
+        const historyBody = (
+          <>
+            <div className={styles.cardHeader}>
+              {!isPhone && (
+                <div>
+                  <h2 className={styles.cardTitle}>{t('today.routineHistory')}</h2>
+                  <p className={styles.cardSub}>{t('today.routineHistorySub')}</p>
+                </div>
+              )}
+              <div className={styles.heroActions}>
+                <Link to="/workouts" className={styles.inlineLink}>
+                  {t('today.openBuilder')} →
+                </Link>
+                <Link to="/statistics" className={styles.inlineLink}>
+                  {t('nav.statistics')} →
+                </Link>
+              </div>
             </div>
-            <div className={styles.heroActions}>
-              <Link to="/workouts" className={styles.inlineLink}>
-                {t('today.openBuilder')} →
-              </Link>
-              <Link to="/statistics" className={styles.inlineLink}>
-                {t('nav.statistics')} →
-              </Link>
-            </div>
-          </div>
 
-          <div className={styles.pinnedList}>
-            {savedHistory.map((routine) => {
-              const isActiveToday = todayWorkout?.id === routine.id;
-              const stats = getRoutinePlayStats(routine.id, data.sessions);
-              const mins = getWorkoutExactDurationMin(routine);
-              return (
-                <div key={routine.id} className={styles.pinnedRow}>
-                  <div>
-                    <div className={styles.pinnedName}>
-                      {routine.name}{' '}
-                      {isActiveToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
-                      {routine.source === 'voice' && <Badge tone="info">Gemini</Badge>}
+            <div className={styles.pinnedList}>
+              {savedHistory.map((routine) => {
+                const isActiveToday = todayWorkout?.id === routine.id;
+                const stats = getRoutinePlayStats(routine.id, data.sessions);
+                const mins = getWorkoutExactDurationMin(routine);
+                return (
+                  <div key={routine.id} className={styles.pinnedRow}>
+                    <div>
+                      <div className={styles.pinnedName}>
+                        {routine.name}{' '}
+                        {isActiveToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
+                        {routine.source === 'voice' && <Badge tone="info">Gemini</Badge>}
+                      </div>
+                      <div className={`${styles.pinnedMeta} mono-tabular`}>
+                        {routine.blocks.length}{' '}
+                        {routine.blocks.length === 1 ? t('common.exercise') : t('common.exercises')} · {mins}{' '}
+                        {t('common.min')} ·{' '}
+                        {t('today.played', {
+                          count: stats.playCount,
+                          unit: stats.playCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
+                        })}
+                      </div>
                     </div>
-                    <div className={`${styles.pinnedMeta} mono-tabular`}>
-                      {routine.blocks.length}{' '}
-                      {routine.blocks.length === 1 ? t('common.exercise') : t('common.exercises')} · {mins}{' '}
-                      {t('common.min')} ·{' '}
-                      {t('today.played', {
-                        count: stats.playCount,
-                        unit: stats.playCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
-                      })}
-                    </div>
-                  </div>
-                  <div className={styles.heroActions}>
-                    {!isActiveToday && (
+                    <div className={styles.heroActions}>
+                      {!isActiveToday && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          icon="today"
+                          onClick={() => setActiveTodayWorkout(routine.id)}
+                        >
+                          {t('today.useToday')}
+                        </Button>
+                      )}
                       <Button
                         variant="secondary"
                         size="sm"
-                        icon="today"
-                        onClick={() => setActiveTodayWorkout(routine.id)}
+                        icon="tune"
+                        onClick={() => navigate(`/workouts?id=${encodeURIComponent(routine.id)}`)}
                       >
-                        {t('today.useToday')}
+                        {t('common.edit')}
                       </Button>
-                    )}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      icon="tune"
-                      onClick={() => navigate(`/workouts?id=${encodeURIComponent(routine.id)}`)}
-                    >
-                      {t('common.edit')}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      icon="play_arrow"
-                      disabled={routine.blocks.length === 0}
-                      onClick={() => navigate(`/session/${routine.id}`)}
-                    >
-                      {t('today.run')}
-                    </Button>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon="play_arrow"
+                        disabled={routine.blocks.length === 0}
+                        onClick={() => navigate(`/session/${routine.id}`)}
+                      >
+                        {t('today.run')}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
+                );
+              })}
+            </div>
+          </>
+        );
+        return (
+          <MobileDisclosure
+            label={t('today.routineHistory')}
+            summaryHint={String(savedHistory.length)}
+            icon="history"
+          >
+            {isPhone ? (
+              <div className={styles.sectionCard}>{historyBody}</div>
+            ) : (
+              <Card className={styles.sectionCard}>{historyBody}</Card>
+            )}
+          </MobileDisclosure>
+        );
+      })()}
+
+      <MobileActionSheet
+        open={moreActionsOpen}
+        onClose={() => setMoreActionsOpen(false)}
+        title={t('today.title')}
+        actions={phoneHeaderActions}
+      />
     </div>
   );
 }

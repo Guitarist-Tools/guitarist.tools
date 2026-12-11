@@ -55,9 +55,12 @@
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
+    min-inline-size: 0;
     padding: var(--space-4) var(--space-5);
     border-inline-end: 1px solid var(--border-subtle);
     border-block-end: 1px solid var(--border-subtle);
+    margin-inline-end: -1px;
+    margin-block-end: -1px;
   }
 
   .statLabel {
@@ -226,9 +229,10 @@
 
   .searchInput,
   .selectInput {
-    min-block-size: 2.1rem;
+    min-block-size: max(2.1rem, var(--target-size));
+    max-inline-size: 100%;
     padding: 0.3rem 0.65rem;
-    border-radius: var(--radius-md);
+    border-radius: var(--control-radius);
     border: 1px solid var(--border-subtle);
     background: var(--surface-sunken);
     color: var(--text-primary);
@@ -236,7 +240,8 @@
   }
 
   .searchInput {
-    min-inline-size: 12rem;
+    min-inline-size: 10rem;
+    flex: 1 1 12rem;
   }
 
   .routineNameCell {
@@ -322,5 +327,79 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
+  }
+
+  .statsStripPrimary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .statsStripSecondary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 0;
+    border-radius: var(--radius-sm);
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .page {
+      gap: var(--space-3);
+    }
+
+    .header {
+      align-items: center;
+      gap: var(--space-2);
+      padding-block-end: var(--space-3);
+    }
+
+    .header .kicker,
+    .header .subtitle {
+      display: none;
+    }
+
+    .title {
+      font-size: var(--text-xl);
+    }
+
+    .statCell {
+      padding: var(--space-3);
+    }
+
+    .statValue {
+      font-size: var(--text-lg);
+    }
+
+    .tablist {
+      padding-inline-end: 1.5rem;
+      mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 1.5rem), transparent 100%);
+      -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 1.5rem), transparent 100%);
+    }
+  }
+
+  @media (max-width: 640px) {
+    .chartsGrid {
+      grid-template-columns: 1fr;
+      gap: var(--space-3);
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .header {
+      padding-block-end: var(--space-2);
+    }
+
+    .title {
+      font-size: var(--text-lg);
+    }
+
+    .chartsGrid {
+      gap: var(--space-3);
+    }
+  }
+
+  @media (pointer: coarse) {
+    .rowTitleBtn {
+      min-block-size: var(--target-size);
+      display: inline-flex;
+      align-items: center;
+    }
   }
 }

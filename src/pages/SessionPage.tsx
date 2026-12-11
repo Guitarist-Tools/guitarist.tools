@@ -502,38 +502,45 @@ function SessionRunner({
         </div>
 
         <div className={styles.topRight}>
-          <Badge tone="accent">{getWidgetBadgeLabel(resolveBlockWidget(activeBlock), activeBlock)}</Badge>
+          <span className={styles.badgeDesktop}>
+            <Badge tone="accent">{getWidgetBadgeLabel(resolveBlockWidget(activeBlock), activeBlock)}</Badge>
+          </span>
           {wakeLock.isSupported && (
             <Button
               variant={wakeLock.isActive ? 'primary' : 'secondary'}
               size="sm"
               icon={wakeLock.isActive ? 'visibility' : 'bedtime'}
               onClick={wakeLock.toggle}
+              aria-label={wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
               title={t('session.wakeLock')}
             >
-              {wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
+              <span className={styles.wakeLabel}>
+                {wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
+              </span>
             </Button>
           )}
         </div>
       </header>
 
-      <nav className={styles.stepStrip} aria-label="Workout exercises">
-        {workout.blocks.map((blk, idx) => {
-          const isCurrent = idx === safeStepIndex;
-          const isDone = completedIds.has(blk.id);
-          return (
-            <button
-              key={blk.id}
-              type="button"
-              aria-current={isCurrent ? 'step' : undefined}
-              className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
-              onClick={() => setStepIndex(idx)}
-            >
-              <span className="mono-tabular">{idx + 1}.</span> {blk.title}
-            </button>
-          );
-        })}
-      </nav>
+      {workout.blocks.length > 1 && (
+        <nav className={styles.stepStrip} aria-label="Workout exercises">
+          {workout.blocks.map((blk, idx) => {
+            const isCurrent = idx === safeStepIndex;
+            const isDone = completedIds.has(blk.id);
+            return (
+              <button
+                key={blk.id}
+                type="button"
+                aria-current={isCurrent ? 'step' : undefined}
+                className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
+                onClick={() => setStepIndex(idx)}
+              >
+                <span className="mono-tabular">{idx + 1}.</span> {blk.title}
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       <ActiveBlockRunner
         key={`${safeStepIndex}:${activeBlock.id}`}

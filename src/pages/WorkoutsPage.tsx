@@ -27,6 +27,9 @@ import {
 import { getTrackDisplayMetadata } from '../tracks/trackMetadata';
 import { useAvailableSongs } from '../tracks/useAvailableSongs';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
+import { MobileDisclosure } from '../components/ui/MobileDisclosure';
+import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
+import { useIsPhone } from '../hooks/useIsPhone';
 import { BlockEditorModal } from '../components/builder/BlockEditorModal';
 import { ExerciseLibraryPalette } from '../components/builder/ExerciseLibraryPalette';
 import { useBuilderPointerDrag } from '../components/builder/useBuilderPointerDrag';
@@ -97,8 +100,10 @@ export default function WorkoutsPage() {
       setSelectedId(requestedId);
     }
   }
+  const isPhone = useIsPhone();
   const [editingBlock, setEditingBlock] = useState<WorkoutBlock | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [routineSheetOpen, setRoutineSheetOpen] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
 
   const dropZoneRef = useRef<HTMLDivElement | null>(null);
@@ -320,7 +325,7 @@ export default function WorkoutsPage() {
                   </div>
 
                   <div className={styles.canvasActions}>
-                    {!isSelectedToday && (
+                    {!isPhone && !isSelectedToday && (
                       <Button
                         variant="secondary"
                         size="sm"
@@ -340,13 +345,23 @@ export default function WorkoutsPage() {
                       {t('today.run')}
                       {activeExactMin > 0 ? ` (${activeExactMin}m)` : ''}
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon="delete"
-                      onClick={() => setConfirmDeleteOpen(true)}
-                      aria-label={t('builder.deleteRoutine')}
-                    />
+                    {isPhone ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon="more_horiz"
+                        aria-label="Routine actions"
+                        onClick={() => setRoutineSheetOpen(true)}
+                      />
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon="delete"
+                        onClick={() => setConfirmDeleteOpen(true)}
+                        aria-label={t('builder.deleteRoutine')}
+                      />
+                    )}
                   </div>
                 </div>
 
@@ -722,16 +737,49 @@ export default function WorkoutsPage() {
           )}
         </Card>
 
-        <ExerciseLibraryPalette
-          extractedSongs={extractedJobs}
-          isLoadingSongs={isLoadingSongs}
-          onAddPreset={(preset) => handleAddPreset(preset)}
-          onAddSongWidget={(widget, title, durationMin) =>
-            handleAddSongWidget(widget, title, durationMin)
-          }
-          onStartDrag={startPointerDrag}
-        />
+        <MobileDisclosure
+          label="Add Exercises & Songs"
+          summaryHint="Library"
+          icon="add_circle"
+        >
+          <ExerciseLibraryPalette
+            extractedSongs={extractedJobs}
+            isLoadingSongs={isLoadingSongs}
+            onAddPreset={(preset) => handleAddPreset(preset)}
+            onAddSongWidget={(widget, title, durationMin) =>
+              handleAddSongWidget(widget, title, durationMin)
+            }
+            onStartDrag={startPointerDrag}
+          />
+        </MobileDisclosure>
       </div>
+
+      {selectedWorkout && (
+        <MobileActionSheet
+          open={routineSheetOpen}
+          title={selectedWorkout.name}
+          actions={[
+            ...(!isSelectedToday
+              ? [
+                  {
+                    id: 'use-today',
+                    label: t('today.useToday'),
+                    icon: 'today',
+                    onSelect: () => setActiveTodayWorkout(selectedWorkout.id),
+                  } satisfies MobileSheetAction,
+                ]
+              : []),
+            {
+              id: 'delete',
+              label: t('builder.deleteRoutine'),
+              icon: 'delete',
+              tone: 'danger',
+              onSelect: () => setConfirmDeleteOpen(true),
+            },
+          ]}
+          onClose={() => setRoutineSheetOpen(false)}
+        />
+      )}
 
       {activeDrag && (
         <div

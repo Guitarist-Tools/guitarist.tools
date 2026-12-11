@@ -77,9 +77,11 @@
   /* Tethered native popover using CSS Anchor Positioning gated with @supports */
   .popoverPanel {
     box-sizing: border-box;
-    inline-size: 17.5rem;
+    inline-size: min(17.5rem, calc(100vi - 1.5rem));
+    max-block-size: calc(100dvb - 1rem);
     padding: var(--space-3);
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);
     background: var(--surface-panel);

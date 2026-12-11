@@ -31,7 +31,7 @@ use objc2_audio_toolbox::{
     kAudioUnitScope_Global, kAudioUnitScope_Input, kAudioUnitScope_Output, kAudioUnitType_Output,
 };
 use objc2_core_audio_types::{
-    AudioBuffer, AudioBufferList, AudioTimeStamp, AudioStreamBasicDescription,
+    AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
     kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved, kAudioFormatFlagIsPacked,
     kAudioFormatLinearPCM,
 };
@@ -153,7 +153,9 @@ unsafe fn set_au_property<T>(
     if status == 0 {
         Ok(())
     } else {
-        Err(format!("RemoteIO AudioUnitSetProperty({prop_id}) failed (OSStatus {status})"))
+        Err(format!(
+            "RemoteIO AudioUnitSetProperty({prop_id}) failed (OSStatus {status})"
+        ))
     }
 }
 
@@ -356,8 +358,8 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
                 out_slice[i] = 0.5 * (state.left[i] + state.right[i]);
             }
         } else {
-            let requested_start = (state.meters.output_pair.load(Ordering::Relaxed) as usize)
-                .saturating_mul(2);
+            let requested_start =
+                (state.meters.output_pair.load(Ordering::Relaxed) as usize).saturating_mul(2);
             let pair_start = if requested_start.saturating_add(1) < ch {
                 requested_start
             } else {
@@ -579,11 +581,15 @@ pub(super) fn try_open_ios_remoteio_stream(
             )?;
             let init_status = AudioUnitInitialize(unit);
             if init_status != 0 {
-                return Err(format!("AudioUnitInitialize failed (OSStatus {init_status})"));
+                return Err(format!(
+                    "AudioUnitInitialize failed (OSStatus {init_status})"
+                ));
             }
             let start_status = AudioOutputUnitStart(unit);
             if start_status != 0 {
-                return Err(format!("AudioOutputUnitStart failed (OSStatus {start_status})"));
+                return Err(format!(
+                    "AudioOutputUnitStart failed (OSStatus {start_status})"
+                ));
             }
         }
         Ok(())

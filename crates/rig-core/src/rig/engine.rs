@@ -16,14 +16,14 @@ use cpal::{SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use serde::{Deserialize, Serialize};
 
-#[cfg(target_os = "ios")]
-use super::ios_remoteio::{IosRemoteIoStream, try_open_ios_remoteio_stream};
 #[cfg(target_os = "windows")]
 use super::asio::{AsioStream, try_open_asio_rig_stream};
 #[cfg(not(target_os = "windows"))]
 use super::chain::MAX_BLOCK;
 use super::chain::{LoadedModel, RigChain, RigParams};
 use super::convolver::Convolver;
+#[cfg(target_os = "ios")]
+use super::ios_remoteio::{IosRemoteIoStream, try_open_ios_remoteio_stream};
 use super::pedals::{PedalChain, PedalSpec};
 use super::plugin_host::{
     ExternalPluginGuiHandle, ExternalPluginMeta, ExternalPluginSpec, HostedPlugin,
@@ -448,7 +448,9 @@ struct EngineInner {
 impl EngineInner {
     fn start_locked(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
         let is_meter_only = cfg.meter_only;
-        self.meters.meter_only.store(is_meter_only, Ordering::Relaxed);
+        self.meters
+            .meter_only
+            .store(is_meter_only, Ordering::Relaxed);
         let (reply_tx, reply_rx) = bounded(1);
         self.owner_tx
             .send(OwnerCommand::Start {

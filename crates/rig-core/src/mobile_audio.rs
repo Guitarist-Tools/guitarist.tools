@@ -130,13 +130,12 @@ fn map_ios_ports(
         let is_generic_usb_headphones = side_direction == "output"
             && paired_usb_input_name.is_some()
             && port.port_type.eq_ignore_ascii_case("headphones");
-        let display_name = if is_generic_usb_headphones
-            && let Some(usb_name) = paired_usb_input_name
-        {
-            format!("{usb_name} (USB Output)")
-        } else {
-            port.port_name.clone()
-        };
+        let display_name =
+            if is_generic_usb_headphones && let Some(usb_name) = paired_usb_input_name {
+                format!("{usb_name} (USB Output)")
+            } else {
+                port.port_name.clone()
+            };
         let direction = if other_side_names.contains(&lower) || is_generic_usb_headphones {
             "duplex"
         } else {
@@ -145,10 +144,8 @@ fn map_ios_ports(
         let is_usb_or_line =
             is_ios_external_interface_port(&port.port_type) || is_generic_usb_headphones;
         let is_fractal = is_fractal_device(&port.port_name)
-            || (is_generic_usb_headphones
-                && paired_usb_input_name.is_some_and(is_fractal_device));
-        let is_audio_interface =
-            is_usb_or_line || is_guitar_interface_or_modeler(&port.port_name);
+            || (is_generic_usb_headphones && paired_usb_input_name.is_some_and(is_fractal_device));
+        let is_audio_interface = is_usb_or_line || is_guitar_interface_or_modeler(&port.port_name);
         devices.push(CatalogAudioDevice {
             name: port.port_name.clone(),
             display_name,

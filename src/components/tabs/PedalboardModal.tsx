@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   clonePedalboardConfig,
@@ -6,6 +6,7 @@ import {
   type PedalboardConfig,
   type SavedRigPreset,
 } from '../../domain/pedalboard';
+import type { RigAuditionControls } from '../../audio/guitarSynth';
 import { usePractice } from '../../state/store';
 import { RigBoardView } from '../rig/RigBoardView';
 import { Button, ModalDialog } from '../ui/Primitives';
@@ -15,6 +16,7 @@ interface PedalboardModalProps {
   open: boolean;
   board: PedalboardConfig;
   namStatus: { state: 'idle' | 'loading' | 'ready' | 'error'; message?: string };
+  auditionControls?: RigAuditionControls;
   onChange: (next: PedalboardConfig) => void;
   onAuditionClean: () => void;
   onAuditionRiff: () => void;
@@ -29,6 +31,7 @@ export function PedalboardModal({
   open,
   board,
   namStatus,
+  auditionControls,
   onChange,
   onAuditionClean,
   onAuditionRiff,
@@ -37,6 +40,19 @@ export function PedalboardModal({
   const { data, selectRigPreset, saveRigPreset } = usePractice();
   const [newRigName, setNewRigName] = useState('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  const resolvedAuditionControls = useMemo<RigAuditionControls>(
+    () =>
+      auditionControls ?? {
+        prepare: () => {},
+        play: (sample) => {
+          if (sample === 'chord') onAuditionClean();
+          else onAuditionRiff();
+        },
+        stop: () => {},
+      },
+    [auditionControls, onAuditionClean, onAuditionRiff],
+  );
 
   const handleQuickSave = () => {
     const trimmed = newRigName.trim();
@@ -91,24 +107,29 @@ export function PedalboardModal({
           <div className={rigStyles.presetFields}>
             <label className={rigStyles.fieldCol}>
               <span>Load Saved Rig</span>
-              <select
-                value={data.activeRigId ?? ''}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    selectRigPreset(e.target.value);
-                    setSavedNotice(null);
-                  }
-                }}
-              >
-                {data.savedRigs.map((rig) => (
-                  <option key={rig.id} value={rig.id}>
-                    {rig.name}
-                  </option>
-                ))}
-              </select>
+              <span className={rigStyles.selectWrap}>
+                <select
+                  value={data.activeRigId ?? ''}
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      selectRigPreset(e.target.value);
+                      setSavedNotice(null);
+                    }
+                  }}
+                >
+                  {data.savedRigs.map((rig) => (
+                    <option key={rig.id} value={rig.id}>
+                      {rig.name}
+                    </option>
+                  ))}
+                </select>
+                <span className={`material-symbols-outlined ${rigStyles.selectChevron}`} aria-hidden="true">
+                  expand_more
+                </span>
+              </span>
             </label>
 
-            <label className={rigStyles.fieldCol} style={{ flex: 1 }}>
+            <label className={`${rigStyles.fieldCol} ${rigStyles.fieldColName}`}>
               <span>Save Current Setup as New Preset</span>
               <input
                 type="text"
@@ -145,6 +166,7 @@ export function PedalboardModal({
         <RigBoardView
           board={board}
           namStatus={namStatus}
+          auditionControls={resolvedAuditionControls}
           onChangeBoard={onChange}
         />
       </div>

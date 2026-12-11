@@ -3,9 +3,15 @@ import {
   findRecommendedDeviceLabel,
   resolveMatchingDeviceValue,
 } from '../../audio/audioDeviceFormatting';
+import {
+  isJamModelId,
+  MAGENTA_MRT3_Q4_MODEL_ID,
+  type JamModelId,
+} from '../../audio/localModelsApi';
 import type { NativeAudioDeviceList, NativeAudioPreferences } from '../../audio/nativeRhythmBridge';
 import { useI18n } from '../../i18n/useI18n';
 import {
+  JAM_MODEL_OPTIONS,
   JAM_ROLE_OPTIONS,
   JAM_STYLE_PRESETS,
   type JamRole,
@@ -18,8 +24,11 @@ import styles from '../../pages/JamPage.module.css';
 interface JamControlsPanelProps {
   readonly settings: JamSessionSettings;
   readonly running: boolean;
+  readonly selectedModelId: JamModelId;
+  readonly recommendedModelId: JamModelId;
   readonly devices: NativeAudioDeviceList | null;
   readonly audioPrefs: NativeAudioPreferences;
+  readonly onSelectModel: (modelId: JamModelId) => void;
   readonly onUpdateSettings: (patch: Partial<JamSessionSettings>) => void;
   readonly onUpdateAudioPrefs: (patch: Partial<NativeAudioPreferences>) => void;
   readonly onRefreshDevices: () => void;
@@ -32,8 +41,11 @@ interface JamControlsPanelProps {
 export function JamControlsPanel({
   settings,
   running,
+  selectedModelId,
+  recommendedModelId,
   devices,
   audioPrefs,
+  onSelectModel,
   onUpdateSettings,
   onUpdateAudioPrefs,
   onRefreshDevices,
@@ -71,7 +83,7 @@ export function JamControlsPanel({
           </div>
         </div>
         <div className={styles.roleGrid} role="radiogroup" aria-label={t('jam.roleTitle')}>
-          {JAM_ROLE_OPTIONS.map((option) => {
+          {JAM_ROLE_OPTIONS.map((option, idx) => {
             const active = settings.role === option.id;
             return (
               <button
@@ -79,8 +91,30 @@ export function JamControlsPanel({
                 type="button"
                 role="radio"
                 aria-checked={active}
+                tabIndex={active ? 0 : -1}
                 className={`${styles.roleBtn} ${active ? styles.roleBtnActive : ''}`}
                 onClick={() => onUpdateSettings({ role: option.id })}
+                onKeyDown={(e) => {
+                  let nextIdx: number | null = null;
+                  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                    nextIdx = (idx + 1) % JAM_ROLE_OPTIONS.length;
+                  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                    nextIdx = (idx - 1 + JAM_ROLE_OPTIONS.length) % JAM_ROLE_OPTIONS.length;
+                  } else if (e.key === 'Home') {
+                    nextIdx = 0;
+                  } else if (e.key === 'End') {
+                    nextIdx = JAM_ROLE_OPTIONS.length - 1;
+                  }
+                  if (nextIdx === null) return;
+                  e.preventDefault();
+                  const nextOpt = JAM_ROLE_OPTIONS[nextIdx];
+                  if (nextOpt) {
+                    onUpdateSettings({ role: nextOpt.id });
+                    const parent = e.currentTarget.parentElement;
+                    const buttons = parent?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+                    buttons?.[nextIdx]?.focus();
+                  }
+                }}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
                   {option.icon}
@@ -126,6 +160,7 @@ export function JamControlsPanel({
               <button
                 key={preset.id}
                 type="button"
+                aria-pressed={isSelected}
                 className={`${styles.presetChip} ${isSelected ? styles.presetChipActive : ''}`}
                 onClick={() => selectPreset(preset.prompt, preset.suggestedRole)}
               >
@@ -216,6 +251,33 @@ export function JamControlsPanel({
               <option value="ch2">Ch 2 Only</option>
               <option value="ch3">Ch 3 Only</option>
               <option value="ch4">Ch 4 Only</option>
+            </select>
+          </label>
+
+          <label className={styles.selectField}>
+            <span>{t('jam.modelLabel')}</span>
+            <select
+              disabled={running}
+              value={selectedModelId}
+              onChange={(e) => {
+                if (isJamModelId(e.target.value)) {
+                  onSelectModel(e.target.value);
+                }
+              }}
+            >
+              {JAM_MODEL_OPTIONS.map((opt) => {
+                const base =
+                  opt.id === MAGENTA_MRT3_Q4_MODEL_ID
+                    ? t('jam.modelQ4Label')
+                    : t('jam.modelBaseLabel');
+                return (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.id === recommendedModelId
+                      ? `${base} · ${t('jam.modelRecommendedTag')}`
+                      : base}
+                  </option>
+                );
+              })}
             </select>
           </label>
         </div>

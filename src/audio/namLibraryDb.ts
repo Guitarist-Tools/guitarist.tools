@@ -56,6 +56,7 @@ export function registerAuditionNamJson(
 ): NamProfileMetadata {
   const parsed = parseNamProfileMetadata(json, fileName, id);
   const meta: NamProfileMetadata = tone3000 ? { ...parsed, tone3000 } : parsed;
+  auditionModelCache.clear();
   auditionModelCache.set(id, { meta, json });
   return meta;
 }
@@ -63,7 +64,18 @@ export function registerAuditionNamJson(
 /** Registers an in-memory `.wav` IR for live audition without persisting to IndexedDB. */
 export function registerAuditionCabinetIr(id: string, data: ArrayBuffer): void {
   assertNotHtmlErrorPayload(data);
+  auditionIrCache.clear();
   auditionIrCache.set(id, data.slice(0));
+}
+
+/** Clears transient in-memory audition captures/IRs when auditioning ends or modal closes. */
+export function clearAuditionCaches(kind?: 'nam' | 'ir'): void {
+  if (!kind || kind === 'nam') {
+    auditionModelCache.clear();
+  }
+  if (!kind || kind === 'ir') {
+    auditionIrCache.clear();
+  }
 }
 
 function resolvePublicAssetUrl(assetPath: string): string {

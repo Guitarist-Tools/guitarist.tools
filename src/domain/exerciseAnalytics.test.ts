@@ -208,7 +208,7 @@ describe('exerciseAnalytics mastery & speed-vs-accuracy frontier', () => {
     expect(frontier.avgAccuracyAboveCeiling).toBe(64);
   });
 
-  it('builds mastery cards for all 11 interactive drills and supports Guitar (4-pillar) & Bass (3-pillar) scoping', () => {
+  it('builds mastery cards for all 14 interactive drills and supports Guitar (4-pillar) & Bass (3-pillar) scoping', () => {
     const entries: PracticeActivityEntry[] = [
       makeEntry({
         id: 'g1',
@@ -242,14 +242,32 @@ describe('exerciseAnalytics mastery & speed-vs-accuracy frontier', () => {
     ];
 
     const { exercises, pillars } = buildExerciseMasteryOverview(entries, entries, now);
-    expect(exercises).toHaveLength(11);
+    expect(exercises).toHaveLength(14);
     expect(pillars).toHaveLength(4);
 
     const bassAllowed = new Set<
-      'gallop-sync' | 'call-response' | 'legato' | 'scale-heatmap' | 'bass-patterns' | 'bass-arpeggios'
-    >(['gallop-sync', 'call-response', 'legato', 'scale-heatmap', 'bass-patterns', 'bass-arpeggios']);
+      | 'gallop-sync'
+      | 'call-response'
+      | 'legato'
+      | 'scale-heatmap'
+      | 'bass-patterns'
+      | 'bass-arpeggios'
+      | 'bass-3nps'
+      | 'bass-horizontal'
+      | 'bass-berklee'
+    >([
+      'gallop-sync',
+      'call-response',
+      'legato',
+      'scale-heatmap',
+      'bass-patterns',
+      'bass-arpeggios',
+      'bass-3nps',
+      'bass-horizontal',
+      'bass-berklee',
+    ]);
     const bassScoped = buildExerciseMasteryOverview(entries, entries, now, bassAllowed);
-    expect(bassScoped.exercises).toHaveLength(6);
+    expect(bassScoped.exercises).toHaveLength(9);
     expect(bassScoped.pillars.map((p) => p.category)).toEqual(['rhythm', 'lead', 'fretboard']);
 
     const gallop = exercises.find((e) => e.exerciseId === 'gallop-sync')!;

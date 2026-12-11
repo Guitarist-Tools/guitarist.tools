@@ -1,3 +1,22 @@
+import {
+  isJamModelId,
+  MAGENTA_MRT3_MODEL_ID,
+  MAGENTA_MRT3_Q4_MODEL_ID,
+  type JamModelId,
+} from '../audio/localModelsApi';
+
+export type { JamModelId };
+
+export interface JamModelOption {
+  readonly id: JamModelId;
+  readonly approxSizeLabel: string;
+}
+
+export const JAM_MODEL_OPTIONS: readonly JamModelOption[] = [
+  { id: MAGENTA_MRT3_Q4_MODEL_ID, approxSizeLabel: '~2.2 GB' },
+  { id: MAGENTA_MRT3_MODEL_ID, approxSizeLabel: '~3.4 GB' },
+];
+
 export type JamRole =
   | 'bass'
   | 'drums'
@@ -87,9 +106,13 @@ export interface JamEngineStatus {
   readonly platformNote: string | null;
   readonly chipName: string | null;
   readonly realtimeRecommended: boolean;
+  readonly realtimeRecommendedQ4: boolean;
+  readonly recommendedModelId: JamModelId;
   readonly pythonReady: boolean;
   readonly modelInstalled: boolean;
   readonly modelBytes: number;
+  readonly installedModels: readonly string[];
+  readonly activeModelId: string | null;
   readonly running: boolean;
   readonly warmingUp: boolean;
   readonly workerWarm: boolean;
@@ -99,7 +122,17 @@ export interface JamEngineStatus {
   readonly activePrompt: string | null;
 }
 
+export function resolveSelectedJamModel(
+  preferred: JamModelId | undefined,
+  status: JamEngineStatus | null,
+): JamModelId {
+  if (isJamModelId(preferred)) return preferred;
+  if (isJamModelId(status?.recommendedModelId)) return status.recommendedModelId;
+  return MAGENTA_MRT3_Q4_MODEL_ID;
+}
+
 export interface JamStartConfig {
+  readonly modelId?: JamModelId;
   readonly inputDevice: string | null;
   readonly outputDevice: string | null;
   readonly channelMode: string;

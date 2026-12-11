@@ -1,4 +1,4 @@
-import { Suspense, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { BassDrillPanel } from '../components/bass/BassDrillPanel';
@@ -49,6 +49,9 @@ const EXERCISE_LABEL_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
   'scale-heatmap': 'exercises.tab.scaleHeatmap',
   'bass-patterns': 'exercises.tab.bassPatterns',
   'bass-arpeggios': 'exercises.tab.bassArpeggios',
+  'bass-3nps': 'exercises.tab.bass3nps',
+  'bass-horizontal': 'exercises.tab.bassHorizontal',
+  'bass-berklee': 'exercises.tab.bassBerklee',
 };
 
 const EXERCISE_DESC_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
@@ -63,6 +66,9 @@ const EXERCISE_DESC_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
   'scale-heatmap': 'exercises.desc.scaleHeatmap',
   'bass-patterns': 'exercises.desc.bassPatterns',
   'bass-arpeggios': 'exercises.desc.bassArpeggios',
+  'bass-3nps': 'exercises.desc.bass3nps',
+  'bass-horizontal': 'exercises.desc.bassHorizontal',
+  'bass-berklee': 'exercises.desc.bassBerklee',
 };
 
 interface CagedExercisePanelProps {
@@ -148,9 +154,25 @@ function CagedExercisePanel({ drillMode }: CagedExercisePanelProps) {
  */
 export default function ExercisesPage() {
   const { t } = useI18n();
-  const { data, updateExercisePrefs } = usePractice();
+  const { data, updateExercisePrefs, setWorkspaceInstrument } = usePractice();
   const mode = useWorkspaceMode();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  useEffect(() => {
+    const instParam = searchParams.get('instrument');
+    if (instParam !== 'guitar' && instParam !== 'bass') return;
+    if (mode.instrument.id !== instParam) {
+      setWorkspaceInstrument(instParam);
+    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('instrument');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [searchParams, mode.instrument.id, setWorkspaceInstrument, setSearchParams]);
   const { isDesktopApp } = getRuntimeCapabilities();
   const exercisesNav = data.exercisePrefs.exercisesNav;
   const railCollapsed = exercisesNav.railCollapsed;
@@ -203,6 +225,9 @@ export default function ExercisesPage() {
     'scale-heatmap': () => <CagedExercisePanel drillMode="heatmap" />,
     'bass-patterns': () => <BassDrillPanel key="bass-patterns" mode="patterns" />,
     'bass-arpeggios': () => <BassDrillPanel key="bass-arpeggios" mode="arpeggios" />,
+    'bass-3nps': () => <BassDrillPanel key="bass-3nps" mode="3nps" />,
+    'bass-horizontal': () => <BassDrillPanel key="bass-horizontal" mode="horizontal" />,
+    'bass-berklee': () => <BassDrillPanel key="bass-berklee" mode="berklee" />,
   };
 
   return (

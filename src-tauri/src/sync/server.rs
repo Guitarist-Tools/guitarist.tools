@@ -73,6 +73,16 @@ pub struct RemoteSongSummary {
     pub synced_locally: bool,
 }
 
+const MAX_LAN_CONCURRENT_CONNS: usize = 32;
+
+struct ActiveConnGuard(Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for ActiveConnGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// Spawns the LAN Pairing & Sync HTTP server and returns the bound TCP port.
 pub fn spawn_lan_server(
     app: AppHandle,
@@ -88,17 +98,26 @@ pub fn spawn_lan_server(
         .map_err(|e| format!("Failed reading LAN sync port: {e}"))?
         .port();
     let _ = listener.set_nonblocking(true);
+    let active_conns = Arc::new(std::sync::atomic::AtomicUsize::new(0));
 
     thread::spawn(move || {
         while !stop_flag.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    let prev = active_conns.fetch_add(1, Ordering::AcqRel);
+                    if prev >= MAX_LAN_CONCURRENT_CONNS {
+                        active_conns.fetch_sub(1, Ordering::AcqRel);
+                        drop(stream);
+                        continue;
+                    }
                     let _ = stream.set_nonblocking(false);
                     let app_c = app.clone();
                     let st = Arc::clone(&storage);
                     let tr = Arc::clone(&tracks_mgr);
                     let shared = Arc::clone(&state);
+                    let guard = ActiveConnGuard(Arc::clone(&active_conns));
                     thread::spawn(move || {
+                        let _conn_guard = guard;
                         handle_lan_request(&mut stream, &app_c, &st, &tr, &shared);
                     });
                 }

@@ -1,4 +1,26 @@
-import type { SavedRigPreset } from './pedalboard';
+import { getRigVoicing, type SavedRigPreset } from './pedalboard';
+
+export type RigPresetCategory = 'clean' | 'crunch' | 'high-gain' | 'bass';
+
+const HIGH_GAIN_RIG_RE = /\b(metal|hi[- ]?gain|high[- ]?gain|5150|5153|rectifier|thrash|djent|shred|lead|heavy)\b/i;
+const CLEAN_RIG_RE = /\b(clean|jazz|ambient|twang|fender|deluxe|twin|jc-?120|chime|acoustic|sparkl)\b/i;
+
+/** Classifies a saved rig preset into a browsable tone category for the Rig Preset Catalog. */
+export function classifyRigPresetCategory(rig: SavedRigPreset): RigPresetCategory {
+  if (getRigVoicing(rig) === 'bass') return 'bass';
+  const haystack = `${rig.name} ${rig.tagline} ${rig.board.nam.activeProfileName ?? ''}`;
+  if (HIGH_GAIN_RIG_RE.test(haystack)) return 'high-gain';
+  if (CLEAN_RIG_RE.test(haystack)) return 'clean';
+  return 'crunch';
+}
+
+/** Picks the most representative audition sample (`chord`, `riff`, or `bass`) to preview a rig preset. */
+export function pickRigPreviewSample(rig: SavedRigPreset): 'chord' | 'riff' | 'bass' {
+  const cat = classifyRigPresetCategory(rig);
+  if (cat === 'bass') return 'bass';
+  if (cat === 'clean') return 'chord';
+  return 'riff';
+}
 
 const BYPASS_KEYWORDS = ['bypass', 'direct', 'modeler', 'amp modeler', 'interface', 'off', 'none'];
 

@@ -148,4 +148,46 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
 
     errors.assertClean();
   });
+
+  test('Desktop Settings & AI Jam: enables experimental AI Jam, selects 4-bit GPTQ model, and persists across reload', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/settings');
+    await page.waitForTimeout(200);
+
+    // Enable AI Jam Mode (Experimental)
+    const jamSwitch = page.getByRole('switch', { name: /AI Jam Mode \(Experimental\)/i });
+    await expect(jamSwitch).toBeVisible();
+    await expect(jamSwitch).not.toBeChecked();
+    await jamSwitch.click();
+    await expect(jamSwitch).toBeChecked();
+
+    // Model variant picker + both MRT3 variants appear in Local Models
+    const modelSelect = page.getByLabel(/AI Jam Model Variant/i);
+    await expect(modelSelect).toBeVisible();
+    await expect(page.getByText('Magenta RealTime 3 — 4-bit Fast (GPTQ)').first()).toBeVisible();
+    await expect(page.getByText('Magenta RealTime 3 — 8-bit Studio').first()).toBeVisible();
+
+    // Select 4-bit Fast (GPTQ) and verify geometry stays clean
+    await modelSelect.selectOption('magenta_mrt3_q4');
+    await assertLayoutAndControlGeometry(page, 'Desktop Settings (AI Jam Experimental enabled)');
+
+    // Wait for debounced practice persistence then reload and confirm persistence
+    await page.waitForTimeout(350);
+    await page.reload();
+    await expect(page.getByRole('switch', { name: /AI Jam Mode \(Experimental\)/i })).toBeChecked();
+    await expect(page.getByLabel(/AI Jam Model Variant/i)).toHaveValue('magenta_mrt3_q4');
+
+    // Navigate to AI Jam Studio and verify selected 4-bit model carries over cleanly
+    await gotoAppRoute(page, '#/jam');
+    await page.waitForTimeout(200);
+    await expect(page.getByLabel(/AI Jam Model/i)).toHaveValue('magenta_mrt3_q4');
+    await assertLayoutAndControlGeometry(page, 'Desktop AI Jam Setup Card');
+    errors.assertClean();
+  });
 });

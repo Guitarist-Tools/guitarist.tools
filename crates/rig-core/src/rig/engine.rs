@@ -1052,6 +1052,12 @@ impl Default for LiveRigEngine {
     }
 }
 
+impl Drop for LiveRigEngine {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
     let mut ring_buf: Vec<f32> = Vec::new();
     let mut write_pos = 0usize;

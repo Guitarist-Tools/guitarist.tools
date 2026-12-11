@@ -12,7 +12,7 @@ import {
 import { resolveWorkspaceMode } from './modes/specs';
 
 describe('exercisesCatalog', () => {
-  it('should expose all eleven standalone interactive exercises with unique ids', () => {
+  it('should expose all fourteen standalone interactive exercises with unique ids', () => {
     const ids = INTERACTIVE_EXERCISES.map((ex) => ex.id);
 
     expect(ids).toEqual([
@@ -27,6 +27,9 @@ describe('exercisesCatalog', () => {
       'scale-heatmap',
       'bass-patterns',
       'bass-arpeggios',
+      'bass-3nps',
+      'bass-horizontal',
+      'bass-berklee',
     ]);
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -59,6 +62,9 @@ describe('exercisesCatalog', () => {
     expect(parseExerciseTabParam('bass-patterns')).toBe('bass-patterns');
     expect(parseExerciseTabParam('bass-arpeggios')).toBe('bass-arpeggios');
     expect(parseExerciseTabParam('walking-bass')).toBe('bass-arpeggios');
+    expect(parseExerciseTabParam('bass-3nps')).toBe('bass-3nps');
+    expect(parseExerciseTabParam('bass-horizontal')).toBe('bass-horizontal');
+    expect(parseExerciseTabParam('bass-berklee')).toBe('bass-berklee');
   });
 
   it('should fall back to the default exercise tab when param is missing or unknown', () => {
@@ -106,6 +112,9 @@ describe('exercisesCatalog', () => {
       'scale-heatmap',
       'bass-patterns',
       'bass-arpeggios',
+      'bass-3nps',
+      'bass-horizontal',
+      'bass-berklee',
     ]);
   });
 });

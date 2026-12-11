@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { synthesizeBassPluckBuffer } from '../../audio/bassSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { generate3NpsDrill } from '../../domain/bass3nps';
+import { generateBerkleeDrill, type BassBerkleePosition } from '../../domain/bassBerklee';
 import {
   BASS_ARPEGGIOS,
   BASS_PATTERNS,
@@ -9,20 +11,26 @@ import {
   resolveBassDrillTuning,
   type BassDrillTarget,
 } from '../../domain/bassCatalog';
-import { NOTES } from '../../domain/music';
+import { generateHorizontalDrill } from '../../domain/bassHorizontal';
+import type { ExerciseTabId } from '../../domain/exercisesCatalog';
+import { NOTES, SCALE_DEFINITIONS } from '../../domain/music';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getTuningStringLabels } from '../../domain/tuning';
+import type { ScaleType } from '../../domain/types';
+import { useI18n } from '../../i18n/useI18n';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { usePractice } from '../../state/store';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { Badge, Card } from '../ui/Primitives';
 import styles from './BassDrillPanel.module.css';
 
-export type BassDrillMode = 'patterns' | 'arpeggios';
+export type BassDrillMode = 'patterns' | 'arpeggios' | '3nps' | 'horizontal' | 'berklee';
 
 export interface BassDrillPanelProps {
   readonly mode: BassDrillMode;
 }
+
+type DotLabelMode = 'intervals' | 'fingering';
 
 interface BassSessionCounters {
   hits: number;
@@ -42,22 +50,72 @@ function createEmptyCounters(): BassSessionCounters {
   };
 }
 
-const FRET_MARKERS = new Set([3, 5, 7, 9, 12, 15, 17]);
-const DOUBLE_MARKERS = new Set([12]);
+const FRET_MARKERS = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
+const DOUBLE_MARKERS = new Set([12, 24]);
+const SCALE_OPTIONS: readonly ScaleType[] = [
+  'minor-pentatonic',
+  'major',
+  'minor',
+  'dorian',
+  'blues',
+  'major-pentatonic',
+  'harmonic-minor',
+];
+const TELEPROMPTER_THRESHOLD = 12;
+const TELEPROMPTER_WINDOW_SIZE = 5;
+
+function resolveBassExerciseType(mode: BassDrillMode): ExerciseTabId {
+  switch (mode) {
+    case 'patterns':
+      return 'bass-patterns';
+    case 'arpeggios':
+      return 'bass-arpeggios';
+    case '3nps':
+      return 'bass-3nps';
+    case 'horizontal':
+      return 'bass-horizontal';
+    case 'berklee':
+      return 'bass-berklee';
+  }
+}
 
 /**
- * Interactive 4/5/6-string Bass Patterns & Bass Arpeggios / Walking Lines trainer.
- * Combines live 20 Hz-capable bass pitch tracking, Karplus-Strong bass pluck previews,
- * guide-tone highlighting, and full Statistics telemetry integration.
+ * Computes a clean 5-slot sliding window centered near `focusIndex` so long full-neck drills
+ * never dump 30–50 buttons beneath the fretboard.
+ */
+function buildCueWindowIndices(total: number, focusIndex: number): number[] {
+  if (total <= 0) return [];
+  const clampedFocus = Math.max(0, Math.min(total - 1, focusIndex));
+  const maxStart = Math.max(0, total - TELEPROMPTER_WINDOW_SIZE);
+  const start = Math.max(0, Math.min(maxStart, clampedFocus - 1));
+  const end = Math.min(total, start + TELEPROMPTER_WINDOW_SIZE);
+  const indices: number[] = [];
+  for (let i = start; i < end; i++) indices.push(i);
+  return indices;
+}
+
+/**
+ * Interactive 4/5/6-string Bass Fretboard trainer supporting Patterns, Arpeggios & Walking,
+ * Diagonal 3NPS with Octave Shifts, Horizontal Single-String Runs, and Berklee 4-Fret Positions.
+ * Features live 20 Hz-capable pitch tracking, Karplus-Strong bass pluck previews, focused
+ * position overlays, a compact teleprompter cue strip for long neck drills, and full Statistics telemetry.
  */
 export function BassDrillPanel({ mode }: BassDrillPanelProps) {
+  const { t } = useI18n();
   const { data } = usePractice();
   const bassTuning = useMemo(() => resolveBassDrillTuning(data.guitarTuning), [data.guitarTuning]);
   const stringLabels = useMemo(() => getTuningStringLabels(bassTuning), [bassTuning]);
-  const catalog = mode === 'patterns' ? BASS_PATTERNS : BASS_ARPEGGIOS;
+  const isScaleNeckMode = mode === '3nps' || mode === 'horizontal' || mode === 'berklee';
+  const supportsFingering = mode === '3nps' || mode === 'berklee';
+  const catalog = mode === 'arpeggios' ? BASS_ARPEGGIOS : BASS_PATTERNS;
 
   const [selectedId, setSelectedId] = useState<string>(catalog[0]!.id);
   const [rootIndex, setRootIndex] = useState<number>(4); // E default
+  const [scaleType, setScaleType] = useState<ScaleType>('minor-pentatonic');
+  const [selectedStringIdx, setSelectedStringIdx] = useState<number>(bassTuning.stringCount - 1);
+  const [selectedBerkleePos, setSelectedBerkleePos] = useState<number | null>(null);
+  const [octaveOffset, setOctaveOffset] = useState<number>(0);
+  const [dotLabelMode, setDotLabelMode] = useState<DotLabelMode>('intervals');
   const [showGuideTones, setShowGuideTones] = useState<boolean>(true);
   const [autoAdvance, setAutoAdvance] = useState<boolean>(true);
   const [listenEnabled, setListenEnabled] = useState<boolean>(false);
@@ -71,14 +129,67 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
   const [announcement, setAnnouncement] = useState<string>('');
 
   const keySelectId = useId();
+  const scaleSelectId = useId();
+
+  // Clamp tuning-dependent string index safely without setState inside render
+  const effectiveStringIdx = Math.max(0, Math.min(bassTuning.stringCount - 1, selectedStringIdx));
+
   const activeSpec = useMemo(
     () => catalog.find((item) => item.id === selectedId) ?? catalog[0]!,
     [catalog, selectedId],
   );
-  const targets = useMemo(
-    () => buildBassDrillTargets(activeSpec, rootIndex, bassTuning),
-    [activeSpec, rootIndex, bassTuning],
+
+  // Check whether 3NPS can shift to Octave 2 from the base (octave 0) shape
+  const npsBaseCheck = useMemo(
+    () => (mode === '3nps' ? generate3NpsDrill(rootIndex, scaleType, bassTuning, 0) : null),
+    [bassTuning, mode, rootIndex, scaleType],
   );
+  const effectiveOctaveOffset =
+    mode === '3nps' && octaveOffset > 0 && npsBaseCheck?.canShiftUp ? 1 : 0;
+
+  const npsDrill = useMemo(
+    () =>
+      mode === '3nps'
+        ? generate3NpsDrill(rootIndex, scaleType, bassTuning, effectiveOctaveOffset)
+        : null,
+    [bassTuning, effectiveOctaveOffset, mode, rootIndex, scaleType],
+  );
+
+  const horizontalDrill = useMemo(
+    () =>
+      mode === 'horizontal'
+        ? generateHorizontalDrill(rootIndex, scaleType, bassTuning, effectiveStringIdx)
+        : null,
+    [bassTuning, effectiveStringIdx, mode, rootIndex, scaleType],
+  );
+
+  const berkleeFull = useMemo(
+    () => (mode === 'berklee' ? generateBerkleeDrill(rootIndex, scaleType, bassTuning, null) : null),
+    [bassTuning, mode, rootIndex, scaleType],
+  );
+
+  const effectiveBerkleePos = useMemo(() => {
+    if (mode !== 'berklee' || selectedBerkleePos === null || !berkleeFull) return null;
+    const exists = berkleeFull.pattern.positions.some((p) => p.index === selectedBerkleePos);
+    return exists ? selectedBerkleePos : null;
+  }, [berkleeFull, mode, selectedBerkleePos]);
+
+  const berkleeDrill = useMemo(
+    () =>
+      mode === 'berklee'
+        ? generateBerkleeDrill(rootIndex, scaleType, bassTuning, effectiveBerkleePos)
+        : null,
+    [bassTuning, effectiveBerkleePos, mode, rootIndex, scaleType],
+  );
+
+  const targets: readonly BassDrillTarget[] = useMemo(() => {
+    if (mode === '3nps' && npsDrill) return npsDrill.targets;
+    if (mode === 'horizontal' && horizontalDrill) return horizontalDrill.targets;
+    if (mode === 'berklee' && berkleeDrill) return berkleeDrill.targets;
+    return buildBassDrillTargets(activeSpec, rootIndex, bassTuning);
+  }, [activeSpec, bassTuning, berkleeDrill, horizontalDrill, mode, npsDrill, rootIndex]);
+
+  const defaultPreviewBpm = isScaleNeckMode ? 96 : activeSpec.defaultBpm;
 
   const cursorRef = useRef<number>(0);
   const targetsRef = useRef<readonly BassDrillTarget[]>(targets);
@@ -180,7 +291,7 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
     if (ctx.state === 'suspended') await ctx.resume();
     if (previewRunIdRef.current !== myRunId) return;
 
-    const stepSec = 60 / Math.max(60, activeSpec.defaultBpm) / 2; // 8th-note groove preview
+    const stepSec = 60 / Math.max(60, defaultPreviewBpm) / 2;
     const t0 = ctx.currentTime + 0.04;
 
     targets.forEach((target, idx) => {
@@ -227,7 +338,21 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
       setPreviewIndex(-1);
     }, endMs);
     previewTimersRef.current.push(endTimer);
-  }, [activeSpec.defaultBpm, isPlayingPreview, stopPreview, targets]);
+  }, [defaultPreviewBpm, isPlayingPreview, stopPreview, targets]);
+
+  const handleStepCursor = useCallback(
+    (nextIndex: number) => {
+      if (targets.length === 0) return;
+      const clamped = Math.max(0, Math.min(targets.length - 1, nextIndex));
+      cursorRef.current = clamped;
+      setCursor(clamped);
+      const target = targets[clamped];
+      if (target) {
+        void playSingleBassTarget(target);
+      }
+    },
+    [playSingleBassTarget, targets],
+  );
 
   const handlePitchSample = useCallback((midiNote: number, atMs: number) => {
     const list = targetsRef.current;
@@ -274,7 +399,6 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
       return;
     }
 
-    // Track distinct wrong-note attempts (debounced so sustained vibrato doesn't spam misses)
     if (atMs - lastMissAtRef.current >= 650 && atMs - lastStepAdvanceAtRef.current >= 280) {
       lastMissAtRef.current = atMs;
       statsRef.current.misses += 1;
@@ -290,23 +414,57 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
 
   const { inputShortLabel } = getRuntimeCapabilities();
   const rootName = NOTES[rootIndex] ?? 'E';
+  const scaleLabel = SCALE_DEFINITIONS[scaleType].label;
+  const activeStringLabel = stringLabels[effectiveStringIdx] ?? `S${effectiveStringIdx + 1}`;
+  const focusIndex = previewIndex >= 0 ? previewIndex : Math.min(cursor, Math.max(0, targets.length - 1));
   const activeTarget = cursor < targets.length ? (targets[cursor] ?? null) : null;
+  const focusedTarget = targets[focusIndex] ?? activeTarget;
   const totalAttempts = hits + misses;
   const accuracyPct = totalAttempts > 0 ? Math.round((hits / totalAttempts) * 100) : null;
 
-  const bassSpec = useMemo(
-    () => ({
+  const exerciseType = resolveBassExerciseType(mode);
+  const variantId =
+    mode === '3nps'
+      ? `${scaleType}-oct${effectiveOctaveOffset + 1}`
+      : mode === 'horizontal'
+        ? `${scaleType}-s${effectiveStringIdx}`
+        : mode === 'berklee'
+          ? `${scaleType}-${effectiveBerkleePos === null ? 'all' : `pos${effectiveBerkleePos}`}`
+          : activeSpec.id;
+
+  const modeTitle =
+    mode === 'patterns'
+      ? t('exercises.tab.bassPatterns')
+      : mode === 'arpeggios'
+        ? t('exercises.tab.bassArpeggios')
+        : mode === '3nps'
+          ? t('exercises.tab.bass3nps')
+          : mode === 'horizontal'
+            ? t('exercises.tab.bassHorizontal')
+            : t('exercises.tab.bassBerklee');
+
+  const stageSummary =
+    mode === '3nps'
+      ? t('bass.drill.summary3nps', { scale: scaleLabel })
+      : mode === 'horizontal'
+        ? t('bass.drill.summaryHorizontal', { scale: scaleLabel, string: activeStringLabel })
+        : mode === 'berklee'
+          ? t('bass.drill.summaryBerklee', { scale: scaleLabel })
+          : activeSpec.summary;
+
+  const bassSpec = useMemo(() => {
+    const resolvedType = resolveBassExerciseType(mode);
+    return {
       source: 'exercise' as const,
       category: 'fretboard' as const,
-      itemId: `exercise:${mode === 'patterns' ? 'bass-patterns' : 'bass-arpeggios'}:${activeSpec.id}`,
-      title: mode === 'patterns' ? 'Bass Patterns' : 'Bass Arpeggios & Walking',
-      subtitle: `${rootName} · ${activeSpec.name}`,
-      exerciseType: mode === 'patterns' ? 'bass-patterns' : 'bass-arpeggios',
+      itemId: `exercise:${resolvedType}:${variantId}`,
+      title: modeTitle,
+      subtitle: isScaleNeckMode ? `${rootName} · ${scaleLabel}` : `${rootName} · ${activeSpec.name}`,
+      exerciseType: mode === 'patterns' ? 'bass-patterns' : mode === 'arpeggios' ? 'bass-arpeggios' : mode === '3nps' ? 'bass-3nps' : mode === 'horizontal' ? 'bass-horizontal' : 'bass-berklee',
       instrument: 'bass' as const,
-      route: mode === 'patterns' ? '/exercises?tab=bass-patterns' : '/exercises?tab=bass-arpeggios',
-    }),
-    [activeSpec.id, activeSpec.name, mode, rootName],
-  );
+      route: `/exercises?tab=${resolvedType}`,
+    };
+  }, [activeSpec.name, isScaleNeckMode, mode, modeTitle, rootName, scaleLabel, variantId]);
 
   usePracticeActivityTracker({
     isActive: listenEnabled,
@@ -326,28 +484,38 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
         coverageTotal: targets.length,
         missedTargets: buildTopMissedTargets(s.missedCounts),
         usedGuitarInput: true,
-        detail: `${rootName} ${activeSpec.name} · ${bassTuning.stringCount}-str`,
+        detail: `${rootName} ${isScaleNeckMode ? scaleLabel : activeSpec.name} · ${bassTuning.stringCount}-str`,
       };
     },
   });
 
-  // Compute fretboard view window (12-fret span framing all pattern targets cleanly)
+  // Active Berklee 4-fret window (for subtle highlight bracket on the fretboard)
+  const activeBerkleeWindow: BassBerkleePosition | null = useMemo(() => {
+    if (mode !== 'berklee' || !berkleeFull) return null;
+    const posIdx = effectiveBerkleePos ?? focusedTarget?.positionIndex ?? null;
+    if (posIdx === null) return null;
+    return berkleeFull.pattern.positions.find((p) => p.index === posIdx) ?? null;
+  }, [berkleeFull, effectiveBerkleePos, focusedTarget?.positionIndex, mode]);
+
+  // Compute fretboard view window cleanly framing all targets (up to 24 frets for full-neck bass drills)
   const { startFret, endFret } = useMemo(() => {
-    const frets = targets.map((t) => t.fret);
+    const frets = targets.map((item) => item.fret);
     const minFret = frets.length > 0 ? Math.min(...frets) : 0;
     const maxFret = frets.length > 0 ? Math.max(...frets) : 12;
     const start = minFret <= 2 ? 0 : Math.max(0, minFret - 1);
-    const end = Math.max(start + 12, Math.min(20, maxFret + 2));
+    const maxCap = isScaleNeckMode ? 24 : 20;
+    const minSpan = effectiveBerkleePos !== null ? 8 : 12;
+    const end = Math.min(maxCap, Math.max(start + minSpan, maxFret + 1));
     return { startFret: start, endFret: end };
-  }, [targets]);
+  }, [effectiveBerkleePos, isScaleNeckMode, targets]);
 
-  const visibleFrets = endFret - startFret;
+  const visibleFrets = Math.max(1, endFret - startFret);
   const stringCount = bassTuning.stringCount;
   const padLeft = 56;
   const padRight = 24;
-  const padTop = 28;
+  const padTop = mode === 'berklee' ? 34 : 28;
   const padBottom = 26;
-  const fretWidth = 54;
+  const fretWidth = visibleFrets > 16 ? 42 : 54;
   const stringGap = stringCount >= 6 ? 26 : 32;
   const svgWidth = padLeft + visibleFrets * fretWidth + padRight;
   const svgHeight = padTop + (stringCount - 1) * stringGap + padBottom;
@@ -389,29 +557,107 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
     return Array.from(byCell.values());
   }, [completedIndices, cursor, previewIndex, targets]);
 
+  const useTeleprompter = targets.length > TELEPROMPTER_THRESHOLD;
+  const cueIndices = useMemo(
+    () => (useTeleprompter ? buildCueWindowIndices(targets.length, focusIndex) : []),
+    [focusIndex, targets.length, useTeleprompter],
+  );
+  const progressPct =
+    targets.length > 0 ? Math.min(100, Math.round((completedIndices.length / targets.length) * 100)) : 0;
+
   return (
-    <div className={styles.drill}>
+    <div className={styles.drill} data-exercise-type={exerciseType}>
       <Card className={styles.toolbarCard}>
         <div className={styles.topRow}>
-          <div
-            className={styles.chipCluster}
-            role="group"
-            aria-label={mode === 'patterns' ? 'Select bass pattern' : 'Select bass arpeggio'}
-          >
-            {catalog.map((item) => (
+          {!isScaleNeckMode ? (
+            <div
+              className={styles.chipCluster}
+              role="group"
+              aria-label={mode === 'patterns' ? 'Select bass pattern' : 'Select bass arpeggio'}
+            >
+              {catalog.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`${styles.chipBtn} ${activeSpec.id === item.id ? styles.chipBtnActive : ''}`}
+                  aria-pressed={activeSpec.id === item.id}
+                  onClick={() => {
+                    setSelectedId(item.id);
+                  }}
+                >
+                  {item.name}
+                </button>
+              ))}
+            </div>
+          ) : mode === 'berklee' && berkleeFull ? (
+            <div className={styles.chipCluster} role="group" aria-label={t('bass.drill.positionGroup')}>
               <button
-                key={item.id}
                 type="button"
-                className={`${styles.chipBtn} ${activeSpec.id === item.id ? styles.chipBtnActive : ''}`}
-                aria-pressed={activeSpec.id === item.id}
-                onClick={() => {
-                  setSelectedId(item.id);
-                }}
+                className={`${styles.chipBtn} ${effectiveBerkleePos === null ? styles.chipBtnActive : ''}`}
+                aria-pressed={effectiveBerkleePos === null}
+                onClick={() => setSelectedBerkleePos(null)}
               >
-                {item.name}
+                {t('bass.drill.allPositions')}
               </button>
-            ))}
-          </div>
+              {berkleeFull.pattern.positions.map((pos) => {
+                const active = effectiveBerkleePos === pos.index;
+                return (
+                  <button
+                    key={pos.index}
+                    type="button"
+                    className={`${styles.chipBtn} ${active ? styles.chipBtnActive : ''}`}
+                    aria-pressed={active}
+                    onClick={() => setSelectedBerkleePos(pos.index)}
+                  >
+                    {t('bass.drill.positionChip', {
+                      index: pos.index,
+                      start: pos.anchorFret,
+                      end: pos.endFret,
+                    })}
+                  </button>
+                );
+              })}
+            </div>
+          ) : mode === 'horizontal' ? (
+            <div className={styles.chipCluster} role="group" aria-label={t('bass.drill.stringGroup')}>
+              <span className={styles.inlineLabel}>{t('bass.drill.stringLabel')}</span>
+              {stringLabels.map((label, idx) => {
+                const active = effectiveStringIdx === idx;
+                return (
+                  <button
+                    key={`${idx}-${label}`}
+                    type="button"
+                    className={`${styles.chipBtn} ${active ? styles.chipBtnActive : ''}`}
+                    aria-pressed={active}
+                    onClick={() => setSelectedStringIdx(idx)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className={styles.chipCluster} role="group" aria-label={t('bass.drill.octaveGroup')}>
+              <button
+                type="button"
+                className={`${styles.chipBtn} ${effectiveOctaveOffset === 0 ? styles.chipBtnActive : ''}`}
+                aria-pressed={effectiveOctaveOffset === 0}
+                onClick={() => setOctaveOffset(0)}
+              >
+                {t('bass.drill.octaveLow')}
+              </button>
+              {npsBaseCheck?.canShiftUp && (
+                <button
+                  type="button"
+                  className={`${styles.chipBtn} ${effectiveOctaveOffset === 1 ? styles.chipBtnActive : ''}`}
+                  aria-pressed={effectiveOctaveOffset === 1}
+                  onClick={() => setOctaveOffset(1)}
+                >
+                  {t('bass.drill.octaveHigh')}
+                </button>
+              )}
+            </div>
+          )}
 
           <div className={styles.actionGroup}>
             <button
@@ -473,6 +719,47 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
               </select>
             </div>
 
+            {isScaleNeckMode && (
+              <div className={styles.selectPair}>
+                <label htmlFor={scaleSelectId} className={styles.inlineLabel}>
+                  {t('bass.drill.scaleLabel')}
+                </label>
+                <select
+                  id={scaleSelectId}
+                  className={styles.compactSelect}
+                  value={scaleType}
+                  onChange={(e) => setScaleType(e.target.value as ScaleType)}
+                >
+                  {SCALE_OPTIONS.map((sc) => (
+                    <option key={sc} value={sc}>
+                      {SCALE_DEFINITIONS[sc].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {supportsFingering && (
+              <div className={styles.chipCluster} role="group" aria-label={t('bass.drill.dotDisplayLabel')}>
+                <button
+                  type="button"
+                  className={`${styles.chipBtn} ${dotLabelMode === 'intervals' ? styles.chipBtnActive : ''}`}
+                  aria-pressed={dotLabelMode === 'intervals'}
+                  onClick={() => setDotLabelMode('intervals')}
+                >
+                  {t('bass.drill.showIntervals')}
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.chipBtn} ${dotLabelMode === 'fingering' ? styles.chipBtnActive : ''}`}
+                  aria-pressed={dotLabelMode === 'fingering'}
+                  onClick={() => setDotLabelMode('fingering')}
+                >
+                  {t('bass.drill.showFingering')}
+                </button>
+              </div>
+            )}
+
             <label className={styles.toggleLabel}>
               <input
                 type="checkbox"
@@ -522,9 +809,10 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
         <div className={styles.stageHeader}>
           <div>
             <span className={styles.kicker}>
-              {rootName} · {activeSpec.name} · {bassTuning.stringCount}-string bass ({stringLabels.join(' ')})
+              {rootName} · {isScaleNeckMode ? `${scaleLabel} · ${modeTitle}` : activeSpec.name} ·{' '}
+              {bassTuning.stringCount}-string bass ({stringLabels.join(' ')})
             </span>
-            <h2 className={styles.stageTitle}>{activeSpec.summary}</h2>
+            <h2 className={styles.stageTitle}>{stageSummary}</h2>
           </div>
 
           {activeTarget && (
@@ -532,7 +820,17 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
               <span className={styles.nextTargetLabel}>Next</span>
               <strong className="mono-tabular">
                 {stringLabels[activeTarget.stringIndex] ?? `S${activeTarget.stringIndex + 1}`}-
-                {activeTarget.fret} ({activeTarget.noteName} · {activeTarget.intervalLabel})
+                {activeTarget.fret} ({activeTarget.noteName} · {activeTarget.intervalLabel}
+                {activeTarget.finger ? ` · F${activeTarget.finger}` : ''}
+                {activeTarget.positionIndex && effectiveBerkleePos === null
+                  ? ` · P${activeTarget.positionIndex}`
+                  : ''}
+                {activeTarget.direction
+                  ? activeTarget.direction === 'up'
+                    ? ' · ↑'
+                    : ' · ↓'
+                  : ''}
+                )
               </strong>
             </div>
           )}
@@ -543,8 +841,45 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
             className={styles.fretboardSvg}
             viewBox={`0 0 ${svgWidth} ${svgHeight}`}
             role="group"
-            aria-label={`${rootName} ${activeSpec.name} ${bassTuning.stringCount}-string bass fretboard`}
+            aria-label={`${rootName} ${isScaleNeckMode ? modeTitle : activeSpec.name} ${bassTuning.stringCount}-string bass fretboard`}
           >
+            {/* Active Berklee 4-fret hand-position highlight box */}
+            {activeBerkleeWindow && (
+              <g aria-hidden="true">
+                <rect
+                  x={padLeft + (activeBerkleeWindow.anchorFret - startFret - 1) * fretWidth + 3}
+                  y={padTop - 12}
+                  width={
+                    (activeBerkleeWindow.endFret - activeBerkleeWindow.anchorFret + 1) * fretWidth - 6
+                  }
+                  height={(stringCount - 1) * stringGap + 24}
+                  rx={8}
+                  fill="var(--accent-soft)"
+                  stroke="var(--accent-primary)"
+                  strokeOpacity={0.45}
+                  strokeWidth={1.25}
+                />
+                <text
+                  x={
+                    padLeft +
+                    ((activeBerkleeWindow.anchorFret + activeBerkleeWindow.endFret) / 2 -
+                      startFret -
+                      0.5) *
+                      fretWidth
+                  }
+                  y={14}
+                  textAnchor="middle"
+                  fontSize={10}
+                  fontWeight={700}
+                  fill="var(--accent-primary)"
+                  className="mono-tabular"
+                >
+                  POS {activeBerkleeWindow.index} ({activeBerkleeWindow.anchorFret}–
+                  {activeBerkleeWindow.endFret})
+                </text>
+              </g>
+            )}
+
             {/* Nut or left fret boundary */}
             <line
               x1={padLeft}
@@ -599,6 +934,7 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
             {stringLabels.map((label, sIdx) => {
               const y = stringToY(sIdx);
               const gauge = 1.6 + (sIdx / Math.max(1, stringCount - 1)) * 2.4;
+              const isHorizontalActive = mode === 'horizontal' && sIdx === effectiveStringIdx;
               return (
                 <g key={`${sIdx}-${label}`}>
                   <text
@@ -606,8 +942,8 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                     y={y + 4}
                     textAnchor="middle"
                     fontSize={12}
-                    fontWeight={600}
-                    fill="var(--text-secondary)"
+                    fontWeight={isHorizontalActive ? 700 : 600}
+                    fill={isHorizontalActive ? 'var(--accent-primary)' : 'var(--text-secondary)'}
                     className="mono-tabular"
                   >
                     {label}
@@ -617,9 +953,9 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                     y1={y}
                     x2={svgWidth - padRight}
                     y2={y}
-                    stroke="var(--text-muted)"
-                    strokeWidth={gauge}
-                    opacity={0.55}
+                    stroke={isHorizontalActive ? 'var(--accent-primary)' : 'var(--text-muted)'}
+                    strokeWidth={isHorizontalActive ? gauge + 0.8 : gauge}
+                    opacity={isHorizontalActive ? 0.78 : 0.55}
                   />
                 </g>
               );
@@ -629,6 +965,8 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
             {fretboardNodes.map(({ target, isCurrent, isPreviewing, isCompleted }) => {
               const cx = fretToX(target.fret);
               const cy = stringToY(target.stringIndex);
+              const inActiveBerkleePos =
+                !activeBerkleeWindow || target.positionIndex === activeBerkleeWindow.index;
               const fill =
                 isPreviewing || isCurrent
                   ? 'var(--accent-primary)'
@@ -640,17 +978,26 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                         ? 'var(--status-info)'
                         : 'var(--surface-elevated)';
               const textColor =
-                isPreviewing || isCurrent || isCompleted || target.isRoot || (showGuideTones && target.isGuideTone)
+                isPreviewing ||
+                isCurrent ||
+                isCompleted ||
+                target.isRoot ||
+                (showGuideTones && target.isGuideTone)
                   ? 'var(--accent-contrast)'
                   : 'var(--text-primary)';
               const stroke = isCurrent || isPreviewing ? 'var(--text-primary)' : 'var(--border-strong)';
+              const dotText =
+                supportsFingering && dotLabelMode === 'fingering' && target.finger
+                  ? String(target.finger)
+                  : target.intervalLabel;
               return (
                 <g
                   key={`${target.stringIndex}-${target.fret}`}
                   className={styles.noteDotGroup}
+                  opacity={inActiveBerkleePos || isCurrent || isPreviewing ? 1 : 0.42}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${target.intervalLabel} ${target.noteName}, string ${stringLabels[target.stringIndex] ?? target.stringIndex + 1} fret ${target.fret}`}
+                  aria-label={`${target.intervalLabel} ${target.noteName}, string ${stringLabels[target.stringIndex] ?? target.stringIndex + 1} fret ${target.fret}${target.finger ? `, finger ${target.finger}` : ''}`}
                   onClick={() => void playSingleBassTarget(target)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -667,7 +1014,7 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                       fill="none"
                       stroke="var(--accent-primary)"
                       strokeWidth={2}
-                      opacity={0.7}
+                      opacity={0.75}
                     />
                   )}
                   <circle cx={cx} cy={cy} r={12} fill={fill} stroke={stroke} strokeWidth={1.5} />
@@ -681,7 +1028,7 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                     className="mono-tabular"
                     aria-hidden="true"
                   >
-                    {target.intervalLabel}
+                    {dotText}
                   </text>
                 </g>
               );
@@ -689,33 +1036,121 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
           </svg>
         </div>
 
-        <div className={styles.sequenceRow} aria-label="Target note sequence">
-          {targets.map((target, idx) => {
-            const isCurrent = idx === cursor || idx === previewIndex;
-            const isDone = completedIndices.includes(idx);
-            return (
+        {/* Short drills (<= 12 steps): compact single row; long neck drills: focused 5-cue teleprompter */}
+        {useTeleprompter ? (
+          <div className={styles.teleprompter} aria-label="Target note sequence">
+            <div className={styles.teleprompterMeta}>
+              <span className="mono-tabular">
+                {t('bass.drill.stepCounter', {
+                  current: Math.min(targets.length, focusIndex + 1),
+                  total: targets.length,
+                })}
+                {focusedTarget?.positionIndex
+                  ? ` · ${t('bass.drill.posLabel', { index: focusedTarget.positionIndex })}`
+                  : ''}
+                {focusedTarget?.direction
+                  ? ` · ${
+                      focusedTarget.direction === 'up'
+                        ? t('bass.drill.ascending')
+                        : t('bass.drill.descending')
+                    }`
+                  : ''}
+              </span>
+              <div className={styles.cueTrack} aria-hidden="true">
+                <div className={styles.cueFill} style={{ width: `${progressPct}%` }} />
+              </div>
+            </div>
+
+            <div className={styles.teleprompterRow}>
               <button
-                key={`${target.index}-${target.midiNote}`}
                 type="button"
-                className={[
-                  styles.stepPill,
-                  isCurrent ? styles.stepPillActive : '',
-                  isDone ? styles.stepPillDone : '',
-                  showGuideTones && target.isGuideTone ? styles.stepPillGuide : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                onClick={() => void playSingleBassTarget(target)}
+                className={styles.stepNavBtn}
+                disabled={focusIndex <= 0}
+                aria-label={t('bass.drill.prevStep')}
+                onClick={() => handleStepCursor(focusIndex - 1)}
               >
-                <span className="mono-tabular">{target.intervalLabel}</span>
-                <strong>{target.noteName}</strong>
-                <span className="mono-tabular">
-                  {stringLabels[target.stringIndex] ?? `S${target.stringIndex + 1}`}-{target.fret}
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  chevron_left
                 </span>
               </button>
-            );
-          })}
-        </div>
+
+              <div className={styles.teleprompterCues}>
+                {cueIndices.map((idx) => {
+                  const target = targets[idx]!;
+                  const isCurrent = idx === focusIndex;
+                  const isDone = completedIndices.includes(idx);
+                  return (
+                    <button
+                      key={`${target.index}-${target.midiNote}`}
+                      type="button"
+                      className={[
+                        styles.stepPill,
+                        isCurrent ? styles.stepPillActive : '',
+                        isDone ? styles.stepPillDone : '',
+                        showGuideTones && target.isGuideTone ? styles.stepPillGuide : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      onClick={() => handleStepCursor(idx)}
+                    >
+                      <span className="mono-tabular">{target.intervalLabel}</span>
+                      <strong>{target.noteName}</strong>
+                      <span className="mono-tabular">
+                        {stringLabels[target.stringIndex] ?? `S${target.stringIndex + 1}`}-{target.fret}
+                      </span>
+                      {target.finger ? (
+                        <span className={`${styles.fingerTag} mono-tabular`}>F{target.finger}</span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                className={styles.stepNavBtn}
+                disabled={focusIndex >= targets.length - 1}
+                aria-label={t('bass.drill.nextStep')}
+                onClick={() => handleStepCursor(focusIndex + 1)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  chevron_right
+                </span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className={styles.sequenceRow} aria-label="Target note sequence">
+            {targets.map((target, idx) => {
+              const isCurrent = idx === cursor || idx === previewIndex;
+              const isDone = completedIndices.includes(idx);
+              return (
+                <button
+                  key={`${target.index}-${target.midiNote}`}
+                  type="button"
+                  className={[
+                    styles.stepPill,
+                    isCurrent ? styles.stepPillActive : '',
+                    isDone ? styles.stepPillDone : '',
+                    showGuideTones && target.isGuideTone ? styles.stepPillGuide : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => void playSingleBassTarget(target)}
+                >
+                  <span className="mono-tabular">{target.intervalLabel}</span>
+                  <strong>{target.noteName}</strong>
+                  <span className="mono-tabular">
+                    {stringLabels[target.stringIndex] ?? `S${target.stringIndex + 1}`}-{target.fret}
+                  </span>
+                  {target.finger ? (
+                    <span className={`${styles.fingerTag} mono-tabular`}>F{target.finger}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className={styles.legendRow}>
           <span className={styles.legendItem}>
@@ -730,6 +1165,12 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
             <span className={`${styles.legendSwatch} ${styles.swatchDone}`} />
             Completed
           </span>
+          {supportsFingering && (
+            <span className={styles.legendItem}>
+              <strong className="mono-tabular">F1–F4</strong>
+              {t('bass.drill.fingerLegend')}
+            </span>
+          )}
         </div>
 
         <div className="sr-only" aria-live="polite" aria-atomic="true">

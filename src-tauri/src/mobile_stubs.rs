@@ -7,7 +7,9 @@ use tauri::{AppHandle, State};
 
 use crate::storage::DesktopStorage;
 
-pub const MAGENTA_MRT3_MODEL_ID: &str = "magenta-mrt3";
+pub fn is_jam_model_id(id: &str) -> bool {
+    matches!(id, "magenta_mrt3_base" | "magenta_mrt3_base_q4")
+}
 
 /// Serialized status DTO matching `tracks::TracksEngineStatus` on desktop.
 #[derive(Debug, Clone, Serialize)]
@@ -96,6 +98,8 @@ pub struct LocalModelStatus {
     pub description: String,
     pub approx_size_mb: u64,
     pub recommended: bool,
+    pub supported: bool,
+    pub platform_note: Option<String>,
     pub installed: bool,
     pub installed_bytes: u64,
 }
@@ -151,9 +155,14 @@ pub struct JamEngineStatus {
     pub supported: bool,
     pub platform_note: Option<String>,
     pub chip_name: Option<String>,
+    pub realtime_recommended: bool,
+    pub realtime_recommended_q4: bool,
+    pub recommended_model_id: Option<String>,
     pub python_ready: bool,
     pub model_installed: bool,
     pub model_bytes: u64,
+    pub installed_models: Vec<String>,
+    pub active_model_id: Option<String>,
     pub running: bool,
     pub warming_up: bool,
     pub worker_warm: bool,
@@ -196,9 +205,14 @@ impl JamEngineManager {
                     .to_string(),
             ),
             chip_name: None,
+            realtime_recommended: false,
+            realtime_recommended_q4: false,
+            recommended_model_id: None,
             python_ready: false,
             model_installed: false,
             model_bytes: 0,
+            installed_models: Vec::new(),
+            active_model_id: None,
             running: false,
             warming_up: false,
             worker_warm: false,

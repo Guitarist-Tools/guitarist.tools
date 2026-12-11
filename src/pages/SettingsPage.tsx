@@ -22,6 +22,7 @@ import { AppUpdatesSettingsCard } from '../components/settings/AppUpdatesSetting
 import { AudioInterfaceSettingsCard } from '../components/settings/AudioInterfaceSettingsCard';
 import { DesktopStorageCard } from '../components/settings/DesktopStorageCard';
 import { DeviceSyncCard } from '../components/settings/DeviceSyncCard';
+import { ExperimentalFeaturesCard } from '../components/settings/ExperimentalFeaturesCard';
 import { GeminiApiSettingsCard } from '../components/settings/GeminiApiSettingsCard';
 import { GuitarTuningCard } from '../components/settings/GuitarTuningCard';
 import { LeftHandedSettingsCard } from '../components/settings/LeftHandedSettingsCard';
@@ -197,6 +198,8 @@ export default function SettingsPage() {
       >
         <div className={styles.advancedStack}>
           {!isMobileNativeApp && <AppUpdatesSettingsCard />}
+
+          {!isMobileNativeApp && <ExperimentalFeaturesCard />}
 
           {isDesktopApp && !isMobileNativeApp && <ModelManagerCard />}
 

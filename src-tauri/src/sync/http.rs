@@ -9,9 +9,67 @@ use std::path::Path;
 use std::time::Duration;
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
+const MAX_LINE_BYTES: usize = 8 * 1024;
 const MAX_JSON_BODY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_DOWNLOAD_FILE_BYTES: u64 = 512 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(6);
 const IO_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Reads a single `\n`-terminated line up to `max_bytes` to prevent unbounded OOM allocations.
+fn read_line_bounded<R: BufRead>(reader: &mut R, max_bytes: usize) -> Result<String, String> {
+    let mut buf = Vec::new();
+    loop {
+        let available = reader
+            .fill_buf()
+            .map_err(|e| format!("Failed reading HTTP line: {e}"))?;
+        if available.is_empty() {
+            break;
+        }
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            let take = pos + 1;
+            if buf.len().saturating_add(take) > max_bytes {
+                return Err("HTTP line exceeded maximum allowed length".to_string());
+            }
+            buf.extend_from_slice(&available[..take]);
+            reader.consume(take);
+            break;
+        }
+        let take = available.len();
+        if buf.len().saturating_add(take) > max_bytes {
+            return Err("HTTP line exceeded maximum allowed length".to_string());
+        }
+        buf.extend_from_slice(available);
+        reader.consume(take);
+    }
+    String::from_utf8(buf).map_err(|_| "HTTP line contained invalid UTF-8".to_string())
+}
+
+fn contains_http_control(value: &str) -> bool {
+    value
+        .bytes()
+        .any(|b| b == b'\r' || b == b'\n' || b == b'\0' || b < 0x20 || b == 0x7f)
+}
+
+fn contains_http_token_break(value: &str) -> bool {
+    contains_http_control(value) || value.bytes().any(|b| b.is_ascii_whitespace())
+}
+
+const fn is_allowed_lan_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+        IpAddr::V6(v6) => {
+            if v6.is_loopback() {
+                return true;
+            }
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return mapped.is_loopback() || mapped.is_private();
+            }
+            let seg0 = v6.segments()[0];
+            // Unique Local Address (fc00::/7) or link-local (fe80::/10)
+            (seg0 & 0xfe00) == 0xfc00 || (seg0 & 0xffc0) == 0xfe80
+        }
+    }
+}
 
 /// Parsed inbound HTTP/1.1 request.
 #[derive(Debug)]
@@ -28,11 +86,8 @@ pub fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, String> 
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
 
     let mut reader = BufReader::new(stream);
-    let mut request_line = String::new();
-    let n = reader
-        .read_line(&mut request_line)
-        .map_err(|e| format!("Failed reading request line: {e}"))?;
-    if n == 0 {
+    let request_line = read_line_bounded(&mut reader, MAX_LINE_BYTES)?;
+    if request_line.is_empty() {
         return Err("Empty HTTP request".to_string());
     }
 
@@ -53,14 +108,11 @@ pub fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, String> 
     let mut headers = HashMap::new();
     let mut header_bytes = request_line.len();
     loop {
-        let mut line = String::new();
-        let read = reader
-            .read_line(&mut line)
-            .map_err(|e| format!("Failed reading HTTP headers: {e}"))?;
-        if read == 0 {
+        let line = read_line_bounded(&mut reader, MAX_LINE_BYTES)?;
+        if line.is_empty() {
             break;
         }
-        header_bytes += read;
+        header_bytes += line.len();
         if header_bytes > MAX_HEADER_BYTES {
             return Err("HTTP headers exceeded maximum size".to_string());
         }
@@ -241,7 +293,7 @@ fn parse_range(header: &str, total: u64) -> Option<(u64, u64)> {
     Some((start, end))
 }
 
-/// Validates a single URL path segment (job ID or filename) against path traversal.
+/// Validates a single URL path segment (job ID or filename) against path traversal and HTTP framing breaks.
 pub fn is_safe_segment(seg: &str) -> bool {
     !seg.is_empty()
         && seg.len() <= 180
@@ -251,7 +303,7 @@ pub fn is_safe_segment(seg: &str) -> bool {
         && !seg.contains('\0')
         && seg
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b' '))
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 /// Decodes basic `%XX` URL-encoded segments safely.
@@ -356,18 +408,28 @@ pub fn join_http_path(base_path: &str, request_path: &str) -> String {
     format!("{clean_base}{req}")
 }
 
-/// Connects a TCP stream to `host:port` (accepting optional `http://` prefix and base path).
+/// Connects a TCP stream to a LAN/loopback `host:port` (accepting optional `http://` prefix and base path).
 pub fn connect_host_port(host_port: &str) -> Result<(TcpStream, String), String> {
     let (clean, _) = split_host_and_base_path(host_port);
-    let mut addrs = std::net::ToSocketAddrs::to_socket_addrs(clean.as_str())
-        .map_err(|e| format!("Invalid host address '{clean}': {e}"))?;
-    let addr = addrs
+    if clean.is_empty() || contains_http_token_break(&clean) || clean.contains('@') {
+        return Err("Invalid host address format.".to_string());
+    }
+    let resolved: Vec<SocketAddr> = std::net::ToSocketAddrs::to_socket_addrs(clean.as_str())
+        .map_err(|e| format!("Invalid host address '{clean}': {e}"))?
+        .collect();
+    if resolved.is_empty() {
+        return Err(format!("Could not resolve host address '{clean}'"));
+    }
+    if resolved.iter().any(|addr| !is_allowed_lan_ip(addr.ip())) {
+        return Err(
+            "Wi-Fi Sync only allows local network (LAN) or loopback addresses.".to_string(),
+        );
+    }
+    let addr = resolved
+        .iter()
+        .copied()
         .find(|a| matches!(a.ip(), IpAddr::V4(_)))
-        .or_else(|| {
-            std::net::ToSocketAddrs::to_socket_addrs(clean.as_str())
-                .ok()?
-                .next()
-        })
+        .or_else(|| resolved.first().copied())
         .ok_or_else(|| format!("Could not resolve host address '{clean}'"))?;
     let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
         .map_err(|e| format!("Could not connect to {clean}: {e}"))?;
@@ -386,6 +448,14 @@ pub fn http_json_request(
 ) -> Result<(u16, serde_json::Value), String> {
     let (host_only, base_path) = split_host_and_base_path(host_port);
     let request_path = join_http_path(&base_path, path);
+    if contains_http_token_break(method) || contains_http_token_break(&request_path) {
+        return Err("Invalid HTTP method or request path.".to_string());
+    }
+    if let Some(tok) = bearer_token
+        && contains_http_control(tok)
+    {
+        return Err("Invalid authorization token.".to_string());
+    }
     let (mut stream, host_header) = connect_host_port(&host_only)?;
     let payload_bytes = match body {
         Some(v) => serde_json::to_vec(v).map_err(|e| format!("JSON serialize failed: {e}"))?,
@@ -433,6 +503,12 @@ pub fn http_download_to_file(
 ) -> Result<u64, String> {
     let (host_only, base_path) = split_host_and_base_path(host_port);
     let request_path = join_http_path(&base_path, path);
+    if contains_http_token_break(&request_path) {
+        return Err("Invalid download request path.".to_string());
+    }
+    if contains_http_control(bearer_token) {
+        return Err("Invalid authorization token.".to_string());
+    }
     let (mut stream, host_header) = connect_host_port(&host_only)?;
     let req = format!(
         "GET {request_path} HTTP/1.1\r\nHost: {host_header}\r\nAuthorization: Bearer {bearer_token}\r\nConnection: close\r\n\r\n"
@@ -447,25 +523,35 @@ pub fn http_download_to_file(
         return Err(format!("Remote file download failed with HTTP {status}"));
     }
 
+    let expected_len = headers
+        .get("content-length")
+        .and_then(|v| v.parse::<u64>().ok());
+    if let Some(len) = expected_len
+        && len > MAX_DOWNLOAD_FILE_BYTES
+    {
+        return Err("Remote file exceeded maximum allowed download size (512 MB).".to_string());
+    }
+
     if let Some(parent) = dest_path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
     }
-    let tmp = dest_path.with_extension("part");
+    let mut tmp_os = dest_path.as_os_str().to_os_string();
+    tmp_os.push(".part");
+    let tmp = std::path::PathBuf::from(tmp_os);
     let mut out =
         File::create(&tmp).map_err(|e| format!("Failed creating {}: {e}", tmp.display()))?;
 
-    let expected_len = headers
-        .get("content-length")
-        .and_then(|v| v.parse::<u64>().ok());
-    let written = match expected_len {
-        Some(len) => std::io::copy(&mut reader.take(len), &mut out),
-        None => std::io::copy(&mut reader, &mut out),
-    }
-    .map_err(|e| {
+    let limit = expected_len.unwrap_or(MAX_DOWNLOAD_FILE_BYTES.saturating_add(1));
+    let written = std::io::copy(&mut reader.take(limit), &mut out).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("Failed streaming download: {e}")
     })?;
+
+    if written > MAX_DOWNLOAD_FILE_BYTES {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("Remote file exceeded maximum allowed download size (512 MB).".to_string());
+    }
 
     if let Some(len) = expected_len
         && written != len
@@ -486,11 +572,8 @@ pub fn http_download_to_file(
 fn read_response_head<R: BufRead>(
     reader: &mut R,
 ) -> Result<(u16, HashMap<String, String>), String> {
-    let mut status_line = String::new();
-    let n = reader
-        .read_line(&mut status_line)
-        .map_err(|e| format!("Failed reading HTTP status: {e}"))?;
-    if n == 0 {
+    let status_line = read_line_bounded(reader, MAX_LINE_BYTES)?;
+    if status_line.is_empty() {
         return Err("Remote peer closed connection unexpectedly".to_string());
     }
     let status = status_line
@@ -500,13 +583,15 @@ fn read_response_head<R: BufRead>(
         .ok_or_else(|| format!("Malformed HTTP status line: {status_line}"))?;
 
     let mut headers = HashMap::new();
+    let mut header_bytes = status_line.len();
     loop {
-        let mut line = String::new();
-        let read = reader
-            .read_line(&mut line)
-            .map_err(|e| format!("Failed reading response headers: {e}"))?;
-        if read == 0 {
+        let line = read_line_bounded(reader, MAX_LINE_BYTES)?;
+        if line.is_empty() {
             break;
+        }
+        header_bytes += line.len();
+        if header_bytes > MAX_HEADER_BYTES {
+            return Err("Remote HTTP headers exceeded maximum size".to_string());
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
@@ -559,11 +644,8 @@ fn read_http_response_bytes(stream: &mut TcpStream) -> Result<HttpResponseBytes,
 fn read_chunked_body<R: BufRead>(reader: &mut R, max_bytes: usize) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     loop {
-        let mut size_line = String::new();
-        let read = reader
-            .read_line(&mut size_line)
-            .map_err(|e| format!("Failed reading chunk size: {e}"))?;
-        if read == 0 {
+        let size_line = read_line_bounded(reader, MAX_LINE_BYTES)?;
+        if size_line.is_empty() {
             break;
         }
         let hex_part = size_line.split(';').next().unwrap_or("").trim();
@@ -582,8 +664,7 @@ fn read_chunked_body<R: BufRead>(reader: &mut R, max_bytes: usize) -> Result<Vec
                 .read_exact(slice)
                 .map_err(|e| format!("Failed reading chunk payload: {e}"))?;
         }
-        let mut crlf = String::new();
-        let _ = reader.read_line(&mut crlf);
+        let _ = read_line_bounded(reader, MAX_LINE_BYTES)?;
     }
     Ok(out)
 }

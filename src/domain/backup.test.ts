@@ -114,4 +114,45 @@ describe('backup (portable v2/v3 serialization)', () => {
     if (!restoredFalse.ok) return;
     expect(restoredFalse.data.leftHandedMode).toBe(false);
   });
+
+  it('defaults, normalizes, and round-trips experimentalAiJam across storage and backups', () => {
+    const initial = createInitialPracticeData();
+    expect(initial.experimentalAiJam).toBe(false);
+
+    const normalizedTrue = normalizePracticeData({ ...initial, experimentalAiJam: true });
+    expect(normalizedTrue.experimentalAiJam).toBe(true);
+
+    const normalizedCorrupt = normalizePracticeData({
+      ...initial,
+      experimentalAiJam: 'true' as unknown as boolean,
+    });
+    expect(normalizedCorrupt.experimentalAiJam).toBe(false);
+
+    const restored = parseBackup(serializeBackup(normalizedTrue), createInitialPracticeData());
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.data.experimentalAiJam).toBe(true);
+  });
+
+  it('defaults, normalizes, and round-trips experimentalAiJamModel across storage and backups', () => {
+    const initial = createInitialPracticeData();
+    expect(initial.experimentalAiJamModel).toBeUndefined();
+
+    const normalizedQ4 = normalizePracticeData({ ...initial, experimentalAiJamModel: 'magenta_mrt3_q4' });
+    expect(normalizedQ4.experimentalAiJamModel).toBe('magenta_mrt3_q4');
+
+    const normalizedBase = normalizePracticeData({ ...initial, experimentalAiJamModel: 'magenta_mrt3_base' });
+    expect(normalizedBase.experimentalAiJamModel).toBe('magenta_mrt3_base');
+
+    const normalizedCorrupt = normalizePracticeData({
+      ...initial,
+      experimentalAiJamModel: 'evil_model' as unknown as 'magenta_mrt3_q4',
+    });
+    expect(normalizedCorrupt.experimentalAiJamModel).toBeUndefined();
+
+    const restored = parseBackup(serializeBackup(normalizedQ4), createInitialPracticeData());
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.data.experimentalAiJamModel).toBe('magenta_mrt3_q4');
+  });
 });

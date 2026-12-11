@@ -7,6 +7,8 @@ mod setup;
 
 use serde::{Deserialize, Serialize};
 
+use crate::models_manager::{MAGENTA_MRT3_MODEL_ID, MAGENTA_MRT3_Q4_MODEL_ID};
+
 pub use manager::JamEngineManager;
 
 pub const MRT3_SAMPLE_RATE: u32 = 48_000;
@@ -14,7 +16,7 @@ pub const MRT3_FRAME_SAMPLES: usize = 1920;
 pub const MRT3_CHANNELS: usize = 2;
 pub const MRT3_FRAME_FLOATS: usize = MRT3_FRAME_SAMPLES * MRT3_CHANNELS;
 
-const APPLE_SILICON_REQUIREMENT: &str = "Real-time Magenta MRT3 requires an Apple Silicon Mac (M2 Max / M3 Max / M4 Pro or newer recommended).";
+const APPLE_SILICON_REQUIREMENT: &str = "Real-time Magenta MRT3 requires an Apple Silicon Mac (M1 Pro+ for 4-bit Fast; M2 Max / M3 Max / M4 Pro+ for 8-bit Studio).";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +29,10 @@ pub struct JamEngineStatus {
     pub platform_note: Option<String>,
     pub chip_name: Option<String>,
     pub realtime_recommended: bool,
+    pub realtime_recommended_q4: bool,
+    pub recommended_model_id: String,
+    pub installed_models: Vec<String>,
+    pub active_model_id: Option<String>,
     pub python_ready: bool,
     pub model_installed: bool,
     pub model_bytes: u64,
@@ -42,6 +48,7 @@ pub struct JamEngineStatus {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct JamStartConfig {
+    pub model_id: Option<String>,
     pub input_device: Option<String>,
     pub output_device: Option<String>,
     pub channel_mode: String,
@@ -117,7 +124,7 @@ pub const fn detect_chip_name() -> Option<String> {
 }
 
 /// Returns true when the Apple Silicon GPU matches Magenta's `< 40 ms/frame` real-time tier
-/// for `mrt3_base` (Max/Ultra chips, or M4 Pro and newer).
+/// for 8-bit `mrt3_base` (Max/Ultra chips, or M4 Pro and newer).
 pub fn is_realtime_recommended_chip(chip_name: Option<&str>) -> bool {
     let Some(raw) = chip_name else {
         return false;
@@ -136,9 +143,48 @@ pub fn is_realtime_recommended_chip(chip_name: Option<&str>) -> bool {
     false
 }
 
+/// Returns true when the Apple Silicon GPU sustains `< 40 ms/frame` real-time streaming
+/// with GPTQ 4-bit `mrt3_base_q4_g64` (any Apple Silicon Pro, Max, or Ultra chip).
+pub fn is_realtime_recommended_q4_chip(chip_name: Option<&str>) -> bool {
+    if is_realtime_recommended_chip(chip_name) {
+        return true;
+    }
+    let Some(raw) = chip_name else {
+        return false;
+    };
+    raw.to_ascii_lowercase().contains("pro")
+}
+
+/// Picks the best default MRT3 model variant for the detected Apple Silicon chip.
+pub fn recommended_jam_model_id(chip_name: Option<&str>) -> &'static str {
+    if is_realtime_recommended_chip(chip_name) {
+        MAGENTA_MRT3_MODEL_ID
+    } else {
+        MAGENTA_MRT3_Q4_MODEL_ID
+    }
+}
+
+/// Resolves an optional user-selected model ID to a strict `(catalog_model_id, mlxfn_name)` pair.
+pub fn resolve_jam_model(
+    model_id: Option<&str>,
+    chip_name: Option<&str>,
+) -> Result<(&'static str, &'static str), String> {
+    let selected = model_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| recommended_jam_model_id(chip_name));
+    match selected.to_ascii_lowercase().as_str() {
+        MAGENTA_MRT3_Q4_MODEL_ID | "mrt3_base_q4_g64" => {
+            Ok((MAGENTA_MRT3_Q4_MODEL_ID, "mrt3_base_q4_g64"))
+        }
+        MAGENTA_MRT3_MODEL_ID | "mrt3_base" => Ok((MAGENTA_MRT3_MODEL_ID, "mrt3_base")),
+        other => Err(format!("Unsupported AI Jam model variant: '{other}'.")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_realtime_recommended_chip;
+    use super::*;
 
     #[test]
     fn classifies_apple_silicon_chips_against_mrt3_realtime_tier() {
@@ -151,5 +197,23 @@ mod tests {
         assert!(is_realtime_recommended_chip(Some("Apple M4 Pro")));
         assert!(is_realtime_recommended_chip(Some("Apple M5 Max")));
         assert!(!is_realtime_recommended_chip(None));
+
+        assert!(is_realtime_recommended_q4_chip(Some("Apple M1 Pro")));
+        assert!(is_realtime_recommended_q4_chip(Some("Apple M2 Pro")));
+        assert!(is_realtime_recommended_q4_chip(Some("Apple M3 Max")));
+        assert!(!is_realtime_recommended_q4_chip(Some("Apple M1")));
+        assert_eq!(
+            recommended_jam_model_id(Some("Apple M1 Pro")),
+            MAGENTA_MRT3_Q4_MODEL_ID
+        );
+        assert_eq!(
+            recommended_jam_model_id(Some("Apple M3 Max")),
+            MAGENTA_MRT3_MODEL_ID
+        );
+        assert_eq!(
+            resolve_jam_model(Some("magenta_mrt3_q4"), Some("Apple M3 Max")),
+            Ok((MAGENTA_MRT3_Q4_MODEL_ID, "mrt3_base_q4_g64"))
+        );
+        assert!(resolve_jam_model(Some("../evil"), None).is_err());
     }
 }

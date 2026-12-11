@@ -30,6 +30,9 @@ export function buildExerciseTabLabels(t: TranslateFn): Record<ExerciseTabId, st
     'scale-heatmap': t('exercises.tab.scaleHeatmap'),
     'bass-patterns': t('exercises.tab.bassPatterns'),
     'bass-arpeggios': t('exercises.tab.bassArpeggios'),
+    'bass-3nps': t('exercises.tab.bass3nps'),
+    'bass-horizontal': t('exercises.tab.bassHorizontal'),
+    'bass-berklee': t('exercises.tab.bassBerklee'),
   };
 }
 

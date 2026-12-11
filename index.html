@@ -134,9 +134,14 @@
             </span>
           </a>
 
-          <nav class="header-nav" aria-label="Page sections">
+          <nav class="header-nav" aria-label="Primary">
+            <div class="header-studio-switch">
+              <a href="./" class="studio-nav-pill" aria-current="page" data-i18n="nav.studio">Studio</a>
+              <a href="./guitar/" class="studio-nav-pill" data-i18n="nav.guitar">Guitar</a>
+              <a href="./bass/" class="studio-nav-pill" data-i18n="nav.bass">Bass</a>
+            </div>
             <a href="#features" class="nav-link" data-i18n="nav.features">Features</a>
-            <a href="#demo" class="nav-link" data-i18n="nav.demo">Demo</a>
+            <a href="#ai-jam" class="nav-link" data-i18n="nav.aiJam">AI Jam</a>
             <a href="#open-source" class="nav-link" data-i18n="nav.openSource">Open Source</a>
           </nav>
 
@@ -191,6 +196,13 @@
             <a href="./app.html" class="header-cta" data-i18n="nav.openApp">Open App</a>
           </div>
         </div>
+        <nav class="mobile-studio-subbar" aria-label="Studio sections">
+          <div class="mobile-studio-subbar-inner">
+            <a href="./" class="mobile-studio-link" aria-current="page" data-i18n="nav.studio">Studio</a>
+            <a href="./guitar/" class="mobile-studio-link" data-i18n="nav.guitar">Guitar</a>
+            <a href="./bass/" class="mobile-studio-link" data-i18n="nav.bass">Bass</a>
+          </div>
+        </nav>
       </header>
 
       <main id="landing-main" class="landing-main">
@@ -201,15 +213,16 @@
             <div class="hero-copy">
               <div class="eyebrow-pill">
                 <span class="eyebrow-dot" aria-hidden="true"></span>
-                <span data-i18n="hero.eyebrow">Free &amp; Open Source · Guitar &amp; Bass · 11 Languages</span>
+                <span data-i18n="hero.eyebrow">Free &amp; Open Source · Offline&#8209;First · Local AI</span>
               </div>
 
-              <h1 class="hero-title" data-i18n="hero.title">Practice guitar, bass, and author tabs</h1>
+              <h1 class="hero-title" data-i18n="hero.title">Practice guitar, bass, author tabs, and jam with local AI</h1>
 
               <p class="hero-subtitle" data-i18n="hero.subtitle">
-                <strong>guitarist.tools</strong> is a free, open source practice studio I use every
-                day. Separate songs into stems, write 4–8 string tabs, explore 24-fret theory, and
-                jam through NAM rigs.
+                <strong>guitarist.tools</strong> is a free, offline-first practice studio for
+                desktop, web, and native iOS &amp; Android. Separate songs into stems, turn your
+                phone into a live NAM + TONE3000 amp, shed 14 guitar &amp; bass drills, write 4–8
+                string tabs, and jam live with on-device Google Magenta RealTime 3.
               </p>
 
               <div class="cta-group">
@@ -229,10 +242,10 @@
               </div>
 
               <p class="cta-hint" data-i18n="hero.ctaHint">
-                The <strong>web version</strong> runs right in your browser (tabs, neural amps,
-                exercises &amp; tools). Grab the <strong>desktop release</strong> for macOS,
-                Windows, or Linux to unlock local song track extraction and low-latency native
-                audio.
+                Run in your browser or install the native <strong>iOS &amp; Android mobile app</strong>
+                to use your phone as a live NAM + TONE3000 amp and sync songs in progress from
+                desktop via local QR pairing. Grab the <strong>desktop release</strong> (macOS,
+                Windows, Linux) for local stem extraction, USB audio, and Apple Silicon AI Jam.
               </p>
             </div>
 
@@ -496,7 +509,7 @@
                     </li>
                     <li>
                       <span class="material-symbols-outlined" aria-hidden="true">check</span>
-                      <span data-i18n="feat3.b3">Guitar &amp; bass presets, custom .nam import, plus a standalone native GPU rig</span>
+                      <span data-i18n="feat3.b3">1-click TONE3000 captures, phone-as-an-amp on the iOS &amp; Android app, plus a standalone native GPU rig</span>
                     </li>
                   </ul>
                 </div>
@@ -518,9 +531,156 @@
                   </figure>
                 </div>
               </article>
+
+              <!-- 04 Native Mobile App (Phone as NAM Amp & Offline-First QR Sync) -->
+              <article id="offline-sync" class="feature-row feature-row-reversed">
+                <div class="feature-copy">
+                  <div class="feature-meta">
+                    <span class="feature-index">04</span>
+                    <span class="feature-eyebrow" data-i18n="sync.kicker">Offline-First · Native iOS &amp; Android App</span>
+                  </div>
+                  <h3 class="feature-title" data-i18n="sync.title">
+                    Use your phone as a NAM amp. Sync songs in progress. Own your data.
+                  </h3>
+                  <ul class="ownership-pillars">
+                    <li>
+                      <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">smartphone</span>
+                      <div>
+                        <strong data-i18n="sync.p1Title">Installable Mobile App — Phone as a NAM + TONE3000 Amp</strong>
+                        <span data-i18n="sync.p1Desc">Install natively on iOS or Android, plug in a pocket USB interface, and turn your phone into a real Neural Amp Modeler + TONE3000 rig with live stem play-through and landscape mode.</span>
+                      </div>
+                    </li>
+                    <li>
+                      <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">qr_code_scanner</span>
+                      <div>
+                        <strong data-i18n="sync.p2Title">Sync Songs in Progress with Your Phone</strong>
+                        <span data-i18n="sync.p2Desc">Pair directly with your desktop over local Wi-Fi using the built-in QR scanner — or sync via iCloud, Dropbox, or JSON — to carry separated stems, loops, tabs, and progress straight to your phone.</span>
+                      </div>
+                    </li>
+                    <li>
+                      <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">folder_open</span>
+                      <div>
+                        <strong data-i18n="sync.p3Title">Offline-First · You Own Your Data</strong>
+                        <span data-i18n="sync.p3Desc">Zero accounts, zero cloud lock-in, zero subscriptions. Practice on a plane or backstage with Wi-Fi off — every rig, stem, and JSON file lives on your hardware.</span>
+                      </div>
+                    </li>
+                  </ul>
+                </div>
+                <div class="feature-visual">
+                  <div class="hw-stage" role="region" aria-label="Interactive widescreen laptop and overlapping smartphone preview showing desktop QR sync and phone as a live NAM amp">
+                    <!-- Realistic 16:10 Widescreen MacBook Mockup -->
+                    <div class="hw-laptop">
+                      <div class="hw-laptop-lid">
+                        <div class="hw-laptop-camera-notch" aria-hidden="true">
+                          <span class="hw-camera-dot"></span>
+                        </div>
+                        <div class="hw-laptop-topbar" aria-hidden="true">
+                          <span class="hw-traffic-lights">
+                            <span class="hw-tl-red"></span>
+                            <span class="hw-tl-yellow"></span>
+                            <span class="hw-tl-green"></span>
+                          </span>
+                          <span class="hw-laptop-title" data-i18n="sync.desktopLabel">Desktop Studio</span>
+                          <span class="hw-wifi-pill">● Wi-Fi</span>
+                        </div>
+                        <div class="hw-laptop-screen">
+                          <div class="hw-laptop-main">
+                            <div class="hw-laptop-song">
+                              <div class="hw-laptop-song-head">
+                                <strong>Where You Are Now</strong>
+                                <span class="hw-mono-tag">85% · 5 Stems</span>
+                              </div>
+                              <div class="hw-stem-bars" aria-hidden="true">
+                                <div class="hw-stem-row"><span>Guitar</span><div class="hw-stem-wave hw-wave-indigo"></div></div>
+                                <div class="hw-stem-row"><span>Bass</span><div class="hw-stem-wave hw-wave-emerald"></div></div>
+                                <div class="hw-stem-row"><span>Drums</span><div class="hw-stem-wave hw-wave-sky"></div></div>
+                              </div>
+                            </div>
+                            <div class="hw-qr-box">
+                              <svg class="hw-qr-svg" viewBox="0 0 29 29" aria-hidden="true">
+                                <rect width="29" height="29" rx="2" fill="#ffffff" />
+                                <g fill="#09090b">
+                                  <rect x="2" y="2" width="7" height="7" /><rect x="3" y="3" width="5" height="5" fill="#fff" /><rect x="4" y="4" width="3" height="3" />
+                                  <rect x="20" y="2" width="7" height="7" /><rect x="21" y="3" width="5" height="5" fill="#fff" /><rect x="22" y="4" width="3" height="3" />
+                                  <rect x="2" y="20" width="7" height="7" /><rect x="3" y="21" width="5" height="5" fill="#fff" /><rect x="4" y="22" width="3" height="3" />
+                                  <rect x="11" y="2" width="2" height="2" /><rect x="15" y="2" width="3" height="2" /><rect x="12" y="6" width="4" height="2" />
+                                  <rect x="2" y="11" width="3" height="2" /><rect x="7" y="11" width="2" height="4" /><rect x="11" y="10" width="5" height="3" />
+                                  <rect x="18" y="11" width="3" height="2" /><rect x="23" y="11" width="4" height="3" />
+                                  <rect x="3" y="15" width="3" height="3" /><rect x="10" y="15" width="3" height="3" /><rect x="15" y="15" width="4" height="2" />
+                                  <rect x="21" y="16" width="3" height="3" /><rect x="25" y="16" width="2" height="4" />
+                                  <rect x="11" y="20" width="4" height="2" /><rect x="17" y="20" width="2" height="4" /><rect x="21" y="21" width="3" height="3" />
+                                  <rect x="12" y="24" width="3" height="3" /><rect x="20" y="25" width="4" height="2" /><rect x="25" y="23" width="2" height="4" />
+                                </g>
+                              </svg>
+                              <div class="hw-qr-meta">
+                                <strong>QR Pair Phone</strong>
+                                <span>Stems · Loops · Tabs</span>
+                                <span class="hw-synced-dot">● Zero Cloud</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div class="hw-laptop-ghost-rail" aria-hidden="true"></div>
+                        </div>
+                      </div>
+                      <div class="hw-laptop-base" aria-hidden="true">
+                        <span class="hw-laptop-notch"></span>
+                      </div>
+                      <div class="hw-laptop-shadow" aria-hidden="true"></div>
+                    </div>
+
+                    <!-- Overlapping Realistic Tall Smartphone Mockup (Phone as Live NAM + TONE3000 Amp) -->
+                    <div class="hw-phone">
+                      <span class="hw-phone-btn-vol" aria-hidden="true"></span>
+                      <span class="hw-phone-btn-pwr" aria-hidden="true"></span>
+                      <div class="hw-phone-status" aria-hidden="true">
+                        <span>9:41</span>
+                        <span class="hw-dynamic-island"></span>
+                        <span class="hw-phone-battery">100%</span>
+                      </div>
+                      <div class="hw-phone-body">
+                        <div class="hw-phone-appbar">
+                          <span class="hw-live-badge">● LIVE AMP</span>
+                          <span class="hw-mono-tag">48 kHz</span>
+                        </div>
+                        <div class="hw-phone-amp">
+                          <span class="hw-phone-amp-kicker">TONE3000 · NAM</span>
+                          <strong id="phone-rig-name">Deluxe Reverb</strong>
+                          <span id="phone-rig-cab" class="hw-phone-amp-sub">2×12 IR · Spring</span>
+                          <div class="hw-phone-knobs" aria-hidden="true">
+                            <span class="hw-knob"><span class="hw-knob-dial hw-dial-1"></span><span>Gain</span></span>
+                            <span class="hw-knob"><span class="hw-knob-dial hw-dial-2"></span><span>Tone</span></span>
+                            <span class="hw-knob"><span class="hw-knob-dial hw-dial-3"></span><span>Mix</span></span>
+                          </div>
+                          <div class="hw-phone-meter" aria-hidden="true">
+                            <span class="hw-phone-meter-fill"></span>
+                          </div>
+                        </div>
+                        <div class="hw-phone-rigs" role="group" aria-label="Switch live mobile NAM amp preset">
+                          <button type="button" class="hw-rig-chip is-active" data-phone-rig="clean" aria-pressed="true">Clean</button>
+                          <button type="button" class="hw-rig-chip" data-phone-rig="highgain" aria-pressed="false">5150</button>
+                          <button type="button" class="hw-rig-chip" data-phone-rig="bass" aria-pressed="false">SVT</button>
+                        </div>
+                        <div class="hw-phone-pedals" aria-hidden="true">
+                          <span class="hw-pedal-pill"><span class="hw-led hw-led-green"></span>OD</span>
+                          <span class="hw-pedal-pill"><span class="hw-led hw-led-indigo"></span>Dly</span>
+                          <span class="hw-pedal-pill"><span class="hw-led hw-led-green"></span>IR</span>
+                        </div>
+                        <div class="hw-phone-songbar">
+                          <div class="hw-phone-songtext">
+                            <strong>Where You Are</strong>
+                            <span>Loop 85% · Offline</span>
+                          </div>
+                          <span class="hw-phone-play" aria-hidden="true">▶</span>
+                        </div>
+                      </div>
+                      <span class="hw-home-indicator" aria-hidden="true"></span>
+                    </div>
+                  </div>
+                </div>
+              </article>
             </div>
 
-            <!-- 2-Up Visual Spotlight (04 Practice Analytics + 05 Guitar/Bass & Theory) -->
+            <!-- 2-Up Visual Spotlight (05 Practice Analytics + 06 Guitar/Bass & Theory) -->
             <div class="spotlight-grid">
               <article class="spotlight-card">
                 <div
@@ -530,7 +690,7 @@
                   aria-label="Interactive Speed vs. Accuracy Frontier preview"
                 ></div>
                 <div class="spotlight-body">
-                  <span class="spotlight-kicker" data-i18n="spot1.kicker">04 · Practice Analytics &amp; Drills</span>
+                  <span class="spotlight-kicker" data-i18n="spot1.kicker">05 · Practice Analytics &amp; Drills</span>
                   <h3 class="spotlight-title" data-i18n="spot1.title">Measure mastery, clean BPM ceilings, and timing drift</h3>
                   <p class="spotlight-copy" data-i18n="spot1.copy">
                     Live pitch and rhythm telemetry feeds a Skill Balance Radar, 9-drill mastery
@@ -548,7 +708,7 @@
                   aria-label="Interactive Guitar and Bass Scale Explorer preview"
                 ></div>
                 <div class="spotlight-body">
-                  <span class="spotlight-kicker" data-i18n="spot2.kicker">05 · Guitar &amp; Bass · Classic to Advanced</span>
+                  <span class="spotlight-kicker" data-i18n="spot2.kicker">06 · Guitar &amp; Bass · Classic to Advanced</span>
                   <h3 class="spotlight-title" data-i18n="spot2.title">Two orthogonal modes—never lose your place</h3>
                   <p class="spotlight-copy" data-i18n="spot2.copy">
                     Flip between Guitar &amp; Bass (4–8 strings, 20 Hz DSP, bass NAM rigs) and
@@ -584,10 +744,253 @@
               <div class="spec-item">
                 <span class="material-symbols-outlined spec-icon" aria-hidden="true">lock_open</span>
                 <div class="spec-text">
-                  <strong data-i18n="pill4.title">Local-First &amp; Portable</strong>
-                  <span data-i18n="pill4.copy">Zero accounts · Windows ZIP</span>
+                  <strong data-i18n="pill4.title">Mobile App &amp; Offline Sync</strong>
+                  <span data-i18n="pill4.copy">Phone NAM amp · QR sync · You own your data</span>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Chapter 01 · Experimental AI Jam Mode (Google Magenta RealTime 3) -->
+        <section id="ai-jam" class="landing-section jam-section">
+          <div class="landing-container">
+            <div class="jam-header-row">
+              <div>
+                <span class="section-kicker" data-i18n="jam.kicker">Experimental · Google Magenta RealTime 3</span>
+                <h2 class="section-title" data-i18n="jam.title">Jam live with an on-device AI band</h2>
+              </div>
+              <span class="jam-exp-pill" data-i18n="jam.expPill">
+                Experimental · Apple Silicon Mac Desktop Only · Opt-In in Settings
+              </span>
+            </div>
+
+            <div id="jam-showcase" class="jam-stage-grid">
+              <div class="jam-panel">
+                <p class="feature-desc" data-i18n="jam.desc">
+                  Plug in your guitar or bass and jam with a neural backing band that listens and
+                  responds locally in 40 ms streaming frames — switch band roles (Drums, Bass, Keys,
+                  Full Band) and steer style prompts on the fly with zero cloud APIs.
+                </p>
+
+                <div class="jam-controls-row">
+                  <button type="button" class="jam-play-btn" data-jam-play aria-pressed="false">
+                    <span class="material-symbols-outlined" data-jam-play-icon aria-hidden="true">play_arrow</span>
+                    <span
+                      data-jam-play-label
+                      data-label-play="Play Real Recording"
+                      data-label-pause="Pause Recording"
+                      data-i18n="jam.play"
+                    >
+                      Play Real Recording
+                    </span>
+                  </button>
+
+                  <div class="jam-toggle-group" role="group" aria-label="Select Magenta model recording">
+                    <button type="button" class="jam-toggle-btn is-active" data-jam-tier="q4" aria-pressed="true" data-i18n="jam.tierQ4Short">
+                      4-bit Fast (GPTQ)
+                    </button>
+                    <button type="button" class="jam-toggle-btn" data-jam-tier="q8" aria-pressed="false" data-i18n="jam.tierQ8Short">
+                      8-bit Studio
+                    </button>
+                  </div>
+
+                  <div class="jam-toggle-group" role="group" aria-label="Toggle live audio mix">
+                    <button type="button" class="jam-toggle-btn is-active" data-jam-mix="mix" aria-pressed="true" data-i18n="jam.mixFull">
+                      Guitar + AI Band
+                    </button>
+                    <button type="button" class="jam-toggle-btn" data-jam-mix="band" aria-pressed="false" data-i18n="jam.mixBandOnly">
+                      AI Band Only
+                    </button>
+                  </div>
+                </div>
+
+                <div class="jam-meter-box">
+                  <div class="jam-meter-meta">
+                    <span data-jam-status aria-live="polite">4-bit Fast (GPTQ) · Guitar + AI Band</span>
+                    <span data-jam-time>0:00 / 0:10</span>
+                  </div>
+                  <div class="jam-progress-track" aria-hidden="true">
+                    <div class="jam-progress-fill" data-jam-progress></div>
+                  </div>
+                  <span class="studio-meta" data-i18n="jam.audioNote">
+                    Unedited 10s output captured directly from local Apple Silicon MLX inference (lazy-loaded on click).
+                  </span>
+                </div>
+
+                <div class="jam-tier-grid">
+                  <div class="jam-tier-card">
+                    <strong data-i18n="jam.q4Title">4-bit Fast (GPTQ · ~2.2 GB)</strong>
+                    <span data-i18n="jam.q4Spec">Recommended for M1 / M2 / M3 Pro — real-time 40 ms streaming with zero frame drops.</span>
+                  </div>
+                  <div class="jam-tier-card">
+                    <strong data-i18n="jam.q8Title">8-bit Studio (~3.4 GB)</strong>
+                    <span data-i18n="jam.q8Spec">For M1–M3 Max, Ultra &amp; M4 Pro/Max+ — higher harmonic fidelity when GPU headroom allows.</span>
+                  </div>
+                </div>
+              </div>
+
+              <aside class="jam-reqs-card" aria-label="Live AI Jam hardware and setup requirements">
+                <h3 class="jam-reqs-title">
+                  <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">memory</span>
+                  <span data-i18n="jam.reqsTitle">Hardware &amp; Setup Requirements</span>
+                </h3>
+                <ul class="jam-reqs-list">
+                  <li>
+                    <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">laptop_mac</span>
+                    <div>
+                      <strong data-i18n="jam.req1Title">Apple Silicon Mac + Desktop App (MLX)</strong>
+                      <span data-i18n="jam.req1Desc">Requires macOS on Apple Silicon (M1/M2/M3/M4, 16 GB+ unified memory recommended). Not available in the browser, Windows, or Linux builds yet.</span>
+                    </div>
+                  </li>
+                  <li>
+                    <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">headphones</span>
+                    <div>
+                      <strong data-i18n="jam.req2Title">Headphones &amp; USB Audio Interface</strong>
+                      <span data-i18n="jam.req2Desc">Headphones are required so Magenta RealTime 3 hears only your live guitar or bass and not its own speaker output.</span>
+                    </div>
+                  </li>
+                  <li>
+                    <span class="material-symbols-outlined jam-reqs-icon" aria-hidden="true">tune</span>
+                    <div>
+                      <strong data-i18n="jam.req3Title">Opt-In Under Settings → Experimental</strong>
+                      <span data-i18n="jam.req3Desc">Toggle Experimental AI Jam on, pick 4-bit Fast or 8-bit Studio, and download weights on demand locally (~2.2–3.4 GB).</span>
+                    </div>
+                  </li>
+                </ul>
+                <div class="jam-reqs-links">
+                  <a
+                    href="https://magenta.withgoogle.com/mrt3"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="text-link"
+                  >
+                    <span data-i18n="jam.magentaLink">Magenta RealTime 3 &amp; hardware requirements</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">open_in_new</span>
+                  </a>
+                  <a
+                    href="https://github.com/Guitarist-Tools/guitarist.tools/releases/latest"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="btn-secondary"
+                  >
+                    <span class="material-symbols-outlined" aria-hidden="true">download</span>
+                    <span data-i18n="jam.downloadMac">Download Desktop</span>
+                  </a>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </section>
+
+        <!-- Chapter 02 · Dedicated Guitar & Bass Exercise Studios -->
+        <section id="studios" class="landing-section">
+          <div class="landing-container">
+            <div class="section-header">
+              <span class="section-kicker" data-i18n="studios.kicker">14 Interactive Drills · 9 Guitar · 9 Bass</span>
+              <h2 class="section-title" data-i18n="studios.title">Dedicated practice studios for Guitar &amp; Bass</h2>
+              <p class="section-lead" data-i18n="studios.lead">
+                Every drill tracks live pitch, bends, or rhythmic onsets and feeds directly into your
+                Mastery Radar — explore the full interactive catalog for your instrument.
+              </p>
+            </div>
+
+            <div class="studios-split-grid">
+              <article class="studio-split-card studio-split-card-guitar">
+                <div class="studio-split-top">
+                  <span class="studio-badge studio-badge-guitar" data-i18n="studios.guitarBadge">GUITAR · 9 DRILLS · 4 PILLARS</span>
+                  <span class="studio-meta">6-String Standard / Drop D</span>
+                </div>
+                <h3 class="studio-split-title" data-i18n="studios.guitarTitle">Guitar Exercises</h3>
+                <p class="studio-split-copy" data-i18n="studios.guitarCopy">
+                  Shed Open &amp; Barre Chords, Bend Intonation (±cents target locks), Gallop &amp;
+                  Rhythm Sync, Call &amp; Response, Legato, CAGED Shapes, and 24-Fret Scale Heatmaps.
+                </p>
+                <svg class="studio-neck-svg" viewBox="0 0 460 96" role="img" aria-label="6-string guitar CAGED fretboard diagram">
+                  <rect x="192" y="8" width="144" height="72" rx="6" fill="var(--accent-soft)" stroke="var(--accent-primary)" stroke-opacity="0.55" stroke-width="1.2" />
+                  <line x1="28" y1="12" x2="28" y2="76" stroke="var(--fretboard-nut)" stroke-width="3" />
+                  <g stroke="var(--fretboard-wire)" stroke-width="1">
+                    <line x1="69" y1="12" x2="69" y2="76" /><line x1="110" y1="12" x2="110" y2="76" /><line x1="151" y1="12" x2="151" y2="76" />
+                    <line x1="192" y1="12" x2="192" y2="76" /><line x1="233" y1="12" x2="233" y2="76" /><line x1="274" y1="12" x2="274" y2="76" />
+                    <line x1="315" y1="12" x2="315" y2="76" /><line x1="356" y1="12" x2="356" y2="76" /><line x1="397" y1="12" x2="397" y2="76" />
+                    <line x1="438" y1="12" x2="438" y2="76" />
+                  </g>
+                  <g stroke="var(--fretboard-string)">
+                    <line x1="28" y1="16" x2="438" y2="16" stroke-width="0.9" /><line x1="28" y1="27" x2="438" y2="27" stroke-width="1.1" />
+                    <line x1="28" y1="38" x2="438" y2="38" stroke-width="1.3" /><line x1="28" y1="49" x2="438" y2="49" stroke-width="1.5" />
+                    <line x1="28" y1="60" x2="438" y2="60" stroke-width="1.8" /><line x1="28" y1="71" x2="438" y2="71" stroke-width="2.1" />
+                  </g>
+                  <g font-family="JetBrains Mono, monospace" font-size="8" font-weight="700" text-anchor="middle">
+                    <circle cx="212" cy="16" r="6" fill="var(--fretboard-root-bg)" /><text x="212" y="19" fill="var(--accent-contrast)">1</text>
+                    <circle cx="212" cy="27" r="5.5" fill="var(--status-info)" /><text x="212" y="30" fill="var(--accent-contrast)">5</text>
+                    <circle cx="253" cy="38" r="5.5" fill="var(--status-info)" /><text x="253" y="41" fill="var(--accent-contrast)">3</text>
+                    <circle cx="294" cy="49" r="6" fill="var(--fretboard-root-bg)" /><text x="294" y="52" fill="var(--accent-contrast)">1</text>
+                    <circle cx="294" cy="60" r="5.5" fill="var(--surface-raised)" stroke="var(--border-strong)" /><text x="294" y="63" fill="var(--text-primary)">5</text>
+                    <circle cx="212" cy="71" r="6" fill="var(--fretboard-root-bg)" /><text x="212" y="74" fill="var(--accent-contrast)">1</text>
+                  </g>
+                </svg>
+                <div class="studio-pill-row">
+                  <span class="studio-drill-chip">Bend Intonation</span>
+                  <span class="studio-drill-chip">Gallop Sync</span>
+                  <span class="studio-drill-chip">Open &amp; Barre Chords</span>
+                  <span class="studio-drill-chip">CAGED Shapes</span>
+                </div>
+                <div class="studio-split-actions">
+                  <a href="./guitar/" class="btn-primary">
+                    <span data-i18n="studios.guitarCta">Explore Guitar Exercises</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+                  </a>
+                </div>
+              </article>
+
+              <article class="studio-split-card studio-split-card-bass">
+                <div class="studio-split-top">
+                  <span class="studio-badge studio-badge-bass" data-i18n="studios.bassBadge">BASS · 9 DRILLS · 3 PILLARS</span>
+                  <span class="studio-meta">4 / 5 / 6-String · 20 Hz Low-B DSP</span>
+                </div>
+                <h3 class="studio-split-title" data-i18n="studios.bassTitle">Bass Exercises</h3>
+                <p class="studio-split-copy" data-i18n="studios.bassCopy">
+                  Built natively down to Low B (30.9 Hz) with new Berklee Positions (5-cue sliding
+                  teleprompter &amp; F1–F4 fingering), 3NPS &amp; Octave Shifts, Horizontal Runs, and
+                  Walking Arpeggios.
+                </p>
+                <svg class="studio-neck-svg" viewBox="0 0 460 96" role="img" aria-label="5-string bass Berklee 4-fret position diagram">
+                  <rect x="110" y="8" width="164" height="72" rx="6" fill="var(--status-success-soft)" stroke="var(--status-success)" stroke-opacity="0.6" stroke-width="1.2" />
+                  <line x1="28" y1="12" x2="28" y2="76" stroke="var(--fretboard-nut)" stroke-width="3" />
+                  <g stroke="var(--fretboard-wire)" stroke-width="1">
+                    <line x1="69" y1="12" x2="69" y2="76" /><line x1="110" y1="12" x2="110" y2="76" /><line x1="151" y1="12" x2="151" y2="76" />
+                    <line x1="192" y1="12" x2="192" y2="76" /><line x1="233" y1="12" x2="233" y2="76" /><line x1="274" y1="12" x2="274" y2="76" />
+                    <line x1="315" y1="12" x2="315" y2="76" /><line x1="356" y1="12" x2="356" y2="76" /><line x1="397" y1="12" x2="397" y2="76" />
+                    <line x1="438" y1="12" x2="438" y2="76" />
+                  </g>
+                  <g stroke="var(--fretboard-string)">
+                    <line x1="28" y1="16" x2="438" y2="16" stroke-width="1.2" /><line x1="28" y1="30" x2="438" y2="30" stroke-width="1.5" />
+                    <line x1="28" y1="44" x2="438" y2="44" stroke-width="1.8" /><line x1="28" y1="58" x2="438" y2="58" stroke-width="2.1" />
+                    <line x1="28" y1="72" x2="438" y2="72" stroke-width="2.5" />
+                  </g>
+                  <g font-family="JetBrains Mono, monospace" font-size="7.5" font-weight="700" text-anchor="middle">
+                    <circle cx="130" cy="72" r="6" fill="var(--status-success)" /><text x="130" y="75" fill="var(--accent-contrast)">F1</text>
+                    <circle cx="212" cy="72" r="6" fill="var(--status-success)" /><text x="212" y="75" fill="var(--accent-contrast)">F3</text>
+                    <circle cx="130" cy="58" r="5.5" fill="var(--status-info)" /><text x="130" y="61" fill="var(--accent-contrast)">F1</text>
+                    <circle cx="212" cy="58" r="5.5" fill="var(--surface-raised)" stroke="var(--border-strong)" /><text x="212" y="61" fill="var(--text-primary)">F3</text>
+                    <circle cx="212" cy="44" r="5.5" fill="var(--surface-raised)" stroke="var(--border-strong)" /><text x="212" y="47" fill="var(--text-primary)">F3</text>
+                    <circle cx="212" cy="30" r="5.5" fill="var(--status-info)" /><text x="212" y="33" fill="var(--accent-contrast)">F3</text>
+                    <circle cx="171" cy="16" r="5.5" fill="var(--surface-raised)" stroke="var(--border-strong)" /><text x="171" y="19" fill="var(--text-primary)">F2</text>
+                  </g>
+                </svg>
+                <div class="studio-pill-row">
+                  <span class="studio-drill-chip studio-drill-chip-new">NEW · Berklee Positions</span>
+                  <span class="studio-drill-chip studio-drill-chip-new">NEW · 3NPS &amp; Octaves</span>
+                  <span class="studio-drill-chip studio-drill-chip-new">NEW · Horizontal Runs</span>
+                  <span class="studio-drill-chip">Walking Arpeggios</span>
+                </div>
+                <div class="studio-split-actions">
+                  <a href="./bass/" class="btn-primary">
+                    <span data-i18n="studios.bassCta">Explore Bass Exercises</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
+                  </a>
+                </div>
+              </article>
             </div>
           </div>
         </section>
@@ -712,6 +1115,8 @@
             Free &amp; open-source guitar practice studio · Available in 11 languages.
           </p>
           <div class="footer-links">
+            <a href="./guitar/" class="footer-link" data-i18n="studios.guitarTitle">Guitar Exercises</a>
+            <a href="./bass/" class="footer-link" data-i18n="studios.bassTitle">Bass Exercises</a>
             <a href="./app.html" class="footer-link" data-i18n="footer.webApp">Web App</a>
             <a
               href="https://github.com/Guitarist-Tools/guitarist.tools/releases/latest"

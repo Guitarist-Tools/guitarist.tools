@@ -19,6 +19,7 @@ import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { RigBoardView } from '../components/rig/RigBoardView';
+import { RigPresetCatalogModal } from '../components/rig/RigPresetCatalogModal';
 import { LiveInputPanel } from '../components/rig/LiveInputPanel';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
@@ -73,6 +74,7 @@ export default function RigBuilderPage() {
   const [trackedRigId, setTrackedRigId] = useState<string | null>(activeSavedRigId);
   const [rigNameDraft, setRigNameDraft] = useState(activeSavedRig?.name ?? 'My Custom Rig');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [presetCatalogOpen, setPresetCatalogOpen] = useState(false);
   const [presetSheetOpen, setPresetSheetOpen] = useState(false);
   const [phoneRenameOpen, setPhoneRenameOpen] = useState(false);
   const [isPresetBusy, setIsPresetBusy] = useState(false);
@@ -304,6 +306,12 @@ export default function RigBuilderPage() {
   };
 
   const presetSheetActions: MobileSheetAction[] = [
+    {
+      id: 'catalog',
+      label: 'Browse Preset Catalog',
+      icon: 'library_music',
+      onSelect: () => setPresetCatalogOpen(true),
+    },
     ...(canOverwriteActiveRig
       ? [
           {
@@ -533,32 +541,47 @@ export default function RigBuilderPage() {
                 <span>
                   {t('rig.presets')} ({visibleRigs.length})
                 </span>
-                <select
-                  value={activeSavedRig?.id ?? ''}
-                  onChange={(e) => handleSelectRig(e.target.value)}
-                >
-                  {visibleUserRigs.length > 0 && (
-                    <optgroup label="User Presets">
-                      {visibleUserRigs.map((rig) => (
-                        <option key={rig.id} value={rig.id}>
-                          ★ {rig.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                  {visibleFactoryRigs.length > 0 && (
-                    <optgroup label="Factory Presets (Read-Only)">
-                      {visibleFactoryRigs.map((rig) => (
-                        <option key={rig.id} value={rig.id}>
-                          {rig.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
+                <span className={styles.selectWrap}>
+                  <select
+                    value={activeSavedRig?.id ?? ''}
+                    onChange={(e) => handleSelectRig(e.target.value)}
+                  >
+                    {visibleUserRigs.length > 0 && (
+                      <optgroup label="User Presets">
+                        {visibleUserRigs.map((rig) => (
+                          <option key={rig.id} value={rig.id}>
+                            ★ {rig.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {visibleFactoryRigs.length > 0 && (
+                      <optgroup label="Factory Presets (Read-Only)">
+                        {visibleFactoryRigs.map((rig) => (
+                          <option key={rig.id} value={rig.id}>
+                            {rig.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                  <span className={`material-symbols-outlined ${styles.selectChevron}`} aria-hidden="true">
+                    expand_more
+                  </span>
+                </span>
               </label>
 
-              <label className={styles.fieldCol} style={{ flex: 1, minInlineSize: '12rem' }}>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="library_music"
+                title="Browse, search, and preview all saved rig presets"
+                onClick={() => setPresetCatalogOpen(true)}
+              >
+                Catalog
+              </Button>
+
+              <label className={`${styles.fieldCol} ${styles.fieldColName}`}>
                 <span>{t('rig.rigName')}</span>
                 <input
                   type="text"
@@ -581,7 +604,7 @@ export default function RigBuilderPage() {
 
             <div className={styles.presetActions}>
               <Button
-                variant="primary"
+                variant={canOverwriteActiveRig ? 'primary' : 'secondary'}
                 size="sm"
                 icon="save"
                 disabled={!canOverwriteActiveRig || isPresetBusy}
@@ -595,7 +618,7 @@ export default function RigBuilderPage() {
                 {t('rig.saveRig')}
               </Button>
               <Button
-                variant="secondary"
+                variant={canOverwriteActiveRig ? 'secondary' : 'primary'}
                 size="sm"
                 icon="content_copy"
                 disabled={isPresetBusy}
@@ -657,18 +680,42 @@ export default function RigBuilderPage() {
         />
         {isTone3000Available &&
           (data.pedalboard.nam.modelTone3000 || data.pedalboard.nam.irTone3000) && (
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+            <div className={styles.provenanceStrip}>
               {data.pedalboard.nam.modelTone3000 && (
-                <Badge tone="accent">
-                  TONE3000 Amp #{data.pedalboard.nam.modelTone3000.tone_id} / Model #
-                  {data.pedalboard.nam.modelTone3000.model_id}
-                </Badge>
+                <span className={styles.provenanceItem}>
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    cloud_done
+                  </span>
+                  <span>
+                    TONE3000 Amp:{' '}
+                    <strong>
+                      {data.pedalboard.nam.modelTone3000.tone_title ||
+                        data.pedalboard.nam.activeProfileName ||
+                        'NAM Capture'}
+                    </strong>
+                  </span>
+                  <span className={styles.provenanceId}>
+                    #{data.pedalboard.nam.modelTone3000.tone_id}
+                  </span>
+                </span>
               )}
               {data.pedalboard.nam.irTone3000 && (
-                <Badge tone="accent">
-                  TONE3000 IR #{data.pedalboard.nam.irTone3000.tone_id} / Model #
-                  {data.pedalboard.nam.irTone3000.model_id}
-                </Badge>
+                <span className={styles.provenanceItem}>
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    speaker
+                  </span>
+                  <span>
+                    TONE3000 IR:{' '}
+                    <strong>
+                      {data.pedalboard.nam.irTone3000.tone_title ||
+                        data.pedalboard.nam.activeIrName ||
+                        'Cabinet IR'}
+                    </strong>
+                  </span>
+                  <span className={styles.provenanceId}>
+                    #{data.pedalboard.nam.irTone3000.tone_id}
+                  </span>
+                </span>
               )}
             </div>
           )}
@@ -679,6 +726,15 @@ export default function RigBuilderPage() {
         namStatus={namStatus}
         auditionControls={auditionControls}
         onChangeBoard={setPedalboard}
+      />
+
+      <RigPresetCatalogModal
+        open={presetCatalogOpen}
+        rigs={data.savedRigs}
+        activeRigId={activeSavedRigId}
+        auditionControls={auditionControls}
+        onSelectRig={handleSelectRig}
+        onClose={() => setPresetCatalogOpen(false)}
       />
 
       <MobileActionSheet

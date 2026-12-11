@@ -20,7 +20,10 @@ export function JamModeWebGate() {
           <h1 className={styles.title}>{t('jam.title')}</h1>
           <p className={styles.subtitle}>{t('jam.subtitle')}</p>
         </div>
-        <Badge tone="info">{t('jam.desktopOnly')}</Badge>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
+          <Badge tone="info">{t('settings.experimental.badge')}</Badge>
+          <Badge tone="info">{t('jam.desktopOnly')}</Badge>
+        </div>
       </header>
 
       <Card className={styles.webGateCard}>

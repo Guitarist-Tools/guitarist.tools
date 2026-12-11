@@ -237,13 +237,9 @@ export default function TodayPage() {
         </Card>
       )}
 
-      {savedHistory.length > 0 && (
-        <MobileDisclosure
-          label={t('today.routineHistory')}
-          summaryHint={String(savedHistory.length)}
-          icon="history"
-        >
-          <Card className={styles.sectionCard} padded={!isPhone}>
+      {savedHistory.length > 0 && (() => {
+        const historyBody = (
+          <>
             <div className={styles.cardHeader}>
               {!isPhone && (
                 <div>
@@ -317,9 +313,22 @@ export default function TodayPage() {
                 );
               })}
             </div>
-          </Card>
-        </MobileDisclosure>
-      )}
+          </>
+        );
+        return (
+          <MobileDisclosure
+            label={t('today.routineHistory')}
+            summaryHint={String(savedHistory.length)}
+            icon="history"
+          >
+            {isPhone ? (
+              <div className={styles.sectionCard}>{historyBody}</div>
+            ) : (
+              <Card className={styles.sectionCard}>{historyBody}</Card>
+            )}
+          </MobileDisclosure>
+        );
+      })()}
 
       <MobileActionSheet
         open={moreActionsOpen}

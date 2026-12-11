@@ -368,7 +368,7 @@
     }
 
     .tablist {
-      padding-inline-end: var(--space-4);
+      padding-inline-end: 1.5rem;
       mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 1.5rem), transparent 100%);
       -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 1.5rem), transparent 100%);
     }

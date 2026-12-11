@@ -661,18 +661,43 @@
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
-    .helpTipBtn,
-    .driverMetaRow {
+    .helpTipBtn {
       display: none;
     }
 
-    .wrapper {
+    .drill {
       gap: var(--space-2);
     }
 
     .toolbarCard {
       padding: var(--space-2);
       gap: var(--space-2);
+    }
+
+    .arenaGrid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+    }
+
+    .promptCard,
+    .meterCard {
+      min-block-size: 0;
+      padding: var(--space-3);
+      gap: var(--space-2);
+    }
+
+    .promptTitle,
+    .promptTip {
+      min-block-size: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .toolBtn,
+    .chipBtn,
+    .compactSelect,
+    .retryLinkBtn {
+      min-block-size: var(--target-size);
     }
   }
 

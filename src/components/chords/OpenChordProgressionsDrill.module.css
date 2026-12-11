@@ -690,7 +690,7 @@
     }
 
     .transportGroup {
-      --toolbar-h: 2.35rem;
+      --toolbar-h: max(2.35rem, var(--target-size));
     }
 
     .transportGroup > button {
@@ -706,7 +706,7 @@
     }
 
     .transportGroup {
-      --toolbar-h: 2rem;
+      --toolbar-h: max(2rem, var(--target-size));
     }
 
     .chordHeader {
@@ -722,8 +722,8 @@
     }
 
     .cycleChip {
-      min-width: 2.2rem;
-      min-block-size: 1.75rem;
+      min-width: max(2.2rem, var(--target-size));
+      min-block-size: max(1.75rem, var(--target-size));
       padding: 0.14rem 0.5rem;
       font-size: var(--text-xs);
     }
@@ -736,7 +736,7 @@
       height: 1.5rem;
     }
 
-    .fingerDot {
+    .noteDot {
       width: 1.3rem;
       height: 1.3rem;
       font-size: 0.7rem;

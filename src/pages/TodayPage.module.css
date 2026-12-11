@@ -360,6 +360,14 @@
       gap: var(--space-3);
     }
 
+    .heroTop > div:first-child {
+      flex: 0 1 auto;
+    }
+
+    .inlineLink {
+      min-block-size: var(--target-size);
+    }
+
     .heroActions {
       inline-size: 100%;
     }

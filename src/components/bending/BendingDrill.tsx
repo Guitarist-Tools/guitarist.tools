@@ -1078,82 +1078,83 @@ export function BendingDrill({
               </Badge>
             )}
           </div>
+
+          <div className={styles.driverMetaRow}>
+            {listenEnabled ? (
+              <>
+                {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
+                {isConnected && (
+                  <div className={styles.signalMeterWrap} title={t('common.signal')}>
+                    <span className={styles.signalLabel}>{t('common.signal')}</span>
+                    <div className={styles.signalTrack} aria-hidden="true">
+                      <div
+                        className={styles.signalFill}
+                        style={{ inlineSize: `${Math.round(pitch.inputLevel * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+                <Badge tone={pitch.noteName ? 'info' : hasConnectionError ? 'danger' : 'neutral'}>
+                  {pitch.noteName
+                    ? `${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
+                    : pitch.isConnecting
+                      ? t('bend.connecting', { input: inputShortLabel })
+                      : hasConnectionError
+                        ? t('bend.inputDisconnected')
+                        : t('bend.waitingGuitar')}
+                </Badge>
+                {pitch.devices.length > 1 && (
+                  <select
+                    className={styles.compactSelect}
+                    aria-label="Audio input device"
+                    value={pitch.selectedDeviceId}
+                    onChange={(e) => pitch.selectDevice(e.target.value)}
+                  >
+                    {pitch.devices.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {pitch.channelOptions.length > 0 && (
+                  <select
+                    className={styles.compactSelect}
+                    aria-label="Audio input channel"
+                    value={pitch.channelMode}
+                    onChange={(e) => pitch.setChannelMode(e.target.value)}
+                  >
+                    {pitch.channelOptions.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {pitch.canMonitor && (
+                  <ExerciseMonitorControl
+                    enabled={pitch.monitorEnabled}
+                    gain={pitch.monitorGain}
+                    onToggle={pitch.setMonitorEnabled}
+                    onChangeGain={pitch.setMonitorGain}
+                  />
+                )}
+              </>
+            ) : (
+              <Badge tone="neutral">{t('bend.audioIdle')}</Badge>
+            )}
+          </div>
         </div>
         </MobileDisclosure>
 
-        <div className={styles.driverMetaRow}>
-          {listenEnabled ? (
-            <>
-              {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
-              {isConnected && (
-                <div className={styles.signalMeterWrap} title={t('common.signal')}>
-                  <span className={styles.signalLabel}>{t('common.signal')}</span>
-                  <div className={styles.signalTrack} aria-hidden="true">
-                    <div
-                      className={styles.signalFill}
-                      style={{ inlineSize: `${Math.round(pitch.inputLevel * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-              <Badge tone={pitch.noteName ? 'info' : hasConnectionError ? 'danger' : 'neutral'}>
-                {pitch.noteName
-                  ? `${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
-                  : pitch.isConnecting
-                    ? t('bend.connecting', { input: inputShortLabel })
-                    : hasConnectionError
-                      ? t('bend.inputDisconnected')
-                      : t('bend.waitingGuitar')}
-              </Badge>
-              {pitch.devices.length > 1 && (
-                <select
-                  className={styles.compactSelect}
-                  aria-label="Audio input device"
-                  value={pitch.selectedDeviceId}
-                  onChange={(e) => pitch.selectDevice(e.target.value)}
-                >
-                  {pitch.devices.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {pitch.channelOptions.length > 0 && (
-                <select
-                  className={styles.compactSelect}
-                  aria-label="Audio input channel"
-                  value={pitch.channelMode}
-                  onChange={(e) => pitch.setChannelMode(e.target.value)}
-                >
-                  {pitch.channelOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {pitch.canMonitor && (
-                <ExerciseMonitorControl
-                  enabled={pitch.monitorEnabled}
-                  gain={pitch.monitorGain}
-                  onToggle={pitch.setMonitorEnabled}
-                  onChangeGain={pitch.setMonitorGain}
-                />
-              )}
-              {pitch.error && (
-                <span role="alert" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                  <Badge tone="danger">{pitch.error}</Badge>
-                  <button type="button" className={styles.retryLinkBtn} onClick={pitch.retry}>
-                    Retry
-                  </button>
-                </span>
-              )}
-            </>
-          ) : (
-            <Badge tone="neutral">{t('bend.audioIdle')}</Badge>
-          )}
-        </div>
+        {listenEnabled && pitch.error && (
+          <div className={styles.driverMetaRow} role="alert">
+            <Badge tone="danger">{pitch.error}</Badge>
+            <button type="button" className={styles.retryLinkBtn} onClick={pitch.retry}>
+              {t('common.retry')}
+            </button>
+          </div>
+        )}
       </Card>
 
       <div className={styles.arenaGrid}>

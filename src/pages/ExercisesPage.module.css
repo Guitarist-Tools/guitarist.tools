@@ -284,7 +284,7 @@
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .mobilePicker select {
-      min-block-size: 2.35rem;
+      min-block-size: max(2.35rem, var(--target-size));
       padding-block: 0.25rem;
       font-size: var(--text-xs);
     }

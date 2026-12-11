@@ -92,17 +92,17 @@ export default function TodayPage() {
           <h1 className={styles.title}>{t('today.title')}</h1>
         </div>
 
-        {todayWorkout &&
-          (isPhone ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="more_horiz"
-              aria-label="More actions"
-              aria-haspopup="dialog"
-              onClick={() => setMoreActionsOpen(true)}
-            />
-          ) : (
+        {isPhone ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="more_horiz"
+            aria-label="More actions"
+            aria-haspopup="dialog"
+            onClick={() => setMoreActionsOpen(true)}
+          />
+        ) : (
+          todayWorkout && (
             <Button
               variant="secondary"
               size="md"
@@ -111,7 +111,8 @@ export default function TodayPage() {
             >
               {t('today.newRoutine')}
             </Button>
-          ))}
+          )
+        )}
       </header>
 
       <section className={styles.statsStrip} aria-label={t('today.title')}>
@@ -242,12 +243,14 @@ export default function TodayPage() {
           summaryHint={String(savedHistory.length)}
           icon="history"
         >
-          <Card className={styles.sectionCard}>
+          <Card className={styles.sectionCard} padded={!isPhone}>
             <div className={styles.cardHeader}>
-              <div>
-                <h2 className={styles.cardTitle}>{t('today.routineHistory')}</h2>
-                {!isPhone && <p className={styles.cardSub}>{t('today.routineHistorySub')}</p>}
-              </div>
+              {!isPhone && (
+                <div>
+                  <h2 className={styles.cardTitle}>{t('today.routineHistory')}</h2>
+                  <p className={styles.cardSub}>{t('today.routineHistorySub')}</p>
+                </div>
+              )}
               <div className={styles.heroActions}>
                 <Link to="/workouts" className={styles.inlineLink}>
                   {t('today.openBuilder')} →

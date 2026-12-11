@@ -239,16 +239,28 @@
     color: var(--text-primary);
   }
 
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .stickyControlsHost {
+      position: static;
+    }
+  }
+
   @media (pointer: coarse) {
     .toolBtn {
-      block-size: 2.5rem;
-      min-block-size: 2.5rem;
+      block-size: var(--target-size);
+      min-block-size: var(--target-size);
     }
 
     .speedPill {
-      block-size: 2rem;
-      min-block-size: 2rem;
+      block-size: var(--target-size);
+      min-block-size: var(--target-size);
+      min-inline-size: var(--target-size);
       padding-inline: 0.55rem;
+    }
+
+    .inlineBpm input {
+      block-size: var(--target-size);
+      min-block-size: var(--target-size);
     }
   }
 

@@ -522,23 +522,25 @@ function SessionRunner({
         </div>
       </header>
 
-      <nav className={styles.stepStrip} aria-label="Workout exercises">
-        {workout.blocks.map((blk, idx) => {
-          const isCurrent = idx === safeStepIndex;
-          const isDone = completedIds.has(blk.id);
-          return (
-            <button
-              key={blk.id}
-              type="button"
-              aria-current={isCurrent ? 'step' : undefined}
-              className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
-              onClick={() => setStepIndex(idx)}
-            >
-              <span className="mono-tabular">{idx + 1}.</span> {blk.title}
-            </button>
-          );
-        })}
-      </nav>
+      {workout.blocks.length > 1 && (
+        <nav className={styles.stepStrip} aria-label="Workout exercises">
+          {workout.blocks.map((blk, idx) => {
+            const isCurrent = idx === safeStepIndex;
+            const isDone = completedIds.has(blk.id);
+            return (
+              <button
+                key={blk.id}
+                type="button"
+                aria-current={isCurrent ? 'step' : undefined}
+                className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
+                onClick={() => setStepIndex(idx)}
+              >
+                <span className="mono-tabular">{idx + 1}.</span> {blk.title}
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       <ActiveBlockRunner
         key={`${safeStepIndex}:${activeBlock.id}`}

@@ -689,18 +689,16 @@ export function StemMixer({
   );
 
   const handleToggleAutoBalance = useCallback(() => {
-    setAutoBalanceEnabled((prev) => {
-      const next = !prev;
-      if (next && audio.masterVolume <= 0.001) {
-        const restored = lastNonZeroMasterVolRef.current || 1.0;
-        setAudioMasterVolume(restored);
-        scheduleMixPresetSave({ autoBalance: next, masterVolume: restored }, true);
-      } else {
-        scheduleMixPresetSave({ autoBalance: next }, true);
-      }
-      return next;
-    });
-  }, [audio.masterVolume, scheduleMixPresetSave, setAudioMasterVolume]);
+    const next = !autoBalanceEnabled;
+    setAutoBalanceEnabled(next);
+    if (next && audio.masterVolume <= 0.001) {
+      const restored = lastNonZeroMasterVolRef.current || 1.0;
+      setAudioMasterVolume(restored);
+      scheduleMixPresetSave({ autoBalance: next, masterVolume: restored }, true);
+    } else {
+      scheduleMixPresetSave({ autoBalance: next }, true);
+    }
+  }, [audio.masterVolume, autoBalanceEnabled, scheduleMixPresetSave, setAudioMasterVolume]);
 
   const handlePlaybackRateChange = useCallback(
     (next: number) => {

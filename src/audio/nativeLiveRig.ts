@@ -391,14 +391,17 @@ export class NativeLiveRig {
     this.meterOnly = false;
     this.meterPeak = 0;
     this.stopPolling();
-    this.update({ status: 'idle', rig: null, awaitingHeadphones: false, loadError: null });
-    return this.enqueueOp(async () => {
+    // Enqueue `live_rig_stop` BEFORE notifying subscribers so any subscriber that reacts to
+    // `status: 'idle'` (e.g. Song Auto-Balance starting silent metering) always chains AFTER stop.
+    const pendingStop = this.enqueueOp(async () => {
       try {
         await invoke('live_rig_stop');
       } catch (err) {
         this.update({ status: 'error', error: errorText(err) });
       }
     });
+    this.update({ status: 'idle', rig: null, awaitingHeadphones: false, loadError: null });
+    return pendingStop;
   }
 
   /**

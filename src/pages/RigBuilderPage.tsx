@@ -318,7 +318,11 @@ export default function RigBuilderPage() {
   const handleToggleGlobalRig = () => {
     const next = !globalRigEnabled;
     setGlobalRigEnabled(next);
-    if (!next) {
+    if (next && activeSavedRig?.id) {
+      void import('../audio/liveSongRigController').then((m) =>
+        m.activateGlobalLiveRig(activeSavedRig.id, data.pedalboard),
+      );
+    } else if (!next) {
       void import('../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
     }
   };

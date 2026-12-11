@@ -44,7 +44,34 @@
     flex-shrink: 0;
   }
 
-  .landscapeMoreBtn {
+  .portraitHeaderActions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.1rem;
+    flex-shrink: 0;
+  }
+
+  .rigIconBtn {
+    position: relative;
+  }
+
+  .rigIconBtnActive {
+    color: var(--status-success);
+  }
+
+  .rigLiveDot {
+    position: absolute;
+    inset-block-start: 0.42rem;
+    inset-inline-end: 0.38rem;
+    inline-size: 0.45rem;
+    block-size: 0.45rem;
+    border-radius: 999px;
+    background: var(--status-success);
+    box-shadow: 0 0 0 2px var(--surface-canvas);
+    pointer-events: none;
+  }
+
+  .landscapeActionBtn {
     display: none;
   }
 
@@ -466,14 +493,20 @@
       min-block-size: 2.1rem;
     }
 
-    .portraitMoreBtn {
+    .portraitHeaderActions {
       display: none;
     }
 
-    .landscapeMoreBtn {
+    .landscapeActionBtn {
       display: inline-flex;
       inline-size: 2rem;
       block-size: 2rem;
+      min-block-size: 2rem;
+    }
+
+    .landscapeActionBtn .rigLiveDot {
+      inset-block-start: 0.25rem;
+      inset-inline-end: 0.25rem;
     }
 
     .titleBlock {

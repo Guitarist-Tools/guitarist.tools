@@ -1,0 +1,197 @@
+@layer components {
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .searchRow {
+    position: relative;
+    display: flex;
+    align-items: center;
+    inline-size: 100%;
+  }
+
+  .searchIcon {
+    position: absolute;
+    inset-inline-start: 0.7rem;
+    color: var(--text-muted);
+    --icon-size: 1.05rem;
+    pointer-events: none;
+  }
+
+  .searchInput {
+    inline-size: 100%;
+    min-block-size: max(2.4rem, var(--target-size));
+    padding-block: 0.4rem;
+    padding-inline: 2.2rem 2.3rem;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    box-sizing: border-box;
+  }
+
+  .searchInput:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -1px;
+  }
+
+  .clearBtn {
+    position: absolute;
+    inset-inline-end: 0.25rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    inline-size: max(1.9rem, var(--target-size));
+    block-size: max(1.9rem, var(--target-size));
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-muted);
+    --icon-size: 1rem;
+    cursor: pointer;
+  }
+
+  .clearBtn:hover {
+    color: var(--text-primary);
+  }
+
+  .statusBanner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid color-mix(in oklab, var(--status-warning) 45%, var(--border-subtle));
+    background: var(--status-warning-soft);
+  }
+
+  .statusDanger {
+    border-color: color-mix(in oklab, var(--status-danger) 45%, var(--border-subtle));
+    background: var(--status-danger-soft);
+  }
+
+  .statusCopy {
+    flex: 1 1 12rem;
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-primary);
+    line-height: 1.45;
+  }
+
+  .webNote {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.4;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    max-block-size: min(22rem, 52dvh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    inline-size: 100%;
+    min-block-size: max(3rem, var(--target-size));
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--surface-sunken);
+    color: var(--text-primary);
+    text-align: start;
+    cursor: pointer;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .row:hover {
+    background: var(--surface-elevated);
+    border-color: var(--border-strong);
+  }
+
+  .rowActive {
+    border-color: color-mix(in oklab, var(--accent-primary) 55%, var(--border-strong));
+    background: color-mix(in oklab, var(--accent-primary) 11%, var(--surface-panel));
+  }
+
+  .rowIcon {
+    flex-shrink: 0;
+    --icon-size: 1.2rem;
+    color: var(--text-secondary);
+  }
+
+  .rowActive .rowIcon {
+    color: var(--accent-primary);
+  }
+
+  .rowCopy {
+    flex: 1;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+
+  .rowTitleLine {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+
+  .rowTitle {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  .rowSub {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .checkIcon {
+    flex-shrink: 0;
+    --icon-size: 1.15rem;
+    color: var(--accent-primary);
+  }
+
+  .emptySearch {
+    margin: 0;
+    padding: var(--space-4) var(--space-3);
+    text-align: center;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  .footerRow {
+    display: flex;
+    justify-content: flex-start;
+    padding-block-start: var(--space-1);
+  }
+
+  @media (min-width: 641px) {
+    .footerRow {
+      display: none;
+    }
+  }
+}

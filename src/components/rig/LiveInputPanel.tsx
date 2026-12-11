@@ -11,6 +11,7 @@ import {
   MONITOR_TRIM_MAX_DB,
   MONITOR_TRIM_MIN_DB,
 } from '../../audio/liveMonitorMath';
+import { stopSharedSongLiveRig } from '../../audio/liveSongRigController';
 import {
   LIVE_BUFFER_OPTIONS,
   listLiveRigDrivers,
@@ -163,7 +164,13 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   }, [board, rig]);
 
   const isOn = snap.status === 'live' || snap.status === 'connecting';
-  const toggle = () => void (isOn ? rig.stop() : rig.start(board));
+  const toggle = () => {
+    if (isOn) {
+      void rig.stop();
+      return;
+    }
+    void stopSharedSongLiveRig().then(() => rig.start(board));
+  };
   const meter = peakToMeter(snap.rig?.inputPeak ?? 0);
   const clipping = (snap.rig?.inputPeak ?? 0) >= 0.98;
   const gateEnabled = isInputGateEnabled(snap.inputGateDb);

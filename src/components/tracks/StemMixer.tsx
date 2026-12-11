@@ -116,6 +116,8 @@ interface StemMixerProps {
   readonly initialSectionQuery?: string;
   readonly initialAutoLoop?: boolean;
   readonly initialAutoCountIn?: boolean;
+  readonly activeRigName?: string | null;
+  readonly onOpenRigPicker?: () => void;
   readonly onBackToLibrary?: () => void;
   readonly onEditMetadata?: (job: TrackJobRecord) => void;
   readonly onContextMenuTrack?: (job: TrackJobRecord, x: number, y: number) => void;
@@ -146,6 +148,8 @@ export function StemMixer({
   initialSectionQuery,
   initialAutoLoop,
   initialAutoCountIn,
+  activeRigName,
+  onOpenRigPicker,
   onBackToLibrary,
   onEditMetadata,
   onContextMenuTrack,
@@ -2324,8 +2328,21 @@ export function StemMixer({
           </div>
         </div>
 
-        {(!getRuntimeCapabilities().isMobileNativeApp || Boolean(onEditMetadata)) && (
+        {(!getRuntimeCapabilities().isMobileNativeApp ||
+          Boolean(onEditMetadata) ||
+          Boolean(onOpenRigPicker)) && (
           <div className={styles.headerActions}>
+            {onOpenRigPicker && (
+              <Button
+                variant={activeRigName ? 'primary' : 'secondary'}
+                size="sm"
+                icon="speaker"
+                aria-haspopup="dialog"
+                onClick={onOpenRigPicker}
+              >
+                {activeRigName ? `Rig: ${activeRigName}` : 'Rig: Bypass'}
+              </Button>
+            )}
             {onEditMetadata && (
               <Button
                 variant="secondary"

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useLiveSongRig } from '../audio/liveSongRigController';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { useI18n } from '../i18n/useI18n';
 import { revealDesktopDataDir } from '../state/desktopStorage';
+import { usePractice } from '../state/store';
 import {
   deleteTrackJob,
   deleteTrackJobArtwork,
@@ -35,6 +37,7 @@ import {
   EditTrackMetadataModal,
   type TrackArtworkChange,
 } from '../components/tracks/EditTrackMetadataModal';
+import { LiveRigPicker } from '../components/tracks/LiveRigPicker';
 import { MobileSongsStudio } from '../components/tracks/MobileSongsStudio';
 import { StemMixer } from '../components/tracks/StemMixer';
 import { TrackExtractionWebGate } from '../components/tracks/TrackExtractionWebGate';
@@ -69,6 +72,9 @@ export default function TrackExtractionPage() {
 
 function DesktopTrackExtractionStudio() {
   const { t } = useI18n();
+  const { data: practiceData } = usePractice();
+  const liveRig = useLiveSongRig(practiceData.savedRigs);
+  const [rigPickerOpen, setRigPickerOpen] = useState(false);
   const initialCache = readSongsLibraryCache();
   const [engineStatus, setEngineStatus] = useState<TracksEngineStatus | null>(
     () => initialCache.engineStatus,
@@ -377,6 +383,15 @@ function DesktopTrackExtractionStudio() {
               <Badge tone="accent">Beat This! {health.beat_model ?? 'final0'}</Badge>
             )}
             <Button
+              variant={liveRig.activeRig ? 'primary' : 'secondary'}
+              size="sm"
+              icon="speaker"
+              aria-haspopup="dialog"
+              onClick={() => setRigPickerOpen(true)}
+            >
+              {liveRig.activeRig ? `Rig: ${liveRig.activeRig.name}` : 'Rig: Bypass'}
+            </Button>
+            <Button
               variant="secondary"
               size="sm"
               icon="folder_open"
@@ -550,6 +565,8 @@ function DesktopTrackExtractionStudio() {
               key={selectedJob.id}
               apiBaseUrl={apiBaseUrl}
               job={selectedJob}
+              activeRigName={liveRig.activeRig?.name ?? null}
+              onOpenRigPicker={() => setRigPickerOpen(true)}
               onBackToLibrary={handleBackToLibrary}
               onEditMetadata={(job) => setEditingMetadataJobId(job.id)}
               onContextMenuTrack={(job, x, y) => handleOpenContextMenu(job, x, y, false)}
@@ -584,6 +601,8 @@ function DesktopTrackExtractionStudio() {
         onClose={() => setEditingMetadataJobId(null)}
         onSave={handleSaveMetadata}
       />
+
+      <LiveRigPicker open={rigPickerOpen} onClose={() => setRigPickerOpen(false)} />
 
       <ModalDialog
         open={pendingDelete !== null}

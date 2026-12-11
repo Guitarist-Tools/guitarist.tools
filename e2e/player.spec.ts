@@ -312,6 +312,63 @@ test.describe('P0: Tab Player & Songs Stem Mixer Player — Functional & Visual 
     errors.assertClean();
   });
 
+  test('Songs Studio Play-Through NAM Rig picker supports Bypass, alphabetical list, and fuzzy search (WCAG AA)', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/track-extraction');
+    const rigBtn = page.getByRole('button', { name: /Rig: Bypass/i });
+    await expect(rigBtn).toBeVisible();
+    await rigBtn.click();
+
+    const dialog = page.locator('dialog[open], [role="dialog"]').first();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('option', { name: /Bypass \(Amp Modeler \/ Direct\)/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+
+    // Verify WCAG 2.1 AA inside the open play-through rig modal
+    const axe = await new AxeBuilder({ page })
+      .include('dialog[open]')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze();
+    expect(axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual(
+      [],
+    );
+
+    // Fuzzy search filters rigs and hides Bypass when searching for a specific amp/rig
+    const searchInput = dialog.getByRole('searchbox', { name: 'Search NAM rigs' });
+    await searchInput.fill('clean');
+    const options = dialog.getByRole('option');
+    await expect(options.first()).toBeVisible();
+    const firstRigText = (await options.first().textContent()) ?? '';
+    expect(firstRigText.toLowerCase()).not.toContain('bypass');
+
+    // Select a rig and verify selection persists when opening a song in StemMixer
+    await options.first().click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: /^Rig: (?!Bypass)/i })).toBeVisible();
+
+    await page.getByText('Neon Riff (Studio Session)').first().click();
+    await expect(page.getByRole('button', { name: 'Mute Lead Guitar' })).toBeVisible();
+    const mixerRigBtn = page.getByRole('button', { name: /^Rig: (?!Bypass)/i });
+    await expect(mixerRigBtn).toBeVisible();
+
+    // Switch back to Bypass from inside StemMixer
+    await mixerRigBtn.click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('option', { name: /Bypass \(Amp Modeler \/ Direct\)/i }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('button', { name: /Rig: Bypass/i })).toBeVisible();
+
+    errors.assertClean();
+  });
+
   for (const theme of THEMES) {
     test(`Songs Stem Mixer visual regression baseline in ${theme} mode`, async ({ page }) => {
       await stubExternalNetwork(page);

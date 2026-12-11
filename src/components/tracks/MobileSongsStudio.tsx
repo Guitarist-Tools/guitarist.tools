@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useLiveSongRig } from '../../audio/liveSongRigController';
 import { useI18n } from '../../i18n/useI18n';
+import { usePractice } from '../../state/store';
 import {
   applySyncedSongUpdate,
   deleteSyncedSong,
@@ -17,6 +19,7 @@ import { DeviceSyncCard } from '../settings/DeviceSyncCard';
 import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet } from '../ui/MobileActionSheet';
 import { Button, ModalDialog } from '../ui/Primitives';
+import { LiveRigPicker } from './LiveRigPicker';
 import { MobileStemMixer } from './MobileStemMixer';
 import { TrackArtwork } from './TrackArtwork';
 import styles from './MobileSongsStudio.module.css';
@@ -36,11 +39,14 @@ export function MobileSongsStudio({
   previewApiBaseUrl,
 }: MobileSongsStudioProps) {
   const { t } = useI18n();
+  const { data: practiceData } = usePractice();
+  const liveRig = useLiveSongRig(practiceData.savedRigs);
   const [searchParams] = useSearchParams();
   const [syncStatus, setSyncStatus] = useState<DeviceSyncStatus | null>(null);
   const [jobs, setJobs] = useState<TrackJobRecord[]>(() => (previewJobs ? [...previewJobs] : []));
   const [selectedJobId, setSelectedJobId] = useState<string | null>(() => searchParams.get('song'));
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
+  const [rigPickerOpen, setRigPickerOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<TrackJobRecord | null>(null);
   const [loading, setLoading] = useState(!previewJobs);
 
@@ -170,14 +176,33 @@ export function MobileSongsStudio({
           <h1 className={styles.title}>{t('nav.songs')}</h1>
           <span className={`${styles.countPill} mono-tabular`}>{jobs.length}</span>
         </div>
-        <button
-          type="button"
-          className={styles.syncIconBtn}
-          onClick={() => setSyncSheetOpen(true)}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">sync</span>
-          <span>Sync</span>
-        </button>
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={`${styles.rigBtn} ${liveRig.activeRig ? styles.rigBtnActive : ''}`}
+            aria-label={
+              liveRig.activeRig
+                ? `Play-through rig: ${liveRig.activeRig.name}`
+                : 'Play-through rig: Bypass'
+            }
+            aria-haspopup="dialog"
+            onClick={() => setRigPickerOpen(true)}
+          >
+            {liveRig.isLive && <span className={styles.liveDot} aria-hidden="true" />}
+            <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
+            <span className={styles.rigBtnLabel}>
+              {liveRig.activeRig ? liveRig.activeRig.name : 'Rig'}
+            </span>
+          </button>
+          <button
+            type="button"
+            className={styles.syncIconBtn}
+            onClick={() => setSyncSheetOpen(true)}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">sync</span>
+            <span>Sync</span>
+          </button>
+        </div>
       </header>
 
       {!loading && jobs.length === 0 ? (
@@ -253,6 +278,8 @@ export function MobileSongsStudio({
           }}
         />
       </MobileActionSheet>
+
+      <LiveRigPicker open={rigPickerOpen} onClose={() => setRigPickerOpen(false)} />
 
       {deleteConfirmModal}
     </div>

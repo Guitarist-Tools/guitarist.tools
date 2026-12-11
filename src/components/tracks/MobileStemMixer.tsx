@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveSongRig } from '../../audio/liveSongRigController';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { usePractice } from '../../state/store';
 import { computeMasterWaveformPeaks } from '../../tracks/audioWaveforms';
@@ -15,6 +16,7 @@ import type { SmartMetronomeSettings, TrackJobRecord } from '../../tracks/types'
 import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
 import { useMobileImmersive } from '../layout/mobileImmersiveContext';
+import { LiveRigPicker } from './LiveRigPicker';
 import { MobileLoopSheet } from './MobileLoopSheet';
 import {
   MobileClickSheet,
@@ -48,6 +50,7 @@ export function MobileStemMixer({
   useMobileImmersive(true);
 
   const { data: practiceData } = usePractice();
+  const liveRig = useLiveSongRig(practiceData.savedRigs);
   const displayMeta = useMemo(() => getTrackDisplayMetadata(job), [job]);
   const beatMapState = useTrackBeatMap(apiBaseUrl, job.id, job.beat_map_status);
 
@@ -59,7 +62,9 @@ export function MobileStemMixer({
     accentDownbeat: true,
   }));
   const [countInBars, setCountInBars] = useState(0);
-  const [activeSheet, setActiveSheet] = useState<'speed' | 'click' | 'loop' | 'more' | null>(null);
+  const [activeSheet, setActiveSheet] = useState<
+    'speed' | 'click' | 'loop' | 'more' | 'rig' | null
+  >(null);
 
   const audioActionsRef = useRef<{
     getCurrentTime: () => number;
@@ -190,15 +195,32 @@ export function MobileStemMixer({
             {metaSubtitle && <span className={styles.songSub}>{metaSubtitle}</span>}
           </div>
 
-          <button
-            type="button"
-            className={`${styles.iconBtn} ${styles.portraitMoreBtn}`}
-            aria-label="Mix options"
-            aria-haspopup="dialog"
-            onClick={() => setActiveSheet('more')}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
-          </button>
+          <div className={styles.portraitHeaderActions}>
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${styles.rigIconBtn} ${liveRig.activeRig ? styles.rigIconBtnActive : ''}`}
+              aria-label={
+                liveRig.activeRig
+                  ? `Play-through rig: ${liveRig.activeRig.name}`
+                  : 'Play-through rig: Bypass'
+              }
+              aria-haspopup="dialog"
+              onClick={() => setActiveSheet('rig')}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
+              {liveRig.activeRig && <span className={styles.rigLiveDot} aria-hidden="true" />}
+            </button>
+
+            <button
+              type="button"
+              className={styles.iconBtn}
+              aria-label="Mix options"
+              aria-haspopup="dialog"
+              onClick={() => setActiveSheet('more')}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
+            </button>
+          </div>
         </div>
 
         <div className={styles.presetsBar} role="group" aria-label="Quick guitar mix presets">
@@ -219,7 +241,21 @@ export function MobileStemMixer({
           })}
           <button
             type="button"
-            className={`${styles.iconBtn} ${styles.landscapeMoreBtn}`}
+            className={`${styles.iconBtn} ${styles.landscapeActionBtn} ${styles.rigIconBtn} ${liveRig.activeRig ? styles.rigIconBtnActive : ''}`}
+            aria-label={
+              liveRig.activeRig
+                ? `Play-through rig: ${liveRig.activeRig.name}`
+                : 'Play-through rig: Bypass'
+            }
+            aria-haspopup="dialog"
+            onClick={() => setActiveSheet('rig')}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
+            {liveRig.activeRig && <span className={styles.rigLiveDot} aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            className={`${styles.iconBtn} ${styles.landscapeActionBtn}`}
             aria-label="Mix options"
             aria-haspopup="dialog"
             onClick={() => setActiveSheet('more')}
@@ -385,6 +421,8 @@ export function MobileStemMixer({
         open={activeSheet === 'more'}
         hasSplitGuitar={audio.hasSplitGuitar}
         guitarMode={audio.guitarMode}
+        activeRigLabel={liveRig.activeRig ? liveRig.activeRig.name : 'Bypass (Amp Modeler / Direct)'}
+        onOpenRigPicker={() => setActiveSheet('rig')}
         onToggleGuitarMode={() =>
           audio.setGuitarMode(audio.guitarMode === 'split' ? 'combined' : 'split')
         }
@@ -392,6 +430,8 @@ export function MobileStemMixer({
         onRequestDelete={onRequestDelete ? () => onRequestDelete(job) : undefined}
         onClose={() => setActiveSheet(null)}
       />
+
+      <LiveRigPicker open={activeSheet === 'rig'} onClose={() => setActiveSheet(null)} />
     </div>
   );
 }

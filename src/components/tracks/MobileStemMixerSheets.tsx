@@ -149,6 +149,8 @@ interface OverflowSheetProps {
   readonly open: boolean;
   readonly hasSplitGuitar: boolean;
   readonly guitarMode: 'split' | 'combined';
+  readonly activeRigLabel: string;
+  readonly onOpenRigPicker: () => void;
   readonly onToggleGuitarMode: () => void;
   readonly onResetMix: () => void;
   readonly onRequestDelete?: () => void;
@@ -160,12 +162,22 @@ export function MobileMixerOverflowSheet({
   open,
   hasSplitGuitar,
   guitarMode,
+  activeRigLabel,
+  onOpenRigPicker,
   onToggleGuitarMode,
   onResetMix,
   onRequestDelete,
   onClose,
 }: OverflowSheetProps) {
   const actions: MobileSheetAction[] = [
+    {
+      id: 'play-through-rig',
+      label: 'Play-Through NAM Rig',
+      subtitle: activeRigLabel,
+      icon: 'speaker',
+      tone: 'accent',
+      onSelect: onOpenRigPicker,
+    },
     ...(hasSplitGuitar
       ? [
           {

@@ -14,9 +14,11 @@ pub mod rig_assets;
 pub mod server;
 
 use std::collections::HashSet;
-use std::fs;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -38,15 +40,22 @@ use self::rig_assets::{
 use self::server::{LanServerState, RemoteSongSummary, rotate_pairing_pin, spawn_lan_server};
 
 const SYNC_CONFIG_FILE: &str = "sync-config.json";
+/// Deterministic default TCP port for Desktop LAN sync so paired mobile devices
+/// reconnect seamlessly across computer restarts without re-pairing.
+pub const DEFAULT_LAN_SYNC_PORT: u16 = 47_832;
+
+static SYNC_CONFIG_LOCK: Mutex<()> = Mutex::new(());
+static SYNC_CONFIG_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct PersistedSyncConfig {
     pub paired_host: Option<String>,
     pub paired_device_name: Option<String>,
     pub paired_token: Option<String>,
     pub authorized_client_tokens: Vec<String>,
     pub paired_clients: Vec<String>,
+    pub preferred_server_port: Option<u16>,
     pub last_sync_iso: Option<String>,
 }
 
@@ -98,6 +107,7 @@ struct ServerHandle {
     port: u16,
     stop_flag: Arc<AtomicBool>,
     state: Arc<Mutex<LanServerState>>,
+    join_handle: Option<JoinHandle<()>>,
 }
 
 /// Thread-safe coordinator for LAN pairing server, mobile client, and offline synced songs server.
@@ -149,24 +159,18 @@ impl DeviceSyncManager {
                 && let Some(handle) = guard.as_ref()
             {
                 let ip = detect_local_lan_ip();
-                let (pin, clients, srv_last_sync, tokens) = handle.state.lock().map_or_else(
-                    |_| (None, Vec::new(), None, Vec::new()),
+                let (pin, clients, srv_last_sync) = handle.state.lock().map_or_else(
+                    |_| (None, Vec::new(), None),
                     |s| {
                         (
                             s.active_pin.clone(),
                             s.paired_clients.clone(),
                             s.last_sync_iso.clone(),
-                            s.authorized_tokens.clone(),
                         )
                     },
                 );
                 if srv_last_sync.is_some() {
                     cfg.last_sync_iso = srv_last_sync;
-                }
-                if tokens.len() > cfg.authorized_client_tokens.len() {
-                    cfg.authorized_client_tokens = tokens;
-                    cfg.paired_clients.clone_from(&clients);
-                    let _ = write_sync_config(storage, &cfg);
                 }
                 let host_port = format!("{ip}:{}", handle.port);
                 let uri = pin
@@ -201,17 +205,49 @@ impl DeviceSyncManager {
         storage: &Arc<DesktopStorage>,
         tracks_mgr: &Arc<TracksEngineManager>,
     ) -> Result<DeviceSyncStatus, String> {
+        self.ensure_lan_server_running(app, storage, tracks_mgr, true)
+    }
+
+    /// Automatically resumes the Desktop LAN sync server on app startup if at least one phone
+    /// has already been paired previously. Runs without an open pairing PIN (`active_pin = None`)
+    /// so only previously authorized 256-bit Bearer tokens can connect.
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    pub fn auto_start_if_paired(
+        &self,
+        app: &AppHandle,
+        storage: &Arc<DesktopStorage>,
+        tracks_mgr: &Arc<TracksEngineManager>,
+    ) -> Result<bool, String> {
+        let cfg = read_sync_config(storage);
+        if cfg.authorized_client_tokens.is_empty() {
+            return Ok(false);
+        }
+        self.ensure_lan_server_running(app, storage, tracks_mgr, false)?;
+        let _ = app.emit("sync:status-updated", &json!({ "event": "started" }));
+        Ok(true)
+    }
+
+    fn ensure_lan_server_running(
+        &self,
+        app: &AppHandle,
+        storage: &Arc<DesktopStorage>,
+        tracks_mgr: &Arc<TracksEngineManager>,
+        issue_pin: bool,
+    ) -> Result<DeviceSyncStatus, String> {
         let mut guard = self
             .lan_server
             .lock()
             .map_err(|_| "LAN server lock poisoned".to_string())?;
         if let Some(handle) = guard.as_ref() {
-            rotate_pairing_pin(&handle.state)?;
+            if issue_pin {
+                rotate_pairing_pin(&handle.state)?;
+            }
             drop(guard);
             return Ok(self.status(storage));
         }
 
         let cfg = read_sync_config(storage);
+        let preferred_port = cfg.preferred_server_port;
         let state = Arc::new(Mutex::new(LanServerState {
             device_name: default_device_name(),
             active_pin: None,
@@ -221,43 +257,75 @@ impl DeviceSyncManager {
             paired_clients: cfg.paired_clients,
             last_sync_iso: cfg.last_sync_iso,
         }));
-        rotate_pairing_pin(&state)?;
+        if issue_pin {
+            rotate_pairing_pin(&state)?;
+        }
 
         let stop_flag = Arc::new(AtomicBool::new(false));
-        let port = spawn_lan_server(
+        let (port, join_handle) = spawn_lan_server(
             app.clone(),
             Arc::clone(storage),
             Arc::clone(tracks_mgr),
             Arc::clone(&state),
             Arc::clone(&stop_flag),
+            preferred_port,
         )?;
+        let _ = update_sync_config(storage, |persisted| {
+            persisted.preferred_server_port = Some(port);
+        });
         *guard = Some(ServerHandle {
             port,
             stop_flag,
             state,
+            join_handle: Some(join_handle),
         });
         drop(guard);
         Ok(self.status(storage))
     }
 
-    /// Stops the Desktop LAN pairing server cleanly.
-    pub fn stop_pairing_server(&self, storage: &Arc<DesktopStorage>) -> DeviceSyncStatus {
-        if let Ok(mut guard) = self.lan_server.lock()
-            && let Some(handle) = guard.take()
+    /// Stops the Desktop LAN pairing server cleanly while preserving paired phones on disk.
+    pub fn stop_pairing_server(
+        &self,
+        app: &AppHandle,
+        storage: &Arc<DesktopStorage>,
+    ) -> DeviceSyncStatus {
+        let stopped = if let Ok(mut guard) = self.lan_server.lock()
+            && let Some(mut handle) = guard.take()
         {
             handle.stop_flag.store(true, Ordering::Relaxed);
-            if let Ok(s) = handle.state.lock() {
-                let mut cfg = read_sync_config(storage);
-                cfg.authorized_client_tokens
-                    .clone_from(&s.authorized_tokens);
-                cfg.paired_clients.clone_from(&s.paired_clients);
-                if s.last_sync_iso.is_some() {
-                    cfg.last_sync_iso.clone_from(&s.last_sync_iso);
-                }
-                let _ = write_sync_config(storage, &cfg);
+            // Hold `state` lock across disk persistence to maintain strict lock order
+            // (`lan_server -> state -> SYNC_CONFIG_LOCK`) and avoid resurrecting cleared tokens.
+            if let Ok(s) = handle.state.lock()
+                && !s.authorized_tokens.is_empty()
+            {
+                let _ = persist_lan_server_snapshot(
+                    storage,
+                    &s.authorized_tokens,
+                    &s.paired_clients,
+                    s.last_sync_iso.as_deref(),
+                    Some(handle.port),
+                );
             }
+            Some(handle.join_handle.take())
+        } else {
+            None
+        };
+        if let Some(Some(jh)) = stopped {
+            let _ = jh.join();
         }
+        let _ = app.emit("sync:status-updated", &json!({ "event": "stopped" }));
         self.status(storage)
+    }
+
+    /// Revokes all previously paired mobile devices on this Desktop host and stops the LAN server.
+    pub fn forget_paired_clients(
+        &self,
+        app: &AppHandle,
+        storage: &Arc<DesktopStorage>,
+    ) -> Result<DeviceSyncStatus, String> {
+        let status = self.clear_paired_clients_inner(storage)?;
+        let _ = app.emit("sync:status-updated", &json!({ "event": "unpaired" }));
+        Ok(status)
     }
 
     /// Pairs this device (iPhone / Android / secondary device) with a Desktop server via Host + 6-digit PIN.
@@ -317,11 +385,11 @@ impl DeviceSyncManager {
             .unwrap_or("Desktop Computer")
             .to_string();
 
-        let mut cfg = read_sync_config(storage);
-        cfg.paired_host = Some(clean_host);
-        cfg.paired_device_name = Some(desktop_name);
-        cfg.paired_token = Some(token);
-        write_sync_config(storage, &cfg)?;
+        update_sync_config(storage, |cfg| {
+            cfg.paired_host = Some(clean_host);
+            cfg.paired_device_name = Some(desktop_name);
+            cfg.paired_token = Some(token);
+        })?;
 
         Ok(self.status(storage))
     }
@@ -331,11 +399,11 @@ impl DeviceSyncManager {
         &self,
         storage: &Arc<DesktopStorage>,
     ) -> Result<DeviceSyncStatus, String> {
-        let mut cfg = read_sync_config(storage);
-        cfg.paired_host = None;
-        cfg.paired_device_name = None;
-        cfg.paired_token = None;
-        write_sync_config(storage, &cfg)?;
+        update_sync_config(storage, |cfg| {
+            cfg.paired_host = None;
+            cfg.paired_device_name = None;
+            cfg.paired_token = None;
+        })?;
         Ok(self.status(storage))
     }
 
@@ -346,18 +414,15 @@ impl DeviceSyncManager {
         app: &AppHandle,
         storage: &Arc<DesktopStorage>,
     ) -> Result<TwoWaySyncResult, String> {
-        let mut cfg = read_sync_config(storage);
+        let cfg = read_sync_config(storage);
         let host = cfg
             .paired_host
-            .clone()
             .ok_or_else(|| "Pair with your computer first.".to_string())?;
         let token = cfg
             .paired_token
-            .clone()
             .ok_or_else(|| "Missing pairing token. Pair with your computer again.".to_string())?;
         let computer_name = cfg
             .paired_device_name
-            .clone()
             .unwrap_or_else(|| "Computer".to_string());
 
         let local_practice = storage
@@ -449,8 +514,9 @@ impl DeviceSyncManager {
         }
 
         let synced_at = now_iso_utc();
-        cfg.last_sync_iso = Some(synced_at.clone());
-        let _ = write_sync_config(storage, &cfg);
+        let _ = update_sync_config(storage, |persisted| {
+            persisted.last_sync_iso = Some(synced_at.clone());
+        });
         let _ = app.emit("sync:data-updated", &local_summary);
 
         Ok(TwoWaySyncResult {
@@ -683,12 +749,65 @@ impl DeviceSyncManager {
             .ok_or_else(|| "Synced rig summary unavailable".to_string())
     }
 
+    /// Revokes all previously paired mobile devices on disk and stops any running server
+    /// (internal helper shared by IPC and tests).
+    fn clear_paired_clients_inner(
+        &self,
+        storage: &Arc<DesktopStorage>,
+    ) -> Result<DeviceSyncStatus, String> {
+        let mut join_to_await: Option<JoinHandle<()>> = None;
+        if let Ok(mut guard) = self.lan_server.lock() {
+            if let Some(mut handle) = guard.take() {
+                handle.stop_flag.store(true, Ordering::Relaxed);
+                join_to_await = handle.join_handle.take();
+                if let Ok(mut s) = handle.state.lock() {
+                    s.active_pin = None;
+                    s.authorized_tokens.clear();
+                    s.paired_clients.clear();
+                    update_sync_config(storage, |cfg| {
+                        cfg.authorized_client_tokens.clear();
+                        cfg.paired_clients.clear();
+                        cfg.preferred_server_port = None;
+                    })?;
+                } else {
+                    update_sync_config(storage, |cfg| {
+                        cfg.authorized_client_tokens.clear();
+                        cfg.paired_clients.clear();
+                        cfg.preferred_server_port = None;
+                    })?;
+                }
+            } else {
+                update_sync_config(storage, |cfg| {
+                    cfg.authorized_client_tokens.clear();
+                    cfg.paired_clients.clear();
+                    cfg.preferred_server_port = None;
+                })?;
+            }
+        } else {
+            update_sync_config(storage, |cfg| {
+                cfg.authorized_client_tokens.clear();
+                cfg.paired_clients.clear();
+                cfg.preferred_server_port = None;
+            })?;
+        }
+        if let Some(jh) = join_to_await {
+            let _ = jh.join();
+        }
+        Ok(self.status(storage))
+    }
+
     pub fn shutdown(&self) {
         self.local_tracks_stop.store(true, Ordering::Relaxed);
-        if let Ok(mut guard) = self.lan_server.lock()
-            && let Some(handle) = guard.take()
+        let join_to_await = if let Ok(mut guard) = self.lan_server.lock()
+            && let Some(mut handle) = guard.take()
         {
             handle.stop_flag.store(true, Ordering::Relaxed);
+            handle.join_handle.take()
+        } else {
+            None
+        };
+        if let Some(jh) = join_to_await {
+            let _ = jh.join();
         }
     }
 }
@@ -879,7 +998,7 @@ pub fn parse_host_and_pin(host_input: &str, pin_input: &str) -> (String, String)
     )
 }
 
-fn read_sync_config(storage: &DesktopStorage) -> PersistedSyncConfig {
+pub fn read_sync_config(storage: &DesktopStorage) -> PersistedSyncConfig {
     let path = storage.data_dir().join(SYNC_CONFIG_FILE);
     fs::read_to_string(path)
         .ok()
@@ -887,20 +1006,75 @@ fn read_sync_config(storage: &DesktopStorage) -> PersistedSyncConfig {
         .unwrap_or_default()
 }
 
-fn write_sync_config(storage: &DesktopStorage, cfg: &PersistedSyncConfig) -> Result<(), String> {
+pub fn update_sync_config<F>(
+    storage: &DesktopStorage,
+    mutate: F,
+) -> Result<PersistedSyncConfig, String>
+where
+    F: FnOnce(&mut PersistedSyncConfig),
+{
+    let _lock = SYNC_CONFIG_LOCK
+        .lock()
+        .map_err(|_| "Sync config lock poisoned".to_string())?;
+    let mut cfg = read_sync_config(storage);
+    mutate(&mut cfg);
+    write_sync_config_unlocked(storage, &cfg)?;
+    Ok(cfg)
+}
+
+pub fn persist_lan_server_snapshot(
+    storage: &DesktopStorage,
+    tokens: &[String],
+    clients: &[String],
+    last_sync_iso: Option<&str>,
+    port: Option<u16>,
+) -> Result<(), String> {
+    update_sync_config(storage, |cfg| {
+        cfg.authorized_client_tokens = tokens.to_vec();
+        cfg.paired_clients = clients.to_vec();
+        if let Some(ts) = last_sync_iso {
+            cfg.last_sync_iso = Some(ts.to_string());
+        }
+        if let Some(p) = port
+            && p > 0
+        {
+            cfg.preferred_server_port = Some(p);
+        }
+    })
+    .map(|_| ())
+}
+
+fn write_sync_config_unlocked(
+    storage: &DesktopStorage,
+    cfg: &PersistedSyncConfig,
+) -> Result<(), String> {
     let dir = storage.data_dir();
     fs::create_dir_all(&dir).map_err(|e| format!("Failed creating sync dir: {e}"))?;
     let path = dir.join(SYNC_CONFIG_FILE);
-    let tmp = dir.join(format!("sync-config.{}.tmp", std::process::id()));
+    let seq = SYNC_CONFIG_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!("sync-config.{}.{seq}.tmp", std::process::id()));
     let raw = serde_json::to_string_pretty(cfg)
         .map_err(|e| format!("Failed serializing sync config: {e}"))?;
-    fs::write(&tmp, raw).map_err(|e| format!("Failed writing sync config: {e}"))?;
+
+    let mut open_opts = OpenOptions::new();
+    open_opts.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+        use std::os::unix::fs::OpenOptionsExt;
+        open_opts.mode(0o600);
     }
-    fs::rename(&tmp, &path).map_err(|e| format!("Failed saving sync config: {e}"))
+    let write_res = open_opts
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(raw.as_bytes()));
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Failed writing sync config: {err}"));
+    }
+    if let Err(err) = fs::rename(&tmp, &path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("Failed saving sync config: {err}"));
+    }
+    Ok(())
 }
 
 fn default_device_name() -> String {
@@ -994,12 +1168,93 @@ const fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::sync::Arc;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
     use serde_json::json;
 
+    use crate::storage::DesktopStorage;
+
     use super::{
-        ct_eq, extract_stem_download_list, generate_hex_token, generate_six_digit_pin,
-        http::is_safe_segment, parse_host_and_pin, resolve_song_title,
+        DeviceSyncManager, PersistedSyncConfig, SYNC_CONFIG_FILE, ct_eq,
+        extract_stem_download_list, generate_hex_token, generate_six_digit_pin,
+        http::is_safe_segment, parse_host_and_pin, persist_lan_server_snapshot, read_sync_config,
+        resolve_song_title,
     };
+
+    fn make_temp_storage(prefix: &str) -> (Arc<DesktopStorage>, std::path::PathBuf) {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let root = std::env::temp_dir().join(format!("{prefix}_{}_{nanos}", std::process::id()));
+        let cfg_dir = root.join("config");
+        let data_dir = root.join("data");
+        fs::create_dir_all(&cfg_dir).expect("cfg dir");
+        fs::create_dir_all(&data_dir).expect("data dir");
+        let storage =
+            Arc::new(DesktopStorage::new(cfg_dir, data_dir, false).expect("desktop storage"));
+        (storage, root)
+    }
+
+    #[test]
+    fn persists_paired_clients_and_preferred_port_across_restart() {
+        let (storage, root) = make_temp_storage("gt_sync_persist_restart");
+
+        // 1. Legacy sync-config.json without `preferredServerPort` must still deserialize cleanly.
+        let legacy_json = json!({
+            "pairedHost": null,
+            "pairedDeviceName": null,
+            "pairedToken": null,
+            "authorizedClientTokens": ["tok-legacy"],
+            "pairedClients": ["Old iPhone"],
+            "lastSyncIso": "2026-12-10T10:00:00Z"
+        });
+        fs::write(
+            storage.data_dir().join(SYNC_CONFIG_FILE),
+            serde_json::to_string(&legacy_json).expect("serialize legacy"),
+        )
+        .expect("write legacy");
+
+        let loaded_legacy: PersistedSyncConfig = read_sync_config(&storage);
+        assert_eq!(loaded_legacy.authorized_client_tokens, vec!["tok-legacy"]);
+        assert_eq!(loaded_legacy.paired_clients, vec!["Old iPhone"]);
+        assert_eq!(loaded_legacy.preferred_server_port, None);
+
+        // 2. Persisting a live server snapshot immediately writes tokens, clients, timestamp & port.
+        persist_lan_server_snapshot(
+            &storage,
+            &["tok-1".to_string(), "tok-2".to_string()],
+            &["iPhone".to_string()],
+            Some("2026-12-11T14:20:00Z"),
+            Some(47_832),
+        )
+        .expect("persist snapshot");
+
+        let after_restart = DeviceSyncManager::new();
+        let status = after_restart.status(&storage);
+        assert_eq!(status.paired_clients, vec!["iPhone"]);
+        assert_eq!(
+            status.last_sync_iso.as_deref(),
+            Some("2026-12-11T14:20:00Z")
+        );
+        let persisted = read_sync_config(&storage);
+        assert_eq!(persisted.preferred_server_port, Some(47_832));
+        assert_eq!(persisted.authorized_client_tokens, vec!["tok-1", "tok-2"]);
+
+        // 3. Forgetting paired clients clears all host tokens, client names & port on disk.
+        let cleared = after_restart
+            .clear_paired_clients_inner(&storage)
+            .expect("forget paired clients");
+        assert_eq!(cleared.paired_clients, Vec::<String>::new());
+        assert!(!cleared.server_running);
+        let cleared_cfg = read_sync_config(&storage);
+        assert_eq!(cleared_cfg.authorized_client_tokens, Vec::<String>::new());
+        assert_eq!(cleared_cfg.paired_clients, Vec::<String>::new());
+        assert_eq!(cleared_cfg.preferred_server_port, None);
+
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn validates_pairing_uri_and_plain_inputs() {

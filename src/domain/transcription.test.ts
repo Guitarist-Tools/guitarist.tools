@@ -167,4 +167,17 @@ describe('transcription', () => {
     expect(replaced.markers?.map(m => m.time)).toEqual([2.5,8]);
     expect(validProject(replaced,isTranscriptionSource)).toBe(true);
   });
+
+  it('keeps a frame-aligned 250 ms clip valid despite rounding when subtracting its edges', () => {
+    const p = project();
+    const start = 4410 / 44100;
+    const end = 15435 / 44100;
+    Object.assign(p.passages[0]!, {start, end});
+    p.markers = [{id:'end', time:end, label:'End', color:'accent'}];
+    const clip = clipProject(p, {kind:'wav', id:'wav-2', name:'Clip.wav'}, start, end, false, p.title);
+    expect(clip.duration).toBe(0.25);
+    expect(clip.passages[0]).toMatchObject({start:0, end:clip.duration});
+    expect(clip.markers?.[0]?.time).toBe(clip.duration);
+    expect(validProject(clip, isTranscriptionSource)).toBe(true);
+  });
 });

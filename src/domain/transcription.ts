@@ -47,15 +47,19 @@ export function clipProject(project: Transcription, source: TranscriptionSource,
   if (target.start < start || target.end > end || (!copy && !fitsClip(project, start, end))) {
     throw new RangeError('Clip would discard a saved location');
   }
+  // A frame-aligned 250 ms clip can lose a fraction of a sample on subtraction.
+  const span = end - start;
+  const duration = span < 0.25 && span >= 0.25 - 1e-8 ? 0.25 : span;
+  const relative = (time: number) => time === end ? duration : time - start;
   const passages = (copy ? [structuredClone(target)] : project.passages).map(p => ({
     ...p, id:copy ? newId('passage') : p.id,
-    start:p.start-start, end:p.end-start,
+    start:p.start-start, end:relative(p.end),
     anchors:Object.fromEntries(Object.entries(p.anchors).map(([bar,time]) => [bar, time-start])),
   }));
   const markers = project.markers?.filter(m => m.time >= start && m.time <= end)
-    .map(m => ({...m, time:m.time-start}));
+    .map(m => ({...m, time:relative(m.time)}));
   return {...project, id:copy ? newId('transcription') : project.id,
-    active:copy ? 0 : project.active, duration:end-start, position:target.start-start,
+    active:copy ? 0 : project.active, duration, position:target.start-start,
     title, source, loop:true, passages, markers};
 }
 

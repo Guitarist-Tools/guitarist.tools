@@ -1,0 +1,101 @@
+# Building exercises
+
+Choose **Advanced** in Settings, then **Exercises → New exercise**. Start blank or choose a template. Type a new **Category** to group exercises. Check **Template** to make this setup available when starting another exercise.
+
+Choose **Icon** beside the title to pick a Material Symbol. **Automatic** follows the exercise content. New exercises inherit the template’s icon and can change it independently.
+
+Personal exercises and compatible workouts follow the instrument across profiles. Classic keeps its graded trainers. Use the menu next to a title to edit, duplicate, hide or add to a workout. **Show hidden** makes hidden items available to restore.
+
+**Instrument and fretboard** starts with the tuning from Settings, including custom pitches. Selecting a template keeps the current tuning when the TAB fits. Change string count, preset or individual pitches locally, or choose **Use Settings tuning**. Imported TAB keeps its original fingering and tuning.
+
+## Studies to try
+
+- **Rhythmic Comping** plays Cm7 → F7 → B♭maj7 in 12/8. Count four dotted-quarter beats per bar.
+- **Interval Sequences** moves through B♭ melodic minor in thirds over 5/4, grouped `3+2`.
+- **Articulation Studies** compares the same eight notes with alternate picking and legato. Match the timing and volume. Toggle **Fingering** to show or hide the finger numbers below the rhythm.
+- **Position Studies** moves E♭ Lydian through successive positions in 6/8.
+- **Rhythmic Displacement** sets a five-step pattern against 9/8, grouped `2+2+2+3`.
+- **Giant Steps · Spread voicings** loops 16 bars at 84 BPM with separate guitar and bass fingerings. The chart follows all 26 changes. On guitar, hold D on the fifth string through D7 → Gmaj7/D → B♭7/D and follow the top voice from A through G to A♭.
+
+### Meshuggah · 17-step cycle
+
+An original TAB study of a repeating figure over 4/4. Count sixteenths in groups of `3+3+2+3+2+4`. Mute the open-string attacks and let the fretted notes stand out. The accent starts on the downbeat and moves one sixteenth later in each bar. Play seven complete cycles and the first nine steps of the eighth. Restart on one. Use **Edit tab** to vary the pitches or rests. The grid follows the TAB.
+
+For related examples, see [Infinite Guitar’s 13/16 exercise](https://www.infiniteguitar.com/guitar-lessons/metal-riff-montage-style-of-meshuggah) and [Olivia Lucas’s analysis of phrase endings on *obZen*](https://mtosmt.org/issues/mto.18.24.3/mto.18.24.3.lucas.html).
+
+### Whole tone · Five against three
+
+Play five notes per quarter in 3/4. The click divides the bar into three groups of five. Accent the first of every three notes to hear five equal pulses. Listen for one bar, then repeat the phrase with only the click. Each pair moves up one semitone, alternating between the two whole-tone collections.
+
+## Guide tones in 7/8
+
+Open **Guide Tones Through Changes** for a working example. To build it from scratch in the browser or desktop app, first save Dm7 → G7 → Cmaj7 in Chords.
+
+1. Start a blank exercise. Name it and set bar 1 to 7/8, grouped `3+2+2`. Add a second bar. Use 80 BPM with a `1/4` beat unit.
+2. Add **Rhythm** with 14 eighth-note steps. Select a step to change its accent, rest, tie, attack direction or duration. Durations are fractions of a whole note. A triplet eighth is `1/12`, a dotted eighth is `3/16`.
+3. Add **Chord progression** and select the saved sequence. Choose each chord and set its duration to `7/8`, `3/8` and `4/8` respectively. Rhythm and harmony repeat independently.
+4. Select strings 2–4, frets 5–12 and chord tones 3 and 7. Choose **Circle of fourths** under key rotation. Show the chart, rhythmic grid and fretboard.
+5. Play the preview. Save the exercise, then open it from the library to log practice. Change tempo manually between runs.
+
+Enable **Harmonic Heatmap** before playing to estimate single-note pitch from an input. Review the whole progression or each chord after stopping. A held note contributes time to every chord it crosses. Statistics saves the per-chord summary without audio. Regular practice requires no input.
+
+## Reuse and revisions
+
+- Expand **Saved material → Save As New** inside a section to reuse it elsewhere. Choose it from **Saved material** when building another exercise.
+- Saving an exercise preserves its arrangement. Saving a new revision of the source leaves existing exercises unchanged. Use **Update from source**, preview, **Apply update**, then save the exercise.
+- Linked workouts follow exercise edits while keeping their own duration and tempo. A running session keeps its starting revision. Deleting an exercise leaves the linked workout playable and keeps its history.
+- **Duplicate** creates an independent exercise and practice history. **Reset** restores a built-in study.
+
+## TAB passages
+
+Add TAB and choose **Edit tab** to write a phrase. To import a passage, select a saved tab or upload a document, choose the track and inclusive bar range, then **Use these bars**. The exercise owns a copy. Use the compact score to select a start bar, set the end bar, loop and change speed. Transposition keeps the original strings and moves the passage by octaves when needed to fit the neck. The same score is available in Tabs under **Reading view**.
+
+## Desktop MCP
+
+Use `list_materials` for compatible saved sequences and reusable revisions. `list_exercises` and `read_exercise` expose the current collection. Both material and exercise tools support validation, creation, editing and duplication.
+
+The optional `icon` field takes a Material Symbols name from the picker, such as `graph_3`. Send `null` in an edit to restore **Automatic**.
+
+Pass this to `validate_exercise`, replacing the sequence ID with one from `list_materials`. Add a unique `requestId` to the same arguments for `create_exercise`.
+
+```json
+{
+  "definition": {
+    "title": "Guide-tone displacement",
+    "meters": [
+      {"beats": 7, "unit": 8, "groups": [3, 2, 2]},
+      {"beats": 7, "unit": 8, "groups": [3, 2, 2]}
+    ],
+    "bpm": 80, "beat": [1, 4],
+    "harmony": {"sequenceId": "REPLACE_ME", "durations": [[7, 8], [3, 8], [4, 8]]},
+    "rhythm": {"steps": [
+      {"action": "play", "accent": true, "duration": [1, 8]},
+      {"action": "play", "duration": [1, 8]},
+      {"action": "rest", "duration": [1, 8]},
+      {"action": "play", "duration": [1, 4]},
+      {"action": "play", "accent": true, "duration": [1, 4]},
+      {"action": "play", "duration": [3, 8]},
+      {"action": "play", "duration": [1, 4]},
+      {"action": "play", "duration": [1, 4]}
+    ]},
+    "tones": [3, 7], "strings": [2, 3, 4], "frets": [5, 12],
+    "rotation": 5, "views": ["chart", "grid", "fretboard"]
+  }
+}
+```
+
+For a 17-bar variation, find a track with `search_library`. Inspect it with `read_tab_excerpt`, following `nextOffset` until it is null. Pass the full range once to `create_exercise`.
+
+```json
+{
+  "requestId": "passage.1",
+  "definition": {"title": "Passage"},
+  "tabSource": {"tabId": "REPLACE_ME", "startBar": 1, "endBar": 17}
+}
+```
+
+Call `duplicate_exercise` with the returned `id`, its `revision` as `expectedRevision`, a fresh `requestId` and `definition` set to `{"title":"Passage up a tone","transpose":2}`. For fingering changes supply the full edited `tab.bars` array. Use the resulting exercise ID as `libraryExerciseId` in a `create_routine` exercise block.
+
+Reuse a request ID only to retry the same operation. Refresh the source after a stale revision error.
+
+The [schema](../src/domain/studyTypes.ts), [revision API](../src/domain/studies.ts) and [timeline](../src/domain/studyTimeline.ts) are shared by the editor, playback and desktop tools. Web revisions live in IndexedDB. Desktop stores them in `studies.json` alongside `practice.json`. Both are included in backups.

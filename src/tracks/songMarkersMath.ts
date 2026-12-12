@@ -97,9 +97,9 @@ export function numberSongMarkers(markers: readonly SongMarker[]): NumberedSongM
 }
 
 /** Formats a marker option or chip label like `1 · Verse 1` (or `1` when unnamed). */
-export function formatNumberedMarkerLabel(marker: NumberedSongMarker): string {
+export function formatNumberedMarkerLabel(marker: NumberedSongMarker, fallback = 'Marker'): string {
   const trimmed = marker.label.trim();
-  return trimmed.length > 0 ? `${marker.number} · ${trimmed}` : `Marker ${marker.number}`;
+  return trimmed.length > 0 ? `${marker.number} · ${trimmed}` : `${fallback} ${marker.number}`;
 }
 
 /** Creates and inserts a new marker at the playhead time (optionally bar-snapped). */
@@ -289,6 +289,7 @@ export function resolveChainedSectionsRange(
 export function formatSavedSectionDisplay(
   numberedMarkers: readonly NumberedSongMarker[],
   section: SongSavedSection,
+  fallback = 'Section',
 ): { readonly title: string; readonly markerSpan: string | null } {
   const startM = numberedMarkers.find((m) => m.id === section.startMarkerId);
   const endM = numberedMarkers.find((m) => m.id === section.endMarkerId);
@@ -296,7 +297,7 @@ export function formatSavedSectionDisplay(
     startM && endM
       ? `${Math.min(startM.number, endM.number)} → ${Math.max(startM.number, endM.number)}`
       : null;
-  const title = section.name.trim() || (markerSpan ? `Section ${markerSpan}` : 'Section');
+  const title = section.name.trim() || (markerSpan ? `${fallback} ${markerSpan}` : fallback);
   return { title, markerSpan };
 }
 

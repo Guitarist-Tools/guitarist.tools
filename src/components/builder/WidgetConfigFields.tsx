@@ -34,26 +34,45 @@ import {
 } from '../../tracks/tabSyncMath';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { songSectionLabel } from '../../i18n/songSectionLabels';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './BlockEditorModal.module.css';
 
 interface WidgetConfigFieldsProps {
+  readonly legend: string;
   readonly widget: ExerciseWidgetConfig;
   readonly extractedSongs: readonly TrackJobRecord[];
   readonly tabCandidates?: readonly SyncedTabCandidate[];
   readonly onChange: (next: ExerciseWidgetConfig) => void;
 }
 
+const BEND_STEPS: Record<BendIntervalId, string> = {
+  quarter: '¼',
+  half: '½',
+  full: '1',
+  'one-half': '1½',
+  'two-step': '2',
+};
+
+const CURVE_LABELS: Record<BendCurveShapeId, TranslationKey> = {
+  'bend-hold': 'bend.curve.hold',
+  'bend-release': 'bend.curve.bendRel',
+  'pre-bend-release': 'bend.curve.preBend',
+  vibrato: 'bend.curve.vibrato',
+};
+
 const EMPTY_TAB_CANDIDATES: readonly SyncedTabCandidate[] = [];
 
 /** Renders widget-specific configuration controls inside `BlockEditorModal`. */
 export function WidgetConfigFields({
+  legend,
   widget,
   extractedSongs,
   tabCandidates = EMPTY_TAB_CANDIDATES,
   onChange,
 }: WidgetConfigFieldsProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { data } = usePractice();
   const guitarTuning = data.guitarTuning;
   const tuningStringLabels = useMemo(() => getTuningStringLabels(guitarTuning), [guitarTuning]);
@@ -61,9 +80,9 @@ export function WidgetConfigFields({
     () =>
       tuningStringLabels.map((label, idx) => ({
         value: idx,
-        label: `String ${idx + 1} (${label})`,
+        label: t('chords.editor.string', { index: idx + 1, note: label }),
       })),
-    [tuningStringLabels],
+    [t, tuningStringLabels],
   );
   const selectedSongTitle = widget.type === 'song' ? widget.songTitle ?? '' : '';
   const selectedSongArtist = widget.type === 'song' ? widget.artist ?? '' : '';
@@ -104,23 +123,23 @@ export function WidgetConfigFields({
   if (widget.type === 'caged') {
     return (
       <fieldset className={styles.cagedBox}>
-        <legend className={styles.cagedHeading}>CAGED &amp; Scale Heatmap Widget</legend>
+        <legend className={styles.cagedHeading}>{legend}</legend>
         <div className={styles.cagedCompactRow}>
           <label className={styles.cagedInlineField}>
-            <span>Mode</span>
+            <span>{t('chords.transpose.mode')}</span>
             <select
               value={widget.drillMode ?? 'shapes'}
               onChange={(e) =>
                 onChange({ ...widget, drillMode: e.target.value as 'shapes' | 'heatmap' })
               }
             >
-              <option value="heatmap">Scale Heatmap</option>
-              <option value="shapes">5-Shape CAGED Stepper</option>
+              <option value="heatmap">{t('exercises.tab.scaleHeatmap')}</option>
+              <option value="shapes">{t('exercises.tab.cagedShapes')}</option>
             </select>
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>Key</span>
+            <span>{t('tools.key')}</span>
             <select
               value={widget.keyIndex ?? 4}
               onChange={(e) => onChange({ ...widget, keyIndex: Number(e.target.value) })}
@@ -134,14 +153,14 @@ export function WidgetConfigFields({
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>Scale</span>
+            <span>{t('tools.scale')}</span>
             <select
               value={widget.scaleType ?? 'minor-pentatonic'}
               onChange={(e) => onChange({ ...widget, scaleType: e.target.value as ScaleType })}
             >
               {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
                 <option key={key} value={key}>
-                  {SCALE_DEFINITIONS[key].label}
+                  {t(`builder.scale.${key}`)}
                 </option>
               ))}
             </select>
@@ -154,7 +173,7 @@ export function WidgetConfigFields({
                 checked={widget.showPentatonic ?? true}
                 onChange={(e) => onChange({ ...widget, showPentatonic: e.target.checked })}
               />
-              Pentatonic
+              {t('tools.pentatonic')}
             </label>
             <label className={styles.checkLabel}>
               <input
@@ -162,7 +181,7 @@ export function WidgetConfigFields({
                 checked={widget.showChord ?? false}
                 onChange={(e) => onChange({ ...widget, showChord: e.target.checked })}
               />
-              Triads
+              {t('tools.triads')}
             </label>
             <label className={styles.checkLabel}>
               <input
@@ -170,7 +189,7 @@ export function WidgetConfigFields({
                 checked={widget.showBluesNote ?? false}
                 onChange={(e) => onChange({ ...widget, showBluesNote: e.target.checked })}
               />
-              b5 Blue Note
+              {t('tools.blueNote')}
             </label>
           </div>
         </div>
@@ -181,10 +200,10 @@ export function WidgetConfigFields({
   if (widget.type === 'gallop') {
     return (
       <fieldset className={styles.cagedBox}>
-        <legend className={styles.cagedHeading}>Gallop &amp; Rhythm Sync Widget</legend>
+        <legend className={styles.cagedHeading}>{legend}</legend>
         <div className={styles.cagedCompactRow}>
           <label className={styles.cagedInlineField}>
-            <span>Rhythm Pattern</span>
+            <span>{t('rhythm.pattern')}</span>
             <select
               value={widget.patternId}
               onChange={(e) =>
@@ -193,7 +212,7 @@ export function WidgetConfigFields({
             >
               {RHYTHM_PATTERNS.map((pat) => (
                 <option key={pat.id} value={pat.id}>
-                  {pat.title}
+                  {t(`builder.rhythm.${pat.id}`)}
                 </option>
               ))}
             </select>
@@ -212,6 +231,7 @@ export function WidgetConfigFields({
     );
     const bendAutoAdvance = widget.autoAdvance ?? true;
     const bendCurveShape: BendCurveShapeId = widget.curveShape ?? 'bend-release';
+    const seconds = new Intl.NumberFormat(locale, { style: 'unit', unit: 'second' });
     const bendCurveDurationMs = widget.curveDurationMs ?? 3000;
     const noteOptions = getAvailableBendNoteOptions({
       mode: bendMode,
@@ -220,7 +240,7 @@ export function WidgetConfigFields({
       tuning: guitarTuning,
     });
     const bendStringChips: readonly { value: 'all' | BendStringIndex; label: string; unisonAllowed: boolean }[] = [
-      { value: 'all', label: 'All Strings', unisonAllowed: true },
+      { value: 'all', label: t('bend.allStrings'), unisonAllowed: true },
       { value: 0, label: `${tuningStringLabels[0] ?? 'e'} (1)`, unisonAllowed: false },
       { value: 1, label: `${tuningStringLabels[1] ?? 'B'} (2)`, unisonAllowed: true },
       { value: 2, label: `${tuningStringLabels[2] ?? 'G'} (3)`, unisonAllowed: true },
@@ -229,10 +249,10 @@ export function WidgetConfigFields({
 
     return (
       <fieldset className={styles.cagedBox}>
-        <legend className={styles.cagedHeading}>Bend Intonation Widget</legend>
+        <legend className={styles.cagedHeading}>{legend}</legend>
         <div className={styles.cagedCompactRow}>
           <label className={styles.cagedInlineField}>
-            <span>Mode</span>
+            <span>{t('chords.transpose.mode')}</span>
             <select
               value={bendMode}
               onChange={(e) => {
@@ -251,14 +271,14 @@ export function WidgetConfigFields({
                 });
               }}
             >
-              <option value="regular">Regular Bends</option>
-              <option value="unison">Unison Bends</option>
-              <option value="curve">Bend Curve Tracking</option>
+              <option value="regular">{t('bend.mode.regular')}</option>
+              <option value="unison">{t('bend.mode.unison')}</option>
+              <option value="curve">{t('bend.mode.curve')}</option>
             </select>
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>Bend Type</span>
+            <span>{t('chords.transpose.interval')}</span>
             <select
               value={bendInterval}
               onChange={(e) =>
@@ -271,39 +291,39 @@ export function WidgetConfigFields({
                   value={spec.id}
                   disabled={bendMode === 'unison' && !spec.supportedInUnison}
                 >
-                  {spec.label} (+{spec.cents}¢)
+                  {BEND_STEPS[spec.id]} (+{spec.cents}¢)
                 </option>
               ))}
-              <option value="mix">Mixed</option>
+              <option value="mix">{t('bend.randomMix')}</option>
             </select>
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>Tolerance</span>
+            <span>{t('bend.tolerance')}</span>
             <select
               value={widget.precision ?? 'standard'}
               onChange={(e) =>
                 onChange({ ...widget, precision: e.target.value as BendPrecisionId })
               }
             >
-              <option value="standard">Standard (±15¢)</option>
-              <option value="studio">Studio (±8¢)</option>
+              <option value="standard">{t('bend.toleranceStandard')}</option>
+              <option value="studio">{t('bend.toleranceStudio')}</option>
             </select>
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>Next Bend Order</span>
+            <span>{t('builder.bendOrder')}</span>
             <select
               value={widget.orderMode ?? 'random'}
               onChange={(e) => onChange({ ...widget, orderMode: e.target.value as BendOrderMode })}
             >
-              <option value="random">Random in Range</option>
-              <option value="sequential">Sequential (Start → End)</option>
+              <option value="random">{t('bend.random')}</option>
+              <option value="sequential">{t('bend.sequential')}</option>
             </select>
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>Start Note</span>
+            <span>{t('bend.startNote')}</span>
             <select
               value={typeof widget.startMidi === 'number' ? String(widget.startMidi) : ''}
               onChange={(e) =>
@@ -313,7 +333,7 @@ export function WidgetConfigFields({
                 })
               }
             >
-              <option value="">Any (Lowest playable)</option>
+              <option value="">{t('bend.anyLowest')}</option>
               {noteOptions.map((opt) => (
                 <option key={opt.midi} value={opt.midi}>
                   {opt.label}
@@ -323,7 +343,7 @@ export function WidgetConfigFields({
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>End Note</span>
+            <span>{t('bend.endNote')}</span>
             <select
               value={typeof widget.endMidi === 'number' ? String(widget.endMidi) : ''}
               onChange={(e) =>
@@ -333,7 +353,7 @@ export function WidgetConfigFields({
                 })
               }
             >
-              <option value="">Any (Highest playable)</option>
+              <option value="">{t('bend.anyHighest')}</option>
               {noteOptions.map((opt) => (
                 <option key={opt.midi} value={opt.midi}>
                   {opt.label}
@@ -345,7 +365,7 @@ export function WidgetConfigFields({
           {bendMode === 'curve' && (
             <>
               <label className={styles.cagedInlineField}>
-                <span>Curve Shape</span>
+                <span>{t('builder.curve')}</span>
                 <select
                   value={bendCurveShape}
                   onChange={(e) =>
@@ -354,23 +374,23 @@ export function WidgetConfigFields({
                 >
                   {BEND_CURVE_SHAPES.map((shape) => (
                     <option key={shape.id} value={shape.id}>
-                      {shape.label}
+                      {t(CURVE_LABELS[shape.id])}
                     </option>
                   ))}
                 </select>
               </label>
 
               <label className={styles.cagedInlineField}>
-                <span>Sweep Duration</span>
+                <span>{t('stats.metric.duration')}</span>
                 <select
                   value={String(bendCurveDurationMs)}
                   onChange={(e) =>
                     onChange({ ...widget, curveDurationMs: Number(e.target.value) })
                   }
                 >
-                  <option value="2200">2.2s (Fast)</option>
-                  <option value="3000">3.0s (Medium)</option>
-                  <option value="4000">4.0s (Slow)</option>
+                  {[2200, 3000, 4000].map((ms) => (
+                    <option key={ms} value={ms}>{seconds.format(ms / 1000)}</option>
+                  ))}
                 </select>
               </label>
             </>
@@ -378,8 +398,8 @@ export function WidgetConfigFields({
         </div>
 
         <div className={styles.cagedInlineField}>
-          <span>Strings</span>
-          <div className={styles.chipGroup} role="group" aria-label="Bend strings">
+          <span>{t('builder.strings')}</span>
+          <div className={styles.chipGroup} role="group" aria-label={t('builder.strings')}>
             {bendStringChips.map((chip) => {
               const disabled = bendMode === 'unison' && !chip.unisonAllowed;
               const active =
@@ -415,7 +435,7 @@ export function WidgetConfigFields({
               checked={bendAutoAdvance}
               onChange={(e) => onChange({ ...widget, autoAdvance: e.target.checked })}
             />
-            <span>Auto-Next (advance automatically after locking pitch)</span>
+            <span>{t('builder.autoNext')}</span>
           </label>
         </div>
       </fieldset>
@@ -425,38 +445,38 @@ export function WidgetConfigFields({
   if (widget.type === 'legato') {
     return (
       <fieldset className={styles.cagedBox}>
-        <legend className={styles.cagedHeading}>Legato Practice Widget</legend>
+        <legend className={styles.cagedHeading}>{legend}</legend>
         <div className={styles.cagedCompactRow}>
           <label className={styles.cagedInlineField}>
-            <span>Pattern</span>
+            <span>{t('builder.pattern')}</span>
             <select
               value={widget.drillId ?? 'hammer-climb'}
               onChange={(e) => onChange({ ...widget, drillId: e.target.value as LegatoDrillId })}
             >
               {LEGATO_DRILLS.map((drill) => (
                 <option key={drill.id} value={drill.id}>
-                  {drill.name}
+                  {t(`builder.legato.${drill.id}`)}
                 </option>
               ))}
             </select>
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>Base Fret</span>
+            <span>{t('builder.baseFret')}</span>
             <select
               value={widget.baseFret ?? 7}
               onChange={(e) => onChange({ ...widget, baseFret: Number(e.target.value) })}
             >
               {[5, 7, 9, 12].map((fret) => (
                 <option key={fret} value={fret}>
-                  Fret {fret}
+                  {t('chords.editor.fret', { fret })}
                 </option>
               ))}
             </select>
           </label>
 
           <label className={styles.cagedInlineField}>
-            <span>String</span>
+            <span>{t('bass.drill.stringLabel')}</span>
             <select
               value={Math.min(widget.stringIndex ?? 2, Math.max(0, legatoStringOptions.length - 1))}
               onChange={(e) => onChange({ ...widget, stringIndex: Number(e.target.value) })}
@@ -476,10 +496,10 @@ export function WidgetConfigFields({
   if (widget.type === 'scale-heatmap') {
     return (
       <fieldset className={styles.cagedBox}>
-        <legend className={styles.cagedHeading}>Scale Heatmap Widget</legend>
+        <legend className={styles.cagedHeading}>{legend}</legend>
         <div className={styles.cagedCompactRow}>
           <label className={styles.cagedInlineField}>
-            <span>Key</span>
+            <span>{t('tools.key')}</span>
             <select
               value={widget.keyIndex ?? 4}
               onChange={(e) =>
@@ -494,7 +514,7 @@ export function WidgetConfigFields({
             </select>
           </label>
           <label className={styles.cagedInlineField}>
-            <span>Scale</span>
+            <span>{t('tools.scale')}</span>
             <select
               value={widget.scaleType ?? 'minor-pentatonic'}
               onChange={(e) =>
@@ -507,7 +527,7 @@ export function WidgetConfigFields({
             >
               {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
                 <option key={key} value={key}>
-                  {SCALE_DEFINITIONS[key].label}
+                  {t(`builder.scale.${key}`)}
                 </option>
               ))}
             </select>
@@ -598,21 +618,21 @@ export function WidgetConfigFields({
 
   return (
     <fieldset className={styles.cagedBox}>
-      <legend className={styles.cagedHeading}>Song Player Widget</legend>
+      <legend className={styles.cagedHeading}>{legend}</legend>
       <div className={styles.cagedCompactRow}>
         <label className={styles.cagedInlineField}>
-          <span>Song</span>
+          <span>{t('stats.source.song')}</span>
           <select
             value={activeSongSelectValue}
             onChange={(e) => handleSelectSong(e.target.value)}
           >
             <option value="">
               {extractedSongs.length > 0 || tabOnlySongs.length > 0
-                ? 'Choose a song…'
-                : 'Open Songs or Tabs to add songs'}
+                ? t('builder.chooseSong')
+                : t('builder.noSongs', { songs: t('nav.songs'), tabs: t('nav.tabs') })}
             </option>
             {extractedSongs.length > 0 && (
-              <optgroup label="Extracted Songs (Multi-Track Audio)">
+              <optgroup label={t('builder.stems')}>
                 {extractedSongs.map((job) => {
                   const meta = getTrackDisplayMetadata(job);
                   return (
@@ -638,7 +658,7 @@ export function WidgetConfigFields({
         </label>
 
         <label className={styles.cagedInlineField}>
-          <span>Song Part</span>
+          <span>{t('markers.section')}</span>
           <select
             value={matchedOptionValue}
             disabled={!hasSelectedSong}
@@ -653,21 +673,21 @@ export function WidgetConfigFields({
             }}
           >
             <option value="">
-              {hasSelectedSong ? 'Full Song (No Section Loop)' : 'Select a song first…'}
+              {t(hasSelectedSong ? 'builder.fullSong' : 'builder.chooseSong')}
             </option>
             {tabSectionsForSelectedSong.length > 0 ? (
-              <optgroup label="Loaded from Song Tab">
+              <optgroup label={t('builder.tabSections')}>
                 {tabSectionsForSelectedSong.map((opt) => (
                   <option key={opt.value} value={opt.value}>
-                    {opt.label}
+                    {songSectionLabel(t, opt)}
                   </option>
                 ))}
               </optgroup>
             ) : hasSelectedSong ? (
-              <optgroup label="Estimated Song Parts">
+              <optgroup label={t('builder.estimatedSections')}>
                 {STANDARD_SONG_SECTION_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
-                    {opt.label}
+                    {songSectionLabel(t, opt)}
                   </option>
                 ))}
               </optgroup>
@@ -679,7 +699,7 @@ export function WidgetConfigFields({
         </label>
 
         <label className={styles.cagedInlineField}>
-          <span>Speed ({speedPct}%)</span>
+          <span>{t('common.speed')} ({speedPct}%)</span>
           <input
             type="range"
             min={Math.round(MIN_SONG_PLAYBACK_RATE * 100)}
@@ -699,7 +719,7 @@ export function WidgetConfigFields({
               checked={Boolean(widget.autoLoop)}
               onChange={(e) => onChange({ ...widget, autoLoop: e.target.checked })}
             />
-            Auto-Loop Section
+            {t('builder.loopSection')}
           </label>
           <label className={styles.checkLabel}>
             <input
@@ -707,7 +727,7 @@ export function WidgetConfigFields({
               checked={Boolean(widget.autoCountIn)}
               onChange={(e) => onChange({ ...widget, autoCountIn: e.target.checked })}
             />
-            Enable Count-In
+            {t('songs.countIn')}
           </label>
         </div>
       </div>

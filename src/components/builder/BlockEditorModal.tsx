@@ -175,13 +175,21 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
     });
   };
 
-  const formatTabOptionLabel = (tabId: string) => {
-    const t = library.tabs.find((item) => item.id === tabId);
-    if (!t) return '';
-    const crumbs = getFolderBreadcrumbs(library.folders, t.folderId);
+  const widgetLabels: Record<ExerciseWidgetType, string> = {
+    caged: `CAGED · ${t('exercises.tab.scaleHeatmap')}`,
+    'scale-heatmap': t('exercises.tab.scaleHeatmap'),
+    gallop: t('exercises.tab.gallopSync'),
+    bending: t('exercises.tab.bending'),
+    legato: t('exercises.tab.legato'),
+    song: t('builder.songPlayer'),
+    timer: t('builder.timer'),
+  };
+
+  const formatTabOptionLabel = (tab: (typeof library.tabs)[number]) => {
+    const crumbs = getFolderBreadcrumbs(library.folders, tab.folderId);
     const prefix = crumbs.length > 0 ? `${crumbs.map((f) => f.name).join(' / ')} / ` : '';
-    const barLabel = t.bars.length === 1 ? 'bar' : 'bars';
-    return `${prefix}${t.title} (${t.bars.length} ${barLabel} · ${t.bpm} BPM)`;
+    const barLabel = t(tab.bars.length === 1 ? 'ramp.bar' : 'ramp.bars');
+    return `${prefix}${tab.title} (${tab.bars.length} ${barLabel} · ${tab.bpm} BPM)`;
   };
 
   return (
@@ -203,19 +211,19 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
     >
       <div className={styles.gridTwo}>
         <label className={styles.field}>
-          <span>Exercise Title</span>
+          <span>{t('builder.exerciseTitle')}</span>
           <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
 
         <label className={styles.field}>
-          <span>Exercise Widget</span>
+          <span>{t('builder.exerciseType')}</span>
           <select
             value={widget.type}
             onChange={(e) => handleWidgetTypeChange(e.target.value as ExerciseWidgetType)}
           >
             {WIDGET_TYPE_LIST.map((item) => (
               <option key={item.type} value={item.type}>
-                {item.label}
+                {widgetLabels[item.type]}
               </option>
             ))}
           </select>
@@ -224,7 +232,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
 
       <div className={styles.gridThree}>
         <label className={styles.field}>
-          <span>Duration (min)</span>
+          <span>{t('builder.duration')}</span>
           <input
             type="number"
             min={1}
@@ -235,7 +243,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
         </label>
 
         <label className={styles.field}>
-          <span>Default BPM</span>
+          <span>{t('builder.tempo')}</span>
           <input
             type="number"
             min={30}
@@ -246,17 +254,18 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
         </label>
 
         <label className={styles.field}>
-          <span>Subdivision</span>
+          <span>{t('builder.subdivision')}</span>
           <select value={subdivision} onChange={(e) => setSubdivision(Number(e.target.value) as Subdivision)}>
-            <option value={1}>Quarter (1/4)</option>
-            <option value={2}>Eighth (1/8)</option>
-            <option value={3}>Triplet (1/8T)</option>
-            <option value={4}>Sixteenth (1/16)</option>
+            <option value={1}>{t('metronome.quarter')}</option>
+            <option value={2}>{t('metronome.eighth')}</option>
+            <option value={3}>{t('metronome.triplet')}</option>
+            <option value={4}>{t('metronome.sixteenth')}</option>
           </select>
         </label>
       </div>
 
       <WidgetConfigFields
+        legend={widgetLabels[widget.type]}
         widget={widget}
         extractedSongs={extractedJobs}
         tabCandidates={tabCandidates}
@@ -264,7 +273,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       />
 
       <label className={styles.field}>
-        <span>Coaching Cues (one per line)</span>
+        <span>{t('builder.cues')}</span>
         <textarea
           className={styles.cuesTextarea}
           rows={Math.max(3, Math.min(6, cuesText.split('\n').length))}
@@ -293,9 +302,9 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                 aria-label={t('ui.loadTab')}
               >
                 <option value="">{t('ui.loadTab')}…</option>
-                {library.tabs.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {formatTabOptionLabel(t.id)}
+                {library.tabs.map((tab) => (
+                  <option key={tab.id} value={tab.id}>
+                    {formatTabOptionLabel(tab)}
                   </option>
                 ))}
               </select>

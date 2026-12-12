@@ -17,6 +17,7 @@ import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { useI18n } from '../i18n/useI18n';
+import { songSectionLabel } from '../i18n/songSectionLabels';
 import { useTabLibrary } from '../state/tabLibraryDb';
 import { STANDARD_SONG_SECTION_OPTIONS } from '../tracks/songSectionMath';
 import {
@@ -487,7 +488,7 @@ export default function WorkoutsPage() {
                             </div>
                             <div className={styles.blkQuickRow}>
                               <label className={styles.miniInput}>
-                                <span>Min</span>
+                                <span>{t('common.min')}</span>
                                 <input
                                   type="number"
                                   min={1}
@@ -543,16 +544,16 @@ export default function WorkoutsPage() {
                                   return (
                                     <>
                                       <label className={styles.miniSelect}>
-                                        <span>Song</span>
+                                        <span>{t('stats.source.song')}</span>
                                         <select
-                                          aria-label={`Select song for ${blk.title}`}
+                                          aria-label={`${t('stats.source.song')} · ${blk.title}`}
                                           value={songSelectValue}
                                           onChange={(e) => {
                                             const rawVal = e.target.value;
                                             if (!rawVal) {
                                               updateBlock({
                                                 ...blk,
-                                                title: 'Song Practice',
+                                                title: t('builder.songPlayer'),
                                                 widget: {
                                                   ...songWidget,
                                                   trackJobId: undefined,
@@ -609,9 +610,9 @@ export default function WorkoutsPage() {
                                             });
                                           }}
                                         >
-                                          <option value="">Choose song…</option>
+                                          <option value="">{t('builder.chooseSong')}</option>
                                           {extractedJobs.length > 0 && (
-                                            <optgroup label="Extracted Songs">
+                                            <optgroup label={t('builder.stems')}>
                                               {extractedJobs.map((job) => {
                                                 const meta = getTrackDisplayMetadata(job);
                                                 return (
@@ -623,7 +624,7 @@ export default function WorkoutsPage() {
                                             </optgroup>
                                           )}
                                           {tabOnlySongs.length > 0 && (
-                                            <optgroup label="Tabs Library">
+                                            <optgroup label={t('tabs.myTabs')}>
                                               {tabOnlySongs.map((song) => (
                                                 <option key={song.key} value={song.key}>
                                                   {song.title}
@@ -635,9 +636,9 @@ export default function WorkoutsPage() {
                                       </label>
 
                                       <label className={styles.miniSelect}>
-                                        <span>Part</span>
+                                        <span>{t('markers.section')}</span>
                                         <select
-                                          aria-label={`Select song part for ${blk.title}`}
+                                          aria-label={`${t('markers.section')} · ${blk.title}`}
                                           value={matchedPartValue}
                                           disabled={!hasSong}
                                           onChange={(e) => {
@@ -656,21 +657,21 @@ export default function WorkoutsPage() {
                                           }}
                                         >
                                           <option value="">
-                                            {hasSong ? 'Full Song' : 'Select song first…'}
+                                            {t(hasSong ? 'builder.fullSong' : 'builder.chooseSong')}
                                           </option>
                                           {tabSections.length > 0 ? (
-                                            <optgroup label="Loaded from Song Tab">
+                                            <optgroup label={t('builder.tabSections')}>
                                               {tabSections.map((opt) => (
                                                 <option key={opt.value} value={opt.value}>
-                                                  {opt.label}
+                                                  {songSectionLabel(t, opt)}
                                                 </option>
                                               ))}
                                             </optgroup>
                                           ) : hasSong ? (
-                                            <optgroup label="Estimated Song Parts">
+                                            <optgroup label={t('builder.estimatedSections')}>
                                               {STANDARD_SONG_SECTION_OPTIONS.map((opt) => (
                                                 <option key={opt.value} value={opt.value}>
-                                                  {opt.label}
+                                                  {songSectionLabel(t, opt)}
                                                 </option>
                                               ))}
                                             </optgroup>
@@ -717,7 +718,7 @@ export default function WorkoutsPage() {
                               className={styles.iconAction}
                               disabled={idx === 0}
                               onClick={() => moveBlock(idx, idx - 1)}
-                              aria-label={`Move ${blk.title} up`}
+                              aria-label={`${t('chords.transpose.up')} · ${blk.title}`}
                             >
                               <span className="material-symbols-outlined" aria-hidden="true">
                                 arrow_upward
@@ -728,7 +729,7 @@ export default function WorkoutsPage() {
                               className={styles.iconAction}
                               disabled={idx === blockCount - 1}
                               onClick={() => moveBlock(idx, idx + 1)}
-                              aria-label={`Move ${blk.title} down`}
+                              aria-label={`${t('chords.transpose.down')} · ${blk.title}`}
                             >
                               <span className="material-symbols-outlined" aria-hidden="true">
                                 arrow_downward
@@ -741,7 +742,7 @@ export default function WorkoutsPage() {
                               type="button"
                               className={styles.iconAction}
                               onClick={() => removeBlock(blk.id)}
-                              aria-label={`Remove ${blk.title}`}
+                              aria-label={`${t('settings.models.remove')} · ${blk.title}`}
                             >
                               <span className="material-symbols-outlined" aria-hidden="true">
                                 close

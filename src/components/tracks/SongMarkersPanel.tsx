@@ -1,4 +1,7 @@
 import { memo, useMemo, useState } from 'react';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { barRangeLabel } from '../../i18n/songSectionLabels';
+import { useI18n } from '../../i18n/useI18n';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import type { EffectiveBeat } from '../../tracks/beatMapMath';
 import {
@@ -58,12 +61,12 @@ export interface SongMarkersPanelProps {
   readonly onImportFromTab: () => void;
 }
 
-const COLOR_LABELS: Record<SongMarkerColor, string> = {
-  accent: 'Indigo',
-  success: 'Green',
-  info: 'Cyan',
-  warning: 'Amber',
-  danger: 'Coral',
+const COLOR_LABELS: Record<SongMarkerColor, TranslationKey> = {
+  accent: 'settings.appearance.accent',
+  success: 'markers.success',
+  info: 'settings.accent.blue',
+  warning: 'markers.warning',
+  danger: 'markers.danger',
 };
 
 export const SongMarkersPanel = memo(function SongMarkersPanel({
@@ -97,6 +100,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
   onResetTempAdjustment,
   onImportFromTab,
 }: SongMarkersPanelProps) {
+  const { t, locale } = useI18n();
   const [editingMarkerId, setEditingMarkerId] = useState<string | null>(null);
   const [markerDraftLabel, setMarkerDraftLabel] = useState('');
   const [savingSectionOpen, setSavingSectionOpen] = useState(false);
@@ -105,7 +109,11 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
   const [editingSectionName, setEditingSectionName] = useState('');
 
   const selectedSectionSet = useMemo(() => new Set(selectedSectionIds), [selectedSectionIds]);
-  const hasBeats = effectiveBeats.length > 0;
+  const step = effectiveBeats.length > 0
+    ? t('callResp.oneBar')
+    : new Intl.NumberFormat(locale, { style: 'unit', unit: 'second' }).format(0.5);
+  const markerName = (marker: NumberedSongMarker) =>
+    formatNumberedMarkerLabel(marker, t('markers.marker'));
   const canPickSection = markers.length >= 2;
   const effectiveRangeDuration =
     duration > 0 ? duration : Math.max(0, ...markers.map((m) => m.time));
@@ -143,7 +151,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
 
   const openSaveSectionForm = () => {
     const fromMarker = markers.find((m) => m.id === activeFromMarkerId);
-    const suggested = fromMarker?.label.trim() || `Section ${sections.length + 1}`;
+    const suggested = fromMarker?.label.trim() || `${t('markers.section')} ${sections.length + 1}`;
     setSectionDraftName(suggested);
     setSavingSectionOpen(true);
   };
@@ -169,12 +177,12 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
   };
 
   return (
-    <section className={styles.panel} aria-label="Markers and saved practice sections">
+    <section className={styles.panel} aria-label={t('markers.panel')}>
       {/* Row 1: Markers toolbar + interactive marker chips */}
       <div className={styles.row}>
         <div className={styles.rowLabel}>
           <Icon name="flag" className={styles.rowIcon} />
-          <span>Markers</span>
+          <span>{t('markers.list')}</span>
           {markers.length > 0 && <span className={`${styles.count} mono-tabular`}>{markers.length}</span>}
         </div>
 
@@ -184,10 +192,10 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
             size="sm"
             icon="add"
             disabled={disabled || duration <= 0}
-            title="Drop a numbered marker at the current playhead (shortcut: M)"
+            title={`${t('shortcuts.markerAdd')} (M)`}
             onClick={onAddMarkerAtPlayhead}
           >
-            Marker
+            {t('markers.marker')}
           </Button>
 
           {markers.length > 0 && (
@@ -195,11 +203,11 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
               type="button"
               className={`${styles.miniToggle} ${markersLocked ? styles.miniToggleActive : ''}`}
               aria-pressed={markersLocked}
-              title={markersLocked ? 'Markers locked (click to unlock dragging)' : 'Lock markers so they cannot be dragged while practicing'}
+              title={t(markersLocked ? 'markers.unlockHint' : 'markers.lockHint')}
               onClick={onToggleMarkersLocked}
             >
               <Icon name={markersLocked ? 'lock' : 'lock_open'} className={styles.miniIcon} />
-              <span>{markersLocked ? 'Locked' : 'Lock'}</span>
+              <span>{t(markersLocked ? 'markers.locked' : 'markers.lock')}</span>
             </button>
           )}
 
@@ -209,20 +217,22 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
               size="sm"
               icon="auto_awesome"
               disabled={disabled}
-              title="Create editable markers and sections from the synced tab's section tags"
+              title={t('markers.importHint')}
               onClick={onImportFromTab}
             >
-              Use Tab Sections
+              {t('markers.import')}
             </Button>
           )}
         </div>
 
         {markers.length > 0 ? (
-          <div className={styles.chipStrip} role="list" aria-label="Song markers">
+          <div className={styles.chipStrip} role="list" aria-label={t('markers.list')}>
             {markers.map((marker) => {
               const isEndpoint =
                 marker.id === activeFromMarkerId || marker.id === activeToMarkerId;
               const isEditing = editingMarkerId === marker.id;
+              const name = markerName(marker);
+              const editLabel = t('markers.edit', { name });
               return (
                 <div
                   key={marker.id}
@@ -233,7 +243,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                     type="button"
                     className={styles.markerJumpBtn}
                     disabled={disabled}
-                    title={`Jump to ${formatNumberedMarkerLabel(marker)} (${formatTrackTime(marker.time)})${marker.number <= 9 ? ` · Key ${marker.number}` : ''}`}
+                    title={`${t('markers.jump', { name })} (${formatTrackTime(marker.time)})${marker.number <= 9 ? ` · ${marker.number}` : ''}`}
                     onClick={() => onJumpToMarker(marker.id)}
                   >
                     <span className={`${styles.markerBadge} ${styles[`color_${marker.color}`]}`}>
@@ -251,9 +261,9 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                   <button
                     type="button"
                     className={styles.chipIconBtn}
-                    aria-label={`Edit ${formatNumberedMarkerLabel(marker)}`}
+                    aria-label={editLabel}
                     aria-expanded={isEditing}
-                    title="Rename, recolor, nudge, or delete marker"
+                    title={editLabel}
                     onClick={() => openMarkerEditor(marker)}
                   >
                     <Icon name="edit" className={styles.chipIcon} />
@@ -264,14 +274,14 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
           </div>
         ) : (
           <span className={styles.hint}>
-            Press <kbd className={styles.kbd}>M</kbd> or click <strong>+ Marker</strong> at the playhead to mark Verses, Choruses, and Solos.
+            <kbd className={styles.kbd}>M</kbd> {t('shortcuts.markerAdd')}
           </span>
         )}
       </div>
 
       {/* Inline Marker Editor Drawer (only visible while editing a marker) */}
       {editingMarker && (
-        <div className={styles.editorRow} role="region" aria-label={`Edit ${formatNumberedMarkerLabel(editingMarker)}`}>
+        <div className={styles.editorRow} role="region" aria-label={t('markers.edit', { name: markerName(editingMarker) })}>
           <span className={`${styles.markerBadge} ${styles[`color_${editingMarker.color}`]}`}>
             {editingMarker.number}
           </span>
@@ -280,8 +290,8 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
             className={styles.inlineInput}
             value={markerDraftLabel}
             maxLength={64}
-            placeholder={`Marker ${editingMarker.number} name (e.g. Chorus 2, Guitar Solo)`}
-            aria-label="Marker name"
+            placeholder={t('markers.name')}
+            aria-label={t('markers.name')}
             onChange={(e) => setMarkerDraftLabel(e.target.value)}
             onBlur={commitMarkerLabel}
             onKeyDown={(e) => {
@@ -294,13 +304,13 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
             }}
           />
 
-          <div className={styles.colorSwatches} role="group" aria-label="Marker color">
+          <div className={styles.colorSwatches} role="group" aria-label={t('markers.color')}>
             {SONG_MARKER_COLORS.map((color) => (
               <button
                 key={color}
                 type="button"
                 className={`${styles.colorDot} ${styles[`color_${color}`]} ${editingMarker.color === color ? styles.colorDotActive : ''}`}
-                aria-label={`${COLOR_LABELS[color]} color`}
+                aria-label={t(COLOR_LABELS[color])}
                 aria-pressed={editingMarker.color === color}
                 onClick={() => onUpdateMarker(editingMarker.id, { color })}
               />
@@ -312,33 +322,33 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
               type="button"
               className={styles.miniToggle}
               disabled={markersLocked}
-              title={hasBeats ? 'Nudge marker 1 bar earlier' : 'Nudge marker 0.5s earlier'}
+              title={t('markers.earlier', { step })}
               onClick={() => onNudgeMarker(editingMarker.id, -1)}
             >
-              {hasBeats ? '-1 bar' : '-0.5s'}
+              −{step}
             </button>
             <button
               type="button"
               className={styles.miniToggle}
               disabled={markersLocked}
-              title={hasBeats ? 'Nudge marker 1 bar later' : 'Nudge marker 0.5s later'}
+              title={t('markers.later', { step })}
               onClick={() => onNudgeMarker(editingMarker.id, 1)}
             >
-              {hasBeats ? '+1 bar' : '+0.5s'}
+              +{step}
             </button>
           </div>
 
           <button
             type="button"
             className={`${styles.miniToggle} ${styles.miniToggleDanger}`}
-            title="Delete this marker (and any saved sections anchored to it)"
+            title={t('markers.deleteHint')}
             onClick={() => {
               onDeleteMarker(editingMarker.id);
               setEditingMarkerId(null);
             }}
           >
             <Icon name="delete" className={styles.miniIcon} />
-            <span>Delete</span>
+            <span>{t('common.delete')}</span>
           </button>
 
           <Button
@@ -349,7 +359,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
               setEditingMarkerId(null);
             }}
           >
-            Done
+            {t('markers.done')}
           </Button>
         </div>
       )}
@@ -359,14 +369,14 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
         <div className={styles.row}>
           <div className={styles.rowLabel}>
             <Icon name="repeat" className={styles.rowIcon} />
-            <span>Active Section</span>
+            <span>{t('markers.active')}</span>
           </div>
 
           <div className={styles.sectionControls}>
             <label className={styles.pickerField}>
-              <span>From</span>
+              <span>{t('markers.from')}</span>
               <select
-                aria-label="Active section start marker"
+                aria-label={t('markers.start')}
                 value={activeFromMarkerId ?? ''}
                 disabled={disabled}
                 onChange={(e) => {
@@ -379,10 +389,10 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                   onSelectMarkerRange(nextFrom, nextTo);
                 }}
               >
-                <option value="">Select…</option>
+                <option value="">{t('markers.select')}</option>
                 {markers.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {formatNumberedMarkerLabel(m)}
+                    {markerName(m)}
                   </option>
                 ))}
               </select>
@@ -391,9 +401,9 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
             <span className={styles.arrow} aria-hidden="true">→</span>
 
             <label className={styles.pickerField}>
-              <span>To</span>
+              <span>{t('markers.to')}</span>
               <select
-                aria-label="Active section end marker"
+                aria-label={t('markers.end')}
                 value={activeToMarkerId ?? ''}
                 disabled={disabled}
                 onChange={(e) => {
@@ -406,10 +416,10 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                   onSelectMarkerRange(nextFrom, nextTo);
                 }}
               >
-                <option value="">Select…</option>
+                <option value="">{t('markers.select')}</option>
                 {markers.map((m) => (
                   <option key={m.id} value={m.id} disabled={m.id === activeFromMarkerId}>
-                    {formatNumberedMarkerLabel(m)}
+                    {markerName(m)}
                   </option>
                 ))}
               </select>
@@ -421,30 +431,30 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
               role="switch"
               aria-checked={loopEnabled && hasValidActivePair}
               disabled={disabled || !hasValidActivePair}
-              title="Toggle looping for the active marker section"
+              title={t('builder.loopSection')}
               onClick={onToggleLoop}
             >
               <Icon name="repeat" className={styles.miniIcon} />
-              <span>{loopEnabled && hasValidActivePair ? 'Loop On' : 'Loop Off'}</span>
+              <span>{t(loopEnabled && hasValidActivePair ? 'markers.loopOn' : 'markers.loopOff')}</span>
             </button>
 
             {hasValidActivePair && (
               <>
-                <div className={styles.nudgeGroup} role="group" aria-label="Temporary loop length adjustments">
+                <div className={styles.nudgeGroup} role="group" aria-label={t('markers.adjust')}>
                   <button
                     type="button"
                     className={styles.miniToggle}
                     disabled={disabled}
-                    title="Temporarily extend start 1 bar earlier for a lead-in (does not modify saved sections)"
+                    title={t('markers.leadIn')}
                     onClick={onExtendLeadInBar}
                   >
-                    -1 Bar
+                    −{t('callResp.oneBar')}
                   </button>
                   <button
                     type="button"
                     className={styles.miniToggle}
                     disabled={disabled}
-                    title="Temporarily halve active loop length (does not modify saved sections)"
+                    title={t('markers.halve')}
                     onClick={() => onScaleLoopLength(0.5)}
                   >
                     ÷2
@@ -453,7 +463,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                     type="button"
                     className={styles.miniToggle}
                     disabled={disabled}
-                    title="Temporarily double active loop length (does not modify saved sections)"
+                    title={t('markers.double')}
                     onClick={() => onScaleLoopLength(2)}
                   >
                     ×2
@@ -462,10 +472,10 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                     <button
                       type="button"
                       className={`${styles.miniToggle} ${styles.miniToggleActive}`}
-                      title="Snap back to exact saved section marker boundaries"
+                      title={t('markers.reset')}
                       onClick={onResetTempAdjustment}
                     >
-                      Reset
+                      {t('common.reset')}
                     </button>
                   )}
                 </div>
@@ -477,8 +487,8 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                       className={styles.inlineInput}
                       value={sectionDraftName}
                       maxLength={64}
-                      placeholder="Section name (e.g. Chorus)"
-                      aria-label="New saved section name"
+                      placeholder={t('markers.nameSection')}
+                      aria-label={t('markers.nameSection')}
                       onChange={(e) => setSectionDraftName(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') commitSaveSection();
@@ -486,10 +496,10 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                       }}
                     />
                     <Button variant="primary" size="sm" onClick={commitSaveSection}>
-                      Save
+                      {t('common.save')}
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setSavingSectionOpen(false)}>
-                      Cancel
+                      {t('common.cancel')}
                     </Button>
                   </div>
                 ) : (
@@ -500,7 +510,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                     disabled={disabled}
                     onClick={openSaveSectionForm}
                   >
-                    Save Section
+                    {t('markers.saveSection')}
                   </Button>
                 )}
               </>
@@ -514,7 +524,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
         <div className={styles.row}>
           <div className={styles.rowLabel}>
             <Icon name="bookmarks" className={styles.rowIcon} />
-            <span>Saved Sections</span>
+            <span>{t('markers.saved')}</span>
             <span className={`${styles.count} mono-tabular`}>{sections.length}</span>
           </div>
 
@@ -524,8 +534,8 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                 type="button"
                 className={styles.miniToggle}
                 disabled={disabled}
-                aria-label="Previous saved section"
-                title="Previous saved section (Alt+Left)"
+                aria-label={t('markers.previous')}
+                title={`${t('markers.previous')} (Alt+←)`}
                 onClick={() => onStepSection(-1)}
               >
                 <Icon name="chevron_left" className={styles.miniIcon} />
@@ -534,8 +544,8 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                 type="button"
                 className={styles.miniToggle}
                 disabled={disabled}
-                aria-label="Next saved section"
-                title="Next saved section (Alt+Right)"
+                aria-label={t('markers.next')}
+                title={`${t('markers.next')} (Alt+→)`}
                 onClick={() => onStepSection(1)}
               >
                 <Icon name="chevron_right" className={styles.miniIcon} />
@@ -543,11 +553,13 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
             </div>
           )}
 
-          <div className={styles.chipStrip} role="list" aria-label="Saved practice sections">
+          <div className={styles.chipStrip} role="list" aria-label={t('markers.saved')}>
             {sections.map((section) => {
-              const { title, markerSpan } = formatSavedSectionDisplay(markers, section);
+              const { title, markerSpan } = formatSavedSectionDisplay(markers, section, t('markers.section'));
               const range = resolveSavedSectionRange(markers, section, duration);
-              const barText = range ? formatLoopBarRange(range, effectiveBeats) : null;
+              const barText = range
+                ? formatLoopBarRange(range, effectiveBeats, (from, to) => barRangeLabel(t, from, to))
+                : null;
               const isSelected = selectedSectionSet.has(section.id);
               const isRenaming = editingSectionId === section.id;
 
@@ -559,7 +571,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                       className={styles.inlineInput}
                       value={editingSectionName}
                       maxLength={64}
-                      aria-label="Rename saved section"
+                      aria-label={t('markers.rename')}
                       onChange={(e) => setEditingSectionName(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') commitSectionRename();
@@ -567,10 +579,10 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                       }}
                     />
                     <Button variant="primary" size="sm" onClick={commitSectionRename}>
-                      Save
+                      {t('common.save')}
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setEditingSectionId(null)}>
-                      Cancel
+                      {t('common.cancel')}
                     </Button>
                   </div>
                 );
@@ -578,10 +590,10 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
 
               const tooltipParts = [
                 title,
-                markerSpan ? `Markers ${markerSpan}` : null,
+                markerSpan ? `${t('markers.list')} ${markerSpan}` : null,
                 range ? `${formatTrackTime(range.startTime)}–${formatTrackTime(range.endTime)}` : null,
                 barText,
-                'Click to loop · Shift+Click to chain sections',
+                t('markers.chain'),
               ].filter(Boolean);
 
               return (
@@ -609,8 +621,8 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                   <button
                     type="button"
                     className={styles.chipIconBtn}
-                    aria-label={`Rename saved section ${title}`}
-                    title="Rename saved section"
+                    aria-label={`${t('markers.rename')} · ${title}`}
+                    title={t('markers.rename')}
                     onClick={() => openSectionRename(section)}
                   >
                     <Icon name="edit" className={styles.chipIcon} />
@@ -618,8 +630,8 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                   <button
                     type="button"
                     className={`${styles.chipIconBtn} ${styles.chipIconBtnDanger}`}
-                    aria-label={`Delete saved section ${title}`}
-                    title="Delete saved section"
+                    aria-label={`${t('markers.delete')} · ${title}`}
+                    title={t('markers.delete')}
                     onClick={() => onDeleteSection(section.id)}
                   >
                     <Icon name="close" className={styles.chipIcon} />

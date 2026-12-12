@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import type { CustomTabDocument, TabFolder } from '../../domain/tabBuilder';
+import { useI18n } from '../../i18n/useI18n';
 import styles from '../../pages/TabBuilderPage.module.css';
 
 export type DriveContextTarget =
@@ -33,6 +34,7 @@ export function DriveContextMenu({
   onRename,
   onDelete,
 }: DriveContextMenuProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const menuId = `drive-ctx-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const anchorIdent = `--${menuId}-anchor`;
@@ -176,7 +178,7 @@ export function DriveContextMenu({
         <div
           ref={groupRef}
           className={styles.contextMenuGroup}
-          aria-label={targetName ? `Actions for ${targetName}` : 'Item actions'}
+          aria-label={`${t(target?.kind === 'folder' ? 'tabs.folderActions' : 'tabs.actions')} · ${targetName}`}
           {...({ focusgroup: 'menu nomemory' } as Record<string, string>)}
         >
           {target?.kind === 'tab' && onExportPdf && (
@@ -189,7 +191,7 @@ export function DriveContextMenu({
               <span className="material-symbols-outlined" aria-hidden="true">
                 picture_as_pdf
               </span>
-              <span>Export PDF</span>
+              <span>{t('ui.exportPdf')}</span>
             </button>
           )}
           <button
@@ -201,7 +203,7 @@ export function DriveContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               edit
             </span>
-            <span>Rename</span>
+            <span>{t('ui.rename')}</span>
           </button>
           <hr className={styles.contextMenuSep} />
           <button
@@ -213,7 +215,7 @@ export function DriveContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               delete
             </span>
-            <span>Delete</span>
+            <span>{t('common.delete')}</span>
           </button>
         </div>
       </div>

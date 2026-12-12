@@ -34,6 +34,7 @@ import { getTracksEngineStatus, listTrackJobs } from './tracksApi';
 import { clearSongsLibraryCache } from './songsLibraryCache';
 import { fetchExtractedSongs } from './useAvailableSongs';
 import { matchSongWidgetJob } from './songWidgetMatch';
+import { isUnsupportedSyncEndpointError } from './useSyncedTabAlignment';
 
 function makeJob(overrides: Partial<TrackJobRecord>): TrackJobRecord {
   return {
@@ -159,5 +160,12 @@ describe('fetchExtractedSongs & matchSongWidgetJob on mobile', () => {
     expect(matchSongWidgetJob(jobs, { songTitle: 'The Trooper Intro' })?.id).toBe('job-trooper');
 
     expect(matchSongWidgetJob(jobs, { songTitle: 'Seek and Destroy' })?.id).toBe('job-seek');
+  });
+
+  it('treats offline 404 / Endpoint not found sync responses as graceful beat-map fallback', () => {
+    expect(isUnsupportedSyncEndpointError(new Error('Endpoint not found'))).toBe(true);
+    expect(isUnsupportedSyncEndpointError(new Error('Route not found'))).toBe(true);
+    expect(isUnsupportedSyncEndpointError(new Error('Request failed with status 404'))).toBe(true);
+    expect(isUnsupportedSyncEndpointError(new Error('Network timeout'))).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import type { SongWidgetConfig } from '../../domain/routineWidgets';
 import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
@@ -19,6 +20,7 @@ interface SessionSongWidgetProps {
  * Mounts the exact same `StemMixer` used by the Songs studio (no duplication).
  */
 export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetProps) {
+  const isPhone = useIsPhone();
   const { isMobileNativeApp } = getRuntimeCapabilities();
   const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(
     true,
@@ -84,25 +86,32 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
         <div
           style={{
             display: 'flex',
-            flexWrap: 'wrap',
             alignItems: 'center',
-            justifyContent: 'space-between',
             gap: 'var(--space-2)',
+            inlineSize: '100%',
+            minInlineSize: 0,
           }}
         >
           <label
             style={{
-              display: 'inline-flex',
+              display: 'flex',
               alignItems: 'center',
               gap: 'var(--space-2)',
+              inlineSize: '100%',
+              minInlineSize: 0,
               fontSize: 'var(--text-xs)',
               color: 'var(--text-secondary)',
             }}
           >
-            <span>Active Song</span>
+            <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>Active Song</span>
             <select
               value={matchedJob.id}
-              style={{ maxInlineSize: '100%', fontSize: 'var(--text-xs)' }}
+              style={{
+                flex: 1,
+                minInlineSize: 0,
+                maxInlineSize: isPhone ? '100%' : '24rem',
+                fontSize: isPhone ? '1rem' : 'var(--text-xs)',
+              }}
               onChange={(e) => setOverrideJobId(e.target.value)}
             >
               {extractedJobs.map((job) => {

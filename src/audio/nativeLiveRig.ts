@@ -665,12 +665,16 @@ export class NativeLiveRig {
             });
             return;
           }
+          const prevRate = this.snapshot.rig?.sampleRate ?? 0;
           this.recentPeaks.push(rig.inputPeak);
           if (this.recentPeaks.length > PEAK_HOLD_POLLS) this.recentPeaks.shift();
           // Do NOT ratchet `STORAGE_BUFFER` upward when the OS temporarily delivers a larger
           // slice (e.g. iOS screen-dim or WKWebView mixing): keep the user's low-latency target
           // intact while `rig.bufferFrames` reflects the live running frame count.
           this.update({ rig, heldPeak: Math.max(...this.recentPeaks) });
+          if (rig.sampleRate > 0 && prevRate > 0 && rig.sampleRate !== prevRate && this.board) {
+            void this.syncBoard(this.board);
+          }
         })
         .catch(() => {
           // A missed poll only delays the meter.

@@ -988,10 +988,10 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     host_env::configure_linux_appimage_gstreamer();
 
-    let core_audio_engine = Arc::new(CoreAudioEngine::new());
-    let core_audio_engine_for_exit = Arc::clone(&core_audio_engine);
     let live_rig_engine = Arc::new(LiveRigEngine::new());
     let live_rig_engine_for_exit = Arc::clone(&live_rig_engine);
+    let core_audio_engine = Arc::new(CoreAudioEngine::new(Arc::clone(&live_rig_engine)));
+    let core_audio_engine_for_exit = Arc::clone(&core_audio_engine);
     let tracks_manager = Arc::new(TracksEngineManager::new());
     let tracks_manager_for_boot = Arc::clone(&tracks_manager);
     let tracks_manager_for_exit = Arc::clone(&tracks_manager);
@@ -1209,8 +1209,10 @@ fn handle_run_event(
             dropped_files.record_drop(&paths);
         }
         RunEvent::Exit => {
-            exit_handles.core_audio_engine.stop();
+            // Stop LiveRigEngine before CoreAudioEngine so detaching the external host on exit
+            // never tries to reopen LiveRigEngine streams while the app is shutting down.
             exit_handles.live_rig_engine.stop();
+            exit_handles.core_audio_engine.stop();
             exit_handles.play_along_capture.stop();
             exit_handles.recording_manager.cancel_all();
             exit_handles.tracks_manager.stop();

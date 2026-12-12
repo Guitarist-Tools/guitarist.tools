@@ -22,7 +22,6 @@ import {
   type ScheduledTarget,
 } from '../../domain/rhythm';
 import { hasAdvancedAudioDevices } from '../../audio/audioDeviceFormatting';
-import { stopSharedSongLiveRig } from '../../audio/liveSongRigController';
 import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
 import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
@@ -252,7 +251,6 @@ export function NativeCoreAudioSync({
       try {
         const activeDsp = dspConfigRef.current;
         const audioPrefs = loadNativeAudioPrefs();
-        await stopSharedSongLiveRig();
         const status = await startNativeAudioEngine({
           inputDevice: opts.inDev || null,
           outputDevice: opts.outDev || null,

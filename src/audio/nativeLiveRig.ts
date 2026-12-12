@@ -623,26 +623,29 @@ export class NativeLiveRig {
       const pedals = buildPedalSpecs(board);
       const pedalsSig = JSON.stringify(pedals);
       if (pedalsSig !== this.sentPedalsSig) {
-        this.sentPedalsSig = pedalsSig;
         await invoke('live_rig_set_pedals', { pedals });
+        if (session !== this.session) return;
+        this.sentPedalsSig = pedalsSig;
       }
       const modelId = board.nam.enabled ? board.nam.activeProfileId : null;
       if (modelId !== this.loadedModelId) {
-        this.loadedModelId = modelId;
         const loaded = modelId ? await loadNamModelJson(modelId) : null;
         if (modelId && !loaded) throw new Error('The selected amp capture could not be found.');
         if (session !== this.session) return;
         await invoke('live_rig_load_model', { modelJson: loaded?.json ?? null });
+        if (session !== this.session) return;
+        this.loadedModelId = modelId;
       }
       const irId = board.nam.cabEnabled ? board.nam.activeIrId : null;
-      const irKey = irId ? `${irId}@${sampleRate}` : null;
-      if (irKey !== this.loadedIrKey) {
-        this.loadedIrKey = irKey;
+      const irKey = irId && sampleRate > 0 ? `${irId}@${sampleRate}` : null;
+      if ((irId === null && this.loadedIrKey !== null) || (irKey !== null && irKey !== this.loadedIrKey)) {
         const bytes = irId ? await loadCabinetIrBytes(irId) : null;
         if (irId && !bytes) throw new Error('The selected cabinet IR could not be found.');
         const samples = bytes ? await decodeIrAt(bytes, sampleRate) : null;
         if (session !== this.session) return;
-        await invoke('live_rig_set_ir', { samples, sampleRate });
+        await invoke('live_rig_set_ir', { samples, sampleRate: sampleRate > 0 ? sampleRate : 48_000 });
+        if (session !== this.session) return;
+        this.loadedIrKey = irKey;
       }
       if (this.snapshot.loadError) this.update({ loadError: null });
     } catch (err) {

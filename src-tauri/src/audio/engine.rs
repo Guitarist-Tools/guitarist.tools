@@ -915,14 +915,33 @@ fn open_streams(
     if let Some(rate) = device_nominal_sample_rate(&out_name) {
         out_spec.config.sample_rate = rate;
     }
+    if mobile_session.sample_rate > 0 {
+        in_spec.config.sample_rate = mobile_session.sample_rate;
+        out_spec.config.sample_rate = mobile_session.sample_rate;
+    }
 
     let sample_rate = in_spec.config.sample_rate.max(out_spec.config.sample_rate);
-    let initial_frames = in_spec
-        .effective_buffer_frames
-        .max(out_spec.effective_buffer_frames);
-    let initial_buf_size = match (in_spec.config.buffer_size, out_spec.config.buffer_size) {
-        (BufferSize::Default, _) | (_, BufferSize::Default) => BufferSize::Default,
-        _ => BufferSize::Fixed(initial_frames),
+    let (initial_buf_size, initial_frames) = if cfg!(target_os = "ios") {
+        // On iOS, `AVAudioSession` already owns the low-latency hardware I/O buffer (32–1024
+        // frames via `configure_low_latency_session`). Passing `BufferSize::Fixed` to `cpal`
+        // clamps buffers to >= 256 frames AND calls `setPreferredIOBufferDuration` twice,
+        // firing spurious `RouteConfigurationChange` notifications. `BufferSize::Default`
+        // preserves the exact `AVAudioSession` buffer without re-mutating the session.
+        let ios_frames = if mobile_session.io_buffer_frames > 0 {
+            mobile_session.io_buffer_frames
+        } else {
+            cfg.buffer_frames.clamp(32, 1024)
+        };
+        (BufferSize::Default, ios_frames)
+    } else {
+        let frames = in_spec
+            .effective_buffer_frames
+            .max(out_spec.effective_buffer_frames);
+        let buf_size = match (in_spec.config.buffer_size, out_spec.config.buffer_size) {
+            (BufferSize::Default, _) | (_, BufferSize::Default) => BufferSize::Default,
+            _ => BufferSize::Fixed(frames),
+        };
+        (buf_size, frames)
     };
     let in_channels = in_spec.config.channels;
     let out_channels = out_spec.config.channels;
@@ -1487,21 +1506,15 @@ where
             },
             move |err| {
                 eprintln!("Native audio input stream error: {err}");
-                let kind = err.kind();
-                if matches!(
-                    kind,
-                    cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
-                ) {
+                let detail = err.to_string();
+                let Some(is_fatal) =
+                    classify_stream_error(err.kind(), &detail, cfg!(target_os = "ios"))
+                else {
                     return;
-                }
+                };
                 let _ = err_tx.try_send(AudioEvent::StreamError {
-                    is_fatal: matches!(
-                        kind,
-                        cpal::ErrorKind::DeviceNotAvailable
-                            | cpal::ErrorKind::StreamInvalidated
-                            | cpal::ErrorKind::HostUnavailable
-                    ),
-                    message: format!("Input stream error: {err}"),
+                    is_fatal,
+                    message: format!("Input stream error: {detail}"),
                 });
             },
             None,
@@ -1713,21 +1726,15 @@ where
             },
             move |err| {
                 eprintln!("Native audio output stream error: {err}");
-                let kind = err.kind();
-                if matches!(
-                    kind,
-                    cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
-                ) {
+                let detail = err.to_string();
+                let Some(is_fatal) =
+                    classify_stream_error(err.kind(), &detail, cfg!(target_os = "ios"))
+                else {
                     return;
-                }
+                };
                 let _ = err_tx.try_send(AudioEvent::StreamError {
-                    is_fatal: matches!(
-                        kind,
-                        cpal::ErrorKind::DeviceNotAvailable
-                            | cpal::ErrorKind::StreamInvalidated
-                            | cpal::ErrorKind::HostUnavailable
-                    ),
-                    message: format!("Output stream error: {err}"),
+                    is_fatal,
+                    message: format!("Output stream error: {detail}"),
                 });
             },
             None,
@@ -1804,4 +1811,84 @@ fn spawn_event_dispatcher(
             }
         }
     });
+}
+
+/// Classifies a `cpal` stream callback error into `None` (ignore benign OS advisory),
+/// `Some(false)` (transient/non-fatal), or `Some(true)` (fatal instability requiring recovery).
+fn classify_stream_error(kind: cpal::ErrorKind, detail: &str, is_ios: bool) -> Option<bool> {
+    if matches!(
+        kind,
+        cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
+    ) {
+        return None;
+    }
+    // On iOS, `cpal`'s `SessionEventManager` maps `AVAudioSessionRouteChangeNotification`
+    // (`CategoryChange`, `Override`, `RouteConfigurationChange`) to
+    // `StreamInvalidated("Audio route changed")` without stopping the `RemoteIO` AudioUnit.
+    // Treating that notification as fatal causes an endless reopen -> route-change -> step-up
+    // crash loop up to 1024 frames.
+    if is_ios
+        && kind == cpal::ErrorKind::StreamInvalidated
+        && detail.contains("Audio route changed")
+    {
+        return None;
+    }
+    Some(matches!(
+        kind,
+        cpal::ErrorKind::DeviceNotAvailable
+            | cpal::ErrorKind::StreamInvalidated
+            | cpal::ErrorKind::HostUnavailable
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ios_advisory_audio_route_changed_is_ignored_instead_of_fatal() {
+        assert_eq!(
+            classify_stream_error(
+                cpal::ErrorKind::StreamInvalidated,
+                "Audio route changed",
+                true
+            ),
+            None
+        );
+        // Real iOS interruptions or device removals still trigger recovery.
+        assert_eq!(
+            classify_stream_error(
+                cpal::ErrorKind::StreamInvalidated,
+                "Audio session interrupted",
+                true
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            classify_stream_error(
+                cpal::ErrorKind::DeviceNotAvailable,
+                "Device disconnected",
+                true
+            ),
+            Some(true)
+        );
+        // Desktop StreamInvalidated remains fatal.
+        assert_eq!(
+            classify_stream_error(
+                cpal::ErrorKind::StreamInvalidated,
+                "Audio route changed",
+                false
+            ),
+            Some(true)
+        );
+        // Benign DeviceChanged / RealtimeDenied are always ignored.
+        assert_eq!(
+            classify_stream_error(cpal::ErrorKind::DeviceChanged, "route", false),
+            None
+        );
+        assert_eq!(
+            classify_stream_error(cpal::ErrorKind::RealtimeDenied, "rt", true),
+            None
+        );
+    }
 }

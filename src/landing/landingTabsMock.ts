@@ -453,7 +453,7 @@ export function mountTabsEditorMock(
 
             <div class="gmt-tool-row gmt-tool-row-sep gmt-rig-row">
               <div class="gmt-vol-box gm-desktop-only" aria-hidden="true">
-                <span class="material-symbols-outlined">volume_up</span>
+                <span class="material-symbols-outlined" aria-hidden="true">volume_up</span>
                 <span class="gmt-static-slider"><span class="gmt-static-slider-fill"></span><span class="gmt-static-slider-thumb"></span></span>
               </div>
               <span class="gmt-select-box gmt-select-static gmt-select-rig" data-tabs-rig-name data-i18n="mock.rig.preset" data-i18n-dynamic="true">Modern Metal (5150 III + Mesa)</span>

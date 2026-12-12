@@ -1350,6 +1350,7 @@
   .gmr-title {
     font-size: 1.25rem;
     font-weight: var(--weight-bold);
+    line-height: var(--leading-tight);
     letter-spacing: -0.025em;
     color: var(--text-primary);
     margin: 0;

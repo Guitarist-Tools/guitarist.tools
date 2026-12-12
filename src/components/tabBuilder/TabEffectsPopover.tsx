@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import type {
   BrushKind,
   DynamicLevel,
@@ -107,6 +108,7 @@ export function TabEffectsPopover({
   const anchorName = `--${popId}-anchor`;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef: popRef, triggerRef, kind: 'dialog' });
 
   const hasActiveAdvancedEffect = Boolean(
     activeNote?.harmonic ||
@@ -149,6 +151,7 @@ export function TabEffectsPopover({
         style={{ anchorName } as React.CSSProperties}
         aria-haspopup="dialog"
         aria-controls={popId}
+        aria-expanded={isOpen}
         onClick={toggleOpen}
         title="More GP8 note effects, harmonics, whammy, strums, dynamics & 32nd notes"
       >
@@ -162,10 +165,11 @@ export function TabEffectsPopover({
       <div
         ref={popRef}
         id={popId}
+        role={isOpen ? 'dialog' : undefined}
         popover="auto"
         className={styles.gpPopoverPanel}
         style={{ positionAnchor: anchorName } as React.CSSProperties}
-        aria-label="Advanced note effects"
+        aria-label={isOpen ? 'Advanced note effects' : undefined}
       >
         <div className={styles.gpPopSection}>
           <div className={styles.gpPopHeading}>Harmonics &amp; Left-Hand</div>

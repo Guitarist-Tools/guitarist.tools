@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useLiveSongRig } from '../../audio/liveSongRigController';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -58,8 +58,37 @@ export function MobileSongsStudio({
     Boolean(previewJobs),
   );
   const [searchParams, setSearchParams] = useSearchParams();
+  const studioTabId = useId();
+  const songsTabRef = useRef<HTMLButtonElement | null>(null);
+  const recordingsTabRef = useRef<HTMLButtonElement | null>(null);
   const activeTab: 'songs' | 'recordings' =
     recordingEnabled && searchParams.get('view') === 'recordings' ? 'recordings' : 'songs';
+  const selectStudioTab = (next: 'songs' | 'recordings') => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (next === 'recordings') {
+      nextParams.set('view', 'recordings');
+    } else {
+      nextParams.delete('view');
+      nextParams.delete('filter');
+      nextParams.delete('q');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+  const handleStudioTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.key;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(target)) return;
+    event.preventDefault();
+    const nextTab: 'songs' | 'recordings' =
+      target === 'Home'
+        ? 'songs'
+        : target === 'End'
+          ? 'recordings'
+          : activeTab === 'songs'
+            ? 'recordings'
+            : 'songs';
+    selectStudioTab(nextTab);
+    (nextTab === 'songs' ? songsTabRef : recordingsTabRef).current?.focus();
+  };
   const [recordings, setRecordings] = useState<RecordingTake[]>([]);
   const [syncStatus, setSyncStatus] = useState<DeviceSyncStatus | null>(null);
   const [jobs, setJobs] = useState<TrackJobRecord[]>(() => (previewJobs ? [...previewJobs] : []));
@@ -272,33 +301,36 @@ export function MobileSongsStudio({
       />
 
       {recordingEnabled && (
-        <div className={styles.segmentBar} role="tablist" aria-label="Songs or Recordings">
+        <div
+          className={styles.segmentBar}
+          role="tablist"
+          aria-label="Songs or Recordings"
+          onKeyDown={handleStudioTabKeyDown}
+        >
           <button
+            ref={songsTabRef}
+            id={`${studioTabId}-tab-songs`}
             type="button"
             role="tab"
+            tabIndex={activeTab === 'songs' ? 0 : -1}
             aria-selected={activeTab === 'songs'}
+            aria-controls={`${studioTabId}-panel`}
             className={`${styles.segmentBtn} ${activeTab === 'songs' ? styles.segmentBtnActive : ''}`}
-            onClick={() => {
-              const next = new URLSearchParams(searchParams);
-              next.delete('view');
-              next.delete('filter');
-              next.delete('q');
-              setSearchParams(next, { replace: true });
-            }}
+            onClick={() => selectStudioTab('songs')}
           >
             <span>Songs</span>
             <span className={`${styles.segmentCount} mono-tabular`}>{jobs.length}</span>
           </button>
           <button
+            ref={recordingsTabRef}
+            id={`${studioTabId}-tab-recordings`}
             type="button"
             role="tab"
+            tabIndex={activeTab === 'recordings' ? 0 : -1}
             aria-selected={activeTab === 'recordings'}
+            aria-controls={`${studioTabId}-panel`}
             className={`${styles.segmentBtn} ${activeTab === 'recordings' ? styles.segmentBtnActive : ''}`}
-            onClick={() => {
-              const next = new URLSearchParams(searchParams);
-              next.set('view', 'recordings');
-              setSearchParams(next, { replace: true });
-            }}
+            onClick={() => selectStudioTab('recordings')}
           >
             <span>Recordings</span>
             <span className={`${styles.segmentCount} mono-tabular`}>{recordings.length}</span>
@@ -306,6 +338,13 @@ export function MobileSongsStudio({
         </div>
       )}
 
+      <div
+        id={`${studioTabId}-panel`}
+        role={recordingEnabled ? 'tabpanel' : undefined}
+        aria-labelledby={
+          recordingEnabled ? `${studioTabId}-tab-${activeTab}` : undefined
+        }
+      >
       {recordingEnabled && activeTab === 'recordings' ? (
         <MobileRecordingsLibrary
           apiBaseUrl={apiBaseUrl}
@@ -374,6 +413,7 @@ export function MobileSongsStudio({
           })}
         </div>
       )}
+      </div>
 
       <MobileActionSheet
         open={syncSheetOpen}

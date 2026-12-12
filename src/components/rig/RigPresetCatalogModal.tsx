@@ -250,20 +250,18 @@ export function RigPresetCatalogModal({
                           variant={isPreviewing ? 'secondary' : 'ghost'}
                           size="sm"
                           icon="hearing"
-                          aria-label={`Preview ${rig.name}`}
                           onClick={() => handlePreview(rig)}
                         >
-                          Preview
+                          Preview<span className="sr-only"> {rig.name}</span>
                         </Button>
                         <Button
                           variant={isActive ? 'secondary' : 'primary'}
                           size="sm"
                           icon={isActive ? 'check' : 'tune'}
                           className={styles.loadRigBtn}
-                          aria-label={`Load ${rig.name}`}
                           onClick={() => handlePick(rig)}
                         >
-                          {isActive ? 'Loaded' : 'Load Rig'}
+                          {isActive ? 'Loaded' : 'Load Rig'}<span className="sr-only"> {rig.name}</span>
                         </Button>
                       </div>
                     </div>

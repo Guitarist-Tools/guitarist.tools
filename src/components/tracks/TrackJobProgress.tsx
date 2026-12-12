@@ -235,14 +235,11 @@ export function TrackJobProgress({
           <div className={styles.statusPanel}>
             <div className={styles.statusHeader}>
               <div className={styles.statusPrimary}>
-                <label
-                  htmlFor={progressId}
-                  className={styles.statusLabel}
-                  role="status"
-                  aria-live="polite"
-                >
+                <label htmlFor={progressId} className={styles.statusLabel}>
                   <span className={styles.liveDot} aria-hidden="true" />
-                  <span>{job.stage_message}</span>
+                  <span role="status" aria-live="polite">
+                    {job.stage_message}
+                  </span>
                 </label>
                 {sublineParts.length > 0 && (
                   <span className={styles.statusSubline}>{sublineParts.join(' · ')}</span>

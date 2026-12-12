@@ -1,4 +1,4 @@
-const CACHE_NAME = 'guitarist-tools-v4';
+const CACHE_NAME = 'guitarist-tools-v5';
 const PRECACHE = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const PRECACHE = [
   './icon-180.png',
   './icon-192.png',
   './icon-512.png',
+  './fonts/material-symbols-outlined.woff2',
 ];
 
 self.addEventListener('install', (event) => {

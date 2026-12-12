@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { getSharedNativeLiveRig, peakToMeter } from '../../audio/nativeLiveRig';
+import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { formatLiveRecTimer } from '../../recordings/mobileRecordingMath';
 import type { CaptureMode, RecordingTake } from '../../recordings/mobileRecordingTypes';
 import type { UseMobileRecorderReturn } from '../../recordings/useMobileRecorder';
@@ -52,6 +53,8 @@ export function MobileRigJamDock({
   apiBaseUrl,
 }: MobileRigJamDockProps) {
   const liveRig = getSharedNativeLiveRig();
+  const radioNav = useRadioGroupKeyboard();
+  const hasCaptureChecked = RIG_CAPTURE_OPTIONS.some((opt) => opt.id === captureMode);
   const rigSnap = useSyncExternalStore(liveRig.subscribe, liveRig.getSnapshot);
   const isRigLive = rigSnap.status === 'live';
   const peakPct = Math.round(
@@ -141,14 +144,20 @@ export function MobileRigJamDock({
         <div className={setupStyles.sheetStack}>
           <div className={setupStyles.fieldGroup}>
             <span className={setupStyles.fieldLabel}>Capture Source</span>
-            <div className={styles.rigModeGrid} role="radiogroup" aria-label="Capture source">
-              {RIG_CAPTURE_OPTIONS.map((opt) => {
+            <div
+              className={styles.rigModeGrid}
+              role="radiogroup"
+              aria-label="Capture source"
+              onKeyDown={radioNav.onKeyDown}
+            >
+              {RIG_CAPTURE_OPTIONS.map((opt, idx) => {
                 const active = captureMode === opt.id;
                 return (
                   <button
                     key={opt.id}
                     type="button"
                     role="radio"
+                    tabIndex={radioNav.getTabIndex(active, idx, hasCaptureChecked)}
                     aria-checked={active}
                     className={`${setupStyles.modeCard} ${active ? setupStyles.modeCardActive : ''}`}
                     onClick={() => onChangeCaptureMode(opt.id)}
@@ -187,7 +196,15 @@ export function MobileRigJamDock({
                 <span>Takes ({jamTakesCount})</span>
               </button>
             </div>
-            <div className={setupStyles.meterRow} aria-label="Live input level">
+            <div
+              className={setupStyles.meterRow}
+              role="meter"
+              aria-valuenow={peakPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuetext={`${peakPct}%`}
+              aria-label="Live input level"
+            >
               <span className={setupStyles.meterTag}>IN</span>
               <div className={setupStyles.meterTrack}>
                 <div

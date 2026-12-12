@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   changeTuningStringCount,
@@ -54,7 +55,9 @@ export function TabTuningControl({
   lockInstrument = false,
 }: TabTuningControlProps) {
   const popoverId = useId();
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef, triggerRef, kind: 'dialog' });
   const activeInstrument = instrument ?? inferTuningInstrument(value);
   const stringsLowToHigh = getTuningStringsLowToHigh(value);
 
@@ -145,8 +148,12 @@ export function TabTuningControl({
         </label>
 
         <button
+          ref={triggerRef}
           type="button"
           className={`${styles.customBtn} ${value.presetId === 'custom' ? styles.customBtnActive : ''}`}
+          aria-haspopup="dialog"
+          aria-controls={popoverId}
+          aria-expanded={isOpen}
           onClick={togglePopover}
           title="Fine-tune individual strings"
           aria-label="Customize individual string pitches"
@@ -157,7 +164,14 @@ export function TabTuningControl({
         </button>
       </div>
 
-      <div ref={popoverRef} id={popoverId} popover="auto" className={styles.popover}>
+      <div
+        ref={popoverRef}
+        id={popoverId}
+        role={isOpen ? 'dialog' : undefined}
+        aria-label={isOpen ? `Custom Per-String Tuning (${value.stringCount}-String)` : undefined}
+        popover="auto"
+        className={styles.popover}
+      >
         <div className={styles.popoverHead}>
           <div>
             <div className={styles.popoverTitle}>Custom Per-String Tuning ({value.stringCount}-String)</div>

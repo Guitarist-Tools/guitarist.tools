@@ -561,8 +561,13 @@ export default function TabBuilderPage() {
             </div>
 
             <div className={styles.editorHeaderRight}>
-              <Button size="sm" icon="menu_book" aria-label={t('studyTab.read')} title={t('studyTab.read')}
-                onClick={() => openReader(workingTab.id)}>
+              <Button
+                size="sm"
+                icon="menu_book"
+                aria-label={isPhone ? t('studyTab.read') : undefined}
+                title={t('studyTab.read')}
+                onClick={() => openReader(workingTab.id)}
+              >
                 {!isPhone && t('studyTab.read')}
               </Button>
               {isPhone ? (
@@ -573,7 +578,6 @@ export default function TabBuilderPage() {
                       size="sm"
                       icon="save"
                       onClick={handleSaveDraft}
-                      aria-label={t('common.save')}
                     >
                       {t('common.save')}
                     </Button>
@@ -583,6 +587,8 @@ export default function TabBuilderPage() {
                     size="sm"
                     icon="more_horiz"
                     aria-label={t('tabs.actions')}
+                    aria-haspopup="dialog"
+                    aria-expanded={editorSheetOpen}
                     onClick={() => setEditorSheetOpen(true)}
                   />
                 </>
@@ -973,6 +979,10 @@ export default function TabBuilderPage() {
                         className={styles.iconBtn}
                         aria-label={`${t('tabs.folderActions')} · ${folder.name}`}
                         aria-haspopup="menu"
+                        aria-expanded={
+                          contextMenu?.target.kind === 'folder' &&
+                          contextMenu.target.item.id === folder.id
+                        }
                         onClick={(e) => {
                           e.stopPropagation();
                           const rect = e.currentTarget.getBoundingClientRect();
@@ -1067,6 +1077,10 @@ export default function TabBuilderPage() {
                               className={styles.iconBtn}
                               aria-label={`${t('tabs.actions')} · ${doc.title}`}
                               aria-haspopup="menu"
+                              aria-expanded={
+                                contextMenu?.target.kind === 'tab' &&
+                                contextMenu.target.item.id === doc.id
+                              }
                               onClick={(e) => {
                                 e.stopPropagation();
                                 const rect = e.currentTarget.getBoundingClientRect();
@@ -1101,10 +1115,13 @@ export default function TabBuilderPage() {
                               variant="secondary"
                               size="sm"
                               icon="picture_as_pdf"
-                              aria-label={`${t('ui.exportPdf')} · ${doc.title}`}
                               onClick={() => void handleExportPdf(doc)}
                             >
                               PDF
+                              <span className="sr-only">
+                                {' '}
+                                ({t('ui.exportPdf')} · {doc.title})
+                              </span>
                             </Button>
                           </div>
                           <span className={styles.dragHintTag}>{t('tabs.dragToMove')}</span>

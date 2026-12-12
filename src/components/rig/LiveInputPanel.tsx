@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PedalboardConfig } from '../../domain/pedalboard';
 import {
   assessInputLevel,
@@ -162,6 +162,7 @@ export function LiveInputPanel({ board }: { board: PedalboardConfig }) {
 
 function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const { t } = useI18n();
+  const endpointsLabelId = useId();
   const { data, setGlobalRigEnabled } = usePractice();
   const globalRigEnabled = data.globalRigEnabled === true;
   const globalRigEnabledRef = useRef(globalRigEnabled);
@@ -420,17 +421,18 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                   </label>
                 )}
                 {hasAdvancedAudioDevices(osDevices) && (
-                  <label className={styles.field}>
-                    <span>Endpoints</span>
+                  <div className={styles.field}>
+                    <span id={endpointsLabelId}>Endpoints</span>
                     <Button
                       variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
                       size="sm"
                       aria-pressed={showAdvancedEndpoints}
+                      aria-describedby={endpointsLabelId}
                       onClick={() => setShowAdvancedEndpoints((v) => !v)}
                     >
                       {showAdvancedEndpoints ? 'All ALSA' : 'Clean'}
                     </Button>
-                  </label>
+                  </div>
                 )}
               </>
             )}

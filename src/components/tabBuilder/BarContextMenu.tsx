@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId, useRef } from 'react';
+import { useContextMenuPopover } from '../../hooks/useContextMenuPopover';
 import styles from './TabBuilder.module.css';
 
 export interface BarContextMenuState {
@@ -65,107 +66,15 @@ export function BarContextMenu({
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const groupRef = useRef<HTMLDivElement | null>(null);
-  const onCloseRef = useRef(onClose);
 
-  useEffect(() => {
-    onCloseRef.current = onClose;
+  useContextMenuPopover({
+    popoverRef,
+    groupRef,
+    anchorRef,
+    anchorIdent,
+    menuState,
+    onClose,
   });
-
-  useEffect(() => {
-    const group = groupRef.current;
-    if (!group || 'focusGroup' in HTMLElement.prototype) return;
-
-    group.setAttribute('role', 'menu');
-    group.querySelectorAll<HTMLButtonElement>('button:not([role])').forEach((btn) => {
-      btn.setAttribute('role', 'menuitem');
-    });
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-      const items = Array.from(group.querySelectorAll<HTMLButtonElement>('button')).filter(
-        (btn) => !btn.disabled,
-      );
-      if (items.length === 0) return;
-      const current = items.indexOf(document.activeElement as HTMLButtonElement);
-      const next =
-        event.key === 'Home'
-          ? 0
-          : event.key === 'End'
-            ? items.length - 1
-            : current < 0
-              ? 0
-              : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      items[next]?.focus({ preventScroll: true });
-    };
-
-    group.addEventListener('keydown', onKeyDown, true);
-    return () => group.removeEventListener('keydown', onKeyDown, true);
-  }, [menuState]);
-
-  useEffect(() => {
-    const popover = popoverRef.current;
-    if (!popover) return;
-
-    const onToggle = (ev: Event) => {
-      const toggleEv = ev as ToggleEvent;
-      if (toggleEv.newState === 'open') {
-        const firstBtn = groupRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-        firstBtn?.focus({ preventScroll: true });
-      } else if (toggleEv.newState === 'closed' && !popover.matches(':popover-open')) {
-        onCloseRef.current();
-      }
-    };
-
-    popover.addEventListener('toggle', onToggle);
-    return () => popover.removeEventListener('toggle', onToggle);
-  }, []);
-
-  useEffect(() => {
-    const popover = popoverRef.current as
-      | (HTMLDivElement & {
-          showPopover: (opts?: { source?: Element }) => void;
-          hidePopover: () => void;
-        })
-      | null;
-    const anchor = anchorRef.current;
-    if (!popover || !anchor) return;
-
-    if (!menuState) {
-      if (popover.matches(':popover-open')) popover.hidePopover();
-      return;
-    }
-
-    const supportsAnchor =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('position-area: block-end');
-
-    anchor.style.left = `${menuState.x}px`;
-    anchor.style.top = `${menuState.y}px`;
-
-    if (supportsAnchor) {
-      anchor.style.setProperty('anchor-name', anchorIdent);
-      popover.style.setProperty('position-anchor', anchorIdent);
-      popover.style.removeProperty('left');
-      popover.style.removeProperty('top');
-      if (!popover.matches(':popover-open')) {
-        try {
-          popover.showPopover({ source: anchor });
-        } catch {
-          popover.showPopover();
-        }
-      }
-    } else {
-      if (!popover.matches(':popover-open')) popover.showPopover();
-      const rect = popover.getBoundingClientRect();
-      const clampedX = Math.max(8, Math.min(window.innerWidth - rect.width - 8, menuState.x));
-      const clampedY = Math.max(8, Math.min(window.innerHeight - rect.height - 8, menuState.y));
-      popover.style.left = `${clampedX}px`;
-      popover.style.top = `${clampedY}px`;
-    }
-  }, [anchorIdent, menuState]);
 
   const barIndex = menuState?.barIndex ?? 0;
   const barNumber = menuState?.barNumber ?? 1;
@@ -191,7 +100,6 @@ export function BarContextMenu({
           role="menu"
           className={styles.barContextMenuGroup}
           aria-label={`Actions for Bar ${barNumber}`}
-          {...({ focusgroup: 'menu nomemory' } as Record<string, string>)}
         >
           <div className={`${styles.barContextHeader} mono-tabular`}>Bar {barNumber}</div>
 

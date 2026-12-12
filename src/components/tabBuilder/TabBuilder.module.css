@@ -774,8 +774,12 @@
     font-size: 0.64rem;
     font-weight: var(--weight-semibold);
     line-height: 1;
-    outline: none;
     flex-shrink: 0;
+  }
+
+  .inlineTempoInput:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .measureErrorIcon {
@@ -868,8 +872,12 @@
     font-size: 0.64rem;
     font-weight: var(--weight-semibold);
     line-height: 1;
-    outline: none;
     flex-shrink: 0;
+  }
+
+  .inlineLabelInput:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .measureSectionBtn {

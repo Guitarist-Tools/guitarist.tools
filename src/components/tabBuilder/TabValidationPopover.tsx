@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import type { TabScoreIssue, TabScoreValidationReport } from '../../domain/tabValidation';
 import { useI18n } from '../../i18n/useI18n';
 import { positionFloatingPopoverFallback } from './positionPopoverFallback';
@@ -29,6 +30,7 @@ export function TabValidationPopover({
   const anchorName = `--${popId}-anchor`;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef: popRef, triggerRef, kind: 'dialog' });
 
   const openOrToggle = (forceOpen = false) => {
     const pop = popRef.current as
@@ -70,6 +72,7 @@ export function TabValidationPopover({
         style={{ anchorName } as React.CSSProperties}
         aria-haspopup="dialog"
         aria-controls={popId}
+        aria-expanded={isOpen}
         onClick={() => openOrToggle(false)}
         title={`${t('ui.scoreCheck')} (F4) · ${summary}`}
       >
@@ -82,10 +85,11 @@ export function TabValidationPopover({
       <div
         ref={popRef}
         id={popId}
+        role={isOpen ? 'dialog' : undefined}
         popover="auto"
         className={`${styles.gpPopoverPanel} ${styles.gpValidationPanel}`}
         style={{ positionAnchor: anchorName } as React.CSSProperties}
-        aria-label={t('ui.scoreCheck')}
+        aria-label={isOpen ? t('ui.scoreCheck') : undefined}
       >
         <div className={styles.gpValidationHeader}>
           <div>

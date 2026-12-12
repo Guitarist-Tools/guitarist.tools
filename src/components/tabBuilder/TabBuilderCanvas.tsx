@@ -19,6 +19,7 @@ import {
 import type { TabBar } from '../../domain/tabModel';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import type { BarValidationResult } from '../../domain/tabValidation';
+import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
 import {
   COMPACT_CLEF_WIDTH_PX,
   computeBarColumnGeometry,
@@ -449,7 +450,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     if (!node) return;
     const rect = node.getBoundingClientRect();
     if (rect.top < 110 || rect.bottom > window.innerHeight - 40) {
-      node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      node.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
     }
   }, [activePlaySystemIdx]);
 

@@ -24,6 +24,8 @@ import {
   type TabPos,
 } from '../../audio/guitarSynth';
 import { formatNoteFretGlyph } from '../../domain/tabArticulationGeometry';
+import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
+import { adjustTabLoopRangeByKey, getLoopSliderMetrics } from './tabLoopKeyboard';
 import { TabArticulationOverlay } from './TabArticulationOverlay';
 import { TabRhythmSvg } from './TabRhythmSvg';
 import styles from './TabPlayer.module.css';
@@ -175,11 +177,70 @@ interface MemoMeasureProps {
   loopEndStep: number;
   hasLoopStartHandle: boolean;
   hasLoopEndHandle: boolean;
+  loopSliderMax: number;
+  loopStartValue: number;
+  loopEndValue: number;
+  loopStartText: string;
+  loopEndText: string;
   barMatchStates: string;
   isPlaying: boolean;
   onStartNewDrag: (pos: TabPos, clientX: number, clientY: number) => void;
   onStartResizeDrag: (edge: 'start' | 'end', clientX: number, clientY: number) => void;
+  onAdjustLoopHandle: (edge: 'start' | 'end', key: string) => void;
   onJumpToPos: (pos: TabPos) => void;
+}
+
+interface LoopHandleButtonProps {
+  readonly edge: 'start' | 'end';
+  readonly valueNow: number;
+  readonly valueMin: number;
+  readonly valueMax: number;
+  readonly valueText: string;
+  readonly onStartResizeDrag: (edge: 'start' | 'end', clientX: number, clientY: number) => void;
+  readonly onAdjustLoopHandle: (edge: 'start' | 'end', key: string) => void;
+}
+
+function LoopHandleButton({
+  edge,
+  valueNow,
+  valueMin,
+  valueMax,
+  valueText,
+  onStartResizeDrag,
+  onAdjustLoopHandle,
+}: LoopHandleButtonProps) {
+  const isStart = edge === 'start';
+  const label = isStart ? 'Loop start position' : 'Loop end position';
+  const hint = isStart ? 'Drag or use Arrow keys to adjust loop start' : 'Drag or use Arrow keys to adjust loop end';
+  return (
+    <button
+      type="button"
+      data-loop-handle={edge}
+      role="slider"
+      className={`${styles.loopHandle} ${isStart ? styles.loopHandleStart : styles.loopHandleEnd}`}
+      aria-label={label}
+      aria-valuemin={valueMin}
+      aria-valuemax={valueMax}
+      aria-valuenow={valueNow}
+      aria-valuetext={valueText}
+      title={hint}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onStartResizeDrag(edge, e.clientX, e.clientY);
+      }}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        onAdjustLoopHandle(edge, e.key);
+      }}
+    />
+  );
 }
 
 /**
@@ -200,10 +261,16 @@ const TabMeasureView = memo(function TabMeasureView({
   loopEndStep,
   hasLoopStartHandle,
   hasLoopEndHandle,
+  loopSliderMax,
+  loopStartValue,
+  loopEndValue,
+  loopStartText,
+  loopEndText,
   barMatchStates,
   isPlaying,
   onStartNewDrag,
   onStartResizeDrag,
+  onAdjustLoopHandle,
   onJumpToPos,
 }: MemoMeasureProps) {
   const pmSpans = useMemo(() => {
@@ -365,31 +432,25 @@ const TabMeasureView = memo(function TabMeasureView({
           className={styles.articulationOverlaySvg}
         />
         {bar.columns.length === 0 && hasLoopStartHandle && (
-          <button
-            type="button"
-            className={`${styles.loopHandle} ${styles.loopHandleStart}`}
-            aria-label="Drag to adjust loop start"
-            title="Drag to adjust loop start"
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              e.stopPropagation();
-              onStartResizeDrag('start', e.clientX, e.clientY);
-            }}
+          <LoopHandleButton
+            edge="start"
+            valueMin={0}
+            valueMax={loopEndValue}
+            valueNow={loopStartValue}
+            valueText={loopStartText}
+            onStartResizeDrag={onStartResizeDrag}
+            onAdjustLoopHandle={onAdjustLoopHandle}
           />
         )}
         {bar.columns.length === 0 && hasLoopEndHandle && (
-          <button
-            type="button"
-            className={`${styles.loopHandle} ${styles.loopHandleEnd}`}
-            aria-label="Drag to adjust loop end"
-            title="Drag to adjust loop end"
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              e.stopPropagation();
-              onStartResizeDrag('end', e.clientX, e.clientY);
-            }}
+          <LoopHandleButton
+            edge="end"
+            valueMin={loopStartValue}
+            valueMax={loopSliderMax}
+            valueNow={loopEndValue}
+            valueText={loopEndText}
+            onStartResizeDrag={onStartResizeDrag}
+            onAdjustLoopHandle={onAdjustLoopHandle}
           />
         )}
         <div className={styles.columnOverlayGrid} style={colGridStyle}>
@@ -448,31 +509,25 @@ const TabMeasureView = memo(function TabMeasureView({
                   }}
                 >
                   {isLoopStart && (
-                    <button
-                      type="button"
-                      className={`${styles.loopHandle} ${styles.loopHandleStart}`}
-                      aria-label="Drag to adjust loop start"
-                      title="Drag to adjust loop start"
-                      onPointerDown={(e) => {
-                        if (e.button !== 0) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onStartResizeDrag('start', e.clientX, e.clientY);
-                      }}
+                    <LoopHandleButton
+                      edge="start"
+                      valueMin={0}
+                      valueMax={loopEndValue}
+                      valueNow={loopStartValue}
+                      valueText={loopStartText}
+                      onStartResizeDrag={onStartResizeDrag}
+                      onAdjustLoopHandle={onAdjustLoopHandle}
                     />
                   )}
                   {isLoopEnd && (
-                    <button
-                      type="button"
-                      className={`${styles.loopHandle} ${styles.loopHandleEnd}`}
-                      aria-label="Drag to adjust loop end"
-                      title="Drag to adjust loop end"
-                      onPointerDown={(e) => {
-                        if (e.button !== 0) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onStartResizeDrag('end', e.clientX, e.clientY);
-                      }}
+                    <LoopHandleButton
+                      edge="end"
+                      valueMin={loopStartValue}
+                      valueMax={loopSliderMax}
+                      valueNow={loopEndValue}
+                      valueText={loopEndText}
+                      onStartResizeDrag={onStartResizeDrag}
+                      onAdjustLoopHandle={onAdjustLoopHandle}
                     />
                   )}
                 </div>
@@ -539,7 +594,7 @@ const TabMeasureView = memo(function TabMeasureView({
           className={styles.rhythmSvg}
         />
         {pmSpans.length > 0 && (
-          <div className={styles.pmGrid} style={colGridStyle} aria-label="Palm muted spans">
+          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label="Palm muted spans">
             {pmSpans.map((span) => (
               <div
                 key={`${span.start}-${span.end}`}
@@ -553,7 +608,7 @@ const TabMeasureView = memo(function TabMeasureView({
           </div>
         )}
         {letRingSpans.length > 0 && (
-          <div className={styles.pmGrid} style={colGridStyle} aria-label="Let ring spans">
+          <div className={styles.pmGrid} style={colGridStyle} role="group" aria-label="Let ring spans">
             {letRingSpans.map((span) => (
               <div
                 key={`lr-${span.start}-${span.end}`}
@@ -582,11 +637,17 @@ interface TabSystemRowProps {
   readonly activeStep: number;
   readonly loopEnabled: boolean;
   readonly systemLoop: TabLoopRange | null;
+  readonly loopSliderMax: number;
+  readonly loopStartValue: number;
+  readonly loopEndValue: number;
+  readonly loopStartText: string;
+  readonly loopEndText: string;
   readonly hasMatchEntries: boolean;
   readonly matchMap: Record<string, 'hit' | 'miss'>;
   readonly isPlaying: boolean;
   readonly onStartNewDrag: (pos: TabPos, clientX: number, clientY: number) => void;
   readonly onStartResizeDrag: (edge: 'start' | 'end', clientX: number, clientY: number) => void;
+  readonly onAdjustLoopHandle: (edge: 'start' | 'end', key: string) => void;
   readonly onJumpToPos: (pos: TabPos) => void;
   readonly activeRef?: (el: HTMLDivElement | null) => void;
 }
@@ -606,11 +667,17 @@ const TabSystemRow = memo(function TabSystemRow({
   activeStep,
   loopEnabled,
   systemLoop,
+  loopSliderMax,
+  loopStartValue,
+  loopEndValue,
+  loopStartText,
+  loopEndText,
   hasMatchEntries,
   matchMap,
   isPlaying,
   onStartNewDrag,
   onStartResizeDrag,
+  onAdjustLoopHandle,
   onJumpToPos,
   activeRef,
 }: TabSystemRowProps) {
@@ -680,6 +747,8 @@ const TabSystemRow = memo(function TabSystemRow({
                 .join('')
             : '';
 
+          const hasStart = systemLoop !== null && systemLoop.startBar === bar.index;
+          const hasEnd = systemLoop !== null && systemLoop.endBar === bar.index;
           return (
             <TabMeasureView
               key={bar.index}
@@ -694,12 +763,18 @@ const TabSystemRow = memo(function TabSystemRow({
               loopEnabled={loopEnabled}
               loopStartStep={loopStartStep}
               loopEndStep={loopEndStep}
-              hasLoopStartHandle={systemLoop !== null && systemLoop.startBar === bar.index}
-              hasLoopEndHandle={systemLoop !== null && systemLoop.endBar === bar.index}
+              hasLoopStartHandle={hasStart}
+              hasLoopEndHandle={hasEnd}
+              loopSliderMax={hasStart || hasEnd ? loopSliderMax : 0}
+              loopStartValue={hasStart || hasEnd ? loopStartValue : 0}
+              loopEndValue={hasStart || hasEnd ? loopEndValue : 0}
+              loopStartText={hasStart ? loopStartText : ''}
+              loopEndText={hasEnd ? loopEndText : ''}
               barMatchStates={barMatchStates}
               isPlaying={isPlaying}
               onStartNewDrag={onStartNewDrag}
               onStartResizeDrag={onStartResizeDrag}
+              onAdjustLoopHandle={onAdjustLoopHandle}
               onJumpToPos={onJumpToPos}
             />
           );
@@ -1102,11 +1177,7 @@ export const TabSheetView = memo(function TabSheetView({
 
   useEffect(() => {
     if (subscribeCursor || autoScrollMode === 'none' || activeSystemIdx < 0 || !activeSystemRef.current) return;
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const behavior: ScrollBehavior = prefersReducedMotion || isPlaying ? 'auto' : 'smooth';
+    const behavior: ScrollBehavior = isPlaying ? 'auto' : getPreferredScrollBehavior();
 
     if (autoScrollMode === 'container-top') {
       const el = activeSystemRef.current;
@@ -1299,6 +1370,47 @@ export const TabSheetView = memo(function TabSheetView({
     [loopEnabled],
   );
 
+  const pendingHandleFocusRef = useRef<'start' | 'end' | null>(null);
+  const barsRef = useRef(bars);
+  useEffect(() => {
+    barsRef.current = bars;
+  }, [bars]);
+
+  useEffect(() => {
+    const edge = pendingHandleFocusRef.current;
+    if (!edge) return;
+    pendingHandleFocusRef.current = null;
+    sheetRef.current
+      ?.querySelector<HTMLButtonElement>(`[data-loop-handle="${edge}"]`)
+      ?.focus({ preventScroll: true });
+  }, [loopRange]);
+
+  const adjustLoopHandleByKey = useCallback(
+    (edge: 'start' | 'end', key: string) => {
+      const current = loopRangeRef.current;
+      if (!loopEnabled || !current) return;
+      const next = adjustTabLoopRangeByKey(barsRef.current, current, edge, key);
+      if (!next) return;
+      pendingHandleFocusRef.current = edge;
+      onLoopRangeChangeRef.current(next);
+    },
+    [loopEnabled],
+  );
+
+  const loopMetrics = useMemo(
+    () => (visibleLoop ? getLoopSliderMetrics(bars, visibleLoop) : null),
+    [bars, visibleLoop],
+  );
+  const loopSliderMax = loopMetrics ? Math.max(0, loopMetrics.positions.length - 1) : 0;
+  const loopStartValue = loopMetrics?.startIdx ?? 0;
+  const loopEndValue = loopMetrics?.endIdx ?? 0;
+  const loopStartText = visibleLoop
+    ? `Bar ${visibleLoop.startBar + 1}, step ${visibleLoop.startStep + 1}`
+    : '';
+  const loopEndText = visibleLoop
+    ? `Bar ${visibleLoop.endBar + 1}, step ${visibleLoop.endStep + 1}`
+    : '';
+
   const hasMatchEntries = useMemo(() => Object.keys(matchMap).length > 0, [matchMap]);
 
   if (bars.length === 0) {
@@ -1369,11 +1481,17 @@ export const TabSheetView = memo(function TabSheetView({
             activeStep={isSystemActive ? activeStep : -1}
             loopEnabled={loopEnabled}
             systemLoop={systemLoop}
+            loopSliderMax={systemLoop ? loopSliderMax : 0}
+            loopStartValue={systemLoop ? loopStartValue : 0}
+            loopEndValue={systemLoop ? loopEndValue : 0}
+            loopStartText={systemLoop ? loopStartText : ''}
+            loopEndText={systemLoop ? loopEndText : ''}
             hasMatchEntries={hasMatchEntries}
             matchMap={matchMap}
             isPlaying={isPlaying}
             onStartNewDrag={startNewLoopDrag}
             onStartResizeDrag={startResizeLoopDrag}
+            onAdjustLoopHandle={adjustLoopHandleByKey}
             onJumpToPos={onJumpToPos}
             activeRef={isSystemActive ? setActiveSystemNode : undefined}
           />

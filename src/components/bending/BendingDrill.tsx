@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getTuningStringLabels } from '../../domain/tuning';
@@ -151,6 +152,7 @@ export function BendingDrill({
   workoutContext,
 }: BendingDrillProps = {}) {
   const { t } = useI18n();
+  const radioNav = useRadioGroupKeyboard();
   const { data, updateExercisePrefs } = usePractice();
   const saved = data.exercisePrefs.bending;
   const guitarTuning = data.guitarTuning;
@@ -1003,10 +1005,16 @@ export function BendingDrill({
         <div className={styles.filterRow}>
           <div className={styles.rangeConfigRow}>
             <span className={styles.inlineLabel}>{t('bend.nextBend')}</span>
-            <div className={styles.chipCluster} role="radiogroup" aria-label={t('bend.nextBend')}>
+            <div
+              className={styles.chipCluster}
+              role="radiogroup"
+              aria-label={t('bend.nextBend')}
+              onKeyDown={radioNav.onKeyDown}
+            >
               <button
                 type="button"
                 role="radio"
+                tabIndex={orderMode === 'random' ? 0 : -1}
                 aria-checked={orderMode === 'random'}
                 className={`${styles.chipBtn} ${orderMode === 'random' ? styles.chipBtnActive : ''}`}
                 onClick={() => handleOrderChange('random')}
@@ -1016,6 +1024,7 @@ export function BendingDrill({
               <button
                 type="button"
                 role="radio"
+                tabIndex={orderMode === 'sequential' ? 0 : -1}
                 aria-checked={orderMode === 'sequential'}
                 className={`${styles.chipBtn} ${orderMode === 'sequential' ? styles.chipBtnActive : ''}`}
                 onClick={() => handleOrderChange('sequential')}

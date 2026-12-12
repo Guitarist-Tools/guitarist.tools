@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   deleteMobileRecording,
   exportMobileRecording,
@@ -57,6 +57,8 @@ export function MobileTakesSheet({
   onTakeDeleted,
 }: MobileTakesSheetProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const trackTabListId = useId();
+  const trackTabRefs = useRef<Partial<Record<AuditionTrackKind, HTMLButtonElement | null>>>({});
   const scrubbingRef = useRef(false);
   const enforceTrimStopRef = useRef(true);
   const pendingSeekRef = useRef<number | null>(null);
@@ -450,15 +452,47 @@ export function MobileTakesSheet({
         <p className={`${styles.metaLine} mono-tabular`}>{metaLine}</p>
 
         {availableTracks.length > 1 && (
-          <div className={styles.trackSwitch} role="tablist" aria-label="Audition track">
+          <div
+            className={styles.trackSwitch}
+            role="tablist"
+            aria-label="Audition track"
+            onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+              const currentIdx = availableTracks.indexOf(activeTrack);
+              const last = availableTracks.length - 1;
+              const nextIdx =
+                e.key === 'Home'
+                  ? 0
+                  : e.key === 'End'
+                    ? last
+                    : (Math.max(0, currentIdx) + (e.key === 'ArrowLeft' ? -1 : 1) + availableTracks.length) %
+                      availableTracks.length;
+              const nextTrack = availableTracks[nextIdx];
+              if (!nextTrack) return;
+              e.preventDefault();
+              audioRef.current?.pause();
+              scrubbingRef.current = false;
+              pendingSeekRef.current = null;
+              setIsPlaying(false);
+              setPlayheadSec(trimStart);
+              setActiveTrack(nextTrack);
+              trackTabRefs.current[nextTrack]?.focus();
+            }}
+          >
             {availableTracks.map((track) => {
               const selected = activeTrack === track;
               return (
                 <button
                   key={track}
+                  ref={(el) => {
+                    trackTabRefs.current[track] = el;
+                  }}
+                  id={`${trackTabListId}-tab-${track}`}
                   type="button"
                   role="tab"
+                  tabIndex={selected ? 0 : -1}
                   aria-selected={selected}
+                  aria-controls={`${trackTabListId}-panel`}
                   className={`${styles.trackTab} ${selected ? styles.trackTabActive : ''}`}
                   onClick={() => {
                     audioRef.current?.pause();
@@ -476,6 +510,13 @@ export function MobileTakesSheet({
           </div>
         )}
 
+        <div
+          id={`${trackTabListId}-panel`}
+          role={availableTracks.length > 1 ? 'tabpanel' : undefined}
+          aria-labelledby={
+            availableTracks.length > 1 ? `${trackTabListId}-tab-${activeTrack}` : undefined
+          }
+        >
         <TakeWaveformCropper
           peaks={peaks}
           durationSec={safeDur}
@@ -539,6 +580,7 @@ export function MobileTakesSheet({
               </button>
             </div>
           )}
+        </div>
         </div>
 
         {audioUrl && (

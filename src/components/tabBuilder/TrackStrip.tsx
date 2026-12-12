@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { TabEditorTrack } from '../../domain/tabBuilder';
 import styles from './TabBuilder.module.css';
 
@@ -26,8 +26,18 @@ export function TrackStrip({
 }: TrackStripProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
+  const selectBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingFocusTrackIdRef = useRef<string | null>(null);
 
-  const commitRename = (trackId: string) => {
+  useEffect(() => {
+    if (editingId !== null || !pendingFocusTrackIdRef.current) return;
+    const focusId = pendingFocusTrackIdRef.current;
+    pendingFocusTrackIdRef.current = null;
+    selectBtnRefs.current.get(focusId)?.focus({ preventScroll: true });
+  }, [editingId]);
+
+  const commitRename = (trackId: string, restoreFocus = false) => {
+    if (restoreFocus) pendingFocusTrackIdRef.current = trackId;
     const trimmed = nameDraft.trim();
     if (trimmed) onRenameTrack(trackId, trimmed);
     setEditingId(null);
@@ -54,16 +64,27 @@ export function TrackStrip({
                   aria-label="Track name"
                   onChange={(e) => setNameDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitRename(track.id);
-                    if (e.key === 'Escape') setEditingId(null);
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitRename(track.id, true);
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      pendingFocusTrackIdRef.current = track.id;
+                      setEditingId(null);
+                    }
                   }}
-                  onBlur={() => commitRename(track.id)}
+                  onBlur={() => commitRename(track.id, false)}
                 />
               ) : (
                 <>
                   <button
+                    ref={(el) => {
+                      if (el) selectBtnRefs.current.set(track.id, el);
+                      else selectBtnRefs.current.delete(track.id);
+                    }}
                     type="button"
                     className={styles.trackSelectBtn}
+                    aria-pressed={isActive}
                     onClick={() => onSelectTrack(track.id)}
                     onDoubleClick={() => {
                       setEditingId(track.id);
@@ -95,6 +116,7 @@ export function TrackStrip({
                   <button
                     type="button"
                     className={`${styles.trackMsBtn} ${track.muted ? styles.trackMuteOn : ''}`}
+                    aria-label={`M · Mute ${track.name}`}
                     aria-pressed={Boolean(track.muted)}
                     onClick={() => onToggleMute(track.id)}
                     title={`Mute ${track.name}`}
@@ -104,6 +126,7 @@ export function TrackStrip({
                   <button
                     type="button"
                     className={`${styles.trackMsBtn} ${track.solo ? styles.trackSoloOn : ''}`}
+                    aria-label={`S · Solo ${track.name}`}
                     aria-pressed={Boolean(track.solo)}
                     onClick={() => onToggleSolo(track.id)}
                     title={`Solo ${track.name}`}

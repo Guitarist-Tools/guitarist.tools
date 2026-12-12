@@ -317,7 +317,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {t('nav.skipToContent')}
       </a>
 
-      <aside ref={sidebarRef} className={styles.sidebar}>
+      <aside ref={sidebarRef} className={styles.sidebar} aria-label="Studio navigation">
         {isDesktopApp ? (
           <div className={styles.brand}>
             <span className={styles.brandMark} aria-hidden="true">

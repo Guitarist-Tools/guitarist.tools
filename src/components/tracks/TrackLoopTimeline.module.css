@@ -256,9 +256,16 @@
     cursor: grabbing;
   }
 
+  .scrubberInput:focus-visible + .waveformViewportFrame {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
   .waveformViewportFrame {
     position: relative;
     inline-size: 100%;
+    border-radius: var(--radius-md);
   }
 
   /* Horizontally scrollable master waveform viewport styled per modern-web-guidance */

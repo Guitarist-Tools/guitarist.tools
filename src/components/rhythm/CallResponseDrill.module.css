@@ -38,51 +38,17 @@
     gap: 0.45rem;
   }
 
-  .toolBtn {
-    display: inline-flex;
+  .startBtn {
+    min-inline-size: 6.2rem;
+  }
+
+  .statusMetaRow {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
-    gap: 0.3rem;
-    min-block-size: 1.85rem;
-    padding: 0.2rem 0.65rem;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-subtle);
-    background: var(--surface-elevated);
-    color: var(--text-secondary);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-    transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
-  }
-
-  .toolBtn :global(.material-symbols-outlined) {
-    font-size: 0.95rem;
-  }
-
-  .toolBtn:hover {
-    border-color: var(--border-strong);
-    background: var(--surface-raised);
-    color: var(--text-primary);
-  }
-
-  .toolBtnPrimary {
-    min-inline-size: 6.2rem;
-    background: var(--btn-primary-bg);
-    border-color: transparent;
-    color: var(--btn-primary-text);
-  }
-
-  .toolBtnPrimary:hover {
-    background: var(--btn-primary-hover);
-    border-color: transparent;
-    color: var(--btn-primary-text);
-  }
-
-  .toolBtnStop {
-    min-inline-size: 6.2rem;
-    background: color-mix(in oklab, var(--status-danger) 18%, var(--surface-elevated));
-    border-color: color-mix(in oklab, var(--status-danger) 55%, var(--border-subtle));
-    color: var(--status-danger);
+    gap: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border-subtle);
   }
 
   .fieldLabel {
@@ -531,7 +497,6 @@
   }
 
   @media (pointer: coarse) {
-    .toolBtn,
     .chipBtn,
     .nudgeBtn,
     .compactSelect,

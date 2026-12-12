@@ -1,30 +1,67 @@
+import { useSyncExternalStore } from 'react';
+import { getSharedNativeLiveRig, peakToMeter } from '../../audio/nativeLiveRig';
 import { formatLiveRecTimer } from '../../recordings/mobileRecordingMath';
 import type { CaptureMode, RecordingTake } from '../../recordings/mobileRecordingTypes';
 import type { UseMobileRecorderReturn } from '../../recordings/useMobileRecorder';
+import { MobileActionSheet } from '../ui/MobileActionSheet';
 import { MobileTakesSheet } from './MobileTakesSheet';
+import setupStyles from './MobileRecordSetupSheet.module.css';
 import styles from './MobileRigJamDock.module.css';
 
 interface MobileRigJamDockProps {
   readonly recorder: UseMobileRecorderReturn;
+  readonly rigName: string;
   readonly captureMode: CaptureMode;
+  readonly onChangeCaptureMode: (mode: CaptureMode) => void;
+  readonly setupOpen: boolean;
+  readonly onCloseSetup: () => void;
+  readonly onStartRecording: () => void;
+  readonly jamTakesCount: number;
+  readonly onOpenRecordings: () => void;
   readonly reviewTake: RecordingTake | null;
   readonly onReviewTakeChange: (take: RecordingTake | null) => void;
   readonly apiBaseUrl: string | null;
 }
 
+const RIG_CAPTURE_OPTIONS: readonly {
+  readonly id: CaptureMode;
+  readonly label: string;
+  readonly hint: string;
+}[] = [
+  { id: 'rig_only', label: 'Rig Only', hint: 'Processed amp' },
+  { id: 'rig_di', label: 'Rig + DI', hint: 'Wet + dry re-amp' },
+];
+
 /**
- * Mobile-only live Rig Jam recording strip.
- * Hidden when idle so the Rig Builder stays clean; appears only while actively recording
- * so the pedalboard & NAM amp chain stay 100% live-editable above.
+ * Mobile-only Rig Jam recording setup sheet and live recording strip.
+ * Setup sheet aligns with Song Studio (capture source + live input check + recordings link);
+ * live dock appears while actively recording so the pedalboard stays editable above.
  */
 export function MobileRigJamDock({
   recorder,
+  rigName,
   captureMode,
+  onChangeCaptureMode,
+  setupOpen,
+  onCloseSetup,
+  onStartRecording,
+  jamTakesCount,
+  onOpenRecordings,
   reviewTake,
   onReviewTakeChange,
   apiBaseUrl,
 }: MobileRigJamDockProps) {
-  const peaks = recorder.liveStatus.recentPeaks;
+  const liveRig = getSharedNativeLiveRig();
+  const rigSnap = useSyncExternalStore(liveRig.subscribe, liveRig.getSnapshot);
+  const isRigLive = rigSnap.status === 'live';
+  const peakPct = Math.round(
+    Math.min(1, Math.max(0, peakToMeter(rigSnap.rig?.inputPeak ?? 0))) * 100,
+  );
+  const peaks = Array.isArray(recorder.liveStatus?.recentPeaks)
+    ? recorder.liveStatus.recentPeaks
+    : [];
+  const elapsedSec = recorder.liveStatus?.elapsedSec ?? 0;
+  const markersCount = recorder.markers?.length ?? 0;
 
   return (
     <>
@@ -37,17 +74,13 @@ export function MobileRigJamDock({
             <div className={styles.liveTopRow}>
               <div className={styles.liveBadge}>
                 <span className={styles.pulseDot} aria-hidden="true" />
-                <span className="mono-tabular">
-                  REC {formatLiveRecTimer(recorder.liveStatus.elapsedSec)}
-                </span>
+                <span className="mono-tabular">REC {formatLiveRecTimer(elapsedSec)}</span>
               </div>
               <span className={styles.liveMeta}>
                 {captureMode === 'rig_di' ? '24-bit Wet + DI' : '24-bit Wet'} · Chain Live
               </span>
-              {recorder.markers.length > 0 && (
-                <span className={`${styles.markerChip} mono-tabular`}>
-                  ⚑ {recorder.markers.length}
-                </span>
+              {markersCount > 0 && (
+                <span className={`${styles.markerChip} mono-tabular`}>⚑ {markersCount}</span>
               )}
             </div>
 
@@ -103,6 +136,82 @@ export function MobileRigJamDock({
           </div>
         </section>
       )}
+
+      <MobileActionSheet open={setupOpen} onClose={onCloseSetup} title={`Record · ${rigName}`}>
+        <div className={setupStyles.sheetStack}>
+          <div className={setupStyles.fieldGroup}>
+            <span className={setupStyles.fieldLabel}>Capture Source</span>
+            <div className={styles.rigModeGrid} role="radiogroup" aria-label="Capture source">
+              {RIG_CAPTURE_OPTIONS.map((opt) => {
+                const active = captureMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    className={`${setupStyles.modeCard} ${active ? setupStyles.modeCardActive : ''}`}
+                    onClick={() => onChangeCaptureMode(opt.id)}
+                  >
+                    <span className={setupStyles.modeTitle}>{opt.label}</span>
+                    <span className={setupStyles.modeHint}>{opt.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={setupStyles.rigCard}>
+            <div className={setupStyles.rigCardTop}>
+              <div className={setupStyles.rigMeta}>
+                <span className={setupStyles.fieldLabel}>Input & NAM Rig</span>
+                <span className={setupStyles.rigName}>
+                  <span
+                    className={`${setupStyles.liveDot} ${isRigLive ? setupStyles.liveDotOn : ''}`}
+                    aria-hidden="true"
+                  />
+                  {rigName}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={styles.recordingsLinkBtn}
+                onClick={() => {
+                  onCloseSetup();
+                  onOpenRecordings();
+                }}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  graphic_eq
+                </span>
+                <span>Takes ({jamTakesCount})</span>
+              </button>
+            </div>
+            <div className={setupStyles.meterRow} aria-label="Live input level">
+              <span className={setupStyles.meterTag}>IN</span>
+              <div className={setupStyles.meterTrack}>
+                <div
+                  className={`${setupStyles.meterFill} ${peakPct >= 92 ? setupStyles.meterHot : ''}`}
+                  style={{ width: `${Math.max(4, peakPct)}%` }}
+                />
+              </div>
+              <span className={`${setupStyles.meterVal} mono-tabular`}>{peakPct}%</span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className={setupStyles.startRecBtn}
+            onClick={() => {
+              onCloseSetup();
+              onStartRecording();
+            }}
+          >
+            <span className={setupStyles.recDot} aria-hidden="true" />
+            <span>Start Recording</span>
+          </button>
+        </div>
+      </MobileActionSheet>
 
       <MobileTakesSheet
         open={Boolean(reviewTake)}

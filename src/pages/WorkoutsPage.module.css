@@ -24,10 +24,13 @@
     flex-wrap: nowrap;
     gap: var(--space-2);
     overflow-x: auto;
-    padding-block-end: var(--space-1);
+    padding: 4px 4px calc(var(--space-1) + 4px);
+    scroll-padding-inline: 4px;
   }
 
   .savedTab {
+    position: relative;
+    flex: none;
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -52,6 +55,15 @@
   .savedTabActive {
     border-color: var(--accent-primary);
     background: color-mix(in oklab, var(--accent-primary) 10%, var(--surface-panel));
+  }
+
+  .savedTabActive::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0.65rem;
+    inset-block-end: 0;
+    border-block-end: 2px solid var(--accent-primary);
+    border-radius: var(--radius-full);
   }
 
   .savedNameRow {
@@ -95,7 +107,8 @@
     }
   }
 
-  .canvasCard {
+  .canvasCard,
+  .canvasPanel {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
@@ -383,6 +396,13 @@
     gap: var(--space-1);
   }
 
+  .blkReorderGroup,
+  .blkEndActions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
   .iconAction {
     display: inline-flex;
     align-items: center;
@@ -499,7 +519,8 @@
       gap: var(--space-3);
     }
 
-    .canvasCard {
+    .canvasCard,
+    .canvasPanel {
       gap: var(--space-3);
     }
 
@@ -508,11 +529,36 @@
     }
 
     .titleInputWrap {
-      flex: 1 1 8rem;
+      flex: 1 1 100%;
+    }
+
+    .canvasActions {
+      flex: 1 1 100%;
+      justify-content: space-between;
     }
 
     .dragHandle {
       display: none;
+    }
+
+    .paletteItem {
+      cursor: default;
+    }
+
+    .blkActions {
+      flex: 1 0 100%;
+      justify-content: space-between;
+      padding-block-start: var(--space-2);
+      border-block-start: 1px solid var(--border-subtle);
+    }
+
+    .blkEndActions {
+      gap: var(--space-2);
+    }
+
+    .iconAction {
+      border: 1px solid var(--border-subtle);
+      background: var(--surface-elevated);
     }
 
     .dropZone {

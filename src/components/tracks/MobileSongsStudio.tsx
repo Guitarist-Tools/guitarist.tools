@@ -77,6 +77,7 @@ export function MobileSongsStudio({
     rawFilter === 'has_di'
       ? rawFilter
       : 'all';
+  const initialQuery = searchParams.get('q') ?? '';
   const apiBaseUrl = previewApiBaseUrl ?? syncStatus?.syncedTracksApiUrl ?? null;
   const selectedJob = jobs.find((j) => j.id === selectedJobId) ?? null;
   const takesBySongId = useMemo(() => countTakesBySongId(recordings), [recordings]);
@@ -207,6 +208,19 @@ export function MobileSongsStudio({
           apiBaseUrl={apiBaseUrl}
           job={selectedJob}
           onBackToLibrary={() => setSelectedJobId(null)}
+          onOpenRecordings={(_songId, songTitle) => {
+            setSelectedJobId(null);
+            const next = new URLSearchParams(searchParams);
+            next.delete('song');
+            next.set('view', 'recordings');
+            next.set('filter', 'song_take');
+            if (songTitle) {
+              next.set('q', songTitle);
+            } else {
+              next.delete('q');
+            }
+            setSearchParams(next, { replace: true });
+          }}
           onRequestDelete={(job) => setPendingDelete(job)}
         />
         {deleteConfirmModal}
@@ -226,8 +240,9 @@ export function MobileSongsStudio({
         }
         actions={
           <>
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               className={`${styles.rigBtn} ${liveRig.activeRig ? styles.rigBtnActive : ''}`}
               aria-label={
                 liveRig.activeRig
@@ -242,15 +257,16 @@ export function MobileSongsStudio({
               <span className={styles.rigBtnLabel}>
                 {liveRig.activeRig?.name ?? t('tabs.rig')}
               </span>
-            </button>
-            <button
-              type="button"
-              className={styles.syncIconBtn}
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon="sync"
+              className={styles.syncBtn}
               onClick={() => setSyncSheetOpen(true)}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">sync</span>
-              <span>{t('songs.sync')}</span>
-            </button>
+              {t('songs.sync')}
+            </Button>
           </>
         }
       />
@@ -266,6 +282,7 @@ export function MobileSongsStudio({
               const next = new URLSearchParams(searchParams);
               next.delete('view');
               next.delete('filter');
+              next.delete('q');
               setSearchParams(next, { replace: true });
             }}
           >
@@ -294,6 +311,7 @@ export function MobileSongsStudio({
           apiBaseUrl={apiBaseUrl}
           syncStatus={syncStatus}
           initialFilter={initialFilter}
+          initialQuery={initialQuery}
           onOpenSyncSheet={() => setSyncSheetOpen(true)}
           onSyncStatusChanged={(nextStatus) => setSyncStatus(nextStatus)}
         />

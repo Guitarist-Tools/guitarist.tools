@@ -1,6 +1,7 @@
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
@@ -36,7 +37,7 @@ import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
-import { Badge, Card, SegmentedControl } from '../ui/Primitives';
+import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import styles from './CallResponseDrill.module.css';
@@ -68,6 +69,7 @@ const EMPTY_STATS: SessionStats = {
 export function CallResponseDrill() {
   useScreenShortcuts('callResponse');
   const { t } = useI18n();
+  const isPhone = useIsPhone();
   const { data, updateExercisePrefs } = usePractice();
   const mode = useWorkspaceMode();
   const activeInstrument = mode.instrument.id;
@@ -539,7 +541,7 @@ export function CallResponseDrill() {
         <div className={styles.topRow}>
           <div className={styles.leftControls}>
             <SegmentedControl<CallResponseDifficulty>
-              ariaLabel={t('exercises.tab.callResponse')}
+              ariaLabel={t('callResp.difficulty')}
               value={difficulty}
               onChange={handleDifficultyChange}
               options={[
@@ -550,7 +552,7 @@ export function CallResponseDrill() {
             />
 
             <SegmentedControl<'1' | '2'>
-              ariaLabel={t('exercises.tab.callResponse')}
+              ariaLabel={t('callResp.barLength')}
               value={bars === 2 ? '2' : '1'}
               onChange={(v) => handleBarsChange(v === '2' ? 2 : 1)}
               options={[
@@ -561,57 +563,76 @@ export function CallResponseDrill() {
           </div>
 
           <div className={styles.actionGroup}>
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${phase !== 'idle' ? styles.toolBtnStop : styles.toolBtnPrimary}`}
+            <Button
+              variant={phase !== 'idle' ? 'danger' : 'primary'}
+              size="sm"
+              icon={phase !== 'idle' ? 'stop' : 'play_arrow'}
+              className={styles.startBtn}
               onClick={handleToggleStart}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                {phase !== 'idle' ? 'stop' : 'play_arrow'}
-              </span>
-              <span>{phase !== 'idle' ? t('common.stop') : t('callResp.start')}</span>
-            </button>
+              {phase !== 'idle' ? t('common.stop') : t('callResp.start')}
+            </Button>
 
-            <button
-              type="button"
-              className={styles.toolBtn}
-              onClick={handlePreviewCallOnly}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="volume_up"
               title={t('callResp.hearCall')}
+              onClick={handlePreviewCallOnly}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                volume_up
-              </span>
-              <span>{t('callResp.hearCall')}</span>
-            </button>
+              {t('callResp.hearCall')}
+            </Button>
 
-            <button type="button" className={styles.toolBtn} onClick={handleNextPattern}>
-              <span className="material-symbols-outlined" aria-hidden="true">
-                skip_next
-              </span>
-              <span>{t('callResp.nextMotif')}</span>
-            </button>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="skip_next"
+              onClick={handleNextPattern}
+            >
+              {t('callResp.nextMotif')}
+            </Button>
           </div>
         </div>
 
         <MobileDisclosure
-          label="Tempo & Audio Options"
+          label={t('callResp.options')}
           summaryHint={`${bpm} BPM · ${bars}B`}
           icon="tune"
         >
           <div className={styles.subRow}>
             <div className={styles.bpmCluster}>
             <span className={styles.fieldLabel}>{t('common.tempo')}</span>
-            <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm - 5)}>
+            <button
+              type="button"
+              className={styles.nudgeBtn}
+              aria-label={t('rhythm.slower', { bpm: 5 })}
+              onClick={() => updateBpm(bpm - 5)}
+            >
               −5
             </button>
-            <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm - 1)}>
+            <button
+              type="button"
+              className={styles.nudgeBtn}
+              aria-label={t('rhythm.slower', { bpm: 1 })}
+              onClick={() => updateBpm(bpm - 1)}
+            >
               −1
             </button>
             <span className={`${styles.bpmReadout} mono-tabular`}>{bpm} BPM</span>
-            <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm + 1)}>
+            <button
+              type="button"
+              className={styles.nudgeBtn}
+              aria-label={t('rhythm.faster', { bpm: 1 })}
+              onClick={() => updateBpm(bpm + 1)}
+            >
               +1
             </button>
-            <button type="button" className={styles.nudgeBtn} onClick={() => updateBpm(bpm + 5)}>
+            <button
+              type="button"
+              className={styles.nudgeBtn}
+              aria-label={t('rhythm.faster', { bpm: 5 })}
+              onClick={() => updateBpm(bpm + 5)}
+            >
               +5
             </button>
 
@@ -731,6 +752,38 @@ export function CallResponseDrill() {
           <span className={styles.tapHint}>{t('callResp.tip')}</span>
         </div>
         </MobileDisclosure>
+
+        {isPhone && listenEnabled && !pitch.error && (
+          <div className={styles.statusMetaRow}>
+            <Badge tone={isConnected ? 'success' : 'neutral'}>
+              {pitch.isConnecting
+                ? t('bend.connecting', { input: inputShortLabel })
+                : isConnected
+                  ? t('bend.listening', { input: inputShortLabel })
+                  : t('callResp.connectInput', { input: inputShortLabel })}
+            </Badge>
+            {isConnected && (
+              <div className={styles.signalWrap} title={t('common.signal')}>
+                <span className={styles.signalLabel}>{t('common.signal')}</span>
+                <div className={styles.signalTrack} aria-hidden="true">
+                  <div
+                    className={styles.signalFill}
+                    style={{ inlineSize: `${Math.round(pitch.inputLevel * 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {listenEnabled && pitch.error && (
+          <div className={styles.statusMetaRow} role="alert">
+            <Badge tone="danger">{pitch.error}</Badge>
+            <Button variant="secondary" size="sm" onClick={pitch.retry}>
+              {t('common.retry')}
+            </Button>
+          </div>
+        )}
       </Card>
 
       <Card className={styles.stageCard}>

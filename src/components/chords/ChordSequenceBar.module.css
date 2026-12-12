@@ -63,6 +63,11 @@
     border-block: 1px solid var(--border-subtle);
   }
 
+  .transposeDisclosure .transpose {
+    padding-block: 0;
+    border-block: 0;
+  }
+
   .transposeControls {
     --control-height: var(--control-height-md);
     align-items: flex-end;
@@ -70,7 +75,8 @@
   }
 
   .transposeTitle {
-    align-self: center;
+    align-self: flex-end;
+    min-block-size: var(--control-height-md);
     gap: var(--space-1);
     font-size: var(--text-sm);
   }
@@ -225,8 +231,14 @@
     .name { grid-column: 1 / -1; }
     .settings > label.field { justify-self: start; }
     .tuning { container-type: inline-size; }
-    /* Reserve room for the string count and custom-tuning button. */
-    .tuning select { max-inline-size: min(11.2rem, calc(100cqi - 6.5rem)); }
+    /* Reserve room for the string count select and touch-sized custom-tuning button. */
+    .tuning label:nth-of-type(2) select {
+      max-inline-size: clamp(5rem, calc(100cqi - 5.5rem - var(--target-size)), 11.2rem);
+    }
+  }
+
+  @container (max-width: 28rem) {
+    .settings { grid-template-columns: minmax(0, 1fr); }
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {

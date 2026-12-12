@@ -268,4 +268,26 @@
     font-size: 0.7rem;
     font-weight: var(--weight-semibold);
   }
+
+  @media (pointer: coarse) {
+    .statusChip {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+      padding-inline: 0.75rem;
+      font-size: var(--text-xs);
+    }
+
+    .presetBtn {
+      min-block-size: var(--target-size);
+      font-size: var(--text-xs);
+    }
+
+    .stepBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+      inline-size: var(--target-size);
+      block-size: var(--target-size);
+      font-size: var(--text-sm);
+    }
+  }
 }

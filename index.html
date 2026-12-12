@@ -222,9 +222,11 @@
                 <div class="showcase-tabs" role="tablist" aria-label="Preview application screens">
                   <button
                     type="button"
+                    id="showcase-tab-songs"
                     role="tab"
                     tabindex="0"
                     aria-selected="true"
+                    aria-controls="showcase-panel-songs"
                     data-showcase-tab="songs"
                     data-i18n="showcase.tabSongs"
                     class="showcase-tab showcase-tab-active"
@@ -233,9 +235,11 @@
                   </button>
                   <button
                     type="button"
+                    id="showcase-tab-tabs"
                     role="tab"
                     tabindex="-1"
                     aria-selected="false"
+                    aria-controls="showcase-panel-tabs"
                     data-showcase-tab="tabs"
                     data-i18n="showcase.tabTabs"
                     class="showcase-tab"
@@ -244,9 +248,11 @@
                   </button>
                   <button
                     type="button"
+                    id="showcase-tab-rigs"
                     role="tab"
                     tabindex="-1"
                     aria-selected="false"
+                    aria-controls="showcase-panel-rigs"
                     data-showcase-tab="rigs"
                     data-i18n="showcase.tabRigs"
                     class="showcase-tab"
@@ -255,9 +261,11 @@
                   </button>
                   <button
                     type="button"
+                    id="showcase-tab-scales"
                     role="tab"
                     tabindex="-1"
                     aria-selected="false"
+                    aria-controls="showcase-panel-scales"
                     data-showcase-tab="scales"
                     data-i18n="showcase.tabScales"
                     class="showcase-tab"
@@ -306,34 +314,39 @@
                 </div>
                 <div class="shot-viewport">
                   <div
+                    id="showcase-panel-songs"
                     class="app-mock-host"
                     data-hero-mock="songs"
                     data-app-mock="songs"
-                    role="region"
-                    aria-label="Interactive preview of Songs Studio"
+                    role="tabpanel"
+                    aria-labelledby="showcase-tab-songs"
+                    tabindex="0"
                   ></div>
                   <div
+                    id="showcase-panel-tabs"
                     class="app-mock-host"
                     data-hero-mock="tabs"
                     data-app-mock="tabs"
-                    role="region"
-                    aria-label="Interactive preview of Tabs Library and Editor"
+                    role="tabpanel"
+                    aria-labelledby="showcase-tab-tabs"
                     hidden
                   ></div>
                   <div
+                    id="showcase-panel-rigs"
                     class="app-mock-host"
                     data-hero-mock="rigs"
                     data-app-mock="rigs"
-                    role="region"
-                    aria-label="Interactive preview of Rig Builder"
+                    role="tabpanel"
+                    aria-labelledby="showcase-tab-rigs"
                     hidden
                   ></div>
                   <div
+                    id="showcase-panel-scales"
                     class="app-mock-host"
                     data-hero-mock="scales"
                     data-app-mock="tools"
-                    role="region"
-                    aria-label="Interactive preview of 24-fret Scale Explorer"
+                    role="tabpanel"
+                    aria-labelledby="showcase-tab-scales"
                     hidden
                   ></div>
                 </div>

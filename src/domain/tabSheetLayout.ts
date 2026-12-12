@@ -1,6 +1,6 @@
 import type { TabBar, TabColumn } from './tabModel';
 
-export const COMPACT_CLEF_WIDTH_PX = 36;
+export const COMPACT_CLEF_WIDTH_PX = 46;
 export const DEFAULT_SHEET_WIDTH_PX = 1040;
 
 const COMPACT_BAR_PADDING_PX = 8;

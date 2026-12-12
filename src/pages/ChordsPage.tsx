@@ -151,6 +151,7 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
       <PageHeader
         title={t('nav.chords')}
         subtitle={t('chords.subtitle')}
+        stackActionsOnPhone
         actions={
           <div className={styles.actions}>
             <select aria-label={t('chords.open')} value="" onChange={(event) => open(event.target.value)}>

@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { InstrumentFamily } from '../domain/modes/types';
 import type { Workout, WorkoutBlock } from '../domain/types';
@@ -52,6 +60,14 @@ function createBlankRoutine(instrument: InstrumentFamily): Workout {
     blocks: [],
     updatedAt: new Date().toISOString(),
   };
+}
+
+function registerElementRef<T>(map: Map<string, T>, id: string, el: T | null): void {
+  if (el) {
+    map.set(id, el);
+  } else {
+    map.delete(id);
+  }
 }
 
 export default function WorkoutsPage() {
@@ -112,12 +128,42 @@ export default function WorkoutsPage() {
   const [routineSheetOpen, setRoutineSheetOpen] = useState(false);
   const [syncModalOpen, setSyncModalOpen] = useState(false);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
-  const handleRoutineSynced = useCallback(() => {
-    setLiveAnnouncement(t('sync.syncedAnnouncement'));
-  }, [t]);
+  const announceRafRef = useRef<number | null>(null);
+  const announce = useCallback((message: string) => {
+    if (announceRafRef.current !== null) {
+      window.cancelAnimationFrame(announceRafRef.current);
+    }
+    setLiveAnnouncement('');
+    announceRafRef.current = window.requestAnimationFrame(() => {
+      announceRafRef.current = null;
+      setLiveAnnouncement(message);
+    });
+  }, []);
 
+  useEffect(
+    () => () => {
+      if (announceRafRef.current !== null) {
+        window.cancelAnimationFrame(announceRafRef.current);
+      }
+    },
+    [],
+  );
+
+  const handleRoutineSynced = useCallback(() => {
+    announce(t('sync.syncedAnnouncement'));
+  }, [announce, t]);
+
+  const tabIdPrefix = useId();
+  const routinePanelId = `${tabIdPrefix}-panel`;
   const dropZoneRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
+  const libraryWrapRef = useRef<HTMLDivElement | null>(null);
+  const routineTitleInputRef = useRef<HTMLInputElement | null>(null);
+  const newRoutineBtnRef = useRef<HTMLButtonElement | null>(null);
+  const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const moveUpRefs = useRef(new Map<string, HTMLButtonElement>());
+  const moveDownRefs = useRef(new Map<string, HTMLButtonElement>());
+  const removeBtnRefs = useRef(new Map<string, HTMLButtonElement>());
   const handledNewParamRef = useRef(false);
 
   const clearIdParamIfPresent = useCallback(() => {
@@ -132,8 +178,8 @@ export default function WorkoutsPage() {
     upsertCustomWorkout(fresh);
     setSelectedId(fresh.id);
     clearIdParamIfPresent();
-    setLiveAnnouncement(t('builder.created'));
-  }, [activeInstrument, clearIdParamIfPresent, t, upsertCustomWorkout]);
+    announce(t('builder.created'));
+  }, [activeInstrument, announce, clearIdParamIfPresent, t, upsertCustomWorkout]);
 
   // Honor /workouts?new=1 from Today by immediately creating a fresh routine on canvas
   useEffect(() => {
@@ -166,11 +212,20 @@ export default function WorkoutsPage() {
 
   const handleConfirmDeleteWorkout = () => {
     if (!selectedWorkout) return;
+    const deletedName = selectedWorkout.name;
     deleteCustomWorkout(selectedWorkout.id);
     const remaining = visibleWorkouts.filter((w) => w.id !== selectedWorkout.id);
-    setSelectedId(remaining[0]?.id ?? '');
+    const nextSelectedId = remaining[0]?.id ?? '';
+    setSelectedId(nextSelectedId);
     clearIdParamIfPresent();
     setConfirmDeleteOpen(false);
+    announce(t('builder.routineDeleted', { name: deletedName }));
+    window.requestAnimationFrame(() => {
+      const nextTarget = nextSelectedId
+        ? tabRefs.current.get(nextSelectedId)
+        : newRoutineBtnRef.current;
+      nextTarget?.focus();
+    });
   };
 
   const insertBlock = (block: WorkoutBlock, atIndex?: number) => {
@@ -197,7 +252,9 @@ export default function WorkoutsPage() {
 
   const handleAddPreset = (preset: HighLevelExercisePreset, atIndex?: number) => {
     const block = createBlockFromPresetId(preset.id);
-    if (block) insertBlock(block, atIndex);
+    if (!block) return;
+    insertBlock(block, atIndex);
+    announce(t('builder.blockAdded', { name: block.title }));
   };
 
   const handleAddSongWidget = (
@@ -207,27 +264,63 @@ export default function WorkoutsPage() {
     atIndex?: number,
   ) => {
     insertBlock(createWidgetBlock(widget, { title, durationMin }), atIndex);
+    announce(t('builder.blockAdded', { name: title }));
   };
 
-  const moveBlock = (from: number, to: number) => {
+  const moveBlock = (
+    from: number,
+    to: number,
+    options?: { silent?: boolean; trigger?: 'up' | 'down' },
+  ) => {
     if (!selectedWorkout) return;
     if (to < 0 || to >= selectedWorkout.blocks.length || from === to) return;
     const blocks = [...selectedWorkout.blocks];
     const [moved] = blocks.splice(from, 1);
-    if (moved) blocks.splice(to, 0, moved);
+    if (!moved) return;
+    blocks.splice(to, 0, moved);
     persistDraft({ ...selectedWorkout, blocks });
+    if (!options?.silent) {
+      announce(t('builder.blockMoved', { name: moved.title, position: to + 1 }));
+    }
+    if (options?.trigger) {
+      const trigger = options.trigger;
+      const lastIdx = blocks.length - 1;
+      window.requestAnimationFrame(() => {
+        const focusDown =
+          (trigger === 'up' && to === 0 && lastIdx > 0) ||
+          (trigger === 'down' && to < lastIdx);
+        const target = focusDown
+          ? moveDownRefs.current.get(moved.id)
+          : moveUpRefs.current.get(moved.id);
+        target?.focus();
+      });
+    }
   };
 
   const removeBlock = (blockId: string) => {
     if (!selectedWorkout) return;
+    const removedIdx = selectedWorkout.blocks.findIndex((b) => b.id === blockId);
+    const removedBlock = removedIdx >= 0 ? selectedWorkout.blocks[removedIdx] : undefined;
+    const remaining = selectedWorkout.blocks.filter((b) => b.id !== blockId);
     const deletedAtIso = new Date().toISOString();
     persistDraft({
       ...selectedWorkout,
-      blocks: selectedWorkout.blocks.filter((b) => b.id !== blockId),
+      blocks: remaining,
       deletedBlockIds: {
         ...(selectedWorkout.deletedBlockIds ?? {}),
         [blockId]: deletedAtIso,
       },
+    });
+    if (removedBlock) {
+      announce(t('builder.blockRemoved', { name: removedBlock.title }));
+    }
+    window.requestAnimationFrame(() => {
+      const adjacent = remaining[Math.min(Math.max(removedIdx, 0), remaining.length - 1)];
+      if (adjacent) {
+        removeBtnRefs.current.get(adjacent.id)?.focus();
+      } else {
+        routineTitleInputRef.current?.focus();
+      }
     });
   };
 
@@ -252,21 +345,22 @@ export default function WorkoutsPage() {
       const job = extractedJobs.find((j) => j.id === jobId);
       if (!job) return;
       const meta = getTrackDisplayMetadata(job);
-      handleAddSongWidget(
-        {
-          type: 'song',
-          trackJobId: job.id,
-          songTitle: meta.title,
-          artist: meta.artist ?? undefined,
-          playbackRate: 1.0,
-        },
-        meta.title,
-        15,
+      insertBlock(
+        createWidgetBlock(
+          {
+            type: 'song',
+            trackJobId: job.id,
+            songTitle: meta.title,
+            artist: meta.artist ?? undefined,
+            playbackRate: 1.0,
+          },
+          { title: meta.title, durationMin: 15 },
+        ),
         idx,
       );
     },
-    onReorderBlock: moveBlock,
-    onAnnounce: setLiveAnnouncement,
+    onReorderBlock: (from, to) => moveBlock(from, to, { silent: true }),
+    onAnnounce: announce,
   });
 
   const activeStats = selectedWorkout
@@ -278,15 +372,64 @@ export default function WorkoutsPage() {
   );
   const blockCount = selectedWorkout?.blocks.length ?? 0;
 
+  useEffect(() => {
+    if (!isPhone || !selectedWorkout || blockCount !== 0) return;
+    const details = libraryWrapRef.current?.querySelector('details');
+    if (details) {
+      details.open = true;
+    }
+  }, [blockCount, isPhone, selectedWorkout]);
+
+  const openMobileLibrary = () => {
+    const details = libraryWrapRef.current?.querySelector('details');
+    if (!details) return;
+    details.open = true;
+    details.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
+  const activeTabIdx = visibleWorkouts.findIndex((w) => w.id === selectedWorkout?.id);
+  const focusableTabIdx = activeTabIdx >= 0 ? activeTabIdx : 0;
+  const selectedTabId =
+    activeTabIdx >= 0 ? `${tabIdPrefix}-tab-${visibleWorkouts[activeTabIdx]!.id}` : undefined;
+
+  const selectTabAtIndex = (nextIdx: number) => {
+    if (visibleWorkouts.length === 0) return;
+    const wrapped = ((nextIdx % visibleWorkouts.length) + visibleWorkouts.length) % visibleWorkouts.length;
+    const target = visibleWorkouts[wrapped];
+    if (!target) return;
+    setSelectedId(target.id);
+    clearIdParamIfPresent();
+    const tabBtn = tabRefs.current.get(target.id);
+    tabBtn?.focus();
+    tabBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+
+  const handleTabKeyDown = (idx: number, e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      selectTabAtIndex(idx + 1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      selectTabAtIndex(idx - 1);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      selectTabAtIndex(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      selectTabAtIndex(visibleWorkouts.length - 1);
+    }
+  };
+
   return (
     <div className={styles.page}>
-      <span className="sr-only" role="status" aria-live="polite">
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {liveAnnouncement}
       </span>
 
       <PageHeader
         title={t('builder.title')}
         subtitle={t('builder.subtitle')}
+        stackActionsOnPhone
         actions={
           <>
             <DeviceSyncTrigger
@@ -294,47 +437,66 @@ export default function WorkoutsPage() {
               onModalOpenChange={setSyncModalOpen}
               onSynced={handleRoutineSynced}
             />
-            <Button variant="primary" icon="add" onClick={handleCreateNewRoutine}>
+            <Button
+              ref={newRoutineBtnRef}
+              variant="secondary"
+              icon="add"
+              onClick={handleCreateNewRoutine}
+            >
               {t('builder.newRoutine')}
             </Button>
           </>
         }
       />
 
-      <div className={styles.savedStrip} role="tablist" aria-label={t('today.savedRoutines')}>
-        {visibleWorkouts.map((w) => {
-          const isCurrent = selectedWorkout?.id === w.id;
-          const isToday = data.activeTodayWorkoutId === w.id;
-          const stats = getRoutinePlayStats(w.id, data.sessions);
-          const mins = getWorkoutExactDurationMin(w);
-          return (
-            <button
-              key={w.id}
-              type="button"
-              role="tab"
-              aria-selected={isCurrent}
-              className={`${styles.savedTab} ${isCurrent ? styles.savedTabActive : ''}`}
-              onClick={() => {
-                setSelectedId(w.id);
-                clearIdParamIfPresent();
-              }}
-            >
-              <span className={styles.savedNameRow}>
-                {isToday && <span className={styles.todayDot} title={t('today.activeToday')} aria-hidden="true" />}
-                <span className={styles.savedName}>{w.name}</span>
-              </span>
-              <span className={`${styles.savedMeta} mono-tabular`}>
-                {mins} {t('common.min')} · {stats.playCount}{' '}
-                {stats.playCount === 1 ? t('common.playSingular') : t('common.playPlural')}
-                {isToday ? ` · ${t('nav.today')}` : ''}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {visibleWorkouts.length > 0 && (
+        <div className={styles.savedStrip} role="tablist" aria-label={t('today.savedRoutines')}>
+          {visibleWorkouts.map((w, idx) => {
+            const isCurrent = selectedWorkout?.id === w.id;
+            const isToday = data.activeTodayWorkoutId === w.id;
+            const stats = getRoutinePlayStats(w.id, data.sessions);
+            const mins = getWorkoutExactDurationMin(w);
+            return (
+              <button
+                key={w.id}
+                ref={(el) => registerElementRef(tabRefs.current, w.id, el)}
+                id={`${tabIdPrefix}-tab-${w.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isCurrent}
+                aria-controls={routinePanelId}
+                tabIndex={idx === focusableTabIdx ? 0 : -1}
+                className={`${styles.savedTab} ${isCurrent ? styles.savedTabActive : ''}`}
+                onClick={(e) => {
+                  setSelectedId(w.id);
+                  clearIdParamIfPresent();
+                  e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                }}
+                onKeyDown={(e) => handleTabKeyDown(idx, e)}
+              >
+                <span className={styles.savedNameRow}>
+                  {isToday && <span className={styles.todayDot} title={t('today.activeToday')} aria-hidden="true" />}
+                  <span className={styles.savedName}>{w.name}</span>
+                </span>
+                <span className={`${styles.savedMeta} mono-tabular`}>
+                  {mins} {t('common.min')} · {stats.playCount}{' '}
+                  {stats.playCount === 1 ? t('common.playSingular') : t('common.playPlural')}
+                  {isToday ? ` · ${t('nav.today')}` : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className={styles.builderLayout}>
         <Card className={styles.canvasCard}>
+          <div
+            id={routinePanelId}
+            role={selectedTabId ? 'tabpanel' : undefined}
+            aria-labelledby={selectedTabId}
+            className={styles.canvasPanel}
+          >
           {selectedWorkout ? (
             <>
               <div
@@ -345,6 +507,7 @@ export default function WorkoutsPage() {
                 <div className={styles.canvasTopRow}>
                   <div className={styles.titleInputWrap}>
                     <input
+                      ref={routineTitleInputRef}
                       type="text"
                       aria-label={t('builder.routineName')}
                       className={styles.titleInput}
@@ -436,13 +599,18 @@ export default function WorkoutsPage() {
                       className={`material-symbols-outlined ${styles.emptyDropIcon}`}
                       aria-hidden="true"
                     >
-                      {activeDrag?.isOverCanvas ? 'add_circle' : 'drag_pan'}
+                      {activeDrag?.isOverCanvas || isPhone ? 'add_circle' : 'drag_pan'}
                     </span>
                     <p className={activeDrag?.isOverCanvas ? styles.emptyDropActiveText : undefined}>
                       {activeDrag?.isOverCanvas
                         ? t('builder.drop', { name: activeDrag.payload.label })
-                        : t('ui.addToRoutine')}
+                        : t(isPhone ? 'ui.addToRoutineTouch' : 'ui.addToRoutine')}
                     </p>
+                    {isPhone && (
+                      <Button variant="secondary" size="sm" icon="add" onClick={openMobileLibrary}>
+                        {t('builder.addItems')}
+                      </Button>
+                    )}
                   </div>
                 ) : (
                   <ul ref={listRef} className={styles.blockList}>
@@ -495,6 +663,7 @@ export default function WorkoutsPage() {
                                 <span>{t('common.min')}</span>
                                 <input
                                   type="number"
+                                  aria-label={`${t('common.min')} · ${blk.title}`}
                                   min={1}
                                   max={90}
                                   step="any"
@@ -703,6 +872,7 @@ export default function WorkoutsPage() {
                                   <span>BPM</span>
                                   <input
                                     type="number"
+                                    aria-label={`BPM · ${blk.title}`}
                                     min={Math.max(30, (blk.tabSourceBpm ?? 0) * 0.25)}
                                     max={Math.min(300, (blk.tabSourceBpm ?? 300) * 1.5)}
                                     step="any"
@@ -728,41 +898,53 @@ export default function WorkoutsPage() {
                           </div>
 
                           <div className={styles.blkActions}>
-                            <button
-                              type="button"
-                              className={styles.iconAction}
-                              disabled={idx === 0}
-                              onClick={() => moveBlock(idx, idx - 1)}
-                              aria-label={`${t('chords.transpose.up')} · ${blk.title}`}
-                            >
-                              <span className="material-symbols-outlined" aria-hidden="true">
-                                arrow_upward
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.iconAction}
-                              disabled={idx === blockCount - 1}
-                              onClick={() => moveBlock(idx, idx + 1)}
-                              aria-label={`${t('chords.transpose.down')} · ${blk.title}`}
-                            >
-                              <span className="material-symbols-outlined" aria-hidden="true">
-                                arrow_downward
-                              </span>
-                            </button>
-                            <Button variant="secondary" size="sm" onClick={() => setEditingBlock(blk)}>
-                              {t('builder.configure')}
-                            </Button>
-                            <button
-                              type="button"
-                              className={styles.iconAction}
-                              onClick={() => removeBlock(blk.id)}
-                              aria-label={`${t('settings.models.remove')} · ${blk.title}`}
-                            >
-                              <span className="material-symbols-outlined" aria-hidden="true">
-                                close
-                              </span>
-                            </button>
+                            <div className={styles.blkReorderGroup}>
+                              <button
+                                ref={(el) => registerElementRef(moveUpRefs.current, blk.id, el)}
+                                type="button"
+                                className={styles.iconAction}
+                                disabled={idx === 0}
+                                onClick={() => moveBlock(idx, idx - 1, { trigger: 'up' })}
+                                aria-label={`${t('builder.moveUp')} · ${blk.title}`}
+                              >
+                                <span className="material-symbols-outlined" aria-hidden="true">
+                                  arrow_upward
+                                </span>
+                              </button>
+                              <button
+                                ref={(el) => registerElementRef(moveDownRefs.current, blk.id, el)}
+                                type="button"
+                                className={styles.iconAction}
+                                disabled={idx === blockCount - 1}
+                                onClick={() => moveBlock(idx, idx + 1, { trigger: 'down' })}
+                                aria-label={`${t('builder.moveDown')} · ${blk.title}`}
+                              >
+                                <span className="material-symbols-outlined" aria-hidden="true">
+                                  arrow_downward
+                                </span>
+                              </button>
+                            </div>
+                            <div className={styles.blkEndActions}>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                aria-label={`${t('builder.configure')} · ${blk.title}`}
+                                onClick={() => setEditingBlock(blk)}
+                              >
+                                {t('builder.configure')}
+                              </Button>
+                              <button
+                                ref={(el) => registerElementRef(removeBtnRefs.current, blk.id, el)}
+                                type="button"
+                                className={styles.iconAction}
+                                onClick={() => removeBlock(blk.id)}
+                                aria-label={`${t('settings.models.remove')} · ${blk.title}`}
+                              >
+                                <span className="material-symbols-outlined" aria-hidden="true">
+                                  close
+                                </span>
+                              </button>
+                            </div>
                           </div>
                         </li>
                       );
@@ -783,22 +965,26 @@ export default function WorkoutsPage() {
               </Button>
             </div>
           )}
+          </div>
         </Card>
 
-        <MobileDisclosure
-          label={t('builder.addItems')}
-          icon="add_circle"
-        >
-          <ExerciseLibraryPalette
-            extractedSongs={extractedJobs}
-            isLoadingSongs={isLoadingSongs}
-            onAddPreset={(preset) => handleAddPreset(preset)}
-            onAddSongWidget={(widget, title, durationMin) =>
-              handleAddSongWidget(widget, title, durationMin)
-            }
-            onStartDrag={startPointerDrag}
-          />
-        </MobileDisclosure>
+        <div ref={libraryWrapRef}>
+          <MobileDisclosure
+            label={t('builder.addItems')}
+            icon="add_circle"
+          >
+            <ExerciseLibraryPalette
+              extractedSongs={extractedJobs}
+              isLoadingSongs={isLoadingSongs}
+              embedded={isPhone}
+              onAddPreset={(preset) => handleAddPreset(preset)}
+              onAddSongWidget={(widget, title, durationMin) =>
+                handleAddSongWidget(widget, title, durationMin)
+              }
+              onStartDrag={startPointerDrag}
+            />
+          </MobileDisclosure>
+        </div>
       </div>
 
       {selectedWorkout && (

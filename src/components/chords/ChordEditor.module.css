@@ -148,8 +148,10 @@
     line-height: var(--leading-tight);
   }
 
-  .quality input {
+  .quality input,
+  .shapeChoice input {
     position: absolute;
+    z-index: 1;
     opacity: 0;
     inset: 0;
     margin: 0;
@@ -337,17 +339,12 @@
   .relation {
     justify-self: stretch;
     min-block-size: 1rem;
-    padding-inline: var(--space-1) 1rem;
+    padding-inline: var(--space-1);
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
   }
-  .shapeChoice input {
-    position: absolute;
-    inset-block-start: 0.35rem;
-    inset-inline-end: 0.35rem;
-    inline-size: 0.72rem;
-    block-size: 0.72rem;
-    margin: 0;
+  .shapeChoices:not(:has(.relation:not(:empty))) .relation {
+    display: none;
   }
 
   .shapeChoice:has(input:checked) { --thumbnail-ink: var(--accent-primary); }
@@ -376,7 +373,7 @@
     max-inline-size: 100%;
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .editor,
     .controls,
     .result {
@@ -394,6 +391,13 @@
     .quality {
       min-block-size: var(--target-size);
       padding-block: 0.25rem;
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .heading h2,
+    .resultHeading h2 {
+      font-size: var(--text-md);
     }
   }
 

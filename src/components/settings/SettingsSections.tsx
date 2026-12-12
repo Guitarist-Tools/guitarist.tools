@@ -48,12 +48,18 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
   const trigger = useRef<HTMLButtonElement>(null);
   const groups = useRef<HTMLDivElement>(null);
 
-  function focusSection(id: SectionId, subheading?: HTMLElement | null) {
-    const target = sectionTargets(nav.current!, trigger.current!, subheading).find((item) => item.id === id);
-    if (target) {
+  function positionSection(
+    id: SectionId,
+    options?: { subheading?: HTMLElement | null; moveFocus?: boolean },
+  ) {
+    const target = sectionTargets(nav.current!, trigger.current!, options?.subheading).find(
+      (item) => item.id === id,
+    );
+    if (!target) return;
+    if (options?.moveFocus) {
       target.heading.focus({ preventScroll: true });
-      window.scrollTo({ top: target.top, behavior: 'instant' });
     }
+    window.scrollTo({ top: target.top, behavior: 'instant' });
   }
 
   // Tab import links directly to the key, below the desktop model manager.
@@ -61,7 +67,7 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
     if (!openGemini) return;
     const heading = document.getElementById('gemini');
     if (!heading) return;
-    focusSection('ai', heading);
+    positionSection('ai', { subheading: heading, moveFocus: true });
     if (typeof ResizeObserver === 'undefined' || !groups.current) return;
     // Native audio and model details can load after the initial jump. Keep the
     // link on target until the user scrolls or moves focus.
@@ -71,7 +77,7 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
         observer.disconnect();
         return;
       }
-      focusSection('ai', heading);
+      positionSection('ai', { subheading: heading, moveFocus: true });
       position = window.scrollY;
     });
     observer.observe(groups.current);
@@ -128,7 +134,21 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
       setMenuOpen(false);
       setActive(id);
     });
-    focusSection(id);
+    positionSection(id, { moveFocus: true });
+  }
+
+  function toggleCollapsible(id: 'ai' | 'data') {
+    if (expanded[id]) {
+      setExpanded((prev) => ({ ...prev, [id]: false }));
+      return;
+    }
+    // Expand and scroll without pulling focus off the disclosure button onto <h2 tabIndex={-1}>.
+    flushSync(() => {
+      setExpanded((prev) => ({ ...prev, [id]: true }));
+      setMenuOpen(false);
+      setActive(id);
+    });
+    positionSection(id, { moveFocus: false });
   }
 
   return (
@@ -186,10 +206,7 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
                     type="button"
                     aria-expanded={open}
                     aria-controls={`settings-${id}-cards`}
-                    onClick={() => {
-                      if (open) setExpanded((prev) => ({ ...prev, [id]: false }));
-                      else jump(id);
-                    }}
+                    onClick={() => toggleCollapsible(id)}
                   >
                     {label}
                     <span className="material-symbols-outlined" aria-hidden="true">

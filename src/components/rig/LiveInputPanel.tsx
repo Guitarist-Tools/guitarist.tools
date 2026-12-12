@@ -279,6 +279,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             aria-live="polite"
           >
             <span className={styles.latencyDot} aria-hidden="true" />
+            <span className="sr-only">Monitor latency: </span>
             {snap.status === 'live' && snap.rig ? `${snap.rig.latencyMs.toFixed(1)} ms` : '— ms'}
           </span>
           <div className={styles.meter} aria-hidden="true">
@@ -342,6 +343,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             variant={audioOpen ? 'primary' : 'secondary'}
             size="sm"
             icon="tune"
+            className={styles.audioBtn}
             aria-expanded={audioOpen}
             onClick={() => setAudioOpen((v) => !v)}
           >

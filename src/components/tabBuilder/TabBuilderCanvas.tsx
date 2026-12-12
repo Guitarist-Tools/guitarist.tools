@@ -120,6 +120,7 @@ interface TabBuilderCanvasProps {
   onCommitBarTempo: (barIndex: number, bpm: number | undefined) => void;
   onCancelBarTempo: () => void;
   onBarContextMenu: (barIndex: number, x: number, y: number) => void;
+  onInspectBarValidation?: (barIndex: number) => void;
   onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => void;
 }
 
@@ -151,6 +152,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   onCommitBarTempo,
   onCancelBarTempo,
   onBarContextMenu,
+  onInspectBarValidation,
   onKeyDown,
 }: TabBuilderCanvasProps) {
   const tuningKey = `${tuning.stringCount}:${tuning.midiNotes.join(',')}`;
@@ -217,6 +219,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     onCommitBarTempo,
     onCancelBarTempo,
     onBarContextMenu,
+    onInspectBarValidation,
   });
   useEffect(() => {
     barsRef.current = bars;
@@ -231,6 +234,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       onCommitBarTempo,
       onCancelBarTempo,
       onBarContextMenu,
+      onInspectBarValidation,
     };
   });
 
@@ -272,6 +276,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   }, []);
   const stableBarContextMenu = useCallback((barIndex: number, x: number, y: number) => {
     callbacksRef.current.onBarContextMenu(barIndex, x, y);
+  }, []);
+  const stableInspectBarValidation = useCallback((barIndex: number) => {
+    callbacksRef.current.onInspectBarValidation?.(barIndex);
   }, []);
 
   const handleCellPointerDown = useCallback(
@@ -426,6 +433,10 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     }
   }, [activePlaySystemIdx]);
 
+  const activeCellId = !selection
+    ? `${id}-cell-${cursor.barIndex}-${cursor.stepInBar}-${cursor.stringIndex}`
+    : undefined;
+
   return (
     <div
       ref={surfaceRef}
@@ -434,7 +445,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       style={{ '--string-count': tuning.stringCount } as CSSProperties}
       tabIndex={0}
       role="application"
-      aria-label={`Interactive ${tuning.stringCount}-string guitar tablature editor. Click or drag across steps to select a group of notes; use arrow keys to move and type 0 to 24 for frets.`}
+      aria-activedescendant={activeCellId}
+      aria-label={`Interactive ${tuning.stringCount}-string guitar tablature editor. Click or drag across steps to select a group of notes; use arrow keys to move, Enter to seek playhead, and type 0 to 24 for frets.`}
       onKeyDown={onKeyDown}
     >
       {systems.map((sys, sysIdx) => {
@@ -517,6 +529,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                 return (
                   <TabBuilderMeasure
                     key={bar.index}
+                    canvasId={id}
                     bar={bar}
                     nextBarFirstCol={bars[globalPos + 1]?.columns[0]}
                     baseBpm={baseBpm}
@@ -548,6 +561,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     onCommitBarTempo={stableCommitBarTempo}
                     onCancelBarTempo={stableCancelBarTempo}
                     onBarContextMenu={stableBarContextMenu}
+                    onInspectBarValidation={stableInspectBarValidation}
                   />
                 );
               })}

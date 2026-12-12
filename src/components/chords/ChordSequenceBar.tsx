@@ -112,7 +112,7 @@ export function ChordSequenceBar({
         <Button size="sm" icon="add" onClick={onAddStep}>{t('chords.add')}</Button>
         <Button
           size="sm"
-          variant="ghost"
+          variant="secondary"
           icon="arrow_back"
           title={t('chords.earlier')}
           aria-label={t('chords.earlier')}
@@ -121,7 +121,7 @@ export function ChordSequenceBar({
         />
         <Button
           size="sm"
-          variant="ghost"
+          variant="secondary"
           icon="arrow_forward"
           title={t('chords.later')}
           aria-label={t('chords.later')}
@@ -130,7 +130,7 @@ export function ChordSequenceBar({
         />
         <Button
           size="sm"
-          variant="ghost"
+          variant="secondary"
           icon="remove"
           title={t('chords.remove')}
           aria-label={t('chords.remove')}

@@ -64,6 +64,7 @@
     .readout {
       justify-self: start;
       text-align: start;
+      min-inline-size: 0;
     }
   }
 
@@ -75,7 +76,7 @@
   .svg {
     display: block;
     inline-size: 100%;
-    block-size: 12rem;
+    block-size: auto;
   }
 
   .gridLine {
@@ -93,6 +94,12 @@
     fill: var(--text-muted);
     font-size: 10px;
     font-family: var(--font-mono);
+  }
+
+  @container (width < 460px) {
+    .axisText {
+      font-size: 12px;
+    }
   }
 
   .areaPath {
@@ -118,5 +125,11 @@
     fill: var(--accent-primary);
     stroke: var(--surface-panel);
     stroke-width: 2;
+  }
+
+  .dot:focus-visible,
+  .dotActive:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 }

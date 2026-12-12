@@ -62,6 +62,7 @@
     .readout {
       justify-self: start;
       justify-content: flex-start;
+      min-inline-size: 0;
       margin-block-start: var(--space-1);
     }
   }
@@ -79,7 +80,7 @@
   .svg {
     display: block;
     inline-size: 100%;
-    block-size: 11.5rem;
+    block-size: auto;
   }
 
   .gridLine {
@@ -91,6 +92,12 @@
     fill: var(--text-muted);
     font-size: 10px;
     font-family: var(--font-mono);
+  }
+
+  @container (width < 420px) {
+    .axisText {
+      font-size: 12px;
+    }
   }
 
   .barGroup {

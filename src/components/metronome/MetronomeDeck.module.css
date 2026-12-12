@@ -3,14 +3,11 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    padding: var(--space-5);
-    border-radius: var(--card-radius);
-    background: var(--surface-panel);
-    border: 1px solid var(--border-subtle);
   }
 
   .studioDeck {
-    container: studio-deck / inline-size;
+    container-name: studio-deck;
+    container-type: inline-size;
     --studio-control-columns: repeat(auto-fit, minmax(min(100%, 7.75rem), 1fr));
   }
 
@@ -207,6 +204,7 @@
 
   .slider {
     inline-size: 100%;
+    block-size: var(--control-height-sm);
     cursor: pointer;
   }
 
@@ -227,6 +225,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
+    margin-block-start: auto;
     padding-block-start: var(--space-3);
     border-block-start: 1px solid var(--border-subtle);
   }
@@ -245,6 +244,10 @@
   }
 
   .chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
     padding-inline: var(--space-2);
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
@@ -273,7 +276,6 @@
 
   @media (max-width: 520px) {
     .deck {
-      padding: var(--space-3);
       gap: var(--space-3);
     }
 
@@ -305,6 +307,7 @@
     }
 
     .chip {
+      min-inline-size: var(--target-size);
       min-block-size: var(--target-size);
     }
   }

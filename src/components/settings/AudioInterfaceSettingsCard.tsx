@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import {
   findRecommendedDeviceLabel,
@@ -16,7 +16,7 @@ import {
   type NativeAudioPreferences,
 } from '../../audio/nativeRhythmBridge';
 import { AudioDeviceSelectOptions } from '../audio/AudioDeviceSelectOptions';
-import { Badge, Button, Card } from '../ui/Primitives';
+import { Badge, Button, Card, Switch } from '../ui/Primitives';
 import styles from '../../pages/SettingsPage.module.css';
 
 /**
@@ -25,6 +25,8 @@ import styles from '../../pages/SettingsPage.module.css';
  */
 export function AudioInterfaceSettingsCard() {
   const { t } = useI18n();
+  const monitorTitleId = useId();
+  const monitorSubId = useId();
   const [devices, setDevices] = useState<NativeAudioDeviceList | null>(null);
   const [prefs, setPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
@@ -173,22 +175,15 @@ export function AudioInterfaceSettingsCard() {
       <div className={styles.monitorBox}>
         <div className={styles.rowBetween}>
           <div>
-            <h4 className={styles.monitorTitle}>{t('settings.audio.monitor')}</h4>
-            <p className={styles.sectionSub}>{t('settings.audio.monitorSub')}</p>
+            <h4 id={monitorTitleId} className={styles.monitorTitle}>{t('settings.audio.monitor')}</h4>
+            <p id={monitorSubId} className={styles.sectionSub}>{t('settings.audio.monitorSub')}</p>
           </div>
-          <label className={styles.toggleControl}>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={prefs.monitorEnabled}
-              aria-label={t('settings.audio.monitor')}
-              className={`${styles.switchBtn} ${prefs.monitorEnabled ? styles.switchBtnOn : ''}`}
-              onClick={() => updatePref({ monitorEnabled: !prefs.monitorEnabled })}
-            >
-              <span className={styles.switchThumb} aria-hidden="true" />
-            </button>
-            <span>{prefs.monitorEnabled ? t('common.on') : t('common.off')}</span>
-          </label>
+          <Switch
+            checked={prefs.monitorEnabled}
+            ariaLabelledBy={monitorTitleId}
+            ariaDescribedBy={monitorSubId}
+            onChange={(monitorEnabled) => updatePref({ monitorEnabled })}
+          />
         </div>
 
         {prefs.monitorEnabled && (

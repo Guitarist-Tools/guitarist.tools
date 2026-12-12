@@ -136,7 +136,7 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
     const root = page.getByRole('combobox', { name: /^Root\b/ });
     const heading = page.getByRole('heading', { level: 2 });
     const spelling = page.getByRole('combobox', { name: /^Spelling\b/ });
-    await page.getByRole('button', { name: 'Notes', exact: true }).click();
+    await page.getByRole('radio', { name: 'Intervals', exact: true }).click();
     await expect(root.getByRole('option')).toHaveText(['C', 'E♭', 'F♯', 'A']);
     await expect(page.getByTitle('F♯ (♯11) · fret 2').first()).toHaveText('♯11');
 

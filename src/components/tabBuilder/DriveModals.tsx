@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import {
   countFolderContents,
   getFolderBreadcrumbs,
+  isFolderDescendant,
   type TabFolder,
   type TabLibraryState,
 } from '../../domain/tabBuilder';
@@ -22,6 +23,11 @@ interface DriveModalsProps {
   onChangeNameDraft: (next: string) => void;
   onCloseNameModal: () => void;
   onSaveNameModal: () => void;
+  moveTarget: DriveContextTarget | null;
+  moveFolderId: string | null;
+  onChangeMoveFolderId: (next: string | null) => void;
+  onCancelMove: () => void;
+  onConfirmMove: () => void;
   deleteTarget: DriveContextTarget | null;
   onCancelDelete: () => void;
   onConfirmDelete: () => void;
@@ -41,6 +47,11 @@ export function DriveModals({
   onChangeNameDraft,
   onCloseNameModal,
   onSaveNameModal,
+  moveTarget,
+  moveFolderId,
+  onChangeMoveFolderId,
+  onCancelMove,
+  onConfirmMove,
   deleteTarget,
   onCancelDelete,
   onConfirmDelete,
@@ -70,6 +81,16 @@ export function DriveModals({
   const deleteTitle = deleteTarget
     ? t('ui.deleteItem', { name: deleteTarget.kind === 'folder' ? deleteTarget.item.name : deleteTarget.item.title })
     : t('common.delete');
+
+  const moveTitle = moveTarget
+    ? t('ui.moveItem', { name: moveTarget.kind === 'folder' ? moveTarget.item.name : moveTarget.item.title })
+    : t('ui.moveTo');
+  const validMoveFolders = moveTarget
+    ? library.folders.filter((f) => {
+        if (moveTarget.kind !== 'folder') return true;
+        return f.id !== moveTarget.item.id && !isFolderDescendant(library.folders, f.id, moveTarget.item.id);
+      })
+    : [];
 
   return (
     <>
@@ -106,6 +127,38 @@ export function DriveModals({
             {t('ui.folderPath')} <strong>{formatFolderPath(t('tabs.myTabs'), library.folders, nameModal.parentId)}</strong>
           </p>
         )}
+      </ModalDialog>
+
+      <ModalDialog
+        open={Boolean(moveTarget)}
+        title={moveTitle}
+        onClose={onCancelMove}
+        footer={
+          <>
+            <Button variant="ghost" onClick={onCancelMove}>
+              {t('common.cancel')}
+            </Button>
+            <Button variant="primary" onClick={onConfirmMove}>
+              {t('ui.move')}
+            </Button>
+          </>
+        }
+      >
+        <label className={styles.modalField}>
+          <span>{t('ui.folderPath')}</span>
+          <select
+            value={moveFolderId ?? ''}
+            onChange={(e) => onChangeMoveFolderId(e.target.value || null)}
+            aria-label={t('ui.folderPath')}
+          >
+            <option value="">{t('tabs.myTabs')}</option>
+            {validMoveFolders.map((folder) => (
+              <option key={folder.id} value={folder.id}>
+                {formatFolderPath(t('tabs.myTabs'), library.folders, folder.id)}
+              </option>
+            ))}
+          </select>
+        </label>
       </ModalDialog>
 
       <ModalDialog

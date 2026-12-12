@@ -70,6 +70,7 @@ export const en = {
   'ui.libraryCategory': 'Library category',
   'ui.add': 'Add',
   'ui.addToRoutine': 'Drag into the routine or select Add.',
+  'ui.addToRoutineTouch': 'Select Add to add exercises or songs to your routine.',
   'ui.noStems': 'No songs with separated tracks.',
   'ui.editTab': 'Edit tab',
   'ui.pasteTab': 'Paste tab',
@@ -91,6 +92,9 @@ export const en = {
   'ui.deleteWarning': 'This action cannot be undone.',
   'ui.deleteContents': 'All subfolders ({folders}) and tabs ({tabs}) will also be deleted.',
   'ui.rename': 'Rename',
+  'ui.moveTo': 'Move to…',
+  'ui.moveItem': 'Move “{name}”',
+  'ui.move': 'Move',
   'ui.barRange': 'Bars {from}–{to}',
   'builder.exerciseTitle': 'Exercise title',
   'builder.exerciseType': 'Exercise type',
@@ -431,6 +435,7 @@ export const en = {
   'bend.curve.bendRel': 'Bend + Rel',
   'bend.curve.preBend': 'Pre-Bend',
   'bend.curve.vibrato': 'Vibrato',
+  'bend.options': 'Bend options',
 
   // Call & Response Rhythm Trainer
   'callResp.beginner': 'Beginner',
@@ -455,6 +460,9 @@ export const en = {
   'callResp.lockedIn': 'Locked In',
   'callResp.tapHit': 'Tap Hit (Space)',
   'callResp.barLabel': 'Bar {n}',
+  'callResp.options': 'Tempo & audio',
+  'callResp.difficulty': 'Difficulty',
+  'callResp.barLength': 'Bar length',
 
   // Galloping & Rhythm Sync
   'rhythm.skillLadder': 'Skill Ladder',
@@ -501,6 +509,8 @@ export const en = {
   'session.nextBlock': 'Next Exercise',
   'session.prevBlock': 'Previous',
   'session.cuesTitle': 'Coaching Cues & Reference Tab',
+  'session.cuesOnlyTitle': 'Coaching Cues',
+  'session.stepOf': 'Exercise {current} of {total}',
 
   // Tabs Library & Editor
   'tabs.title': 'Tabs',
@@ -824,6 +834,7 @@ export const en = {
   'metronome.wood': 'Wood',
   'metronome.click': 'Click',
   'metronome.bell': 'Bell',
+  'metronome.sound': 'Metronome sound',
   'metronome.decreaseTempoPercent': 'Decrease tempo by 10 percent',
   'metronome.increaseTempoPercent': 'Increase tempo by 10 percent',
   'metronome.halveTempo': 'Halve tempo',
@@ -1015,7 +1026,15 @@ export const en = {
   'builder.deleteModalTitle': 'Delete custom routine?',
   'builder.deleteBody': 'Delete “{name}” and all its blocks ({count})? Past sessions stay in Statistics.',
   'builder.deleteRoutine': 'Delete Routine',
+  'builder.moveUp': 'Move up',
+  'builder.moveDown': 'Move down',
+  'builder.blockAdded': 'Added “{name}” to routine.',
+  'builder.blockMoved': 'Moved “{name}” to position {position}.',
+  'builder.blockRemoved': 'Removed “{name}” from routine.',
+  'builder.routineDeleted': 'Deleted routine “{name}”.',
   'session.exit': 'Exit',
+  'session.exitConfirmTitle': 'Exit practice session?',
+  'session.exitConfirmBody': 'Completed exercises will not be saved to your session history if you leave before finishing.',
   'session.startTimer': 'Start Timer',
   'session.doneAndNext': 'Done & Next',
   'session.timeUp': 'Time is up. Finish the phrase.',
@@ -1281,6 +1300,8 @@ export const en = {
   'explorer.relativeMajor': 'Major',
   'explorer.relativeMinor': 'Relative Minor',
   'explorer.position': 'Position',
+  'explorer.scalePosition': 'Scale & Position',
+  'explorer.cagedOptions': 'Key, Scale & Overlays',
   'explorer.mask.fullNeck': 'Full Neck',
   'explorer.mask.3nps': '3NPS',
   'explorer.mask.berklee': 'Berklee',
@@ -1318,6 +1339,9 @@ export const en = {
   'tuner.waitingBass': 'Pluck a bass string…',
   'stats.instrument.label': 'Instrument filter',
   'stats.instrument.all': 'All',
+  'stats.moreMetrics': 'More Metrics',
+  'stats.additionalMetrics': 'Additional metrics',
+  'stats.noRoutines': 'No routines recorded in this view.',
   'today.createBassStarter': 'Create Starter Bass Routine',
 
   'chords.editor.builder': "Chord builder",
@@ -1625,6 +1649,11 @@ export const en = {
   'sync.summary.received': 'Received ({items})',
   'sync.summary.sent': 'Sent ({items})',
   'sync.summary.upToDate': 'Up to date',
+  'sync.syncedRecordings': 'Synced mobile recordings',
+  'sync.songTake': 'Song take',
+  'sync.rigJam': 'Rig jam',
+  'sync.reveal': 'Reveal',
+  'sync.revealAria': 'Reveal {title}',
 } as const;
 
 export type TranslationKey = keyof typeof en;

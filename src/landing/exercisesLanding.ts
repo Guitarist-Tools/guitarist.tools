@@ -10,8 +10,14 @@ import {
   type LocaleCode,
 } from '../i18n/catalog';
 import { loadLandingDictionary } from '../i18n/landing/loader';
-import type { LandingTranslationKey } from '../i18n/landing/en';
+import type { LandingDictionary, LandingTranslationKey } from '../i18n/landing/en';
 import { playBendPreview, playChordStrum, playPluck, playPulseClick } from './exercisesAudio';
+import {
+  applyDictionaryToI18nNodes,
+  captureEnglishI18nSnapshot,
+  restoreEnglishI18nSnapshot,
+  syncThemeToggleUi,
+} from './landingChrome';
 import {
   BASS_TUNINGS,
   GUITAR_TUNING,
@@ -21,12 +27,15 @@ import {
   type FretDot,
 } from './exercisesFretboard';
 
+let activeLandingDict: LandingDictionary | null = null;
+let englishHtmlSnapshot: Map<HTMLElement, string> | null = null;
+
+function resolveSharedText(key: LandingTranslationKey, fallback: string): string {
+  return activeLandingDict?.[key] ?? fallback;
+}
+
 function syncThemeUi(): void {
-  const theme = window.gtAppearance.getSnapshot().resolvedScheme;
-  const icon = document.getElementById('theme-toggle-icon');
-  const label = document.getElementById('theme-toggle-label');
-  if (icon) icon.textContent = theme === 'dark' ? 'light_mode' : 'dark_mode';
-  if (label) label.textContent = theme === 'dark' ? 'Light' : 'Dark';
+  syncThemeToggleUi(resolveSharedText);
 }
 
 function initThemeAndLocale(): void {
@@ -41,14 +50,21 @@ function initThemeAndLocale(): void {
   const applySharedLocale = async (locale: LocaleCode): Promise<void> => {
     document.documentElement.lang = locale;
     if (select && select.value !== locale) select.value = locale;
-    if (locale === 'en') return;
+    if (locale === 'en') {
+      activeLandingDict = null;
+      restoreEnglishI18nSnapshot(englishHtmlSnapshot);
+      select?.setAttribute('aria-label', 'Select language');
+      syncThemeUi();
+      return;
+    }
+    englishHtmlSnapshot ??= captureEnglishI18nSnapshot();
     try {
       const dict = await loadLandingDictionary(locale);
       if (readStoredLocale() !== locale) return;
-      document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
-        const key = el.dataset.i18n as LandingTranslationKey | undefined;
-        if (key && key in dict) el.textContent = dict[key];
-      });
+      activeLandingDict = dict;
+      select?.setAttribute('aria-label', dict['nav.langAria']);
+      applyDictionaryToI18nNodes(dict);
+      syncThemeUi();
     } catch {
       // Keep English fallback
     }

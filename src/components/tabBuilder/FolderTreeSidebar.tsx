@@ -74,7 +74,7 @@ function FolderBranch({
   if (children.length === 0) return null;
 
   return (
-    <ul className={styles.treeList} role={depth === 0 ? 'tree' : 'group'}>
+    <ul className={styles.treeList}>
       {children.map((folder) => {
         const subFolders = folders.filter((f) => f.parentId === folder.id);
         const hasChildren = subFolders.length > 0;
@@ -85,7 +85,7 @@ function FolderBranch({
         const directTabCount = tabs.filter((t) => t.folderId === folder.id).length;
 
         return (
-          <li key={folder.id} role="treeitem" aria-expanded={hasChildren ? isExpanded : undefined}>
+          <li key={folder.id}>
             <div
               draggable
               className={[
@@ -109,21 +109,26 @@ function FolderBranch({
                 handleTabContextMenu(e, (x, y) => onOpenContextMenuFolder(folder, x, y))
               }
             >
-              <button
-                type="button"
-                className={styles.treeChevronBtn}
-                aria-label={isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`}
-                onClick={() => hasChildren && onToggleExpand(folder.id)}
-                style={{ visibility: hasChildren ? 'visible' : 'hidden' }}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  {isExpanded ? 'expand_more' : 'chevron_right'}
-                </span>
-              </button>
+              {hasChildren ? (
+                <button
+                  type="button"
+                  className={styles.treeChevronBtn}
+                  aria-expanded={isExpanded}
+                  aria-label={isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`}
+                  onClick={() => onToggleExpand(folder.id)}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    {isExpanded ? 'expand_more' : 'chevron_right'}
+                  </span>
+                </button>
+              ) : (
+                <span className={styles.treeChevronBtn} aria-hidden="true" />
+              )}
 
               <button
                 type="button"
                 className={styles.treeSelectBtn}
+                aria-current={isActive ? 'page' : undefined}
                 onClick={() => onSelectView({ kind: 'folder', folderId: folder.id })}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
@@ -248,6 +253,7 @@ export function FolderTreeSidebar({
       <div className={styles.driveRootItems}>
         <button
           type="button"
+          aria-current={isRootActive ? 'page' : undefined}
           className={[
             styles.driveSpecialBtn,
             isRootActive ? styles.treeRowActive : '',
@@ -269,6 +275,7 @@ export function FolderTreeSidebar({
 
         <button
           type="button"
+          aria-current={isStarredActive ? 'page' : undefined}
           className={`${styles.driveSpecialBtn} ${isStarredActive ? styles.treeRowActive : ''}`}
           onClick={() => onSelectView({ kind: 'starred' })}
         >

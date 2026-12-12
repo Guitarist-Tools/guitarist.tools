@@ -1,4 +1,14 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { NUM_FRETS } from '../../domain/music';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
@@ -6,7 +16,7 @@ import {
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import type { FretNote, FretNoteGetter } from '../../domain/caged';
-import { useI18n } from '../../i18n/useI18n';
+import { I18nContext, useI18n } from '../../i18n/useI18n';
 import styles from './Fretboard.module.css';
 
 const SINGLE_DOTS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
@@ -118,6 +128,7 @@ export const Fretboard = memo(function Fretboard({
   ariaLabel = 'Interactive guitar fretboard',
   leftHanded = false,
 }: FretboardProps) {
+  const i18n = useContext(I18nContext);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const tooltipRef = useRef<PopoverCapableDiv | null>(null);
   const hideTimerRef = useRef<number | null>(null);
@@ -128,6 +139,10 @@ export const Fretboard = memo(function Fretboard({
   // Left-handed boards mirror horizontally (nut on the right); string order stays standard (high e top).
   const displayFrets = leftHanded ? [...frets].reverse() : frets;
   const stringLabels = getTuningStringLabels(tuning);
+  const stringColLabel = i18n ? i18n.t('bass.drill.stringLabel') : 'String';
+  const openFretLabel = i18n ? i18n.t('chords.editor.open') : 'Open';
+  const formatFretHeader = (fret: number) =>
+    fret === 0 ? openFretLabel : i18n ? i18n.t('chords.editor.fret', { fret }) : `Fret ${fret}`;
   const minBoardWidth = `calc(${numFrets} * var(--fret-min-width, ${FRET_WIDTH_PX}px) + 48px)`;
 
   const cancelScheduledHide = useCallback(() => {
@@ -223,137 +238,156 @@ export const Fretboard = memo(function Fretboard({
   }, [focusFret, leftHanded, numFrets]);
 
   return (
-    <div
-      ref={scrollerRef}
-      className={styles.scroller}
-      role="region"
-      tabIndex={0}
-      aria-label={ariaLabel}
-    >
-      <div className={styles.boardFrame} style={{ minInlineSize: minBoardWidth }}>
-        <div
-          className={[styles.board, leftHanded ? styles.leftHanded : ''].filter(Boolean).join(' ')}
-          style={{ '--string-count': tuning.stringCount } as CSSProperties}
-        >
-          <div className={styles.fretsLayer} aria-hidden="true">
+    <div className={styles.scrollerFrame}>
+      <div
+        ref={scrollerRef}
+        className={styles.scroller}
+        role="region"
+        tabIndex={0}
+        aria-label={ariaLabel}
+      >
+        <div className={styles.boardFrame} style={{ minInlineSize: minBoardWidth }}>
+          <div
+            className={[styles.board, leftHanded ? styles.leftHanded : ''].filter(Boolean).join(' ')}
+            style={{ '--string-count': tuning.stringCount } as CSSProperties}
+          >
+            <div className={styles.fretsLayer} aria-hidden="true">
+              {displayFrets.map((fret) => {
+                const inWindow =
+                  activeFretWindow !== null && fret >= activeFretWindow[0] && fret <= activeFretWindow[1];
+                return (
+                  <div
+                    key={fret}
+                    className={[
+                      styles.fretSlot,
+                      fret === 0 ? styles.nutSlot : '',
+                      inWindow ? styles.fretInWindow : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    {SINGLE_DOTS.has(fret) && <span className={styles.inlayDot} />}
+                    {(fret === 12 || fret === 24) && (
+                      <span className={styles.doubleDot}>
+                        <span className={styles.inlayDot} />
+                        <span className={styles.inlayDot} />
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className={styles.stringsLayer} role="table" aria-label={ariaLabel}>
+              <div className="sr-only" role="row">
+                <span role="columnheader">{stringColLabel}</span>
+                {displayFrets.map((fret) => (
+                  <span key={fret} role="columnheader">
+                    {formatFretHeader(fret)}
+                  </span>
+                ))}
+              </div>
+              {stringLabels.map((strLabel, sIdx) => (
+                <div key={`${sIdx}-${strLabel}`} className={styles.stringRow} role="row">
+                  <span className="sr-only" role="rowheader">
+                    {strLabel}
+                  </span>
+                  <span
+                    className={`${styles.stringLine} ${styles[`gauge_${Math.min(7, Math.max(0, sIdx + gaugeOffset))}`]}`}
+                    aria-hidden="true"
+                  />
+                  {displayFrets.map((fret) => {
+                    const midi = (tuning.midiNotes[sIdx] ?? 40) + fret;
+                    const note = getNote(sIdx, fret, midi);
+                    const isLive =
+                      livePosition !== null && livePosition.stringIndex === sIdx && livePosition.fret === fret;
+                    const noteKey = `${sIdx}-${fret}`;
+                    const hasTooltip = Boolean(note?.tooltipDetail);
+                    const isTooltipOwner = activeTooltip?.key === noteKey;
+
+                    return (
+                      <div
+                        key={fret}
+                        className={`${styles.cell} ${fret === 0 ? styles.openCell : ''}`}
+                        role="cell"
+                      >
+                        {fret === 0 && !note && (
+                          <span className={styles.openLabel} aria-hidden="true">
+                            {strLabel}
+                          </span>
+                        )}
+                        {note && hasTooltip && (
+                          <span
+                            className={`${styles.noteWrap} ${styles.noteInteractive}`}
+                            role="img"
+                            tabIndex={0}
+                            aria-label={`${strLabel}, ${note.tooltipDetail}`}
+                            aria-describedby={isTooltipOwner ? tooltipId : undefined}
+                            onMouseEnter={(e) => openNoteTooltip(noteKey, note.tooltipDetail!, e.currentTarget)}
+                            onMouseLeave={scheduleTooltipHide}
+                            onFocus={(e) => openNoteTooltip(noteKey, note.tooltipDetail!, e.currentTarget)}
+                            onBlur={hideTooltipNow}
+                          >
+                            <span className={resolveNoteDotClasses(note)} aria-hidden="true">
+                              {note.label}
+                            </span>
+                          </span>
+                        )}
+                        {note && !hasTooltip && (
+                          <span className={styles.noteWrap}>
+                            <span
+                              className={resolveNoteDotClasses(note)}
+                              title={note.title}
+                              aria-hidden={note.title ? 'true' : undefined}
+                            >
+                              {note.label}
+                            </span>
+                            {note.title && <span className="sr-only">{note.title}</span>}
+                          </span>
+                        )}
+                        {isLive && <span className={styles.liveHalo} aria-hidden="true" />}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className={`${styles.fretNumbers} mono-tabular`} aria-hidden="true">
             {displayFrets.map((fret) => {
               const inWindow =
                 activeFretWindow !== null && fret >= activeFretWindow[0] && fret <= activeFretWindow[1];
               return (
-                <div
+                <span
                   key={fret}
                   className={[
-                    styles.fretSlot,
-                    fret === 0 ? styles.nutSlot : '',
-                    inWindow ? styles.fretInWindow : '',
+                    styles.fretNum,
+                    fret === 0 ? styles.openNum : '',
+                    inWindow ? styles.fretNumActive : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
                 >
-                  {SINGLE_DOTS.has(fret) && <span className={styles.inlayDot} />}
-                  {(fret === 12 || fret === 24) && (
-                    <span className={styles.doubleDot}>
-                      <span className={styles.inlayDot} />
-                      <span className={styles.inlayDot} />
-                    </span>
-                  )}
-                </div>
+                  {fret === 0 ? '0' : fret}
+                </span>
               );
             })}
           </div>
-
-          <div className={styles.stringsLayer}>
-            {stringLabels.map((strLabel, sIdx) => (
-              <div key={`${sIdx}-${strLabel}`} className={styles.stringRow}>
-                <span
-                  className={`${styles.stringLine} ${styles[`gauge_${Math.min(7, Math.max(0, sIdx + gaugeOffset))}`]}`}
-                  aria-hidden="true"
-                />
-                {displayFrets.map((fret) => {
-                  const midi = (tuning.midiNotes[sIdx] ?? 40) + fret;
-                  const note = getNote(sIdx, fret, midi);
-                  const isLive =
-                    livePosition !== null && livePosition.stringIndex === sIdx && livePosition.fret === fret;
-                  const noteKey = `${sIdx}-${fret}`;
-                  const hasTooltip = Boolean(note?.tooltipDetail);
-                  const isTooltipOwner = activeTooltip?.key === noteKey;
-
-                  return (
-                    <div key={fret} className={`${styles.cell} ${fret === 0 ? styles.openCell : ''}`}>
-                      {fret === 0 && !note && (
-                        <span className={styles.openLabel} aria-hidden="true">
-                          {strLabel}
-                        </span>
-                      )}
-                      {note && (
-                        <span
-                          className={`${styles.noteWrap} ${hasTooltip ? styles.noteInteractive : ''}`}
-                          tabIndex={hasTooltip ? 0 : undefined}
-                          aria-label={note.tooltipDetail ?? note.title}
-                          aria-describedby={isTooltipOwner ? tooltipId : undefined}
-                          onMouseEnter={
-                            note.tooltipDetail
-                              ? (e) => openNoteTooltip(noteKey, note.tooltipDetail!, e.currentTarget)
-                              : undefined
-                          }
-                          onMouseLeave={hasTooltip ? scheduleTooltipHide : undefined}
-                          onFocus={
-                            note.tooltipDetail
-                              ? (e) => openNoteTooltip(noteKey, note.tooltipDetail!, e.currentTarget)
-                              : undefined
-                          }
-                          onBlur={hasTooltip ? hideTooltipNow : undefined}
-                        >
-                          <span
-                            className={resolveNoteDotClasses(note)}
-                            title={hasTooltip ? undefined : note.title}
-                          >
-                            {note.label}
-                          </span>
-                        </span>
-                      )}
-                      {isLive && <span className={styles.liveHalo} aria-hidden="true" />}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-          </div>
         </div>
 
-        <div className={`${styles.fretNumbers} mono-tabular`} aria-hidden="true">
-          {displayFrets.map((fret) => {
-            const inWindow =
-              activeFretWindow !== null && fret >= activeFretWindow[0] && fret <= activeFretWindow[1];
-            return (
-              <span
-                key={fret}
-                className={[
-                  styles.fretNum,
-                  fret === 0 ? styles.openNum : '',
-                  inWindow ? styles.fretNumActive : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                {fret === 0 ? '0' : fret}
-              </span>
-            );
-          })}
+        <div
+          ref={tooltipRef}
+          id={tooltipId}
+          role="tooltip"
+          {...({ popover: 'hint' } as Record<string, string>)}
+          hidden={!activeTooltip}
+          className={styles.noteTooltip}
+          onMouseEnter={cancelScheduledHide}
+          onMouseLeave={scheduleTooltipHide}
+        >
+          {activeTooltip?.text ?? ''}
         </div>
-      </div>
-
-      <div
-        ref={tooltipRef}
-        id={tooltipId}
-        role="tooltip"
-        {...({ popover: 'hint' } as Record<string, string>)}
-        hidden={!activeTooltip}
-        className={styles.noteTooltip}
-        onMouseEnter={cancelScheduledHide}
-        onMouseLeave={scheduleTooltipHide}
-      >
-        {activeTooltip?.text ?? ''}
       </div>
     </div>
   );

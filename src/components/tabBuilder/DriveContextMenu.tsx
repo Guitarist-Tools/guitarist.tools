@@ -19,6 +19,7 @@ interface DriveContextMenuProps {
   onClose: () => void;
   onExportPdf?: (doc: CustomTabDocument) => void;
   onRename: (target: DriveContextTarget) => void;
+  onMove?: (target: DriveContextTarget) => void;
   onDelete: (target: DriveContextTarget) => void;
 }
 
@@ -32,6 +33,7 @@ export function DriveContextMenu({
   onClose,
   onExportPdf,
   onRename,
+  onMove,
   onDelete,
 }: DriveContextMenuProps) {
   const { t } = useI18n();
@@ -205,6 +207,19 @@ export function DriveContextMenu({
             </span>
             <span>{t('ui.rename')}</span>
           </button>
+          {onMove && (
+            <button
+              type="button"
+              className={styles.contextMenuItem}
+              onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
+              onClick={() => runAction(onMove)}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                drive_file_move
+              </span>
+              <span>{t('ui.moveTo')}</span>
+            </button>
+          )}
           <hr className={styles.contextMenuSep} />
           <button
             type="button"

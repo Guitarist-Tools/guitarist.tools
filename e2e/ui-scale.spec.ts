@@ -95,7 +95,7 @@ test('desktop global shortcuts, Ctrl+scrollwheel toggle, Command Palette, and Sh
 
   // Command Palette exposes desktop Zoom In command
   await page.keyboard.press('Control+k');
-  await page.getByRole('searchbox').fill('Zoom in interface');
+  await page.getByRole('dialog').getByRole('combobox').fill('Zoom in interface');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('ui-scale-value')).toHaveText('105%');
 

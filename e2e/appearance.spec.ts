@@ -50,7 +50,7 @@ test('invalid preferences fall back to System and the palette can switch themes 
   await expect(root).toHaveAttribute('data-preset', 'system');
   await expect(root).toHaveAttribute('data-accent', 'indigo');
   await page.keyboard.press('Control+k');
-  await page.getByRole('searchbox').fill('Manuscript');
+  await page.getByRole('dialog').getByRole('combobox').fill('Manuscript');
   await page.keyboard.press('Enter');
   await expect(root).toHaveAttribute('data-preset', 'manuscript');
   await expect(root).toHaveAttribute('data-accent', 'blue');

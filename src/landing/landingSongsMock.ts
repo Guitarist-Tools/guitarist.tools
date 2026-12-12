@@ -276,14 +276,14 @@ export function mountSongsStudioMock(
               <div class="gms-slider-pill">
                 <span class="material-symbols-outlined" aria-hidden="true">speed</span>
                 <span class="gms-slider-lbl" data-i18n="mock.common.speed">Speed</span>
-                <input type="range" min="50" max="125" step="5" value="100" class="gms-slider" style="--slider-color:#7a85ff;--slider-pct:66.7%" data-songs-speed aria-label="Playback speed" />
+                <input type="range" min="50" max="125" step="5" value="100" class="gms-slider" style="--slider-pct:66.7%" data-songs-speed aria-label="Playback speed" />
                 <span class="gms-slider-val gm-mono" data-songs-speed-val>100%</span>
               </div>
 
               <div class="gms-slider-pill">
                 <span class="material-symbols-outlined" aria-hidden="true">volume_up</span>
                 <span class="gms-slider-lbl" data-i18n="mock.songs.songVol">Song Vol</span>
-                <input type="range" min="0" max="100" step="5" value="100" class="gms-slider" style="--slider-color:#7a85ff;--slider-pct:100%" data-songs-vol aria-label="Song volume" />
+                <input type="range" min="0" max="100" step="5" value="100" class="gms-slider" style="--slider-pct:100%" data-songs-vol aria-label="Song volume" />
                 <span class="gms-slider-val gm-mono" data-songs-vol-val>100%</span>
               </div>
 
@@ -358,7 +358,7 @@ export function mountSongsStudioMock(
               <div class="gms-metro-right">
                 <div class="gms-metro-vol">
                   <span class="gms-field-lbl">Vol</span>
-                  <input type="range" min="0" max="100" value="100" class="gms-slider" style="--slider-color:#7a85ff;--slider-pct:100%" data-metro-vol aria-label="Metronome volume" />
+                  <input type="range" min="0" max="100" value="100" class="gms-slider" style="--slider-pct:100%" data-metro-vol aria-label="Metronome volume" />
                   <span class="gms-vol-pct gm-mono" data-metro-vol-val>100%</span>
                 </div>
                 <span class="gms-field-lbl" data-i18n="mock.songs.click">Click</span>

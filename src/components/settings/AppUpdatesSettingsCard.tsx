@@ -3,7 +3,7 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { useAppUpdates } from '../../state/useAppUpdates';
 import { formatVersionTag, openReleaseDownloadUrl } from '../../utils/appUpdates';
-import { Badge, Button, Card } from '../ui/Primitives';
+import { Badge, Button, Card, Switch } from '../ui/Primitives';
 import settingsStyles from '../../pages/SettingsPage.module.css';
 import styles from './AppUpdatesSettingsCard.module.css';
 
@@ -14,7 +14,6 @@ import styles from './AppUpdatesSettingsCard.module.css';
 export function AppUpdatesSettingsCard() {
   const { t } = useI18n();
   const { isDesktopApp } = getRuntimeCapabilities();
-  const switchId = useId();
   const titleId = useId();
   const subId = useId();
   const {
@@ -54,22 +53,12 @@ export function AppUpdatesSettingsCard() {
         </div>
 
         <div className={styles.controls}>
-          <label htmlFor={switchId} className={styles.switchLabel}>
-            <input
-              id={switchId}
-              type="checkbox"
-              role="switch"
-              className={styles.switchInput}
-              checked={isAutoCheckEnabled}
-              aria-labelledby={titleId}
-              aria-describedby={subId}
-              onChange={(e) => setAutoCheckEnabled(e.target.checked)}
-              {...({ switch: '' } as Record<string, string>)}
-            />
-            <span className={styles.switchText} aria-hidden="true">
-              {isAutoCheckEnabled ? t('settings.updates.enabled') : t('settings.updates.disabled')}
-            </span>
-          </label>
+          <Switch
+            checked={isAutoCheckEnabled}
+            ariaLabelledBy={titleId}
+            ariaDescribedBy={subId}
+            onChange={setAutoCheckEnabled}
+          />
 
           <Button
             variant="secondary"

@@ -33,9 +33,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: max(2.5rem, var(--target-size));
-    block-size: max(2.5rem, var(--target-size));
-    min-block-size: max(2.5rem, var(--target-size));
+    inline-size: max(2.75rem, var(--target-size));
+    block-size: max(2.75rem, var(--target-size));
+    min-inline-size: max(2.75rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
     border-radius: 999px;
     border: 0;
     background: transparent;
@@ -96,10 +97,6 @@
     pointer-events: none;
   }
 
-  .landscapeActionBtn {
-    display: none;
-  }
-
   @media (hover: hover) {
     .iconBtn:hover {
       background: var(--surface-elevated);
@@ -155,7 +152,7 @@
     align-items: center;
     gap: 0.25rem;
     padding: 0.25rem 0.65rem;
-    min-block-size: max(2.1rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
     border-radius: 999px;
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
@@ -200,9 +197,11 @@
   .takesHeaderPill {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.25rem;
-    min-block-size: 2rem;
-    padding: 0 0.55rem;
+    min-inline-size: max(2.75rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
+    padding: 0 0.6rem;
     border-radius: 999px;
     border: 1px solid color-mix(in oklab, var(--accent-primary) 42%, var(--border-subtle));
     background: color-mix(in oklab, var(--accent-primary) 12%, var(--surface-panel));
@@ -210,10 +209,17 @@
     font-size: 0.72rem;
     font-weight: var(--weight-bold);
     cursor: pointer;
+    flex-shrink: 0;
   }
 
   .takesHeaderPill :global(.material-symbols-outlined) {
     --icon-size: 0.95rem;
+  }
+
+  /* Placed after .takesHeaderPill so preset-bar landscape actions stay hidden in portrait */
+  .landscapeActionBtn,
+  .takesHeaderPill.landscapeActionBtn {
+    display: none;
   }
 
   .stemScrollArea {
@@ -235,19 +241,8 @@
   .timelineSection {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-  }
-
-  @media (max-width: 430px) {
-    .timelineSection {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 0.35rem;
-    }
-
-    .loopPins {
-      justify-content: flex-end;
-    }
+    gap: 0.35rem;
+    min-inline-size: 0;
   }
 
   .loopPins {
@@ -263,9 +258,9 @@
     align-items: center;
     justify-content: center;
     gap: 0.2rem;
-    block-size: 2.2rem;
-    min-block-size: 2.2rem;
-    padding-inline: 0.55rem;
+    min-inline-size: max(2.75rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
+    padding-inline: 0.5rem;
     border-radius: var(--radius-xs);
     border: 1px solid var(--border-subtle);
     background: var(--surface-panel);
@@ -274,13 +269,6 @@
     font-weight: var(--weight-bold);
     white-space: nowrap;
     cursor: pointer;
-  }
-
-  .loopTuneBtn::after {
-    content: '';
-    position: absolute;
-    inset-block: -6px;
-    inset-inline: -2px;
   }
 
   .loopTuneBtn :global(.material-symbols-outlined) {
@@ -293,10 +281,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 2.15rem;
-    block-size: 2.15rem;
-    min-inline-size: 2.15rem;
-    min-block-size: 2.15rem;
+    inline-size: max(2.75rem, var(--target-size));
+    block-size: max(2.75rem, var(--target-size));
+    min-inline-size: max(2.75rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
     padding: 0;
     border-radius: var(--radius-xs);
     border: 1px solid var(--border-subtle);
@@ -305,14 +293,6 @@
     font-size: 0.74rem;
     font-weight: var(--weight-bold);
     cursor: pointer;
-  }
-
-  .pinBtn::after,
-  .pinClearBtn::after {
-    content: '';
-    position: absolute;
-    inset-block: -6px;
-    inset-inline: -2px;
   }
 
   .pinBtnSet {
@@ -324,14 +304,9 @@
     --icon-size: 1rem;
   }
 
-  .pinClearBtnHidden {
-    visibility: hidden;
-    pointer-events: none;
-  }
-
   .transportDock {
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: 0.5rem;
     padding-block-start: 0.2rem;
@@ -346,10 +321,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 2.75rem;
-    block-size: 2.75rem;
-    min-inline-size: 2.75rem;
-    min-block-size: 2.75rem;
+    inline-size: max(2.75rem, var(--target-size));
+    block-size: max(2.75rem, var(--target-size));
+    min-inline-size: max(2.75rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
     padding: 0;
     border-radius: 999px;
     border: 2px solid color-mix(in srgb, #dc2626 55%, transparent);
@@ -376,8 +351,9 @@
     justify-content: center;
     gap: 0.25rem;
     justify-self: start;
-    min-inline-size: 4.4rem;
-    min-block-size: max(2.4rem, var(--target-size));
+    min-inline-size: max(2.75rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
+    max-inline-size: 100%;
     padding-inline: 0.65rem;
     border-radius: 999px;
     border: 1px solid var(--border-subtle);
@@ -406,7 +382,7 @@
   .transportCenter {
     display: flex;
     align-items: center;
-    gap: 0.65rem;
+    gap: 0.55rem;
   }
 
   .secondaryTransportBtn {
@@ -414,10 +390,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 2.65rem;
-    block-size: 2.65rem;
-    min-inline-size: 2.65rem;
-    min-block-size: 2.65rem;
+    inline-size: max(2.75rem, var(--target-size));
+    block-size: max(2.75rem, var(--target-size));
+    min-inline-size: max(2.75rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
     padding: 0;
     border-radius: 999px;
     border: 1px solid var(--border-subtle);
@@ -485,7 +461,7 @@
   }
 
   .sheetPill {
-    min-block-size: max(2.4rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
     padding-inline: var(--space-1);
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
@@ -531,7 +507,7 @@
   }
 
   .sheetResetBtn {
-    min-block-size: max(2rem, var(--target-size));
+    min-block-size: max(2.75rem, var(--target-size));
     padding: 0.35rem 0.65rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
@@ -577,6 +553,33 @@
     padding-block-start: var(--space-1);
   }
 
+  @media (max-width: 400px) {
+    .transportDock {
+      gap: 0.35rem;
+    }
+
+    .transportCenter {
+      gap: 0.35rem;
+    }
+
+    .playBtn {
+      inline-size: 3.25rem;
+      block-size: 3.25rem;
+      min-inline-size: 3.25rem;
+      min-block-size: 3.25rem;
+    }
+
+    .dockPill {
+      padding-inline: 0.45rem;
+      gap: 0.2rem;
+      font-size: 0.72rem;
+    }
+
+    .dockPill :global(.material-symbols-outlined) {
+      --icon-size: 0.95rem;
+    }
+  }
+
   /* ─── Landscape Music-Stand Console (`852×393`) ─── */
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .studio {
@@ -604,23 +607,34 @@
 
     .topBar {
       flex: 1;
-      min-block-size: 2.1rem;
+      min-block-size: max(2.75rem, var(--target-size));
     }
 
     .portraitHeaderActions {
       display: none;
     }
 
-    .landscapeActionBtn {
+    .landscapeActionBtn,
+    .takesHeaderPill.landscapeActionBtn {
       display: inline-flex;
-      inline-size: 2rem;
-      block-size: 2rem;
-      min-block-size: 2rem;
+    }
+
+    .iconBtn.landscapeActionBtn {
+      inline-size: max(2.75rem, var(--target-size));
+      block-size: max(2.75rem, var(--target-size));
+      min-inline-size: max(2.75rem, var(--target-size));
+      min-block-size: max(2.75rem, var(--target-size));
+    }
+
+    .takesHeaderPill.landscapeActionBtn {
+      inline-size: auto;
+      min-inline-size: max(2.75rem, var(--target-size));
+      min-block-size: max(2.75rem, var(--target-size));
     }
 
     .landscapeActionBtn .rigLiveDot {
-      inset-block-start: 0.25rem;
-      inset-inline-end: 0.25rem;
+      inset-block-start: 0.42rem;
+      inset-inline-end: 0.38rem;
     }
 
     .titleBlock {
@@ -647,18 +661,17 @@
     }
 
     .presetPill {
-      block-size: 1.85rem;
-      min-block-size: 1.85rem;
-      padding: 0.15rem 0.5rem;
-      font-size: 0.66rem;
+      min-block-size: max(2.75rem, var(--target-size));
+      padding: 0.2rem 0.55rem;
+      font-size: 0.7rem;
     }
 
     .pinBtn,
     .pinClearBtn {
-      inline-size: 2rem;
-      block-size: 2rem;
-      min-inline-size: 2rem;
-      min-block-size: 2rem;
+      inline-size: max(2.75rem, var(--target-size));
+      block-size: max(2.75rem, var(--target-size));
+      min-inline-size: max(2.75rem, var(--target-size));
+      min-block-size: max(2.75rem, var(--target-size));
     }
 
     .timelineSection {
@@ -696,7 +709,7 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
       justify-items: center;
       align-items: center;
-      gap: 0.4rem;
+      gap: 0.35rem;
     }
 
     .playBtn {
@@ -710,19 +723,19 @@
 
     .secondaryTransportBtn,
     .recTriggerBtn {
-      inline-size: 2.3rem;
-      block-size: 2.3rem;
-      min-inline-size: 2.3rem;
-      min-block-size: 2.3rem;
+      inline-size: max(2.75rem, var(--target-size));
+      block-size: max(2.75rem, var(--target-size));
+      min-inline-size: max(2.75rem, var(--target-size));
+      min-block-size: max(2.75rem, var(--target-size));
     }
 
     .dockPill,
     .dockPill:last-child {
       justify-self: stretch;
       inline-size: 100%;
-      block-size: 2.1rem;
-      min-block-size: 2.1rem;
-      font-size: 0.7rem;
+      block-size: auto;
+      min-block-size: max(2.75rem, var(--target-size));
+      font-size: 0.72rem;
     }
   }
 }

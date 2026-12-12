@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { isUiScaleSupported } from '../../state/uiScale';
 import { isMacKeyboard } from '../../utils/keyboardShortcuts';
@@ -15,6 +16,16 @@ function formatModifiers(text: string) {
   return isMacKeyboard ? text : text.replaceAll('⌘', 'Ctrl+').replaceAll('⇧', 'Shift+').replaceAll('⌥', 'Alt+');
 }
 
+function renderShortcutTokens(formattedKeys: string) {
+  const parts = formattedKeys.split(' / ');
+  return parts.map((token, idx) => (
+    <Fragment key={`${token}-${idx}`}>
+      {idx > 0 && <span className={styles.shortcutSeparator}>/</span>}
+      <kbd>{token}</kbd>
+    </Fragment>
+  ));
+}
+
 export default function ShortcutHelpDialog({ scopes, onClose }: {
   scopes: readonly ShortcutScope[];
   onClose: () => void;
@@ -22,7 +33,7 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
   const { t } = useI18n();
   const scaleSupported = isUiScaleSupported();
   const zoomKeys = isMacKeyboard ? '⌘+ / ⌘−' : 'Ctrl + / Ctrl −';
-  const zoomWheelKeys = isMacKeyboard ? 'Ctrl / ⌘ + Scroll' : 'Ctrl + Scroll';
+  const zoomWheelKeys = isMacKeyboard ? 'Ctrl + Scroll / ⌘ + Scroll' : 'Ctrl + Scroll';
   const groups: ShortcutGroup[] = [{
     title: t('shortcuts.general'),
     items: [
@@ -82,9 +93,9 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
               <h3 className={styles.shortcutGroupTitle}>{group.title}</h3>
               <dl className={styles.shortcutList}>
                 {group.items.map((item) => (
-                  <div key={item.keys} className={`${styles.shortcutRow} ${item.desktopOnly ? styles.desktopOnly : ''}`}>
-                    <dt><kbd>{formatModifiers(item.keys)}</kbd></dt>
-                    <dd>{formatModifiers(item.label)}</dd>
+                  <div key={`${item.keys}-${item.label}`} className={`${styles.shortcutRow} ${item.desktopOnly ? styles.desktopOnly : ''}`}>
+                    <dt className={styles.shortcutLabel}>{formatModifiers(item.label)}</dt>
+                    <dd className={styles.shortcutKeys}>{renderShortcutTokens(formatModifiers(item.keys))}</dd>
                   </div>
                 ))}
               </dl>

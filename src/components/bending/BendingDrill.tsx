@@ -34,7 +34,7 @@ import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePit
 import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
-import { Badge, Card, SegmentedControl } from '../ui/Primitives';
+import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { BendCurveCard } from './BendCurveCard';
 import { BendFretboardSvg } from './BendFretboardSvg';
@@ -826,55 +826,47 @@ export function BendingDrill({
           />
 
           <div className={styles.actionGroup}>
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${styles.listenBtn} ${!isConnected ? styles.toolBtnPrimary : styles.toolBtnActive}`}
+            <Button
+              variant={hasConnectionError ? 'danger' : isConnected ? 'secondary' : 'primary'}
+              size="sm"
+              icon={isConnected ? 'graphic_eq' : 'mic'}
+              className={`${styles.listenBtn} ${isConnected ? styles.activeToggleBtn : ''}`}
               aria-pressed={isConnected}
               onClick={toggleListen}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                {isConnected ? 'graphic_eq' : 'mic'}
-              </span>
-              <span>
-                {pitch.isConnecting
-                  ? t('bend.connecting', { input: inputShortLabel })
-                  : hasConnectionError
-                    ? t('bend.retryInput')
-                    : isConnected
-                      ? t('bend.listening', { input: inputShortLabel })
-                      : t('bend.startListening')}
-              </span>
-            </button>
+              {pitch.isConnecting
+                ? t('bend.connecting', { input: inputShortLabel })
+                : hasConnectionError
+                  ? t('bend.retryInput')
+                  : isConnected
+                    ? t('bend.listening', { input: inputShortLabel })
+                    : t('bend.startListening')}
+            </Button>
 
-            <button
-              type="button"
-              className={styles.toolBtn}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="volume_up"
               title={t('bend.hearTarget')}
               onClick={() => void playBendReference(prompt)}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                volume_up
-              </span>
-              <span>{t('bend.hearTarget')}</span>
-            </button>
+              {t('bend.hearTarget')}
+            </Button>
 
             <div className={styles.droneCluster}>
-              <button
-                type="button"
-                className={`${styles.toolBtn} ${styles.droneBtn} ${droneEnabled ? styles.toolBtnActive : ''}`}
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="graphic_eq"
+                className={`${styles.droneBtn} ${droneEnabled ? styles.activeToggleBtn : ''}`}
                 aria-pressed={droneEnabled}
                 title={t('bend.targetDrone')}
                 onClick={() => setDroneEnabled((v) => !v)}
               >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  graphic_eq
-                </span>
-                <span>
-                  {droneEnabled
-                    ? t('bend.droneActive', { note: prompt.targetNoteName })
-                    : t('bend.targetDrone')}
-                </span>
-              </button>
+                {droneEnabled
+                  ? t('bend.droneActive', { note: prompt.targetNoteName })
+                  : t('bend.targetDrone')}
+              </Button>
               <button
                 type="button"
                 className={styles.helpTipBtn}
@@ -896,17 +888,19 @@ export function BendingDrill({
               </div>
             </div>
 
-            <button type="button" className={styles.toolBtn} onClick={handleNextPrompt}>
-              <span className="material-symbols-outlined" aria-hidden="true">
-                skip_next
-              </span>
-              <span>{t('common.next')}</span>
-            </button>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="skip_next"
+              onClick={handleNextPrompt}
+            >
+              {t('common.next')}
+            </Button>
           </div>
         </div>
 
         <MobileDisclosure
-          label="Bend Options"
+          label={t('bend.options')}
           summaryHint={`${intervalId === 'mix' ? t('bend.randomMix') : prompt.interval.label} · ${precision}`}
           icon="tune"
         >
@@ -1079,6 +1073,7 @@ export function BendingDrill({
             )}
           </div>
         </div>
+        </MobileDisclosure>
 
         <div className={styles.driverMetaRow}>
           {listenEnabled ? (
@@ -1148,7 +1143,6 @@ export function BendingDrill({
             <Badge tone="neutral">{t('bend.audioIdle')}</Badge>
           )}
         </div>
-        </MobileDisclosure>
 
         {listenEnabled && pitch.error && (
           <div className={styles.driverMetaRow} role="alert">

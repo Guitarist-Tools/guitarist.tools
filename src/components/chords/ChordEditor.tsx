@@ -137,13 +137,12 @@ function QualityPicker({
           type="radio"
           name={name}
           checked={id === value}
-          aria-label={displayName}
           onChange={() => {
             setBrowsing(null);
             onChange(id);
           }}
         />
-        <strong className={styles.qualitySymbol}>{root + symbol}</strong>
+        <strong className={styles.qualitySymbol}>{root + symbol}</strong>{' '}
         <span className={styles.qualityName}>{displayName}</span>
       </label>
     );

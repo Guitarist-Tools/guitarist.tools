@@ -87,6 +87,8 @@ export interface TabBuilderToolbarProps {
   onToggleLetRing: () => void;
   onToggleAccent: () => void;
   onToggleTie: () => void;
+  onEnterFret?: (fret: number) => void;
+  onInsertRest?: () => void;
   onClearSelectionOrNote: () => void;
   onToggleAutoAdvance: () => void;
   onToggleGuitarInput: () => void;
@@ -480,6 +482,7 @@ function DesktopTabBuilderToolbar({
                   max={1}
                   step={0.02}
                   value={volume}
+                  aria-valuetext={`${Math.round(volume * 100)} percent volume`}
                   onChange={(e) => {
                     const next = Number(e.target.value);
                     if (next > 0.01) lastNonZeroVolumeRef.current = next;
@@ -487,6 +490,13 @@ function DesktopTabBuilderToolbar({
                   }}
                   aria-label="Tab playback volume"
                   className={styles.volumeSlider}
+                  style={
+                    {
+                      '--attr-min': 0,
+                      '--attr-max': 100,
+                      '--control-value': Math.round(volume * 100),
+                    } as CSSProperties
+                  }
                 />
               </div>
 
@@ -546,7 +556,7 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.dotted)}
-                  aria-label="Dotted note duration"
+                  aria-label="· Dotted note duration"
                   onClick={onToggleDotted}
                   title="Dotted note duration (.)"
                 >
@@ -556,7 +566,7 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={activeNote?.tuplet === 3}
-                  aria-label="Triplet feel"
+                  aria-label="3 Triplet feel"
                   onClick={onToggleTriplet}
                   title="Triplet feel (/)"
                 >
@@ -636,7 +646,7 @@ function DesktopTabBuilderToolbar({
               </div>
             </div>
 
-            {/* Dynamics & Harmonics Cluster */}
+            {/* Dynamics Cluster */}
             <div role="group" aria-label={t('tabs.dynamics')} className={styles.paletteCluster}>
               <span className={styles.clusterTag} aria-hidden="true">
                 {t('tabs.dynamics')}
@@ -646,6 +656,7 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.dead)}
+                  aria-label="X Dead note"
                   onClick={onToggleDeadNote}
                   title="Dead / muted note (X)"
                 >
@@ -655,6 +666,7 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.ghost)}
+                  aria-label="(n) Ghost note"
                   onClick={onToggleGhostNote}
                   title={`${t('ui.ghost')} (O)`}
                 >
@@ -664,6 +676,7 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.letRing)}
+                  aria-label="L.R. Let ring"
                   onClick={onToggleLetRing}
                   title={`${t('ui.letRing')} (I)`}
                 >
@@ -673,26 +686,30 @@ function DesktopTabBuilderToolbar({
                   type="button"
                   className={`${styles.tbBtn} ${styles.tbMono}`}
                   aria-pressed={Boolean(activeNote?.accent)}
+                  aria-label="> Accent"
                   onClick={onToggleAccent}
                   title="Accented note (;)"
                 >
                   &gt;
                 </button>
-                <span className={styles.clusterDiv} aria-hidden="true" />
-                {effectsMenuSlot}
-                {toolsMenuSlot}
-                {validationSlot}
-                <button
-                  type="button"
-                  className={`${styles.tbBtn} ${styles.tbMono}`}
-                  onClick={onOpenCommandPalette}
-                  title={`${t('ui.tabCommands')} (Cmd/Ctrl+E)`}
-                >
-                  {typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
-                    ? '⌘E'
-                    : 'Ctrl+E'}
-                </button>
               </div>
+            </div>
+
+            {/* Score Utilities Cluster */}
+            <div role="group" aria-label={t('tabs.tools')} className={styles.toolbarCluster}>
+              {effectsMenuSlot}
+              {toolsMenuSlot}
+              {validationSlot}
+              <button
+                type="button"
+                className={`${styles.tbBtn} ${styles.tbMono}`}
+                onClick={onOpenCommandPalette}
+                title={`${t('ui.tabCommands')} (Cmd/Ctrl+E)`}
+              >
+                {typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent)
+                  ? '⌘E'
+                  : 'Ctrl+E'}
+              </button>
             </div>
 
             {/* Entry Mode & History Cluster */}

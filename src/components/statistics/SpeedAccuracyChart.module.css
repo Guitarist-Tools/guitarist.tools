@@ -137,11 +137,16 @@
     transition: r 0.12s ease;
   }
 
-  .pointActive,
+  .pointActive {
+    stroke: var(--text-primary);
+    stroke-width: 2;
+  }
+
   .point:focus-visible {
     stroke: var(--text-primary);
     stroke-width: 2;
-    outline: none;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .ptClean {

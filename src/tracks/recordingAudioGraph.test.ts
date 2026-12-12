@@ -231,4 +231,75 @@ describe('PlayAlongAudioGraph', () => {
     graph.releaseRecordingBranch();
     graph.dispose();
   });
+
+  it('captures synced WAV PCM chunks off safetyLimiter after priming native input and flushes cleanly on stop', async () => {
+    const song = createFakeAudioContext();
+    const mixOutputBus = song.ctx.createGain();
+
+    const wavPort: {
+      onmessage: ((event: MessageEvent) => void) | null;
+      postMessage: ReturnType<typeof vi.fn>;
+    } = {
+      onmessage: null,
+      postMessage: vi.fn((msg: { type?: string }) => {
+        if (msg.type === 'flush' && wavPort.onmessage) {
+          const tail = new Uint8Array([1, 2, 3, 4, 5, 6]).buffer;
+          wavPort.onmessage({ data: { type: 'chunk', buffer: tail } } as MessageEvent);
+          wavPort.onmessage({ data: { type: 'flushed' } } as MessageEvent);
+        }
+      }),
+    };
+    const fakeWavNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: wavPort,
+    } as unknown as AudioWorkletNode;
+
+    const fakeBridgeNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: { onmessage: null, postMessage: vi.fn() },
+    } as unknown as AudioWorkletNode;
+
+    const callOrder: string[] = [];
+    const graph = new PlayAlongAudioGraph({
+      ctx: song.ctx,
+      mixOutputBus,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 0.85,
+      backingGain: 1.0,
+      monitorGuitar: false,
+      syncCompensationMs: 90,
+      createNativeBridgeNode: async () => fakeBridgeNode,
+      createWavCaptureNode: async () => {
+        callOrder.push('createWavCaptureNode');
+        return fakeWavNode;
+      },
+    });
+
+    graph.enableNativeInput(2);
+    const received: Uint8Array[] = [];
+    await graph.startWavCaptureAsync(
+      (bytes) => received.push(bytes),
+      async () => {
+        callOrder.push('primeNativeBeforeWavConnect');
+      },
+    );
+
+    expect(callOrder).toEqual(['primeNativeBeforeWavConnect', 'createWavCaptureNode']);
+
+    const liveChunk = new Uint8Array([10, 20, 30, 40, 50, 60]).buffer;
+    wavPort.onmessage?.({ data: { type: 'chunk', buffer: liveChunk } } as MessageEvent);
+    await graph.flushAndStopWavCapture();
+
+    expect(received.length).toBe(2);
+    expect(Array.from(received[0]!)).toEqual([10, 20, 30, 40, 50, 60]);
+    expect(Array.from(received[1]!)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(wavPort.postMessage).toHaveBeenCalledWith({ type: 'flush' });
+    expect(wavPort.postMessage).toHaveBeenCalledWith({ type: 'dispose' });
+
+    graph.releaseRecordingBranch();
+    graph.dispose();
+  });
 });

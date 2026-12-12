@@ -839,10 +839,12 @@ export function StemMixer({
   const recorder = usePlayAlongRecorder({
     isEnabled: isRecorderOpen,
     songTitle: displayMeta.title,
+    hasBackingTrack: true,
     ensureAudioOutputBus,
     isTrackPlaying: audio.isPlaying,
     onStartTrackPlayback: playAudio,
     onStopTrackPlayback: handleRecorderStopPlayback,
+    activeRigName,
     initialGuitarGain: trackPrefs.recordedGuitarGain,
     initialBackingGain: trackPrefs.recordedBackingGain,
     onGainsChange: handleRecorderGainsChange,
@@ -850,11 +852,13 @@ export function StemMixer({
 
   const handleToggleRecorderOpen = useCallback(() => {
     if (recorder.status === 'recording' || recorder.status === 'saving') return;
-    setIsRecorderOpen((prev) => {
-      if (prev) recorder.resetPreview();
-      return !prev;
-    });
-  }, [recorder]);
+    if (isRecorderOpen) {
+      recorder.resetPreview();
+      setIsRecorderOpen(false);
+    } else {
+      setIsRecorderOpen(true);
+    }
+  }, [isRecorderOpen, recorder]);
 
   const handleCloseRecorder = useCallback(() => {
     if (recorder.status === 'recording' || recorder.status === 'saving') return;
@@ -2493,22 +2497,34 @@ export function StemMixer({
             <Button
               variant={isRecorderRecording ? 'danger' : isRecorderOpen ? 'primary' : 'secondary'}
               size="sm"
-              icon={isRecorderRecording ? 'radio_button_checked' : 'videocam'}
+              icon={
+                isRecorderRecording
+                  ? 'radio_button_checked'
+                  : recorder.recordingMode === 'audio'
+                    ? 'mic'
+                    : 'videocam'
+              }
               className="mono-tabular"
-              style={{ minInlineSize: '7.8rem' }}
+              style={{ minInlineSize: '6.6rem' }}
               disabled={audio.isLoading || isRecorderBusy}
-              aria-pressed={isRecorderOpen}
-              title="Open the right-hand video recorder split panel"
+              aria-expanded={isRecorderOpen}
+              title={
+                isRecorderOpen
+                  ? 'Close the right-hand recorder split panel'
+                  : 'Open the right-hand audio and video recorder split panel'
+              }
               onClick={handleToggleRecorderOpen}
             >
-              {isRecorderRecording ? (
+              {recorder.status === 'saving' ? (
+                'Saving…'
+              ) : isRecorderRecording ? (
                 <RecorderElapsedText
                   getElapsedSec={recorder.getElapsedSec}
                   subscribeElapsed={recorder.subscribeElapsed}
                   prefix="REC "
                 />
               ) : (
-                'Record Video'
+                'Record'
               )}
             </Button>
           </div>
@@ -2784,8 +2800,13 @@ export function StemMixer({
               <span className={styles.workspaceSplitterGrip} aria-hidden="true" />
             </div>
 
-            <aside className={styles.workspaceVideoPane} aria-label="Video recording panel">
-              <VideoRecorderPanel recorder={recorder} onClose={handleCloseRecorder} />
+            <aside className={styles.workspaceVideoPane} aria-label="Recording studio panel">
+              <VideoRecorderPanel
+                recorder={recorder}
+                hasBackingTrack
+                layout="side"
+                onClose={handleCloseRecorder}
+              />
             </aside>
           </>
         )}

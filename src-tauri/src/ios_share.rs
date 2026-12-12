@@ -122,11 +122,23 @@ fn find_topmost_view_controller(
 }
 
 #[cfg(target_os = "ios")]
-fn configure_popover_anchor(
+fn configure_sheet_presentation(
+    mtm: objc2::MainThreadMarker,
     controller: &objc2_ui_kit::UIViewController,
     presenter: &objc2_ui_kit::UIViewController,
 ) {
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use objc2_ui_kit::{
+        UIDevice, UIModalPresentationStyle, UIPopoverArrowDirection, UIUserInterfaceIdiom,
+    };
+
+    // On iPhone (including Plus/Pro Max in landscape where horizontalSizeClass is regular),
+    // force a standard full-width sheet so UIKit never anchors a narrow popover to the right of
+    // a center 1x1 sourceRect.
+    if UIDevice::currentDevice(mtm).userInterfaceIdiom() == UIUserInterfaceIdiom::Phone {
+        controller.setModalPresentationStyle(UIModalPresentationStyle::PageSheet);
+        return;
+    }
 
     if let Some(popover) = controller.popoverPresentationController()
         && let Some(view) = presenter.view()
@@ -138,6 +150,7 @@ fn configure_popover_anchor(
         );
         popover.setSourceView(Some(&view));
         popover.setSourceRect(anchor);
+        popover.setPermittedArrowDirections(UIPopoverArrowDirection::empty());
     }
 }
 
@@ -165,7 +178,7 @@ fn present_activity_sheet_on_main(
     let controller = unsafe {
         UIActivityViewController::initWithActivityItems_applicationActivities(alloc, &items, None)
     };
-    configure_popover_anchor(&controller, &presenter);
+    configure_sheet_presentation(mtm, &controller, &presenter);
     presenter.presentViewController_animated_completion(&controller, true, None);
     Ok(())
 }
@@ -187,7 +200,7 @@ fn present_export_picker_on_main(
 
     let alloc = mtm.alloc::<UIDocumentPickerViewController>();
     let picker = UIDocumentPickerViewController::initForExportingURLs_asCopy(alloc, &urls, true);
-    configure_popover_anchor(&picker, &presenter);
+    configure_sheet_presentation(mtm, &picker, &presenter);
     presenter.presentViewController_animated_completion(&picker, true, None);
     Ok(())
 }

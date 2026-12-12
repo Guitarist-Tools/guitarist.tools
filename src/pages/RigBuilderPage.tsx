@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   clonePedalboardConfig,
@@ -7,6 +7,8 @@ import {
   type SavedRigPreset,
 } from '../domain/pedalboard';
 import { TabPlaybackEngine, type RigAuditionControls } from '../audio/guitarSynth';
+import { getSharedNativeLiveRig } from '../audio/nativeLiveRig';
+import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import {
   deleteDesktopUserPreset,
@@ -25,12 +27,14 @@ import { LiveInputPanel } from '../components/rig/LiveInputPanel';
 import { MobileRigJamDock } from '../components/recordings/MobileRigJamDock';
 import { useRigJamRecorder } from '../components/recordings/useRigJamRecorder';
 import { Tone3000Modal } from '../components/tabs/Tone3000Modal';
+import { RecorderElapsedText, VideoRecorderPanel } from '../components/tracks/VideoRecorderPanel';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { showAppToast } from '../components/ui/AppToast';
 import { useIsPhone } from '../hooks/useIsPhone';
 import { isMobileRecordingEnabled } from '../recordings/mobileRecordingMath';
 import { getDeviceSyncStatus } from '../sync/syncApi';
+import { usePlayAlongRecorder } from '../tracks/usePlayAlongRecorder';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from '../components/rig/RigBuilder.module.css';
 
@@ -103,8 +107,50 @@ export default function RigBuilderPage() {
   const [presetSheetOpen, setPresetSheetOpen] = useState(false);
   const [phoneRenameOpen, setPhoneRenameOpen] = useState(false);
   const [recordSetupOpen, setRecordSetupOpen] = useState(false);
+  const [isDesktopRecorderOpen, setIsDesktopRecorderOpen] = useState(false);
   const [isPresetBusy, setIsPresetBusy] = useState(false);
   const presetBusyRef = useRef(false);
+
+  const activeRigDisplayName = activeSavedRig?.name ?? rigNameDraft;
+  const ensureDesktopLiveRigRunning = useCallback(async (): Promise<boolean> => {
+    if (!isTauriRuntime()) return false;
+    const engine = getSharedNativeLiveRig();
+    const before = engine.getSnapshot();
+    if (before.status === 'live') return true;
+    try {
+      await engine.start(data.pedalboard);
+    } catch {
+      return false;
+    }
+    return engine.getSnapshot().status === 'live';
+  }, [data.pedalboard]);
+
+  const desktopRecorder = usePlayAlongRecorder({
+    isEnabled: !mobileRecordingEnabled && isDesktopRecorderOpen,
+    songTitle: activeRigDisplayName || 'Guitar Rig Session',
+    hasBackingTrack: false,
+    activeRigName: activeRigDisplayName,
+    ensureLiveRigRunning: ensureDesktopLiveRigRunning,
+  });
+  const isDesktopRecorderRecording = desktopRecorder.status === 'recording';
+  const isDesktopRecorderBusy =
+    desktopRecorder.status === 'recording' || desktopRecorder.status === 'saving';
+
+  const handleToggleDesktopRecorder = useCallback(() => {
+    if (isDesktopRecorderBusy) return;
+    if (isDesktopRecorderOpen) {
+      desktopRecorder.resetPreview();
+      setIsDesktopRecorderOpen(false);
+    } else {
+      setIsDesktopRecorderOpen(true);
+    }
+  }, [desktopRecorder, isDesktopRecorderBusy, isDesktopRecorderOpen]);
+
+  const handleCloseDesktopRecorder = useCallback(() => {
+    if (isDesktopRecorderBusy) return;
+    desktopRecorder.resetPreview();
+    setIsDesktopRecorderOpen(false);
+  }, [desktopRecorder, isDesktopRecorderBusy]);
 
   if (trackedRigId !== activeSavedRigId) {
     setTrackedRigId(activeSavedRigId);
@@ -509,9 +555,60 @@ export default function RigBuilderPage() {
                       : 'Record'}
               </Button>
             )}
+            {!mobileRecordingEnabled && (
+              <Button
+                variant={
+                  isDesktopRecorderRecording
+                    ? 'danger'
+                    : isDesktopRecorderOpen
+                      ? 'primary'
+                      : 'secondary'
+                }
+                size="sm"
+                icon={
+                  isDesktopRecorderRecording
+                    ? 'radio_button_checked'
+                    : desktopRecorder.recordingMode === 'audio'
+                      ? 'mic'
+                      : 'videocam'
+                }
+                className="mono-tabular"
+                disabled={isDesktopRecorderBusy}
+                aria-expanded={isDesktopRecorderOpen}
+                title={
+                  isDesktopRecorderOpen
+                    ? 'Close audio and video recorder'
+                    : 'Open audio and video recorder'
+                }
+                onClick={handleToggleDesktopRecorder}
+              >
+                {desktopRecorder.status === 'saving' ? (
+                  'Saving…'
+                ) : isDesktopRecorderRecording ? (
+                  <RecorderElapsedText
+                    getElapsedSec={desktopRecorder.getElapsedSec}
+                    subscribeElapsed={desktopRecorder.subscribeElapsed}
+                    prefix="REC "
+                  />
+                ) : (
+                  'Record'
+                )}
+              </Button>
+            )}
           </div>
         }
       />
+
+      {!mobileRecordingEnabled && isDesktopRecorderOpen && (
+        <section aria-label="Rig recording studio">
+          <VideoRecorderPanel
+            recorder={desktopRecorder}
+            hasBackingTrack={false}
+            layout="wide"
+            onClose={handleCloseDesktopRecorder}
+          />
+        </section>
+      )}
 
       <LiveInputPanel board={data.pedalboard} />
 

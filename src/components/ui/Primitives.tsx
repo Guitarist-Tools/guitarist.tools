@@ -103,17 +103,20 @@ export function SegmentedControl<T extends string>({
   onChange,
   ariaLabel,
   ariaDescribedBy,
+  disabled = false,
 }: {
   options: readonly SegmentedOption<T>[];
   value: T;
   onChange: (next: T) => void;
   ariaLabel: string;
   ariaDescribedBy?: string;
+  disabled?: boolean;
 }) {
   const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeIndex = Math.max(0, options.findIndex((o) => o.value === value));
 
   const moveFocus = (nextIdx: number) => {
+    if (disabled) return;
     const wrapped = ((nextIdx % options.length) + options.length) % options.length;
     const target = options[wrapped];
     if (!target) return;
@@ -122,7 +125,13 @@ export function SegmentedControl<T extends string>({
   };
 
   return (
-    <div className={styles.segmented} role="radiogroup" aria-label={ariaLabel} aria-describedby={ariaDescribedBy}>
+    <div
+      className={styles.segmented}
+      role="radiogroup"
+      aria-label={ariaLabel}
+      aria-describedby={ariaDescribedBy}
+      aria-disabled={disabled || undefined}
+    >
       {options.map((opt, idx) => {
         const isActive = opt.value === value;
         return (
@@ -133,11 +142,15 @@ export function SegmentedControl<T extends string>({
             }}
             type="button"
             role="radio"
+            disabled={disabled}
             aria-checked={isActive}
-            tabIndex={idx === activeIndex ? 0 : -1}
+            tabIndex={disabled ? -1 : idx === activeIndex ? 0 : -1}
             className={`${styles.segmentBtn} ${isActive ? styles.segmentActive : ''}`}
-            onClick={() => onChange(opt.value)}
+            onClick={() => {
+              if (!disabled) onChange(opt.value);
+            }}
             onKeyDown={(e) => {
+              if (disabled) return;
               if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
                 e.preventDefault();
                 moveFocus(idx + 1);

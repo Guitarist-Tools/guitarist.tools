@@ -40,6 +40,9 @@ describe('recordingUtils', () => {
     expect(buildRecordingFilename('   ...   ', 'webm', fixedDate)).toBe(
       'Guitar Play-Along - 2026-11-30 19-05-09.webm',
     );
+    expect(buildRecordingFilename('5150 Lead NAM', 'wav', fixedDate)).toBe(
+      '5150 Lead NAM - 2026-11-30 19-05-09.wav',
+    );
   });
 
   it('formats recording durations into MM:SS and H:MM:SS', () => {

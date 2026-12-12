@@ -9,6 +9,7 @@ import {
   formatRecordingDuration,
   RECORDING_CHANNEL_OPTIONS,
   type RecordingChannelMode,
+  type RecordingMediaMode,
 } from '../../tracks/recordingUtils';
 import type {
   PlayAlongRecorderController,
@@ -16,13 +17,22 @@ import type {
   RecorderMeterListener,
   RecorderMeterSnapshot,
 } from '../../tracks/usePlayAlongRecorder';
-import { Badge, Button, Card } from '../ui/Primitives';
+import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import styles from './VideoRecorderPanel.module.css';
 
 interface VideoRecorderPanelProps {
   readonly recorder: PlayAlongRecorderController;
   readonly onClose: () => void;
+  /** False in Rig Builder (hides backing-track meter, mix balance, and song sync controls). */
+  readonly hasBackingTrack?: boolean;
+  /** 'side' for Songs right-hand split; 'wide' for Rig Builder top dock under header buttons. */
+  readonly layout?: 'side' | 'wide';
 }
+
+const RECORDING_MODE_OPTIONS = [
+  { value: 'video' as const, label: 'Audio + Video' },
+  { value: 'audio' as const, label: 'Audio Only' },
+];
 
 type WebkitPipVideo = HTMLVideoElement & {
   webkitSupportsPresentationMode?: (mode: string) => boolean;
@@ -83,13 +93,15 @@ export const RecorderElapsedText = memo(function RecorderElapsedText({
   );
 });
 
-/** Zero-re-render compositor-only (`scaleX`) dual loudness meter driven via `subscribeMeters`. */
+/** Zero-re-render compositor-only (`scaleX`) loudness meter(s) driven via `subscribeMeters`. */
 const RecorderDualMeters = memo(function RecorderDualMeters({
   getMeterSnapshot,
   subscribeMeters,
+  showTrackMeter = true,
 }: {
   readonly getMeterSnapshot: () => RecorderMeterSnapshot;
   readonly subscribeMeters: (listener: RecorderMeterListener) => () => void;
+  readonly showTrackMeter?: boolean;
 }) {
   const guitarFillRef = useRef<HTMLDivElement | null>(null);
   const trackFillRef = useRef<HTMLDivElement | null>(null);
@@ -135,15 +147,17 @@ const RecorderDualMeters = memo(function RecorderDualMeters({
         </span>
       </div>
 
-      <div className={styles.meterRow}>
-        <span className={styles.meterLabel}>TRACK</span>
-        <div className={styles.meterTrack}>
-          <div ref={trackFillRef} className={`${styles.meterFill} ${styles.meterFillTrack}`} />
+      {showTrackMeter && (
+        <div className={styles.meterRow}>
+          <span className={styles.meterLabel}>TRACK</span>
+          <div className={styles.meterTrack}>
+            <div ref={trackFillRef} className={`${styles.meterFill} ${styles.meterFillTrack}`} />
+          </div>
+          <span ref={trackDbRef} className={styles.meterPct}>
+            -- dB
+          </span>
         </div>
-        <span ref={trackDbRef} className={styles.meterPct}>
-          -- dB
-        </span>
-      </div>
+      )}
     </>
   );
 });
@@ -168,7 +182,7 @@ const RecorderPipGuitarMeter = memo(function RecorderPipGuitarMeter({
   }, [getMeterSnapshot, subscribeMeters]);
 
   return (
-    <div className={styles.pipMeterCompact} aria-label="Guitar input level">
+    <div className={styles.pipMeterCompact} aria-hidden="true">
       <div ref={fillRef} className={styles.meterFill} />
     </div>
   );
@@ -177,6 +191,8 @@ const RecorderPipGuitarMeter = memo(function RecorderPipGuitarMeter({
 export const VideoRecorderPanel = memo(function VideoRecorderPanel({
   recorder,
   onClose,
+  hasBackingTrack = recorder.hasBackingTrack,
+  layout = 'side',
 }: VideoRecorderPanelProps) {
   const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -189,6 +205,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
   const backingGainId = useId();
   const syncOffsetId = useId();
 
+  const isAudioOnly = recorder.recordingMode === 'audio';
+  const isWide = layout === 'wide';
   const isRecording = recorder.status === 'recording';
   const isSaving = recorder.status === 'saving';
   const isBusy = isRecording || isSaving;
@@ -196,8 +214,25 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
   const isCalibrating =
     recorder.calibration.phase === 'count-in' || recorder.calibration.phase === 'listening';
   const isAutoBalancing = recorder.autoBalance.phase === 'listening';
+  const activeFloatingPip = !isAudioOnly && isFloatingPip;
+  const targetDir = isAudioOnly ? recorder.musicDir : recorder.moviesDir;
+  const isModeSwitchDisabled = isBusy || isCalibrating || isAutoBalancing;
+  const hasAudioInputError =
+    isAudioOnly && !recorder.isAudioInputArmed && Boolean(recorder.error);
+
+  const handleRecordingModeChange = useCallback(
+    (nextMode: RecordingMediaMode) => {
+      if (isModeSwitchDisabled) return;
+      if (nextMode === 'audio') {
+        setIsFloatingPip(false);
+      }
+      recorder.setRecordingMode(nextMode);
+    },
+    [isModeSwitchDisabled, recorder],
+  );
 
   useEffect(() => {
+    if (isAudioOnly) return;
     const videoEl = videoRef.current;
     if (!videoEl) return;
     // Keep preview element strictly muted before attaching srcObject so macOS WKWebView never
@@ -212,7 +247,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
     return () => {
       videoEl.srcObject = null;
     };
-  }, [recorder.previewStream, isFloatingPip]);
+  }, [isAudioOnly, recorder.previewStream, activeFloatingPip]);
 
   const handleToggleNativePip = useCallback(async () => {
     const videoEl = videoRef.current;
@@ -276,7 +311,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
 
       <div className={styles.previewOverlayTop}>
         {isRecording ? (
-          <span className={styles.recBadge} role="status" aria-live="polite">
+          <span className={styles.recBadge} role="timer" aria-live="off">
             <span className={styles.recDot} aria-hidden="true" />
             <RecorderElapsedText
               getElapsedSec={recorder.getElapsedSec}
@@ -292,6 +327,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
           <button
             type="button"
             className={styles.overlayIconBtn}
+            disabled={!recorder.previewStream}
             aria-pressed={recorder.mirrorPreview}
             aria-label="Mirror live video preview"
             title="Mirror live preview only (saved video stays unmirrored)"
@@ -305,9 +341,10 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
           <button
             type="button"
             className={styles.overlayIconBtn}
+            disabled={!recorder.previewStream && !compactFloating}
             aria-pressed={compactFloating}
-            aria-label={compactFloating ? 'Dock video back into right panel' : 'Float as Picture-in-Picture'}
-            title={compactFloating ? 'Dock video back into right panel' : 'Float as Picture-in-Picture'}
+            aria-label={compactFloating ? 'Dock video back into panel' : 'Float as Picture-in-Picture'}
+            title={compactFloating ? 'Dock video back into panel' : 'Float as Picture-in-Picture'}
             onClick={() => setIsFloatingPip((prev) => !prev)}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
@@ -324,8 +361,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               onClick={() => {
                 if (canUseNativePip(videoRef.current)) {
                   void handleToggleNativePip();
-                } else {
-                  setIsFloatingPip((prev) => !prev);
+                } else if (!compactFloating) {
+                  setIsFloatingPip(true);
                 }
               }}
             >
@@ -339,17 +376,504 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
     </div>
   );
 
+  const primaryColumn = (
+    <div className={styles.bodyPrimaryCol}>
+      {isAudioOnly ? (
+        <div
+          className={`${styles.audioOnlyStrip} ${isRecording ? styles.audioOnlyStripRecording : ''}`}
+          role={isRecording ? 'timer' : undefined}
+          aria-live={isRecording ? 'off' : undefined}
+        >
+          <span className={styles.audioOnlyLead}>
+            {isRecording ? (
+              <>
+                <span className={styles.audioOnlyRecDot} aria-hidden="true" />
+                <RecorderElapsedText
+                  getElapsedSec={recorder.getElapsedSec}
+                  subscribeElapsed={recorder.subscribeElapsed}
+                  prefix="REC "
+                  suffix=" · 24-bit WAV"
+                />
+              </>
+            ) : (
+              <>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  mic
+                </span>
+                <span>Audio-only · Camera off · 24-bit WAV</span>
+              </>
+            )}
+          </span>
+          {hasBackingTrack && <span className={styles.audioOnlyTag}>Song Synced</span>}
+        </div>
+      ) : activeFloatingPip ? (
+        <div className={styles.pipCollapsedStrip}>
+          <span className={styles.toggleHintInline}>
+            Video is floating in Picture-in-Picture mode.
+          </span>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="pip_exit"
+            onClick={() => setIsFloatingPip(false)}
+          >
+            Dock Here
+          </Button>
+        </div>
+      ) : (
+        <div className={styles.previewColumn}>{renderVideoBox(false)}</div>
+      )}
+
+      <div
+        className={styles.metersCard}
+        role="group"
+        aria-label={
+          hasBackingTrack
+            ? 'Live recorded guitar and track loudness meters'
+            : 'Live recorded guitar loudness meter'
+        }
+      >
+        <RecorderDualMeters
+          getMeterSnapshot={recorder.getMeterSnapshot}
+          subscribeMeters={recorder.subscribeMeters}
+          showTrackMeter={hasBackingTrack}
+        />
+
+        {hasBackingTrack ? (
+          <div
+            className={[
+              styles.balanceBanner,
+              suggestion
+                ? suggestion.status === 'balanced'
+                  ? styles.balanceBannerOk
+                  : styles.balanceBannerWarn
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            role="status"
+            aria-live="polite"
+          >
+            <span
+              className={styles.balanceSummary}
+              title={
+                !recorder.isAudioInputArmed
+                  ? 'Guitar audio input waits until playback pauses or Record is pressed so macOS CoreAudio never interrupts active song playback.'
+                  : suggestion?.summary ??
+                    'Play along with the track to observe live guitar vs. track balance'
+              }
+            >
+              {!recorder.isAudioInputArmed
+                ? recorder.isArmingAudio
+                  ? 'Connecting guitar input…'
+                  : 'Input arms on pause or Record'
+                : suggestion
+                  ? suggestion.status === 'balanced'
+                    ? `Balanced (${suggestion.currentDiffDb >= 0 ? '+' : ''}${suggestion.currentDiffDb.toFixed(1)} dB)`
+                    : suggestion.status === 'guitar-loud'
+                      ? `Guitar +${suggestion.currentDiffDb.toFixed(1)} dB louder`
+                      : `Guitar ${suggestion.currentDiffDb.toFixed(1)} dB quieter`
+                  : 'Play along to check mix balance…'}
+            </span>
+            {!recorder.isAudioInputArmed && isReady && !recorder.isArmingAudio && (
+              <button
+                type="button"
+                className={styles.balanceApplyBtn}
+                onClick={() => void recorder.armAudioInput()}
+              >
+                Arm Now
+              </button>
+            )}
+            {recorder.isAudioInputArmed && suggestion && suggestion.status !== 'balanced' && (
+              <button
+                type="button"
+                className={styles.balanceApplyBtn}
+                onClick={recorder.applyBalanceSuggestion}
+              >
+                Apply {Math.round(suggestion.recommendedGuitarGain * 100)}% /{' '}
+                {Math.round(suggestion.recommendedBackingGain * 100)}%
+              </button>
+            )}
+          </div>
+        ) : (
+          <div
+            className={`${styles.balanceBanner} ${recorder.isAudioInputArmed ? styles.balanceBannerOk : ''}`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className={styles.balanceSummary}>
+              {!recorder.isAudioInputArmed
+                ? recorder.isArmingAudio
+                  ? 'Connecting guitar input…'
+                  : recorder.isLiveRigInput
+                    ? 'Live Rig will auto-arm on Record'
+                    : 'Input arms on Record'
+                : recorder.isLiveRigInput
+                  ? 'Capturing processed Live Rig output'
+                  : 'Direct audio input armed'}
+            </span>
+            {!recorder.isAudioInputArmed && isReady && !recorder.isArmingAudio && (
+              <button
+                type="button"
+                className={styles.balanceApplyBtn}
+                onClick={() => void recorder.armAudioInput()}
+              >
+                Arm Now
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <Button
+        variant={isRecording ? 'danger' : 'primary'}
+        size="md"
+        icon={
+          isSaving
+            ? 'progress_activity'
+            : isRecording
+              ? 'stop_circle'
+              : 'fiber_manual_record'
+        }
+        disabled={isSaving || isCalibrating || isAutoBalancing || (!isReady && !isRecording)}
+        className={styles.recordActionBtn}
+        onClick={() => {
+          if (isRecording) {
+            void recorder.stopRecording();
+          } else {
+            void recorder.startRecording();
+          }
+        }}
+      >
+        {isSaving ? (
+          isAudioOnly ? (
+            'Saving Audio…'
+          ) : (
+            'Saving Video…'
+          )
+        ) : isRecording ? (
+          <RecorderElapsedText
+            getElapsedSec={recorder.getElapsedSec}
+            subscribeElapsed={recorder.subscribeElapsed}
+            prefix="Stop & Save ("
+            suffix=")"
+          />
+        ) : (
+          'Start Recording'
+        )}
+      </Button>
+    </div>
+  );
+
+  const secondaryColumn = (
+    <div className={styles.bodySecondaryCol}>
+      {hasBackingTrack ? (
+        <div className={styles.syncBox}>
+          <div className={styles.syncHeaderRow}>
+            <span className={styles.fieldLabel}>Recorded Mix Balance</span>
+            <Button
+              variant={isAutoBalancing ? 'danger' : 'secondary'}
+              size="sm"
+              icon={isAutoBalancing ? 'close' : 'graphic_eq'}
+              disabled={isBusy || isCalibrating || (!isReady && !isAutoBalancing)}
+              title="Observe live guitar & track loudness for 5 seconds and balance automatically — no headphone monitoring needed"
+              onClick={() => {
+                if (isAutoBalancing) {
+                  recorder.cancelAutoBalance();
+                } else {
+                  void recorder.runAutoBalance();
+                }
+              }}
+            >
+              {isAutoBalancing
+                ? `Cancel (${recorder.autoBalance.secondsLeft}s)`
+                : 'Auto-Balance (5s)'}
+            </Button>
+          </div>
+
+          <div className={styles.slidersGrid}>
+            <div className={styles.fieldGroup}>
+              <div className={styles.fieldLabelRow}>
+                <label htmlFor={guitarGainId} className={styles.fieldLabel}>
+                  Recorded Guitar
+                </label>
+                <span className={styles.fieldValue}>
+                  {Math.round(recorder.guitarGain * 100)}%
+                </span>
+              </div>
+              <input
+                id={guitarGainId}
+                type="range"
+                min={0}
+                max={1.5}
+                step={0.02}
+                value={recorder.guitarGain}
+                aria-valuetext={`${Math.round(recorder.guitarGain * 100)} percent`}
+                className={styles.slider}
+                onChange={(e) => recorder.setGuitarGain(Number(e.target.value))}
+              />
+            </div>
+
+            <div className={styles.fieldGroup}>
+              <div className={styles.fieldLabelRow}>
+                <label htmlFor={backingGainId} className={styles.fieldLabel}>
+                  Recorded Track
+                </label>
+                <span className={styles.fieldValue}>
+                  {Math.round(recorder.backingGain * 100)}%
+                </span>
+              </div>
+              <input
+                id={backingGainId}
+                type="range"
+                min={0}
+                max={1.5}
+                step={0.02}
+                value={recorder.backingGain}
+                aria-valuetext={`${Math.round(recorder.backingGain * 100)} percent`}
+                className={styles.slider}
+                onChange={(e) => recorder.setBackingGain(Number(e.target.value))}
+              />
+            </div>
+          </div>
+
+          <span className={styles.syncHint}>
+            Compares live guitar &amp; track loudness with zero headphone monitoring; saved
+            automatically.
+          </span>
+
+          {recorder.autoBalance.message && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={[
+                styles.calibrationStatus,
+                recorder.autoBalance.phase === 'done' ? styles.calibrationDone : '',
+                recorder.autoBalance.phase === 'failed' ? styles.calibrationFailed : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            >
+              {recorder.autoBalance.message}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className={styles.syncBox}>
+          <div className={styles.fieldGroup}>
+            <div className={styles.fieldLabelRow}>
+              <label htmlFor={guitarGainId} className={styles.fieldLabel}>
+                Recorded Guitar Level
+              </label>
+              <span className={styles.fieldValue}>
+                {Math.round(recorder.guitarGain * 100)}%
+              </span>
+            </div>
+            <input
+              id={guitarGainId}
+              type="range"
+              min={0}
+              max={1.5}
+              step={0.02}
+              value={recorder.guitarGain}
+              aria-valuetext={`${Math.round(recorder.guitarGain * 100)} percent`}
+              className={styles.slider}
+              onChange={(e) => recorder.setGuitarGain(Number(e.target.value))}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className={styles.controlsColumn}>
+        {!isAudioOnly && (
+          <div className={styles.fieldGroup}>
+            <label htmlFor={cameraSelectId} className={styles.fieldLabel}>
+              Camera
+            </label>
+            <select
+              id={cameraSelectId}
+              className={styles.select}
+              value={recorder.selectedCameraId}
+              disabled={isBusy || isCalibrating || isAutoBalancing || recorder.cameras.length === 0}
+              onChange={(e) => recorder.setSelectedCameraId(e.target.value)}
+            >
+              {recorder.cameras.length === 0 ? (
+                <option value="">Detecting cameras…</option>
+              ) : (
+                recorder.cameras.map((cam) => (
+                  <option key={cam.deviceId} value={cam.deviceId}>
+                    {cam.label}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+        )}
+
+        <div className={styles.fieldGroup}>
+          <div className={styles.fieldLabelRow}>
+            <label htmlFor={audioSelectId} className={styles.fieldLabel}>
+              Guitar Audio Input
+            </label>
+            <span className={styles.fieldValue}>
+              {recorder.isLiveRigInput ? '2ch wet stereo' : `${recorder.detectedChannels}ch raw`}
+            </span>
+          </div>
+          <select
+            id={audioSelectId}
+            className={styles.select}
+            value={recorder.selectedAudioId}
+            disabled={
+              isBusy || isCalibrating || isAutoBalancing || recorder.audioInputs.length === 0
+            }
+            onChange={(e) => recorder.setSelectedAudioId(e.target.value)}
+          >
+            {recorder.audioInputs.length === 0 ? (
+              <option value="">Detecting inputs…</option>
+            ) : (
+              recorder.audioInputs.map((dev) => (
+                <option key={dev.deviceId} value={dev.deviceId}>
+                  {dev.label}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+
+        {!recorder.isLiveRigInput && (
+          <div className={styles.fieldGroup}>
+            <label htmlFor={channelSelectId} className={styles.fieldLabel}>
+              Input Channels
+            </label>
+            <select
+              id={channelSelectId}
+              className={styles.select}
+              value={recorder.channelMode}
+              disabled={isBusy || isCalibrating || isAutoBalancing}
+              onChange={(e) =>
+                recorder.setChannelMode(e.target.value as RecordingChannelMode)
+              }
+            >
+              {RECORDING_CHANNEL_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {hasBackingTrack && (
+          <div className={styles.syncBox}>
+            <div className={styles.syncHeaderRow}>
+              <label htmlFor={syncOffsetId} className={styles.fieldLabel}>
+                Guitar Audio Sync: <strong>{recorder.syncCompensationMs} ms</strong>
+              </label>
+              <Button
+                variant={isCalibrating ? 'danger' : 'secondary'}
+                size="sm"
+                icon={isCalibrating ? 'close' : 'tune'}
+                disabled={isBusy || isAutoBalancing || (!isReady && !isCalibrating)}
+                onClick={() => {
+                  if (isCalibrating) {
+                    recorder.cancelSyncCalibration();
+                  } else {
+                    void recorder.runSyncCalibration();
+                  }
+                }}
+              >
+                {isCalibrating ? 'Cancel' : 'Auto-Calibrate (4 beats)'}
+              </Button>
+            </div>
+            <input
+              id={syncOffsetId}
+              type="range"
+              min={MIN_SYNC_COMPENSATION_MS}
+              max={MAX_SYNC_COMPENSATION_MS}
+              step={5}
+              value={recorder.syncCompensationMs}
+              aria-valuetext={`${recorder.syncCompensationMs} milliseconds`}
+              disabled={isCalibrating}
+              className={styles.slider}
+              onChange={(e) => recorder.setSyncCompensationMs(Number(e.target.value))}
+            />
+            <span className={styles.syncHint}>
+              {t('songs.monitorVideo')}
+            </span>
+            {recorder.calibration.message && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={[
+                  styles.calibrationStatus,
+                  recorder.calibration.phase === 'done' ? styles.calibrationDone : '',
+                  recorder.calibration.phase === 'failed' ? styles.calibrationFailed : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                {recorder.calibration.message}
+              </div>
+            )}
+          </div>
+        )}
+
+        {(hasBackingTrack || !recorder.isLiveRigInput) && (
+          <div className={styles.togglesList}>
+            {hasBackingTrack && (
+              <label className={styles.toggleRow}>
+                <input
+                  type="checkbox"
+                  className={styles.toggleCheckbox}
+                  checked={recorder.syncWithPlayback}
+                  onChange={(e) => recorder.setSyncWithPlayback(e.target.checked)}
+                />
+                <span>Sync with Track Playback</span>
+              </label>
+            )}
+
+            {!recorder.isLiveRigInput && (
+              <label
+                className={styles.toggleRow}
+                title={t('songs.monitorHeadphones')}
+              >
+                <input
+                  type="checkbox"
+                  className={styles.toggleCheckbox}
+                  checked={recorder.monitorGuitar}
+                  onChange={(e) => recorder.setMonitorGuitar(e.target.checked)}
+                />
+                <span>Monitor Guitar in Headphones</span>
+                <span className={styles.toggleHintInline}>(off for AM4)</span>
+              </label>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <>
-      <Card className={`${styles.panel} ${isRecording ? styles.panelRecording : ''}`}>
+      <Card
+        className={`${styles.panel} ${isWide ? styles.panelWide : ''} ${isRecording ? styles.panelRecording : ''}`}
+      >
         <div className={styles.panelHeader}>
           <div className={styles.headerTitleGroup}>
             <span className={`material-symbols-outlined ${styles.titleIcon}`} aria-hidden="true">
-              videocam
+              {isAudioOnly ? 'mic' : 'videocam'}
             </span>
             <div className={styles.titleTextBlock}>
-              <h2 className={styles.heading}>Record Video</h2>
-              <Badge tone={isRecording ? 'danger' : isSaving ? 'info' : 'neutral'}>
+              <h2 className={styles.heading}>{isAudioOnly ? 'Record Audio' : 'Record Video'}</h2>
+              <Badge
+                tone={
+                  isRecording || recorder.status === 'error' || hasAudioInputError
+                    ? 'danger'
+                    : isSaving
+                      ? 'info'
+                      : 'neutral'
+                }
+              >
                 {isRecording ? (
                   <RecorderElapsedText
                     getElapsedSec={recorder.getElapsedSec}
@@ -360,8 +884,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                   'Saving…'
                 ) : recorder.status === 'initializing' ? (
                   'Connecting…'
-                ) : recorder.status === 'error' ? (
-                  'Camera Error'
+                ) : recorder.status === 'error' || hasAudioInputError ? (
+                  isAudioOnly ? 'Needs Input' : 'Camera Error'
                 ) : (
                   'Ready'
                 )}
@@ -370,18 +894,29 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
           </div>
 
           <div className={styles.headerRight}>
-            <button
-              type="button"
-              className={`${styles.iconActionBtn} ${isFloatingPip ? styles.iconActionBtnActive : ''}`}
-              aria-pressed={isFloatingPip}
-              aria-label={isFloatingPip ? 'Dock video in right panel' : 'Float video as Picture-in-Picture'}
-              title={isFloatingPip ? 'Dock video in right panel' : 'Float as Picture-in-Picture'}
-              onClick={() => setIsFloatingPip((prev) => !prev)}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                {isFloatingPip ? 'pip_exit' : 'picture_in_picture_alt'}
-              </span>
-            </button>
+            {!isAudioOnly && (
+              <button
+                type="button"
+                className={`${styles.iconActionBtn} ${activeFloatingPip ? styles.iconActionBtnActive : ''}`}
+                disabled={!recorder.previewStream && !activeFloatingPip}
+                aria-pressed={activeFloatingPip}
+                aria-label={
+                  activeFloatingPip
+                    ? 'Dock video in panel'
+                    : 'Float video as Picture-in-Picture'
+                }
+                title={
+                  activeFloatingPip
+                    ? 'Dock video in panel'
+                    : 'Float as Picture-in-Picture'
+                }
+                onClick={() => setIsFloatingPip((prev) => !prev)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {activeFloatingPip ? 'pip_exit' : 'picture_in_picture_alt'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               className={styles.iconActionBtn}
@@ -398,8 +933,8 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
               type="button"
               className={styles.iconActionBtn}
               disabled={isBusy}
-              aria-label="Close video recorder panel"
-              title={isBusy ? 'Stop recording before closing' : 'Close video panel'}
+              aria-label="Close recorder panel"
+              title={isBusy ? 'Stop recording before closing' : 'Close recorder panel'}
               onClick={() => {
                 setIsFloatingPip(false);
                 onClose();
@@ -412,12 +947,22 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
           </div>
         </div>
 
-        {recorder.moviesDir && (
+        <div className={styles.modeSwitchRow}>
+          <SegmentedControl
+            options={RECORDING_MODE_OPTIONS}
+            value={recorder.recordingMode}
+            onChange={handleRecordingModeChange}
+            ariaLabel="Recording mode"
+            disabled={isModeSwitchDisabled}
+          />
+        </div>
+
+        {targetDir && (
           <span
             className={styles.destinationHint}
-            title={`Automatically saves recordings to ${recorder.moviesDir}`}
+            title={`Automatically saves recordings to ${targetDir}`}
           >
-            Auto-saves to {recorder.moviesDir}
+            Auto-saves {isAudioOnly ? 'lossless WAV' : 'video'} to {targetDir}
           </span>
         )}
 
@@ -430,402 +975,46 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
           </div>
         )}
 
-        <div className={styles.bodyStack}>
-          {isFloatingPip ? (
-            <div className={styles.pipCollapsedStrip}>
-              <span className={styles.toggleHintInline}>
-                Video is floating in Picture-in-Picture mode.
+        <div className={`${styles.bodyStack} ${isWide ? styles.bodyStackWide : ''}`}>
+          {primaryColumn}
+          {secondaryColumn}
+        </div>
+
+        {recorder.lastSaved && (
+          <div role="status" aria-live="polite" className={styles.savedBanner}>
+            <div className={styles.savedInfo}>
+              <span
+                className={`material-symbols-outlined ${styles.savedIcon}`}
+                aria-hidden="true"
+              >
+                check_circle
               </span>
+              <div className={styles.savedText}>
+                <span className={styles.savedFileName}>{recorder.lastSaved.fileName}</span>
+                <span className={styles.savedMeta}>
+                  {formatStorageBytes(recorder.lastSaved.bytesWritten)} ·{' '}
+                  {recorder.lastSaved.savedToMovies
+                    ? `Saved to ${recorder.lastSaved.path}`
+                    : 'Downloaded via browser'}
+                </span>
+              </div>
+            </div>
+
+            {recorder.lastSaved.savedToMovies && (
               <Button
                 variant="secondary"
                 size="sm"
-                icon="pip_exit"
-                onClick={() => setIsFloatingPip(false)}
+                icon="folder_open"
+                onClick={() => void recorder.revealLastSaved()}
               >
-                Dock Here
+                Show in Finder
               </Button>
-            </div>
-          ) : (
-            <div className={styles.previewColumn}>{renderVideoBox(false)}</div>
-          )}
-
-          <div className={styles.metersCard} aria-label="Live recorded guitar and track loudness meters">
-            <RecorderDualMeters
-              getMeterSnapshot={recorder.getMeterSnapshot}
-              subscribeMeters={recorder.subscribeMeters}
-            />
-
-            <div
-              className={[
-                styles.balanceBanner,
-                suggestion
-                  ? suggestion.status === 'balanced'
-                    ? styles.balanceBannerOk
-                    : styles.balanceBannerWarn
-                  : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              role="status"
-              aria-live="polite"
-            >
-              <span
-                className={styles.balanceSummary}
-                title={
-                  !recorder.isAudioInputArmed
-                    ? 'Guitar audio input waits until playback pauses or Record is pressed so macOS CoreAudio never interrupts active song playback.'
-                    : suggestion?.summary ??
-                      'Play along with the track to observe live guitar vs. track balance'
-                }
-              >
-                {!recorder.isAudioInputArmed
-                  ? recorder.isArmingAudio
-                    ? 'Connecting guitar input…'
-                    : 'Input arms on pause or Record'
-                  : suggestion
-                    ? suggestion.status === 'balanced'
-                      ? `Balanced (${suggestion.currentDiffDb >= 0 ? '+' : ''}${suggestion.currentDiffDb.toFixed(1)} dB)`
-                      : suggestion.status === 'guitar-loud'
-                        ? `Guitar +${suggestion.currentDiffDb.toFixed(1)} dB louder`
-                        : `Guitar ${suggestion.currentDiffDb.toFixed(1)} dB quieter`
-                    : 'Play along to check mix balance…'}
-              </span>
-              {!recorder.isAudioInputArmed && isReady && !recorder.isArmingAudio && (
-                <button
-                  type="button"
-                  className={styles.balanceApplyBtn}
-                  onClick={() => void recorder.armAudioInput()}
-                >
-                  Arm Now
-                </button>
-              )}
-              {recorder.isAudioInputArmed && suggestion && suggestion.status !== 'balanced' && (
-                <button
-                  type="button"
-                  className={styles.balanceApplyBtn}
-                  onClick={recorder.applyBalanceSuggestion}
-                >
-                  Apply {Math.round(suggestion.recommendedGuitarGain * 100)}% /{' '}
-                  {Math.round(suggestion.recommendedBackingGain * 100)}%
-                </button>
-              )}
-            </div>
-          </div>
-
-          <Button
-            variant={isRecording ? 'danger' : 'primary'}
-            size="md"
-            icon={
-              isSaving
-                ? 'progress_activity'
-                : isRecording
-                  ? 'stop_circle'
-                  : 'fiber_manual_record'
-            }
-            disabled={isSaving || isCalibrating || isAutoBalancing || (!isReady && !isRecording)}
-            className={styles.recordActionBtn}
-            onClick={() => {
-              if (isRecording) {
-                void recorder.stopRecording();
-              } else {
-                void recorder.startRecording();
-              }
-            }}
-          >
-            {isSaving ? (
-              'Saving Video…'
-            ) : isRecording ? (
-              <RecorderElapsedText
-                getElapsedSec={recorder.getElapsedSec}
-                subscribeElapsed={recorder.subscribeElapsed}
-                prefix="Stop & Save ("
-                suffix=")"
-              />
-            ) : (
-              'Start Recording'
-            )}
-          </Button>
-
-          <div className={styles.syncBox}>
-            <div className={styles.syncHeaderRow}>
-              <span className={styles.fieldLabel}>Recorded Mix Balance</span>
-              <Button
-                variant={isAutoBalancing ? 'danger' : 'secondary'}
-                size="sm"
-                icon={isAutoBalancing ? 'close' : 'graphic_eq'}
-                disabled={isBusy || isCalibrating || (!isReady && !isAutoBalancing)}
-                title="Observe live guitar & track loudness for 5 seconds and balance automatically — no headphone monitoring needed"
-                onClick={() => {
-                  if (isAutoBalancing) {
-                    recorder.cancelAutoBalance();
-                  } else {
-                    void recorder.runAutoBalance();
-                  }
-                }}
-              >
-                {isAutoBalancing
-                  ? `Cancel (${recorder.autoBalance.secondsLeft}s)`
-                  : 'Auto-Balance (5s)'}
-              </Button>
-            </div>
-
-            <div className={styles.slidersGrid}>
-              <div className={styles.fieldGroup}>
-                <div className={styles.fieldLabelRow}>
-                  <label htmlFor={guitarGainId} className={styles.fieldLabel}>
-                    Recorded Guitar
-                  </label>
-                  <span className={styles.fieldValue}>
-                    {Math.round(recorder.guitarGain * 100)}%
-                  </span>
-                </div>
-                <input
-                  id={guitarGainId}
-                  type="range"
-                  min={0}
-                  max={1.5}
-                  step={0.02}
-                  value={recorder.guitarGain}
-                  aria-valuetext={`${Math.round(recorder.guitarGain * 100)} percent`}
-                  className={styles.slider}
-                  onChange={(e) => recorder.setGuitarGain(Number(e.target.value))}
-                />
-              </div>
-
-              <div className={styles.fieldGroup}>
-                <div className={styles.fieldLabelRow}>
-                  <label htmlFor={backingGainId} className={styles.fieldLabel}>
-                    Recorded Track
-                  </label>
-                  <span className={styles.fieldValue}>
-                    {Math.round(recorder.backingGain * 100)}%
-                  </span>
-                </div>
-                <input
-                  id={backingGainId}
-                  type="range"
-                  min={0}
-                  max={1.5}
-                  step={0.02}
-                  value={recorder.backingGain}
-                  aria-valuetext={`${Math.round(recorder.backingGain * 100)} percent`}
-                  className={styles.slider}
-                  onChange={(e) => recorder.setBackingGain(Number(e.target.value))}
-                />
-              </div>
-            </div>
-
-            <span className={styles.syncHint}>
-              Compares live guitar &amp; track loudness with zero headphone monitoring; saved
-              automatically.
-            </span>
-
-            {recorder.autoBalance.message && (
-              <div
-                role="status"
-                aria-live="polite"
-                className={[
-                  styles.calibrationStatus,
-                  recorder.autoBalance.phase === 'done' ? styles.calibrationDone : '',
-                  recorder.autoBalance.phase === 'failed' ? styles.calibrationFailed : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                {recorder.autoBalance.message}
-              </div>
             )}
           </div>
-
-          <div className={styles.controlsColumn}>
-            <div className={styles.fieldGroup}>
-              <label htmlFor={cameraSelectId} className={styles.fieldLabel}>
-                Camera
-              </label>
-              <select
-                id={cameraSelectId}
-                className={styles.select}
-                value={recorder.selectedCameraId}
-                disabled={isBusy || isCalibrating || isAutoBalancing || recorder.cameras.length === 0}
-                onChange={(e) => recorder.setSelectedCameraId(e.target.value)}
-              >
-                {recorder.cameras.length === 0 ? (
-                  <option value="">Detecting cameras…</option>
-                ) : (
-                  recorder.cameras.map((cam) => (
-                    <option key={cam.deviceId} value={cam.deviceId}>
-                      {cam.label}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            <div className={styles.fieldGroup}>
-              <div className={styles.fieldLabelRow}>
-                <label htmlFor={audioSelectId} className={styles.fieldLabel}>
-                  Guitar Audio Input
-                </label>
-                <span className={styles.fieldValue}>{recorder.detectedChannels}ch raw</span>
-              </div>
-              <select
-                id={audioSelectId}
-                className={styles.select}
-                value={recorder.selectedAudioId}
-                disabled={
-                  isBusy || isCalibrating || isAutoBalancing || recorder.audioInputs.length === 0
-                }
-                onChange={(e) => recorder.setSelectedAudioId(e.target.value)}
-              >
-                {recorder.audioInputs.length === 0 ? (
-                  <option value="">Detecting inputs…</option>
-                ) : (
-                  recorder.audioInputs.map((dev) => (
-                    <option key={dev.deviceId} value={dev.deviceId}>
-                      {dev.label}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            <div className={styles.fieldGroup}>
-              <label htmlFor={channelSelectId} className={styles.fieldLabel}>
-                Input Channels
-              </label>
-              <select
-                id={channelSelectId}
-                className={styles.select}
-                value={recorder.channelMode}
-                disabled={isSaving}
-                onChange={(e) =>
-                  recorder.setChannelMode(e.target.value as RecordingChannelMode)
-                }
-              >
-                {RECORDING_CHANNEL_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className={styles.syncBox}>
-              <div className={styles.syncHeaderRow}>
-                <label htmlFor={syncOffsetId} className={styles.fieldLabel}>
-                  Guitar Audio Sync: <strong>{recorder.syncCompensationMs} ms</strong>
-                </label>
-                <Button
-                  variant={isCalibrating ? 'danger' : 'secondary'}
-                  size="sm"
-                  icon={isCalibrating ? 'close' : 'tune'}
-                  disabled={isBusy || isAutoBalancing || (!isReady && !isCalibrating)}
-                  onClick={() => {
-                    if (isCalibrating) {
-                      recorder.cancelSyncCalibration();
-                    } else {
-                      void recorder.runSyncCalibration();
-                    }
-                  }}
-                >
-                  {isCalibrating ? 'Cancel' : 'Auto-Calibrate (4 beats)'}
-                </Button>
-              </div>
-              <input
-                id={syncOffsetId}
-                type="range"
-                min={MIN_SYNC_COMPENSATION_MS}
-                max={MAX_SYNC_COMPENSATION_MS}
-                step={5}
-                value={recorder.syncCompensationMs}
-                aria-valuetext={`${recorder.syncCompensationMs} milliseconds`}
-                disabled={isCalibrating}
-                className={styles.slider}
-                onChange={(e) => recorder.setSyncCompensationMs(Number(e.target.value))}
-              />
-              <span className={styles.syncHint}>
-                {t('songs.monitorVideo')}
-              </span>
-              {recorder.calibration.message && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className={[
-                    styles.calibrationStatus,
-                    recorder.calibration.phase === 'done' ? styles.calibrationDone : '',
-                    recorder.calibration.phase === 'failed' ? styles.calibrationFailed : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  {recorder.calibration.message}
-                </div>
-              )}
-            </div>
-
-            <div className={styles.togglesList}>
-              <label className={styles.toggleRow}>
-                <input
-                  type="checkbox"
-                  className={styles.toggleCheckbox}
-                  checked={recorder.syncWithPlayback}
-                  onChange={(e) => recorder.setSyncWithPlayback(e.target.checked)}
-                />
-                <span>Sync with Track Playback</span>
-              </label>
-
-              <label
-                className={styles.toggleRow}
-                title={t('songs.monitorHeadphones')}
-              >
-                <input
-                  type="checkbox"
-                  className={styles.toggleCheckbox}
-                  checked={recorder.monitorGuitar}
-                  onChange={(e) => recorder.setMonitorGuitar(e.target.checked)}
-                />
-                <span>Monitor Guitar in Headphones</span>
-                <span className={styles.toggleHintInline}>(off for AM4)</span>
-              </label>
-            </div>
-          </div>
-
-          {recorder.lastSaved && (
-            <div role="status" aria-live="polite" className={styles.savedBanner}>
-              <div className={styles.savedInfo}>
-                <span
-                  className={`material-symbols-outlined ${styles.savedIcon}`}
-                  aria-hidden="true"
-                >
-                  check_circle
-                </span>
-                <div className={styles.savedText}>
-                  <span className={styles.savedFileName}>{recorder.lastSaved.fileName}</span>
-                  <span className={styles.savedMeta}>
-                    {formatStorageBytes(recorder.lastSaved.bytesWritten)} ·{' '}
-                    {recorder.lastSaved.savedToMovies
-                      ? `Saved to ${recorder.lastSaved.path}`
-                      : 'Downloaded via browser'}
-                  </span>
-                </div>
-              </div>
-
-              {recorder.lastSaved.savedToMovies && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="folder_open"
-                  onClick={() => void recorder.revealLastSaved()}
-                >
-                  Show in Finder
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
+        )}
       </Card>
 
-      {isFloatingPip && (
+      {activeFloatingPip && (
         <aside
           className={`${styles.pipFloating} ${isRecording ? styles.pipFloatingRecording : ''}`}
           aria-label="Picture-in-Picture camera preview"

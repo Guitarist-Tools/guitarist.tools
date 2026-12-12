@@ -24,6 +24,7 @@ use super::ring::SampleRing;
 const WAV_HEADER_LEN: usize = 44;
 const PCM24_MAX_VALUE: f32 = 8_388_607.0;
 const FRAME_RING_CAPACITY: usize = 393_216; // ~2.7s of 3-channel [L, R, DI] @ 48 kHz
+const WET_TAP_RING_CAPACITY: usize = 65_536; // ~680ms of interleaved stereo [L, R] @ 48 kHz
 const RECENT_PEAK_BARS: usize = 48;
 const FINAL_WAVEFORM_BINS: usize = 120;
 const RAW_PEAK_WINDOW_FRAMES: usize = 1024;
@@ -86,6 +87,9 @@ pub struct RigRecorder {
     dry_peak_bits: AtomicU32,
     clipped: AtomicBool,
     frame_ring: Arc<SampleRing>,
+    wet_tap_active: AtomicBool,
+    wet_tap_pushing: AtomicBool,
+    wet_tap_ring: Arc<SampleRing>,
     recent_peaks: Arc<Mutex<VecDeque<f32>>>,
     writer: Mutex<Option<ActiveWriter>>,
 }
@@ -108,6 +112,9 @@ impl RigRecorder {
             dry_peak_bits: AtomicU32::new(0),
             clipped: AtomicBool::new(false),
             frame_ring: SampleRing::new(FRAME_RING_CAPACITY),
+            wet_tap_active: AtomicBool::new(false),
+            wet_tap_pushing: AtomicBool::new(false),
+            wet_tap_ring: SampleRing::new(WET_TAP_RING_CAPACITY),
             recent_peaks: Arc::new(Mutex::new(VecDeque::with_capacity(RECENT_PEAK_BARS))),
             writer: Mutex::new(None),
         }
@@ -116,17 +123,60 @@ impl RigRecorder {
     /// Fast atomic check safe to call on the real-time audio callback thread.
     #[inline]
     pub fn is_active(&self) -> bool {
-        self.active.load(Ordering::Acquire)
+        self.active.load(Ordering::Acquire) || self.wet_tap_active.load(Ordering::Acquire)
+    }
+
+    fn wait_for_wet_tap_push_idle(&self) {
+        while self.wet_tap_pushing.load(Ordering::Acquire) {
+            std::hint::spin_loop();
+        }
+    }
+
+    /// Enables a lock-free stereo `[wet_l, wet_r]` real-time tap for desktop play-along recording.
+    pub fn enable_wet_tap(&self) -> Arc<SampleRing> {
+        self.wet_tap_active.store(false, Ordering::Release);
+        self.wait_for_wet_tap_push_idle();
+        drain_ring(&self.wet_tap_ring);
+        self.wet_tap_active.store(true, Ordering::Release);
+        Arc::clone(&self.wet_tap_ring)
+    }
+
+    /// Disables the real-time stereo wet tap and drains buffered samples after any in-flight
+    /// audio callback finishes pushing complete stereo pairs.
+    pub fn disable_wet_tap(&self) {
+        self.wet_tap_active.store(false, Ordering::Release);
+        self.wait_for_wet_tap_push_idle();
+        drain_ring(&self.wet_tap_ring);
     }
 
     /// Real-time audio callback hook: writes complete `[wet_l, wet_r]` or `[wet_l, wet_r, dry]`
     /// frames into the single interleaved ring only when capacity exists for the entire frame.
     pub fn push_block(&self, dry: &[f32], wet_left: &[f32], wet_right: &[f32]) {
-        if !self.active.load(Ordering::Acquire) {
+        let rec_active = self.active.load(Ordering::Acquire);
+        let tap_active = self.wet_tap_active.load(Ordering::Acquire);
+        if !rec_active && !tap_active {
             return;
         }
         let n = dry.len().min(wet_left.len()).min(wet_right.len());
         if n == 0 {
+            return;
+        }
+
+        if tap_active {
+            self.wet_tap_pushing.store(true, Ordering::Release);
+            if self.wet_tap_active.load(Ordering::Acquire) {
+                for i in 0..n {
+                    if self.wet_tap_ring.free_space() < 2 {
+                        break;
+                    }
+                    let _ = self.wet_tap_ring.push(sanitize_sample(wet_left[i]));
+                    let _ = self.wet_tap_ring.push(sanitize_sample(wet_right[i]));
+                }
+            }
+            self.wet_tap_pushing.store(false, Ordering::Release);
+        }
+
+        if !rec_active {
             return;
         }
         let want_dry = self.capture_dry.load(Ordering::Relaxed);
@@ -655,5 +705,24 @@ mod tests {
         let bins = downsample_peaks(&raw, 60);
         assert_eq!(bins.len(), 60);
         assert!(bins.iter().any(|&v| (v - 0.95).abs() < 1e-5));
+    }
+
+    #[test]
+    fn wet_tap_streams_interleaved_stereo_frames_without_file_recording() {
+        let recorder = RigRecorder::new();
+        assert!(!recorder.is_active());
+
+        let ring = recorder.enable_wet_tap();
+        assert!(recorder.is_active());
+
+        recorder.push_block(&[0.05, 0.05], &[0.25, -0.5], &[-0.25, 0.75]);
+        assert_eq!(ring.len(), 4);
+        assert!((ring.pop().unwrap() - 0.25).abs() < 1e-6);
+        assert!((ring.pop().unwrap() + 0.25).abs() < 1e-6);
+        assert!((ring.pop().unwrap() + 0.5).abs() < 1e-6);
+        assert!((ring.pop().unwrap() - 0.75).abs() < 1e-6);
+
+        recorder.disable_wet_tap();
+        assert!(!recorder.is_active());
     }
 }

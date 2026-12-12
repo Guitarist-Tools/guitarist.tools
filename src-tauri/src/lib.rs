@@ -410,6 +410,12 @@ fn resolve_movies_dir(app: &AppHandle, storage: &DesktopStorage) -> PathBuf {
         .unwrap_or_else(|_| storage.data_dir().join("recordings"))
 }
 
+fn resolve_music_dir(app: &AppHandle, storage: &DesktopStorage) -> PathBuf {
+    app.path()
+        .audio_dir()
+        .unwrap_or_else(|_| storage.data_dir().join("recordings"))
+}
+
 #[tauri::command]
 async fn get_movies_directory(
     app: AppHandle,
@@ -420,17 +426,31 @@ async fn get_movies_directory(
 }
 
 #[tauri::command]
+async fn get_music_directory(
+    app: AppHandle,
+    storage: State<'_, Arc<DesktopStorage>>,
+) -> Result<String, String> {
+    let dir = resolve_music_dir(&app, storage.inner());
+    Ok(dir.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 async fn begin_video_recording(
     app: AppHandle,
     storage: State<'_, Arc<DesktopStorage>>,
     recorder: State<'_, Arc<VideoRecordingManager>>,
     filename: String,
+    media_kind: Option<String>,
 ) -> Result<RecordingSessionStart, String> {
-    let movies_dir = resolve_movies_dir(&app, storage.inner());
+    let target_dir = if media_kind.as_deref() == Some("audio") {
+        resolve_music_dir(&app, storage.inner())
+    } else {
+        resolve_movies_dir(&app, storage.inner())
+    };
     let recorder = Arc::clone(recorder.inner());
-    tauri::async_runtime::spawn_blocking(move || recorder.begin_session(&movies_dir, &filename))
+    tauri::async_runtime::spawn_blocking(move || recorder.begin_session(&target_dir, &filename))
         .await
-        .map_err(|e| format!("Failed to start video recording file: {e}"))?
+        .map_err(|e| format!("Failed to start recording file: {e}"))?
 }
 
 #[tauri::command]
@@ -485,27 +505,34 @@ async fn reveal_saved_video(
     path: String,
 ) -> Result<(), String> {
     let movies_dir = resolve_movies_dir(&app, storage.inner());
+    let music_dir = resolve_music_dir(&app, storage.inner());
     tauri::async_runtime::spawn_blocking(move || {
         let target = PathBuf::from(&path);
-        if !recording::is_path_inside_dir(&target, &movies_dir) {
-            return Err("Refusing to reveal path outside the Movies directory.".to_string());
+        if !recording::is_path_inside_dir(&target, &movies_dir)
+            && !recording::is_path_inside_dir(&target, &music_dir)
+        {
+            return Err(
+                "Refusing to reveal path outside the Movies or Music directory.".to_string(),
+            );
         }
         storage::reveal_path_in_os(&target)
     })
     .await
-    .map_err(|e| format!("Failed to reveal saved video: {e}"))?
+    .map_err(|e| format!("Failed to reveal saved recording: {e}"))?
 }
 
 #[tauri::command]
 async fn start_play_along_audio_capture(
     capture: State<'_, Arc<PlayAlongAudioCapture>>,
+    live_rig: State<'_, Arc<LiveRigEngine>>,
     device_name: Option<String>,
     channel_mode: String,
     on_packet: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
 ) -> Result<PlayAlongCaptureInfo, String> {
     let capture = Arc::clone(capture.inner());
+    let live_rig = Arc::clone(live_rig.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        capture.start(device_name, &channel_mode, on_packet)
+        capture.start(device_name, &channel_mode, live_rig, on_packet)
     })
     .await
     .map_err(|e| format!("Failed to start native audio capture: {e}"))?
@@ -1165,6 +1192,7 @@ pub fn run() {
             reveal_desktop_data_dir,
             save_exported_pdf,
             get_movies_directory,
+            get_music_directory,
             begin_video_recording,
             append_video_recording_chunk,
             finish_video_recording,

@@ -26,6 +26,7 @@ use super::pedals::{PedalChain, PedalSpec};
 use super::plugin_host::{
     ExternalPluginGuiHandle, ExternalPluginMeta, ExternalPluginSpec, HostedPlugin,
 };
+use super::recorder::{RigRecorder, RigRecordingConfig, RigRecordingResult, RigRecordingStatus};
 use super::resampler::BRIDGE_LATENCY_SAMPLES;
 use super::ring::{DriftPolicy, SampleRing};
 #[cfg(target_os = "windows")]
@@ -304,6 +305,7 @@ pub(super) struct Meters {
     pub(super) pitch_freq_bits: AtomicU64,
     pub(super) pitch_cents_bits: AtomicU64,
     pub(super) pitch_clarity_bits: AtomicU64,
+    pub(super) recorder: Arc<RigRecorder>,
 }
 
 impl Default for Meters {
@@ -340,6 +342,7 @@ impl Default for Meters {
             pitch_freq_bits: AtomicU64::new(0),
             pitch_cents_bits: AtomicU64::new(0),
             pitch_clarity_bits: AtomicU64::new(0),
+            recorder: Arc::new(RigRecorder::new()),
         }
     }
 }
@@ -607,6 +610,7 @@ impl EngineInner {
     }
 
     fn stop_locked(&self, error: Option<String>) {
+        self.meters.recorder.discard();
         if let Ok(mut saved) = self.last_start_cfg.lock() {
             *saved = None;
         }
@@ -1368,6 +1372,42 @@ impl LiveRigEngine {
         self.inner.set_output_open(open);
     }
 
+    /// Starts lock-free 24-bit WAV recording tapped directly off the active rig audio stream.
+    pub fn start_recording(
+        &self,
+        wet_path: std::path::PathBuf,
+        dry_path: Option<std::path::PathBuf>,
+    ) -> Result<u32, String> {
+        let st = self.inner.snapshot_status();
+        if !st.running || st.sample_rate == 0 {
+            return Err("Start the live rig before recording.".to_string());
+        }
+        if self.inner.meters.meter_only.load(Ordering::Acquire) {
+            return Err("Live rig is in silent meter-only mode.".to_string());
+        }
+        self.inner.meters.recorder.start(RigRecordingConfig {
+            wet_path,
+            dry_path,
+            sample_rate: st.sample_rate,
+        })?;
+        Ok(st.sample_rate)
+    }
+
+    /// Stops recording, finalizes the 24-bit WAV file(s), and returns duration + waveform peaks.
+    pub fn stop_recording(&self) -> Result<RigRecordingResult, String> {
+        self.inner.meters.recorder.stop()
+    }
+
+    /// Discards any in-progress recording and removes its partial WAV file(s).
+    pub fn discard_recording(&self) {
+        self.inner.meters.recorder.discard();
+    }
+
+    /// Snapshots live recording status, elapsed time, peaks, and scrolling waveform bars.
+    pub fn recording_status(&self) -> RigRecordingStatus {
+        self.inner.meters.recorder.status()
+    }
+
     pub fn status(&self) -> LiveRigStatus {
         let s = self.inner.snapshot_status();
         if s.running
@@ -1737,6 +1777,7 @@ fn try_open_stream_pair(
             warmup_frames: u64::from(sr) / 2,
             left: vec![0.0; MAX_BLOCK],
             right: vec![0.0; MAX_BLOCK],
+            dry_scratch: vec![0.0; MAX_BLOCK],
         },
     )?;
     input_stream
@@ -1890,6 +1931,7 @@ pub(super) struct OutputState {
     pub(super) warmup_frames: u64,
     pub(super) left: Vec<f32>,
     pub(super) right: Vec<f32>,
+    pub(super) dry_scratch: Vec<f32>,
 }
 
 pub(super) fn apply_rig_command(
@@ -1994,9 +2036,20 @@ impl OutputState {
             return;
         }
         self.meters.push_pitch_samples(&self.left[..n]);
+        let recording = self.meters.recorder.is_active();
+        if recording {
+            self.dry_scratch[..n].copy_from_slice(&self.left[..n]);
+        }
         let t0 = Instant::now();
         self.chain
             .process_stereo(&mut self.left[..n], &mut self.right[..n]);
+        if recording {
+            self.meters.recorder.push_block(
+                &self.dry_scratch[..n],
+                &self.left[..n],
+                &self.right[..n],
+            );
+        }
         self.meters
             .record_dsp_load(t0.elapsed(), n, self.chain.sample_rate());
         self.meters

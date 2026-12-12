@@ -64,6 +64,7 @@ struct CallbackState {
     in_scratch: Vec<f32>,
     left: Vec<f32>,
     right: Vec<f32>,
+    dry_scratch: Vec<f32>,
     chain: RigChain,
     rig_rx: Receiver<RigCommand>,
     garbage_tx: Sender<Garbage>,
@@ -312,10 +313,21 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
 
     state.meters.push_pitch_samples(&state.left[..frames]);
 
+    let recording = state.meters.recorder.is_active();
+    if recording {
+        state.dry_scratch[..frames].copy_from_slice(&state.left[..frames]);
+    }
     let t0 = Instant::now();
     state
         .chain
         .process_stereo(&mut state.left[..frames], &mut state.right[..frames]);
+    if recording {
+        state.meters.recorder.push_block(
+            &state.dry_scratch[..frames],
+            &state.left[..frames],
+            &state.right[..frames],
+        );
+    }
     state
         .meters
         .record_dsp_load(t0.elapsed(), frames, state.chain.sample_rate());
@@ -556,6 +568,7 @@ pub(super) fn try_open_ios_remoteio_stream(
         in_scratch: vec![0.0; MAX_BLOCK * usize::from(in_channels)],
         left: vec![0.0; MAX_BLOCK],
         right: vec![0.0; MAX_BLOCK],
+        dry_scratch: vec![0.0; MAX_BLOCK],
         chain: RigChain::new(sr as f32),
         rig_rx,
         garbage_tx,

@@ -338,6 +338,13 @@ export async function installDesktopHarness(page: Page): Promise<void> {
     let rhythmMetronomePlaying = false;
 
     let serverRunning = false;
+    const mcp: { enabled: boolean; running: boolean; url: string; token: string | null; error: string | null } = {
+      enabled: false,
+      running: false,
+      url: 'http://127.0.0.1:27183/mcp',
+      token: null,
+      error: null,
+    };
     let pairingPin: string | null = null;
     let pairedClients: string[] = [];
     const syncStatus = () => ({
@@ -408,6 +415,30 @@ export async function installDesktopHarness(page: Page): Promise<void> {
       }
     };
 
+    const UI_SCALE_KEY = '__gt_mock_ui_scale_prefs';
+    const loadUiScalePrefs = (): { uiScale: number; wheelZoomEnabled: boolean } => {
+      try {
+        const raw = window.sessionStorage.getItem(UI_SCALE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { uiScale?: number; wheelZoomEnabled?: boolean };
+          return {
+            uiScale: typeof parsed.uiScale === 'number' ? parsed.uiScale : 1.0,
+            wheelZoomEnabled: parsed.wheelZoomEnabled !== false,
+          };
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return { uiScale: 1.0, wheelZoomEnabled: true };
+    };
+    const saveUiScalePrefs = (prefs: { uiScale: number; wheelZoomEnabled: boolean }) => {
+      try {
+        window.sessionStorage.setItem(UI_SCALE_KEY, JSON.stringify(prefs));
+      } catch {
+        // ignore storage errors
+      }
+    };
+
     const invoke = async (cmd: string, args?: Record<string, unknown>) => {
       calls.push({ cmd, args });
 
@@ -432,6 +463,15 @@ export async function installDesktopHarness(page: Page): Promise<void> {
       }
 
       switch (cmd) {
+        case 'desktop_mcp_status':
+          return { ...mcp };
+        case 'desktop_mcp_set_enabled':
+          mcp.enabled = mcp.running = Boolean(args?.enabled);
+          if (mcp.enabled && !mcp.token) mcp.token = crypto.randomUUID();
+          return { ...mcp };
+        case 'desktop_mcp_rotate_token':
+          mcp.token = crypto.randomUUID();
+          return { ...mcp };
         case 'get_device_sync_status':
           return syncStatus();
         case 'start_device_pairing_server':
@@ -447,6 +487,20 @@ export async function installDesktopHarness(page: Page): Promise<void> {
           return syncStatus();
         case 'get_desktop_storage_info':
           return buildStorageInfo();
+        case 'get_ui_scale_prefs':
+          return loadUiScalePrefs();
+        case 'set_ui_scale_prefs': {
+          const rawScale = Number(args?.uiScale ?? 1.0);
+          const snapped = Number.isFinite(rawScale)
+            ? Math.round(Math.min(1.5, Math.max(0.75, Math.round(rawScale / 0.05) * 0.05)) * 100) / 100
+            : 1.0;
+          const next = {
+            uiScale: snapped,
+            wheelZoomEnabled: args?.wheelZoomEnabled !== false,
+          };
+          saveUiScalePrefs(next);
+          return next;
+        }
         case 'read_desktop_document': {
           const docKey = String(args?.docKey ?? '');
           const docs = loadDocs();
@@ -682,6 +736,9 @@ export async function installDesktopHarness(page: Page): Promise<void> {
             isSettingUp: false,
             error: null,
           };
+
+        case 'mobile_rec_list':
+          return [];
 
         default:
           return null;

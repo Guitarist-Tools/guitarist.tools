@@ -43,6 +43,8 @@ export type ExercisePrefsSection = keyof ExercisePreferences;
 
 export interface PracticeContextValue {
   data: PracticeData;
+  desktopReady: boolean;
+  persistPracticeChange: (apply: (state: PracticeData) => PracticeData) => Promise<PracticeData>;
   setActiveStage: (stageId: string) => void;
   graduateStage: (stageId: string) => void;
   setActiveSong: (songId: string, part?: 'rhythm' | 'solo') => void;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Subdivision, Workout, WorkoutBlock } from '../domain/types';
 import { SONG_MAP } from '../data/songs';
@@ -10,6 +10,7 @@ import {
 } from '../domain/routineWidgets';
 import { resolveActiveTodayWorkout } from '../domain/todayWorkout';
 import { playTimerCompleteChime } from '../audio/chime';
+import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { usePracticeActivityTracker, type WorkoutContext } from '../hooks/usePracticeActivityTracker';
@@ -55,7 +56,9 @@ function SessionBlockTimer({
   onComplete: () => void;
 }) {
   const { t } = useI18n();
-  const [secondsLeft, setSecondsLeft] = useState<number>(durationMin * 60);
+  const initialSeconds = Math.round(durationMin * 60);
+  const totalBlockSec = Math.max(60, initialSeconds);
+  const [secondsLeft, setSecondsLeft] = useState(initialSeconds);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -71,7 +74,6 @@ function SessionBlockTimer({
     return () => window.clearInterval(id);
   }, [timerRunning]);
 
-  const totalBlockSec = Math.max(60, durationMin * 60);
   const timerPercent = Math.min(100, Math.max(0, ((totalBlockSec - secondsLeft) / totalBlockSec) * 100));
 
   return (
@@ -105,7 +107,7 @@ function SessionBlockTimer({
             size="md"
             icon="replay"
             onClick={() => {
-              setSecondsLeft(durationMin * 60);
+              setSecondsLeft(initialSeconds);
               onToggleRunning(false);
             }}
             aria-label={t('common.reset')}
@@ -149,7 +151,9 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
     setMetronomeSound,
     updateSongProgress,
   } = usePractice();
-  const [bpm, setBpm] = useState<number>(() => data.lastBpmByExercise[block.exerciseId] ?? block.defaultBpm);
+  const [bpm, setBpm] = useState<number>(() => block.tabSourceBpm || block.useBlockTempo
+    ? block.defaultBpm
+    : data.lastBpmByExercise[block.exerciseId] ?? block.defaultBpm);
   const [subdivision, setSubdivision] = useState<Subdivision>(
     () => data.lastSubdivisionByExercise[block.exerciseId] ?? data.metronomeSubdivision ?? block.subdivision,
   );
@@ -169,12 +173,12 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
       id: `session-track-${block.id}`,
       name: block.title,
       role: 'custom',
-      bpm,
+      bpm: block.tabSourceBpm ?? bpm,
       tuning: resolvedTuning,
       rawAscii: block.tab ?? '',
       bars: parsedBlockBars,
     };
-  }, [block.id, block.tab, block.title, bpm, parsedBlockBars, resolvedTuning]);
+  }, [block.id, block.tab, block.tabSourceBpm, block.title, bpm, parsedBlockBars, resolvedTuning]);
 
   const stats = useMemo(
     () => getExerciseStats(block.exerciseId, data.bpmLogs),
@@ -182,8 +186,14 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
   );
 
   const handleBpmChange = (nextBpm: number) => {
-    setBpm(nextBpm);
-    rememberExerciseBpm(block.exerciseId, nextBpm);
+    if (block.tabSourceBpm) {
+      const minBpm = Math.max(30, block.tabSourceBpm * 0.25);
+      const maxBpm = Math.min(300, block.tabSourceBpm * 1.5);
+      setBpm(Math.max(minBpm, Math.min(maxBpm, nextBpm)));
+    } else {
+      setBpm(nextBpm);
+      rememberExerciseBpm(block.exerciseId, nextBpm);
+    }
   };
 
   const handleExportBlockPdf = useCallback(async () => {
@@ -249,7 +259,17 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
       />
 
       {usesWidget ? (
-        <SessionWidgetHost block={block} workoutContext={workoutContext} />
+        <>
+          {block.cues.length > 0 && (
+            <Card className={styles.refCard}>
+              <h2 className={styles.refTitle}>{t('session.cuesTitle')}</h2>
+              <ul className={styles.cueList}>
+                {block.cues.map((cue, idx) => <li className={styles.cueItem} key={idx}>{cue}</li>)}
+              </ul>
+            </Card>
+          )}
+          <SessionWidgetHost block={block} workoutContext={workoutContext} />
+        </>
       ) : (
         <div className={styles.cockpitGrid}>
         <div className={styles.leftCol}>
@@ -347,6 +367,11 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
               songSubtitle={block.subtitle}
               notes={block.cues}
               disableActivityTracking
+              capo={block.tabCapo}
+              practiceSpeed={block.tabSourceBpm ? {
+                ratio: bpm / block.tabSourceBpm,
+                onChange: (ratio) => handleBpmChange(ratio * playableBlockTrack.bpm),
+              } : undefined}
               onUpdateTrack={() => {
                 // Read-only inside active session runner; edit via Routine Builder or Tab Builder
               }}
@@ -403,9 +428,15 @@ function SessionRunner({
   const [startedAtMs] = useState<number>(() => Date.now());
   const [finishedSummary, setFinishedSummary] = useState<{ elapsedMin: number; completedCount: number } | null>(null);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const stepStripRef = useRef<HTMLElement | null>(null);
 
   const safeStepIndex = Math.max(0, Math.min(workout.blocks.length - 1, stepIndex));
   const activeBlock = workout.blocks[safeStepIndex]!;
+
+  useEffect(() => {
+    const activePill = stepStripRef.current?.querySelector<HTMLElement>('[aria-current="step"]');
+    activePill?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [safeStepIndex]);
 
   const workoutContext = useMemo<WorkoutContext>(
     () => ({ workoutId: workout.id, workoutName: workout.name }),
@@ -476,9 +507,15 @@ function SessionRunner({
     );
   }
 
+  const hasMultipleSteps = workout.blocks.length > 1;
+
   return (
     <div className={styles.page}>
-      <header className={styles.topBar}>
+      <header
+        className={styles.topBar}
+        data-has-steps={hasMultipleSteps ? 'true' : undefined}
+        data-testid="session-header"
+      >
         <div className={styles.topLeft}>
           <Button
             variant="ghost"
@@ -494,7 +531,7 @@ function SessionRunner({
           >
             {t('session.exit')}
           </Button>
-          <div>
+          <div className={hasMultipleSteps ? styles.headingWrapWithSteps : styles.headingWrap}>
             <div className={styles.workoutKicker}>{workout.name}</div>
             <h1 className={styles.blockHeading}>{activeBlock.title}</h1>
           </div>
@@ -509,7 +546,8 @@ function SessionRunner({
               variant={wakeLock.isActive ? 'primary' : 'secondary'}
               size="sm"
               icon={wakeLock.isActive ? 'visibility' : 'bedtime'}
-              style={{ minInlineSize: '7.5rem' }}
+              className={styles.wakeLockBtn}
+              data-testid="session-wake-lock"
               onClick={wakeLock.toggle}
               aria-label={wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
               title={t('session.wakeLock')}
@@ -520,27 +558,28 @@ function SessionRunner({
             </Button>
           )}
         </div>
-      </header>
 
-      {workout.blocks.length > 1 && (
-        <nav className={styles.stepStrip} aria-label="Workout exercises">
-          {workout.blocks.map((blk, idx) => {
-            const isCurrent = idx === safeStepIndex;
-            const isDone = completedIds.has(blk.id);
-            return (
-              <button
-                key={blk.id}
-                type="button"
-                aria-current={isCurrent ? 'step' : undefined}
-                className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
-                onClick={() => setStepIndex(idx)}
-              >
-                <span className="mono-tabular">{idx + 1}.</span> {blk.title}
-              </button>
-            );
-          })}
-        </nav>
-      )}
+        {hasMultipleSteps && (
+          <nav ref={stepStripRef} className={styles.stepStrip} aria-label="Workout exercises">
+            {workout.blocks.map((blk, idx) => {
+              const isCurrent = idx === safeStepIndex;
+              const isDone = completedIds.has(blk.id);
+              return (
+                <button
+                  key={blk.id}
+                  type="button"
+                  aria-current={isCurrent ? 'step' : undefined}
+                  className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
+                  onClick={() => setStepIndex(idx)}
+                >
+                  <span className={`${styles.stepIndex} mono-tabular`}>{idx + 1}.</span>
+                  <span className={styles.stepTitle}>{blk.title}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
+      </header>
 
       <ActiveBlockRunner
         key={`${safeStepIndex}:${activeBlock.id}`}
@@ -579,12 +618,50 @@ function SessionRunner({
   );
 }
 
-export default function SessionPage() {
+function SessionSelection({
+  workout,
+  initialStep,
+  keepWorkoutSnapshot,
+}: {
+  workout: Workout | null;
+  initialStep: number;
+  keepWorkoutSnapshot: boolean;
+}) {
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const readyWorkout = workout && workout.blocks.length > 0 ? workout : null;
+  const [snapshot, setSnapshot] = useState(() => keepWorkoutSnapshot ? readyWorkout : null);
+  if (!snapshot && keepWorkoutSnapshot && readyWorkout) setSnapshot(readyWorkout);
+  const runningWorkout = snapshot ?? readyWorkout;
+  if (!runningWorkout) {
+    return (
+      <Card>
+        <h1>{t('session.notFound')}</h1>
+        <p style={{ marginBlock: 'var(--space-3)', color: 'var(--text-secondary)' }}>
+          {t('today.emptyTitle')}
+        </p>
+        <Button variant="primary" onClick={() => navigate('/')}>
+          {t('session.backToToday')}
+        </Button>
+      </Card>
+    );
+  }
+
+  return (
+    <SessionRunner
+      key={runningWorkout.id}
+      workout={runningWorkout}
+      initialStep={initialStep}
+    />
+  );
+}
+
+export default function SessionPage() {
   const { workoutId, songId, part } = useParams();
   const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
-  const { data } = usePractice();
+  const { data, desktopReady } = usePractice();
+  const capabilities = getRuntimeCapabilities();
+  const keepWorkoutSnapshot = capabilities.isDesktopApp && !capabilities.isMobileNativeApp && !songId;
 
   const workout: Workout | null = useMemo(() => {
     if (songId) {
@@ -608,25 +685,14 @@ export default function SessionPage() {
 
   const initialStep = Math.max(0, Number(searchParams.get('step') ?? 0) || 0);
 
-  if (!workout || workout.blocks.length === 0) {
-    return (
-      <Card>
-        <h1>{t('session.notFound')}</h1>
-        <p style={{ marginBlock: 'var(--space-3)', color: 'var(--text-secondary)' }}>
-          {t('today.emptyTitle')}
-        </p>
-        <Button variant="primary" onClick={() => navigate('/')}>
-          {t('session.backToToday')}
-        </Button>
-      </Card>
-    );
-  }
+  if (keepWorkoutSnapshot && !desktopReady) return null;
 
   return (
-    <SessionRunner
-      key={`${workout.id}:${initialStep}`}
+    <SessionSelection
+      key={JSON.stringify([workoutId, songId, part, initialStep])}
       workout={workout}
       initialStep={initialStep}
+      keepWorkoutSnapshot={keepWorkoutSnapshot}
     />
   );
 }

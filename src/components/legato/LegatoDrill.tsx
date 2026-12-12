@@ -115,7 +115,7 @@ async function playLegatoPreview(
   const bank = useBass ? null : getGuitarDiSampleBank(ctx);
   if (bank) await bank.preload();
 
-  const stepSec = 60 / Math.max(50, bpm) / 4; // 16th-note pace
+  const stepSec = 60 / Math.max(30, bpm) / 4; // 16th-note pace
   const t0 = ctx.currentTime + 0.03;
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
@@ -183,6 +183,7 @@ export interface LegatoDrillProps {
   readonly initialDrillId?: LegatoDrillId;
   readonly initialBaseFret?: number;
   readonly initialStringIndex?: number;
+  readonly previewBpm?: number;
   readonly workoutContext?: WorkoutContext;
 }
 
@@ -195,6 +196,7 @@ export function LegatoDrill({
   initialDrillId,
   initialBaseFret,
   initialStringIndex,
+  previewBpm,
   workoutContext,
 }: LegatoDrillProps = {}) {
   const { data, updateExercisePrefs } = usePractice();
@@ -375,7 +377,7 @@ export function LegatoDrill({
             <button
               type="button"
               className={styles.toolBtn}
-              onClick={() => void playLegatoPreview(steps, spec.defaultBpm, activeInstrument)}
+              onClick={() => void playLegatoPreview(steps, previewBpm ?? spec.defaultBpm, activeInstrument)}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 volume_up

@@ -5,7 +5,8 @@
 //! 256-bit Bearer token auth for all data/song endpoints, and strict path-segment validation.
 
 use std::fs;
-use std::net::{TcpListener, TcpStream};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,12 +17,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter};
 
+use crate::mobile_recordings::{
+    RecordingTake, is_allowed_recording_audio_filename, load_recordings_index,
+    upsert_incoming_desktop_recording,
+};
 use crate::storage::DesktopStorage;
 use crate::tracks::TracksEngineManager;
 
 use super::http::{
-    content_type_for_name, find_artwork_in_dir, http_json_request, is_safe_segment, percent_decode,
-    read_http_request, stream_file_response, write_cors_preflight, write_json_response,
+    HttpRequestHead, content_type_for_name, find_artwork_in_dir, http_json_request,
+    is_safe_segment, percent_decode, read_bounded_body, read_http_request_head,
+    stream_body_to_file, stream_file_response, write_cors_preflight, write_json_response,
 };
 use super::merge::{merge_practice_documents, merge_tab_libraries};
 use super::rig_assets::{
@@ -186,17 +192,35 @@ fn handle_lan_request(
     state: &Mutex<LanServerState>,
     bound_port: u16,
 ) {
-    let Ok(req) = read_http_request(stream) else {
+    let Ok((head, mut reader)) = read_http_request_head(stream) else {
         return;
     };
-    if req.method == "OPTIONS" {
-        write_cors_preflight(stream);
+    if head.method == "OPTIONS" {
+        let stream_ref = reader.into_inner();
+        write_cors_preflight(stream_ref);
         return;
     }
 
-    let path = req.path.trim_end_matches('/');
+    let path = head.path.trim_end_matches('/');
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
 
-    if req.method == "GET" && path == "/sync/ping" {
+    // Streaming binary recording upload: verify auth before reading any body bytes, then stream to disk.
+    if head.method == "PUT"
+        && segments.len() == 5
+        && segments[0] == "sync"
+        && segments[1] == "recordings"
+        && segments[3] == "file"
+    {
+        handle_recording_file_upload(&head, reader, storage, state, segments[2], segments[4]);
+        return;
+    }
+
+    let Ok(body) = read_bounded_body(&mut reader, &head.headers) else {
+        return;
+    };
+    let stream = reader.into_inner();
+
+    if head.method == "GET" && path == "/sync/ping" {
         let device_name = state.lock().map_or_else(
             |_| "Guitarist Tools Desktop".to_string(),
             |g| g.device_name.clone(),
@@ -214,12 +238,12 @@ fn handle_lan_request(
         return;
     }
 
-    if req.method == "POST" && path == "/sync/pair" {
-        handle_pair(stream, &req.body, app, storage, state, bound_port);
+    if head.method == "POST" && path == "/sync/pair" {
+        handle_pair(stream, &body, app, storage, state, bound_port);
         return;
     }
 
-    if !verify_bearer(req.headers.get("authorization").map(String::as_str), state) {
+    if !verify_bearer(head.headers.get("authorization").map(String::as_str), state) {
         write_json_response(
             stream,
             401,
@@ -229,25 +253,44 @@ fn handle_lan_request(
         return;
     }
 
-    if req.method == "POST" && path == "/sync/merge" {
-        handle_merge(stream, &req.body, app, storage, state);
+    if head.method == "POST" && path == "/sync/merge" {
+        handle_merge(stream, &body, app, storage, state);
         return;
     }
 
-    if req.method == "GET" && path == "/sync/songs" {
+    if head.method == "GET" && path == "/sync/songs" {
         let songs = collect_desktop_songs(app, storage, tracks_mgr);
         write_json_response(stream, 200, "OK", &songs);
         return;
     }
 
-    if req.method == "GET" && path == "/sync/rigs" {
+    if head.method == "GET" && path == "/sync/rigs" {
         let catalog = build_desktop_rigs_catalog(storage);
         write_json_response(stream, 200, "OK", &catalog);
         return;
     }
 
-    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    if req.method == "GET"
+    if head.method == "GET" && path == "/sync/recordings" {
+        let ids: Vec<String> = load_recordings_index(storage)
+            .into_iter()
+            .map(|item| item.id)
+            .collect();
+        write_json_response(stream, 200, "OK", &json!({ "ids": ids }));
+        return;
+    }
+
+    if head.method == "POST"
+        && segments.len() == 4
+        && segments[0] == "sync"
+        && segments[1] == "recordings"
+        && segments[3] == "meta"
+    {
+        let rec_id = percent_decode(segments[2]);
+        handle_recording_meta_upload(stream, app, storage, &rec_id, &body);
+        return;
+    }
+
+    if head.method == "GET"
         && segments.len() == 4
         && segments[0] == "sync"
         && segments[1] == "rig-assets"
@@ -279,6 +322,109 @@ fn handle_lan_request(
         "Not Found",
         &json!({ "detail": "Sync endpoint not found" }),
     );
+}
+
+fn finish_early_reject(stream: &mut TcpStream) {
+    let _ = stream.flush();
+    let _ = stream.shutdown(Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(50)));
+    let mut drain = [0u8; 512];
+    for _ in 0..8 {
+        match stream.read(&mut drain) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+    }
+}
+
+fn handle_recording_file_upload(
+    head: &HttpRequestHead,
+    mut reader: std::io::BufReader<&mut TcpStream>,
+    storage: &DesktopStorage,
+    state: &Mutex<LanServerState>,
+    raw_id: &str,
+    raw_file: &str,
+) {
+    if !verify_bearer(head.headers.get("authorization").map(String::as_str), state) {
+        let stream_ref = reader.into_inner();
+        write_json_response(
+            stream_ref,
+            401,
+            "Unauthorized",
+            &json!({ "detail": "Invalid or expired pairing token. Pair your device again." }),
+        );
+        finish_early_reject(stream_ref);
+        return;
+    }
+    let rec_id = percent_decode(raw_id);
+    let file_name = percent_decode(raw_file);
+    if !is_safe_segment(&rec_id)
+        || !is_safe_segment(&file_name)
+        || !is_allowed_recording_audio_filename(&file_name)
+    {
+        let stream_ref = reader.into_inner();
+        write_json_response(
+            stream_ref,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Invalid recording upload path" }),
+        );
+        finish_early_reject(stream_ref);
+        return;
+    }
+    let dest = storage.recordings_dir().join(&rec_id).join(&file_name);
+    let result = stream_body_to_file(&mut reader, &head.headers, &dest);
+    let stream_ref = reader.into_inner();
+    match result {
+        Ok(bytes) => {
+            write_json_response(
+                stream_ref,
+                200,
+                "OK",
+                &json!({ "saved": true, "bytes": bytes }),
+            );
+        }
+        Err(err) => {
+            write_json_response(stream_ref, 400, "Bad Request", &json!({ "detail": err }));
+        }
+    }
+}
+
+fn handle_recording_meta_upload(
+    stream: &mut TcpStream,
+    app: &AppHandle,
+    storage: &DesktopStorage,
+    rec_id: &str,
+    body: &[u8],
+) {
+    if !is_safe_segment(rec_id) {
+        write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Invalid recording id" }),
+        );
+        return;
+    }
+    let Ok(mut take) = serde_json::from_slice::<RecordingTake>(body) else {
+        write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Invalid recording metadata JSON" }),
+        );
+        return;
+    };
+    take.id = rec_id.to_string();
+    match upsert_incoming_desktop_recording(storage, take) {
+        Ok(saved) => {
+            let _ = app.emit("sync:recordings-updated", &json!({ "id": saved.id }));
+            write_json_response(stream, 200, "OK", &saved);
+        }
+        Err(err) => {
+            write_json_response(stream, 400, "Bad Request", &json!({ "detail": err }));
+        }
+    }
 }
 
 fn handle_rig_asset_download(
@@ -1174,6 +1320,133 @@ mod tests {
             47_832,
         );
         assert_eq!(blocked_pair.err().map(|e| e.status), Some(403));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn recording_upload_enforces_bearer_auth_and_wav_allowlist_and_persists() {
+        use std::sync::Arc;
+
+        use serde_json::Value;
+
+        use super::RecordingTake;
+
+        let root =
+            std::env::temp_dir().join(format!("gt-lan-rec-upload-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let storage = Arc::new(
+            DesktopStorage::new(root.join("cfg"), root.join("data"), false).expect("storage"),
+        );
+        let state = Arc::new(Mutex::new(LanServerState {
+            device_name: "Studio Mac".to_string(),
+            active_pin: None,
+            pin_expires_at: None,
+            failed_pin_attempts: 0,
+            authorized_tokens: vec!["valid-token-hex".to_string()],
+            paired_clients: vec!["iPhone".to_string()],
+            last_sync_iso: None,
+        }));
+
+        let run_upload_case = |path: &str, token: Option<&str>, body: &[u8]| -> (u16, Value) {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let port = listener.local_addr().expect("addr").port();
+            let st_srv = Arc::clone(&storage);
+            let state_srv = Arc::clone(&state);
+            let server = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let (head, reader) = super::read_http_request_head(&mut stream).expect("head");
+                let segs: Vec<&str> = head.path.trim_matches('/').split('/').collect();
+                super::handle_recording_file_upload(
+                    &head, reader, &st_srv, &state_srv, segs[2], segs[4],
+                );
+            });
+
+            let tmp_src = root.join(format!("upload-{port}.bin"));
+            fs::write(&tmp_src, body).expect("write src");
+            let auth = token.unwrap_or("wrong-token");
+            let res = super::super::http::http_upload_file_with_progress(
+                &format!("127.0.0.1:{port}"),
+                path,
+                auth,
+                &tmp_src,
+                |_, _| {},
+            )
+            .expect("upload roundtrip");
+            server.join().expect("join");
+            res
+        };
+
+        // 1. Unauthorized PUT rejected with 401 and must NOT write file on disk
+        let (code_401, _) =
+            run_upload_case("/sync/recordings/rec-u1/file/wet.wav", None, b"RIFFDATA");
+        assert_eq!(code_401, 401);
+        assert!(!storage.recordings_dir().join("rec-u1/wet.wav").exists());
+
+        // 2. Non-WAV meta.json PUT and "." segment PUT rejected with 400
+        let (code_meta, _) = run_upload_case(
+            "/sync/recordings/rec-u1/file/meta.json",
+            Some("valid-token-hex"),
+            b"{}",
+        );
+        assert_eq!(code_meta, 400);
+        let (code_dot, _) = run_upload_case(
+            "/sync/recordings/./file/wet.wav",
+            Some("valid-token-hex"),
+            b"RIFF",
+        );
+        assert_eq!(code_dot, 400);
+
+        // 3. Authorized WAV PUT succeeds and persists exact bytes + metadata index
+        let payload = b"RIFF_VALID_WAV_BYTES";
+        let (code_200, resp) = run_upload_case(
+            "/sync/recordings/rec-u1/file/wet.wav",
+            Some("valid-token-hex"),
+            payload,
+        );
+        assert_eq!(code_200, 200);
+        assert_eq!(resp["bytes"], payload.len());
+        assert_eq!(
+            fs::read(storage.recordings_dir().join("rec-u1/wet.wav")).expect("read wav"),
+            payload
+        );
+
+        let take: RecordingTake = serde_json::from_value(json!({
+            "id": "rec-u1",
+            "title": "LAN Synced Take",
+            "source": "rig_jam",
+            "captureMode": "rig_only",
+            "createdAtIso": "2026-01-01T00:00:00Z",
+            "durationSec": 4.2,
+            "sampleRate": 48_000,
+            "songId": null,
+            "songTitle": null,
+            "songArtist": null,
+            "songStartSec": null,
+            "playbackRate": null,
+            "rigName": "5153",
+            "bpm": 120.0,
+            "starred": false,
+            "hasWet": true,
+            "hasDryDi": false,
+            "hasMix": false,
+            "wetPeaks": [0.4],
+            "mixPeaks": [],
+            "markers": [],
+            "totalBytes": 0,
+            "droppedFrames": 0,
+            "clipped": false,
+            "syncedToDesktop": false,
+            "syncedAtIso": null,
+            "sourceDeviceName": "iPhone"
+        }))
+        .expect("parse take");
+        let saved = super::upsert_incoming_desktop_recording(&storage, take).expect("upsert");
+        assert!(saved.synced_to_desktop);
+        assert!(saved.has_wet);
+        let indexed = super::load_recordings_index(&storage);
+        assert_eq!(indexed.len(), 1);
+        assert_eq!(indexed[0].id, "rec-u1");
 
         let _ = fs::remove_dir_all(&root);
     }

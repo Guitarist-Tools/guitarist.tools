@@ -14,7 +14,8 @@ from app.config import AppSettings
 from app.engines.base import ProgressCallback
 from app.engines.guitar_splitter import split_guitar_wav
 from app.main import create_app
-from app.models import JobStatus, SeparationRequest
+from app.models import JobStatus, OutputFormat, SeparationMode, SeparationRequest
+from app.services.store import JobStore
 
 
 class FakeStemSeparator:
@@ -73,6 +74,32 @@ def _wait_until_terminal(client: TestClient, job_id: str, timeout_s: float = 10.
             return payload
         time.sleep(0.05)
     raise AssertionError(f"Job {job_id} did not finish within {timeout_s}s")
+
+
+def test_jobs_can_page_completed_records_past_the_recent_list(tmp_path: Path) -> None:
+    settings = AppSettings(
+        storage_dir=tmp_path / "storage",
+        models_cache_dir=tmp_path / "models",
+        database_path=tmp_path / "storage" / "jobs.sqlite3",
+    )
+    store = JobStore(settings.database_path, settings.storage_dir)
+    for index in range(27):
+        job_id = f"job-{index:02d}"
+        store.create_job(job_id, "Duplicate title.wav", SeparationMode.ENSEMBLE, OutputFormat.WAV, False)
+        if index != 26:
+            store.update_job(job_id, status=JobStatus.COMPLETED)
+
+    app = create_app(settings=settings, separator=FakeStemSeparator())
+    with TestClient(app) as client:
+        recent = client.get("/api/jobs").json()
+        assert len(recent) == 25
+        assert recent[0]["id"] == "job-26"
+
+        first = client.get("/api/jobs", params={"limit": 25, "job_status": "completed"})
+        last = client.get("/api/jobs", params={"limit": 25, "offset": 25, "job_status": "completed"})
+        assert [job["id"] for job in first.json()] == [f"job-{index:02d}" for index in range(25, 0, -1)]
+        assert [job["id"] for job in last.json()] == ["job-00"]
+        assert client.get("/api/jobs", params={"limit": 101}).status_code == 422
 
 
 def test_should_process_mp3_upload_and_serve_all_stems_and_zip(tmp_path: Path) -> None:
@@ -248,3 +275,25 @@ def test_unexpected_server_error_returns_json_with_cors_headers(tmp_path: Path) 
         assert resp.status_code == 500
         assert "simulated decode failure" in resp.json()["detail"]
         assert resp.headers.get("access-control-allow-origin") == "http://tauri.localhost"
+
+
+def test_list_jobs_rejects_out_of_range_pagination_bounds(tmp_path: Path) -> None:
+    from app.engines.beat_tracker import DspFallbackTracker
+
+    settings = AppSettings(
+        storage_dir=tmp_path / "storage",
+        models_cache_dir=tmp_path / "models",
+        database_path=tmp_path / "storage" / "jobs.sqlite3",
+    )
+    app = create_app(
+        settings=settings,
+        separator=FakeStemSeparator(),
+        beat_tracker=DspFallbackTracker(),
+    )
+
+    with TestClient(app) as client:
+        assert client.get("/api/jobs?limit=0").status_code == 422
+        assert client.get("/api/jobs?limit=-5").status_code == 422
+        assert client.get("/api/jobs?offset=-1").status_code == 422
+        assert client.get("/api/jobs?offset=99999999999999999999").status_code == 422
+        assert client.get("/api/jobs?job_status=bogus").status_code == 422

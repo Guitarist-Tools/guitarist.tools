@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import AsyncIterator, Literal
 
-from fastapi import APIRouter, File, Form, Request, UploadFile, status
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -68,9 +68,13 @@ def build_jobs_router(
         }
 
     @router.get("/jobs", response_model=list[JobRecord])
-    def list_jobs() -> list[JobRecord]:
-        """List recent stem separation jobs."""
-        return store.list_jobs()
+    def list_jobs(
+        limit: int = Query(default=25, ge=1, le=100),
+        offset: int = Query(default=0, ge=0, le=1_000_000),
+        job_status: JobStatus | None = None,
+    ) -> list[JobRecord]:
+        """List a page of stem separation jobs, optionally filtered by status."""
+        return store.list_jobs(limit=limit, offset=offset, job_status=job_status)
 
     @router.post("/jobs", response_model=JobRecord, status_code=status.HTTP_202_ACCEPTED)
     async def create_job(

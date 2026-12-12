@@ -81,12 +81,32 @@ export async function fetchTracksHealth(apiBaseUrl: string): Promise<TracksHealt
   return (await response.json()) as TracksHealthInfo;
 }
 
-export async function listTrackJobs(apiBaseUrl: string): Promise<TrackJobRecord[]> {
-  const response = await fetchWithTimeout(`${apiBaseUrl}/jobs`, { cache: 'no-store' });
+export async function listTrackJobs(apiBaseUrl: string, query?: URLSearchParams): Promise<TrackJobRecord[]> {
+  const url = query ? `${apiBaseUrl}/jobs?${query}` : `${apiBaseUrl}/jobs`;
+  const response = await fetchWithTimeout(url, { cache: 'no-store' });
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }
   return (await response.json()) as TrackJobRecord[];
+}
+
+/** Loads completed jobs across pages for features that resolve older songs by ID. */
+export async function listCompletedTrackJobs(apiBaseUrl: string): Promise<TrackJobRecord[]> {
+  const pageSize = 100;
+  const maxPages = 50;
+  const jobs = new Map<string, TrackJobRecord>();
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+    const offset = pageIndex * pageSize;
+    const page = await listTrackJobs(apiBaseUrl, new URLSearchParams({
+      limit: String(pageSize), offset: String(offset), job_status: 'completed',
+    }));
+    const previousCount = jobs.size;
+    for (const job of page) {
+      if (job.status === 'completed') jobs.set(job.id, job);
+    }
+    if (page.length < pageSize || jobs.size === previousCount) return [...jobs.values()];
+  }
+  return [...jobs.values()];
 }
 
 export async function getTrackJob(apiBaseUrl: string, jobId: string): Promise<TrackJobRecord> {

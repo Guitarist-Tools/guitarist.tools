@@ -25,8 +25,11 @@ export interface SyncedTabCandidate {
   readonly instrument?: InstrumentFamily;
   readonly bpm: number;
   readonly tuning?: GuitarTuningConfig;
+  readonly capo?: number;
   readonly bars: readonly TabBar[];
   readonly source: 'tabs' | 'builder';
+  readonly sourceFileName?: string;
+  readonly updatedAt?: string;
 }
 
 export interface SyncedBarTiming {
@@ -119,6 +122,8 @@ export function collectAvailableTabCandidates(
         tuning: track.tuning,
         bars: track.bars,
         source: 'tabs',
+        sourceFileName: track.sourceFileName,
+        updatedAt: song.updatedAt,
       });
     }
   }
@@ -141,8 +146,11 @@ export function collectAvailableTabCandidates(
           ...(instrument ? { instrument } : {}),
           bpm: doc.bpm || 120,
           tuning: trackTuning,
+          capo: track.capo ?? (track.id === doc.activeTrackId ? doc.capo : undefined),
           bars: track.bars,
           source: 'builder',
+          sourceFileName: doc.sourceFileName,
+          updatedAt: doc.updatedAt,
         });
       }
       continue;
@@ -163,8 +171,11 @@ export function collectAvailableTabCandidates(
       ...(instrument ? { instrument } : {}),
       bpm: doc.bpm || 120,
       tuning: doc.tuning,
+      capo: singleTrack?.capo ?? doc.capo,
       bars: doc.bars,
       source: 'builder',
+      sourceFileName: doc.sourceFileName,
+      updatedAt: doc.updatedAt,
     });
   }
 

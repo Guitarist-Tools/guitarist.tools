@@ -32,6 +32,17 @@ import {
   type SyncMergeSummary,
 } from '../../sync/syncApi';
 import { mirrorAllIndexedDbRigAssetsToDisk } from '../../sync/rigAssetSync';
+import {
+  listMobileRecordings,
+  revealDesktopRecording,
+  subscribeDesktopRecordingsUpdated,
+} from '../../recordings/mobileRecordingApi';
+import {
+  formatRecordingSize,
+  formatTakeDuration,
+  getCaptureModeLabel,
+} from '../../recordings/mobileRecordingMath';
+import type { RecordingTake } from '../../recordings/mobileRecordingTypes';
 import type { TrackJobRecord } from '../../tracks/types';
 import { showAppToast } from '../ui/AppToast';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
@@ -113,6 +124,7 @@ export function DeviceSyncCard({
   const [error, setError] = useState<string | null>(null);
   const [remoteSongs, setRemoteSongs] = useState<RemoteSongSummary[]>([]);
   const [remoteRigs, setRemoteRigs] = useState<RemoteRigSummary[]>([]);
+  const [syncedRecordings, setSyncedRecordings] = useState<RecordingTake[]>([]);
   const [songProgress, setSongProgress] = useState<SongSyncProgressEvent | null>(null);
   const [lastSyncResult, setLastSyncResult] = useState<{
     readonly summary: SyncMergeSummary;
@@ -175,6 +187,28 @@ export function DeviceSyncCard({
       active = false;
     };
   }, [isNative]);
+
+  useEffect(() => {
+    if (!isNative || isMobileRole) return;
+    let active = true;
+    const loadDesktopTakes = () => {
+      void listMobileRecordings()
+        .then((list) => {
+          if (active) setSyncedRecordings(list);
+        })
+        .catch(() => {});
+    };
+    loadDesktopTakes();
+    let unsub: (() => void) | null = null;
+    void subscribeDesktopRecordingsUpdated(loadDesktopTakes).then((fn) => {
+      if (active) unsub = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [isNative, isMobileRole]);
 
   useEffect(() => {
     if (!isNative) return;
@@ -591,6 +625,52 @@ export function DeviceSyncCard({
                   <span className={styles.pinLabel}>{t('sync.addressLabel')}</span>
                   <code className={styles.addrCode}>{status.serverHost}</code>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {syncedRecordings.length > 0 && (
+            <div className={styles.songsSection}>
+              <div className={styles.songsHeader}>
+                <Subheading className={styles.songsTitle}>
+                  Synced Mobile Recordings ({syncedRecordings.length})
+                </Subheading>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="folder_open"
+                  onClick={() => void revealDesktopRecording()}
+                >
+                  Open Folder
+                </Button>
+              </div>
+              <div className={styles.songList}>
+                {syncedRecordings.slice(0, 8).map((take) => (
+                  <div key={take.id} className={styles.songRow}>
+                    <div className={styles.songInfo}>
+                      <span className={styles.songTitleRow}>
+                        <span className={styles.songTitle}>{take.title}</span>
+                        <Badge tone="neutral">{getCaptureModeLabel(take.captureMode)}</Badge>
+                      </span>
+                      <span className={styles.songMeta}>
+                        {take.source === 'song_take'
+                          ? (take.songTitle ?? 'Song Take')
+                          : (take.rigName ?? 'Rig Jam')}{' '}
+                        · {formatTakeDuration(take.durationSec)} ·{' '}
+                        {formatRecordingSize(take.totalBytes)}
+                      </span>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon="folder_open"
+                      aria-label={`Reveal ${take.title}`}
+                      onClick={() => void revealDesktopRecording(take.id)}
+                    >
+                      Reveal
+                    </Button>
+                  </div>
+                ))}
               </div>
             </div>
           )}

@@ -15,6 +15,10 @@ mod host_env;
 mod jam;
 #[cfg(any(test, target_os = "linux"))]
 mod linux_media;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod mcp;
+mod mobile_recordings;
+mod mobile_recordings_dsp;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod mobile_stubs;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -34,6 +38,7 @@ mod sync;
 mod tone3000;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod tracks;
+mod ui_scale;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod uv_bootstrap;
 mod webview_debug;
@@ -59,6 +64,7 @@ use audio::rig::commands as live_rig;
 use audio::rig::engine::LiveRigEngine;
 use dropped_files::DroppedFilesAllowlist;
 use jam::{JamEngineManager, JamEngineStatus, JamParamPatch, JamStartConfig};
+use mobile_recordings::MobileRecordingsManager;
 use models_manager::{LocalModelStatus, StandaloneEnvironmentSummary};
 use recording::{RecordingSaveResult, RecordingSessionStart, VideoRecordingManager};
 use recording_audio::{PlayAlongAudioCapture, PlayAlongCaptureInfo};
@@ -778,6 +784,21 @@ async fn stop_device_pairing_server(
 }
 
 #[tauri::command]
+async fn set_auto_sync_recordings(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    enabled: bool,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.set_auto_sync_recordings(&storage, enabled)
+    })
+    .await
+    .map_err(|e| format!("Failed updating auto-sync setting: {e}"))?
+}
+
+#[tauri::command]
 async fn pair_with_desktop(
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
@@ -1002,6 +1023,8 @@ pub fn run() {
     let sync_manager_for_exit = Arc::clone(&sync_manager);
     let recording_manager = Arc::new(VideoRecordingManager::new());
     let recording_manager_for_exit = Arc::clone(&recording_manager);
+    let mobile_recordings_manager = Arc::new(MobileRecordingsManager::new());
+    let mobile_recordings_for_exit = Arc::clone(&mobile_recordings_manager);
     let tone3000_manager = Arc::new(tone3000::Tone3000Manager::new());
     let tone3000_manager_for_exit = Arc::clone(&tone3000_manager);
     let play_along_capture = Arc::new(PlayAlongAudioCapture::new());
@@ -1014,11 +1037,21 @@ pub fn run() {
     let is_portable = portable::configure_context(&mut context);
     webview_debug::configure_context(&mut context);
 
-    let app = match tauri::Builder::default()
-        .on_window_event(move |_window, event| {
+    let builder = tauri::Builder::default();
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let builder = builder.on_page_load(mcp::page_load);
+
+    let app = match builder
+        .on_window_event(move |window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 dropped_files_for_window.record_drop(paths);
             }
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                mcp::window_destroyed(window);
+            }
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            let _ = window;
         })
         .setup(move |app| {
             let _ = rig_core::mobile_audio::configure_playback_session();
@@ -1026,6 +1059,16 @@ pub fn run() {
                 .path()
                 .app_config_dir()
                 .map_err(|e| format!("Unable to resolve OS config directory: {e}"))?;
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            {
+                // Keep the revocable MCP token in a machine-local directory outside Roaming AppData
+                // and Portable Mode's practice backup folder.
+                let mcp_dir = app
+                    .path()
+                    .app_local_data_dir()
+                    .unwrap_or_else(|_| config_dir.clone());
+                mcp::setup(app, &mcp_dir);
+            }
             let default_data_dir = app
                 .path()
                 .app_data_dir()
@@ -1036,6 +1079,9 @@ pub fn run() {
                 is_portable,
             )?);
             app.manage(Arc::clone(&storage));
+
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ui_scale::apply_persisted_on_startup(app.handle(), &storage);
 
             // Pre-warm the local Songs sidecar and auto-resume LAN sync for previously paired phones on desktop.
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -1067,12 +1113,23 @@ pub fn run() {
         .manage(live_rig_engine)
         .manage(Arc::clone(&tone3000_manager))
         .manage(recording_manager)
+        .manage(mobile_recordings_manager)
         .manage(play_along_capture)
         .manage(tracks_manager)
         .manage(jam_manager)
         .manage(sync_manager)
         .manage(dropped_files)
         .invoke_handler(tauri::generate_handler![
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_status,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_set_enabled,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_rotate_token,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_set_ready,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_complete_request,
             list_audio_devices,
             start_audio_engine,
             stop_audio_engine,
@@ -1101,6 +1158,8 @@ pub fn run() {
             read_desktop_document,
             write_desktop_document,
             set_desktop_data_dir,
+            ui_scale::get_ui_scale_prefs,
+            ui_scale::set_ui_scale_prefs,
             open_release_url,
             reveal_desktop_data_dir,
             save_exported_pdf,
@@ -1140,6 +1199,7 @@ pub fn run() {
             reset_jam_context,
             stop_jam_session,
             get_device_sync_status,
+            set_auto_sync_recordings,
             start_device_pairing_server,
             stop_device_pairing_server,
             pair_with_desktop,
@@ -1155,6 +1215,18 @@ pub fn run() {
             delete_local_rig_asset,
             list_local_rig_assets,
             read_local_rig_asset,
+            mobile_recordings::mobile_rec_start,
+            mobile_recordings::mobile_rec_stop,
+            mobile_recordings::mobile_rec_discard,
+            mobile_recordings::mobile_rec_status,
+            mobile_recordings::mobile_rec_list,
+            mobile_recordings::mobile_rec_update,
+            mobile_recordings::mobile_rec_trim,
+            mobile_recordings::mobile_rec_delete,
+            mobile_recordings::mobile_rec_export,
+            mobile_recordings::mobile_rec_sync_take,
+            mobile_recordings::mobile_rec_sync_all,
+            mobile_recordings::desktop_reveal_recording,
         ])
         .build(context)
     {
@@ -1170,13 +1242,20 @@ pub fn run() {
         live_rig_engine: live_rig_engine_for_exit,
         play_along_capture: play_along_capture_for_exit,
         recording_manager: recording_manager_for_exit,
+        mobile_recordings: mobile_recordings_for_exit,
         tracks_manager: tracks_manager_for_exit,
         jam_manager: jam_manager_for_exit,
         sync_manager: sync_manager_for_exit,
         tone3000_manager: tone3000_manager_for_exit,
     };
 
-    app.run(move |_app_handle, event| {
+    app.run(move |app_handle, event| {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let _ = app_handle;
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        if matches!(event, RunEvent::Exit) {
+            mcp::shutdown(app_handle);
+        }
         handle_run_event(event, &dropped_files_for_run, &exit_handles);
     });
 }
@@ -1186,6 +1265,7 @@ struct ExitHandles {
     live_rig_engine: Arc<LiveRigEngine>,
     play_along_capture: Arc<PlayAlongAudioCapture>,
     recording_manager: Arc<VideoRecordingManager>,
+    mobile_recordings: Arc<MobileRecordingsManager>,
     tracks_manager: Arc<TracksEngineManager>,
     jam_manager: Arc<JamEngineManager>,
     sync_manager: Arc<DeviceSyncManager>,
@@ -1215,6 +1295,9 @@ fn handle_run_event(
             exit_handles.core_audio_engine.stop();
             exit_handles.play_along_capture.stop();
             exit_handles.recording_manager.cancel_all();
+            exit_handles
+                .mobile_recordings
+                .discard(&exit_handles.live_rig_engine);
             exit_handles.tracks_manager.stop();
             exit_handles.jam_manager.stop(true);
             exit_handles.sync_manager.shutdown();

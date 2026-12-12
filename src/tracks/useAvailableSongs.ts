@@ -7,7 +7,7 @@ import {
   writeSongsLibraryJobs,
 } from './songsLibraryCache';
 import { getTrackDisplayMetadata } from './trackMetadata';
-import { getTracksEngineStatus, listTrackJobs, startTracksEngine } from './tracksApi';
+import { getTracksEngineStatus, listCompletedTrackJobs, listTrackJobs, startTracksEngine } from './tracksApi';
 import type { TrackJobRecord } from './types';
 
 export interface AvailableSongOption {
@@ -27,7 +27,7 @@ export interface AvailableSongsResult {
   readonly refresh: (autoStart?: boolean) => Promise<void>;
 }
 
-async function fetchExtractedSongs(allowStart: boolean): Promise<{
+export async function fetchExtractedSongs(allowStart: boolean, updateCache = true): Promise<{
   apiBaseUrl: string | null;
   jobs: TrackJobRecord[];
 }> {
@@ -39,12 +39,17 @@ async function fetchExtractedSongs(allowStart: boolean): Promise<{
   if (!status?.running || !status.apiUrl) {
     return { apiBaseUrl: null, jobs: [] };
   }
-  const jobs = await listTrackJobs(status.apiUrl);
-  writeSongsEngineSnapshot(status, null);
-  writeSongsLibraryJobs(jobs);
+  const [jobs, recentJobs] = await Promise.all([
+    listCompletedTrackJobs(status.apiUrl),
+    updateCache ? listTrackJobs(status.apiUrl) : null,
+  ]);
+  if (recentJobs) {
+    writeSongsEngineSnapshot(status, null);
+    writeSongsLibraryJobs(recentJobs);
+  }
   return {
     apiBaseUrl: status.apiUrl,
-    jobs: jobs.filter((job) => job.status === 'completed'),
+    jobs,
   };
 }
 
@@ -52,7 +57,7 @@ async function fetchExtractedSongs(allowStart: boolean): Promise<{
  * Loads completed multi-track songs from the local Songs sidecar engine (on Desktop)
  * and builds a unified list of song options for Gemini voice planning, Builder, and Session Song Widgets.
  */
-export function useAvailableSongs(autoStartEngine = false): AvailableSongsResult {
+export function useAvailableSongs(autoStartEngine = false, requiredJobId?: string): AvailableSongsResult {
   const initialCache = readSongsLibraryCache();
   const [apiBaseUrl, setApiBaseUrl] = useState<string | null>(
     () => (initialCache.engineStatus?.running ? initialCache.engineStatus.apiUrl : null),
@@ -60,9 +65,13 @@ export function useAvailableSongs(autoStartEngine = false): AvailableSongsResult
   const [extractedJobs, setExtractedJobs] = useState<TrackJobRecord[]>(() =>
     initialCache.jobs.filter((job) => job.status === 'completed'),
   );
-  const [isLoading, setIsLoading] = useState<boolean>(
-    () => isTauriRuntime() && initialCache.jobs.length === 0 && !initialCache.hasLoadedFromEngine,
-  );
+  const [isLoading, setIsLoading] = useState<boolean>(() => {
+    if (!isTauriRuntime()) return false;
+    if (requiredJobId && !initialCache.jobs.some((job) => job.id === requiredJobId && job.status === 'completed')) {
+      return true;
+    }
+    return initialCache.jobs.length === 0 && !initialCache.hasLoadedFromEngine;
+  });
   const [engineError, setEngineError] = useState<string | null>(null);
 
   const refresh = useCallback(

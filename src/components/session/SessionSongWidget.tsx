@@ -48,7 +48,10 @@ function scoreJobTitleMatch(targetNorm: string, jobTitle: string, jobArtist?: st
  * Mounts the exact same `StemMixer` used by the Songs studio (no duplication).
  */
 export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetProps) {
-  const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(true);
+  const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(
+    true,
+    widget.trackJobId,
+  );
   const [overrideJobId, setOverrideJobId] = useState<string>('');
 
   const matchedJob = useMemo(() => {
@@ -58,6 +61,7 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
     if (widget.trackJobId) {
       const byId = extractedJobs.find((j) => j.id === widget.trackJobId);
       if (byId) return byId;
+      if (widget.strictTrackJobId) return null;
     }
     if (widget.songTitle) {
       const target = normalizeTitle(widget.songTitle);
@@ -74,9 +78,9 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
       if (bestJob && bestScore >= 40) return bestJob;
     }
     return extractedJobs[0] ?? null;
-  }, [extractedJobs, overrideJobId, widget.songTitle, widget.trackJobId]);
+  }, [extractedJobs, overrideJobId, widget.songTitle, widget.strictTrackJobId, widget.trackJobId]);
 
-  if (isLoading && !matchedJob) {
+  if (isLoading && (!matchedJob || (widget.trackJobId && matchedJob.id !== widget.trackJobId && !overrideJobId))) {
     return (
       <Card>
         <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
@@ -96,7 +100,9 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
           <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
             {engineError
               ? `Local Songs engine error: ${engineError}`
-              : 'Extract a track in the Songs studio first so this Song widget can load its multi-track stem mixer.'}
+              : widget.strictTrackJobId
+                ? 'The selected arrangement is unavailable in Songs Studio.'
+                : 'Extract a track in the Songs studio first so this Song widget can load its multi-track stem mixer.'}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
             <Button variant="secondary" size="sm" icon="refresh" onClick={() => void refresh(true)}>
@@ -111,6 +117,7 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
     );
   }
 
+  const useSavedSection = !widget.strictTrackJobId || matchedJob.id === widget.trackJobId;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
       {extractedJobs.length > 1 && (
@@ -153,13 +160,14 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
       )}
 
       <StemMixer
-        key={`${matchedJob.id}:${widget.sectionQuery ?? ''}`}
+        key={`${matchedJob.id}:${widget.sectionQuery ?? ''}:${widget.sectionRange ? `${widget.sectionRange.startTime}-${widget.sectionRange.endTime}` : ''}`}
         apiBaseUrl={apiBaseUrl}
         job={matchedJob}
         initialPlaybackRate={widget.playbackRate}
-        initialSectionQuery={widget.sectionQuery}
-        initialAutoLoop={widget.autoLoop}
-        initialAutoCountIn={widget.autoCountIn}
+        initialSectionQuery={useSavedSection ? widget.sectionQuery : undefined}
+        initialSectionRange={useSavedSection ? widget.sectionRange : undefined}
+        initialAutoLoop={useSavedSection ? widget.autoLoop : undefined}
+        initialAutoCountIn={useSavedSection ? widget.autoCountIn : undefined}
         workoutContext={workoutContext}
       />
     </div>

@@ -379,6 +379,7 @@ pub(super) fn open_wasapi_rig_streams(
         warmup_frames: u64::from(sr) / 2,
         left: vec![0.0; MAX_BLOCK],
         right: vec![0.0; MAX_BLOCK],
+        dry_scratch: vec![0.0; MAX_BLOCK],
     };
     let out_thread = match thread::Builder::new()
         .name("gt_wasapi_rig_out".into())

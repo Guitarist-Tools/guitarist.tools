@@ -45,7 +45,7 @@ function CagedSessionWidget({
     setMetronomeSound,
   } = usePractice();
   const [bpm, setBpm] = useState<number>(
-    () => data.lastBpmByExercise[block.exerciseId] ?? block.defaultBpm,
+    () => block.useBlockTempo ? block.defaultBpm : data.lastBpmByExercise[block.exerciseId] ?? block.defaultBpm,
   );
   const [subdivision, setSubdivision] = useState<Subdivision>(
     () => data.lastSubdivisionByExercise[block.exerciseId] ?? data.metronomeSubdivision ?? block.subdivision,
@@ -147,6 +147,7 @@ export const SessionWidgetHost = memo(function SessionWidgetHost({ block, workou
           initialDrillId={widget.drillId}
           initialBaseFret={widget.baseFret}
           initialStringIndex={widget.stringIndex}
+          previewBpm={block.defaultBpm}
           workoutContext={workoutContext}
         />
       );

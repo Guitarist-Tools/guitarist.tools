@@ -21,6 +21,7 @@ import {
   type HarmonicSelection,
 } from './scaleCatalog';
 import { clampSongPlaybackRate, DEFAULT_SONG_PLAYBACK_RATE } from './trackStudioPrefs';
+import type { TrackLoopRange } from '../tracks/trackLoopMath';
 import type { CagedConfig, ExerciseCategory, ScaleType, WorkoutBlock } from './types';
 
 export type ExerciseWidgetType =
@@ -79,11 +80,17 @@ export interface ScaleHeatmapWidgetConfig {
 export interface SongWidgetConfig {
   readonly type: 'song';
   readonly trackJobId?: string;
+  /** Require the selected studio arrangement when playing a block saved by ID. */
+  readonly strictTrackJobId?: boolean;
   readonly songTitle?: string;
   readonly artist?: string;
+  /** Detected source audio tempo, when saved with a song block. */
+  readonly sourceBpm?: number;
   readonly playbackRate?: number;
   /** Optional section of the song to practice (e.g. "Solo", "Intro", "Chorus"). */
   readonly sectionQuery?: string;
+  /** Exact saved marker range in source audio seconds, when available. */
+  readonly sectionRange?: TrackLoopRange;
   /** Automatically select and enable looping on the section when the widget opens. */
   readonly autoLoop?: boolean;
   /** Automatically enable 1-bar count-in when the widget opens. */
@@ -506,6 +513,7 @@ export function createWidgetBlock(
     mode: widget.type === 'caged' ? 'caged-stepper' : 'timer',
     durationMin: overrides.durationMin ?? meta.defaultDurationMin,
     defaultBpm: bpm,
+    useBlockTempo: overrides.useBlockTempo,
     subdivision: overrides.subdivision ?? (widget.type === 'gallop' ? 4 : 2),
     beatsPerBar: overrides.beatsPerBar ?? 4,
     caged,
@@ -514,6 +522,8 @@ export function createWidgetBlock(
     tab: overrides.tab,
     tabBars: overrides.tabBars,
     tabTuning: overrides.tabTuning,
+    tabSourceBpm: overrides.tabSourceBpm,
+    tabCapo: overrides.tabCapo,
     tabId: overrides.tabId,
     notes: overrides.notes,
     links: overrides.links,

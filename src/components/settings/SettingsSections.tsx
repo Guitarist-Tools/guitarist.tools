@@ -5,7 +5,7 @@ import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './SettingsSections.module.css';
 
-const sectionIds = ['general', 'instrument', 'audio', 'sync', 'ai', 'data'] as const;
+const sectionIds = ['general', 'instrument', 'audio', 'sync', 'ai', 'mcp', 'data'] as const;
 type SectionId = (typeof sectionIds)[number];
 
 function sectionTargets(nav: HTMLElement, trigger: HTMLButtonElement, subheading?: HTMLElement | null) {

@@ -1,4 +1,5 @@
 import { useI18n } from '../../i18n/useI18n';
+import { isUiScaleSupported } from '../../state/uiScale';
 import { isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { TAB_SHORTCUT_GROUPS } from '../tabBuilder/tabEditorShortcuts';
 import { ModalDialog } from '../ui/Primitives';
@@ -19,12 +20,22 @@ export default function ShortcutHelpDialog({ scopes, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const scaleSupported = isUiScaleSupported();
+  const zoomKeys = isMacKeyboard ? '⌘+ / ⌘−' : 'Ctrl + / Ctrl −';
+  const zoomWheelKeys = isMacKeyboard ? 'Ctrl / ⌘ + Scroll' : 'Ctrl + Scroll';
   const groups: ShortcutGroup[] = [{
     title: t('shortcuts.general'),
     items: [
       { keys: '?', label: t('shortcuts.title') },
       { keys: '⌘K', label: t('nav.quickJump') },
       { keys: '⌘\\', label: t('shortcuts.sidebar'), desktopOnly: true },
+      ...(scaleSupported
+        ? [
+            { keys: zoomKeys, label: t('shortcuts.uiZoom') },
+            { keys: '⌘0', label: t('shortcuts.uiZoomReset') },
+            { keys: zoomWheelKeys, label: t('shortcuts.uiZoomWheel') },
+          ]
+        : []),
       { keys: 'Esc', label: t('common.close') },
     ],
   }];

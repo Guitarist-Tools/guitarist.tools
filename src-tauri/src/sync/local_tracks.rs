@@ -171,6 +171,10 @@ fn handle_local_request(stream: &mut TcpStream, storage: &DesktopStorage) {
     }
 
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    if segments.first() == Some(&"recordings") && segments.len() == 3 && req.method == "GET" {
+        handle_recording_file_route(stream, storage, segments[1], segments[2], range);
+        return;
+    }
     if segments.first() != Some(&"jobs") || segments.len() < 2 {
         write_json_response(
             stream,
@@ -182,6 +186,40 @@ fn handle_local_request(stream: &mut TcpStream, storage: &DesktopStorage) {
     }
 
     handle_job_route(stream, storage, &req.method, &segments, range);
+}
+
+fn handle_recording_file_route(
+    stream: &mut TcpStream,
+    storage: &DesktopStorage,
+    raw_id: &str,
+    raw_file: &str,
+    range: Option<&str>,
+) {
+    let rec_id = percent_decode(raw_id);
+    let file_name = percent_decode(raw_file);
+    if !is_safe_segment(&rec_id)
+        || !is_safe_segment(&file_name)
+        || !crate::mobile_recordings::is_allowed_recording_audio_filename(&file_name)
+    {
+        write_json_response(
+            stream,
+            400,
+            "Bad Request",
+            &json!({ "detail": "Invalid recording path" }),
+        );
+        return;
+    }
+    let path = storage.recordings_dir().join(&rec_id).join(&file_name);
+    if !path.is_file() {
+        write_json_response(
+            stream,
+            404,
+            "Not Found",
+            &json!({ "detail": "Recording audio not found" }),
+        );
+        return;
+    }
+    stream_file_response(stream, &path, content_type_for_name(&file_name), range);
 }
 
 fn handle_job_route(
@@ -307,4 +345,79 @@ fn resolve_local_stem(stems_dir: &Path, stem_key: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use super::*;
+
+    fn http_raw(port: u16, req: &str) -> String {
+        let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).expect("connect");
+        s.write_all(req.as_bytes()).expect("write");
+        let mut out = Vec::new();
+        s.read_to_end(&mut out).expect("read");
+        String::from_utf8_lossy(&out).to_string()
+    }
+
+    #[test]
+    fn loopback_server_streams_recording_wav_with_range_and_rejects_bad_paths() {
+        let root =
+            std::env::temp_dir().join(format!("gt-local-tracks-rec-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let storage = Arc::new(
+            DesktopStorage::new(root.join("cfg"), root.join("data"), false).expect("storage"),
+        );
+        let take_dir = storage.recordings_dir().join("rec-loop-1");
+        fs::create_dir_all(&take_dir).expect("mkdir");
+        fs::write(
+            take_dir.join("wet.wav"),
+            b"0123456789ABCDEF0123456789ABCDEF",
+        )
+        .expect("wav");
+        fs::write(take_dir.join("meta.json"), b"{}").expect("meta");
+
+        let stop = Arc::new(AtomicBool::new(false));
+        let url = spawn_local_tracks_server(Arc::clone(&storage), Arc::clone(&stop)).expect("srv");
+        let port: u16 = url
+            .rsplit(':')
+            .next()
+            .expect("port")
+            .parse()
+            .expect("parse port");
+
+        let ok = http_raw(
+            port,
+            "GET /recordings/rec-loop-1/wet.wav HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        );
+        assert!(ok.starts_with("HTTP/1.1 200 OK"), "unexpected: {ok}");
+        assert!(ok.contains("Cache-Control: no-store"));
+        assert!(ok.ends_with("0123456789ABCDEF0123456789ABCDEF"));
+
+        let partial = http_raw(
+            port,
+            "GET /recordings/rec-loop-1/wet.wav HTTP/1.1\r\nHost: 127.0.0.1\r\nRange: bytes=0-15\r\nConnection: close\r\n\r\n",
+        );
+        assert!(partial.starts_with("HTTP/1.1 206 Partial Content"));
+        assert!(partial.ends_with("0123456789ABCDEF"));
+
+        let bad_meta = http_raw(
+            port,
+            "GET /recordings/rec-loop-1/meta.json HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        );
+        assert!(bad_meta.starts_with("HTTP/1.1 400 Bad Request"));
+
+        let bad_dot = http_raw(
+            port,
+            "GET /recordings/./wet.wav HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        );
+        assert!(bad_dot.starts_with("HTTP/1.1 400 Bad Request"));
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = fs::remove_dir_all(&root);
+    }
 }

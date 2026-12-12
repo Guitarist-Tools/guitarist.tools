@@ -89,6 +89,10 @@ impl DesktopStorage {
         })
     }
 
+    pub fn config_dir(&self) -> &Path {
+        &self.config_dir
+    }
+
     pub fn data_dir(&self) -> PathBuf {
         self.active_data_dir
             .read()
@@ -105,6 +109,10 @@ impl DesktopStorage {
 
     pub fn rig_assets_dir(&self) -> PathBuf {
         self.data_dir().join("rig-assets")
+    }
+
+    pub fn recordings_dir(&self) -> PathBuf {
+        self.data_dir().join("recordings")
     }
 
     pub fn models_cache_dir(&self) -> PathBuf {
@@ -347,7 +355,7 @@ fn ensure_layout(data_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn atomic_write_string(path: &Path, content: &str) -> Result<(), String> {
+pub fn atomic_write_string(path: &Path, content: &str) -> Result<(), String> {
     let seq = ATOMIC_WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let base_name = path

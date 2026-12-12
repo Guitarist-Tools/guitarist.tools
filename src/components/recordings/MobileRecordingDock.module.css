@@ -1,0 +1,241 @@
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, #dc2626 15%, var(--surface-panel));
+  border: 1px solid color-mix(in srgb, #dc2626 42%, transparent);
+  min-height: 40px;
+}
+
+.recPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.pulseDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #ffffff;
+  animation: recPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes recPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.recTime {
+  letter-spacing: 0.02em;
+}
+
+.metersCol {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 72px;
+}
+
+.miniMeter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.miniLabel {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  width: 24px;
+}
+
+.miniTrack {
+  flex: 1;
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+  overflow: hidden;
+}
+
+.miniFill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e 0%, #eab308 75%, #ef4444 100%);
+  transition: width 70ms linear;
+}
+
+.miniClip {
+  background: #ef4444;
+}
+
+.markerBadge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.lockBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.lockBtnActive {
+  border-color: color-mix(in srgb, #dc2626 45%, transparent);
+  color: #f87171;
+}
+
+.lockBtn .material-symbols-outlined {
+  font-size: 15px;
+}
+
+.dock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.centerCluster {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sideBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 78px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sideBtnDangerArmed {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.sideBtn .material-symbols-outlined,
+.markBtn .material-symbols-outlined {
+  font-size: 18px;
+}
+
+.markBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent-primary) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-primary) 14%, var(--surface-panel));
+  color: var(--accent-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.stopSaveBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 108px;
+  min-height: 54px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: none;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(220, 38, 38, 0.36);
+}
+
+.stopSaveBtn:disabled,
+.sideBtn:disabled,
+.markBtn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.stopSquare {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  background: #ffffff;
+}
+
+@media (max-height: 500px) and (max-width: 960px) and (orientation: landscape) {
+  .banner {
+    padding: 4px 8px;
+    min-height: 32px;
+  }
+
+  .lockLabel {
+    display: none;
+  }
+
+  .dock {
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    height: 100%;
+  }
+
+  .centerCluster {
+    flex-direction: column;
+    width: 100%;
+    gap: 8px;
+  }
+
+  .stopSaveBtn {
+    width: 100%;
+    min-width: 0;
+    min-height: 50px;
+  }
+
+  .sideBtn,
+  .markBtn {
+    width: 100%;
+    min-width: 0;
+    min-height: 38px;
+  }
+}

@@ -21,17 +21,21 @@ import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { RigBoardView } from '../components/rig/RigBoardView';
 import { RigPresetCatalogModal } from '../components/rig/RigPresetCatalogModal';
 import { LiveInputPanel } from '../components/rig/LiveInputPanel';
+import { MobileRigJamDock } from '../components/recordings/MobileRigJamDock';
 import { Tone3000Modal } from '../components/tabs/Tone3000Modal';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { showAppToast } from '../components/ui/AppToast';
 import { useIsPhone } from '../hooks/useIsPhone';
+import { isMobileRecordingEnabled } from '../recordings/mobileRecordingMath';
+import { getDeviceSyncStatus } from '../sync/syncApi';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from '../components/rig/RigBuilder.module.css';
 
 export default function RigBuilderPage() {
   const { t } = useI18n();
-  const { isTone3000Available } = getRuntimeCapabilities();
+  const runtimeCaps = getRuntimeCapabilities();
+  const { isTone3000Available } = runtimeCaps;
   const {
     data,
     setPedalboard,
@@ -81,6 +85,8 @@ export default function RigBuilderPage() {
   const visibleFactoryRigs = useMemo(() => visibleRigs.filter((r) => r.isFactory), [visibleRigs]);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const isPhone = useIsPhone();
+  const mobileRecordingEnabled = isMobileRecordingEnabled(runtimeCaps, false);
+  const [recordingsApiUrl, setRecordingsApiUrl] = useState<string | null>(null);
   const [trackedRigId, setTrackedRigId] = useState<string | null>(activeSavedRigId);
   const [rigNameDraft, setRigNameDraft] = useState(activeSavedRig?.name ?? 'My Custom Rig');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -95,6 +101,21 @@ export default function RigBuilderPage() {
     setTrackedRigId(activeSavedRigId);
     setRigNameDraft(activeSavedRig?.name ?? 'My Custom Rig');
   }
+
+  useEffect(() => {
+    if (!mobileRecordingEnabled) return;
+    let active = true;
+    void getDeviceSyncStatus()
+      .then((st) => {
+        if (active && st?.syncedTracksApiUrl) {
+          setRecordingsApiUrl(st.syncedTracksApiUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mobileRecordingEnabled]);
 
   useEffect(() => {
     const engine = new TabPlaybackEngine();
@@ -537,6 +558,7 @@ export default function RigBuilderPage() {
                 <input
                   type="text"
                   value={rigNameDraft}
+                  data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig') || undefined}
                   aria-label={t('rig.rigName')}
                   placeholder={t('rig.rigName')}
                   onChange={(e) => setRigNameDraft(e.target.value)}
@@ -653,6 +675,7 @@ export default function RigBuilderPage() {
                 <input
                   type="text"
                   value={rigNameDraft}
+                  data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig') || undefined}
                   placeholder="e.g. Thrash Rhythm 5150, Texas Blues…"
                   onChange={(e) => setRigNameDraft(e.target.value)}
                   onKeyDown={(e) => {
@@ -789,6 +812,14 @@ export default function RigBuilderPage() {
         namStatus={namStatus}
         onChangeBoard={setPedalboard}
       />
+
+      {mobileRecordingEnabled && (
+        <MobileRigJamDock
+          rigName={activeSavedRig?.name ?? rigNameDraft}
+          board={data.pedalboard}
+          apiBaseUrl={recordingsApiUrl}
+        />
+      )}
 
       <RigPresetCatalogModal
         open={presetCatalogOpen}

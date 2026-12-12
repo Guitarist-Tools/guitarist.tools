@@ -9,6 +9,25 @@ import {
 } from './helpers';
 
 test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', () => {
+  test('paired devices remain visible after the PIN expires and the server stops', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await gotoAppRoute(page, '#/settings');
+    const sync = page.locator('#settings-sync-cards');
+    await sync.getByRole('button', { name: 'Start pairing' }).click();
+    const pin = sync.getByText('6-digit PIN');
+    await expect(pin).toBeVisible();
+    await emitTauriEvent(page, 'sync:status-updated', { event: 'paired', clientName: 'Studio phone' });
+    await expect(pin).toBeHidden();
+    await expect(sync.getByText('Studio phone', { exact: true })).toBeVisible();
+    await expect(sync.getByText('Ready to sync at studio.local:49500')).toBeVisible();
+    await sync.getByRole('button', { name: 'Stop server' }).click();
+    await expect(sync.getByText('Sync server paused')).toBeVisible();
+    await sync.getByRole('button', { name: 'Unpair all devices' }).click();
+    await expect(sync.getByText('Studio phone', { exact: true })).toBeHidden();
+    expect((await getTauriInvocations(page)).some((call) => call.cmd === 'forget_paired_clients')).toBe(true);
+  });
+
   test('Desktop Settings: Audio Interface, Portable Storage, and Local AI Models hydrate via Tauri IPC', async ({
     page,
   }) => {

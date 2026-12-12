@@ -201,7 +201,7 @@ export function DeviceSyncCard({
       if (detail.event === 'paired') {
         showAppToast({
           tone: 'success',
-          message: `Paired with ${detail.clientName ?? 'your phone'}!`,
+          message: detail.clientName ? t('sync.paired', { name: detail.clientName }) : t('sync.pairedBadge'),
         });
       }
       void refreshStatus();
@@ -215,7 +215,7 @@ export function DeviceSyncCard({
       unsubData?.();
       unsubStatus?.();
     };
-  }, [isNative, refreshStatus]);
+  }, [isNative, refreshStatus, t]);
 
   const handleStartHost = async () => {
     setBusyAction('host');
@@ -255,7 +255,7 @@ export function DeviceSyncCard({
     try {
       const next = await forgetPairedClients();
       setStatus(next);
-      showAppToast({ tone: 'info', message: 'Unpaired mobile devices from this computer.' });
+      showAppToast({ tone: 'info', message: t('sync.devicesUnpaired') });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -525,9 +525,9 @@ export function DeviceSyncCard({
                 </span>
                 <span className={styles.pairedSub}>
                   {status?.serverRunning && status.serverHost
-                    ? `Ready to sync on ${status.serverHost}`
-                    : 'Sync server paused'}
-                  {lastSyncLabel ? ` · Last sync ${lastSyncLabel}` : ''}
+                    ? t('sync.readyAt', { host: status.serverHost })
+                    : t('sync.serverPaused')}
+                  {lastSyncLabel ? ` · ${t('sync.lastSync', { time: lastSyncLabel })}` : ''}
                 </span>
               </div>
               <Button
@@ -537,7 +537,7 @@ export function DeviceSyncCard({
                 disabled={busyAction !== null}
                 onClick={() => void handleForgetPairedClients()}
               >
-                {t('sync.unpair')}
+                {t('sync.unpairAll')}
               </Button>
             </div>
           )}

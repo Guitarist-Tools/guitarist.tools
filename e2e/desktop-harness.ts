@@ -337,6 +337,17 @@ export async function installDesktopHarness(page: Page): Promise<void> {
     let rhythmRunning = false;
     let rhythmMetronomePlaying = false;
 
+    let serverRunning = false;
+    let pairingPin: string | null = null;
+    let pairedClients: string[] = [];
+    const syncStatus = () => ({
+      serverRunning,
+      serverHost: serverRunning ? 'studio.local:49500' : null,
+      pairingPin,
+      pairedClients,
+      isPaired: false,
+    });
+
     const buildRigStatus = () => ({
       running: rigRunning,
       driverId: 'coreaudio',
@@ -384,6 +395,11 @@ export async function installDesktopHarness(page: Page): Promise<void> {
     };
 
     const emitEvent = (eventName: string, payload: unknown) => {
+      if (eventName === 'sync:status-updated' && payload && typeof payload === 'object' &&
+          'event' in payload && payload.event === 'paired' && 'clientName' in payload) {
+        pairedClients.push(String(payload.clientName));
+        pairingPin = null;
+      }
       const map = listenersByEvent.get(eventName);
       if (!map) return;
       for (const [eventId, cbId] of map.entries()) {
@@ -416,6 +432,19 @@ export async function installDesktopHarness(page: Page): Promise<void> {
       }
 
       switch (cmd) {
+        case 'get_device_sync_status':
+          return syncStatus();
+        case 'start_device_pairing_server':
+          serverRunning = true;
+          pairingPin = '123456';
+          return syncStatus();
+        case 'stop_device_pairing_server':
+          serverRunning = false;
+          pairingPin = null;
+          return syncStatus();
+        case 'forget_paired_clients':
+          pairedClients = [];
+          return syncStatus();
         case 'get_desktop_storage_info':
           return buildStorageInfo();
         case 'read_desktop_document': {

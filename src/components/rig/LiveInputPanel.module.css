@@ -75,6 +75,9 @@
   .trim input,
   .gate input {
     inline-size: 6.5rem;
+    block-size: var(--target-size);
+    min-block-size: var(--target-size);
+    margin: 0;
   }
 
   /* Fixed width so the dB readout changing length never nudges the slider. */
@@ -183,7 +186,6 @@
 
   .latencyIdle {
     color: var(--text-secondary);
-    opacity: 0.7;
   }
 
   .latencyTight {
@@ -202,6 +204,45 @@
     color: var(--status-danger);
     border-color: color-mix(in srgb, var(--status-danger) 45%, transparent);
     background: color-mix(in srgb, var(--status-danger) 12%, transparent);
+  }
+
+  @media (max-width: 640px) {
+    .row {
+      gap: var(--space-2);
+    }
+
+    .audioBtn {
+      order: 2;
+      margin-inline-start: auto;
+    }
+
+    .meter {
+      order: 3;
+      flex: 1 0 100%;
+      min-inline-size: 100%;
+    }
+
+    .trim {
+      order: 4;
+    }
+
+    .gate {
+      order: 5;
+    }
+
+    .trim,
+    .gate {
+      flex: 1 0 100%;
+      display: grid;
+      grid-template-columns: 5.25rem minmax(0, 1fr) 4.5em;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .trim input,
+    .gate input {
+      inline-size: 100%;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

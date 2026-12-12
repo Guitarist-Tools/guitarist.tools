@@ -84,6 +84,22 @@ export function AdvancedHarmonicControls({
     [symmetricCount, t],
   );
 
+  const relativeCenterOptions = useMemo<readonly RadioOption<'major' | 'minor'>[]>(
+    () => [
+      { value: 'major', label: t('explorer.relativeMajor') },
+      { value: 'minor', label: t('explorer.relativeMinor') },
+    ],
+    [t],
+  );
+
+  const labelModeOptions = useMemo<readonly RadioOption<'notes' | 'intervals'>[]>(
+    () => [
+      { value: 'notes', label: t('tools.notes') },
+      { value: 'intervals', label: t('tools.intervals') },
+    ],
+    [t],
+  );
+
   return (
     <>
       {explorer.category === 'families' && (
@@ -206,25 +222,16 @@ export function AdvancedHarmonicControls({
           </label>
 
           {isPentMajMin && (
-            <button
-              type="button"
-              aria-label={`${t('explorer.relativeCenter')}: ${
-                explorer.pentatonicRelativeMinor
-                  ? t('explorer.relativeMinor')
-                  : t('explorer.relativeMajor')
-              }`}
-              aria-pressed={explorer.pentatonicRelativeMinor}
-              className={`${styles.chip} ${explorer.pentatonicRelativeMinor ? styles.chipOn : ''}`}
-              onClick={() =>
+            <ExplorerRadioGroup<'major' | 'minor'>
+              ariaLabel={t('explorer.relativeCenter')}
+              options={relativeCenterOptions}
+              value={explorer.pentatonicRelativeMinor ? 'minor' : 'major'}
+              onChange={(next) =>
                 onUpdateExplorer({
-                  pentatonicRelativeMinor: !explorer.pentatonicRelativeMinor,
+                  pentatonicRelativeMinor: next === 'minor',
                 })
               }
-            >
-              {explorer.pentatonicRelativeMinor
-                ? t('explorer.relativeMinor')
-                : t('explorer.relativeMajor')}
-            </button>
+            />
           )}
         </>
       )}
@@ -256,18 +263,12 @@ export function AdvancedHarmonicControls({
         </>
       )}
 
-      <button
-        type="button"
-        aria-pressed={explorer.labelMode === 'intervals'}
-        className={`${styles.chip} ${explorer.labelMode === 'intervals' ? styles.chipOn : ''}`}
-        onClick={() =>
-          onUpdateExplorer({
-            labelMode: explorer.labelMode === 'notes' ? 'intervals' : 'notes',
-          })
-        }
-      >
-        {explorer.labelMode === 'notes' ? t('tools.notes') : t('tools.intervals')}
-      </button>
+      <ExplorerRadioGroup<'notes' | 'intervals'>
+        ariaLabel={t('bass.drill.dotDisplayLabel')}
+        options={labelModeOptions}
+        value={explorer.labelMode}
+        onChange={(labelMode) => onUpdateExplorer({ labelMode })}
+      />
 
       <SpellingSelect
         className={styles.selectField}

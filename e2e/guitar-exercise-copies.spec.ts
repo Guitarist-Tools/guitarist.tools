@@ -82,7 +82,7 @@ for (const trainer of ['CAGED Shapes', 'Scale Heatmap']) {
 
 test('legato uses the selected drill and starting fret', async ({ page }) => {
   const errors = await customize(page, 'Legato Practice', { Pattern: 'pull-cascade', 'Starting fret': '9' });
-  await expect(page.getByRole('button', { name: 'Pull-Off Cascade' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('radio', { name: 'Pull-Off Cascade', exact: true })).toBeChecked();
   await expect(page.getByRole('combobox', { name: 'Position' })).toHaveValue('9');
   errors.assertClean();
 });

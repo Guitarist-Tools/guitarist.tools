@@ -39,6 +39,8 @@ export function MetronomePopoverControl({
     value.beatsPerBar === 0
       ? 'Auto'
       : `${value.beatsPerBar} ${value.beatsPerBar === 1 ? 'beat' : 'beats'}`;
+  const visibleConfigLabel =
+    value.countInBeats > 0 ? `${beatBadgeText} +${value.countInBeats}` : beatBadgeText;
 
   return (
     <div className={styles.wrap}>
@@ -60,7 +62,7 @@ export function MetronomePopoverControl({
           type="button"
           className={`${styles.configBtn} mono-tabular`}
           popoverTarget={popoverId}
-          aria-label={`Configure metronome beats (${beatBadgeText})`}
+          aria-label={`${visibleConfigLabel} — Configure metronome beats${value.countInBeats > 0 ? ' and count-in' : ''}`}
           title="Configure metronome beats & count-in"
         >
           <span>{beatBadgeText}</span>

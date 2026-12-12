@@ -1,9 +1,7 @@
-import { resolveWorkoutStudy } from '../../domain/studyWorkouts';
-import { useI18n } from '../../i18n/useI18n';
-import { StudyPlayer } from '../studies/StudyPlayer';
 import { memo, useMemo, useState } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { formatBendStringFilterKey } from '../../domain/bending';
+import { getExerciseStats } from '../../domain/progress';
 import {
   getHeatmapSettings,
   resolveBlockWidget,
@@ -11,8 +9,10 @@ import {
   type CagedWidgetConfig,
   type ExerciseWidgetConfig,
 } from '../../domain/routineWidgets';
+import { resolveWorkoutStudy } from '../../domain/studyWorkouts';
 import type { Subdivision, WorkoutBlock } from '../../domain/types';
 import { ExerciseIdentity, type ExerciseActivityIdentity, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { BendingDrill } from '../bending/BendingDrill';
 import { ExerciseTrainer } from '../exercises/ExerciseTrainer';
@@ -22,7 +22,9 @@ import { LegatoDrill } from '../legato/LegatoDrill';
 import { MetronomeDeck } from '../metronome/MetronomeDeck';
 import { NativeCoreAudioSync } from '../rhythm/NativeCoreAudioSync';
 import { RhythmSyncMonitor } from '../rhythm/RhythmSyncMonitor';
+import { StudyPlayer } from '../studies/StudyPlayer';
 import { Card } from '../ui/Primitives';
+import { SessionBpmTrendCard } from './SessionBpmTrendCard';
 import { SessionSongWidget } from './SessionSongWidget';
 
 interface SessionWidgetHostProps {
@@ -52,6 +54,10 @@ function CagedSessionWidget({
   const [subdivision, setSubdivision] = useState<Subdivision>(
     () => data.lastSubdivisionByExercise[block.exerciseId] ?? data.metronomeSubdivision ?? block.subdivision,
   );
+  const stats = useMemo(
+    () => getExerciseStats(block.exerciseId, data.bpmLogs),
+    [block.exerciseId, data.bpmLogs],
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -70,13 +76,16 @@ function CagedSessionWidget({
         }}
         onSoundChange={setMetronomeSound}
         onLogBpm={(loggedBpm, sub) => logBpm(block.exerciseId, loggedBpm, sub)}
+        personalBestBpm={stats.bestBpm}
         graduationBpm={block.graduationBpm}
       />
+      <SessionBpmTrendCard stats={stats} targetBpm={block.graduationBpm} />
       <Card>
         <CagedStepper
           key={`${block.id}-${widget.drillMode ?? 'shapes'}-${widget.keyIndex ?? 4}-${widget.scaleType ?? 'minor-pentatonic'}`}
           config={widgetToCagedConfig(widget, block.caged)}
           initialDrillMode={widget.drillMode ?? 'shapes'}
+          bpm={bpm}
           autoListen
           workoutContext={workoutContext}
         />

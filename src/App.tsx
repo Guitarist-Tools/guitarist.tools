@@ -1,8 +1,7 @@
-import { Suspense } from 'react';
+import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { PracticeProvider } from './state/store';
 import { getRuntimeCapabilities } from './audio/runtimeCapabilities';
-import { DesktopMcpBridge } from './mcp/DesktopMcpBridge';
 import { I18nProvider } from './i18n/I18nProvider';
 import { NavigationGuardProvider } from './state/navigationGuard';
 import { AppShell } from './components/layout/AppShell';
@@ -10,6 +9,10 @@ import { ShortcutHelpProvider } from './components/layout/ShortcutHelpProvider';
 import { RouteErrorBoundary } from './components/layout/RouteErrorBoundary';
 import { SCALE_EXPLORER_NAV_TO } from './domain/toolsNav';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+
+const DesktopMcpBridge = lazy(() =>
+  import('./mcp/DesktopMcpBridge').then((mod) => ({ default: mod.DesktopMcpBridge })),
+);
 
 const TodayPage = lazyWithRetry(() => import('./pages/TodayPage'), 'today');
 const ExercisesPage = lazyWithRetry(() => import('./pages/ExercisesPage'), 'exercises');
@@ -38,7 +41,11 @@ export function App() {
     <PracticeProvider>
       <I18nProvider>
         <NavigationGuardProvider>
-          {isDesktopApp && !isMobileNativeApp && <DesktopMcpBridge />}
+          {isDesktopApp && !isMobileNativeApp && (
+            <Suspense fallback={null}>
+              <DesktopMcpBridge />
+            </Suspense>
+          )}
           <ShortcutHelpProvider>
             <AppShell>
               <RouteErrorBoundary resetKey={location.pathname}>

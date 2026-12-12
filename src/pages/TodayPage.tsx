@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatLoggedDuration, getRoutinePlayStats, getWorkoutExactDurationMin } from '../domain/routineStats';
 import {
@@ -13,6 +13,7 @@ import {
   resolveBlockWidget,
 } from '../domain/routineWidgets';
 import { filterWorkoutsByInstrument, resolveActiveTodayWorkout } from '../domain/todayWorkout';
+import type { Workout } from '../domain/types';
 import { useIsPhone } from '../hooks/useIsPhone';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
@@ -23,10 +24,71 @@ import { Badge, Button, Card } from '../components/ui/Primitives';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from './TodayPage.module.css';
 
+function RoutineBlockList({
+  workout,
+  isPhone,
+  onJumpToStep,
+}: {
+  workout: Workout;
+  isPhone: boolean;
+  onJumpToStep: (index: number) => void;
+}) {
+  const { t } = useI18n();
+
+  return (
+    <ol className={styles.blockList}>
+      {workout.blocks.map((block, index) => {
+        const widget = resolveBlockWidget(block);
+        const summary = `${block.durationMin}m · ${formatBlockSummary(block, t)}`;
+
+        if (isPhone) {
+          return (
+            <li key={block.id} className={styles.blockRowInteractive}>
+              <button type="button" className={styles.blockRowAction} onClick={() => onJumpToStep(index)}>
+                <span className="sr-only">{t('today.jump')}: </span>
+                <span className={`${styles.stepIndex} mono-tabular`} aria-hidden="true">{index + 1}</span>
+                <span className={styles.blockInfo}>
+                  <span className={styles.blockTitle}>{block.title}</span>
+                  <span className={`${styles.blockMeta} mono-tabular`}>{summary}</span>
+                </span>
+                <span className={`material-symbols-outlined ${styles.blockChevron}`} aria-hidden="true">chevron_right</span>
+              </button>
+            </li>
+          );
+        }
+
+        return (
+          <li key={block.id} className={styles.blockRow}>
+            <span className={`${styles.stepIndex} mono-tabular`}>{index + 1}</span>
+            <div className={styles.blockInfo}>
+              <div className={styles.blockTitle}>{block.title}</div>
+              <div className={`${styles.blockMeta} mono-tabular`}>{summary}</div>
+            </div>
+            <Badge tone="accent">{getWidgetBadgeLabel(widget, block, t)}</Badge>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label={`${t('today.jump')}: ${block.title}`}
+              onClick={() => onJumpToStep(index)}
+            >
+              {t('today.jump')}
+            </Button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export default function TodayPage() {
   const { t } = useI18n();
   const isPhone = useIsPhone();
+  const emptyBlocksNoteId = useId();
   const [moreActionsOpen, setMoreActionsOpen] = useState(false);
+  const [statusMessage, setStatusMessage] = useState('');
+  const startSessionRef = useRef<HTMLButtonElement>(null);
+  const editButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const runButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const { data, setActiveTodayWorkout, upsertCustomWorkout } = usePractice();
   const mode = useWorkspaceMode();
   const activeInstrument = mode.instrument.id;
@@ -36,7 +98,6 @@ export default function TodayPage() {
     () => resolveActiveTodayWorkout(data, activeInstrument),
     [data, activeInstrument],
   );
-
   const exactMinutes = todayWorkout ? getWorkoutExactDurationMin(todayWorkout) : 0;
   const todayStats = useMemo(
     () => (todayWorkout ? getRoutinePlayStats(todayWorkout.id, data.sessions) : null),
@@ -45,7 +106,6 @@ export default function TodayPage() {
   const unifiedFeed = useMemo(() => buildUnifiedActivityFeed(data), [data]);
   const streak = useMemo(() => computeUnifiedStreaks(unifiedFeed).currentStreakDays, [unifiedFeed]);
   const weeklyMin = useMemo(() => getUnifiedWeeklyMinutes(data), [data]);
-
   const savedHistory = useMemo(
     () =>
       [...filterWorkoutsByInstrument(data.customWorkouts, activeInstrument, mode.profile.id)].sort((a, b) =>
@@ -55,10 +115,35 @@ export default function TodayPage() {
   );
 
   const offerBassStarter = activeInstrument === 'bass' && mode.profile.id === 'classic';
+
+  const bindEditButtonRef = (id: string) => (el: HTMLButtonElement | null) => {
+    if (el) editButtonRefs.current.set(id, el);
+    else editButtonRefs.current.delete(id);
+  };
+
+  const bindRunButtonRef = (id: string) => (el: HTMLButtonElement | null) => {
+    if (el) runButtonRefs.current.set(id, el);
+    else runButtonRefs.current.delete(id);
+  };
+
   const handleCreateBassStarter = () => {
     const starter = createStarterBassRoutine();
     upsertCustomWorkout(starter);
     setActiveTodayWorkout(starter.id);
+    setStatusMessage(`${starter.name} — ${t('today.activeToday')}`);
+    window.requestAnimationFrame(() => startSessionRef.current?.focus());
+  };
+
+  const handleSelectActiveRoutine = (routine: Workout) => {
+    setActiveTodayWorkout(routine.id);
+    setStatusMessage(`${routine.name} — ${t('today.activeToday')}`);
+    window.requestAnimationFrame(() => {
+      const target =
+        routine.blocks.length > 0
+          ? runButtonRefs.current.get(routine.id)
+          : editButtonRefs.current.get(routine.id);
+      target?.focus();
+    });
   };
 
   const phoneHeaderActions: MobileSheetAction[] = [
@@ -72,19 +157,89 @@ export default function TodayPage() {
           },
         ]
       : []),
-    {
-      id: 'new-routine',
-      label: t('today.newRoutine'),
-      icon: 'add',
-      onSelect: () => navigate('/workouts?new=1'),
-    },
-    {
-      id: 'statistics',
-      label: t('nav.statistics'),
-      icon: 'bar_chart',
-      onSelect: () => navigate('/statistics'),
-    },
+    { id: 'new-routine', label: t('today.newRoutine'), icon: 'add', onSelect: () => navigate('/workouts?new=1') },
+    { id: 'statistics', label: t('nav.statistics'), icon: 'bar_chart', onSelect: () => navigate('/statistics') },
   ];
+
+  const todayHasBlocks = (todayWorkout?.blocks.length ?? 0) > 0;
+  const todayPlayCount = todayStats?.playCount ?? 0;
+
+  const historyBody =
+    savedHistory.length > 0 ? (
+      <>
+        <div className={styles.cardHeader}>
+          <div>
+            {!isPhone && <h2 className={styles.cardTitle}>{t('today.routineHistory')}</h2>}
+            <p className={styles.cardSub}>{t('today.routineHistorySub')}</p>
+          </div>
+          <div className={styles.historyHeaderLinks}>
+            <Link to="/workouts" className={styles.inlineLink}>{t('today.openBuilder')} →</Link>
+            <Link to="/statistics" className={styles.inlineLink}>{t('nav.statistics')} →</Link>
+          </div>
+        </div>
+
+        <div className={styles.pinnedList}>
+          {savedHistory.map((routine) => {
+            const isActiveToday = todayWorkout?.id === routine.id;
+            const stats = getRoutinePlayStats(routine.id, data.sessions);
+            const mins = getWorkoutExactDurationMin(routine);
+            return (
+              <div key={routine.id} className={styles.pinnedRow}>
+                <div>
+                  <div className={styles.pinnedName}>
+                    {routine.name}{' '}
+                    {isActiveToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
+                    {routine.source === 'voice' && <Badge tone="info">Gemini</Badge>}
+                  </div>
+                  <div className={`${styles.pinnedMeta} mono-tabular`}>
+                    {mins} {t('common.min')} · {routine.blocks.length}{' '}
+                    {routine.blocks.length === 1 ? t('common.exercise') : t('common.exercises')} ·{' '}
+                    {t('today.played', {
+                      count: stats.playCount,
+                      unit: stats.playCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
+                    })}
+                  </div>
+                </div>
+                <div className={styles.historyRowActions}>
+                  {!isActiveToday && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon="today"
+                      aria-label={`${t('today.useToday')}: ${routine.name}`}
+                      onClick={() => handleSelectActiveRoutine(routine)}
+                    >
+                      {t('today.useToday')}
+                    </Button>
+                  )}
+                  <Button
+                    ref={bindEditButtonRef(routine.id)}
+                    variant="secondary"
+                    size="sm"
+                    icon="tune"
+                    aria-label={`${t('common.edit')}: ${routine.name}`}
+                    onClick={() => navigate(`/workouts?id=${encodeURIComponent(routine.id)}`)}
+                  >
+                    {t('common.edit')}
+                  </Button>
+                  <Button
+                    ref={bindRunButtonRef(routine.id)}
+                    variant="secondary"
+                    size="sm"
+                    icon="play_arrow"
+                    disabled={routine.blocks.length === 0}
+                    aria-label={`${t('today.run')}: ${routine.name}`}
+                    onClick={() => navigate(`/session/${routine.id}`)}
+                  >
+                    {t('today.run')}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </>
+    ) : null;
 
   return (
     <div className={styles.page}>
@@ -103,18 +258,17 @@ export default function TodayPage() {
             />
           ) : (
             todayWorkout && (
-              <Button
-                variant="secondary"
-                size="md"
-                icon="tune"
-                onClick={() => navigate('/workouts?new=1')}
-              >
+              <Button variant="secondary" size="md" icon="add" onClick={() => navigate('/workouts?new=1')}>
                 {t('today.newRoutine')}
               </Button>
             )
           )
         }
       />
+
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {statusMessage}
+      </div>
 
       <section className={styles.statsStrip} aria-label={t('today.title')}>
         <div className={styles.statCell}>
@@ -134,36 +288,36 @@ export default function TodayPage() {
           <div className={styles.heroTop}>
             <div>
               <div className={styles.badges}>
-                {!isPhone && <Badge tone="accent">{t('today.activeToday')}</Badge>}
+                <Badge tone="success">{t('today.activeToday')}</Badge>
                 <Badge tone="neutral">{exactMinutes} {t('common.min')}</Badge>
                 <Badge tone="neutral">
                   {todayWorkout.blocks.length}{' '}
                   {todayWorkout.blocks.length === 1 ? t('common.exercise') : t('common.exercises')}
                 </Badge>
-                {!isPhone && (
-                  <Badge tone="info">
-                    {t('today.played', {
-                      count: todayStats?.playCount ?? 0,
-                      unit: (todayStats?.playCount ?? 0) === 1 ? t('common.timeSingular') : t('common.timePlural'),
-                    })}
-                  </Badge>
-                )}
+                <Badge tone="info">
+                  {t('today.played', {
+                    count: todayPlayCount,
+                    unit: todayPlayCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
+                  })}
+                </Badge>
               </div>
               <h2 className={styles.heroTitle}>{todayWorkout.name}</h2>
             </div>
 
             <div className={styles.heroActions}>
               <Button
+                ref={startSessionRef}
                 variant="primary"
                 size="lg"
                 icon="play_arrow"
                 className={styles.startPrimaryBtn}
-                disabled={todayWorkout.blocks.length === 0}
+                disabled={!todayHasBlocks}
+                aria-describedby={todayHasBlocks ? undefined : emptyBlocksNoteId}
                 onClick={() => navigate(`/session/${todayWorkout.id}`)}
               >
                 {t('today.startSession')}
               </Button>
-              {!isPhone && (
+              {!isPhone && todayHasBlocks && (
                 <Button
                   variant="secondary"
                   size="md"
@@ -176,32 +330,25 @@ export default function TodayPage() {
             </div>
           </div>
 
-          <ol className={styles.blockList}>
-            {todayWorkout.blocks.map((block, index) => {
-              const widget = resolveBlockWidget(block);
-              return (
-                <li key={block.id} className={styles.blockRow}>
-                  <span className={`${styles.stepIndex} mono-tabular`}>{index + 1}</span>
-                  <div className={styles.blockInfo}>
-                    <div className={styles.blockTitle}>{block.title}</div>
-                    <div className={`${styles.blockMeta} mono-tabular`}>
-                      {block.durationMin}m · {formatBlockSummary(block, t)}
-                    </div>
-                  </div>
-                  {!isPhone && <Badge tone="accent">{getWidgetBadgeLabel(widget, block, t)}</Badge>}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon={isPhone ? 'chevron_right' : undefined}
-                    aria-label={isPhone ? `${t('today.jump')}: ${block.title}` : undefined}
-                    onClick={() => navigate(`/session/${todayWorkout.id}?step=${index}`)}
-                  >
-                    {!isPhone && t('today.jump')}
-                  </Button>
-                </li>
-              );
-            })}
-          </ol>
+          {todayHasBlocks ? (
+            <RoutineBlockList
+              workout={todayWorkout}
+              isPhone={isPhone}
+              onJumpToStep={(index) => navigate(`/session/${todayWorkout.id}?step=${index}`)}
+            />
+          ) : (
+            <div className={styles.emptyBlocks}>
+              <p id={emptyBlocksNoteId} className={styles.emptyBlocksText}>{t('builder.addItems')}</p>
+              <Button
+                variant="secondary"
+                size="md"
+                icon="tune"
+                onClick={() => navigate(`/workouts?id=${encodeURIComponent(todayWorkout.id)}`)}
+              >
+                {t('today.editInBuilder')}
+              </Button>
+            </div>
+          )}
         </Card>
       ) : (
         <Card className={styles.heroCard}>
@@ -210,13 +357,13 @@ export default function TodayPage() {
               <h2 className={styles.heroTitle}>{t('today.emptyTitle')}</h2>
               <p className={styles.subtitle}>{t('today.emptySub')}</p>
             </div>
-
             <div className={styles.heroActions}>
               {offerBassStarter && (
                 <Button
                   variant="primary"
                   size="lg"
                   icon="auto_awesome"
+                  className={styles.startPrimaryBtn}
                   onClick={handleCreateBassStarter}
                 >
                   {t('today.createBassStarter')}
@@ -226,6 +373,7 @@ export default function TodayPage() {
                 variant={offerBassStarter ? 'secondary' : 'primary'}
                 size="lg"
                 icon="add"
+                className={offerBassStarter ? undefined : styles.startPrimaryBtn}
                 onClick={() => navigate('/workouts?new=1')}
               >
                 {t('today.createRoutine')}
@@ -235,98 +383,15 @@ export default function TodayPage() {
         </Card>
       )}
 
-      {savedHistory.length > 0 && (() => {
-        const historyBody = (
-          <>
-            <div className={styles.cardHeader}>
-              {!isPhone && (
-                <div>
-                  <h2 className={styles.cardTitle}>{t('today.routineHistory')}</h2>
-                  <p className={styles.cardSub}>{t('today.routineHistorySub')}</p>
-                </div>
-              )}
-              <div className={styles.heroActions}>
-                <Link to="/workouts" className={styles.inlineLink}>
-                  {t('today.openBuilder')} →
-                </Link>
-                <Link to="/statistics" className={styles.inlineLink}>
-                  {t('nav.statistics')} →
-                </Link>
-              </div>
-            </div>
-
-            <div className={styles.pinnedList}>
-              {savedHistory.map((routine) => {
-                const isActiveToday = todayWorkout?.id === routine.id;
-                const stats = getRoutinePlayStats(routine.id, data.sessions);
-                const mins = getWorkoutExactDurationMin(routine);
-                return (
-                  <div key={routine.id} className={styles.pinnedRow}>
-                    <div>
-                      <div className={styles.pinnedName}>
-                        {routine.name}{' '}
-                        {isActiveToday && <Badge tone="success">{t('today.activeToday')}</Badge>}
-                        {routine.source === 'voice' && <Badge tone="info">Gemini</Badge>}
-                      </div>
-                      <div className={`${styles.pinnedMeta} mono-tabular`}>
-                        {routine.blocks.length}{' '}
-                        {routine.blocks.length === 1 ? t('common.exercise') : t('common.exercises')} · {mins}{' '}
-                        {t('common.min')} ·{' '}
-                        {t('today.played', {
-                          count: stats.playCount,
-                          unit: stats.playCount === 1 ? t('common.timeSingular') : t('common.timePlural'),
-                        })}
-                      </div>
-                    </div>
-                    <div className={styles.heroActions}>
-                      {!isActiveToday && (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          icon="today"
-                          onClick={() => setActiveTodayWorkout(routine.id)}
-                        >
-                          {t('today.useToday')}
-                        </Button>
-                      )}
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon="tune"
-                        onClick={() => navigate(`/workouts?id=${encodeURIComponent(routine.id)}`)}
-                      >
-                        {t('common.edit')}
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        icon="play_arrow"
-                        disabled={routine.blocks.length === 0}
-                        onClick={() => navigate(`/session/${routine.id}`)}
-                      >
-                        {t('today.run')}
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        );
-        return (
-          <MobileDisclosure
-            label={t('today.routineHistory')}
-            summaryHint={String(savedHistory.length)}
-            icon="history"
-          >
-            {isPhone ? (
-              <div className={styles.sectionCard}>{historyBody}</div>
-            ) : (
-              <Card className={styles.sectionCard}>{historyBody}</Card>
-            )}
-          </MobileDisclosure>
-        );
-      })()}
+      {historyBody && (
+        <MobileDisclosure label={t('today.routineHistory')} summaryHint={String(savedHistory.length)} icon="history">
+          {isPhone ? (
+            <div className={styles.sectionCard}>{historyBody}</div>
+          ) : (
+            <Card className={styles.sectionCard}>{historyBody}</Card>
+          )}
+        </MobileDisclosure>
+      )}
 
       <MobileActionSheet
         open={moreActionsOpen}

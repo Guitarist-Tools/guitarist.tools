@@ -15,6 +15,15 @@
 
   .trigger {
     display: none;
+    border: 1px solid var(--border-strong);
+    padding-inline: var(--space-3);
+    background: var(--surface-panel);
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+  }
+
+  .trigger span:last-child {
+    margin-inline-start: auto;
   }
 
   .list {
@@ -116,15 +125,6 @@
 
     .trigger {
       display: flex;
-      border: 1px solid var(--border-strong);
-      padding-inline: var(--space-3);
-      background: var(--surface-panel);
-      font-weight: var(--weight-medium);
-      overflow-wrap: anywhere;
-    }
-
-    .trigger span:last-child {
-      margin-inline-start: auto;
     }
 
     .trigger[aria-expanded='false'] + .list {
@@ -135,7 +135,61 @@
       position: absolute;
       inset-block-start: 100%;
       inset-inline: 0;
-      max-block-size: 52dvh;
+      max-block-size: min(
+        70dvh,
+        calc(100dvh - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+      );
+      padding: var(--space-1);
+      background: var(--surface-panel);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+    }
+
+    .list button {
+      min-block-size: max(44px, var(--target-size));
+      border-inline-start-color: transparent;
+      border-radius: var(--radius-sm);
+    }
+
+    .groups {
+      gap: var(--space-5);
+    }
+
+    .groups :focus {
+      scroll-margin-block-start: calc(44px + var(--space-4) + env(safe-area-inset-top, 0px));
+    }
+  }
+
+  /* Keep wide phone landscape (880px–960px wide, <= 500px tall) aligned with useIsPhone()
+     and allow all 7 settings sections to fit cleanly inside the dropdown without cramped clipping. */
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+    }
+
+    .index {
+      inset-block-start: 0;
+      padding-block: max(var(--space-2), env(safe-area-inset-top, 0px)) var(--space-2);
+      background: var(--surface-canvas);
+    }
+
+    .trigger {
+      display: flex;
+    }
+
+    .trigger[aria-expanded='false'] + .list {
+      display: none;
+    }
+
+    .list {
+      position: absolute;
+      inset-block-start: 100%;
+      inset-inline: 0;
+      max-block-size: calc(
+        100dvh - 4.25rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+      );
       padding: var(--space-1);
       background: var(--surface-panel);
       border: 1px solid var(--border-strong);

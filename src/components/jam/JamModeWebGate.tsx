@@ -1,8 +1,9 @@
+import type { Ref } from 'react';
 import { Link } from 'react-router-dom';
 import { useI18n } from '../../i18n/useI18n';
 import { Badge, Card } from '../ui/Primitives';
 import { PageHeader } from '../ui/PageHeader';
-import styles from '../../pages/TrackExtractionPage.module.css';
+import styles from '../../pages/JamPage.module.css';
 
 const RELEASES_URL = 'https://github.com/Guitarist-Tools/guitarist.tools/releases/latest';
 const MAGENTA_MRT3_URL = 'https://magenta.withgoogle.com/mrt3';
@@ -11,17 +12,17 @@ const MAGENTA_MRT3_URL = 'https://magenta.withgoogle.com/mrt3';
  * Shown in the Web and Mobile apps when visiting Studio -> AI Jam.
  * Clearly communicates that real-time Magenta MRT3 accompaniment runs locally on Apple Silicon Desktop Macs.
  */
-export function JamModeWebGate() {
+export function JamModeWebGate({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> } = {}) {
   const { t } = useI18n();
   return (
-    <div className={styles.page}>
+    <div ref={pageRef} className={styles.page}>
       <PageHeader
         title={t('jam.title')}
         subtitle={t('jam.subtitle')}
         badges={
           <>
             <Badge tone="info">{t('settings.experimental.badge')}</Badge>
-            <Badge tone="info">{t('jam.desktopOnly')}</Badge>
+            <Badge tone="neutral">{t('jam.desktopOnly')}</Badge>
           </>
         }
       />
@@ -62,7 +63,7 @@ export function JamModeWebGate() {
             href={RELEASES_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className={styles.releaseLink}
+            className={styles.webGatePrimaryLink}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               download
@@ -73,15 +74,14 @@ export function JamModeWebGate() {
             href={MAGENTA_MRT3_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className={styles.browseLabel}
-            style={{ marginBlockStart: 0 }}
+            className={styles.webGateSecondaryLink}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               open_in_new
             </span>
             <span>{t('jam.learnMagenta')}</span>
           </a>
-          <Link to="/rig-builder" className={styles.browseLabel} style={{ marginBlockStart: 0 }}>
+          <Link to="/rig-builder" className={styles.webGateSecondaryLink}>
             <span className="material-symbols-outlined" aria-hidden="true">
               settings_input_component
             </span>

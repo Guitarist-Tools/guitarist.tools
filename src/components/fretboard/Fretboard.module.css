@@ -1,12 +1,75 @@
+@property --fret-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fret-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes fret-reveal-fade-start {
+  to {
+    --fret-fade-start: var(--fret-fade-size);
+  }
+}
+
+@keyframes fret-hide-fade-end {
+  from {
+    --fret-fade-end: var(--fret-fade-size);
+  }
+}
+
 @layer components {
-  .scroller {
+  .scrollerFrame {
     inline-size: 100%;
-    overflow-x: auto;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
     background: var(--fretboard-wood);
+    overflow: hidden;
+  }
+
+  .scroller {
+    --fret-fade-size: 1.75rem;
+    --fret-fade-dir: right;
+    --fret-fade-start-pos: 0;
+    --fret-fade-end-pos: 100%;
+
+    inline-size: 100%;
+    overflow-x: auto;
+    scroll-padding-inline: var(--fret-fade-size);
     padding: var(--space-3) var(--space-2) var(--space-2);
     -webkit-overflow-scrolling: touch;
+  }
+
+  .scroller:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .scroller:dir(rtl) {
+    --fret-fade-dir: left;
+    --fret-fade-start-pos: 100%;
+    --fret-fade-end-pos: 0;
+  }
+
+  @supports (animation-timeline: scroll()) {
+    .scroller {
+      mask:
+        linear-gradient(black, black) no-clip subtract,
+        linear-gradient(to var(--fret-fade-dir), black, transparent) var(--fret-fade-start-pos) 0 /
+          var(--fret-fade-start) 100% no-repeat no-clip,
+        linear-gradient(to var(--fret-fade-dir), transparent, black) var(--fret-fade-end-pos) 0 /
+          var(--fret-fade-end) 100% no-repeat no-clip;
+      animation:
+        fret-reveal-fade-start linear both,
+        fret-hide-fade-end linear both;
+      animation-timeline: scroll(self inline);
+      animation-range:
+        0 var(--fret-fade-size),
+        calc(100% - var(--fret-fade-size)) 100%;
+    }
   }
 
   .boardFrame {

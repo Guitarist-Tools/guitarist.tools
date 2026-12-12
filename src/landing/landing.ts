@@ -17,6 +17,12 @@ import {
 } from './landingMocks';
 import type { LandingInstrument } from './landingMockShell';
 import { initJamShowcase, initMobileAmpPreview } from './landingJamShowcase';
+import {
+  applyDictionaryToI18nNodes,
+  captureEnglishI18nSnapshot,
+  restoreEnglishI18nSnapshot,
+  syncThemeToggleUi,
+} from './landingChrome';
 
 const YOUTUBE_ID = 'UYn9fmuRc7U';
 
@@ -65,23 +71,7 @@ function resolveLandingText(key: LandingTranslationKey, fallback: string): strin
 }
 
 function syncThemeUI(): void {
-  const theme = window.gtAppearance.getSnapshot().resolvedScheme;
-  const toggle = document.getElementById('theme-toggle');
-  const icon = document.getElementById('theme-toggle-icon');
-  const label = document.getElementById('theme-toggle-label');
-  const nextLabel = theme === 'dark' ? 'light' : 'dark';
-  const visibleLabel =
-    theme === 'dark'
-      ? resolveLandingText('nav.themeLight', 'Light')
-      : resolveLandingText('nav.themeDark', 'Dark');
-
-  if (toggle) {
-    toggle.setAttribute('title', `Switch to ${nextLabel} mode`);
-  }
-  if (icon) icon.textContent = theme === 'dark' ? 'light_mode' : 'dark_mode';
-  if (label) {
-    label.textContent = visibleLabel;
-  }
+  syncThemeToggleUi(resolveLandingText);
 }
 
 function syncActiveShowcaseHeader(): void {
@@ -105,11 +95,7 @@ function syncActiveShowcaseHeader(): void {
 function captureEnglishSnapshotOnce(): void {
   if (englishHtmlSnapshot) return;
   englishDocTitle = document.title;
-  englishHtmlSnapshot = new Map();
-  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
-    if (el.dataset.i18nDynamic === 'true') return;
-    englishHtmlSnapshot!.set(el, el.innerHTML);
-  });
+  englishHtmlSnapshot = captureEnglishI18nSnapshot();
 }
 
 async function applyLandingLocale(locale: LocaleCode): Promise<void> {
@@ -121,11 +107,7 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
 
   if (locale === 'en') {
     activeLandingDict = null;
-    if (englishHtmlSnapshot) {
-      englishHtmlSnapshot.forEach((html, el) => {
-        el.innerHTML = html;
-      });
-    }
+    restoreEnglishI18nSnapshot(englishHtmlSnapshot);
     if (englishDocTitle) {
       document.title = englishDocTitle;
     }
@@ -148,13 +130,7 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
     if (langSelect) {
       langSelect.setAttribute('aria-label', dict['nav.langAria']);
     }
-    document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
-      if (el.dataset.i18nDynamic === 'true') return;
-      const key = el.dataset.i18n as LandingTranslationKey | undefined;
-      if (key && key in dict) {
-        el.textContent = dict[key];
-      }
-    });
+    applyDictionaryToI18nNodes(dict);
     syncMockDynamicTranslations(locale, resolveLandingText);
     syncThemeUI();
     syncActiveShowcaseHeader();
@@ -220,7 +196,10 @@ function initShowcaseTabs(): void {
       const isTarget = panel.dataset.heroMock === id;
       panel.hidden = !isTarget;
       if (isTarget) {
+        panel.setAttribute('tabindex', '0');
         panel.dispatchEvent(new Event('gm:sync-stage'));
+      } else {
+        panel.removeAttribute('tabindex');
       }
       // Strictly lazy-load the NAM audio engine ONLY when user opens the Tabs or Rigs showcase tab
       if (isTarget && (id === 'rigs' || id === 'tabs')) {

@@ -41,7 +41,7 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
 
     await page.keyboard.press('ControlOrMeta+k');
     const palette = page.getByRole('dialog');
-    const search = palette.getByRole('searchbox');
+    const search = palette.getByRole('combobox');
     for (const term of ['CAGED', 'Gallop', 'Call & Response', 'Berklee']) {
       await search.fill(term);
       await expect(palette).toContainText('No matching commands.');
@@ -75,7 +75,7 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
     const command = async (name: string) => {
       await page.keyboard.press('ControlOrMeta+k');
       const palette = page.getByRole('dialog');
-      await palette.getByRole('searchbox').fill(name);
+      await palette.getByRole('combobox').fill(name);
       await palette.getByRole('option', { name: new RegExp(name) }).click();
       await expect(palette).toHaveCount(0);
     };
@@ -102,7 +102,7 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
     await expect(exercise).toHaveCount(0);
     await page.keyboard.press('ControlOrMeta+k');
     const palette = page.getByRole('dialog');
-    await palette.getByRole('searchbox').fill(title);
+    await palette.getByRole('combobox').fill(title);
     await expect(palette).toContainText('No matching commands.');
     await page.keyboard.press('Escape');
     errors.assertClean();
@@ -225,7 +225,7 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
     const root = page.getByRole('combobox', { name: /^Root\b/ });
     const heading = page.getByRole('heading', { level: 2 });
     const spelling = page.getByRole('combobox', { name: /^Spelling\b/ });
-    await page.getByRole('button', { name: 'Notes', exact: true }).click();
+    await page.getByRole('radio', { name: 'Intervals', exact: true }).click();
     await expect(root.getByRole('option')).toHaveText(['C', 'E♭', 'F♯', 'A']);
     await expect(page.getByTitle('F♯ (♯11) · fret 2').first()).toHaveText('♯11');
 

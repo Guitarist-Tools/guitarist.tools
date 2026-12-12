@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "guitarist-tools-desktop"
-version = "2.21.0"
+version = "2.22.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

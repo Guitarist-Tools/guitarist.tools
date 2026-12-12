@@ -87,7 +87,11 @@ const MOBILE_MORE_LINKS: readonly NavItem[] = [
   { to: '/settings', labelKey: 'nav.settings', icon: 'settings' },
 ];
 
-const TABLET_HEADER_STUDIO_LINKS: readonly NavItem[] = NAV_GROUPS[1]!.items;
+const MOBILE_AI_JAM_LINK: NavItem = {
+  to: '/jam',
+  labelKey: 'nav.jam',
+  icon: 'auto_awesome',
+};
 
 const QUICK_JUMP_SHORTCUT = isMacKeyboard
   ? { label: '⌘K', accessibleLabel: 'Cmd+K' }
@@ -190,11 +194,11 @@ export function AppShell({ children }: { children: ReactNode }) {
     [showAiJamNav],
   );
 
-  const tabletStudioLinks = useMemo(
+  const mobileMoreLinks = useMemo<readonly NavItem[]>(
     () =>
       showAiJamNav
-        ? TABLET_HEADER_STUDIO_LINKS
-        : TABLET_HEADER_STUDIO_LINKS.filter((i) => i.to !== '/jam'),
+        ? [...MOBILE_MORE_LINKS.slice(0, 4), MOBILE_AI_JAM_LINK, ...MOBILE_MORE_LINKS.slice(4)]
+        : MOBILE_MORE_LINKS,
     [showAiJamNav],
   );
 
@@ -272,23 +276,35 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   const isTunerActive = isSameNavTarget('/tools?tool=tuner', location.pathname, location.search);
-  const isOnMoreRoute = MOBILE_MORE_LINKS.some((item) =>
+  const isOnMoreRoute = mobileMoreLinks.some((item) =>
     matchesMoreNavItem(item.to, location.pathname, location.search),
   );
-  const studioSheetActions: MobileSheetAction[] = MOBILE_MORE_LINKS.map((item) => ({
-    id: item.to,
-    label: t(item.to === '/tools' ? 'tools.title' : item.labelKey),
-    icon: item.icon,
-    active: matchesMoreNavItem(item.to, location.pathname, location.search),
-    onSelect: () => {
-      if (isSameNavTarget(item.to, location.pathname, location.search)) return;
-      if (hasDirtyGuard) {
-        guardAction(() => navigate(item.to));
-      } else {
-        navigate(item.to);
-      }
+  const studioSheetActions: MobileSheetAction[] = [
+    {
+      id: 'quick-jump',
+      label: t('nav.quickJump'),
+      icon: 'search',
+      onSelect: () => setPaletteOpen(true),
     },
-  }));
+    ...mobileMoreLinks.map((item) => {
+      const isActive = matchesMoreNavItem(item.to, location.pathname, location.search);
+      return {
+        id: item.to,
+        label: t(item.labelKey),
+        icon: item.icon,
+        active: isActive,
+        ariaCurrent: isActive ? ('page' as const) : undefined,
+        onSelect: () => {
+          if (isSameNavTarget(item.to, location.pathname, location.search)) return;
+          if (hasDirtyGuard) {
+            guardAction(() => navigate(item.to));
+          } else {
+            navigate(item.to);
+          }
+        },
+      };
+    }),
+  ];
 
   return (
     <MobileImmersiveContext.Provider value={immersiveContextValue}>
@@ -402,58 +418,55 @@ export function AppShell({ children }: { children: ReactNode }) {
             </span>
             <span className={styles.mobileWordmark}><BrandWordmark /></span>
           </div>
-          {isPhone ? (
-            <div className={styles.mobileHeaderActions}>
-              <NavLink
-                to="/tools?tool=tuner"
-                onClick={(e) => handleGuardedNavClick(e, '/tools?tool=tuner')}
-                className={`${styles.mobileSettingsBtn} ${isTunerActive ? styles.mobileLinkActive : ''}`}
-                aria-label={t('tools.tuner')}
-                title={t('tools.tuner')}
-              >
-                <TuningForkIcon />
-              </NavLink>
-              <NavLink
-                to="/settings"
-                onClick={(e) => handleGuardedNavClick(e, '/settings')}
-                className={({ isActive }) =>
-                  `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-                }
-                aria-label={t('nav.settings')}
-                title={t('nav.settings')}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">settings</span>
-              </NavLink>
-            </div>
-          ) : (
-            <div className={styles.mobileHeaderActions}>
+          <div className={styles.mobileHeaderActions}>
+            <button
+              type="button"
+              className={styles.mobileSettingsBtn}
+              aria-label={t('nav.quickJump')}
+              title={
+                isPhone
+                  ? t('nav.quickJump')
+                  : `${t('nav.quickJump')} (${QUICK_JUMP_SHORTCUT.accessibleLabel})`
+              }
+              onClick={() => setPaletteOpen(true)}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">search</span>
+            </button>
+            <NavLink
+              to="/tools?tool=tuner"
+              onClick={(e) => handleGuardedNavClick(e, '/tools?tool=tuner')}
+              className={`${styles.mobileSettingsBtn} ${isTunerActive ? styles.mobileLinkActive : ''}`}
+              aria-label={t('tools.tuner')}
+              title={t('tools.tuner')}
+            >
+              <TuningForkIcon />
+            </NavLink>
+            {!isPhone && (
               <button
                 type="button"
                 className={styles.mobileSettingsBtn}
                 aria-label={t('shortcuts.title')}
+                title={`${t('shortcuts.title')} (?)`}
                 onClick={openShortcutHelp}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">keyboard</span>
               </button>
-              {tabletStudioLinks.map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  onClick={(e) => handleGuardedNavClick(e, item.to)}
-                  className={({ isActive }) =>
-                    `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
-                  }
-                  aria-label={t(item.to === '/tools' ? 'tools.title' : item.labelKey)}
-                  title={t(item.labelKey)}
-                >
-                  <span className="material-symbols-outlined" aria-hidden="true">{item.icon}</span>
-                </NavLink>
-              ))}
-            </div>
-          )}
+            )}
+            <NavLink
+              to="/settings"
+              onClick={(e) => handleGuardedNavClick(e, '/settings')}
+              className={({ isActive }) =>
+                `${styles.mobileSettingsBtn} ${isActive ? styles.mobileLinkActive : ''}`
+              }
+              aria-label={t('nav.settings')}
+              title={t('nav.settings')}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">settings</span>
+            </NavLink>
+          </div>
         </header>
 
-        <UpdateBanner />
+        {!mobileImmersive && <UpdateBanner />}
 
         {globalRigEnabled && (() => {
           const showGlobalRigBar =

@@ -158,6 +158,7 @@
   :where(input[type='range']) {
     -webkit-appearance: none;
     appearance: none;
+    min-block-size: max(24px, var(--target-size));
     background: transparent;
     cursor: pointer;
   }

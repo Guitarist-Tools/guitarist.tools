@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useId, useRef, useState, type CSSProperties } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { PRIMARY_DURATION_OPTIONS, type TabTechniqueId } from '../../domain/tabBuilder';
 import type { BendStyle } from '../../domain/tabModel';
@@ -24,6 +24,14 @@ const TIME_SIGNATURES = [
 ] as const;
 
 const MOBILE_SPEED_PRESETS = [0.5, 0.75, 0.9, 1.0] as const;
+
+type FretBankStart = 0 | 10 | 20;
+
+const FRET_BANKS: readonly { start: FretBankStart; label: string; frets: readonly number[] }[] = [
+  { start: 0, label: '0–9', frets: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] },
+  { start: 10, label: '10–19', frets: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19] },
+  { start: 20, label: '20–24', frets: [20, 21, 22, 23, 24] },
+];
 
 const TECHNIQUES: readonly { id: TabTechniqueId; label: string }[] = [
   { id: 'h', label: 'H' },
@@ -52,8 +60,20 @@ export function MobileTabPlaybackPanel(
   props: TabBuilderToolbarProps & { readonly speedPct: number; readonly speedSliderId: string },
 ) {
   const { t } = useI18n();
+  const volumeSliderId = useId();
+  const lastNonZeroVolumeRef = useRef(0.82);
+  const volumePct = Math.round(props.volume * 100);
   const currentTimeSig = `${props.activeBar?.beats ?? 4}/${props.activeBar?.beatType ?? 4}`;
   const activeBarIdx = props.activeBar?.index ?? 0;
+
+  const handleToggleMute = () => {
+    if (props.volume > 0.01) {
+      lastNonZeroVolumeRef.current = props.volume;
+      props.onChangeVolume(0);
+    } else {
+      props.onChangeVolume(lastNonZeroVolumeRef.current || 0.82);
+    }
+  };
 
   return (
     <div className={styles.mobileLandscapeCols}>
@@ -96,6 +116,49 @@ export function MobileTabPlaybackPanel(
               } as CSSProperties
             }
             onChange={(e) => props.onChangeSpeedRatio(Number(e.target.value) / 100)}
+          />
+        </div>
+
+        <div className={styles.mobileSubCard}>
+          <div className={styles.mobileVolumeRow}>
+            <button
+              type="button"
+              className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
+              onClick={handleToggleMute}
+              aria-label={props.volume <= 0.01 ? 'Unmute tab playback' : 'Mute tab playback'}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">
+                {props.volume <= 0.01 ? 'volume_off' : props.volume < 0.5 ? 'volume_down' : 'volume_up'}
+              </span>
+            </button>
+            <label htmlFor={volumeSliderId} className={styles.mobilePanelLabel}>
+              <span>Volume</span>
+              <span className={`${styles.mobileValueChip} mono-tabular`}>{volumePct}%</span>
+            </label>
+          </div>
+
+          <input
+            id={volumeSliderId}
+            type="range"
+            min={0}
+            max={100}
+            step={2}
+            value={volumePct}
+            aria-label="Tab playback volume"
+            aria-valuetext={`${volumePct} percent volume`}
+            className={`${styles.speedSlider} ${styles.mobileFullSlider}`}
+            style={
+              {
+                '--attr-min': 0,
+                '--attr-max': 100,
+                '--control-value': volumePct,
+              } as CSSProperties
+            }
+            onChange={(e) => {
+              const next = Number(e.target.value) / 100;
+              if (next > 0.01) lastNonZeroVolumeRef.current = next;
+              props.onChangeVolume(next);
+            }}
           />
         </div>
 
@@ -202,6 +265,9 @@ export function MobileTabPlaybackPanel(
 /** Expandable Note & Notation editing panel for mobile Tab Authoring. */
 export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
   const { t } = useI18n();
+  const [fretBank, setFretBank] = useState<FretBankStart>(0);
+  const activeBank = FRET_BANKS.find((bank) => bank.start === fretBank) ?? FRET_BANKS[0]!;
+
   return (
     <div className={styles.mobilePanelStack}>
       <div className={styles.mobileActionGrid4}>
@@ -250,6 +316,45 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
         </button>
       </div>
 
+      {props.onEnterFret && (
+        <div className={styles.mobileClusterLine}>
+          <span className={styles.clusterTag}>Fret</span>
+          <div className={styles.mobileGrid4}>
+            {FRET_BANKS.map((bank) => (
+              <button
+                key={bank.start}
+                type="button"
+                className={`${styles.tbBtn} ${styles.tbMono}`}
+                aria-pressed={fretBank === bank.start}
+                onClick={() => setFretBank(bank.start)}
+              >
+                {bank.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={`${styles.tbBtn} ${styles.tbMono}`}
+              onClick={props.onInsertRest}
+            >
+              Rest
+            </button>
+          </div>
+          <div className={styles.mobileGrid5}>
+            {activeBank.frets.map((fret) => (
+              <button
+                key={fret}
+                type="button"
+                className={`${styles.tbBtn} ${styles.tbMono}`}
+                aria-label={`${fret} Fret`}
+                onClick={() => props.onEnterFret?.(fret)}
+              >
+                {fret}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className={styles.mobileLandscapeCols}>
         <div className={styles.mobileClusterLine}>
           <span className={styles.clusterTag}>{t('tabs.rhythm')}</span>
@@ -275,7 +380,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
               type="button"
               className={`${styles.tbBtn} ${styles.tbMono}`}
               aria-pressed={Boolean(props.activeNote?.dotted)}
-              aria-label="Dotted note"
+              aria-label="· Dotted note"
               onClick={props.onToggleDotted}
             >
               · Dotted
@@ -284,7 +389,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
               type="button"
               className={`${styles.tbBtn} ${styles.tbMono}`}
               aria-pressed={props.activeNote?.tuplet === 3}
-              aria-label="Triplet"
+              aria-label="3 Triplet feel"
               onClick={props.onToggleTriplet}
             >
               3 Triplet
@@ -304,65 +409,73 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
           </div>
         </div>
 
-        <div className={styles.mobileClusterLine}>
-          <span className={styles.clusterTag}>{t('tabs.technique')}</span>
-          <div className={styles.mobileGrid5}>
-            {TECHNIQUES.map((tech) => {
-              const pressed = props.selection
-                ? tech.id === 'pm'
-                  ? Boolean(props.selectionSummary?.allPalmMuted)
-                  : props.selectionSummary?.uniformTechnique === tech.id
-                : tech.id === 'pm'
-                  ? props.activeColumnPm || props.activeNote?.technique === 'pm'
-                  : props.activeNote?.technique === tech.id;
-              return (
-                <button
-                  key={tech.id}
-                  type="button"
-                  className={`${styles.tbBtn} ${styles.tbMono}`}
-                  aria-pressed={pressed}
-                  onClick={() => props.onToggleTechnique(tech.id)}
-                >
-                  {tech.label}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              className={`${styles.tbBtn} ${styles.tbMono}`}
-              aria-pressed={Boolean(props.activeNote?.dead)}
-              aria-label="Dead note"
-              onClick={props.onToggleDeadNote}
-            >
-              X
-            </button>
-            <button
-              type="button"
-              className={`${styles.tbBtn} ${styles.tbMono}`}
-              aria-pressed={Boolean(props.activeNote?.ghost)}
-              aria-label="Ghost note"
-              onClick={props.onToggleGhostNote}
-            >
-              (n)
-            </button>
-            <button
-              type="button"
-              className={`${styles.tbBtn} ${styles.tbMono}`}
-              aria-pressed={Boolean(props.activeNote?.letRing)}
-              aria-label="Let ring"
-              onClick={props.onToggleLetRing}
-            >
-              L.R.
-            </button>
-            <button
-              type="button"
-              className={`${styles.tbBtn} ${styles.tbMono}`}
-              aria-pressed={Boolean(props.activeNote?.accent)}
-              aria-label="Accent"
-              onClick={props.onToggleAccent}
-            >
-              &gt;
-            </button>
+        <div className={styles.mobilePanelStack}>
+          <div className={styles.mobileClusterLine}>
+            <span className={styles.clusterTag}>{t('tabs.technique')}</span>
+            <div className={styles.mobileGrid3}>
+              {TECHNIQUES.map((tech) => {
+                const pressed = props.selection
+                  ? tech.id === 'pm'
+                    ? Boolean(props.selectionSummary?.allPalmMuted)
+                    : props.selectionSummary?.uniformTechnique === tech.id
+                  : tech.id === 'pm'
+                    ? props.activeColumnPm || props.activeNote?.technique === 'pm'
+                    : props.activeNote?.technique === tech.id;
+                return (
+                  <button
+                    key={tech.id}
+                    type="button"
+                    className={`${styles.tbBtn} ${styles.tbMono}`}
+                    aria-pressed={pressed}
+                    onClick={() => props.onToggleTechnique(tech.id)}
+                  >
+                    {tech.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={styles.mobileClusterLine}>
+            <span className={styles.clusterTag}>{t('tabs.dynamics')}</span>
+            <div className={styles.mobileGrid4}>
+              <button
+                type="button"
+                className={`${styles.tbBtn} ${styles.tbMono}`}
+                aria-pressed={Boolean(props.activeNote?.dead)}
+                aria-label="X Dead note"
+                onClick={props.onToggleDeadNote}
+              >
+                X
+              </button>
+              <button
+                type="button"
+                className={`${styles.tbBtn} ${styles.tbMono}`}
+                aria-pressed={Boolean(props.activeNote?.ghost)}
+                aria-label="(n) Ghost note"
+                onClick={props.onToggleGhostNote}
+              >
+                (n)
+              </button>
+              <button
+                type="button"
+                className={`${styles.tbBtn} ${styles.tbMono}`}
+                aria-pressed={Boolean(props.activeNote?.letRing)}
+                aria-label="L.R. Let ring"
+                onClick={props.onToggleLetRing}
+              >
+                L.R.
+              </button>
+              <button
+                type="button"
+                className={`${styles.tbBtn} ${styles.tbMono}`}
+                aria-pressed={Boolean(props.activeNote?.accent)}
+                aria-label="> Accent"
+                onClick={props.onToggleAccent}
+              >
+                &gt;
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -421,21 +534,34 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
         </button>
       </div>
 
-      <button
-        type="button"
-        className={`${styles.tbBtn} ${styles.mobileFullActionBtn} ${props.guitarInputEnabled ? styles.tbBtnListening : ''}`}
-        aria-pressed={props.guitarInputEnabled}
-        onClick={props.onToggleGuitarInput}
-      >
-        <span className="material-symbols-outlined" aria-hidden="true">
-          {props.guitarInputEnabled ? 'mic' : 'mic_none'}
-        </span>
-        <span>
-          {props.guitarInputEnabled
-            ? (props.guitarInputNoteLabel ?? t('common.loading'))
-            : t('tabs.guitarIn')}
-        </span>
-      </button>
+      <div className={styles.mobileToolsGrid}>
+        <button
+          type="button"
+          className={`${styles.tbBtn} ${props.guitarInputEnabled ? styles.tbBtnListening : ''}`}
+          aria-pressed={props.guitarInputEnabled}
+          onClick={props.onToggleGuitarInput}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            {props.guitarInputEnabled ? 'mic' : 'mic_none'}
+          </span>
+          <span>
+            {props.guitarInputEnabled
+              ? (props.guitarInputNoteLabel ?? t('common.loading'))
+              : t('tabs.guitarIn')}
+          </span>
+        </button>
+        <button
+          type="button"
+          className={styles.tbBtn}
+          aria-label="Shortcuts — Guitar Pro keyboard shortcuts"
+          onClick={props.onOpenShortcuts}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            keyboard
+          </span>
+          <span>Shortcuts</span>
+        </button>
+      </div>
     </div>
   );
 }

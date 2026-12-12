@@ -23,7 +23,7 @@ export function UpdateBanner() {
   };
 
   return (
-    <div className={styles.banner} role="status" aria-live="polite">
+    <div className={styles.banner} data-update-banner="true" role="status" aria-live="polite">
       <div className={styles.inner}>
         <div className={styles.messageGroup}>
           <span className={styles.iconBadge} aria-hidden="true">

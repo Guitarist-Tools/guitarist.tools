@@ -13,9 +13,8 @@ import {
   type JamEngineStatus,
 } from '../../jam/types';
 import { usePractice } from '../../state/store';
-import { Badge, Card } from '../ui/Primitives';
+import { Badge, Card, Switch } from '../ui/Primitives';
 import settingsStyles from '../../pages/SettingsPage.module.css';
-import switchStyles from './LeftHandedSettingsCard.module.css';
 
 /**
  * Opt-in toggle and collapsible Advanced Model Configuration picker for experimental studio
@@ -24,7 +23,6 @@ import switchStyles from './LeftHandedSettingsCard.module.css';
 export function ExperimentalFeaturesCard() {
   const { t } = useI18n();
   const { data, setExperimentalAiJam, setExperimentalAiJamModel } = usePractice();
-  const switchId = useId();
   const titleId = useId();
   const subId = useId();
   const modelSelectId = useId();
@@ -75,22 +73,12 @@ export function ExperimentalFeaturesCard() {
           </p>
         </div>
 
-        <label htmlFor={switchId} className={switchStyles.switchLabel}>
-          <input
-            id={switchId}
-            type="checkbox"
-            role="switch"
-            className={switchStyles.switchInput}
-            checked={enabled}
-            aria-labelledby={titleId}
-            aria-describedby={subId}
-            onChange={(e) => setExperimentalAiJam(e.target.checked)}
-            {...({ switch: '' } as Record<string, string>)}
-          />
-          <span className={switchStyles.switchText} aria-hidden="true">
-            {enabled ? t('settings.leftHanded.enabled') : t('settings.leftHanded.disabled')}
-          </span>
-        </label>
+        <Switch
+          checked={enabled}
+          ariaLabelledBy={titleId}
+          ariaDescribedBy={subId}
+          onChange={setExperimentalAiJam}
+        />
       </div>
 
       {enabled && (

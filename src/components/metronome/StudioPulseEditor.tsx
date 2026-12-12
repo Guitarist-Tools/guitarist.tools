@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import {
   STUDIO_ACCENT_INTERVALS,
   STUDIO_METERS,
@@ -42,10 +42,11 @@ interface StudioPulseEditorProps {
   pattern: StudioMetronomePattern;
   pulses: readonly StudioPulse[];
   activeTick?: number;
+  meta?: ReactNode;
   onChange: (pattern: StudioMetronomePattern) => void;
 }
 
-export function StudioPulseEditor({ pattern, pulses, activeTick, onChange }: StudioPulseEditorProps) {
+export function StudioPulseEditor({ pattern, pulses, activeTick, meta, onChange }: StudioPulseEditorProps) {
   const { t } = useI18n();
   const activeBeat = pulses.find(pulse => pulse.tick === activeTick)?.beatIndex;
   const groups = useMemo(() => {
@@ -58,33 +59,36 @@ export function StudioPulseEditor({ pattern, pulses, activeTick, onChange }: Stu
 
   return (
     <div className={styles.editor}>
-      <div role="group" aria-label={t('metronome.pulsePattern')} className={styles.grid}>
-        {groups.map((indices, beat) => (
-          <div key={beat} data-pulse-group="" className={styles.group}>
-            {indices.map((index) => {
-              const { tick, main, state } = pulses[index]!;
-              const label = t('metronome.pulseLabel', { n: index + 1, state: t(STATE_LABELS[state]) });
-              return (
-                <button
-                  key={tick}
-                  type="button"
-                  className={styles.pulse}
-                  data-tick={tick}
-                  data-main={main}
-                  data-state={state}
-                  data-current={tick === activeTick}
-                  data-lit={state !== 'off' && (tick === activeTick || (main && beat === activeBeat))}
-                  aria-label={label}
-                  aria-current={tick === activeTick ? 'step' : undefined}
-                  title={label}
-                  onClick={() => onChange(withStudioPulseState(pattern, tick, NEXT_STATE[state]))}
-                >
-                  <span className={styles.dot} aria-hidden="true" />
-                </button>
-              );
-            })}
-          </div>
-        ))}
+      <div className={styles.pulseRow}>
+        <div role="group" aria-label={t('metronome.pulsePattern')} className={styles.grid}>
+          {groups.map((indices, beat) => (
+            <div key={beat} data-pulse-group="" className={styles.group}>
+              {indices.map((index) => {
+                const { tick, main, state } = pulses[index]!;
+                const label = t('metronome.pulseLabel', { n: index + 1, state: t(STATE_LABELS[state]) });
+                return (
+                  <button
+                    key={tick}
+                    type="button"
+                    className={styles.pulse}
+                    data-tick={tick}
+                    data-main={main}
+                    data-state={state}
+                    data-current={tick === activeTick}
+                    data-lit={state !== 'off' && (tick === activeTick || (main && beat === activeBeat))}
+                    aria-label={label}
+                    aria-current={tick === activeTick ? 'step' : undefined}
+                    title={label}
+                    onClick={() => onChange(withStudioPulseState(pattern, tick, NEXT_STATE[state]))}
+                  >
+                    <span className={styles.dot} aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        {meta}
       </div>
 
       <div className={styles.settings}>

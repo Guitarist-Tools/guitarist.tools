@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { MetronomeSound, Subdivision } from '../../domain/types';
 import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
 import {
@@ -12,7 +12,7 @@ import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
-import { Button } from '../ui/Primitives';
+import { Button, Card } from '../ui/Primitives';
 import { MetronomeTempoControls } from './MetronomeTempoControls';
 import { StudioPulseEditor } from './StudioPulseEditor';
 import styles from './MetronomeDeck.module.css';
@@ -31,6 +31,31 @@ const SOUNDS: readonly { value: MetronomeSound; labelKey: TranslationKey }[] = [
 ];
 
 const { min: minBpm, max: maxBpm } = METRONOME_BPM_RANGE;
+
+function handleRadioGroupKeyDown<T>(
+  e: ReactKeyboardEvent<HTMLButtonElement>,
+  idx: number,
+  items: readonly T[],
+  refs: ReadonlyArray<HTMLButtonElement | null>,
+  onSelect: (item: T) => void,
+): void {
+  let nextIdx: number | null = null;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+    nextIdx = (idx + 1) % items.length;
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+    nextIdx = (idx - 1 + items.length) % items.length;
+  } else if (e.key === 'Home') {
+    nextIdx = 0;
+  } else if (e.key === 'End') {
+    nextIdx = items.length - 1;
+  }
+  if (nextIdx === null) return;
+  const target = items[nextIdx];
+  if (target === undefined) return;
+  e.preventDefault();
+  onSelect(target);
+  refs[nextIdx]?.focus();
+}
 
 interface DeckProps {
   title?: string;
@@ -74,6 +99,8 @@ export function MetronomeDeck({
   useScreenShortcuts('metronome', enableSpaceShortcut);
   const engineRef = useRef<MetronomeEngine | null>(null);
   const tapTimesRef = useRef<number[]>([]);
+  const subdivisionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const soundRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [isPlaying, setIsPlaying] = useState(false);
   const [lastTick, setLastTick] = useState<MetronomeTickInfo | null>(null);
   const [beatsOverride, setBeatsOverride] = useState<number | null>(null);
@@ -181,18 +208,31 @@ export function MetronomeDeck({
   );
   const notesPerSec = (bpm * notesPerBeat / 60).toFixed(1);
 
+  const metaReadout = (
+    <div className={styles.metaReadout}>
+      <span className="mono-tabular">{t('metronome.notesPerSec', { rate: notesPerSec })}</span>
+      {personalBestBpm != null && <span className={styles.pbChip}>PB {personalBestBpm}</span>}
+      {graduationBpm != null && (
+        <span className={styles.goalChip}>
+          {t('common.target')} {graduationBpm}
+        </span>
+      )}
+    </div>
+  );
+
   return (
-    <div className={isStudio ? `${styles.deck} ${styles.studioDeck}` : styles.deck}>
+    <Card className={isStudio ? `${styles.deck} ${styles.studioDeck}` : styles.deck}>
       {title && <h2 className={styles.title}>{title}</h2>}
-      <div className={styles.headerRow}>
-        {studioPattern ? (
-          <StudioPulseEditor
-            pattern={studioPattern}
-            pulses={pulses}
-            activeTick={lastTick?.studioTick}
-            onChange={onStudioPatternChange}
-          />
-        ) : (
+      {studioPattern ? (
+        <StudioPulseEditor
+          pattern={studioPattern}
+          pulses={pulses}
+          activeTick={lastTick?.studioTick}
+          meta={metaReadout}
+          onChange={onStudioPatternChange}
+        />
+      ) : (
+        <div className={styles.headerRow}>
           <div className={styles.ledStrip} aria-hidden="true">
             {Array.from({ length: beats }, (_, idx) => {
               const isLit = isPlaying && lastTick?.beatIndex === idx;
@@ -203,18 +243,9 @@ export function MetronomeDeck({
               <span className={`${styles.subDot} ${isPlaying && lastTick?.isSubdivision ? styles.ledSub : ''}`} />
             )}
           </div>
-        )}
-
-        <div className={styles.metaReadout}>
-          <span className="mono-tabular">{t('metronome.notesPerSec', { rate: notesPerSec })}</span>
-          {personalBestBpm != null && <span className={styles.pbChip}>PB {personalBestBpm}</span>}
-          {graduationBpm != null && (
-            <span className={styles.goalChip}>
-              {t('common.target')} {graduationBpm}
-            </span>
-          )}
+          {metaReadout}
         </div>
-      </div>
+      )}
 
       <MetronomeTempoControls
         bpm={bpm}
@@ -266,27 +297,39 @@ export function MetronomeDeck({
 
       <div className={styles.configRow}>
         {!isStudio && (
-          <div className={styles.chipGroup} role="radiogroup" aria-label={t('tools.metronome')}>
-            {SUBDIVISIONS.map((sub) => (
-              <button
-                key={sub.value}
-                type="button"
-                role="radio"
-                aria-checked={subdivision === sub.value}
-                className={`${styles.chip} ${subdivision === sub.value ? styles.chipActive : ''}`}
-                onClick={() => onSubdivisionChange(sub.value)}
-                title={t(sub.labelKey)}
-              >
-                {sub.short}
-              </button>
-            ))}
+          <div className={styles.chipGroup} role="radiogroup" aria-label={t('builder.subdivision')}>
+            {SUBDIVISIONS.map((sub, idx) => {
+              const isSelected = subdivision === sub.value;
+              return (
+                <button
+                  key={sub.value}
+                  ref={(el) => {
+                    subdivisionRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  tabIndex={isSelected ? 0 : -1}
+                  className={`${styles.chip} ${isSelected ? styles.chipActive : ''}`}
+                  onClick={() => onSubdivisionChange(sub.value)}
+                  onKeyDown={(e) =>
+                    handleRadioGroupKeyDown(e, idx, SUBDIVISIONS, subdivisionRefs.current, (next) =>
+                      onSubdivisionChange(next.value),
+                    )
+                  }
+                  title={t(sub.labelKey)}
+                >
+                  {sub.short}
+                </button>
+              );
+            })}
           </div>
         )}
 
         <div className={styles.rightConfig}>
           {!isStudio && (
             <label className={styles.meterSelect}>
-              <span className="sr-only">{t('tools.metronome')}</span>
+              <span className="sr-only">{t('metronome.meter')}</span>
               <select
                 value={beats}
                 onChange={(e) => {
@@ -305,22 +348,34 @@ export function MetronomeDeck({
             </label>
           )}
 
-          <div className={styles.chipGroup} role="radiogroup" aria-label={t('tools.metronome')}>
-            {SOUNDS.map((snd) => (
-              <button
-                key={snd.value}
-                type="button"
-                role="radio"
-                aria-checked={soundType === snd.value}
-                className={`${styles.chip} ${soundType === snd.value ? styles.chipActive : ''}`}
-                onClick={() => onSoundChange(snd.value)}
-              >
-                {t(snd.labelKey)}
-              </button>
-            ))}
+          <div className={styles.chipGroup} role="radiogroup" aria-label={t('metronome.sound')}>
+            {SOUNDS.map((snd, idx) => {
+              const isSelected = soundType === snd.value;
+              return (
+                <button
+                  key={snd.value}
+                  ref={(el) => {
+                    soundRefs.current[idx] = el;
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected}
+                  tabIndex={isSelected ? 0 : -1}
+                  className={`${styles.chip} ${isSelected ? styles.chipActive : ''}`}
+                  onClick={() => onSoundChange(snd.value)}
+                  onKeyDown={(e) =>
+                    handleRadioGroupKeyDown(e, idx, SOUNDS, soundRefs.current, (next) =>
+                      onSoundChange(next.value),
+                    )
+                  }
+                >
+                  {t(snd.labelKey)}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
-    </div>
+    </Card>
   );
 }

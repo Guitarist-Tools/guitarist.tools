@@ -518,7 +518,7 @@ export function mountTabsEditorMock(
           </div>
 
           <!-- Tablature Canvas -->
-          <div class="gm-panel gmt-sheet-card" role="region" aria-label="Guitar and bass tablature">
+          <div class="gm-panel gmt-sheet-card" tabindex="0" role="region" aria-label="Guitar and bass tablature">
             <div class="gmt-system">
               <div class="gmt-clef-col" aria-hidden="true">
                 <div class="gmt-clef-spacer"></div>

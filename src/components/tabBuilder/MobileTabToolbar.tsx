@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import type { TabBuilderToolbarProps } from './TabBuilderToolbar';
 import {
@@ -24,12 +24,33 @@ const DRAWER_TABS: readonly { id: MobileDrawerTab; label: string; icon: string }
 export function MobileTabToolbar(props: TabBuilderToolbarProps) {
   const { t } = useI18n();
   const [openTab, setOpenTab] = useState<MobileDrawerTab | null>(null);
+  const tabsBaseId = useId();
   const speedSliderId = useId();
+  const tabRefs = useRef<Partial<Record<MobileDrawerTab, HTMLButtonElement | null>>>({});
   const speedPct = Math.max(25, Math.min(150, Math.round(props.speedRatio * 100)));
   const isSpeedModified = Math.abs(props.speedRatio - 1) > 0.005;
 
   const toggleTab = (tab: MobileDrawerTab) => {
     setOpenTab((prev) => (prev === tab ? null : tab));
+  };
+
+  const handleTabListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!openTab) return;
+    const currentIdx = DRAWER_TABS.findIndex((item) => item.id === openTab);
+    if (currentIdx < 0) return;
+
+    const rtl = getComputedStyle(e.currentTarget).direction === 'rtl';
+    let nextIdx: number;
+    if (e.key === 'ArrowRight') nextIdx = (currentIdx + (rtl ? -1 : 1) + DRAWER_TABS.length) % DRAWER_TABS.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (currentIdx + (rtl ? 1 : -1) + DRAWER_TABS.length) % DRAWER_TABS.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = DRAWER_TABS.length - 1;
+    else return;
+
+    e.preventDefault();
+    const nextTab = DRAWER_TABS[nextIdx]!.id;
+    setOpenTab(nextTab);
+    tabRefs.current[nextTab]?.focus();
   };
 
   return (
@@ -109,25 +130,44 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
 
       {openTab !== null && (
         <div className={styles.mobileDrawer}>
-          <div className={styles.mobileDrawerTabs} role="tablist" aria-label="Tab control sections">
-            {DRAWER_TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={openTab === tab.id}
-                className={`${styles.mobileDrawerTab} ${openTab === tab.id ? styles.mobileDrawerTabActive : ''}`}
-                onClick={() => setOpenTab(tab.id)}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  {tab.icon}
-                </span>
-                <span>{tab.label}</span>
-              </button>
-            ))}
+          <div
+            className={styles.mobileDrawerTabs}
+            role="tablist"
+            aria-label="Tab control sections"
+            onKeyDown={handleTabListKeyDown}
+          >
+            {DRAWER_TABS.map((tab) => {
+              const isSelected = openTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  ref={(el) => {
+                    tabRefs.current[tab.id] = el;
+                  }}
+                  id={`${tabsBaseId}-tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  aria-controls={`${tabsBaseId}-panel-${tab.id}`}
+                  tabIndex={isSelected ? 0 : -1}
+                  className={`${styles.mobileDrawerTab} ${isSelected ? styles.mobileDrawerTabActive : ''}`}
+                  onClick={() => setOpenTab(tab.id)}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    {tab.icon}
+                  </span>
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className={styles.mobileDrawerBody}>
+          <div
+            id={`${tabsBaseId}-panel-${openTab}`}
+            role="tabpanel"
+            aria-labelledby={`${tabsBaseId}-tab-${openTab}`}
+            className={styles.mobileDrawerBody}
+          >
             {openTab === 'playback' && (
               <MobileTabPlaybackPanel
                 {...props}

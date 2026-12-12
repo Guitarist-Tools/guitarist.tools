@@ -1,6 +1,6 @@
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
@@ -80,6 +80,9 @@ export function RhythmSyncMonitor({
     updateExercisePrefs,
   } = usePractice();
   const savedGallop = data.exercisePrefs.gallop;
+  const thresholdSliderId = useId();
+  const thresholdHintId = useId();
+  const latencySliderId = useId();
   const inputSnap = useSyncExternalStore(rhythmInput.subscribe, rhythmInput.getSnapshot);
 
   const [patternId, setPatternId] = useState<RhythmPatternId>(
@@ -660,31 +663,34 @@ export function RhythmSyncMonitor({
               )}
 
               <div className={styles.slidersRow}>
-                <label className={styles.sliderField}>
+                <div className={styles.sliderField}>
                   <div className={styles.sliderTop}>
-                    <span>{t('rhythm.pickSensitivity')}</span>
+                    <label htmlFor={thresholdSliderId}>{t('rhythm.pickSensitivity')}</label>
                     <span className="mono-tabular">{Math.round(inputSnap.threshold * 1000)}</span>
                   </div>
-                  <span className={styles.calHint}>{t('rhythm.lowerGate')}</span>
+                  <span id={thresholdHintId} className={styles.calHint}>{t('rhythm.lowerGate')}</span>
                   <input
+                    id={thresholdSliderId}
                     type="range"
                     min={0.01}
                     max={0.22}
                     step={0.005}
                     value={inputSnap.threshold}
+                    aria-describedby={thresholdHintId}
                     onChange={(e) => rhythmInput.setThreshold(Number(e.target.value))}
                   />
-                </label>
+                </div>
 
-                <label className={styles.sliderField}>
+                <div className={styles.sliderField}>
                   <div className={styles.sliderTop}>
-                    <span>{t('rhythm.latencyOffset')}</span>
+                    <label htmlFor={latencySliderId}>{t('rhythm.latencyOffset')}</label>
                     <span className="mono-tabular">
                       {inputSnap.latencyMs > 0 ? '+' : ''}
                       {inputSnap.latencyMs} ms
                     </span>
                   </div>
                   <input
+                    id={latencySliderId}
                     type="range"
                     min={-60}
                     max={160}
@@ -692,7 +698,7 @@ export function RhythmSyncMonitor({
                     value={inputSnap.latencyMs}
                     onChange={(e) => rhythmInput.setLatencyMs(Number(e.target.value))}
                   />
-                </label>
+                </div>
               </div>
 
               <div className={styles.calibrateRow}>

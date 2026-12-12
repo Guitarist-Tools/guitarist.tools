@@ -50,6 +50,7 @@ interface MobileStemMixerProps {
   readonly apiBaseUrl: string;
   readonly job: TrackJobRecord;
   readonly onBackToLibrary: () => void;
+  readonly onOpenRecordings?: (songId: string, songTitle: string) => void;
   readonly onRequestDelete?: (job: TrackJobRecord) => void;
 }
 
@@ -65,6 +66,7 @@ export function MobileStemMixer({
   apiBaseUrl,
   job,
   onBackToLibrary,
+  onOpenRecordings,
   onRequestDelete,
 }: MobileStemMixerProps) {
   useMobileImmersive(true);
@@ -777,17 +779,16 @@ export function MobileStemMixer({
             <span>A–B</span>
             <span className="material-symbols-outlined" aria-hidden="true">tune</span>
           </button>
-          <button
-            type="button"
-            className={`${styles.pinClearBtn} ${!loop.loopRange ? styles.pinClearBtnHidden : ''}`}
-            aria-label="Clear A-B loop"
-            aria-hidden={!loop.loopRange || undefined}
-            tabIndex={loop.loopRange ? 0 : -1}
-            disabled={!loop.loopRange}
-            onClick={loop.clearLoop}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">close</span>
-          </button>
+          {loop.loopRange && (
+            <button
+              type="button"
+              className={styles.pinClearBtn}
+              aria-label="Clear A-B loop"
+              onClick={loop.clearLoop}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">close</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -969,10 +970,29 @@ export function MobileStemMixer({
           <MobileTakesSheet
             open={Boolean(reviewTake)}
             take={reviewTake}
+            takes={songTakes}
             apiBaseUrl={apiBaseUrl}
             onClose={() => setReviewTake(null)}
-            onTakeUpdated={(updated) => setReviewTake(updated)}
-            onTakeDeleted={() => setReviewTake(null)}
+            onSelectTake={(nextTake) => setReviewTake(nextTake)}
+            onViewAllTakes={
+              onOpenRecordings
+                ? () => {
+                    audio.stop(0);
+                    setReviewTake(null);
+                    onOpenRecordings(job.id, displayMeta.title);
+                  }
+                : undefined
+            }
+            onTakeUpdated={(updated) => {
+              setReviewTake(updated);
+              setSongTakes((prev) =>
+                prev.map((item) => (item.id === updated.id ? updated : item)),
+              );
+            }}
+            onTakeDeleted={(deletedId) => {
+              setSongTakes((prev) => prev.filter((item) => item.id !== deletedId));
+              setReviewTake(null);
+            }}
           />
         </>
       )}

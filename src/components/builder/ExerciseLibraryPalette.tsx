@@ -5,6 +5,7 @@ import type { ExerciseWidgetConfig } from '../../domain/routineWidgets';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import type { BuilderDragPayload } from './useBuilderPointerDrag';
 import { useI18n } from '../../i18n/useI18n';
 import styles from '../../pages/WorkoutsPage.module.css';
@@ -12,6 +13,7 @@ import styles from '../../pages/WorkoutsPage.module.css';
 interface ExerciseLibraryPaletteProps {
   readonly extractedSongs: readonly TrackJobRecord[];
   readonly isLoadingSongs: boolean;
+  readonly embedded?: boolean;
   readonly presets: readonly BuilderPreset[];
   readonly onAddPreset: (preset: BuilderPreset) => void;
   readonly onAddSongWidget: (widget: ExerciseWidgetConfig, title: string, durationMin: number) => void;
@@ -22,17 +24,19 @@ export function ExerciseLibraryPalette({
   presets,
   extractedSongs,
   isLoadingSongs,
+  embedded = false,
   onAddPreset,
   onAddSongWidget,
   onStartDrag,
 }: ExerciseLibraryPaletteProps) {
   const { t } = useI18n();
+  const isPhone = useIsPhone();
   const [paletteTab, setPaletteTab] = useState<'exercises' | 'songs'>('exercises');
 
-  return (
-    <Card className={styles.paletteCard}>
+  const content = (
+    <>
       <div className={styles.paletteHeader}>
-        <h2 className={styles.paletteTitle}>{t('ui.exerciseLibrary')}</h2>
+        {!embedded && <h2 className={styles.paletteTitle}>{t('ui.exerciseLibrary')}</h2>}
         <SegmentedControl
           ariaLabel={t('ui.libraryCategory')}
           value={paletteTab}
@@ -43,7 +47,9 @@ export function ExerciseLibraryPalette({
           ]}
         />
       </div>
-      <p className={styles.paletteHint}>{t('ui.addToRoutine')}</p>
+      <p className={styles.paletteHint}>
+        {t(isPhone ? 'ui.addToRoutineTouch' : 'ui.addToRoutine')}
+      </p>
 
       <div className={styles.paletteList}>
         {paletteTab === 'exercises' ? (
@@ -114,6 +120,7 @@ export function ExerciseLibraryPalette({
                   variant="secondary"
                   size="sm"
                   icon="add"
+                  aria-label={`${t('ui.add')} ${meta.title}`}
                   onClick={() =>
                     onAddSongWidget(
                       {
@@ -135,6 +142,12 @@ export function ExerciseLibraryPalette({
           })
         )}
       </div>
-    </Card>
+    </>
   );
+
+  if (embedded) {
+    return <div className={styles.paletteCard}>{content}</div>;
+  }
+
+  return <Card className={styles.paletteCard}>{content}</Card>;
 }

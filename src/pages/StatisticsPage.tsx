@@ -320,10 +320,21 @@ function ClassicStatisticsPage() {
     return labels;
   }, [data.exerciseLibrary, defaultExerciseLabels, heatmapTrainer]);
   const pillarLabels = useMemo(() => buildExerciseCategoryLabels(t), [t]);
+  const visibleMasteryCount = useMemo(() => {
+    if (
+      categoryFilter === 'rhythm' ||
+      categoryFilter === 'chords' ||
+      categoryFilter === 'lead' ||
+      categoryFilter === 'fretboard'
+    ) {
+      return masteryExercises.filter((ex) => ex.category === categoryFilter).length;
+    }
+    return masteryExercises.length;
+  }, [categoryFilter, masteryExercises]);
   const analyticsLabels = useMemo(
     () =>
-      buildExerciseAnalyticsLabelSets(t, exerciseTabLabels, pillarLabels, masteryExercises.length),
-    [t, exerciseTabLabels, pillarLabels, masteryExercises.length],
+      buildExerciseAnalyticsLabelSets(t, exerciseTabLabels, pillarLabels, visibleMasteryCount),
+    [t, exerciseTabLabels, pillarLabels, visibleMasteryCount],
   );
 
   const renderInsightText = useCallback(
@@ -524,11 +535,11 @@ function ClassicStatisticsPage() {
           </section>
 
           <MobileDisclosure
-            label="More Metrics"
-            summaryHint={`${kpis.totalRuns} runs`}
+            label={t('stats.moreMetrics')}
+            summaryHint={`${kpis.totalRuns} ${kpis.totalRuns === 1 ? t('stats.runSingular') : t('stats.runPlural')}`}
             icon="insights"
           >
-            <section className={`${styles.statsStrip} ${styles.statsStripSecondary}`} aria-label="Additional metrics">
+            <section className={`${styles.statsStrip} ${styles.statsStripSecondary}`} aria-label={t('stats.additionalMetrics')}>
               <div className={styles.statCell}>
                 <span className={styles.statLabel}>{t('stats.practiceRuns')}</span>
                 <span className={`${styles.statValue} mono-tabular`}>{kpis.totalRuns}</span>
@@ -872,7 +883,17 @@ function ClassicStatisticsPage() {
                 </div>
 
                 {repertoireItems.length === 0 ? (
-                  <p className={styles.sectionSub}>{t('stats.noRepertoire')}</p>
+                  <>
+                    <p className={styles.sectionSub}>{t('stats.noRepertoire')}</p>
+                    <div className={styles.emptyActions}>
+                      <Button variant="secondary" icon="library_music" onClick={() => navigate('/tabs')}>
+                        {t('nav.tabs')}
+                      </Button>
+                      <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
+                        {t('nav.songs')}
+                      </Button>
+                    </div>
+                  </>
                 ) : (
                   <SortableStatsTable
                     caption={t('stats.tab.tabsSongs')}
@@ -900,6 +921,8 @@ function ClassicStatisticsPage() {
                 labels={{
                   routineHistoryTitle: t('stats.routineHistory', { count: routineStats.length }),
                   routineHistorySub: t('stats.routineHistorySub'),
+                  noRoutines: t('stats.noRoutines'),
+                  openBuilder: t('stats.openBuilder'),
                   colRoutine: t('stats.col.routine'),
                   colDuration: t('stats.col.duration'),
                   colTimesPlayed: t('stats.col.timesPlayed'),
@@ -927,6 +950,7 @@ function ClassicStatisticsPage() {
                 onEditWorkout={(id) => navigate(`/workouts?id=${encodeURIComponent(id)}`)}
                 onRunWorkout={(id) => navigate(`/session/${id}`)}
                 onInspectWorkout={handleInspectWorkout}
+                onOpenBuilder={() => navigate('/workouts')}
               />
             </div>
           )}

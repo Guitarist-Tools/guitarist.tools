@@ -31,13 +31,15 @@
     overflow-wrap: break-word;
   }
 
-  @media (max-width: 640px) {
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .page {
       gap: var(--space-3);
     }
+  }
 
+  @media (max-width: 640px) {
     .actions select {
-      max-inline-size: min(48vw, 12rem);
+      max-inline-size: min(100%, 16rem);
     }
   }
 }

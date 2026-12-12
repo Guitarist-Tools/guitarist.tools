@@ -12,6 +12,35 @@ import type {
 
 export const MOBILE_RECORDINGS_CHANGED_EVENT = 'gt:mobile-recordings-changed';
 
+export const EMPTY_LIVE_STATUS: RigRecordingLiveStatus = {
+  active: false,
+  elapsedSec: 0,
+  sampleRate: 48_000,
+  framesCaptured: 0,
+  droppedFrames: 0,
+  wetPeak: 0,
+  dryPeak: 0,
+  clipped: false,
+  recentPeaks: [],
+};
+
+export function normalizeLiveRecordingStatus(
+  raw: Partial<RigRecordingLiveStatus> | null | undefined,
+): RigRecordingLiveStatus {
+  if (!raw || typeof raw !== 'object') {
+    return { ...EMPTY_LIVE_STATUS, recentPeaks: [] };
+  }
+  return {
+    ...EMPTY_LIVE_STATUS,
+    ...raw,
+    elapsedSec:
+      typeof raw.elapsedSec === 'number' && Number.isFinite(raw.elapsedSec) ? raw.elapsedSec : 0,
+    wetPeak: typeof raw.wetPeak === 'number' && Number.isFinite(raw.wetPeak) ? raw.wetPeak : 0,
+    dryPeak: typeof raw.dryPeak === 'number' && Number.isFinite(raw.dryPeak) ? raw.dryPeak : 0,
+    recentPeaks: Array.isArray(raw.recentPeaks) ? raw.recentPeaks : [],
+  };
+}
+
 // Lightweight in-memory fallback store used only in non-Tauri phone-width web previews & Playwright tests.
 interface PreviewRecordingSession {
   readonly id: string;
@@ -124,17 +153,7 @@ export async function discardMobileRecording(): Promise<void> {
 export async function getMobileRecordingStatus(): Promise<RigRecordingLiveStatus> {
   if (!isTauriRuntime()) {
     if (!previewActive) {
-      return {
-        active: false,
-        elapsedSec: 0,
-        sampleRate: 48_000,
-        framesCaptured: 0,
-        droppedFrames: 0,
-        wetPeak: 0,
-        dryPeak: 0,
-        clipped: false,
-        recentPeaks: [],
-      };
+      return { ...EMPTY_LIVE_STATUS, recentPeaks: [] };
     }
     const elapsedSec = Math.max(0, (performance.now() - previewActive.startedAtMs) / 1000);
     const wave = 0.42 + 0.34 * Math.abs(Math.sin(elapsedSec * 5.2));
@@ -154,7 +173,8 @@ export async function getMobileRecordingStatus(): Promise<RigRecordingLiveStatus
     };
   }
   const invoke = await getInvoke();
-  return invoke<RigRecordingLiveStatus>('mobile_rec_status');
+  const raw = await invoke<Partial<RigRecordingLiveStatus> | null>('mobile_rec_status');
+  return normalizeLiveRecordingStatus(raw);
 }
 
 export async function listMobileRecordings(): Promise<RecordingTake[]> {

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { showAppToast } from '../ui/AppToast';
-import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
+import { Badge, Button, Card, SegmentedControl, Switch } from '../ui/Primitives';
 import styles from '../../pages/SettingsPage.module.css';
 
 interface McpStatus {
@@ -96,21 +96,13 @@ export function McpSettingsCard() {
           <p id={accessId} className={styles.sectionSub}>{t('mcp.access')}</p>
         </div>
         {status && (
-          <label className={styles.toggleControl}>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={status.enabled}
-              aria-labelledby={titleId}
-              aria-describedby={accessId}
-              disabled={busy}
-              className={`${styles.switchBtn} ${status.enabled ? styles.switchBtnOn : ''}`}
-              onClick={() => void update('desktop_mcp_set_enabled', { enabled: !status.enabled })}
-            >
-              <span className={styles.switchThumb} aria-hidden="true" />
-            </button>
-            <span aria-hidden="true">{status.enabled ? t('common.on') : t('common.off')}</span>
-          </label>
+          <Switch
+            checked={status.enabled}
+            disabled={busy}
+            ariaLabelledBy={titleId}
+            ariaDescribedBy={accessId}
+            onChange={(enabled) => void update('desktop_mcp_set_enabled', { enabled })}
+          />
         )}
       </div>
       {problem && <div role="alert" className={`${styles.banner} ${styles.banner_danger}`}>{problem}</div>}

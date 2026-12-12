@@ -57,15 +57,24 @@ export function PracticeHeatmap({
     });
   }, [locale]);
 
+  const now = new Date();
+  const todayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
   const activeCell = useMemo(() => {
     if (selectedKey) {
-      return cells.find((c) => c.dateKey === selectedKey) ?? null;
+      const selected = cells.find((c) => c.dateKey === selectedKey);
+      if (selected && selected.dateMs <= todayStartMs) return selected;
     }
     for (let i = cells.length - 1; i >= 0; i -= 1) {
-      if (cells[i]!.durationSec > 0) return cells[i]!;
+      const cell = cells[i]!;
+      if (cell.dateMs <= todayStartMs && cell.durationSec > 0) return cell;
+    }
+    for (let i = cells.length - 1; i >= 0; i -= 1) {
+      const cell = cells[i]!;
+      if (cell.dateMs <= todayStartMs) return cell;
     }
     return cells[cells.length - 1] ?? null;
-  }, [cells, selectedKey]);
+  }, [cells, selectedKey, todayStartMs]);
 
   return (
     <Card className={styles.card}>
@@ -90,6 +99,15 @@ export function PracticeHeatmap({
           </div>
           <div className={styles.weeksGrid}>
             {cells.map((cell) => {
+              if (cell.dateMs > todayStartMs) {
+                return (
+                  <span
+                    key={cell.dateKey}
+                    className={`${styles.cell} ${styles.cellFuture}`}
+                    aria-hidden="true"
+                  />
+                );
+              }
               const formattedDate = dateFmt.format(new Date(cell.dateMs));
               const durText =
                 cell.durationSec > 0 ? formatLoggedDuration(cell.durationSec) : noPracticeLabel;

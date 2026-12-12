@@ -4,11 +4,16 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import { formatLoopFineTime } from '../../tracks/mobileLoopHelpers';
-import { resizeTrackLoopBoundary, type TrackLoopRange } from '../../tracks/trackLoopMath';
+import {
+  MIN_TRACK_LOOP_SEC,
+  resizeTrackLoopBoundary,
+  type TrackLoopRange,
+} from '../../tracks/trackLoopMath';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
 import styles from './MobileWaveformBar.module.css';
 
@@ -220,6 +225,73 @@ export function MobileWaveformBar({
     syncPlayhead(getCurrentTime());
   };
 
+  const handleScrubKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    const baseStep = safeDuration <= 20 ? 1 : 5;
+    const step = e.shiftKey ? 0.5 : baseStep;
+    let nextSec: number | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+      nextSec = Math.min(safeDuration, getCurrentTime() + step);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+      nextSec = Math.max(0, getCurrentTime() - step);
+    } else if (e.key === 'PageUp') {
+      nextSec = Math.min(safeDuration, getCurrentTime() + 15);
+    } else if (e.key === 'PageDown') {
+      nextSec = Math.max(0, getCurrentTime() - 15);
+    } else if (e.key === 'Home') {
+      nextSec = 0;
+    } else if (e.key === 'End') {
+      nextSec = safeDuration;
+    }
+    if (nextSec === null) return;
+    e.preventDefault();
+    syncPlayhead(nextSec);
+    onSeek(nextSec);
+  };
+
+  const handleLoopHandleKeyDown = (
+    edge: 'start' | 'end',
+    e: ReactKeyboardEvent<HTMLDivElement>,
+  ) => {
+    if (disabled || !loopRange || !onChangeLoopRange) return;
+    const step = e.shiftKey ? 0.1 : 0.5;
+    const clampStart = (val: number) =>
+      Math.max(0, Math.min(loopRange.endTime - MIN_TRACK_LOOP_SEC, val));
+    const clampEnd = (val: number) =>
+      Math.max(loopRange.startTime + MIN_TRACK_LOOP_SEC, Math.min(safeDuration, val));
+
+    let nextRange: TrackLoopRange;
+    if (e.key === 'Home') {
+      nextRange =
+        edge === 'start'
+          ? { startTime: 0, endTime: loopRange.endTime }
+          : { startTime: loopRange.startTime, endTime: clampEnd(loopRange.startTime + MIN_TRACK_LOOP_SEC) };
+    } else if (e.key === 'End') {
+      nextRange =
+        edge === 'start'
+          ? { startTime: clampStart(loopRange.endTime - MIN_TRACK_LOOP_SEC), endTime: loopRange.endTime }
+          : { startTime: loopRange.startTime, endTime: safeDuration };
+    } else {
+      const delta =
+        e.key === 'ArrowRight' || e.key === 'ArrowUp'
+          ? step
+          : e.key === 'ArrowLeft' || e.key === 'ArrowDown'
+            ? -step
+            : e.key === 'PageUp'
+              ? 2
+              : e.key === 'PageDown'
+                ? -2
+                : 0;
+      if (delta === 0) return;
+      nextRange =
+        edge === 'start'
+          ? { startTime: clampStart(loopRange.startTime + delta), endTime: loopRange.endTime }
+          : { startTime: loopRange.startTime, endTime: clampEnd(loopRange.endTime + delta) };
+    }
+    e.preventDefault();
+    onChangeLoopRange(nextRange);
+  };
+
   const loopStartPct = loopRange ? (loopRange.startTime / safeDuration) * 100 : 0;
   const loopEndPct = loopRange ? (loopRange.endTime / safeDuration) * 100 : 0;
   const loopWidthPct = loopRange ? Math.max(1, loopEndPct - loopStartPct) : 0;
@@ -239,17 +311,7 @@ export function MobileWaveformBar({
       </span>
       <div
         ref={trackRef}
-        role="slider"
-        tabIndex={disabled ? -1 : 0}
-        aria-label="Song timeline"
-        aria-valuemin={0}
-        aria-valuemax={Math.round(duration)}
-        aria-valuenow={Math.round(currentTime)}
         className={`${styles.track} ${loopRange ? styles.trackWithLoop : ''}`}
-        onPointerDown={handleTrackPointerDown}
-        onPointerMove={handleTrackPointerMove}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
       >
         <div className={styles.trackSurface}>
           <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
@@ -266,15 +328,35 @@ export function MobileWaveformBar({
           <span ref={playheadRef} className={styles.playhead} aria-hidden="true" />
         </div>
 
+        {/* Sibling interactive timeline scrubber (avoids nested-interactive ARIA violation). */}
+        <div
+          className={styles.scrubSurface}
+          role="slider"
+          tabIndex={disabled ? -1 : 0}
+          aria-label="Song timeline"
+          aria-disabled={disabled || undefined}
+          aria-valuemin={0}
+          aria-valuemax={Math.round(duration)}
+          aria-valuenow={Math.round(currentTime)}
+          aria-valuetext={`${formatTrackTime(currentTime)} of ${formatTrackTime(duration)}`}
+          onPointerDown={handleTrackPointerDown}
+          onPointerMove={handleTrackPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onKeyDown={handleScrubKeyDown}
+        />
+
         {loopRange && onChangeLoopRange && (
           <>
             <div
               role="slider"
               tabIndex={disabled ? -1 : 0}
               aria-label="Loop start A"
+              aria-disabled={disabled || undefined}
               aria-valuemin={0}
-              aria-valuemax={Math.round(duration)}
+              aria-valuemax={Math.round(loopRange.endTime)}
               aria-valuenow={Math.round(loopRange.startTime)}
+              aria-valuetext={formatLoopFineTime(loopRange.startTime)}
               className={`${styles.loopHandle} ${styles.loopHandleStart} ${
                 draggingHandle === 'start' ? styles.loopHandleDragging : ''
               }`}
@@ -283,6 +365,7 @@ export function MobileWaveformBar({
               onPointerMove={handleLoopHandleMove}
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
+              onKeyDown={(e) => handleLoopHandleKeyDown('start', e)}
             >
               <span className={styles.loopHandlePill} aria-hidden="true">A</span>
             </div>
@@ -290,9 +373,11 @@ export function MobileWaveformBar({
               role="slider"
               tabIndex={disabled ? -1 : 0}
               aria-label="Loop end B"
-              aria-valuemin={0}
+              aria-disabled={disabled || undefined}
+              aria-valuemin={Math.round(loopRange.startTime)}
               aria-valuemax={Math.round(duration)}
               aria-valuenow={Math.round(loopRange.endTime)}
+              aria-valuetext={formatLoopFineTime(loopRange.endTime)}
               className={`${styles.loopHandle} ${styles.loopHandleEnd} ${
                 draggingHandle === 'end' ? styles.loopHandleDragging : ''
               }`}
@@ -301,6 +386,7 @@ export function MobileWaveformBar({
               onPointerMove={handleLoopHandleMove}
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
+              onKeyDown={(e) => handleLoopHandleKeyDown('end', e)}
             >
               <span className={styles.loopHandlePill} aria-hidden="true">B</span>
             </div>

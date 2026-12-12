@@ -36,7 +36,11 @@ import {
   validateTabScore,
   type TabScoreIssue,
 } from '../../domain/tabValidation';
-import { DEFAULT_GUITAR_TUNING_CONFIG, type GuitarTuningConfig } from '../../domain/tuning';
+import {
+  DEFAULT_GUITAR_TUNING_CONFIG,
+  getTuningStringLabels,
+  type GuitarTuningConfig,
+} from '../../domain/tuning';
 import {
   clearNoteAtCursor,
   clearRange,
@@ -135,6 +139,20 @@ import { TabToolsPopover } from './TabToolsPopover';
 import { TabValidationPopover } from './TabValidationPopover';
 import { TabCommandPalette, type TabPaletteCommand } from './TabCommandPalette';
 import styles from './TabBuilder.module.css';
+
+function describeCursorCell(
+  bars: readonly TabBar[],
+  pos: TabCursor,
+  stringLabels: readonly string[],
+): string {
+  const bar = bars[pos.barIndex];
+  const barNum = bar?.barNumber ?? pos.barIndex + 1;
+  const col = bar?.columns[pos.stepInBar];
+  const note = col?.notes.find((n) => n.stringIndex === pos.stringIndex);
+  const strLabel = stringLabels[pos.stringIndex] ?? String(pos.stringIndex + 1);
+  const content = note ? `fret ${note.fret}` : col?.restDurationSteps ? 'rest' : 'empty';
+  return `Bar ${barNum}, step ${pos.stepInBar + 1}, string ${strLabel}, ${content}`;
+}
 
 export interface TabBuilderEditorProps {
   tabMeta?: {
@@ -734,7 +752,8 @@ export function TabBuilderEditor({
         autoAdvanceTimerRef.current = null;
       }
       const next = setFretAtCursor(bars, safeCursor, fret, activeDuration, tuning);
-      commitBars(next);
+      const strLabel = getTuningStringLabels(tuning)[safeCursor.stringIndex] ?? String(safeCursor.stringIndex + 1);
+      commitBars(next, `Set fret ${fret} on bar ${safeCursor.barIndex + 1}, string ${strLabel}`);
       const placed = next[safeCursor.barIndex]?.columns[safeCursor.stepInBar]?.notes.find(
         (n) => n.stringIndex === safeCursor.stringIndex,
       );
@@ -758,6 +777,43 @@ export function TabBuilderEditor({
     },
     [activeDuration, autoAdvance, bars, commitBars, safeCursor, tuning],
   );
+
+  const handleEnterFret = useCallback(
+    (fret: number) => {
+      digitBufRef.current = null;
+      applyFret(fret, false);
+    },
+    [applyFret],
+  );
+
+  const handleInsertRest = useCallback(() => {
+    if (!safeBar) return;
+    digitBufRef.current = null;
+    const targetCursor: TabCursor = safeSelection
+      ? {
+          barIndex: safeSelection.startBar,
+          stepInBar: safeSelection.startStep,
+          stringIndex: safeCursor.stringIndex,
+        }
+      : safeCursor;
+    const targetBar = bars[targetCursor.barIndex] ?? safeBar;
+    const cleared = safeSelection ? clearRange(bars, safeSelection) : clearNoteAtCursor(bars, targetCursor);
+    const next = setRestAtCursor(cleared, targetCursor, activeDuration);
+    const nextBar = next[targetCursor.barIndex] ?? targetBar;
+    const stepInBar = Math.min(
+      nextBar.stepsPerBar - 1,
+      Math.round((targetCursor.stepInBar * nextBar.stepsPerBar) / targetBar.stepsPerBar),
+    );
+    const rest = nextBar.columns[stepInBar]?.restDurationSteps;
+    const changed = next.some((b, idx) => b !== bars[idx]);
+    if (changed) {
+      commitBars(next, rest ? 'Inserted rest' : safeSelection ? 'Cleared selected notes' : 'Cleared note');
+    }
+    setSelection(null);
+    shiftAnchorRef.current = null;
+    const stepDelta = rest ?? durationIdToSteps(activeDuration, nextBar);
+    setCursor(advanceCursorSteps(next, { ...targetCursor, stepInBar }, stepDelta));
+  }, [activeDuration, bars, commitBars, safeBar, safeCursor, safeSelection]);
 
   // Live guitar input: routes either to play-along note matching OR step-entry tab authoring
   const lastPitchRef = useRef<{ midi: number; atMs: number } | null>(null);
@@ -1352,6 +1408,9 @@ export function TabBuilderEditor({
       { id: 'tup-7', category: 'Rhythm', label: 'Septuplet (7)', run: () => handleSetTuplet(7) },
       { id: 'detect-chord', category: 'Chord & Text', label: 'Auto-Detect / Clear Chord Symbol', shortcut: 'A', run: handleAutoDetectChord },
       { id: 'beat-ann', category: 'Chord & Text', label: 'Edit Beat Annotation Text', shortcut: '⇧T', run: handlePromptBeatAnnotation },
+      { id: 'bar-label', category: 'Bar Structure', label: 'Edit Bar Section Label', shortcut: '⇧M', run: () => handleEditBarLabel(safeCursor.barIndex) },
+      { id: 'bar-tempo', category: 'Bar Structure', label: 'Edit Bar Tempo (BPM)', run: () => handleEditBarTempo(safeCursor.barIndex) },
+      { id: 'seek-cursor', category: 'Playback', label: 'Move Playhead to Cursor', shortcut: 'Enter', run: () => { handleSeekPlayCursor({ bar: safeCursor.barIndex, step: safeCursor.stepInBar }); setStatusMessage(`Playhead moved to bar ${safeCursor.barIndex + 1}, step ${safeCursor.stepInBar + 1}`); } },
       { id: 'pickup', category: 'Bar Structure', label: 'Toggle Pickup Bar (Anacrusis)', run: () => handlePatchActiveBarMeta({ anacrusis: !safeBar?.anacrusis }) },
       { id: 'free-time', category: 'Bar Structure', label: 'Toggle Free Time Measure', run: () => handlePatchActiveBarMeta({ freeTime: !safeBar?.freeTime }) },
       { id: 'dbl-bar', category: 'Bar Structure', label: 'Toggle Double Barline (||)', run: () => handlePatchActiveBarMeta({ doubleBarline: !safeBar?.doubleBarline }) },
@@ -1374,6 +1433,8 @@ export function TabBuilderEditor({
       handleAutoLetRingToggle,
       handleBarArranger,
       handleCompleteReduceBars,
+      handleEditBarLabel,
+      handleEditBarTempo,
       handleFixAllSafe,
       handlePasteEffectsOnly,
       handlePatchActiveBarMeta,
@@ -1381,6 +1442,7 @@ export function TabBuilderEditor({
       handleRippleDeleteBeat,
       handleRippleInsertBeat,
       handleScaleDurations,
+      handleSeekPlayCursor,
       handleSelectDuration,
       handleSetBrush,
       handleSetFade,
@@ -1399,6 +1461,8 @@ export function TabBuilderEditor({
       safeBar?.anacrusis,
       safeBar?.doubleBarline,
       safeBar?.fermata,
+      safeCursor.barIndex,
+      safeCursor.stepInBar,
       safeBar?.freeTime,
       safeBar?.tripletFeel,
     ],
@@ -1406,6 +1470,13 @@ export function TabBuilderEditor({
 
   const handleCanvasKeyDown = useCallback(
     (e: KeyboardEvent<HTMLDivElement>) => {
+      if (
+        e.target instanceof Element &&
+        e.target !== e.currentTarget &&
+        e.target.closest('button, input, textarea, select, a[href]')
+      ) {
+        return;
+      }
       const key = e.key;
       const mod = e.metaKey || e.ctrlKey;
 
@@ -1481,20 +1552,32 @@ export function TabBuilderEditor({
         digitBufRef.current = null;
         setSelection(null);
         shiftAnchorRef.current = null;
+        const stringLabels = getTuningStringLabels(tuning);
         if (mod) {
           const targetBar = key === 'Home' ? 0 : Math.max(0, bars.length - 1);
           const targetStep =
             key === 'Home' ? 0 : Math.max(0, (bars[targetBar]?.stepsPerBar ?? 16) - 1);
-          setCursor((c) => ({ ...c, barIndex: targetBar, stepInBar: targetStep }));
+          const nextPos: TabCursor = { ...safeCursor, barIndex: targetBar, stepInBar: targetStep };
+          setCursor(nextPos);
+          setStatusMessage(describeCursorCell(bars, nextPos, stringLabels));
         } else {
           const targetStep = key === 'Home' ? 0 : Math.max(0, (safeBar?.stepsPerBar ?? 16) - 1);
-          setCursor((c) => ({ ...c, stepInBar: targetStep }));
+          const nextPos: TabCursor = { ...safeCursor, stepInBar: targetStep };
+          setCursor(nextPos);
+          setStatusMessage(describeCursorCell(bars, nextPos, stringLabels));
         }
         return;
       }
 
       // Unhandled app or browser commands must not enter notes or articulations.
       if (mod) return;
+
+      if (key === 'Enter') {
+        e.preventDefault();
+        handleSeekPlayCursor({ bar: safeCursor.barIndex, step: safeCursor.stepInBar });
+        setStatusMessage(`Playhead moved to bar ${safeCursor.barIndex + 1}, step ${safeCursor.stepInBar + 1}`);
+        return;
+      }
 
       if (key === 'Escape' && safeSelection) {
         e.preventDefault();
@@ -1531,6 +1614,7 @@ export function TabBuilderEditor({
           shiftAnchorRef.current = null;
         }
         setCursor(nextCursor);
+        setStatusMessage(describeCursorCell(bars, nextCursor, getTuningStringLabels(tuning)));
         return;
       }
 
@@ -1559,7 +1643,9 @@ export function TabBuilderEditor({
         }
         setSelection(null);
         shiftAnchorRef.current = null;
-        setCursor((c) => moveCursor(bars, c, 0, key === 'ArrowUp' ? -1 : 1, tuning.stringCount));
+        const nextCursor = moveCursor(bars, safeCursor, 0, key === 'ArrowUp' ? -1 : 1, tuning.stringCount);
+        setCursor(nextCursor);
+        setStatusMessage(describeCursorCell(bars, nextCursor, getTuningStringLabels(tuning)));
         return;
       }
 
@@ -1569,11 +1655,13 @@ export function TabBuilderEditor({
         setSelection(null);
         shiftAnchorRef.current = null;
         const delta = e.shiftKey ? -1 : 1;
-        setCursor((c) => ({
-          ...c,
-          barIndex: Math.max(0, Math.min(bars.length - 1, c.barIndex + delta)),
+        const nextCursor: TabCursor = {
+          ...safeCursor,
+          barIndex: Math.max(0, Math.min(bars.length - 1, safeCursor.barIndex + delta)),
           stepInBar: 0,
-        }));
+        };
+        setCursor(nextCursor);
+        setStatusMessage(describeCursorCell(bars, nextCursor, getTuningStringLabels(tuning)));
         return;
       }
 
@@ -1716,32 +1804,7 @@ export function TabBuilderEditor({
       }
       if (lower === 'r') {
         e.preventDefault();
-        if (!safeBar) return;
-        digitBufRef.current = null;
-        const targetCursor: TabCursor = safeSelection
-          ? {
-              barIndex: safeSelection.startBar,
-              stepInBar: safeSelection.startStep,
-              stringIndex: safeCursor.stringIndex,
-            }
-          : safeCursor;
-        const targetBar = bars[targetCursor.barIndex] ?? safeBar;
-        const cleared = safeSelection ? clearRange(bars, safeSelection) : clearNoteAtCursor(bars, targetCursor);
-        const next = setRestAtCursor(cleared, targetCursor, activeDuration);
-        const nextBar = next[targetCursor.barIndex] ?? targetBar;
-        const stepInBar = Math.min(
-          nextBar.stepsPerBar - 1,
-          Math.round(targetCursor.stepInBar * nextBar.stepsPerBar / targetBar.stepsPerBar),
-        );
-        const rest = nextBar.columns[stepInBar]?.restDurationSteps;
-        const changed = next.some((b, idx) => b !== bars[idx]);
-        if (changed) {
-          commitBars(next, rest ? 'Inserted rest' : safeSelection ? 'Cleared selected notes' : 'Cleared note');
-        }
-        setSelection(null);
-        shiftAnchorRef.current = null;
-        const stepDelta = rest ?? durationIdToSteps(activeDuration, nextBar);
-        setCursor(advanceCursorSteps(next, { ...targetCursor, stepInBar }, stepDelta));
+        handleInsertRest();
         return;
       }
       const techMap: Record<string, TabTechniqueId> = {
@@ -1783,8 +1846,10 @@ export function TabBuilderEditor({
       handleDuplicateBarAt,
       handleEditBarLabel,
       handlePromptBeatAnnotation,
+      handleInsertRest,
       handleRedo,
       handleRippleInsertBeat,
+      handleSeekPlayCursor,
       handleSelectAllBars,
       handleSelectDuration,
       handleSetVibratoKind,
@@ -1974,6 +2039,8 @@ export function TabBuilderEditor({
         onToggleLetRing={handleToggleLetRing}
         onToggleAccent={handleToggleAccent}
         onToggleTie={handleToggleTie}
+        onEnterFret={handleEnterFret}
+        onInsertRest={handleInsertRest}
         onClearSelectionOrNote={handleClearSelectionOrNote}
         onToggleAutoAdvance={() =>
           updateExercisePrefs('tabPlayer', { autoAdvance: !autoAdvance })
@@ -2072,6 +2139,7 @@ export function TabBuilderEditor({
         onCommitBarTempo={handleCommitBarTempo}
         onCancelBarTempo={handleCancelBarTempo}
         onBarContextMenu={handleOpenBarContextMenu}
+        onInspectBarValidation={() => setValidationOpenSignal((n) => n + 1)}
         onKeyDown={handleCanvasKeyDown}
       />
 

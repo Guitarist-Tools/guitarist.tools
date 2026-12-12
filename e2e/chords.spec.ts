@@ -195,7 +195,7 @@ test('respells a saved B-flat 9sus4 without changing its fingering', async ({ pa
   await root.selectOption('10');
   await page.getByRole('radio', { name: 'Jazz', exact: true }).click();
   await page.getByRole('radio', { name: 'Extensions', exact: true }).click();
-  await page.getByRole('radio', { name: 'Dominant 9 sus4', exact: true }).click();
+  await page.getByRole('radio', { name: 'B♭9sus4 Dominant 9 sus4', exact: true }).click();
   const frets = 'x x 2 2 2 2 x';
   const shape = page.getByRole('group', { name: 'Choose a shape' }).locator('label')
     .filter({ has: page.getByText(frets, { exact: true }) });
@@ -277,9 +277,16 @@ test('keeps the chord and scale controls within a phone viewport', async ({ page
   await expect(page.getByRole('region', { name: /G♯ Locrian ♮2 with/ })).toBeVisible();
   const sequence = page.getByRole('region', { name: 'Sequence', exact: true });
   const settings = sequence.locator('summary', { hasText: 'Sequence' });
+  const transposeSummary = sequence.locator('summary', { hasText: 'Transpose' });
   const spelling = sequence.getByRole('combobox', { name: 'Spelling' });
+  const transposeGroup = sequence.getByRole('group', { name: 'Transpose', exact: true });
   await expect(spelling).toBeHidden();
-  await expect(sequence.getByRole('group', { name: 'Transpose', exact: true })).toBeVisible();
+  await expect(transposeSummary).toBeVisible();
+  await expect(transposeGroup).toBeHidden();
+  await transposeSummary.click();
+  await expect(transposeGroup).toBeVisible();
+  await transposeSummary.click();
+  await expect(transposeGroup).toBeHidden();
   await settings.click();
   await expect(spelling).toBeVisible();
   await expect(sequence.getByRole('combobox', { name: 'Tuning', exact: true })).toBeVisible();
@@ -439,24 +446,24 @@ test('keeps extension columns fixed across roots and fits symbols and names on o
   }
   expect([...cardWidths]).toEqual([Math.ceil(widest)]);
 
-  const lastNinth = quality.getByRole('radio', { name: 'Dominant 9 sus4', exact: true });
+  const lastNinth = quality.getByRole('radio', { name: 'B9sus4 Dominant 9 sus4', exact: true });
   await lastNinth.click();
   await lastNinth.press('ArrowRight');
-  await expect(quality.getByRole('radio', { name: 'Dominant 11', exact: true })).toBeChecked();
+  await expect(quality.getByRole('radio', { name: 'B11 Dominant 11', exact: true })).toBeChecked();
 });
 
 async function openSevenStringSharpEleven(page: Page) {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/chords');
   await page.getByLabel('Open sequence').selectOption('blank');
-  const sequenceSettings = page.getByRole('region', { name: 'Sequence', exact: true }).locator('summary');
+  const sequenceSettings = page.getByRole('region', { name: 'Sequence', exact: true }).locator('summary', { hasText: 'Sequence' });
   if (await sequenceSettings.isVisible()) await sequenceSettings.click();
   await page.getByLabel('String count').selectOption('7');
   await page.getByRole('combobox', { name: 'Tuning', exact: true }).selectOption('7-bb-standard');
   await page.getByRole('combobox', { name: 'Root', exact: true }).selectOption('2');
   await page.getByRole('radio', { name: 'Jazz', exact: true }).click();
   await page.getByRole('radio', { name: 'Extensions', exact: true }).click();
-  await page.getByRole('radio', { name: 'Major 9 sharp 11', exact: true }).click();
+  await page.getByRole('radio', { name: 'Dmaj9(♯11) Major 9 sharp 11', exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.reload();
 }
@@ -494,8 +501,8 @@ test('compares exact sources without moving playable shapes and restores the sou
   const basic = 'x x 6 5 7 6 x';
   const variation = v2.getByRole('radio', { name: new RegExp(extended) });
   const original = v2.getByRole('radio', { name: new RegExp(basic) });
-  const major9 = page.getByRole('radio', { name: 'Major 9', exact: true });
-  const sharp11 = page.getByRole('radio', { name: 'Major 9 sharp 11', exact: true });
+  const major9 = page.getByRole('radio', { name: 'Dmaj9 Major 9', exact: true });
+  const sharp11 = page.getByRole('radio', { name: 'Dmaj9(♯11) Major 9 sharp 11', exact: true });
   const saved = page.getByRole('button', { name: 'Saved', exact: true });
 
   const openExtension = picker.getByRole('radio', { name: /4 3 0 3 x 3 x/ });
@@ -584,7 +591,7 @@ test('compares exact sources without moving playable shapes and restores the sou
   await expect(source.locator('figcaption code')).toHaveText(basic);
 
   // The exact same five notes can be reached by adding a ninth to a different source.
-  await page.getByRole('radio', { name: 'Major 7 sharp 11', exact: true }).click();
+  await page.getByRole('radio', { name: 'Dmaj7(♯11) Major 7 sharp 11', exact: true }).click();
   const alternateSource = 'x x 6 5 7 x 5';
   const v3 = picker.getByRole('group', { name: 'V-3', exact: true });
   await expect(v3.getByRole('radio', { name: new RegExp(alternateSource) })).toBeChecked();
@@ -679,7 +686,7 @@ test('keeps the Jazz palette active when editing a jazz chord, guards navigation
 
   // Picking a classic triad from the Jazz palette must keep the Jazz palette open.
   await page.getByRole('radio', { name: 'Triads', exact: true }).click();
-  await page.getByRole('radio', { name: 'Major', exact: true }).click();
+  await page.getByRole('radio', { name: 'G♯ Major', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Jazz', exact: true })).toBeChecked();
 
   // Leaving with unsaved edits via "Save & Leave" must persist the sequence and complete navigation.

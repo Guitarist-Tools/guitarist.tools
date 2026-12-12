@@ -27,8 +27,22 @@
     min-inline-size: 0;
     block-size: 2.75rem;
     overflow: visible;
+  }
+
+  .scrubSurface {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border-radius: var(--radius-sm);
     touch-action: none;
     cursor: pointer;
+  }
+
+  .scrubSurface:focus-visible,
+  .loopHandle:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
   }
 
   .trackWithLoop {
@@ -122,6 +136,16 @@
 
   .loopHandleDragging .loopHandlePill {
     transform: scale(1.18);
+  }
+
+  @media (max-width: 430px) {
+    .wrap {
+      gap: 0.3rem;
+    }
+
+    .time {
+      min-inline-size: 2.35rem;
+    }
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {

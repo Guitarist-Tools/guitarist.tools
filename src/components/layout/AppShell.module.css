@@ -125,6 +125,10 @@
     background: var(--surface-elevated);
   }
 
+  .quickJumpBtn:focus-visible {
+    outline-offset: -2px;
+  }
+
   .quickJumpBtn :global(.material-symbols-outlined) {
     font-size: 0.92rem;
     opacity: 0.95;
@@ -182,6 +186,10 @@
   .sideLink:hover {
     background: color-mix(in oklab, var(--text-primary) 4.5%, transparent);
     color: var(--text-primary);
+  }
+
+  .sideLink:focus-visible {
+    outline-offset: -2px;
   }
 
   .sideLink:hover :global(.material-symbols-outlined) {
@@ -391,10 +399,14 @@
       padding-inline: var(--space-3);
     }
 
+    [data-update-banner] ~ .globalRigBar {
+      padding-block-start: 0.2rem;
+    }
+
     .globalRigInfo,
     .globalRigConfirmBtn,
     .globalRigBypassBtn {
-      min-block-size: 2rem;
+      min-block-size: max(2rem, var(--target-size));
     }
 
     .globalRigBar:has(.globalRigAlert) .globalRigMeta {
@@ -476,36 +488,6 @@
       flex-shrink: 0;
     }
 
-    .mobileStudioTrigger {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-      min-block-size: var(--target-size);
-      padding-inline: var(--space-3);
-      border-radius: var(--radius-sm);
-      border: 1px solid var(--border-subtle);
-      background: var(--surface-panel);
-      color: var(--text-primary);
-      font-size: var(--text-xs);
-      font-weight: var(--weight-medium);
-      cursor: pointer;
-    }
-
-    .mobileStudioTrigger :global(.material-symbols-outlined) {
-      font-size: 1.05rem;
-      color: var(--text-secondary);
-    }
-
-    .mobileStudioTriggerActive {
-      border-color: color-mix(in oklab, var(--accent-primary) 50%, var(--border-subtle));
-      background: color-mix(in oklab, var(--accent-primary) 12%, var(--surface-panel));
-      color: var(--accent-primary);
-    }
-
-    .mobileStudioTriggerActive :global(.material-symbols-outlined) {
-      color: var(--accent-primary);
-    }
-
     .brandMarkSm {
       display: inline-flex;
       align-items: center;
@@ -527,6 +509,17 @@
       color: var(--text-secondary);
       overflow: hidden;
       cursor: pointer;
+      transition: background-color var(--duration-fast) var(--ease-standard),
+        color var(--duration-fast) var(--ease-standard);
+    }
+
+    .mobileSettingsBtn:hover:not(.mobileLinkActive) {
+      background: color-mix(in oklab, var(--text-primary) 5.5%, transparent);
+      color: var(--text-primary);
+    }
+
+    .mobileSettingsBtn:focus-visible {
+      outline-offset: -2px;
     }
 
     .main,
@@ -583,6 +576,7 @@
     }
 
     .mobileLinkActive {
+      background: var(--accent-soft);
       color: var(--accent-primary);
     }
 
@@ -625,9 +619,11 @@
       padding-inline: var(--space-3);
     }
 
-    /* Avoid stacking top safe-area inset twice when GlobalRigBar already occupies the top edge */
+    /* Avoid stacking top safe-area inset twice when UpdateBanner or GlobalRigBar already occupies the top edge */
     .globalRigBar ~ .main,
-    .globalRigBar ~ .mainFluid {
+    .globalRigBar ~ .mainFluid,
+    [data-update-banner] ~ .main,
+    [data-update-banner] ~ .mainFluid {
       padding-block-start: var(--space-2);
     }
 
@@ -690,6 +686,7 @@
     }
 
     .mobileLinkActive {
+      background: var(--accent-soft);
       color: var(--accent-primary);
     }
 

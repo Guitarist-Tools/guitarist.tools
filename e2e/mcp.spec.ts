@@ -47,7 +47,7 @@ test('MCP saves a playable excerpt without interrupting a draft or an active ses
   await expect(title).toHaveValue('Unfinished edit');
   await page.getByRole('button', { name: 'Open routine' }).click();
   await expect(page.getByText('Unsaved tab changes')).toBeVisible();
-  await page.getByRole('button', { name: 'Discard Changes' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard Changes' }).click();
   const name = page.getByRole('textbox', { name: 'Routine name' });
   await expect(name).toHaveValue('Solo practice');
   await page.getByRole('button', { name: /Run \(20m\)/ }).click();

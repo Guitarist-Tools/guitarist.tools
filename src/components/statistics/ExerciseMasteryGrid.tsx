@@ -29,6 +29,7 @@ interface ExerciseMasteryGridProps {
   readonly exercises: readonly ExerciseMasteryCard[];
   readonly categoryFilter: ExerciseCategoryId | 'all';
   readonly labels: ExerciseMasteryLabels;
+  readonly onClearCategoryFilter?: () => void;
   readonly onInspectItem: (itemId: string) => void;
   readonly onStartExercise: (route: string) => void;
 }
@@ -86,6 +87,7 @@ export function ExerciseMasteryGrid({
   exercises,
   categoryFilter,
   labels,
+  onClearCategoryFilter,
   onInspectItem,
   onStartExercise,
 }: ExerciseMasteryGridProps) {
@@ -101,6 +103,16 @@ export function ExerciseMasteryGrid({
           <h2 className={styles.title}>{labels.title}</h2>
           <p className={styles.subtitle}>{labels.subtitle}</p>
         </div>
+        {categoryFilter !== 'all' && onClearCategoryFilter && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="close"
+            onClick={onClearCategoryFilter}
+          >
+            {labels.categoryLabels[categoryFilter]}
+          </Button>
+        )}
       </div>
 
       <div className={styles.grid}>

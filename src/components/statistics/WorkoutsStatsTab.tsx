@@ -15,6 +15,8 @@ interface WorkoutsStatsTabProps {
   readonly labels: {
     readonly routineHistoryTitle: string;
     readonly routineHistorySub: string;
+    readonly noRoutines: string;
+    readonly openBuilder: string;
     readonly colRoutine: string;
     readonly colDuration: string;
     readonly colTimesPlayed: string;
@@ -42,6 +44,7 @@ interface WorkoutsStatsTabProps {
   readonly onEditWorkout: (workoutId: string) => void;
   readonly onRunWorkout: (workoutId: string) => void;
   readonly onInspectWorkout: (workoutId: string) => void;
+  readonly onOpenBuilder: () => void;
 }
 
 export function WorkoutsStatsTab({
@@ -55,6 +58,7 @@ export function WorkoutsStatsTab({
   onEditWorkout,
   onRunWorkout,
   onInspectWorkout,
+  onOpenBuilder,
 }: WorkoutsStatsTabProps) {
   const columns = useMemo<SortableColumn<RoutinePlayStats>[]>(
     () => [
@@ -65,7 +69,16 @@ export function WorkoutsStatsTab({
         sortValue: (row) => row.workoutName,
         renderCell: (row) => (
           <div className={styles.routineNameCell}>
-            <span>{row.workoutName}</span>
+            <button
+              type="button"
+              className={styles.rowTitleBtn}
+              onClick={(e) => {
+                e.stopPropagation();
+                onInspectWorkout(row.workoutId);
+              }}
+            >
+              {row.workoutName}
+            </button>
             {activeTodayWorkoutId === row.workoutId && (
               <Badge tone="success">{labels.activeToday}</Badge>
             )}
@@ -145,7 +158,7 @@ export function WorkoutsStatsTab({
           ) : null,
       },
     ],
-    [activeTodayWorkoutId, customIds, labels, locale, onEditWorkout, onRunWorkout, onSetActiveToday],
+    [activeTodayWorkoutId, customIds, labels, locale, onEditWorkout, onInspectWorkout, onRunWorkout, onSetActiveToday],
   );
 
   return (
@@ -156,16 +169,27 @@ export function WorkoutsStatsTab({
           <p className={styles.sectionSub}>{labels.routineHistorySub}</p>
         </div>
 
-        <SortableStatsTable
-          caption={labels.routineHistoryTitle}
-          rows={routineStats}
-          getRowKey={(r) => r.workoutId}
-          columns={columns}
-          defaultSortId="lastPlayed"
-          defaultSortDir="descending"
-          locale={locale}
-          onRowClick={(r) => onInspectWorkout(r.workoutId)}
-        />
+        {routineStats.length === 0 ? (
+          <>
+            <p className={styles.sectionSub}>{labels.noRoutines}</p>
+            <div className={styles.emptyActions}>
+              <Button variant="secondary" icon="tune" onClick={onOpenBuilder}>
+                {labels.openBuilder}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <SortableStatsTable
+            caption={labels.routineHistoryTitle}
+            rows={routineStats}
+            getRowKey={(r) => r.workoutId}
+            columns={columns}
+            defaultSortId="lastPlayed"
+            defaultSortDir="descending"
+            locale={locale}
+            onRowClick={(r) => onInspectWorkout(r.workoutId)}
+          />
+        )}
       </Card>
 
       <Card className={styles.section}>

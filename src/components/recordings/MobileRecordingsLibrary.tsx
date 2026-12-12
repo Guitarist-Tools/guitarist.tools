@@ -29,6 +29,7 @@ interface MobileRecordingsLibraryProps {
   readonly apiBaseUrl: string | null;
   readonly syncStatus: DeviceSyncStatus | null;
   readonly initialFilter?: RecordingFilterId;
+  readonly initialQuery?: string;
   readonly onOpenSyncSheet: () => void;
   readonly onSyncStatusChanged?: (status: DeviceSyncStatus) => void;
 }
@@ -45,6 +46,7 @@ export function MobileRecordingsLibrary({
   apiBaseUrl,
   syncStatus,
   initialFilter = 'all',
+  initialQuery = '',
   onOpenSyncSheet,
   onSyncStatusChanged,
 }: MobileRecordingsLibraryProps) {
@@ -56,7 +58,12 @@ export function MobileRecordingsLibrary({
     setTrackedInitialFilter(initialFilter);
     setFilter(initialFilter);
   }
-  const [query, setQuery] = useState('');
+  const [trackedInitialQuery, setTrackedInitialQuery] = useState(initialQuery);
+  const [query, setQuery] = useState(initialQuery);
+  if (trackedInitialQuery !== initialQuery) {
+    setTrackedInitialQuery(initialQuery);
+    setQuery(initialQuery);
+  }
   const [selectedTake, setSelectedTake] = useState<RecordingTake | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [syncingId, setSyncingId] = useState<string | null>(null);

@@ -117,6 +117,7 @@ interface StemMixerProps {
   readonly job: TrackJobRecord;
   readonly initialPlaybackRate?: number;
   readonly initialSectionQuery?: string;
+  readonly initialSectionRange?: TrackLoopRange;
   readonly initialAutoLoop?: boolean;
   readonly initialAutoCountIn?: boolean;
   readonly activeRigName?: string | null;
@@ -149,6 +150,7 @@ export function StemMixer({
   job,
   initialPlaybackRate,
   initialSectionQuery,
+  initialSectionRange,
   initialAutoLoop,
   initialAutoCountIn,
   activeRigName,
@@ -1293,6 +1295,17 @@ export function StemMixer({
     [audio.isPlaying, audio.duration, seekAudio],
   );
 
+  const savedSectionAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!initialSectionRange || initialAutoLoop === false || savedSectionAppliedRef.current) return;
+    savedSectionAppliedRef.current = true;
+    applyResolvedSection({
+      label: initialSectionQuery ?? 'Saved section',
+      range: initialSectionRange,
+      source: 'marker',
+    });
+  }, [initialAutoLoop, initialSectionQuery, initialSectionRange, applyResolvedSection]);
+
   // If the section resolved while stems were still decoding (duration === 0), zoom & seek once decoded
   useEffect(() => {
     if (!resolvedSection || audio.duration <= 0) return;
@@ -1316,7 +1329,7 @@ export function StemMixer({
   // Auto-resolve initialSectionQuery when background tab sync completes (even if Synced Tabs is closed)
   useEffect(() => {
     onSyncCompleteRef.current = (sync: TabSyncResult, tab: SyncedTabCandidate) => {
-      if (!initialSectionQuery || initialAutoLoop === false) return;
+      if (initialSectionRange || !initialSectionQuery || initialAutoLoop === false) return;
       if (sectionAppliedSourceRef.current === 'tab') return;
       const effectiveDuration = audio.duration > 0 ? audio.duration : sync.audio_duration_sec;
       const matched = resolveSectionFromSyncedTab(
@@ -1337,11 +1350,12 @@ export function StemMixer({
     audio.duration,
     initialAutoLoop,
     initialSectionQuery,
+    initialSectionRange,
   ]);
 
   // Fallback section locator when no matched tab provides a section marker (uses lead guitar stem energy)
   useEffect(() => {
-    if (!initialSectionQuery || initialAutoLoop === false) return;
+    if (initialSectionRange || !initialSectionQuery || initialAutoLoop === false) return;
     if (sectionAppliedSourceRef.current !== 'none') return;
     if (audio.duration <= 0) return;
     const leadPeaks = audio.waveforms['lead_guitar'] ?? audio.waveforms['guitar'];
@@ -1368,6 +1382,7 @@ export function StemMixer({
     beatState.effectiveBeats,
     initialAutoLoop,
     initialSectionQuery,
+    initialSectionRange,
   ]);
 
   const { forceResync: forceResyncTab } = tabAlignment;
@@ -2241,7 +2256,9 @@ export function StemMixer({
                 ? ' (synced tab)'
                 : resolvedSection.source === 'stem-energy'
                   ? ' (lead stem — drag edges to fine-tune)'
-                  : ' (estimated — drag edges to fine-tune)'}
+                  : resolvedSection.source === 'structure-estimate'
+                    ? ' (estimated — drag edges to fine-tune)'
+                    : ''}
             </Badge>
           )}
         </div>

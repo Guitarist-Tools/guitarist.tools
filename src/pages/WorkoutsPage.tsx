@@ -337,7 +337,11 @@ export default function WorkoutsPage() {
         <Card className={styles.canvasCard}>
           {selectedWorkout ? (
             <>
-              <div className={styles.canvasHeader}>
+              <div
+                className={styles.canvasHeader}
+                data-routine-id={selectedWorkout.id}
+                data-editing-block={editingBlock?.id}
+              >
                 <div className={styles.canvasTopRow}>
                   <div className={styles.titleInputWrap}>
                     <input
@@ -493,6 +497,7 @@ export default function WorkoutsPage() {
                                   type="number"
                                   min={1}
                                   max={90}
+                                  step="any"
                                   value={blk.durationMin}
                                   onChange={(e) =>
                                     updateBlock({
@@ -557,15 +562,19 @@ export default function WorkoutsPage() {
                                                 widget: {
                                                   ...songWidget,
                                                   trackJobId: undefined,
+                                                  strictTrackJobId: undefined,
+                                                  sourceBpm: undefined,
                                                   songTitle: undefined,
                                                   artist: undefined,
                                                   sectionQuery: undefined,
+                                                  sectionRange: undefined,
                                                   autoLoop: false,
                                                 },
                                               });
                                               return;
                                             }
                                             let nextJobId: string | undefined;
+                                            let nextSourceBpm: number | undefined;
                                             let nextTitle = '';
                                             let nextArtist: string | undefined;
                                             let nextLookup = '';
@@ -574,6 +583,7 @@ export default function WorkoutsPage() {
                                               if (!job) return;
                                               const meta = getTrackDisplayMetadata(job);
                                               nextJobId = job.id;
+                                              nextSourceBpm = job.median_bpm ?? undefined;
                                               nextTitle = meta.title;
                                               nextArtist = meta.artist ?? undefined;
                                               nextLookup = `${meta.title} ${job.original_filename}`;
@@ -601,9 +611,12 @@ export default function WorkoutsPage() {
                                               widget: {
                                                 ...songWidget,
                                                 trackJobId: nextJobId,
+                                                strictTrackJobId: nextJobId ? songWidget.strictTrackJobId : undefined,
+                                                sourceBpm: nextSourceBpm,
                                                 songTitle: nextTitle,
                                                 artist: nextArtist,
                                                 sectionQuery: nextSection,
+                                                sectionRange: undefined,
                                                 autoLoop: Boolean(nextSection),
                                                 autoCountIn: nextSection ? true : songWidget.autoCountIn,
                                               },
@@ -650,6 +663,7 @@ export default function WorkoutsPage() {
                                               widget: {
                                                 ...songWidget,
                                                 sectionQuery: nextSection || undefined,
+                                                sectionRange: undefined,
                                                 autoLoop: Boolean(nextSection),
                                                 autoCountIn: nextSection ? true : songWidget.autoCountIn,
                                               },
@@ -689,13 +703,14 @@ export default function WorkoutsPage() {
                                   <span>BPM</span>
                                   <input
                                     type="number"
-                                    min={30}
-                                    max={300}
+                                    min={Math.max(30, (blk.tabSourceBpm ?? 0) * 0.25)}
+                                    max={Math.min(300, (blk.tabSourceBpm ?? 300) * 1.5)}
+                                    step="any"
                                     value={blk.defaultBpm}
                                     onChange={(e) => {
                                       const nextBpm = Math.max(
-                                        30,
-                                        Math.min(300, Number(e.target.value) || 120),
+                                        Number(e.target.min),
+                                        Math.min(Number(e.target.max), Number(e.target.value) || 120),
                                       );
                                       updateBlock({
                                         ...blk,

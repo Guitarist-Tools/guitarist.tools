@@ -35,7 +35,7 @@ export interface ResolvedChapterSelection {
 export interface ResolvedSongSection {
   readonly label: string;
   readonly range: TrackLoopRange;
-  readonly source: 'tab' | 'stem-energy' | 'structure-estimate';
+  readonly source: 'tab' | 'stem-energy' | 'structure-estimate' | 'marker';
   readonly startBarIndex?: number;
   readonly endBarIndex?: number;
 }

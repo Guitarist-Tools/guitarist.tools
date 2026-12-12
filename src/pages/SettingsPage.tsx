@@ -27,6 +27,7 @@ import { GeminiApiSettingsCard } from '../components/settings/GeminiApiSettingsC
 import { GuitarTuningCard } from '../components/settings/GuitarTuningCard';
 import { LeftHandedSettingsCard } from '../components/settings/LeftHandedSettingsCard';
 import { ModelManagerCard } from '../components/settings/ModelManagerCard';
+import { McpSettingsCard } from '../components/settings/McpSettingsCard';
 import { WorkspaceModeCard } from '../components/settings/WorkspaceModeCard';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from './SettingsPage.module.css';
@@ -171,6 +172,7 @@ export default function SettingsPage() {
             <GeminiApiSettingsCard />
           </>
         }
+        mcp={isDesktopApp && !isMobileNativeApp && <McpSettingsCard />}
         data={
           <>
             {isDesktopApp && !isMobileNativeApp && <DesktopStorageCard />}

@@ -308,6 +308,37 @@
     min-inline-size: 0;
   }
 
+  .mcpTitleRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .mcpCommandHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .mcpUrl,
+  .mcpCommand {
+    overflow-wrap: anywhere;
+    -webkit-user-select: all;
+    user-select: all;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+  }
+
+  .mcpCommand {
+    background: var(--surface-sunken);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: var(--space-3);
+  }
+
   .toggleControl {
     display: inline-flex;
     flex-wrap: wrap;

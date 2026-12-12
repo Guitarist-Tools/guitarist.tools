@@ -66,6 +66,7 @@ export function GeminiApiSettingsCard() {
               name="geminiApiKey"
               type={isVisible ? 'text' : 'password'}
               value={draft}
+              data-unsaved={hasChanges || undefined}
               onChange={(e) => setDraft(e.target.value)}
               aria-describedby={helpId}
               autoComplete="current-password"

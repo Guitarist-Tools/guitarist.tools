@@ -338,6 +338,13 @@ export async function installDesktopHarness(page: Page): Promise<void> {
     let rhythmMetronomePlaying = false;
 
     let serverRunning = false;
+    const mcp: { enabled: boolean; running: boolean; url: string; token: string | null; error: string | null } = {
+      enabled: false,
+      running: false,
+      url: 'http://127.0.0.1:27183/mcp',
+      token: null,
+      error: null,
+    };
     let pairingPin: string | null = null;
     let pairedClients: string[] = [];
     const syncStatus = () => ({
@@ -432,6 +439,15 @@ export async function installDesktopHarness(page: Page): Promise<void> {
       }
 
       switch (cmd) {
+        case 'desktop_mcp_status':
+          return { ...mcp };
+        case 'desktop_mcp_set_enabled':
+          mcp.enabled = mcp.running = Boolean(args?.enabled);
+          if (mcp.enabled && !mcp.token) mcp.token = crypto.randomUUID();
+          return { ...mcp };
+        case 'desktop_mcp_rotate_token':
+          mcp.token = crypto.randomUUID();
+          return { ...mcp };
         case 'get_device_sync_status':
           return syncStatus();
         case 'start_device_pairing_server':

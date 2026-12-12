@@ -537,6 +537,7 @@ export default function RigBuilderPage() {
                 <input
                   type="text"
                   value={rigNameDraft}
+                  data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig') || undefined}
                   aria-label={t('rig.rigName')}
                   placeholder={t('rig.rigName')}
                   onChange={(e) => setRigNameDraft(e.target.value)}
@@ -653,6 +654,7 @@ export default function RigBuilderPage() {
                 <input
                   type="text"
                   value={rigNameDraft}
+                  data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig') || undefined}
                   placeholder="e.g. Thrash Rhythm 5150, Texas Blues…"
                   onChange={(e) => setRigNameDraft(e.target.value)}
                   onKeyDown={(e) => {

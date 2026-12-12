@@ -97,6 +97,8 @@ export interface WorkoutBlock {
   mode: CompletionMode;
   durationMin: number;
   defaultBpm: number;
+  /** Start at the prescribed tempo even when the exercise has a remembered BPM. */
+  useBlockTempo?: boolean;
   subdivision: Subdivision;
   beatsPerBar: number;
   graduationBpm?: number;
@@ -107,6 +109,10 @@ export interface WorkoutBlock {
   tabBars?: TabBar[];
   /** Optional per-block guitar tuning & string count override (6/7/8 strings). */
   tabTuning?: GuitarTuningConfig;
+  /** Source tempo of a copied tab excerpt. defaultBpm sets the initial practice tempo. */
+  tabSourceBpm?: number;
+  /** Capo at the source fret, applied to sounding pitches. */
+  tabCapo?: number;
   /** Optional link to a saved CustomTabDocument in the IndexedDB Tab Builder library. */
   tabId?: string;
   /** Optional interactive exercise widget configuration (gallop, bending, legato, caged, song, timer). */

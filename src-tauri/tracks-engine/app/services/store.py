@@ -154,11 +154,25 @@ class JobStore:
             raise JobNotFoundError(f"Job '{job_id}' was not found.")
         return self._row_to_record(row)
 
-    def list_jobs(self, limit: int = 25) -> list[JobRecord]:
+    def list_jobs(
+        self,
+        limit: int = 25,
+        offset: int = 0,
+        job_status: JobStatus | None = None,
+    ) -> list[JobRecord]:
         """Return the most recent jobs ordered newest first."""
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        if offset < 0:
+            raise ValueError("offset must be non-negative")
+        query = "SELECT * FROM jobs"
+        params: tuple[int, int] | tuple[str, int, int] = (limit, offset)
+        if job_status is not None:
+            query += " WHERE status = ?"
+            params = (job_status.value, limit, offset)
         with self._lock, self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?", (limit,)
+                query + " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", params
             ).fetchall()
         return [self._row_to_record(row) for row in rows]
 

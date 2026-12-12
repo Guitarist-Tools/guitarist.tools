@@ -1,6 +1,8 @@
 import { Suspense } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { PracticeProvider } from './state/store';
+import { getRuntimeCapabilities } from './audio/runtimeCapabilities';
+import { DesktopMcpBridge } from './mcp/DesktopMcpBridge';
 import { I18nProvider } from './i18n/I18nProvider';
 import { NavigationGuardProvider } from './state/navigationGuard';
 import { AppShell } from './components/layout/AppShell';
@@ -30,11 +32,13 @@ function TabBuilderRedirect() {
 
 export function App() {
   const location = useLocation();
+  const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
 
   return (
     <PracticeProvider>
       <I18nProvider>
         <NavigationGuardProvider>
+          {isDesktopApp && !isMobileNativeApp && <DesktopMcpBridge />}
           <ShortcutHelpProvider>
             <AppShell>
               <RouteErrorBoundary resetKey={location.pathname}>

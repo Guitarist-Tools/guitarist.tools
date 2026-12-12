@@ -58,10 +58,10 @@ test('web index follows scrolling without moving focus and supports keyboard jum
   await expect(current).toHaveAccessibleName('Data');
 });
 
-test('desktop app includes Audio and Sync in the section order', async ({ page }) => {
+test('desktop app includes Audio, Sync and MCP in the section order', async ({ page }) => {
   await installDesktopHarness(page);
   const nav = await openSettings(page);
-  await expectSections(nav, ['General', 'Instrument', 'Audio', 'Sync', 'AI', 'Data']);
+  await expectSections(nav, ['General', 'Instrument', 'Audio', 'Sync', 'AI', 'MCP', 'Data']);
   await nav.getByRole('button', { name: 'Audio', exact: true }).click();
   await expectJump(page, 'Audio');
   await expect(page.getByRole('heading', { name: 'Audio interface', exact: true })).toBeInViewport();

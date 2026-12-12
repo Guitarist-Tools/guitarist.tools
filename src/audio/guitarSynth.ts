@@ -1,6 +1,7 @@
 import type { MetronomeSound } from '../domain/types';
 import type { DynamicLevel, TabBar, TabColumn, TabNote } from '../domain/tabModel';
 import { buildPlaybackBarOrder } from '../domain/tabAuthoringOps';
+import { METRONOME_BPM_RANGE } from '../domain/studioMetronome';
 
 const DYNAMIC_VELOCITY_MAP: Record<DynamicLevel, number> = {
   ppp: 0.36,
@@ -308,7 +309,7 @@ export class TabPlaybackEngine {
     this.activeTrackMuted = Boolean(opts.activeTrackMuted);
     this.capo = Math.max(0, Math.min(12, Math.round(opts.capo ?? 0)));
     this.autoLetRing = Boolean(opts.autoLetRing);
-    this.baseBpm = Math.max(30, Math.min(280, opts.baseBpm));
+    this.baseBpm = Math.max(METRONOME_BPM_RANGE.min, Math.min(METRONOME_BPM_RANGE.max, opts.baseBpm));
     this.speedRatio = Math.max(0.25, Math.min(1.5, opts.speedRatio));
     this.pedalboard = opts.pedalboard;
     this.volume = Math.max(0, Math.min(1, opts.volume));
@@ -883,7 +884,7 @@ export class TabPlaybackEngine {
     let rawBpm = this.baseBpm;
     for (let i = Math.min(barIndex, this.bars.length - 1); i >= 0; i--) {
       const barBpm = this.bars[i]?.bpm;
-      if (typeof barBpm === 'number' && barBpm >= 30 && barBpm <= 280) {
+      if (typeof barBpm === 'number' && barBpm >= METRONOME_BPM_RANGE.min && barBpm <= METRONOME_BPM_RANGE.max) {
         rawBpm = barBpm;
         break;
       }
@@ -1249,8 +1250,10 @@ export class TabPlaybackEngine {
         ((this.ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0) +
         (this.ctx.baseLatency ?? 0);
       const expectedOutputAtMs = performance.now() + (time - this.ctx.currentTime + outputLatSec) * 1000;
+      const soundingNotes = this.capo === 0 ? attackNotes :
+        attackNotes.map((note) => ({ ...note, midiNote: note.midiNote + this.capo }));
       this.onColumnScheduled(
-        attackNotes.length === col.notes.length ? col : { ...col, notes: attackNotes },
+        this.capo === 0 && attackNotes.length === col.notes.length ? col : { ...col, notes: soundingNotes },
         expectedOutputAtMs,
         iteration,
       );

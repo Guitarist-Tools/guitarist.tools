@@ -569,9 +569,12 @@ export function WidgetConfigFields({
       onChange({
         ...widget,
         trackJobId: undefined,
+        strictTrackJobId: undefined,
         songTitle: undefined,
         artist: undefined,
+        sourceBpm: undefined,
         sectionQuery: undefined,
+        sectionRange: undefined,
         autoLoop: false,
       });
       return;
@@ -580,6 +583,7 @@ export function WidgetConfigFields({
     let nextTrackJobId: string | undefined;
     let nextTitle = '';
     let nextArtist: string | undefined;
+    let nextSourceBpm: number | undefined;
     let lookupTitle = '';
 
     if (rawValue.startsWith('job:')) {
@@ -590,6 +594,7 @@ export function WidgetConfigFields({
       nextTrackJobId = match.id;
       nextTitle = meta.title;
       nextArtist = meta.artist ?? undefined;
+      nextSourceBpm = match.median_bpm ?? undefined;
       lookupTitle = `${meta.title} ${match.original_filename}`;
     } else if (rawValue.startsWith('tab:')) {
       const tabSong = tabOnlySongs.find((s) => s.key === rawValue);
@@ -609,9 +614,12 @@ export function WidgetConfigFields({
     onChange({
       ...widget,
       trackJobId: nextTrackJobId,
+      strictTrackJobId: nextTrackJobId ? widget.strictTrackJobId : undefined,
       songTitle: nextTitle,
       artist: nextArtist,
+      sourceBpm: nextSourceBpm,
       sectionQuery: keepSection ? widget.sectionQuery : undefined,
+      sectionRange: nextTrackJobId === widget.trackJobId ? widget.sectionRange : undefined,
       autoLoop: keepSection ? Boolean(widget.autoLoop) : false,
     });
   };
@@ -667,6 +675,7 @@ export function WidgetConfigFields({
               onChange({
                 ...widget,
                 sectionQuery: nextSection || undefined,
+                sectionRange: undefined,
                 autoLoop: nextSection ? true : false,
                 autoCountIn: nextSection ? true : widget.autoCountIn,
               });

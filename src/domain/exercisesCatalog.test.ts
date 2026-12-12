@@ -12,7 +12,7 @@ import {
 import { resolveWorkspaceMode } from './modes/specs';
 
 describe('exercisesCatalog', () => {
-  it('should expose all fourteen standalone interactive exercises with unique ids', () => {
+  it('should expose all sixteen standalone interactive exercises with unique ids', () => {
     const ids = INTERACTIVE_EXERCISES.map((ex) => ex.id);
 
     expect(ids).toEqual([
@@ -25,6 +25,8 @@ describe('exercisesCatalog', () => {
       'legato',
       'caged-shapes',
       'scale-heatmap',
+      'guide-tones',
+      'rhythmic-displacement',
       'bass-patterns',
       'bass-arpeggios',
       'bass-3nps',
@@ -87,7 +89,11 @@ describe('exercisesCatalog', () => {
       g.exercises.map((e) => e.id),
     );
     expect(advancedIds).not.toContain('caged-shapes');
-    expect(advancedIds).toContain('scale-heatmap');
+    expect(advancedIds).toEqual(expect.arrayContaining(['scale-heatmap', 'guide-tones', 'rhythmic-displacement']));
+    const classic = resolveWorkspaceMode({ instrument: 'guitar', profile: 'classic' });
+    for (const tab of ['guide-tones', 'rhythmic-displacement'] as const) {
+      expect(resolveExerciseTabForMode(classic, tab, 'legato')).toEqual({ tab, outsideCurrentMode: true });
+    }
 
     // Saved lastTab='caged-shapes' falls back cleanly when navigating without ?tab=
     expect(resolveExerciseTabForMode(advancedGuitar, null, 'caged-shapes')).toEqual({

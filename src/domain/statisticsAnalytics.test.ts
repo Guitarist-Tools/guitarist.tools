@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseBackup, serializeBackup } from './backup';
+import { DEFAULT_EXERCISE_PREFS } from './exercisePrefs';
+import { getExerciseStats } from './progress';
+import { getRhythmBpmId, getRhythmPattern } from './rhythm';
 import {
   normalizePracticeActivities,
   sanitizePracticeActivity,
@@ -25,6 +28,7 @@ import {
   buildTrackedActivityEntry,
   createTrackerState,
   hasCapturablePractice,
+  identifyExercise,
 } from '../hooks/usePracticeActivityTracker';
 import { createInitialPracticeData } from '../state/storage';
 
@@ -89,6 +93,23 @@ describe('practiceActivity normalization & tracker helpers', () => {
     list = upsertPracticeActivityList(list, updated);
     expect(list).toHaveLength(2);
     expect(list[0]!.durationSec).toBe(360);
+  });
+
+  it('preserves variants for renamed trainers and uses one item per copy across edits', () => {
+    const trainer = { id: 'gallop-sync', trainer: 'gallop-sync', title: 'Rhythm Trainer' } as const;
+    const original = makeActivity({ workoutId: 'wk-intro' });
+    expect(identifyExercise(original, trainer)).toEqual({ ...original, subtitle: trainer.title });
+    const copy = { ...trainer, id: 'custom-verse', title: 'Verse' };
+    const itemId = 'exercise:gallop-sync:custom-verse';
+    expect(identifyExercise(original, copy)).toMatchObject({
+      title: 'Verse', subtitle: original.title, route: '/exercises?tab=custom-verse', itemId, workoutId: 'wk-intro',
+    });
+    const edited = { ...original, title: 'Reverse Gallop', itemId: 'exercise:gallop-sync:reverse' };
+    expect(identifyExercise(edited, copy)).toMatchObject({ itemId, subtitle: edited.title });
+    const other = makeActivity({ exerciseType: 'open-chords', subtitle: 'C – G – Am' });
+    expect(identifyExercise(other, copy)).toBe(other);
+    expect(identifyExercise(other, { id: 'custom-pop', trainer: 'open-chords', title: 'Pop' }))
+      .toMatchObject({ itemId: 'exercise:open-chords:custom-pop', title: 'Pop', subtitle: other.subtitle });
   });
 
   it('captures tracker entries only when active duration or graded reps meet minimum threshold', () => {
@@ -248,6 +269,55 @@ describe('statisticsAnalytics engine', () => {
     const insights = buildPracticeInsights(kpis, categories, items);
     expect(insights.some((i) => i.kind === 'streak-momentum')).toBe(true);
     expect(insights.some((i) => i.kind === 'timing-tendency')).toBe(true);
+  });
+
+  it('gives copies independent manual and automatic BPM histories across edits', () => {
+    const pattern = getRhythmPattern('gallop');
+    const original = {
+      id: 'gallop-sync', trainer: 'gallop-sync', title: 'Rhythm Trainer', cues: '',
+      settings: { patternId: 'gallop' },
+    } as const;
+    const copy = { ...original, id: 'custom-abc', title: 'Practice intro' };
+    const bpmId = getRhythmBpmId(pattern, copy);
+    expect(bpmId).toBe('exercise:gallop-sync:custom-abc');
+    expect(getRhythmBpmId(getRhythmPattern('sixteenths'), copy)).toBe(bpmId);
+    expect(getRhythmBpmId(pattern, original)).toBe(pattern.linkedExerciseId);
+    expect(getRhythmBpmId(pattern)).toBe(pattern.linkedExerciseId);
+
+    const dateIso = '2026-12-01T00:00:00.000Z';
+    const logs = [
+      { id: 'a', exerciseId: pattern.linkedExerciseId, bpm: 132, subdivision: 4 as const, dateIso },
+      { id: 'b', exerciseId: bpmId, bpm: 158, subdivision: 4 as const, dateIso, note: copy.title },
+    ];
+    expect(getExerciseStats(pattern.linkedExerciseId, logs).bestBpm).toBe(132);
+    expect(getExerciseStats(bpmId, logs).bestBpm).toBe(158);
+    const library = [original, copy].map((definition) => ({ id: definition.id, definition, updatedAtIso: dateIso }));
+    const records = buildUnifiedBpmRecords(logs, [makeActivity({ itemId: bpmId })], library);
+    expect(records).toHaveLength(2);
+    expect(records[0]).toMatchObject({ title: copy.title, bestBpm: 158, logCount: 2 });
+    expect(records[1]?.title).toContain(original.title);
+    expect(buildUnifiedBpmRecords(logs, [], library)[0]?.title).toBe(copy.title);
+    expect(buildUnifiedBpmRecords(logs, [], [], 'Reset')[0]?.title).toBe(copy.title);
+    expect(buildUnifiedBpmRecords(logs, [], [], 'Reset')[1]?.title).toContain('Reset');
+  });
+
+  it.each([
+    ['classic-heatmap', 'scale-heatmap'],
+    ['caged-shapes', 'caged-shapes'],
+  ] as const)('merges manual and tracked %s tempos under the copy title', (trainer, tab) => {
+    const id = 'custom-abc';
+    const dateIso = '2026-12-01T00:00:00.000Z';
+    const definition = { id, title: 'Slow runs', cues: '', trainer, settings: DEFAULT_EXERCISE_PREFS.caged };
+    const library = [{ id, definition, updatedAtIso: dateIso }];
+    const exerciseId = `exercise:${tab}:${id}`;
+    const log = { id: 'a', exerciseId, bpm: 158, subdivision: 4 as const, dateIso, note: 'Old title' };
+    const tracked = makeActivity({ itemId: exerciseId });
+    const records = buildUnifiedBpmRecords([log], [tracked], library);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ title: definition.title, bestBpm: 158, logCount: 2 });
+    expect(buildUnifiedBpmRecords([log], [], library)[0]?.title).toBe(definition.title);
+    expect(buildUnifiedBpmRecords([{ ...log, exerciseId: id }], [tracked], library)).toHaveLength(1);
+    expect(buildUnifiedBpmRecords([log], [])[0]?.title).toBe(log.note);
   });
 
   it('preserves practiceActivities across JSON backup export and import', () => {

@@ -40,35 +40,39 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
       await bassRadio.click();
       await expect(page.getByRole('radio', { name: '5 strings' })).toHaveAttribute('aria-checked', 'true');
 
-      // 3. Verify Bass Exercises rail hides guitar-only drills and exposes all 5 Bass fretboard drills
+      // 3. Verify Bass exercise library hides guitar-only drills and exposes all 5 Bass fretboard drills
       await gotoAppRoute(page, '#/exercises');
-      const railNav = page.locator('main aside nav');
-      await expect(railNav.getByRole('button', { name: /Bass Patterns/i })).toBeVisible();
-      await expect(railNav.getByRole('button', { name: /Bass Arpeggios/i })).toBeVisible();
-      await expect(railNav.getByRole('button', { name: /Bass 3NPS/i })).toBeVisible();
-      await expect(railNav.getByRole('button', { name: /Bass Horizontal Runs/i })).toBeVisible();
-      await expect(railNav.getByRole('button', { name: /Bass Berklee Positions/i })).toBeVisible();
-      await expect(railNav.getByRole('button', { name: /Open Chords/i })).toHaveCount(0);
-      await expect(railNav.getByRole('button', { name: /CAGED/i })).toHaveCount(0);
+      const library = page.locator('main');
+      await expect(library.getByRole('button', { name: /^Bass Patterns/i })).toBeVisible();
+      await expect(library.getByRole('button', { name: /^Bass Arpeggios/i })).toBeVisible();
+      await expect(library.getByRole('button', { name: /^Bass 3NPS/i })).toBeVisible();
+      await expect(library.getByRole('button', { name: /^Bass Horizontal Runs/i })).toBeVisible();
+      await expect(library.getByRole('button', { name: /^Bass Berklee Positions/i })).toBeVisible();
+      await expect(library.getByRole('button', { name: /Open Chords/i })).toHaveCount(0);
+      await expect(library.getByRole('button', { name: /CAGED/i })).toHaveCount(0);
 
       // Open Bass Patterns, Arpeggios, 3NPS, Horizontal Runs, and Berklee Positions panels
-      await railNav.getByRole('button', { name: /Bass Patterns/i }).click();
+      await library.getByRole('button', { name: /^Bass Patterns/i }).click();
       await expect(page.locator('svg[role="group"]')).toBeVisible();
       await assertLayoutAndControlGeometry(page, `Bass Patterns (${theme})`);
 
-      await railNav.getByRole('button', { name: /Bass Arpeggios/i }).click();
+      await page.getByRole('button', { name: 'Change exercise' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /^Bass Arpeggios/i }).click();
       await expect(page.getByRole('button', { name: /ii–V–I Walking Guide Tones/i })).toBeVisible();
       await assertLayoutAndControlGeometry(page, `Bass Arpeggios (${theme})`);
 
-      await railNav.getByRole('button', { name: /Bass 3NPS/i }).click();
+      await page.getByRole('button', { name: 'Change exercise' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /^Bass 3NPS/i }).click();
       await expect(page.getByRole('button', { name: /Fingering/i })).toBeVisible();
       await assertLayoutAndControlGeometry(page, `Bass 3NPS (${theme})`);
 
-      await railNav.getByRole('button', { name: /Bass Horizontal Runs/i }).click();
+      await page.getByRole('button', { name: 'Change exercise' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /^Bass Horizontal Runs/i }).click();
       await expect(page.getByRole('group', { name: /Select bass string/i })).toBeVisible();
       await assertLayoutAndControlGeometry(page, `Bass Horizontal Runs (${theme})`);
 
-      await railNav.getByRole('button', { name: /Bass Berklee Positions/i }).click();
+      await page.getByRole('button', { name: 'Change exercise' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: /^Bass Berklee Positions/i }).click();
       await expect(page.getByRole('button', { name: /All Positions/i })).toBeVisible();
       // Compact sliding teleprompter renders <= 5 cue pills (+ 2 prev/next nav buttons), never a 30+ button wall
       const berkleeSeqButtons = page.locator('[aria-label="Target note sequence"] button');
@@ -103,9 +107,26 @@ test.describe('Bass Workspace Mode & 2x2 Orthogonal Matrix', () => {
       await expect(page.locator('main')).toContainText('24 Frets');
       await assertLayoutAndControlGeometry(page, `Advanced Bass Scale Explorer (${theme})`);
 
-      // 6. Verify Today in Bass mode offers Create Starter Bass Routine, builds it, and Edit in Builder -> New Routine works cleanly
+      await gotoAppRoute(page, '#/exercises');
+      await expect(library.getByRole('button', { name: 'Harmonic Heatmap', exact: true })).toBeVisible();
+      await expect(library.getByRole('button', { name: 'Position Studies', exact: true })).toBeVisible();
+      await expect(library).not.toContainText(/Berklee|CAGED|Bass Patterns|Gallop/i);
+      await gotoAppRoute(page, '#/exercises?tab=bass-berklee');
+      await expect(library.getByRole('heading', { level: 1 })).toHaveText('Position Studies');
+      await expect(library).not.toContainText(/Berklee|CAGED|accuracy/i);
+      await gotoAppRoute(page, '#/statistics');
+      await expect(instrumentGroup.getByRole('radio', { name: 'Bass', exact: true })).toHaveAttribute('aria-checked', 'true');
+      await expect(radarSvg).toHaveCount(0);
+      await expect(library).not.toContainText(/mastery|accuracy|weak spots|Berklee/i);
+
+      // 6. Starter routines belong to Classic.
       await gotoAppRoute(page, '#/');
       const starterBtn = page.getByRole('button', { name: /Create Starter Bass Routine/i });
+      await expect(starterBtn).toHaveCount(0);
+      await expect(library).not.toContainText('Bass Pocket & Fretboard Fundamentals');
+      await gotoAppRoute(page, '#/settings');
+      await page.getByRole('radio', { name: 'Classic', exact: true }).click();
+      await gotoAppRoute(page, '#/');
       await expect(starterBtn).toBeVisible();
       await starterBtn.click();
       await expect(page.getByRole('heading', { name: 'Bass Pocket & Fretboard Fundamentals' })).toBeVisible();

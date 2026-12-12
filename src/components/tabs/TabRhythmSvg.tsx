@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import type { TabColumn } from '../../domain/tabModel';
+import type { TabBeatType, TabColumn } from '../../domain/tabModel';
 import type { NoteDurationId } from '../../domain/tabBuilder';
 import { computeBarRhythmGeometry } from '../../domain/tabRhythmGeometry';
 
@@ -16,10 +16,11 @@ export interface TabRhythmSvgProps {
   columns: readonly TabColumn[];
   stepsPerBar: number;
   beats?: number;
-  beatType?: 4 | 8;
+  beatType?: TabBeatType;
   measureWidthPx: number;
   horizontalPaddingPx: number;
   zoom?: number;
+  showPickStrokes?: boolean;
   className?: string;
 }
 
@@ -35,6 +36,7 @@ export const TabRhythmSvg = memo(function TabRhythmSvg({
   measureWidthPx,
   horizontalPaddingPx,
   zoom = 1,
+  showPickStrokes = true,
   className,
 }: TabRhythmSvgProps) {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
@@ -114,7 +116,7 @@ export const TabRhythmSvg = memo(function TabRhythmSvg({
               &gt;
             </text>
           )}
-          {stem.pickStroke && (
+          {showPickStrokes && stem.pickStroke && (
             <text
               x={stem.x}
               y={stem.yBottom + (stem.accent || stem.heavyAccent ? 15 : 8.5) * safeZoom}

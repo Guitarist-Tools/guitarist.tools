@@ -16,7 +16,9 @@ import { BEND_CURVE_SHAPES, type BendCurveShapeId } from '../../domain/bendCurve
 import { LEGATO_DRILLS, type LegatoDrillId } from '../../domain/legato';
 import { NOTES, SCALE_DEFINITIONS } from '../../domain/music';
 import { RHYTHM_PATTERNS, type RhythmPatternId } from '../../domain/rhythm';
-import type { ExerciseWidgetConfig } from '../../domain/routineWidgets';
+import { getHeatmapSettings, type ExerciseWidgetConfig } from '../../domain/routineWidgets';
+import { ExerciseFields } from '../exercises/ExerciseFields';
+import { AdvancedHeatmapFields } from '../exercises/AdvancedHeatmap';
 import {
   clampSongPlaybackRate,
   DEFAULT_SONG_PLAYBACK_RATE,
@@ -118,7 +120,11 @@ export function WidgetConfigFields({
     return collectSongSectionOptions(lookupTitle, lookupArtist, tabCandidates);
   }, [widget.type, selectedJob, selectedSongTitle, selectedSongArtist, tabCandidates]);
 
-  if (widget.type === 'timer') return null;
+  if (widget.type === 'timer' || widget.type === 'study') return null;
+  if (widget.type === 'exercise') {
+    return <ExerciseFields workout definition={widget.definition}
+      onChange={(definition) => onChange({ type: 'exercise', definition })} />;
+  }
 
   if (widget.type === 'caged') {
     return (
@@ -497,42 +503,10 @@ export function WidgetConfigFields({
     return (
       <fieldset className={styles.cagedBox}>
         <legend className={styles.cagedHeading}>{legend}</legend>
-        <div className={styles.cagedCompactRow}>
-          <label className={styles.cagedInlineField}>
-            <span>{t('tools.key')}</span>
-            <select
-              value={widget.keyIndex ?? 4}
-              onChange={(e) =>
-                onChange({ ...widget, keyIndex: Number(e.target.value), harmonic: undefined })
-              }
-            >
-              {NOTES.map((note, idx) => (
-                <option key={note} value={idx}>
-                  {note}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={styles.cagedInlineField}>
-            <span>{t('tools.scale')}</span>
-            <select
-              value={widget.scaleType ?? 'minor-pentatonic'}
-              onChange={(e) =>
-                onChange({
-                  ...widget,
-                  scaleType: e.target.value as ScaleType,
-                  harmonic: undefined,
-                })
-              }
-            >
-              {(Object.keys(SCALE_DEFINITIONS) as ScaleType[]).map((key) => (
-                <option key={key} value={key}>
-                  {t(`builder.scale.${key}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <AdvancedHeatmapFields
+          value={getHeatmapSettings(widget)}
+          onChange={(advanced) => onChange({ type: 'scale-heatmap', advanced })}
+        />
       </fieldset>
     );
   }

@@ -35,7 +35,9 @@ export function WorkspaceModeCard({ showInstrumentSelector = false }: WorkspaceM
     <Card className={settingsStyles.section}>
       <div>
         <h3 className={settingsStyles.sectionTitle}>{t('settings.workspace.title')}</h3>
-        <p className={settingsStyles.sectionSub}>{t('settings.workspace.sub')}</p>
+        <p className={settingsStyles.sectionSub}>
+          {mode.state.profile === 'advanced' ? t('settings.workspace.advancedSub') : t('settings.workspace.sub')}
+        </p>
       </div>
 
       {showInstrumentSelector && (

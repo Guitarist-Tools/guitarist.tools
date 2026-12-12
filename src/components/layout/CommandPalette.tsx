@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { hiddenExerciseIds } from '../../domain/exerciseLibrary';
+import { getStudies } from '../../domain/studies';
 import { THEME_PREFERENCES } from '../../domain/types';
 import { resolveActiveTodayWorkout } from '../../domain/todayWorkout';
 import { SCALE_EXPLORER_NAV_TO } from '../../domain/toolsNav';
@@ -95,9 +97,11 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
     const navGroup = t('palette.group.navigate');
     const actionGroup = t('palette.group.action');
     const appearanceGroup = t('palette.group.appearance');
+    const caged = mode.availablePositionMasks.includes('caged') ? 'caged' : '';
+    const hidden = hiddenExerciseIds(data.exerciseVisibility);
     const list: PaletteCommand[] = [
       { id: 'nav-today', label: t('palette.goToday'), group: navGroup, icon: 'play_circle', keywords: 'home daily practice today', run: () => go('/') },
-      { id: 'nav-exercises', label: t('palette.goExercises'), group: navGroup, icon: 'graphic_eq', keywords: 'gallop bend legato caged heatmap exercises', run: () => go('/exercises') },
+      { id: 'nav-exercises', label: t('palette.goExercises'), group: navGroup, icon: 'graphic_eq', keywords: mode.state.profile === 'advanced' ? 'studies exercises' : `gallop bend legato ${caged} heatmap exercises`, run: () => go('/exercises') },
       { id: 'nav-builder', label: t('palette.goBuilder'), group: navGroup, icon: 'tune', keywords: 'workouts routines drag drop builder', run: () => go('/workouts') },
       { id: 'nav-tabs', label: t('palette.goTabs'), group: navGroup, icon: 'queue_music', keywords: 'guitar pro editor pdf musicxml tabs', run: () => go('/tabs') },
       { id: 'nav-chords', label: t('nav.chords'), group: navGroup, icon: 'grid_on', keywords: 'chords harmony sequence voicings inversions jazz slash polychords', run: () => go('/chords') },
@@ -116,7 +120,7 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
             },
           ]
         : []),
-      { id: 'nav-tools', label: t('palette.goTools'), group: navGroup, icon: 'straighten', keywords: 'caged fretboard scale explorer metronome tuner tools', run: () => go('/tools') },
+      { id: 'nav-tools', label: t('palette.goTools'), group: navGroup, icon: 'straighten', keywords: `${caged} fretboard scale explorer metronome tuner tools`, run: () => go('/tools') },
       { id: 'nav-scale-explorer', label: t('palette.goScaleExplorer'), group: navGroup, icon: 'piano', keywords: 'scale explorer modes symmetric pentatonic bebop fretboard', run: () => go(SCALE_EXPLORER_NAV_TO) },
       { id: 'nav-settings', label: t('palette.goSettings'), group: navGroup, icon: 'settings', keywords: 'tuning backup json theme gemini api language settings mode', run: () => go('/settings') },
       {
@@ -186,6 +190,24 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
             },
           ]
         : []),
+      {
+        id: 'act-new-study',
+        label: t('study.new'),
+        group: actionGroup,
+        icon: 'add',
+        keywords: 'compose study exercise',
+        run: () => go('/exercises?edit=new'),
+      },
+      ...getStudies(data.studies ?? [], mode, t)
+        .filter(study => !hidden.has(study.id))
+        .map(study => ({
+          id: `study-${study.id}`,
+          label: study.title,
+          group: t('nav.exercises'),
+          icon: 'music_note',
+          keywords: study.category,
+          run: () => go(`/exercises?tab=${encodeURIComponent(study.id)}`),
+        })),
       ...THEME_PREFERENCES.filter((theme) => theme !== preference).map((theme) => ({
         id: `act-theme-${theme}`,
         label: t('palette.useTheme', { name: t(`settings.appearance.${theme}`) }),
@@ -214,9 +236,7 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
   }, [
     data,
     guardAction,
-    mode.instrument.id,
-    mode.state.instrument,
-    mode.state.profile,
+    mode,
     navigate,
     onClose,
     preference,

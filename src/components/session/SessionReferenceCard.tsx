@@ -72,9 +72,11 @@ export function SessionReferenceCard({
 
   const showInteractivePlayer = !preferStaticTab && playableBlockTrack !== null;
   const hasReferenceTab = Boolean(showInteractivePlayer || block.tab || block.songId);
+  const subtitle = block.subtitle?.split('\n').filter(Boolean).join('\n') === block.cues.join('\n')
+    ? undefined : block.subtitle;
   const hasAnyContent = Boolean(
     block.cues.length > 0 ||
-      block.subtitle ||
+      subtitle ||
       hasReferenceTab ||
       (block.links && block.links.length > 0),
   );
@@ -84,14 +86,14 @@ export function SessionReferenceCard({
     const tuning = normalizeGuitarTuning(block.tabTuning ?? defaultGuitarTuning);
     await exportTabDocumentToPdf({
       title: block.title,
-      subtitle: block.subtitle,
+      subtitle,
       tuning: formatTuningSummary(tuning),
       guitarTuning: tuning,
       bpm,
       notes: block.cues,
       tracks: [{ name: block.title, bpm, bars: [], rawAscii: block.tab }],
     });
-  }, [block.cues, block.subtitle, block.tab, block.tabTuning, block.title, bpm, defaultGuitarTuning]);
+  }, [block.cues, block.tab, block.tabTuning, block.title, bpm, defaultGuitarTuning, subtitle]);
 
   if (!hasAnyContent) return null;
 
@@ -104,7 +106,7 @@ export function SessionReferenceCard({
           <h2 className={styles.refTitle}>
             {hasReferenceTab ? t('session.cuesTitle') : t('session.cuesOnlyTitle')}
           </h2>
-          {block.subtitle && <p className={styles.refSub}>{block.subtitle}</p>}
+          {subtitle && <p className={styles.refSub}>{subtitle}</p>}
         </div>
 
         {(canExportStaticPdf || block.songId) && (

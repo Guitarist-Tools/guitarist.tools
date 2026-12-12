@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
@@ -43,6 +43,7 @@ export type ChordExerciseMode = 'open' | 'barre';
 export interface OpenChordProgressionsDrillProps {
   /** Selects either open-position chords (`open`) or movable E/A-shape barre chords (`barre`). */
   readonly mode?: ChordExerciseMode;
+  readonly workoutContext?: WorkoutContext;
 }
 
 const BEATS_PER_CHORD_OPTIONS = [1, 2, 4] as const;
@@ -58,7 +59,7 @@ const SCHEDULER_INTERVAL_MS = 25;
  * - Metronome loop that advances on beat when each chord is played cleanly and cycles endlessly
  * - One-click Auto Speed toggle + SpeedRampControl popover for incremental BPM speedup
  */
-export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressionsDrillProps) {
+export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: OpenChordProgressionsDrillProps) {
   const { data, updateExercisePrefs } = usePractice();
   const prefsKey = mode === 'barre' ? 'barreChords' : 'openChords';
   const saved = mode === 'barre' ? data.exercisePrefs.barreChords : data.exercisePrefs.openChords;
@@ -539,6 +540,7 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
 
   const chordSpec = useMemo(
     () => ({
+      ...workoutContext,
       source: 'exercise' as const,
       category: 'chords' as const,
       itemId: `exercise:${mode === 'barre' ? 'barre-chords' : 'open-chords'}:${progressionId}`,
@@ -547,13 +549,13 @@ export function OpenChordProgressionsDrill({ mode = 'open' }: OpenChordProgressi
       exerciseType: mode === 'barre' ? 'barre-chords' : 'open-chords',
       route: `/exercises?tab=${mode === 'barre' ? 'barre-chords' : 'open-chords'}`,
     }),
-    [mode, progressionId, activeProgression.chords],
+    [workoutContext, mode, progressionId, activeProgression.chords],
   );
 
   usePracticeActivityTracker({
     isActive: isRunning,
     spec: chordSpec,
-    sessionKey: chordSpec.itemId,
+    sessionKey: `${chordSpec.itemId}:${beatsPerChord}`,
     onSessionReset: () => {
       resetChordTelemetry(0);
       setCompletedCycles(0);

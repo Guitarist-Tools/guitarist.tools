@@ -1,4 +1,4 @@
-import type { PickStrokeKind, TabColumn, TupletDivision } from './tabModel';
+import type { PickStrokeKind, TabBeatType, TabColumn, TupletDivision } from './tabModel';
 import { stepsToDurationId, type NoteDurationId } from './tabBuilder';
 import { computeBarColumnGeometry } from './tabSheetLayout';
 
@@ -87,14 +87,14 @@ export function computeBarRhythmGeometry(
   beats: number,
   staffInnerWidthPx: number,
   zoom = 1,
-  beatType: 4 | 8 = 4,
+  beatType: TabBeatType = 4,
 ): BarRhythmGeometry {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const n = Math.max(1, columns.length);
   const colGeom = computeBarColumnGeometry(columns, staffInnerWidthPx);
   const stepW = staffInnerWidthPx / n;
   const safeBeats = Math.max(1, beats || 4);
-  const sixteenthsPerStep = (safeBeats * 4) / Math.max(1, stepsPerBar || n);
+  const sixteenthsPerStep = (safeBeats * 16 / beatType) / Math.max(1, stepsPerBar || n);
   const beatSteps = Math.max(1, (stepsPerBar || n) / safeBeats);
 
   const yBottom = 17.5 * safeZoom;
@@ -104,7 +104,6 @@ export function computeBarRhythmGeometry(
   const events: RhythmEvent[] = [];
   const rests: RhythmRest[] = [];
   const meter = { beats: safeBeats, beatType, stepsPerBar: stepsPerBar || n };
-  const restSixteenthsPerStep = sixteenthsPerStep * 4 / beatType;
   let soundingUntil = 0;
   for (let i = 0; i < columns.length; i += 1) {
     const col = columns[i]!;
@@ -112,7 +111,7 @@ export function computeBarRhythmGeometry(
     if (col.notes.length === 0) {
       const duration = col.restDurationSteps;
       if (i >= soundingUntil && duration !== undefined && Number.isFinite(duration) && duration > 0) {
-        const restSixteenths = duration * restSixteenthsPerStep;
+        const restSixteenths = duration * sixteenthsPerStep;
         const dotted = [0.75, 1.5, 3, 6, 12, 24].some((d) => Math.abs(restSixteenths - d) < 1e-4);
         rests.push({
           key: `rest-${i}`,

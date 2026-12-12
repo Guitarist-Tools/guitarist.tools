@@ -12,6 +12,8 @@ import type {
   Workout,
 } from '../domain/types';
 import type { UploadedTabSong } from '../domain/tabModel';
+import type { StudyLibrary } from '../domain/studyTypes';
+import type { ExerciseDefinition } from '../domain/exerciseLibrary';
 import type { ExercisePreferences } from '../domain/exercisePrefs';
 import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
 import type { PracticeActivityEntry } from '../domain/practiceActivity';
@@ -83,6 +85,10 @@ export interface PracticeContextValue {
   applyVoiceRoutine: (workout: Workout) => void;
   upsertTabSong: (song: UploadedTabSong) => void;
   deleteTabSong: (songId: string) => void;
+  saveStudies: (records: StudyLibrary) => Promise<boolean>;
+  saveExerciseDefinition: (definition: ExerciseDefinition) => void;
+  removeExerciseDefinition: (id: string) => void;
+  setExerciseHidden: (id: string, hidden: boolean) => void;
   saveChordSequence: (sequence: ChordSequence) => void;
   deleteChordSequence: (sequenceId: string) => void;
   setPedalboard: (board: PedalboardConfig) => void;

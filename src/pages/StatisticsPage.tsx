@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import {
   buildExerciseMasteryOverview,
   buildSpeedAccuracyFrontier,
+  resolveExerciseHistory,
+  resolveExerciseTabId,
 } from '../domain/exerciseAnalytics';
 import {
   INTERACTIVE_EXERCISES,
@@ -34,6 +36,7 @@ import {
   type StatsInstrumentFilter,
   type StatsTimeRange,
 } from '../domain/statisticsAnalytics';
+import { exerciseTab, type Trainer } from '../domain/exerciseLibrary';
 import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
@@ -41,6 +44,7 @@ import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { showAppToast } from '../components/ui/AppToast';
 import { MobileDisclosure } from '../components/ui/MobileDisclosure';
 import { useIsPhone } from '../hooks/useIsPhone';
+import AdvancedStatistics from '../components/statistics/AdvancedStatistics';
 import { CategoryBreakdownCard } from '../components/statistics/CategoryBreakdownCard';
 import { ExerciseAnalyticsTab } from '../components/statistics/ExerciseAnalyticsTab';
 import { PracticeHeatmap } from '../components/statistics/PracticeHeatmap';
@@ -77,6 +81,13 @@ const DASHBOARD_TABS: readonly DashboardTabId[] = [
 ];
 
 export default function StatisticsPage() {
+  const { profile, instrument } = useWorkspaceMode();
+  return profile.id === 'advanced'
+    ? <AdvancedStatistics key={instrument.id} instrument={instrument.id} />
+    : <ClassicStatisticsPage />;
+}
+
+function ClassicStatisticsPage() {
   const { locale, t } = useI18n();
   const { data, setActiveTodayWorkout, upsertPracticeActivity, deletePracticeActivity } = usePractice();
   const mode = useWorkspaceMode();
@@ -118,7 +129,11 @@ export default function StatisticsPage() {
     () => ({ practiceActivities: data.practiceActivities, sessions: data.sessions }),
     [data.practiceActivities, data.sessions],
   );
-  const rawFeed = useMemo(() => buildUnifiedActivityFeed(feedSource), [feedSource]);
+  const defaultExerciseLabels = useMemo(() => buildExerciseTabLabels(t), [t]);
+  const rawFeed = useMemo(
+    () => resolveExerciseHistory(buildUnifiedActivityFeed(feedSource), data.exerciseLibrary, defaultExerciseLabels),
+    [feedSource, data.exerciseLibrary, defaultExerciseLabels],
+  );
   const allFeed = useMemo(
     () => filterActivitiesByInstrument(rawFeed, effectiveInstrumentFilter),
     [rawFeed, effectiveInstrumentFilter],
@@ -171,17 +186,24 @@ export default function StatisticsPage() {
     [periodEntries, categoryFilter],
   );
   const allowedExerciseIds = useMemo<ReadonlySet<ExerciseTabId> | undefined>(() => {
-    if (effectiveInstrumentFilter === 'all') return undefined;
     return new Set(
       INTERACTIVE_EXERCISES.filter((ex) => {
-        const allowed = ex.requirement?.instruments;
-        return !allowed || allowed.includes(effectiveInstrumentFilter);
+        const requirement = ex.requirement;
+        if (requirement?.profile && requirement.profile !== mode.profile.id) return false;
+        if (requirement?.pedagogyTag && mode.profile.hiddenPedagogyTags.includes(requirement.pedagogyTag)) return false;
+        return effectiveInstrumentFilter === 'all' || !requirement || requirement.instruments.includes(effectiveInstrumentFilter);
       }).map((ex) => ex.id),
     );
-  }, [effectiveInstrumentFilter]);
+  }, [effectiveInstrumentFilter, mode.profile]);
+  // The public Heatmap route serves three independent library definitions.
+  const heatmapTrainer: Trainer | undefined = effectiveInstrumentFilter === 'all' ? undefined
+    : effectiveInstrumentFilter === 'bass' ? 'heatmap-bass'
+      : mode.profile.id === 'advanced' ? 'scale-heatmap' : 'classic-heatmap';
   const { exercises: masteryExercises, pillars: skillPillars } = useMemo(
-    () => buildExerciseMasteryOverview(periodEntries, allFeed, undefined, allowedExerciseIds),
-    [periodEntries, allFeed, allowedExerciseIds],
+    () => buildExerciseMasteryOverview(periodEntries, allFeed, undefined, allowedExerciseIds, {
+      library: data.exerciseLibrary, heatmapTrainer,
+    }),
+    [periodEntries, allFeed, allowedExerciseIds, data.exerciseLibrary, heatmapTrainer],
   );
   const needsExercisesAnalytics = activeTab === 'exercises';
   const speedFrontier = useMemo(
@@ -246,8 +268,8 @@ export default function StatisticsPage() {
     [needsWorkoutsAnalytics, data.bpmLogs, effectiveInstrumentFilter],
   );
   const bpmRecords = useMemo(
-    () => (needsWorkoutsAnalytics ? buildUnifiedBpmRecords(scopedBpmLogs, allFeed) : []),
-    [needsWorkoutsAnalytics, scopedBpmLogs, allFeed],
+    () => (needsWorkoutsAnalytics ? buildUnifiedBpmRecords(scopedBpmLogs, allFeed, data.exerciseLibrary, t('exercises.tab.gallopSync')) : []),
+    [needsWorkoutsAnalytics, scopedBpmLogs, allFeed, data.exerciseLibrary, t],
   );
   const customIds = useMemo(
     () => new Set(data.customWorkouts.map((w) => w.id)),
@@ -285,7 +307,18 @@ export default function StatisticsPage() {
     [t],
   );
 
-  const exerciseTabLabels = useMemo(() => buildExerciseTabLabels(t), [t]);
+  const coverageLabel = selectedSummary && resolveExerciseTabId(selectedSummary) === 'scale-heatmap'
+    ? t('heatmap.degrees')
+    : t('stats.metric.coverage');
+  const exerciseTabLabels = useMemo(() => {
+    const labels = { ...defaultExerciseLabels };
+    for (const { id, definition } of data.exerciseLibrary) {
+      if (!definition || id !== definition.trainer) continue;
+      const tab = exerciseTab(definition.trainer);
+      if (tab !== 'scale-heatmap' || heatmapTrainer === definition.trainer) labels[tab] = definition.title;
+    }
+    return labels;
+  }, [data.exerciseLibrary, defaultExerciseLabels, heatmapTrainer]);
   const pillarLabels = useMemo(() => buildExerciseCategoryLabels(t), [t]);
   const visibleMasteryCount = useMemo(() => {
     if (
@@ -648,7 +681,7 @@ export default function StatisticsPage() {
             tightHits: t('stats.metric.tightHits'),
             avgPitch: t('stats.avgPitch'),
             legatoPurity: t('stats.metric.legatoPurity'),
-            bestCoverage: t('stats.metric.coverage'),
+            bestCoverage: coverageLabel,
             peakNps: t('stats.peakNps'),
             hotspotsTitle: t('stats.hotspots.title'),
             missesUnit: t('stats.hotspots.misses'),
@@ -679,7 +712,7 @@ export default function StatisticsPage() {
               pitch: t('stats.metric.pitch'),
               legatoPurity: t('stats.metric.legatoPurity'),
               nps: t('stats.peakNps'),
-              coverage: t('stats.metric.coverage'),
+              coverage: coverageLabel,
               duration: t('stats.metric.duration'),
               minUnit: t('common.min'),
             },

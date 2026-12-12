@@ -107,6 +107,9 @@ export interface TabColumn {
   hairpin?: 'cresc' | 'decresc';
 }
 
+export const TAB_BEAT_TYPES = [1, 2, 4, 8, 16, 32] as const;
+export type TabBeatType = typeof TAB_BEAT_TYPES[number];
+
 export interface TabBar {
   index: number;
   /** Printed measure number from the PDF (e.g. starts at 5 after a 4-bar intro rest). */
@@ -114,8 +117,8 @@ export interface TabBar {
   stepsPerBar: number; // typically 8, 16, or 32 (or 10/20 for 5/4, 4 for 2/4)
   /** Beats per measure (defaults to 4 for 4/4 time; 5 for 5/4; 6 for 6/8; 12 for 12/8). */
   beats?: number;
-  /** Time signature denominator (4 for quarter-note beat [default], 8 for eighth-note compound meters like 6/8 or 12/8). */
-  beatType?: 4 | 8;
+  /** Time signature denominator. A missing denominator means quarter notes. */
+  beatType?: TabBeatType;
   /** Optional mid-song tempo change printed at this measure (e.g. 180 or 208 BPM). */
   bpm?: number;
   /** Optional printed section header (e.g. "Intro 1", "Verse 2", "Chorus", "Solo"). */

@@ -22,6 +22,7 @@ export type PositionMaskKind =
 export interface CapabilityRequirement {
   readonly instruments: readonly InstrumentFamily[];
   readonly pedagogyTag?: PedagogyTag;
+  readonly profile?: PracticeProfileId;
 }
 
 export interface WorkspaceModeState {

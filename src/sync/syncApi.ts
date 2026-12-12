@@ -273,6 +273,9 @@ function formatSummaryDeltaParts(summary: SyncMergeSummary, t: TranslateFn): str
   added('sync.summary.rigs', summary.addedRigs);
   added('sync.summary.assets', summary.addedRigAssets);
   added('nav.chords', summary.addedChordSequences);
+  if (summary.changedExercises) {
+    parts.push(`${t('ui.exerciseLibrary')} ×${summary.changedExercises}`);
+  }
   return parts;
 }
 

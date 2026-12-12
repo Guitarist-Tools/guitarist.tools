@@ -2,6 +2,8 @@ import type { ChordSequence } from './chordSequence';
 import type { TabBar, UploadedTabSong } from './tabModel';
 import type { PedalboardConfig, SavedRigPreset } from './pedalboard';
 import type { PracticeActivityEntry } from './practiceActivity';
+import type { StudyLibrary } from './studyTypes';
+import type { ExerciseLibrary, ExerciseVisibility } from './exerciseLibrary';
 import type { ExercisePreferences } from './exercisePrefs';
 import type { ExerciseWidgetConfig } from './routineWidgets';
 import type { TrackStudioPreferences } from './trackStudioPrefs';
@@ -91,6 +93,8 @@ export interface ExerciseTemplate {
 export interface WorkoutBlock {
   id: string;
   exerciseId: string;
+  /** Only explicit library links follow edits. The block itself remains a playable snapshot. */
+  libraryExerciseId?: string;
   title: string;
   subtitle?: string;
   category: ExerciseCategory;
@@ -237,6 +241,11 @@ export interface PracticeData {
   activeTodayWorkoutUpdatedAt?: string;
   tabSongs: UploadedTabSong[];
   chordSequences: readonly ChordSequence[];
+  /** Personal exercise definitions, built-in overrides and reset/deletion records. */
+  exerciseLibrary: ExerciseLibrary;
+  exerciseVisibility: ExerciseVisibility;
+  /** Immutable scores and studies, stored separately from the practice log. */
+  studies?: StudyLibrary;
   pedalboard: PedalboardConfig;
   savedRigs: SavedRigPreset[];
   dismissedFactoryRigIds?: string[];

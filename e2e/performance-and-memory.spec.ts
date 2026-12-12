@@ -80,7 +80,17 @@ test.describe('Performance, CLS & Memory Lifecycle Regressions', () => {
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, '#/');
-    const baselineDomNodes = await page.evaluate(() => document.querySelectorAll('*').length);
+    // First visits add Vite modulepreload and stylesheet links to the head.
+    // Track those separately from the rendered page, starting after one pass.
+    const todayNodes = async () => {
+      await expect(page.getByRole('heading', { name: 'Routine History', exact: true })).toBeVisible();
+      return page.evaluate(() => ({
+        body: document.body.querySelectorAll('*').length,
+        head: document.head.querySelectorAll('*').length,
+      }));
+    };
+    const baseline = await todayNodes();
+    let loadedHead: number | undefined;
 
     const cycle = ['#/tabs', '#/rig-builder', '#/exercises', '#/statistics', '#/settings', '#/'];
     for (let round = 0; round < 3; round += 1) {
@@ -91,14 +101,11 @@ test.describe('Performance, CLS & Memory Lifecycle Regressions', () => {
         await page.locator('h1').first().waitFor({ state: 'visible' });
         await page.waitForTimeout(80);
       }
+      const current = await todayNodes();
+      loadedHead ??= current.head;
+      expect(current.head, 'Head grew after all routes had loaded').toBeLessThanOrEqual(loadedHead);
+      expect(current.body, `Page grew after navigation cycle ${round + 1}`).toBeLessThanOrEqual(baseline.body + 80);
     }
-
-    const finalDomNodes = await page.evaluate(() => document.querySelectorAll('*').length);
-    // Returning to Today after 3 full cycles should not accumulate detached/leaked DOM nodes
-    expect(
-      finalDomNodes,
-      `DOM node count drifted after 3 navigation cycles (baseline=${baselineDomNodes}, final=${finalDomNodes})`,
-    ).toBeLessThanOrEqual(baselineDomNodes + 80);
 
     errors.assertClean();
   });

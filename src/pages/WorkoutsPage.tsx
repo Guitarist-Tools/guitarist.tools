@@ -8,19 +8,25 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { InstrumentFamily } from '../domain/modes/types';
+import {
+  createBlankRoutine,
+  createLinkedBlock,
+  createStudyBlock,
+  formatBlockSummary,
+  getBuilderPresets,
+  type BuilderPreset,
+} from '../domain/linkedWorkouts';
 import type { Workout, WorkoutBlock } from '../domain/types';
 import { getRoutinePlayStats, getWorkoutExactDurationMin } from '../domain/routineStats';
 import {
   createBlockFromPresetId,
   createWidgetBlock,
-  formatWidgetSummary,
   getWidgetBadgeLabel,
   resolveBlockWidget,
   type ExerciseWidgetConfig,
-  type HighLevelExercisePreset,
   type SongWidgetConfig,
 } from '../domain/routineWidgets';
+import { visibleTabLibrary } from '../domain/studyTab';
 import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
@@ -49,19 +55,6 @@ import styles from './WorkoutsPage.module.css';
 
 const DEFAULT_NEW_ROUTINE_NAME = 'New Practice Routine';
 
-function createBlankRoutine(instrument: InstrumentFamily): Workout {
-  return {
-    id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-    name: DEFAULT_NEW_ROUTINE_NAME,
-    description: 'Custom widget practice routine',
-    source: 'custom',
-    instrument,
-    isPinned: true,
-    blocks: [],
-    updatedAt: new Date().toISOString(),
-  };
-}
-
 function registerElementRef<T>(map: Map<string, T>, id: string, el: T | null): void {
   if (el) {
     map.set(id, el);
@@ -80,14 +73,19 @@ export default function WorkoutsPage() {
   } = usePractice();
   const mode = useWorkspaceMode();
   const activeInstrument = mode.instrument.id;
+  const presets = useMemo(
+    () => getBuilderPresets(mode, data.exerciseLibrary, t, data.exerciseVisibility, data.studies),
+    [mode, data.exerciseLibrary, data.exerciseVisibility, data.studies, t],
+  );
   const visibleWorkouts = useMemo(
-    () => filterWorkoutsByInstrument(data.customWorkouts, activeInstrument),
-    [data.customWorkouts, activeInstrument],
+    () => filterWorkoutsByInstrument(data.customWorkouts, activeInstrument, mode.profile.id),
+    [data.customWorkouts, activeInstrument, mode.profile.id],
   );
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { extractedJobs, isLoading: isLoadingSongs } = useAvailableSongs(true);
-  const { library: tabLibrary } = useTabLibrary();
+  const { library: allTabs } = useTabLibrary();
+  const tabLibrary = useMemo(() => visibleTabLibrary(allTabs, mode.profile.id), [allTabs, mode.profile.id]);
 
   const tabCandidates = useMemo(
     () => collectAvailableTabCandidates(data.tabSongs, tabLibrary.tabs),
@@ -174,7 +172,7 @@ export default function WorkoutsPage() {
   }, [searchParams, setSearchParams]);
 
   const handleCreateNewRoutine = useCallback(() => {
-    const fresh = createBlankRoutine(activeInstrument);
+    const fresh = createBlankRoutine(activeInstrument, DEFAULT_NEW_ROUTINE_NAME);
     upsertCustomWorkout(fresh);
     setSelectedId(fresh.id);
     clearIdParamIfPresent();
@@ -201,7 +199,11 @@ export default function WorkoutsPage() {
   const selectedWorkout =
     visibleWorkouts.find((w) => w.id === selectedId) ??
     (requestedId && selectedId === requestedId
-      ? data.customWorkouts.find((w) => w.id === requestedId)
+      ? data.customWorkouts.find(
+          (w) =>
+            w.id === requestedId &&
+            filterWorkoutsByInstrument([w], w.instrument ?? 'guitar', mode.profile.id).length > 0,
+        )
       : undefined) ??
     visibleWorkouts[0] ??
     null;
@@ -250,11 +252,14 @@ export default function WorkoutsPage() {
     });
   };
 
-  const handleAddPreset = (preset: HighLevelExercisePreset, atIndex?: number) => {
-    const block = createBlockFromPresetId(preset.id);
+  const handleAddPreset = (preset: BuilderPreset, atIndex?: number) => {
+    const block = preset.study ? createStudyBlock(preset.study)
+      : preset.definition ? createLinkedBlock(preset.definition)
+      : preset.id === 'timer' ? createWidgetBlock({ type: 'timer' }, { title: preset.label, cues: [] })
+      : createBlockFromPresetId(preset.id);
     if (!block) return;
     insertBlock(block, atIndex);
-    announce(t('builder.blockAdded', { name: block.title }));
+    if (atIndex === undefined) announce(t('builder.blockAdded', { name: block.title }));
   };
 
   const handleAddSongWidget = (
@@ -338,8 +343,8 @@ export default function WorkoutsPage() {
     listRef,
     blockCount: selectedWorkout?.blocks.length ?? 0,
     onDropPreset: (presetId, idx) => {
-      const block = createBlockFromPresetId(presetId);
-      if (block) insertBlock(block, idx);
+      const preset = presets.find((item) => item.id === presetId);
+      if (preset) handleAddPreset(preset, idx);
     },
     onDropExtractedSong: (jobId, idx) => {
       const job = extractedJobs.find((j) => j.id === jobId);
@@ -653,10 +658,13 @@ export default function WorkoutsPage() {
                           <div className={styles.blkInfo}>
                             <div className={styles.blkTitleRow}>
                               <span className={styles.blkTitle}>{blk.title}</span>
-                              <Badge tone="accent">{getWidgetBadgeLabel(widget, blk)}</Badge>
+                              <Badge tone="accent">{getWidgetBadgeLabel(widget, blk, t)}</Badge>
+                              {blk.libraryExerciseId && (
+                                <Badge title={t('builder.linkedHint')}>{t('builder.linked')}</Badge>
+                              )}
                             </div>
                             <div className={`${styles.paletteMeta} mono-tabular`}>
-                              {formatWidgetSummary(blk)}
+                              {formatBlockSummary(blk, t)}
                             </div>
                             <div className={styles.blkQuickRow}>
                               <label className={styles.miniInput}>
@@ -873,8 +881,8 @@ export default function WorkoutsPage() {
                                   <input
                                     type="number"
                                     aria-label={`BPM · ${blk.title}`}
-                                    min={Math.max(30, (blk.tabSourceBpm ?? 0) * 0.25)}
-                                    max={Math.min(300, (blk.tabSourceBpm ?? 300) * 1.5)}
+                                    min={widget.type === 'study' ? 20 : Math.max(30, (blk.tabSourceBpm ?? 0) * 0.25)}
+                                    max={widget.type === 'study' ? 400 : Math.min(300, (blk.tabSourceBpm ?? 300) * 1.5)}
                                     step="any"
                                     value={blk.defaultBpm}
                                     onChange={(e) => {
@@ -974,6 +982,7 @@ export default function WorkoutsPage() {
             icon="add_circle"
           >
             <ExerciseLibraryPalette
+              presets={presets}
               extractedSongs={extractedJobs}
               isLoadingSongs={isLoadingSongs}
               embedded={isPhone}

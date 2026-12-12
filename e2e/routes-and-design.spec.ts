@@ -16,7 +16,7 @@ const THEMES: readonly ThemeMode[] = ['dark', 'light'];
 
 const subtitles: Record<(typeof APP_ROUTES)[number]['name'], TranslationKey> = {
   Today: 'today.subtitle',
-  Exercises: 'exercises.desc.gallopSync',
+  Exercises: 'exercises.library.subtitle',
   Builder: 'builder.subtitle',
   Tabs: 'tabs.subtitle',
   Statistics: 'stats.subtitle',
@@ -92,17 +92,16 @@ test.describe('Routes, Design Consistency & Control Geometry', () => {
     await initTheme(page, 'light');
     const errors = attachErrorWatchers(page);
 
-    // Sweep all 9 exercises in the Exercises rail
     await gotoAppRoute(page, '#/exercises');
-    const railButtons = page.locator('main aside nav button');
-    const count = await railButtons.count();
-    expect(count).toBeGreaterThanOrEqual(9);
-    for (let i = 0; i < count; i += 1) {
-      const btn = railButtons.nth(i);
-      const label = (await btn.textContent())?.trim() || `Exercise #${i + 1}`;
-      await btn.click();
-      await page.waitForTimeout(120);
+    const rows = page.locator('main button[id^="exercise-"]');
+    await expect(rows).toHaveCount(9);
+    for (const row of await rows.all()) {
+      const label = await row.innerText();
+      await row.click();
+      await expect(page.locator('main h1')).toHaveText(label);
       await assertLayoutAndControlGeometry(page, `Exercises -> ${label}`);
+      await page.getByRole('button', { name: 'Library', exact: true }).click();
+      await expect(row).toBeFocused();
     }
 
     // Sweep Statistics Practice Log tab (has filter <select>)
@@ -171,20 +170,17 @@ for (const hasTouch of [false, true]) {
 test.describe('Touch layouts', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 
-  test('the exercise picker changes the heading and description together', async ({ page }) => {
+  test('the full-screen exercise picker switches drills by touch', async ({ page }) => {
     await stubExternalNetwork(page);
     await gotoAppRoute(page, '#/exercises');
-    const picker = page.getByRole('combobox', { name: 'Exercises', exact: true });
-    const heading = page.getByRole('heading', { level: 1 });
-    // The visible arrow must open the native picker, including on a touch screen.
-    const arrow = await heading.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return { x: rect.right - 6, y: rect.top + rect.height / 2 };
-    });
-    expect(await picker.evaluate((element, { x, y }) => document.elementFromPoint(x, y) === element, arrow)).toBe(true);
-    await picker.selectOption('bending');
-    await expect(heading).toHaveText(en['exercises.tab.bending']);
-    await assertPageHeader(page, en['exercises.desc.bending']);
+    await page.getByRole('button', { name: 'Gallop & Rhythm Sync', exact: true }).tap();
+    await page.getByRole('button', { name: 'Change exercise' }).tap();
+    const picker = page.getByRole('dialog');
+    await expect(picker).toHaveCSS('width', '390px');
+    await expect(picker).toHaveCSS('height', '844px');
+    await picker.getByRole('button', { name: 'Bend Intonation' }).tap();
+    await expect(page.locator('main h1')).toHaveText(en['exercises.tab.bending']);
+    await expect(picker).toHaveCount(0);
   });
 
   for (const [width, height] of [[390, 844], [844, 390], [768, 1024]] as const) {

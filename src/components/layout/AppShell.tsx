@@ -206,6 +206,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isFretboardScreen = location.pathname === '/tools' || location.pathname === SCALE_EXPLORER_NAV_TO;
   const isFullWidthStudio =
     isFretboardScreen ||
+    (location.pathname === '/exercises' && /[?&](tab|pattern|edit|duplicate)=/.test(location.search)) ||
     location.pathname === '/track-extraction' ||
     location.pathname.startsWith('/session/') ||
     location.pathname.startsWith('/tabs');

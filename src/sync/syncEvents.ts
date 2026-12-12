@@ -17,6 +17,7 @@ export interface SyncMergeSummary {
   readonly addedRigs: number;
   readonly addedRigAssets?: number;
   readonly addedChordSequences: number;
+  readonly changedExercises?: number;
 }
 
 /** Dispatches an in-app reload event so PracticeProvider and TabLibrary hydrate merged disk state. */

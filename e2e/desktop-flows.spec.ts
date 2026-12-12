@@ -117,7 +117,7 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, '#/exercises');
-    await page.waitForTimeout(250);
+    await page.getByRole('button', { name: 'Gallop & Rhythm Sync', exact: true }).click();
 
     // Desktop Gallop & Rhythm Sync renders NativeCoreAudioSync with native interface picker
     await expect(page.getByText(/CoreAudio|Fractal Audio AM4/i).first()).toBeVisible();
@@ -134,6 +134,18 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
 
     const calls = await getTauriInvocations(page);
     expect(calls.map((c) => c.cmd)).toContain('list_audio_devices');
+    const stops = async () => (await getTauriInvocations(page)).filter((c) => c.cmd === 'stop_audio_engine').length;
+    const before = await stops();
+    const picker = page.getByRole('button', { name: 'Change exercise' });
+    await picker.click();
+    await expect(page.getByRole('dialog').getByRole('searchbox')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(await stops()).toBe(before);
+    await picker.click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Bend Intonation' }).click();
+    await expect(page.locator('h1')).toHaveText('Bend Intonation');
+    await expect.poll(stops).toBe(before + 1);
 
     errors.assertClean();
   });

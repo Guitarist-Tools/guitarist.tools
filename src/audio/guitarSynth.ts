@@ -264,6 +264,9 @@ export class TabPlaybackEngine {
   private loopRange: TabLoopRange | null = null;
 
   private isPlaying = false;
+  private studyGateOpen = false;
+  private studyBaseBpm: number | null = null;
+  private studyTempoScale: number | null = null;
   private startSessionId = 0;
   private loopIteration = 0;
   private playbackOrder: number[] = [];
@@ -327,6 +330,8 @@ export class TabPlaybackEngine {
     }
     this.loopEnabled = opts.loopEnabled;
     this.loopRange = opts.loopRange ? this.clampLoopRange(opts.loopRange) : null;
+    this.studyBaseBpm = null;
+    this.studyTempoScale = null;
     this.syncPedalboardAudio();
   }
 
@@ -480,6 +485,7 @@ export class TabPlaybackEngine {
       this.clickBus = null;
     }
     // Smoothly fade both output gates before choking voices so NAM / reverb / backing tails never pop
+    this.studyGateOpen = false;
     this.chain?.setOutputGate(false, 0.018);
     this.setSecondaryBusGate(false, 0.018);
     this.chokeAllStrings();
@@ -520,6 +526,9 @@ export class TabPlaybackEngine {
 
   public dispose(): void {
     this.stop();
+    this.studyGateOpen = false;
+    this.studyBaseBpm = null;
+    this.studyTempoScale = null;
     this.chain?.dispose();
     this.chain = null;
     this.disposeSecondaryBus();
@@ -881,6 +890,18 @@ export class TabPlaybackEngine {
   }
 
   private getEffectiveBpmAtBar(barIndex: number): number {
+    if (this.studyBaseBpm !== null) {
+      let rawBpm = this.studyBaseBpm;
+      const scale = this.studyTempoScale ?? 1;
+      for (let i = Math.min(barIndex, this.bars.length - 1); i >= 0; i--) {
+        const barBpm = this.bars[i]?.bpm;
+        if (typeof barBpm === 'number' && Number.isFinite(barBpm) && barBpm > 0) {
+          rawBpm = barBpm * scale;
+          break;
+        }
+      }
+      return Math.max(5, rawBpm);
+    }
     let rawBpm = this.baseBpm;
     for (let i = Math.min(barIndex, this.bars.length - 1); i >= 0; i--) {
       const barBpm = this.bars[i]?.bpm;
@@ -1081,6 +1102,31 @@ export class TabPlaybackEngine {
     return Math.min(4.1, Math.max(0.06, totalSec * letRingMultiplier * staccatoMultiplier));
   }
 
+  /** Prepares the audio graph and opens the pedalboard output gate for external study playback. */
+  public startStudyPlayback(bars: TabBar[], studyBpm: number, tabSourceBpm: number): void {
+    this.bars = bars;
+    this.studyBaseBpm = Math.max(5, studyBpm);
+    this.studyTempoScale = tabSourceBpm > 0 ? studyBpm / tabSourceBpm : 1;
+    this.prepareAudio();
+    this.chain?.setOutputGate(true, 0.008);
+    this.studyGateOpen = true;
+  }
+
+  /** Updates the bar array for a transposed study pass without rebuilding the audio chain. */
+  public syncStudyPass(bars: TabBar[]): void {
+    this.bars = bars;
+  }
+
+  /** Share the TAB voice and articulation engine with an external musical clock. */
+  public playStudyColumn(bar: TabBar, column: TabColumn, time: number, stepSec: number) {
+    if (!this.studyGateOpen) {
+      this.ensureAudioGraph();
+      this.chain?.setOutputGate(true, 0.008);
+      this.studyGateOpen = true;
+    }
+    this.scheduleColumn(bar, column, time, stepSec, 0);
+  }
+
   private scheduleColumn(
     bar: TabBar,
     col: TabColumn,
@@ -1156,7 +1202,7 @@ export class TabPlaybackEngine {
 
         if (note.tremoloPick && !note.dead) {
           const effectiveBpm = this.getEffectiveBpmAtBar(bar.index);
-          const beatSec = 60 / Math.max(30, effectiveBpm);
+          const beatSec = 60 / Math.max(5, effectiveBpm);
           const pickPeriod =
             note.tremoloPick === '1/32'
               ? beatSec / 8

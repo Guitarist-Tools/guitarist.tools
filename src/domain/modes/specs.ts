@@ -142,6 +142,7 @@ export function isCapabilityVisibleInMode(
   mode: ResolvedWorkspaceMode,
 ): boolean {
   if (!requirement) return true;
+  if (requirement.profile && requirement.profile !== mode.state.profile) return false;
   if (!requirement.instruments.includes(mode.state.instrument)) return false;
   if (
     requirement.pedagogyTag &&

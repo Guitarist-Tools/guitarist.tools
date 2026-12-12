@@ -529,12 +529,10 @@
     }
 
     .patternCard {
-      order: -2;
       padding: var(--space-2) var(--space-3);
     }
 
     .scopeCard {
-      order: -1;
       padding: var(--space-2) var(--space-3);
     }
 

@@ -3,7 +3,9 @@
  * standalone exercises, tab play-along sessions, and Songs Studio stem practice.
  */
 
+import { normalizeHarmonicSummary, type HarmonicSummary } from './harmonicAnalysis';
 import type { InstrumentFamily } from './modes/types';
+export type { HarmonicSummary } from './harmonicAnalysis';
 
 export type PracticeSourceKind = 'workout' | 'exercise' | 'tab' | 'song';
 
@@ -17,6 +19,10 @@ export type PracticeCategoryKey =
   | 'workout';
 
 export interface PracticeActivityMetrics {
+  /** Revision pinned at the start of this study run. */
+  studyRevision?: string;
+  /** Optional, ungraded single-note distribution per chord position. */
+  harmonicSummary?: HarmonicSummary;
   /** Primary tempo practiced (effective BPM). */
   bpm?: number;
   /** Peak tempo or equivalent 16th-note BPM reached during the session. */
@@ -199,8 +205,14 @@ export function sanitizePracticeMetrics(raw: unknown): PracticeActivityMetrics {
   const m = raw as Record<string, unknown>;
   const out: PracticeActivityMetrics = {};
 
-  const bpm = cleanFinite(m.bpm, 1, 400);
-  if (bpm !== undefined) out.bpm = Math.round(bpm);
+  const revision = cleanOptionalString(m.studyRevision, 160);
+  if (revision) out.studyRevision = revision;
+  const summary = normalizeHarmonicSummary(m.harmonicSummary);
+  if (summary) out.harmonicSummary = summary;
+
+  // Studies can play a 400 BPM pulse at 150% speed.
+  const bpm = cleanFinite(m.bpm, 1, revision ? 600 : 400);
+  if (bpm !== undefined) out.bpm = revision ? Math.round(bpm * 100) / 100 : Math.round(bpm);
 
   const peakBpm = cleanFinite(m.peakBpm, 1, 500);
   if (peakBpm !== undefined) out.peakBpm = Math.round(peakBpm);

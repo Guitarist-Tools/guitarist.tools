@@ -23,6 +23,8 @@ export interface TabTuningControlProps {
   tuningLabel?: string;
   /** Optional hint to order 6-string Guitar vs Bass presets; defaults to inferring from `value`. */
   instrument?: InstrumentFamily;
+  /** When true, restricts string counts and 6-string presets to `instrument`. */
+  lockInstrument?: boolean;
 }
 
 function renderPresetOption(preset: GuitarTuningPreset) {
@@ -49,6 +51,7 @@ export function TabTuningControl({
   showLabel = false,
   tuningLabel = 'Tab tuning',
   instrument,
+  lockInstrument = false,
 }: TabTuningControlProps) {
   const popoverId = useId();
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -91,11 +94,11 @@ export function TabTuningControl({
             }}
             aria-label="String count"
           >
-            <option value={4}>4-Str</option>
-            <option value={5}>5-Str</option>
+            {(!lockInstrument || activeInstrument === 'bass') && <option value={4}>4-Str</option>}
+            {(!lockInstrument || activeInstrument === 'bass') && <option value={5}>5-Str</option>}
             <option value={6}>6-Str</option>
-            <option value={7}>7-Str</option>
-            <option value={8}>8-Str</option>
+            {(!lockInstrument || activeInstrument === 'guitar') && <option value={7}>7-Str</option>}
+            {(!lockInstrument || activeInstrument === 'guitar') && <option value={8}>8-Str</option>}
           </select>
         </label>
 
@@ -111,7 +114,9 @@ export function TabTuningControl({
             aria-label={tuningLabel}
           >
             {isSixString ? (
-              activeInstrument === 'bass' ? (
+              lockInstrument ? (
+                (activeInstrument === 'bass' ? bassSixPresets : guitarSixPresets).map(renderPresetOption)
+              ) : activeInstrument === 'bass' ? (
                 <>
                   <optgroup label="6-String Bass">
                     {bassSixPresets.map(renderPresetOption)}

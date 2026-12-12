@@ -1,7 +1,7 @@
 //! Pure, deterministic two-way merge logic for `practice.json` and `tab-library.json`.
 //!
 //! Ensures statistics (`practiceActivities`, `bpmLogs`, `sessions`), routines (`customWorkouts`),
-//! saved rigs (`savedRigs`), chord sequences (`chordSequences`), tabs (`tabs`, `folders`), and
+//! exercises (`exerciseLibrary`, `exerciseVisibility`), rigs, chord sequences, tabs, folders, and
 //! song markers merge cleanly between Desktop and Mobile without ever overwriting progress from
 //! the other device.
 
@@ -42,6 +42,7 @@ pub struct SyncMergeSummary {
     pub added_rigs: usize,
     pub added_rig_assets: usize,
     pub added_chord_sequences: usize,
+    pub changed_exercises: usize,
 }
 
 /// Merges a `local` and `remote` `practice.json` document into a single unified document.
@@ -153,6 +154,24 @@ fn merge_library_and_progress(
     remote_obj: &Map<String, Value>,
     summary: &mut SyncMergeSummary,
 ) {
+    let mut changed = HashSet::new();
+    for field in [ExerciseField::Library, ExerciseField::Visibility] {
+        let key = match field {
+            ExerciseField::Library => "exerciseLibrary",
+            ExerciseField::Visibility => "exerciseVisibility",
+        };
+        let records =
+            merge_exercise_revisions(local_obj.get(key), remote_obj.get(key), field, &mut changed);
+        merged.insert(key.to_string(), Value::Array(records));
+    }
+    let studies = merge_studies(
+        local_obj.get("studies"),
+        remote_obj.get("studies"),
+        &mut changed,
+    );
+    merged.insert("studies".to_string(), Value::Array(studies));
+    summary.changed_exercises = changed.len();
+
     let (rigs, added_rigs) =
         merge_saved_rigs(local_obj.get("savedRigs"), remote_obj.get("savedRigs"));
     summary.added_rigs = added_rigs;
@@ -280,6 +299,254 @@ fn timestamp_str<'a>(val: &'a Value, ts_key: &str) -> &'a str {
         })
         .and_then(Value::as_str)
         .unwrap_or("")
+}
+
+/// Study revisions are immutable. Preserve every revision, including past
+/// versions referenced by history and tombstones from concurrent devices.
+fn parse_ascii_digits(bytes: &[u8], start: usize, len: usize) -> Option<i64> {
+    let slice = bytes.get(start..start.checked_add(len)?)?;
+    let mut acc: i64 = 0;
+    for &b in slice {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        acc = acc * 10 + i64::from(b - b'0');
+    }
+    Some(acc)
+}
+
+const fn days_in_month(year: i64, month: i64) -> i64 {
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+/// Howard Hinnant's civil-from-days inverse: days since 1970-01-01.
+const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Parses an ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SS[.fff...](Z|+HH:MM|-HH:MM)`) into UTC epoch
+/// milliseconds, matching TypeScript `Date.parse` validation for canonical sync timestamps.
+fn parse_iso_timestamp_ms(iso: &str) -> Option<i64> {
+    let bytes = iso.as_bytes();
+    if bytes.len() < 20 {
+        return None;
+    }
+    if bytes.get(4) != Some(&b'-')
+        || bytes.get(7) != Some(&b'-')
+        || !matches!(bytes.get(10), Some(b'T' | b't' | b' '))
+        || bytes.get(13) != Some(&b':')
+        || bytes.get(16) != Some(&b':')
+    {
+        return None;
+    }
+    let year = parse_ascii_digits(bytes, 0, 4)?;
+    let month = parse_ascii_digits(bytes, 5, 2)?;
+    let day = parse_ascii_digits(bytes, 8, 2)?;
+    let hour = parse_ascii_digits(bytes, 11, 2)?;
+    let minute = parse_ascii_digits(bytes, 14, 2)?;
+    let second = parse_ascii_digits(bytes, 17, 2)?;
+
+    if !(1..=12).contains(&month)
+        || day < 1
+        || day > days_in_month(year, month)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=59).contains(&second)
+    {
+        return None;
+    }
+
+    let mut idx = 19;
+    let mut millis: i64 = 0;
+    if bytes.get(idx) == Some(&b'.') {
+        idx += 1;
+        let frac_start = idx;
+        let mut scale = 100;
+        while let Some(&b) = bytes.get(idx) {
+            if !b.is_ascii_digit() {
+                break;
+            }
+            if scale > 0 {
+                millis += i64::from(b - b'0') * scale;
+                scale /= 10;
+            }
+            idx += 1;
+        }
+        if idx == frac_start {
+            return None;
+        }
+    }
+
+    let offset_ms: i64 = match bytes.get(idx) {
+        Some(b'Z' | b'z') if idx + 1 == bytes.len() => 0,
+        Some(&sign @ (b'+' | b'-')) => {
+            idx += 1;
+            let tz_hour = parse_ascii_digits(bytes, idx, 2)?;
+            idx += 2;
+            if bytes.get(idx) == Some(&b':') {
+                idx += 1;
+            }
+            let tz_min = parse_ascii_digits(bytes, idx, 2)?;
+            idx += 2;
+            if idx != bytes.len() || tz_hour > 23 || tz_min > 59 {
+                return None;
+            }
+            let total = (tz_hour * 60 + tz_min) * 60 * 1000;
+            if sign == b'+' { total } else { -total }
+        }
+        _ => return None,
+    };
+
+    let days = days_from_civil(year, month, day);
+    let secs = days
+        .checked_mul(86_400)?
+        .checked_add(hour * 3_600 + minute * 60 + second)?;
+    secs.checked_mul(1_000)?
+        .checked_add(millis)?
+        .checked_sub(offset_ms)
+}
+
+fn merge_studies<'a>(
+    local: Option<&'a Value>,
+    remote: Option<&'a Value>,
+    changed: &mut HashSet<&'a str>,
+) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    let mut records = Vec::new();
+    for (source, incoming) in [(local, false), (remote, true)] {
+        for record in source.and_then(Value::as_array).into_iter().flatten() {
+            let (Some(id), Some(revision), Some(stamp), Some(value)) = (
+                item_id(record),
+                record.get("revision").and_then(Value::as_str),
+                record
+                    .get("updatedAtIso")
+                    .and_then(Value::as_str)
+                    .and_then(parse_iso_timestamp_ms),
+                record.get("value"),
+            ) else {
+                continue;
+            };
+            if revision.is_empty()
+                || (!value.is_null()
+                    && (item_id(value) != Some(id) || value["revision"].as_str() != Some(revision)))
+                || !seen.insert(revision)
+            {
+                continue;
+            }
+            if incoming {
+                changed.insert(id);
+            }
+            records.push((stamp, revision, record));
+        }
+    }
+    records.sort_unstable_by(|a, b| (b.0, b.1).cmp(&(a.0, a.1)));
+    records
+        .into_iter()
+        .map(|(_, _, record)| record.clone())
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+enum ExerciseField {
+    Library,
+    Visibility,
+}
+
+impl ExerciseField {
+    fn accepts(self, record: &Value, id: &str) -> bool {
+        match self {
+            Self::Library => record
+                .get("definition")
+                .is_some_and(|definition| definition.is_null() || item_id(definition) == Some(id)),
+            Self::Visibility => record["hidden"].is_boolean(),
+        }
+    }
+
+    // Match exerciseLibrary.ts. A simultaneous hide, deletion or reset wins.
+    fn wins(self, candidate: &Value, candidate_ms: i64, current: &Value, current_ms: i64) -> bool {
+        candidate_ms
+            .cmp(&current_ms)
+            .then_with(|| match self {
+                Self::Visibility => candidate["hidden"]
+                    .as_bool()
+                    .cmp(&current["hidden"].as_bool()),
+                Self::Library => {
+                    let a = &candidate["definition"];
+                    let b = &current["definition"];
+                    a.is_null().cmp(&b.is_null()).then_with(|| {
+                        if a == b {
+                            return std::cmp::Ordering::Equal;
+                        }
+                        // Compare sorted JSON in JavaScript string (UTF-16) order.
+                        let sorted = |v: &Value| {
+                            let mut copy = v.clone();
+                            copy.sort_all_objects();
+                            copy.to_string()
+                        };
+                        sorted(a).encode_utf16().cmp(sorted(b).encode_utf16())
+                    })
+                }
+            })
+            .is_gt()
+    }
+}
+
+/// Definitions and visibility have independent clocks. Keep both null definitions
+/// and explicit `hidden: false` so stale peers cannot undo a deletion, reset or unhide.
+fn merge_exercise_revisions<'a>(
+    local: Option<&'a Value>,
+    remote: Option<&'a Value>,
+    field: ExerciseField,
+    changed: &mut HashSet<&'a str>,
+) -> Vec<Value> {
+    let mut revisions: HashMap<&str, (i64, &Value)> = HashMap::new();
+    for (source, incoming) in [(local, false), (remote, true)] {
+        for record in source.and_then(Value::as_array).into_iter().flatten() {
+            let (Some(id), Some(stamp_ms)) = (
+                item_id(record),
+                record
+                    .get("updatedAtIso")
+                    .and_then(Value::as_str)
+                    .and_then(parse_iso_timestamp_ms),
+            ) else {
+                continue;
+            };
+            if !field.accepts(record, id) {
+                continue;
+            }
+            if revisions
+                .get(id)
+                .is_none_or(|&(old_ms, old)| field.wins(record, stamp_ms, old, old_ms))
+            {
+                revisions.insert(id, (stamp_ms, record));
+                if incoming {
+                    changed.insert(id);
+                }
+            }
+        }
+    }
+    let mut records: Vec<_> = revisions
+        .into_values()
+        .map(|(ms, record)| (ms, record.clone()))
+        .collect();
+    records.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| item_id(&a.1).cmp(&item_id(&b.1)))
+    });
+    records.into_iter().map(|(_, record)| record).collect()
 }
 
 fn merge_tombstone_map(local: Option<&Value>, remote: Option<&Value>) -> HashMap<String, String> {
@@ -1104,6 +1371,164 @@ mod tests {
     use super::{merge_practice_documents, merge_tab_libraries};
 
     #[test]
+    fn merges_study_history_by_revision_including_tombstones() {
+        let stamp = "2026-12-01T00:00:00.000Z";
+        let older = "2026-10-01T00:00:00.000Z";
+        let first = json!({ "id": "study-a", "revision": "r1", "updatedAtIso": older,
+            "value": { "id": "study-a", "revision": "r1" } });
+        let local_edit = json!({ "id": "study-a", "revision": "r2", "updatedAtIso": stamp,
+            "value": { "id": "study-a", "revision": "r2" } });
+        let remote_edit = json!({ "id": "study-a", "revision": "r3", "updatedAtIso": stamp,
+            "value": { "id": "study-a", "revision": "r3" } });
+        let deletion = json!({ "id": "study-a", "revision": "r4", "updatedAtIso": stamp,
+            "value": null });
+        let local = json!({ "studies": [first, local_edit] });
+        let remote = json!({ "studies": [remote_edit, first, deletion, null, { "id": "invalid" }],
+            "exerciseVisibility": [{ "id": "study-a", "updatedAtIso": stamp, "hidden": true }] });
+        let (merged, summary) = merge_practice_documents(&local, &remote);
+        let (reverse, _) = merge_practice_documents(&remote, &local);
+        assert_eq!(
+            merged["studies"],
+            json!([deletion, remote_edit, local_edit, first])
+        );
+        assert_eq!(merged["studies"], reverse["studies"]);
+        assert_eq!(summary.changed_exercises, 1);
+        for stale in [&remote, &local, &json!({ "version": 2 })] {
+            let (again, delta) = merge_practice_documents(&merged, stale);
+            assert_eq!(again["studies"], merged["studies"]);
+            assert_eq!(delta.changed_exercises, 0);
+        }
+    }
+
+    #[test]
+    fn exercise_edits_resets_and_offline_deletions_converge_in_both_directions() {
+        let old = "2026-01-01T00:00:00.000Z";
+        let now = "2026-02-02T00:00:00.000Z";
+        let local = json!({ "exerciseLibrary": [
+            { "id": "custom-a", "updatedAtIso": old, "definition": { "id": "custom-a", "title": "Old" } },
+            { "id": "custom-b", "updatedAtIso": now, "definition": { "id": "custom-b", "title": "A" } },
+            { "id": "gallop-sync", "updatedAtIso": now, "definition": { "id": "gallop-sync", "title": "Mine" } },
+            { "id": "custom-c", "updatedAtIso": now, "definition": { "id": "custom-c", "title": "Local" } }
+        ] });
+        let remote = json!({ "exerciseLibrary": [
+            { "id": "custom-a", "updatedAtIso": now, "definition": null },
+            { "id": "custom-b", "updatedAtIso": now, "definition": { "title": "B", "id": "custom-b" } },
+            { "id": "gallop-sync", "updatedAtIso": now, "definition": null },
+            { "id": "custom-c", "updatedAtIso": old, "definition": { "id": "custom-c", "title": "Old" } },
+            { "id": "custom-d", "updatedAtIso": old, "definition": { "id": "custom-d", "title": "Remote" } }
+        ] });
+        let (merged, summary) = merge_practice_documents(&local, &remote);
+        let (reverse, _) = merge_practice_documents(&remote, &local);
+        assert_eq!(summary.changed_exercises, 4);
+        let library = &merged["exerciseLibrary"];
+        assert_eq!(library, &reverse["exerciseLibrary"]);
+        assert_eq!(library[0], remote["exerciseLibrary"][0]);
+        assert_eq!(library[1], remote["exerciseLibrary"][1]);
+        assert_eq!(library[2], local["exerciseLibrary"][3]);
+        assert_eq!(library[3], remote["exerciseLibrary"][2]);
+        assert_eq!(library[4], remote["exerciseLibrary"][4]);
+        for stale in [&local, &remote, &json!({ "version": 2 })] {
+            let (again, delta) = merge_practice_documents(&merged, stale);
+            assert_eq!(again["exerciseLibrary"], *library);
+            assert_eq!(delta.changed_exercises, 0);
+        }
+    }
+
+    #[test]
+    fn exercise_visibility_survives_concurrent_renames_resets_and_deletions() {
+        let old = "2026-01-01T00:00:00.000Z";
+        let now = "2026-02-02T00:00:00.000Z";
+        let local = json!({
+            "exerciseLibrary": [
+                { "id": "custom-a", "updatedAtIso": now, "definition": { "id": "custom-a", "title": "Renamed" } }
+            ],
+            "exerciseVisibility": [
+                { "id": "custom-a", "updatedAtIso": old, "hidden": false },
+                { "id": "custom-b", "updatedAtIso": old, "hidden": true }
+            ]
+        });
+        let remote = json!({
+            "exerciseLibrary": [
+                { "id": "custom-a", "updatedAtIso": old, "definition": { "id": "custom-a", "title": "Old" } },
+                { "id": "custom-b", "updatedAtIso": now, "definition": null },
+                { "id": "gallop-sync", "updatedAtIso": now, "definition": null }
+            ],
+            "exerciseVisibility": [
+                { "id": "custom-a", "updatedAtIso": now, "hidden": true },
+                { "id": "gallop-sync", "updatedAtIso": now, "hidden": true }
+            ]
+        });
+        let (merged, summary) = merge_practice_documents(&local, &remote);
+        let (reverse, reverse_summary) = merge_practice_documents(&remote, &local);
+        // Gallop changed in both fields, but counts once.
+        assert_eq!(summary.changed_exercises, 3);
+        assert_eq!(reverse_summary.changed_exercises, 2);
+        assert_eq!(merged["exerciseLibrary"], reverse["exerciseLibrary"]);
+        assert_eq!(merged["exerciseVisibility"], reverse["exerciseVisibility"]);
+        assert_eq!(merged["exerciseLibrary"][0], local["exerciseLibrary"][0]);
+        assert_eq!(merged["exerciseLibrary"][1], remote["exerciseLibrary"][1]);
+        assert_eq!(merged["exerciseLibrary"][2], remote["exerciseLibrary"][2]);
+        assert_eq!(
+            merged["exerciseVisibility"][0],
+            remote["exerciseVisibility"][0]
+        );
+        assert_eq!(
+            merged["exerciseVisibility"][1],
+            remote["exerciseVisibility"][1]
+        );
+        assert_eq!(
+            merged["exerciseVisibility"][2],
+            local["exerciseVisibility"][1]
+        );
+    }
+
+    #[test]
+    fn explicit_unhide_beats_stale_hides_and_equal_clocks_favor_hidden() {
+        let old = "2026-01-01T00:00:00.000Z";
+        let now = "2026-02-02T00:00:00.000Z";
+        let visible = json!({ "exerciseVisibility": [
+            { "id": "legato", "updatedAtIso": now, "hidden": false },
+            { "id": "bending", "updatedAtIso": now, "hidden": false }
+        ] });
+        let hidden = json!({ "exerciseVisibility": [
+            { "id": "legato", "updatedAtIso": old, "hidden": true },
+            { "id": "bending", "updatedAtIso": now, "hidden": true }
+        ] });
+        let (merged, summary) = merge_practice_documents(&visible, &hidden);
+        let (reverse, reverse_summary) = merge_practice_documents(&hidden, &visible);
+        assert_eq!(summary.changed_exercises, 1);
+        assert_eq!(reverse_summary.changed_exercises, 1);
+        let flags = &merged["exerciseVisibility"];
+        assert_eq!(*flags, reverse["exerciseVisibility"]);
+        assert_eq!(flags[0], hidden["exerciseVisibility"][1]);
+        assert_eq!(flags[1], visible["exerciseVisibility"][0]);
+        let legacy = json!({ "version": 2 });
+        let (upgraded, changes) = merge_practice_documents(&legacy, &merged);
+        assert_eq!(upgraded["exerciseVisibility"], *flags);
+        assert_eq!(changes.changed_exercises, 2);
+        for stale in [&legacy, &hidden, &visible, &merged] {
+            let (again, delta) = merge_practice_documents(&merged, stale);
+            assert_eq!(again["exerciseVisibility"], *flags);
+            assert_eq!(delta.changed_exercises, 0);
+        }
+    }
+
+    #[test]
+    fn missing_or_invalid_visibility_does_not_hide_or_show_an_exercise() {
+        let local = json!({ "version": 2 });
+        let remote = json!({ "exerciseVisibility": [
+            null,
+            { "id": "legato", "updatedAtIso": "2026-02-02T00:00:00.000Z" },
+            { "id": "legato", "updatedAtIso": "2026-02-02T00:00:00.000Z", "hidden": "false" },
+            { "id": "legato", "updatedAtIso": "", "hidden": true },
+            { "id": "", "updatedAtIso": "2026-02-02T00:00:00.000Z", "hidden": false }
+        ] });
+        let (merged, summary) = merge_practice_documents(&local, &remote);
+        assert_eq!(merged["exerciseVisibility"], json!([]));
+        assert_eq!(summary.changed_exercises, 0);
+    }
+
+    #[test]
     fn merges_statistics_two_way_without_losing_either_device() {
         let computer = json!({
             "version": 2,
@@ -1434,5 +1859,55 @@ mod tests {
                 .is_none()
         );
         assert!(fresh_merged.get("leftHandedMode").is_none());
+    }
+
+    #[test]
+    fn merge_exercise_revisions_rejects_invalid_iso_and_compares_milliseconds_numerically() {
+        let local = json!({
+            "version": 2,
+            "exerciseLibrary": [
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "2026-12-01T00:00:00Z",
+                    "definition": { "id": "custom-1", "title": "Original" }
+                }
+            ],
+            "exerciseVisibility": [
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "2026-12-01T00:00:00Z",
+                    "hidden": false
+                }
+            ]
+        });
+        let remote = json!({
+            "version": 2,
+            "exerciseLibrary": [
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "2026-12-01T00:00:00.500Z",
+                    "definition": { "id": "custom-1", "title": "Newer Millis" }
+                },
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "not-a-date",
+                    "definition": null
+                }
+            ],
+            "exerciseVisibility": [
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "not-a-date",
+                    "hidden": true
+                }
+            ]
+        });
+
+        let (merged, _) = merge_practice_documents(&local, &remote);
+        assert_eq!(
+            merged["exerciseLibrary"][0]["definition"]["title"],
+            "Newer Millis"
+        );
+        assert_eq!(merged["exerciseVisibility"][0]["hidden"], false);
     }
 }

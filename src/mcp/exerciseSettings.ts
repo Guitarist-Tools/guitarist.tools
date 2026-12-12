@@ -122,6 +122,9 @@ export function applyMcpExerciseSettings(
   // Every supplied field was checked against this preset's configuration.
   const configured = { ...widget, ...settings } as ExerciseWidgetConfig;
   if (configured.type === 'scale-heatmap' && (settings.keyIndex !== undefined || settings.scaleType !== undefined)) {
+    if (configured.advanced) {
+      throw new Error('This Heatmap uses advanced settings. Change its key or scale in Workout Builder under Configure.');
+    }
     return { ...configured, harmonic: undefined };
   }
   if (configured.type === 'bending') {

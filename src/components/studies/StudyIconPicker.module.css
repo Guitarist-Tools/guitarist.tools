@@ -1,0 +1,48 @@
+@layer components {
+  .field {
+    display: grid;
+    gap: var(--space-1);
+    align-self: end;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+
+  .field button {
+    --icon-size: 1.2rem;
+    padding-inline: var(--space-2);
+  }
+
+  .field button > :last-child { --icon-size: 1rem; }
+
+  .dialog {
+    inline-size: 19rem;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .grid button {
+    --icon-size: 1.5rem;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-2);
+    min-block-size: max(3rem, var(--target-size));
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  .grid button:first-child { grid-column: 1 / -1; }
+  .grid button:hover { border-color: var(--border-strong); }
+  .grid button[aria-pressed=true] {
+    border-color: var(--accent-primary);
+    background: var(--accent-soft);
+    box-shadow: inset 0 -2px var(--accent-primary);
+  }
+}

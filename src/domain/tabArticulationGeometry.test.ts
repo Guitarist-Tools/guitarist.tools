@@ -48,6 +48,17 @@ describe('tabArticulationGeometry', () => {
     expect(geom.vibratos[0]!.wavePath.split('L').length).toBeGreaterThan(6);
   });
 
+  it('only extends a slur to a barline when there is a landing on the same string', () => {
+    const [bar, next] = structuredBarsToTabBars([
+      { barNumber: 1, steps: 8, notes: [{ s: 2, f: 7, t: 7, d: 1, k: 'p' }] },
+      { barNumber: 2, steps: 8, notes: [{ s: 2, f: 5, t: 0, d: 1 }] },
+    ]);
+    expect(computeBarArticulationGeometry(bar!, 400, 24).legatos).toEqual([]);
+    const across = computeBarArticulationGeometry(bar!, 400, 24, 1, next!.columns[0]);
+    expect(across.legatos).toHaveLength(1);
+    expect(across.legatos[0]?.label).toBe('P');
+  });
+
   it('renders slide-in (/4) instead of spanning across intervening notes to a same-fret note', () => {
     // Mirrors Supersonic Chorus Bar 37: /4 on A, 2 on D, 4p2 on A
     const [bar] = structuredBarsToTabBars([

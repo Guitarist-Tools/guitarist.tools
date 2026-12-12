@@ -150,6 +150,7 @@ export interface TabBuilderMeasureProps {
   stringLabels: readonly string[];
   stringCount: number;
   barWidthPx: number;
+  studyRowHeight?: number;
   hasArticulations: boolean;
   isLastBar: boolean;
   isSelectedBar: boolean;
@@ -190,6 +191,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   stringLabels,
   stringCount,
   barWidthPx,
+  studyRowHeight,
   hasArticulations,
   isLastBar,
   isSelectedBar,
@@ -452,7 +454,13 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           className={`${styles.measureArtBand} ${styles.playScrubZone}`}
           onClick={handleScrubPlayCursor}
           title="Click above or below the tab to move the playback cursor"
-        />
+        >
+          {studyRowHeight && <div className={styles.pickGrid} style={colGrid} aria-hidden="true">
+            {bar.columns.map(column => <span key={column.id}>
+              {column.pickStroke === 'down' ? '⊓' : column.pickStroke === 'up' ? 'V' : ''}
+            </span>)}
+          </div>}
+        </div>
       )}
 
       <div
@@ -466,7 +474,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           nextBarFirstCol={nextBarFirstCol}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
-          rowHeightPx={EDITOR_STAFF_ROW_HEIGHT_PX}
+          rowHeightPx={studyRowHeight ?? EDITOR_STAFF_ROW_HEIGHT_PX}
+          zoom={studyRowHeight ? 1.3 : 1}
           stringCount={stringCount}
           className={styles.articulationOverlaySvg}
         />
@@ -572,6 +581,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           beatType={bar.beatType}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
+          zoom={studyRowHeight ? 1.2 : 1}
+          showPickStrokes={!studyRowHeight}
           className={styles.rhythmSvg}
         />
         {pmSpans.length > 0 && (
@@ -582,7 +593,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                 className={`${styles.pmRail} mono-tabular`}
                 style={{ gridColumn: `${span.start + 1} / ${span.end + 2}` }}
               >
-                <span>P.M.</span>
+                <span>{studyRowHeight ? 'PM' : 'P.M.'}</span>
                 {span.end > span.start && <span className={styles.pmDashLine} />}
               </div>
             ))}

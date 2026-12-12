@@ -21,6 +21,7 @@ describe('tabRhythmGeometry', () => {
     expect(geom.rests[1]!.x).toBeGreaterThan(geom.rests[0]!.x);
     expect(geom.rests[1]!.x).toBeLessThan(geom.stems[0]!.x);
     expect(geom.stems).toHaveLength(1);
+    expect(geom.flags).toHaveLength(1); // two steps in 6/8 are an eighth, like the first rest
   });
 
   it('beams consecutive 8th notes across beats 1-2 in 4/4 (matching Supersonic Chorus Bar 37)', () => {

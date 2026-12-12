@@ -225,11 +225,12 @@ export function packBarsIntoFixedSystems(
   bars: readonly TabBar[],
   containerWidthPx: number,
   zoom = 1,
+  gutterWidthPx?: number,
 ): PackedTabSystem[] {
   if (bars.length === 0) return [];
 
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const clefWidth = Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom);
+  const clefWidth = gutterWidthPx ?? Math.round(COMPACT_CLEF_WIDTH_PX * safeZoom);
   const safeContainer =
     Number.isFinite(containerWidthPx) && containerWidthPx > 0
       ? containerWidthPx

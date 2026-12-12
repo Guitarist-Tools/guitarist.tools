@@ -1,0 +1,108 @@
+import type { AdvancedHeatmapSettings } from './advancedHeatmap';
+import type { ChordSequence } from './chordSequence';
+import type { InstrumentFamily } from './modes/types';
+import type { StudyIcon } from './studyIcons';
+import type { TabBar } from './tabModel';
+import type { GuitarTuningConfig } from './tuning';
+
+// Binary subdivisions through 1/256, triplets, quintuplets and septuplets.
+export const WHOLE = 26880;
+
+/** Durations are fractions of a whole note, e.g. [1,12] is a triplet eighth. */
+export type Fraction = readonly [number, number];
+export interface Meter {
+  beats: number;
+  unit: number;
+  groups: number[];
+}
+
+interface DocumentHeader {
+  version: 1;
+  id: string;
+  revision: string;
+  title: string;
+  instrument: InstrumentFamily;
+}
+
+interface MaterialHeader extends DocumentHeader {
+  /** A local arrangement can differ from its last saved source. */
+  basedOnRevision?: string;
+}
+
+export interface Pulse {
+  duration: Fraction;
+  action: 'play' | 'rest' | 'tie';
+  accent?: boolean;
+  direction?: 'up' | 'down' | 'mute';
+}
+export interface RhythmMaterial extends MaterialHeader {
+  kind: 'rhythm';
+  steps: Pulse[];
+}
+export interface HarmonyMaterial extends MaterialHeader {
+  kind: 'harmony';
+  sequence: ChordSequence;
+  durations: Fraction[];
+  /** Unmodified source at import, used to detect external changes in Chords. */
+  source?: ChordSequence;
+}
+export interface MelodyMaterial extends MaterialHeader {
+  kind: 'melody';
+  mode: 'notes' | 'degrees' | 'intervals' | 'generate';
+  /** MIDI pitches, one-based scale degrees, interval offsets or repeated degree pattern. */
+  values: number[];
+}
+export interface ScaleMaterial extends MaterialHeader {
+  kind: 'scale';
+  settings: AdvancedHeatmapSettings;
+}
+export interface TabMaterial extends MaterialHeader {
+  kind: 'tab';
+  tuning: GuitarTuningConfig;
+  capo: number;
+  bpm: number;
+  bars: TabBar[];
+  source?: { id: string; trackId?: string; from: number; to: number; updatedAt: string };
+}
+export type Material = RhythmMaterial | HarmonyMaterial | MelodyMaterial | ScaleMaterial | TabMaterial;
+export type View = 'chart' | 'grid' | 'fretboard' | 'tab';
+
+/** Pins carry the selected material snapshot so routines remain portable when detached. */
+export interface Study extends DocumentHeader {
+  kind: 'study';
+  category: string;
+  template: boolean;
+  icon?: StudyIcon;
+  cues: string;
+  tuning: GuitarTuningConfig;
+  meters: Meter[];
+  bpm: number;
+  beat: Fraction;
+  countIn: number;
+  click: boolean;
+  backing: boolean;
+  loop: boolean;
+  echo: boolean;
+  repeats: number;
+  transpose: number;
+  rotation: number;
+  random: boolean;
+  advancePosition: boolean;
+  displacement: number;
+  strings: number[];
+  frets: [number, number];
+  tones: number[];
+  views: View[];
+  rhythm?: RhythmMaterial;
+  harmony?: HarmonyMaterial;
+  melody?: MelodyMaterial;
+  scale?: ScaleMaterial;
+  tab?: TabMaterial;
+}
+export interface StudyRevision {
+  id: string;
+  revision: string;
+  updatedAtIso: string;
+  value: Study | Material | null;
+}
+export type StudyLibrary = readonly StudyRevision[];

@@ -10,6 +10,8 @@ export interface ExerciseMasteryLabels {
   readonly masteryLabel: string;
   readonly cleanCeiling: string;
   readonly avgAccuracy: string;
+  readonly coverage: string;
+  readonly scaleDegrees: string;
   readonly bestBpm: string;
   readonly runSingularLabel: string;
   readonly runsLabel: string;
@@ -75,7 +77,8 @@ function renderSignatureStat(card: ExerciseMasteryCard, labels: ExerciseMasteryL
   } else if (card.avgLegatoPurityPct !== null) {
     parts.push(`${Math.round(card.avgLegatoPurityPct)}% legato`);
   } else if (card.bestCoveragePct !== null) {
-    parts.push(`${card.bestCoveragePct}% neck`);
+    const label = card.exerciseId === 'scale-heatmap' ? labels.scaleDegrees : labels.coverage;
+    parts.push(`${label}: ${card.bestCoveragePct}%`);
   }
   return parts.join(' · ') || formatRunCount(card.runCount, labels);
 }
@@ -117,7 +120,7 @@ export function ExerciseMasteryGrid({
           const isPracticed = ex.runCount > 0;
           return (
             <article
-              key={ex.exerciseId}
+              key={ex.copyId ?? ex.exerciseId}
               className={`${styles.tile} ${!isPracticed ? styles.tileMuted : ''}`}
             >
               <div className={styles.tileTop}>
@@ -129,7 +132,7 @@ export function ExerciseMasteryGrid({
                     {ex.icon}
                   </span>
                   <div className={styles.tileTitles}>
-                    <h3 className={styles.tileName}>{labels.exerciseLabels[ex.exerciseId]}</h3>
+                    <h3 className={styles.tileName}>{ex.copyId ? ex.label : labels.exerciseLabels[ex.exerciseId]}</h3>
                     <span className={styles.tileCategory}>
                       {labels.categoryLabels[ex.category]}
                     </span>

@@ -3,6 +3,7 @@ import { parseBackup, serializeBackup } from './backup';
 import {
   buildExerciseMasteryOverview,
   buildSpeedAccuracyFrontier,
+  resolveExerciseHistory,
   resolveExerciseTabId,
 } from './exerciseAnalytics';
 import {
@@ -25,6 +26,9 @@ import {
   buildPracticeItemSummaries,
   computeOverviewKpis,
 } from './statisticsAnalytics';
+import { normalizeExerciseLibrary } from './exerciseLibrary';
+import { buildExerciseTabLabels } from '../components/statistics/statsLabels';
+import { en } from '../i18n/locales/en';
 import { createInitialPracticeData } from '../state/storage';
 
 function makeEntry(overrides: Partial<PracticeActivityEntry> = {}): PracticeActivityEntry {
@@ -171,6 +175,72 @@ describe('exerciseAnalytics mastery & speed-vs-accuracy frontier', () => {
     ).toBeNull();
   });
 
+  it('keeps historical patterns and copies separate through rename, reset and deletion', () => {
+    const library = normalizeExerciseLibrary([
+      { id: 'gallop-sync', title: 'Rhythm Trainer' },
+      { id: 'custom-lead', title: 'Verse' },
+    ].map((row) => ({
+      id: row.id, updatedAtIso: now.toISOString(), definition: { ...row, trainer: 'gallop-sync' },
+    })));
+    const defaults = buildExerciseTabLabels((key) => en[key]);
+    const original = makeEntry({
+      route: '/exercises?tab=gallop-sync&pattern=gallop',
+      exerciseType: undefined,
+      metrics: { bpm: 115, missedTargets: { 'Beat 2': 3 } },
+    });
+    const copy = makeEntry({
+      id: 'e-copy', itemId: 'exercise:gallop-sync:custom-lead',
+      title: 'Old name', subtitle: 'Gallop 16ths', route: '/exercises?tab=custom-lead',
+      metrics: { bpm: 150, missedTargets: { 'Beat 2': 5 } },
+    });
+    const entries = [original, copy, { ...copy, id: 'e-edited', subtitle: 'Reverse Gallop' }];
+    const feed = resolveExerciseHistory(entries, library, defaults);
+    expect(feed[0]).toEqual({ ...original, subtitle: 'Rhythm Trainer' });
+    expect(feed[1]).toEqual({ ...copy, title: 'Verse' });
+    expect(original.subtitle).toBe('Gallop & Rhythm Sync');
+    const allowed = new Set(['gallop-sync'] as const);
+    const { exercises } = buildExerciseMasteryOverview(feed, feed, now, allowed, { library });
+    expect(exercises).toMatchObject([
+      { runCount: 1, bestBpm: 115, drilldownItemId: original.itemId, route: '/exercises?tab=gallop-sync' },
+      { runCount: 2, bestBpm: 150, drilldownItemId: copy.itemId, route: copy.route, label: 'Verse' },
+    ]);
+    expect(buildWeakSpotHotspots(feed)).toMatchObject([
+      { count: 10, exerciseLabel: 'Verse', route: copy.route },
+      { count: 3, route: original.route },
+    ]);
+
+    const removed = library.map((record) => ({ ...record, definition: null }));
+    const historical = resolveExerciseHistory(feed, removed, defaults);
+    expect(historical[0]).toEqual(original);
+    expect(historical[1]).toEqual({ ...copy, title: 'Verse', route: '/exercises' });
+    expect(buildPracticeItemSummaries(historical)).toHaveLength(2);
+    expect(buildExerciseMasteryOverview(historical, historical, now, allowed, { library: removed }).exercises)
+      .toMatchObject([{ runCount: 1, bestBpm: 115 }]);
+  });
+
+  it('separates Heatmap collections and keeps chromatic free play out of graded metrics', () => {
+    const library = normalizeExerciseLibrary(['scale-heatmap', 'classic-heatmap', 'heatmap-bass'].map((id) => ({
+      id, updatedAtIso: now.toISOString(), definition: { id, trainer: id, title: `My ${id}` },
+    })));
+    const advanced = makeEntry({
+      itemId: 'exercise:scale-heatmap:advanced:0:0.2.4.5.7.9.11',
+      exerciseType: 'scale-heatmap', category: 'fretboard', title: 'Scale Heatmap', subtitle: 'C major',
+      metrics: { attempts: 3, coverageCompleted: 3, coverageTotal: 7, bpm: 80 },
+    });
+    const classic = { ...advanced, id: 'classic', itemId: 'exercise:scale-heatmap:0:major', metrics: { accuracyPct: 55 } };
+    const bass = { ...advanced, id: 'bass', instrument: 'bass' as const };
+    const feed = resolveExerciseHistory([advanced, classic, bass], library, buildExerciseTabLabels((key) => en[key]));
+    expect(feed.map((entry) => entry.title)).toEqual(['My scale-heatmap', 'My classic-heatmap', 'My heatmap-bass']);
+    const summarize = (entries: readonly PracticeActivityEntry[]) => buildExerciseMasteryOverview(
+      entries, entries, now, new Set(['scale-heatmap']), { library, heatmapTrainer: 'scale-heatmap' },
+    ).exercises[0]!;
+    expect(summarize(feed)).toMatchObject({ runCount: 1, bestCoveragePct: 43, avgAccuracyPct: null, cleanCeilingBpm: null });
+    const chromatic = { ...advanced, metrics: { ...advanced.metrics, attempts: 30 } };
+    expect(summarize([chromatic]).masteryScore).toBe(summarize([advanced]).masteryScore);
+    expect(buildSpeedAccuracyFrontier([chromatic]).points).toEqual([]);
+    expect(computeOverviewKpis([chromatic], [chromatic], [], now).gradedRunCount).toBe(0);
+  });
+
   it('computes clean ceiling BPM, breakdown BPM, and recency weights on speed-accuracy frontier', () => {
     const entries = [
       makeEntry({
@@ -208,7 +278,7 @@ describe('exerciseAnalytics mastery & speed-vs-accuracy frontier', () => {
     expect(frontier.avgAccuracyAboveCeiling).toBe(64);
   });
 
-  it('builds mastery cards for all 14 interactive drills and supports Guitar (4-pillar) & Bass (3-pillar) scoping', () => {
+  it('builds mastery cards for all 16 interactive drills and supports Guitar (4-pillar) & Bass (3-pillar) scoping', () => {
     const entries: PracticeActivityEntry[] = [
       makeEntry({
         id: 'g1',
@@ -242,7 +312,7 @@ describe('exerciseAnalytics mastery & speed-vs-accuracy frontier', () => {
     ];
 
     const { exercises, pillars } = buildExerciseMasteryOverview(entries, entries, now);
-    expect(exercises).toHaveLength(14);
+    expect(exercises).toHaveLength(16);
     expect(pillars).toHaveLength(4);
 
     const bassAllowed = new Set<
@@ -283,7 +353,7 @@ describe('exerciseAnalytics mastery & speed-vs-accuracy frontier', () => {
 
     const rhythmPillar = pillars.find((p) => p.category === 'rhythm')!;
     expect(rhythmPillar.practicedExercises).toBe(1);
-    expect(rhythmPillar.totalExercises).toBe(2);
+    expect(rhythmPillar.totalExercises).toBe(3);
     expect(rhythmPillar.recommendedRoute).toBe('/exercises?tab=call-response');
   });
 });

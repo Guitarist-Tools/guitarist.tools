@@ -1,45 +1,7 @@
 import { midiToFrequencyHz, type BendPrompt } from './bending';
+import { BEND_CURVE_SHAPES, type BendCurveShapeId, type BendCurveShapeSpec } from './bendSettings';
 
-export type BendCurveShapeId = 'bend-hold' | 'bend-release' | 'pre-bend-release' | 'vibrato';
-
-export interface BendCurveShapeSpec {
-  readonly id: BendCurveShapeId;
-  readonly label: string;
-  readonly shortLabel: string;
-  readonly description: string;
-  readonly defaultDurationMs: number;
-}
-
-export const BEND_CURVE_SHAPES: readonly BendCurveShapeSpec[] = [
-  {
-    id: 'bend-hold',
-    label: 'Bend & Hold',
-    shortLabel: 'Hold',
-    description: 'Strike the base fret, bend smoothly into the target corridor, and sustain dead-center.',
-    defaultDurationMs: 2600,
-  },
-  {
-    id: 'bend-release',
-    label: 'Bend & Release',
-    shortLabel: 'Bend + Rel',
-    description: 'Bend smoothly up to pitch, hold briefly at the peak, then release with full control back to 0¢.',
-    defaultDurationMs: 3200,
-  },
-  {
-    id: 'pre-bend-release',
-    label: 'Pre-Bend & Release',
-    shortLabel: 'Pre-Bend',
-    description: 'Silent pre-bend up to the target pitch before plucking, then smoothly let the note fall back to base.',
-    defaultDurationMs: 3000,
-  },
-  {
-    id: 'vibrato',
-    label: 'Bend + Vibrato',
-    shortLabel: 'Vibrato',
-    description: 'Reach target pitch cleanly, then maintain a rhythmic, even vocal vibrato centered on the target.',
-    defaultDurationMs: 3400,
-  },
-];
+export { BEND_CURVE_SHAPES, type BendCurveShapeId, type BendCurveShapeSpec } from './bendSettings';
 
 export interface BendCurvePoint {
   readonly t: number;

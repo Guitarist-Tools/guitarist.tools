@@ -1,4 +1,17 @@
 @layer components {
+  .addForm {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    overflow-wrap: anywhere;
+  }
+
+  .addForm input,
+  .addForm select {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
   .field {
     display: flex;
     flex-direction: column;
@@ -157,6 +170,13 @@
   .chipBtn:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+  }
+
+  @media (pointer: coarse) {
+    .chipBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+    }
   }
 
   .chipBtnActive {

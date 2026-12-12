@@ -1,6 +1,6 @@
 import { NUM_FRETS } from './music';
 import type { FretCountOption } from './modes/types';
-import { OPEN_CHORDS } from './openChords';
+import { OPEN_CHORDS } from './openChordCatalog';
 import { DEFAULT_GUITAR_TUNING_CONFIG, type GuitarTuningConfig } from './tuning';
 import {
   bassPitchClass,

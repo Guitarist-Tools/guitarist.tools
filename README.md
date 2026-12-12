@@ -26,6 +26,8 @@ The Desktop app adds native low-latency USB audio (**CoreAudio / WASAPI / ALSA**
 
 ## First 5 Minutes
 
+For ungraded practice, choose **Advanced** in Settings and open **Exercises**. [Build a study](docs/EXERCISES.md) with custom rhythms, saved chords or a TAB passage.
+
 1. **Plug in your guitar** (USB audio interface, amp modeler, or mic) and pick your device in **Settings → Audio Interface** (6-, 7-, and 8-string tunings supported).
 2. **Build a routine** in **Practice → Builder**, run sessions from **Today**, and track streaks and BPM progress in **Statistics**.
 3. **Practice tabs & tone** in **Tabs** (loop sections at `25%–150%`, export vector PDFs) or jam live through Neural Amp Modeler + cab IRs + pedals in **Rig Builder → Play Live** *(Desktop)*.

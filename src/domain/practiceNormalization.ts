@@ -2,6 +2,10 @@ import { normalizeChordSequences } from './chordSequence';
 import { isJamModelId } from '../audio/localModelsApi';
 import { normalizeLocale } from '../i18n/catalog';
 import { normalizeExercisePreferences, normalizeSubdivision, syncStudioSubdivision } from './exercisePrefs';
+import { normalizeExerciseLibrary, normalizeExerciseVisibility } from './exerciseLibrary';
+import { mergeStudies, migrateStudies, normalizeStudies, type StudyLibrary } from './studies';
+import { refreshStudyWorkouts } from './studyWorkouts';
+import { refreshLinkedWorkouts } from './workoutSnapshots';
 import { normalizePracticeActivities } from './practiceActivity';
 import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
@@ -94,6 +98,7 @@ function normalizeLastSubdivisions(raw: unknown): Record<string, 1 | 2 | 3 | 4> 
 export function normalizePracticeDataWithDefaults(
   parsed: Partial<PracticeData> | null | undefined,
   defaults: PracticeData,
+  storedStudies: StudyLibrary = [],
 ): PracticeData {
   if (!isPlainObject(parsed)) return defaults;
   if (parsed.version !== undefined && parsed.version !== 2) return defaults;
@@ -116,6 +121,8 @@ export function normalizePracticeDataWithDefaults(
     defaults.pedalboard,
   );
 
+  const exerciseLibrary = normalizeExerciseLibrary(parsed.exerciseLibrary);
+  const language = typeof parsed.language === 'string' ? normalizeLocale(parsed.language) : defaults.language;
   const deletedPracticeActivityIds = normalizeTombstoneMap(parsed.deletedPracticeActivityIds);
   const deletedWorkoutIds = normalizeTombstoneMap(parsed.deletedWorkoutIds);
   const activeTodayWorkoutUpdatedAt =
@@ -124,7 +131,7 @@ export function normalizePracticeDataWithDefaults(
       ? parsed.activeTodayWorkoutUpdatedAt
       : undefined;
 
-  return {
+  const normalized: PracticeData = {
     ...defaults,
     ...parsed,
     version: 2,
@@ -159,9 +166,14 @@ export function normalizePracticeDataWithDefaults(
       ? normalizePracticeActivities(parsed.practiceActivities)
       : defaults.practiceActivities,
     ...(deletedPracticeActivityIds ? { deletedPracticeActivityIds } : { deletedPracticeActivityIds: undefined }),
-    customWorkouts: Array.isArray(parsed.customWorkouts)
-      ? parsed.customWorkouts
-      : defaults.customWorkouts,
+    exerciseLibrary,
+    exerciseVisibility: normalizeExerciseVisibility(parsed.exerciseVisibility),
+    studies: mergeStudies(normalizeStudies(parsed.studies), storedStudies),
+    customWorkouts: refreshLinkedWorkouts(
+      Array.isArray(parsed.customWorkouts) ? parsed.customWorkouts : defaults.customWorkouts,
+      exerciseLibrary,
+      language,
+    ),
     ...(deletedWorkoutIds ? { deletedWorkoutIds } : { deletedWorkoutIds: undefined }),
     activeTodayWorkoutId:
       typeof parsed.activeTodayWorkoutId === 'string'
@@ -180,8 +192,7 @@ export function normalizePracticeDataWithDefaults(
       typeof parsed.globalRigEnabled === 'boolean'
         ? parsed.globalRigEnabled
         : (defaults.globalRigEnabled ?? false),
-    language:
-      typeof parsed.language === 'string' ? normalizeLocale(parsed.language) : defaults.language,
+    language,
     checkForUpdates:
       typeof parsed.checkForUpdates === 'boolean'
         ? parsed.checkForUpdates
@@ -213,4 +224,5 @@ export function normalizePracticeDataWithDefaults(
       : exercisePrefs,
     pedalboard,
   };
+  return refreshStudyWorkouts(migrateStudies(normalized));
 }

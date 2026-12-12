@@ -93,6 +93,8 @@ export function PracticeItemDrilldown({
   );
 
   const columns = useMemo<SortableColumn<PracticeActivityEntry>[]>(() => {
+    const hasVariants = summary.source === 'exercise'
+      && summary.entries.some((entry) => entry.subtitle && entry.subtitle !== summary.subtitle);
     const cols: SortableColumn<PracticeActivityEntry>[] = [
       {
         id: 'date',
@@ -161,6 +163,14 @@ export function PracticeItemDrilldown({
             {e.metrics.completedCycles !== undefined && e.metrics.completedCycles > 0 && (
               <Badge tone="neutral">{e.metrics.completedCycles}×</Badge>
             )}
+            {e.metrics.coverageCompleted !== undefined && (e.metrics.coverageTotal ?? 0) > 0 && (
+              <Badge tone="neutral">
+                {labels.bestCoverage} {e.metrics.coverageCompleted}/{e.metrics.coverageTotal}
+              </Badge>
+            )}
+            {hasVariants && e.subtitle && !e.metrics.detail?.includes(e.subtitle) && (
+              <span className={styles.detailText}>{e.subtitle}</span>
+            )}
             {e.metrics.detail && <span className={styles.detailText}>{e.metrics.detail}</span>}
           </div>
         ),
@@ -188,7 +198,7 @@ export function PracticeItemDrilldown({
       });
     }
     return cols;
-  }, [dateTimeFmt, labels, onDeleteEntry]);
+  }, [dateTimeFmt, labels, onDeleteEntry, summary]);
 
   return (
     <Card className={styles.panel}>

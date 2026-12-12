@@ -52,7 +52,7 @@ function parseChordLayer(value: unknown): ChordLayer | null {
   return quality ? { rootPc: value.rootPc, quality: quality.id } : null;
 }
 
-function parseChordSpec(value: unknown): ChordSpec | null {
+export function parseChordSpec(value: unknown): ChordSpec | null {
   const main = parseChordLayer(value);
   if (!main || !isObject(value)) return null;
   const lower = value.lower === undefined ? undefined : parseChordLayer(value.lower);

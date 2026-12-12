@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -19,6 +21,8 @@ import {
   type CustomTabDocument,
   type TabFolder,
 } from '../domain/tabBuilder';
+import { newStudy, type Study } from '../domain/studies';
+import { tabFromDocument, visibleTabLibrary } from '../domain/studyTab';
 import { findSongsFolder } from '../domain/tabLibraryMigration';
 import { recomputeBarsMidiForTuning } from '../domain/tabModel';
 import {
@@ -72,6 +76,43 @@ import { handleTabContextMenu } from '../components/tabBuilder/tabContextMenu';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from './TabBuilderPage.module.css';
 
+const StudyPlayer = lazy(() => import('../components/studies/StudyPlayer').then(m => ({ default: m.StudyPlayer })));
+
+function TabReader({ doc, onEdit, onBack }: {
+  doc: CustomTabDocument;
+  onEdit: (trackId: string) => void;
+  onBack: () => void;
+}) {
+  const { t } = useI18n();
+  const [trackId, setTrackId] = useState(doc.activeTrackId);
+  const tracks = getDocumentTracks(doc);
+  const track = tracks.find(item => item.id === trackId) ?? tracks[0]!;
+  const study = useMemo<Study | null>(() => {
+    const selected = getDocumentTracks(doc).find(item => item.id === trackId) ?? getActiveDocumentTrack(doc);
+    if (!selected.bars.length) return null;
+    const tab = tabFromDocument(doc, selected);
+    return {
+      ...newStudy(tab.instrument), tab, views: ['tab'], title: tab.title, bpm: tab.bpm,
+      tuning: tab.tuning, strings: tab.tuning.midiNotes.map((_, i) => i + 1),
+    };
+  }, [doc, trackId]);
+
+  return <div className={styles.page}>
+    <PageHeader title={doc.title} subtitle={[doc.artist, track.name].filter(Boolean).join(' · ')}
+      leading={<Button size="sm" variant="ghost" icon="arrow_back" aria-label={t('tabs.myTabs')} onClick={onBack} />}
+      actions={<>
+        {tracks.length > 1 && <select aria-label={t('ui.trackPart')} value={track.id}
+          onChange={e => setTrackId(e.target.value)}>
+          {tracks.map(part => <option key={part.id} value={part.id}>{part.name}</option>)}
+        </select>}
+        <Button icon="edit" size="sm" onClick={() => onEdit(track.id)}>{t('ui.editTab')}</Button>
+      </>} />
+    <Suspense fallback={t('common.loading')}>
+      {study ? <StudyPlayer key={track.id} study={study} preview /> : t('studyTab.noTrack')}
+    </Suspense>
+  </div>;
+}
+
 function formatFolderPath(folders: readonly TabFolder[], folderId: string | null, root: string): string {
   if (!folderId) return root;
   const trail = getFolderBreadcrumbs(folders, folderId);
@@ -82,7 +123,9 @@ export default function TabBuilderPage() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data } = usePractice();
-  const { library, commit, upsertTab, deleteTab, upsertFolder } = useTabLibrary();
+  const { library: allTabs, commit, upsertTab, deleteTab, upsertFolder } = useTabLibrary();
+  const profile = data.workspaceMode?.profile ?? 'classic';
+  const library = useMemo(() => visibleTabLibrary(allTabs, profile), [allTabs, profile]);
   const { setGuard, guardAction } = useNavigationGuard();
 
   const editingTabId = searchParams.get('tab');
@@ -111,7 +154,7 @@ export default function TabBuilderPage() {
 
   const handleSaveDraft = useCallback(() => {
     if (!workingTab || !isDirty) return;
-    const normalizedTitle = workingTab.title.trim() || 'Untitled Riff';
+    const normalizedTitle = workingTab.title.trim() || t('tabs.newTab');
     const normalizedDoc =
       normalizedTitle === workingTab.title ? workingTab : { ...workingTab, title: normalizedTitle };
     upsertTab(normalizedDoc);
@@ -218,7 +261,11 @@ export default function TabBuilderPage() {
   const closeEditor = () => setSearchParams({}, { replace: false });
 
   const handleCreateTab = () => {
-    const fresh = createBlankTabDocument('Untitled Riff', currentFolderId, 120, data.guitarTuning);
+    const fresh = createBlankTabDocument(profile === 'advanced' ? t('tabs.newTab') : 'Untitled Riff', currentFolderId, 120, data.guitarTuning);
+    if (profile === 'advanced') {
+      fresh.artist = '';
+      delete fresh.bars[0]!.section;
+    }
     upsertTab(fresh);
     openTabInEditor(fresh.id);
   };
@@ -348,6 +395,17 @@ export default function TabBuilderPage() {
     e.dataTransfer.dropEffect = 'move';
     setDropZoneKey(key);
   };
+
+  const openReader = (tab: string) => setSearchParams({ tab, view: 'read' });
+  if (workingTab && searchParams.get('view') === 'read') {
+    return <TabReader key={workingTab.id} doc={workingTab} onBack={() => guardAction(closeEditor)}
+      onEdit={trackId => {
+        if (trackId !== getActiveDocumentTrack(workingTab).id) {
+          updateDraftTab(cur => selectActiveTrack(cur, trackId));
+        }
+        openTabInEditor(workingTab.id);
+      }} />;
+  }
 
   // Full-width Guitar-Pro-style Tab Editor view
   if (workingTab) {
@@ -503,6 +561,10 @@ export default function TabBuilderPage() {
             </div>
 
             <div className={styles.editorHeaderRight}>
+              <Button size="sm" icon="menu_book" aria-label={t('studyTab.read')} title={t('studyTab.read')}
+                onClick={() => openReader(workingTab.id)}>
+                {!isPhone && t('studyTab.read')}
+              </Button>
               {isPhone ? (
                 <>
                   {isDirty && (
@@ -1029,7 +1091,9 @@ export default function TabBuilderPage() {
                         </div>
 
                         <div className={styles.tabCardFooter}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--space-2)' }}>
+                            <Button size="sm" icon="menu_book" aria-label={t('studyTab.read') + ' · ' + doc.title}
+                              title={t('studyTab.read')} onClick={() => openReader(doc.id)} />
                             <Button variant="primary" size="sm" icon="edit_note" onClick={() => openTabInEditor(doc.id)}>
                               {t('tabs.openAndEdit')}
                             </Button>

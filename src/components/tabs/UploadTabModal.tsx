@@ -395,7 +395,7 @@ export function UploadTabModal({
             name="songTitle"
             value={songTitle}
             onChange={(e) => setSongTitle(e.target.value)}
-            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : 'e.g. Seek & Destroy'}
+            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : t('tabs.titleInput')}
           />
         </label>
         <label className={styles.field}>
@@ -407,7 +407,7 @@ export function UploadTabModal({
             name="songArtist"
             value={songArtist}
             onChange={(e) => setSongArtist(e.target.value)}
-            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : 'e.g. Metallica'}
+            placeholder={sourceMode === 'pdf' ? t('ui.fromFile') : t('ui.artist')}
           />
         </label>
       </div>

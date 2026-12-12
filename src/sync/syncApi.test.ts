@@ -139,6 +139,15 @@ describe('device sync utilities', () => {
     ).toBe('Up to date');
   });
 
+  it('reports library-only sync, including resets and deletes, as changes', () => {
+    const summary = {
+      addedActivities: 0, totalActivities: 0, addedBpmLogs: 0, addedSessions: 0,
+      addedWorkouts: 0, addedTabs: 0, addedFolders: 0, addedRigs: 0, addedChordSequences: 0,
+    };
+    expect(formatSyncSummary({ ...summary, changedExercises: 2 }, { ...summary, changedExercises: 1 }))
+      .toBe('Received (Exercise Library ×2) · Sent (Exercise Library ×1)');
+  });
+
   it('localizes changes received and sent during the same sync', () => {
     const summary = {
       addedActivities: 0, totalActivities: 0, addedBpmLogs: 0, addedSessions: 0,

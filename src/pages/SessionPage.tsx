@@ -8,7 +8,7 @@ import {
   hasDedicatedSessionWidget,
   resolveBlockWidget,
 } from '../domain/routineWidgets';
-import { resolveActiveTodayWorkout } from '../domain/todayWorkout';
+import { filterWorkoutsByInstrument, resolveActiveTodayWorkout } from '../domain/todayWorkout';
 import { playTimerCompleteChime } from '../audio/chime';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { useI18n } from '../i18n/useI18n';
@@ -416,7 +416,7 @@ function SessionRunner({
 
         <div className={styles.topRight}>
           <span className={styles.badgeDesktop}>
-            <Badge tone="accent">{getWidgetBadgeLabel(resolveBlockWidget(activeBlock), activeBlock)}</Badge>
+            <Badge tone="accent">{getWidgetBadgeLabel(resolveBlockWidget(activeBlock), activeBlock, t)}</Badge>
           </span>
           {hasMultipleSteps && (
             <span
@@ -550,6 +550,7 @@ export default function SessionPage() {
 
   const workout: Workout | null = useMemo(() => {
     if (songId) {
+      if (data.workspaceMode?.profile === 'advanced') return null;
       const song = SONG_MAP.get(songId);
       if (!song) return null;
       const songPart: 'rhythm' | 'solo' = part === 'solo' ? 'solo' : 'rhythm';
@@ -565,7 +566,8 @@ export default function SessionPage() {
     if (!workoutId || workoutId === 'daily') {
       return resolveActiveTodayWorkout(data);
     }
-    return data.customWorkouts.find((w) => w.id === workoutId) ?? null;
+    return filterWorkoutsByInstrument(data.customWorkouts, data.workspaceMode?.instrument ?? 'guitar', data.workspaceMode?.profile)
+      .find((w) => w.id === workoutId) ?? null;
   }, [workoutId, songId, part, data]);
 
   const initialStep = Math.max(0, Number(searchParams.get('step') ?? 0) || 0);
@@ -574,10 +576,10 @@ export default function SessionPage() {
 
   return (
     <SessionSelection
-      key={JSON.stringify([workoutId, songId, part, initialStep])}
+      key={JSON.stringify([workoutId, songId, part, initialStep, data.workspaceMode])}
       workout={workout}
       initialStep={initialStep}
-      keepWorkoutSnapshot={keepWorkoutSnapshot}
+      keepWorkoutSnapshot={keepWorkoutSnapshot || Boolean(workout?.blocks.some((b) => b.widget?.type === 'study'))}
     />
   );
 }

@@ -1,11 +1,7 @@
-import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  getVisibleExercisePresets,
-  type ExerciseWidgetConfig,
-  type HighLevelExercisePreset,
-} from '../../domain/routineWidgets';
-import { useWorkspaceMode } from '../../state/useWorkspaceMode';
+import type { BuilderPreset } from '../../domain/linkedWorkouts';
+import type { ExerciseWidgetConfig } from '../../domain/routineWidgets';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
@@ -18,17 +14,14 @@ interface ExerciseLibraryPaletteProps {
   readonly extractedSongs: readonly TrackJobRecord[];
   readonly isLoadingSongs: boolean;
   readonly embedded?: boolean;
-  readonly onAddPreset: (preset: HighLevelExercisePreset) => void;
+  readonly presets: readonly BuilderPreset[];
+  readonly onAddPreset: (preset: BuilderPreset) => void;
   readonly onAddSongWidget: (widget: ExerciseWidgetConfig, title: string, durationMin: number) => void;
   readonly onStartDrag: (payload: BuilderDragPayload, e: ReactPointerEvent<HTMLElement>) => void;
 }
 
-/**
- * Right-hand Exercise Library for the Routine Builder:
- * - Exercises: 7 high-level reusable widgets (CAGED, CAGED Shapes, CAGED Heatmap, Galloping, Legato, Bending, Song).
- * - Songs: real extracted songs currently available in Songs.
- */
 export function ExerciseLibraryPalette({
+  presets,
   extractedSongs,
   isLoadingSongs,
   embedded = false,
@@ -39,8 +32,6 @@ export function ExerciseLibraryPalette({
   const { t } = useI18n();
   const isPhone = useIsPhone();
   const [paletteTab, setPaletteTab] = useState<'exercises' | 'songs'>('exercises');
-  const mode = useWorkspaceMode();
-  const visiblePresets = useMemo(() => getVisibleExercisePresets(mode), [mode]);
 
   const content = (
     <>
@@ -62,7 +53,7 @@ export function ExerciseLibraryPalette({
 
       <div className={styles.paletteList}>
         {paletteTab === 'exercises' ? (
-          visiblePresets.map((preset) => (
+          presets.map((preset) => (
             <div
               key={preset.id}
               className={styles.paletteItem}
@@ -83,7 +74,7 @@ export function ExerciseLibraryPalette({
                 variant="secondary"
                 size="sm"
                 icon="add"
-                aria-label={`${t('ui.add')} ${preset.label}`}
+                aria-label={`${t('ui.add')} · ${preset.label}`}
                 onClick={() => onAddPreset(preset)}
               >
                 {t('ui.add')}

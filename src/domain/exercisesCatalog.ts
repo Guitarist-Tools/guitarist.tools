@@ -1,3 +1,4 @@
+import type { TranslationKey } from '../i18n/locales/en';
 import { isCapabilityVisibleInMode } from './modes/specs';
 import type { CapabilityRequirement, ResolvedWorkspaceMode } from './modes/types';
 import type { RhythmPatternId } from './rhythm';
@@ -6,6 +7,8 @@ export type ExerciseCategoryId = 'chords' | 'rhythm' | 'lead' | 'fretboard';
 
 export type ExerciseTabId =
   | 'gallop-sync'
+  | 'guide-tones'
+  | 'rhythmic-displacement'
   | 'call-response'
   | 'open-chords'
   | 'barre-chords'
@@ -19,6 +22,25 @@ export type ExerciseTabId =
   | 'bass-3nps'
   | 'bass-horizontal'
   | 'bass-berklee';
+
+export const EXERCISE_LABEL_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
+  'gallop-sync': 'exercises.tab.gallopSync',
+  'guide-tones': 'exercises.tab.guideTones',
+  'rhythmic-displacement': 'exercises.tab.displacement',
+  'call-response': 'exercises.tab.callResponse',
+  'open-chords': 'exercises.tab.openChords',
+  'barre-chords': 'exercises.tab.barreChords',
+  strumming: 'exercises.tab.strumming',
+  bending: 'exercises.tab.bending',
+  legato: 'exercises.tab.legato',
+  'caged-shapes': 'exercises.tab.cagedShapes',
+  'scale-heatmap': 'exercises.tab.scaleHeatmap',
+  'bass-patterns': 'exercises.tab.bassPatterns',
+  'bass-arpeggios': 'exercises.tab.bassArpeggios',
+  'bass-3nps': 'exercises.tab.bass3nps',
+  'bass-horizontal': 'exercises.tab.bassHorizontal',
+  'bass-berklee': 'exercises.tab.bassBerklee',
+};
 
 export interface ExerciseCategorySpec {
   readonly id: ExerciseCategoryId;
@@ -37,7 +59,7 @@ export interface InteractiveExerciseSpec {
 
 export const DEFAULT_EXERCISE_TAB: ExerciseTabId = 'gallop-sync';
 
-/** Ordered skill categories for the scalable Exercises sidebar & grouped selector. */
+/** Ordered skill categories for Exercises and Statistics. */
 export const EXERCISE_CATEGORIES: readonly ExerciseCategorySpec[] = [
   { id: 'chords', label: 'Chords & Strumming', icon: 'music_note' },
   { id: 'rhythm', label: 'Rhythm & Timing', icon: 'graphic_eq' },
@@ -120,6 +142,22 @@ export const INTERACTIVE_EXERCISES: readonly InteractiveExerciseSpec[] = [
     icon: 'local_fire_department',
     description: 'Free-play live pitch density heatmap across the full neck or any CAGED box.',
     requirement: { instruments: ['guitar', 'bass'] },
+  },
+  {
+    id: 'guide-tones',
+    category: 'chords',
+    label: 'Guide Tones Through Changes',
+    icon: 'linear_scale',
+    description: 'Connect thirds and sevenths across chord changes.',
+    requirement: { instruments: ['guitar'], profile: 'advanced' },
+  },
+  {
+    id: 'rhythmic-displacement',
+    category: 'rhythm',
+    label: 'Rhythmic Displacement',
+    icon: 'bar_chart',
+    description: 'Loop or echo a displaced phrase in 4/4, 5/8 or 7/8.',
+    requirement: { instruments: ['guitar'], profile: 'advanced' },
   },
   {
     id: 'bass-patterns',
@@ -213,6 +251,8 @@ export function resolveExerciseTabForMode(
 
 const EXERCISE_TAB_ALIASES: Readonly<Record<string, ExerciseTabId>> = {
   'gallop-sync': 'gallop-sync',
+  'guide-tones': 'guide-tones',
+  'rhythmic-displacement': 'rhythmic-displacement',
   gallop: 'gallop-sync',
   rhythm: 'gallop-sync',
   'call-response': 'call-response',
@@ -258,9 +298,12 @@ const VALID_RHYTHM_PATTERNS: ReadonlySet<RhythmPatternId> = new Set([
  * Parses a `?tab=` query parameter into a valid `ExerciseTabId`, supporting legacy aliases.
  */
 export function parseExerciseTabParam(value: string | null): ExerciseTabId {
-  if (!value) return DEFAULT_EXERCISE_TAB;
-  const normalized = value.trim().toLowerCase();
-  return EXERCISE_TAB_ALIASES[normalized] ?? DEFAULT_EXERCISE_TAB;
+  return knownExerciseTab(value) ?? DEFAULT_EXERCISE_TAB;
+}
+
+export function knownExerciseTab(value: string | null): ExerciseTabId | undefined {
+  const normalized = value?.trim().toLowerCase();
+  return normalized && Object.hasOwn(EXERCISE_TAB_ALIASES, normalized) ? EXERCISE_TAB_ALIASES[normalized] : undefined;
 }
 
 /**

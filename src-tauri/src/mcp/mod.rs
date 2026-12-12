@@ -409,7 +409,7 @@ impl HttpServer {
                 .with_json_response(true)
                 .with_allowed_hosts([AUTHORITY])
                 .enforce_origin_validation()
-                .with_max_request_body_bytes(128 * 1024)
+                .with_max_request_body_bytes(1024 * 1024)
                 .with_cancellation_token(cancellation.clone()),
         );
         let router = Router::new().route_service("/mcp", service).route_layer(

@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 const STORAGE_CONFIG_FILE: &str = "storage-config.json";
 const MANIFEST_FILE: &str = "manifest.json";
@@ -48,6 +49,7 @@ struct DataDirManifest {
 /// Layout:
 /// - `manifest.json` — directory format overview
 /// - `practice.json` — BPM logs, sessions, curriculum progress, routines, pedalboard, pasted tabs
+/// - `studies.json` — immutable musical material and exercise revisions
 /// - `tab-library.json` — nested Tab Builder folders & custom tablature documents
 /// - `audio-prefs.json` — preferred USB audio interface / amp modeler & channel routing
 /// - `tracks/` — SQLite job index + extracted WAV/MP3 stems per song
@@ -146,15 +148,48 @@ impl DesktopStorage {
         f()
     }
 
-    pub fn read_document(&self, doc_key: &str) -> Result<Option<String>, String> {
-        let filename = resolve_document_filename(doc_key)?;
-        let path = self.data_dir().join(filename);
-        if !path.is_file() {
+    /// Practice and studies travel together over IPC and LAN sync, but ordinary
+    /// autosaves can leave the larger immutable score collection untouched.
+    pub fn read_practice(&self) -> Result<Option<Value>, String> {
+        self.with_document_lock(|| self.read_practice_unlocked())
+    }
+
+    /// Reads the combined practice + studies document assuming the caller already
+    /// holds `with_document_lock`.
+    pub fn read_practice_unlocked(&self) -> Result<Option<Value>, String> {
+        let dir = self.data_dir();
+        let Some(raw) = read_optional_file(&dir.join("practice.json"))? else {
             return Ok(None);
+        };
+        let mut practice: Value =
+            serde_json::from_str(&raw).map_err(|e| format!("Invalid practice.json: {e}"))?;
+        if let Some(text) = read_optional_file(&dir.join("studies.json"))? {
+            let records: Vec<Value> =
+                serde_json::from_str(&text).map_err(|e| format!("Invalid studies.json: {e}"))?;
+            let Some(obj) = practice.as_object_mut() else {
+                return Err("Invalid practice.json document".to_string());
+            };
+            obj.insert("studies".to_string(), Value::Array(records));
         }
-        fs::read_to_string(&path)
-            .map(Some)
-            .map_err(|e| format!("Failed to read {filename}: {e}"))
+        Ok(Some(practice))
+    }
+
+    pub fn read_document(&self, doc_key: &str) -> Result<Option<String>, String> {
+        self.with_document_lock(|| self.read_document_unlocked(doc_key))
+    }
+
+    /// Reads a portable JSON document assuming the caller already holds `with_document_lock`.
+    pub fn read_document_unlocked(&self, doc_key: &str) -> Result<Option<String>, String> {
+        if doc_key == "practice" {
+            return self
+                .read_practice_unlocked()?
+                .map(|doc| {
+                    serde_json::to_string(&doc)
+                        .map_err(|e| format!("Failed to read practice document: {e}"))
+                })
+                .transpose();
+        }
+        read_optional_file(&self.data_dir().join(resolve_document_filename(doc_key)?))
     }
 
     pub fn write_document(&self, doc_key: &str, json_content: &str) -> Result<(), String> {
@@ -168,14 +203,20 @@ impl DesktopStorage {
     /// Writes a portable JSON document assuming the caller already holds `with_document_lock`.
     pub fn write_document_unlocked(&self, doc_key: &str, json_content: &str) -> Result<(), String> {
         let filename = resolve_document_filename(doc_key)?;
-        let parsed: serde_json::Value = serde_json::from_str(json_content)
+        let mut parsed: Value = serde_json::from_str(json_content)
             .map_err(|e| format!("Invalid JSON payload for {filename}: {e}"))?;
-        let formatted = serde_json::to_string_pretty(&parsed)
-            .map_err(|e| format!("Failed to format {filename}: {e}"))?;
-
         let dir = self.data_dir();
         ensure_layout(&dir)?;
-        atomic_write_string(&dir.join(filename), &formatted)
+        if doc_key == "practice"
+            && let Some(records) = parsed.as_object_mut().and_then(|obj| obj.remove("studies"))
+        {
+            if !records.is_array() {
+                return Err("Invalid studies collection".to_string());
+            }
+            // Write referenced revisions before publishing links to them in practice.json.
+            write_json_file(&dir.join("studies.json"), &records)?;
+        }
+        write_json_file(&dir.join(filename), &parsed)
     }
 
     pub fn info(&self) -> DesktopStorageInfo {
@@ -183,7 +224,8 @@ impl DesktopStorage {
         let tracks_dir = dir.join("tracks");
         let models_dir = dir.join("models_cache");
 
-        let practice_bytes = file_len_or_zero(&dir.join("practice.json"));
+        let practice_bytes = file_len_or_zero(&dir.join("practice.json"))
+            + file_len_or_zero(&dir.join("studies.json"));
         let tab_library_bytes = file_len_or_zero(&dir.join("tab-library.json"));
         let audio_prefs_bytes = file_len_or_zero(&dir.join("audio-prefs.json"));
         let tracks_bytes = dir_size_bytes(&tracks_dir);
@@ -342,6 +384,7 @@ fn ensure_layout(data_dir: &Path) -> Result<(), String> {
             description: "Portable Guitarist Tools Desktop data folder. Back up or sync this entire folder to preserve practice history, custom tabs, audio settings, and extracted stems.",
             files: vec![
                 "practice.json",
+                "studies.json",
                 "tab-library.json",
                 "audio-prefs.json",
                 "tracks/",
@@ -353,6 +396,20 @@ fn ensure_layout(data_dir: &Path) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn read_optional_file(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(raw) => Ok(Some(raw)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!("Failed to read {}: {err}", path.display())),
+    }
+}
+
+fn write_json_file(path: &Path, value: &Value) -> Result<(), String> {
+    let formatted = serde_json::to_string_pretty(value)
+        .map_err(|e| format!("Failed to format {}: {e}", path.display()))?;
+    atomic_write_string(path, &formatted)
 }
 
 pub fn atomic_write_string(path: &Path, content: &str) -> Result<(), String> {
@@ -396,7 +453,12 @@ fn expand_tilde(input: &str) -> PathBuf {
 }
 
 fn migrate_portable_data(from_dir: &Path, to_dir: &Path) -> Result<(), String> {
-    for filename in ["practice.json", "tab-library.json", "audio-prefs.json"] {
+    for filename in [
+        "practice.json",
+        "studies.json",
+        "tab-library.json",
+        "audio-prefs.json",
+    ] {
         let src = from_dir.join(filename);
         let dst = to_dir.join(filename);
         if src.is_file() && !dst.exists() {
@@ -482,6 +544,50 @@ mod tests {
     }
 
     #[test]
+    fn studies_are_portable_and_survive_compact_autosaves_and_explicit_restores() {
+        let root = temp_test_dir("study-storage");
+        let dir = root.join("data");
+        let storage = DesktopStorage::new(root.join("config"), dir.clone(), false).unwrap();
+        let records = serde_json::json!([
+            { "id": "study-a", "revision": "r1", "value": { "title": "Section A" } },
+            { "id": "study-a", "revision": "r2", "value": null }
+        ]);
+        let initial = serde_json::json!({ "version": 2, "studies": records });
+        storage
+            .write_document("practice", &initial.to_string())
+            .unwrap();
+        let compact = fs::read_to_string(dir.join("practice.json")).unwrap();
+        assert!(!compact.contains("studies"));
+        assert_eq!(storage.read_practice().unwrap(), Some(initial));
+        storage
+            .write_document("practice", r#"{"version":2,"bpmLogs":[]}"#)
+            .unwrap();
+        assert_eq!(
+            storage.read_practice().unwrap().unwrap()["studies"],
+            records
+        );
+        let target = root.join("moved");
+        storage
+            .set_custom_data_dir(Some(target.to_string_lossy().to_string()), true)
+            .unwrap();
+        assert!(target.join("studies.json").is_file());
+        assert_eq!(
+            storage.read_practice().unwrap().unwrap()["studies"],
+            records
+        );
+        storage
+            .write_document("practice", r#"{"version":2,"studies":[]}"#)
+            .unwrap();
+        assert_eq!(
+            storage.read_practice().unwrap().unwrap()["studies"],
+            serde_json::json!([])
+        );
+        fs::write(target.join("studies.json"), "bad json").unwrap();
+        assert!(storage.read_practice().is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn writes_reads_and_migrates_portable_desktop_documents() {
         let root = temp_test_dir("roundtrip");
         let config_dir = root.join("config");
@@ -504,7 +610,7 @@ mod tests {
                 .read_document("practice")
                 .unwrap()
                 .unwrap()
-                .contains("\"version\": 2")
+                .contains("\"version\":2")
         );
         assert!(storage.write_document("../escape", "{}").is_err());
 

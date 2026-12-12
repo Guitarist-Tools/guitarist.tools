@@ -26,16 +26,20 @@ function transposePc(pc: number, semitones: number): number {
   return ((pc + semitones) % 12 + 12) % 12;
 }
 
+export function transposeChordSpec(spec: ChordSpec, semitones: number): ChordSpec {
+  return {
+    ...spec,
+    rootPc: transposePc(spec.rootPc, semitones),
+    ...(spec.bassPc !== undefined && { bassPc: transposePc(spec.bassPc, semitones) }),
+    ...(spec.lower && { lower: { ...spec.lower, rootPc: transposePc(spec.lower.rootPc, semitones) } }),
+  };
+}
+
 function transposeHarmony(chord: SequenceChord, semitones: number): SequenceChord {
   const { spec, overlay } = chord;
   return {
     ...chord,
-    spec: {
-      ...spec,
-      rootPc: transposePc(spec.rootPc, semitones),
-      ...(spec.bassPc !== undefined && { bassPc: transposePc(spec.bassPc, semitones) }),
-      ...(spec.lower && { lower: { ...spec.lower, rootPc: transposePc(spec.lower.rootPc, semitones) } }),
-    },
+    spec: transposeChordSpec(spec, semitones),
     overlay: overlay && { ...overlay, parentRootPc: transposePc(overlay.parentRootPc, semitones) },
   };
 }
@@ -174,6 +178,13 @@ function keepPosition(
   });
 }
 
+/** Same-string shifts, nearest requested register first. */
+export function shapeOffsets(semitones: number, numFrets: number) {
+  return Array.from({ length: numFrets * 2 + 1 }, (_, i) => i - numFrets)
+    .filter((offset) => (offset - semitones) % 12 === 0)
+    .sort((a, b) => Math.abs(a - semitones) - Math.abs(b - semitones));
+}
+
 /** Transpose a whole draft. Shape mode fails atomically when a grip has no playable translation. */
 export function transposeSequence(
   sequence: ChordSequence,
@@ -185,9 +196,7 @@ export function transposeSequence(
   if (!Number.isSafeInteger(semitones)) return null;
   if (!semitones) return sequence;
   const { tuning } = sequence;
-  const offsets = Array.from({ length: numFrets * 2 + 1 }, (_, i) => i - numFrets)
-    .filter((offset) => (offset - semitones) % 12 === 0)
-    .sort((a, b) => Math.abs(a - semitones) - Math.abs(b - semitones));
+  const offsets = shapeOffsets(semitones, numFrets);
   const steps = sequence.chords.map((original) => {
     const chord = transposeHarmony(original, semitones);
     const frets = original.frets;

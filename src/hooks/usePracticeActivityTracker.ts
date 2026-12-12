@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
+import { exerciseTab, type ExerciseDefinition } from '../domain/exerciseLibrary';
 import type { InstrumentFamily } from '../domain/modes/types';
 import {
   MIN_PRACTICE_CAPTURE_SEC,
@@ -8,6 +9,9 @@ import {
   type PracticeSourceKind,
 } from '../domain/practiceActivity';
 import { usePractice } from '../state/store';
+
+export type ExerciseActivityIdentity = Pick<ExerciseDefinition, 'id' | 'trainer' | 'title'>;
+export const ExerciseIdentity = createContext<ExerciseActivityIdentity | undefined>(undefined);
 
 export interface WorkoutContext {
   readonly workoutId: string;
@@ -78,6 +82,7 @@ export function hasCapturablePractice(
     if ((metrics.attempts ?? 0) >= 3) return true;
     if ((metrics.hits ?? 0) >= 3) return true;
     if ((metrics.completedCycles ?? 0) >= 1) return true;
+    if (metrics.harmonicSummary?.positions.some(({ tones }) => tones.length)) return true;
   }
   return false;
 }
@@ -120,16 +125,40 @@ function makeActivityId(): string {
 }
 
 /**
+ * Keep built-in variant IDs intact. A duplicate has one history across edits,
+ * even when the user changes the underlying pattern or position.
+ */
+export function identifyExercise(
+  spec: PracticeActivitySpec | null, definition?: ExerciseActivityIdentity,
+): PracticeActivitySpec | null {
+  if (!definition || spec?.source !== 'exercise' || spec.exerciseType !== exerciseTab(definition.trainer)) return spec;
+  if (definition.id === definition.trainer) {
+    return definition.trainer === 'gallop-sync'
+      ? { ...spec, subtitle: definition.title }
+      : { ...spec, title: definition.title };
+  }
+  return {
+    ...spec,
+    title: definition.title,
+    subtitle: definition.trainer === 'gallop-sync' ? spec.title : spec.subtitle,
+    itemId: `exercise:${spec.exerciseType}:${definition.id}`,
+    route: `/exercises?tab=${definition.id}`,
+  };
+}
+
+/**
  * Automatically tracks active practice time and performance metrics for any exercise, tab, song,
  * or workout block. Flushes periodically while active, on pause, on item switch, and on unmount.
  */
 export function usePracticeActivityTracker({
   isActive,
-  spec,
+  spec: originalSpec,
   getMetrics,
   sessionKey,
   onSessionReset,
 }: PracticeActivityTrackerOptions): void {
+  const definition = useContext(ExerciseIdentity);
+  const spec = identifyExercise(originalSpec, definition);
   const { data, upsertPracticeActivity } = usePractice();
   const activeInstrument: InstrumentFamily = data.workspaceMode?.instrument ?? 'guitar';
 
@@ -139,12 +168,20 @@ export function usePracticeActivityTracker({
   const getMetricsRef = useRef(getMetrics);
   const upsertRef = useRef(upsertPracticeActivity);
   const onSessionResetRef = useRef(onSessionReset);
-  const isActiveRef = useRef(isActive);
   const lastTickMsRef = useRef<number | null>(null);
 
-  const effectiveKey = spec ? (sessionKey ?? spec.itemId) : null;
+  // A copy shares one history, but each change to its musical material still starts a new run.
+  const effectiveKey = originalSpec ? `${definition?.id ?? ''}:${sessionKey ?? originalSpec.itemId}` : null;
 
-  const flushCurrent = (nowMs = Date.now()) => {
+  // Include the last partial tick on a switch or pause. Never rewrite a
+  // paused entry on a later unmount with a new end time or reset metrics.
+  const updateActiveTime = (nowMs: number, flush: boolean) => {
+    const lastTick = lastTickMsRef.current;
+    if (lastTick === null) return;
+    stateRef.current.activeSec += Math.min(MAX_TICK_DELTA_SEC, Math.max(0, (nowMs - lastTick) / 1000));
+    lastTickMsRef.current = nowMs;
+    if (!flush && stateRef.current.activeSec - stateRef.current.lastFlushedSec < PERIODIC_FLUSH_INTERVAL_SEC) return;
+
     const entry = buildTrackedActivityEntry(
       stateRef.current,
       specRef.current,
@@ -163,7 +200,7 @@ export function usePracticeActivityTracker({
   useEffect(() => {
     const prevKey = stateRef.current.sessionKey;
     if (prevKey !== null && prevKey !== effectiveKey) {
-      flushCurrent();
+      updateActiveTime(Date.now(), true);
       stateRef.current = createTrackerState();
       lastTickMsRef.current = null;
       onSessionResetRef.current?.();
@@ -182,20 +219,14 @@ export function usePracticeActivityTracker({
 
   // Handle active/paused transitions and 1-second active accumulation loop
   useEffect(() => {
-    const wasActive = isActiveRef.current;
-    isActiveRef.current = isActive;
     const nowMs = Date.now();
 
     if (!isActive || effectiveKey === null) {
-      if (wasActive && lastTickMsRef.current !== null) {
-        const delta = Math.min(MAX_TICK_DELTA_SEC, Math.max(0, (nowMs - lastTickMsRef.current) / 1000));
-        stateRef.current.activeSec += delta;
+      if (lastTickMsRef.current !== null) {
+        stateRef.current.lastPausedAtMs = nowMs;
+        updateActiveTime(nowMs, true);
       }
       lastTickMsRef.current = null;
-      if (wasActive) {
-        stateRef.current.lastPausedAtMs = nowMs;
-        flushCurrent(nowMs);
-      }
       return;
     }
 
@@ -215,17 +246,7 @@ export function usePracticeActivityTracker({
     st.lastPausedAtMs = null;
     lastTickMsRef.current = nowMs;
 
-    const timer = window.setInterval(() => {
-      const tickNow = Date.now();
-      const prevTick = lastTickMsRef.current ?? tickNow;
-      lastTickMsRef.current = tickNow;
-      const delta = Math.min(MAX_TICK_DELTA_SEC, Math.max(0, (tickNow - prevTick) / 1000));
-      stateRef.current.activeSec += delta;
-
-      if (stateRef.current.activeSec - stateRef.current.lastFlushedSec >= PERIODIC_FLUSH_INTERVAL_SEC) {
-        flushCurrent(tickNow);
-      }
-    }, 1000);
+    const timer = window.setInterval(() => updateActiveTime(Date.now(), false), 1000);
 
     return () => {
       window.clearInterval(timer);
@@ -234,15 +255,7 @@ export function usePracticeActivityTracker({
 
   // Flush cleanly on pagehide and unmount so no active practice is ever lost
   useEffect(() => {
-    const handlePageHide = () => {
-      const nowMs = Date.now();
-      if (isActiveRef.current && lastTickMsRef.current !== null) {
-        const delta = Math.min(MAX_TICK_DELTA_SEC, Math.max(0, (nowMs - lastTickMsRef.current) / 1000));
-        stateRef.current.activeSec += delta;
-        lastTickMsRef.current = nowMs;
-      }
-      flushCurrent(nowMs);
-    };
+    const handlePageHide = () => updateActiveTime(Date.now(), true);
 
     window.addEventListener('pagehide', handlePageHide);
     return () => {

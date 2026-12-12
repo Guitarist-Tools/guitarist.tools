@@ -178,6 +178,8 @@ export function MobileTabPlaybackPanel(
               }}
               aria-label="Measure time signature"
             >
+              {!TIME_SIGNATURES.some(ts => ts.value === currentTimeSig) &&
+                <option value={currentTimeSig}>{currentTimeSig}</option>}
               {TIME_SIGNATURES.map((ts) => (
                 <option key={ts.value} value={ts.value}>
                   {ts.value}

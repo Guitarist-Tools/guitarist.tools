@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_ADVANCED_HEATMAP } from '../domain/advancedHeatmap';
+import { createLinkedBlock } from '../domain/linkedWorkouts';
 import { resolveWorkspaceMode } from '../domain/modes/specs';
 import { getWorkoutExactDurationMin } from '../domain/routineStats';
 import { createEmptyBar } from '../domain/tabBuilder';
 import type { TabBar } from '../domain/tabModel';
 import { DEFAULT_BASS_TUNING_CONFIG, DEFAULT_GUITAR_TUNING_CONFIG } from '../domain/tuning';
+import { createInitialPracticeData } from '../state/storage';
 import type { TrackJobRecord } from '../tracks/types';
 import type { McpLibrary } from './library';
 import { getMcpRoutineId, prepareMcpRoutine, prepareMcpRoutineEdit } from './routine';
+import { handleTool } from './tools';
 
 const sourceBars: TabBar[] = Array.from({ length: 6 }, (_, index) => ({
   ...createEmptyBar(index, 7, 28),
@@ -65,7 +69,7 @@ const library: McpLibrary = {
   songsStatus: 'available',
 };
 const context = {
-  mode: resolveWorkspaceMode({ instrument: 'guitar', profile: 'advanced' }, DEFAULT_GUITAR_TUNING_CONFIG),
+  mode: resolveWorkspaceMode({ instrument: 'guitar', profile: 'classic' }, DEFAULT_GUITAR_TUNING_CONFIG),
   tuning: DEFAULT_GUITAR_TUNING_CONFIG,
   library,
 };
@@ -161,6 +165,51 @@ describe('MCP routine edits', () => {
     expect(edited.deletedBlockIds).toEqual({ [legato!.id]: edited.updatedAt });
     expect(edited.updatedAt > current.updatedAt).toBe(true);
     expect(() => prepareMcpRoutineEdit(edit, edited, context)).toThrow(/routine has changed/);
+  });
+
+  it('reports library links and accepts only workout timing changes on linked exercises', async () => {
+    const linked = createLinkedBlock({
+      id: 'custom-verse', title: 'Verse', cues: 'Relax.', trainer: 'gallop-sync', settings: { patternId: 'gallop' },
+    });
+    const current = { ...prepareMcpRoutine(request, context), blocks: [linked] };
+    const data = { ...createInitialPracticeData(), customWorkouts: [current] };
+    const details = await handleTool({
+      id: 'read', tool: 'get_routines', arguments: { routineId: current.id },
+    }, {
+      data, mode: context.mode, persistPracticeChange: async (apply) => apply(data),
+      openRoutine: async () => false, editingBlock: () => undefined,
+    });
+    expect(details).toMatchObject({ ok: true, data: { blocks: [{ libraryExerciseId: 'custom-verse' }] } });
+    const edit = (patch: Record<string, unknown>) => prepareMcpRoutineEdit({
+      routineId: current.id, expectedUpdatedAt: current.updatedAt, blocks: [{ blockId: linked.id, ...patch }],
+    }, current, context);
+    for (const patch of [{ title: 'Chorus' }, { cues: [] }, { settings: { patternId: 'reverse-gallop' } }]) {
+      expect(() => edit(patch)).toThrow(/Block 1: .*Configure → Unlink/);
+    }
+    expect(edit({ title: linked.title, cues: linked.cues, bpm: 93, durationMin: 2.5 }).blocks[0]).toMatchObject({
+      libraryExerciseId: linked.libraryExerciseId, defaultBpm: 93, durationMin: 2.5,
+      widget: { type: 'gallop', patternId: 'gallop', bpm: 93 },
+    });
+  });
+
+  it('protects detached advanced Heatmaps and still edits legacy keys and scales', () => {
+    const heatmap = createLinkedBlock({
+      id: 'scale-heatmap', title: 'Scale Heatmap', cues: '', trainer: 'scale-heatmap',
+      settings: { ...DEFAULT_ADVANCED_HEATMAP, family: 'melodic-minor', positionMask: 'horizontal' },
+    });
+    const detached = { ...heatmap, libraryExerciseId: undefined };
+    const current = { ...prepareMcpRoutine(request, context), blocks: [detached] };
+    const edit = { routineId: current.id, expectedUpdatedAt: current.updatedAt };
+    const settings = { keyIndex: 3, scaleType: 'dorian' };
+    const changeScale = { ...edit, blocks: [{ blockId: detached.id, settings }] };
+    expect(() => prepareMcpRoutineEdit(changeScale, current, context)).toThrow(/advanced settings.*Configure/);
+    const tempo = { ...edit, blocks: [{ blockId: detached.id, bpm: 112 }] };
+    const updated = prepareMcpRoutineEdit(tempo, current, context);
+    expect(updated.blocks[0]).toMatchObject({ defaultBpm: 112, widget: detached.widget });
+
+    const legacy = { ...detached, widget: { type: 'scale-heatmap' as const, keyIndex: 0, scaleType: 'minor' as const } };
+    const edited = prepareMcpRoutineEdit(changeScale, { ...current, blocks: [legacy] }, context);
+    expect(edited.blocks[0]?.widget).toMatchObject(settings);
   });
 
   it('keeps legacy blocks intact and validates edits against the current block IDs', () => {

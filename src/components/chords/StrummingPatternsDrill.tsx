@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { formatEighthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import { getSharedAudioContext } from '../../audio/audioContext';
@@ -85,7 +85,7 @@ function describeStrumAction(action: StrumAction): string {
  * - Chord progression (cycle through open or barre progressions)
  * All modes include top 12 popular strumming patterns, real-time onset grading, and Auto-Speed Ramp.
  */
-export function StrummingPatternsDrill() {
+export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: WorkoutContext } = {}) {
   const { data, updateExercisePrefs } = usePractice();
   const saved = data.exercisePrefs.strumming;
   const tuning = data.guitarTuning;
@@ -653,6 +653,7 @@ export function StrummingPatternsDrill() {
   const passNoun = practiceMode === 'progression' ? 'loops' : 'bars';
   const strumSpec = useMemo(
     () => ({
+      ...workoutContext,
       source: 'exercise' as const,
       category: 'chords' as const,
       itemId: `exercise:strumming:${pattern.id}`,
@@ -661,13 +662,13 @@ export function StrummingPatternsDrill() {
       exerciseType: 'strumming',
       route: '/exercises?tab=strumming',
     }),
-    [pattern.id, pattern.name],
+    [workoutContext, pattern.id, pattern.name],
   );
 
   usePracticeActivityTracker({
     isActive: isRunning,
     spec: strumSpec,
-    sessionKey: `${strumSpec.itemId}:${practiceMode}`,
+    sessionKey: `${strumSpec.itemId}:${practiceMode}:${chordStyle}:${singleChordId}:${progressionId}`,
     onSessionReset: () => {
       sessionBarAccuraciesRef.current = [];
       telemetryRef.current.reset(0);

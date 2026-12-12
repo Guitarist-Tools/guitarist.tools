@@ -1,0 +1,55 @@
+@layer components {
+  .metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .row, .details, .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .row {
+    border-block-start: 1px solid var(--border-subtle);
+    padding-block: var(--space-3);
+    gap: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .name {
+    display: grid;
+    flex: 1 1 14rem;
+    gap: var(--space-1);
+    overflow-wrap: anywhere;
+  }
+
+  .name span {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .details {
+    gap: var(--space-4);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .actions {
+    margin-inline-start: auto;
+  }
+
+  @media (max-width: 660px) {
+    .metrics {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .name { flex-basis: 100%; }
+    .details { gap: var(--space-2); }
+  }
+}

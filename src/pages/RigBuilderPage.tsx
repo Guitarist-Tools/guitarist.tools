@@ -706,7 +706,7 @@ export default function RigBuilderPage() {
                   type="text"
                   value={rigNameDraft}
                   data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig') || undefined}
-                  placeholder="e.g. Thrash Rhythm 5150, Texas Blues…"
+                  placeholder={mode.state.profile === 'advanced' ? t('rig.rigName') : 'e.g. Thrash Rhythm 5150, Texas Blues…'}
                   onChange={(e) => setRigNameDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {

@@ -11,6 +11,8 @@ const MASTERY_LABELS: ExerciseMasteryLabels = {
   masteryLabel: 'Mastery',
   cleanCeiling: 'Clean ceiling',
   avgAccuracy: 'Avg Accuracy',
+  coverage: 'Neck Coverage',
+  scaleDegrees: 'Scale degrees',
   bestBpm: 'Best BPM',
   runSingularLabel: 'run',
   runsLabel: 'runs',
@@ -22,6 +24,8 @@ const MASTERY_LABELS: ExerciseMasteryLabels = {
   trendDeclining: 'Dipping',
   exerciseLabels: {
     'gallop-sync': 'Gallop & Rhythm Sync',
+    'guide-tones': 'Guide Tones Through Changes',
+    'rhythmic-displacement': 'Rhythmic Displacement',
     'call-response': 'Call & Response',
     'open-chords': 'Open Chords',
     'barre-chords': 'Barre Chords',

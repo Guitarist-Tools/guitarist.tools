@@ -6,9 +6,9 @@ import {
   computeUnifiedStreaks,
   getUnifiedWeeklyMinutes,
 } from '../domain/statisticsAnalytics';
+import { formatBlockSummary } from '../domain/linkedWorkouts';
 import { createStarterBassRoutine } from '../domain/bassCatalog';
 import {
-  formatWidgetSummary,
   getWidgetBadgeLabel,
   resolveBlockWidget,
 } from '../domain/routineWidgets';
@@ -39,7 +39,7 @@ function RoutineBlockList({
     <ol className={styles.blockList}>
       {workout.blocks.map((block, index) => {
         const widget = resolveBlockWidget(block);
-        const summary = `${block.durationMin}m · ${formatWidgetSummary(block)}`;
+        const summary = `${block.durationMin}m · ${formatBlockSummary(block, t)}`;
 
         if (isPhone) {
           return (
@@ -64,7 +64,7 @@ function RoutineBlockList({
               <div className={styles.blockTitle}>{block.title}</div>
               <div className={`${styles.blockMeta} mono-tabular`}>{summary}</div>
             </div>
-            <Badge tone="accent">{getWidgetBadgeLabel(widget, block)}</Badge>
+            <Badge tone="accent">{getWidgetBadgeLabel(widget, block, t)}</Badge>
             <Button
               variant="ghost"
               size="sm"
@@ -90,7 +90,8 @@ export default function TodayPage() {
   const editButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const runButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const { data, setActiveTodayWorkout, upsertCustomWorkout } = usePractice();
-  const activeInstrument = useWorkspaceMode().instrument.id;
+  const mode = useWorkspaceMode();
+  const activeInstrument = mode.instrument.id;
   const navigate = useNavigate();
 
   const todayWorkout = useMemo(
@@ -107,11 +108,13 @@ export default function TodayPage() {
   const weeklyMin = useMemo(() => getUnifiedWeeklyMinutes(data), [data]);
   const savedHistory = useMemo(
     () =>
-      [...filterWorkoutsByInstrument(data.customWorkouts, activeInstrument)].sort((a, b) =>
+      [...filterWorkoutsByInstrument(data.customWorkouts, activeInstrument, mode.profile.id)].sort((a, b) =>
         (b.updatedAt || '').localeCompare(a.updatedAt || ''),
       ),
-    [data.customWorkouts, activeInstrument],
+    [data.customWorkouts, activeInstrument, mode.profile.id],
   );
+
+  const offerBassStarter = activeInstrument === 'bass' && mode.profile.id === 'classic';
 
   const bindEditButtonRef = (id: string) => (el: HTMLButtonElement | null) => {
     if (el) editButtonRefs.current.set(id, el);
@@ -160,7 +163,6 @@ export default function TodayPage() {
 
   const todayHasBlocks = (todayWorkout?.blocks.length ?? 0) > 0;
   const todayPlayCount = todayStats?.playCount ?? 0;
-  const isBass = activeInstrument === 'bass';
 
   const historyBody =
     savedHistory.length > 0 ? (
@@ -356,7 +358,7 @@ export default function TodayPage() {
               <p className={styles.subtitle}>{t('today.emptySub')}</p>
             </div>
             <div className={styles.heroActions}>
-              {isBass && (
+              {offerBassStarter && (
                 <Button
                   variant="primary"
                   size="lg"
@@ -368,10 +370,10 @@ export default function TodayPage() {
                 </Button>
               )}
               <Button
-                variant={isBass ? 'secondary' : 'primary'}
+                variant={offerBassStarter ? 'secondary' : 'primary'}
                 size="lg"
                 icon="add"
-                className={isBass ? undefined : styles.startPrimaryBtn}
+                className={offerBassStarter ? undefined : styles.startPrimaryBtn}
                 onClick={() => navigate('/workouts?new=1')}
               >
                 {t('today.createRoutine')}

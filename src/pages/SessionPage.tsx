@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Subdivision, Workout, WorkoutBlock } from '../domain/types';
 import { SONG_MAP } from '../data/songs';
@@ -428,9 +428,15 @@ function SessionRunner({
   const [startedAtMs] = useState<number>(() => Date.now());
   const [finishedSummary, setFinishedSummary] = useState<{ elapsedMin: number; completedCount: number } | null>(null);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const stepStripRef = useRef<HTMLElement | null>(null);
 
   const safeStepIndex = Math.max(0, Math.min(workout.blocks.length - 1, stepIndex));
   const activeBlock = workout.blocks[safeStepIndex]!;
+
+  useEffect(() => {
+    const activePill = stepStripRef.current?.querySelector<HTMLElement>('[aria-current="step"]');
+    activePill?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [safeStepIndex]);
 
   const workoutContext = useMemo<WorkoutContext>(
     () => ({ workoutId: workout.id, workoutName: workout.name }),
@@ -501,9 +507,15 @@ function SessionRunner({
     );
   }
 
+  const hasMultipleSteps = workout.blocks.length > 1;
+
   return (
     <div className={styles.page}>
-      <header className={styles.topBar}>
+      <header
+        className={styles.topBar}
+        data-has-steps={hasMultipleSteps ? 'true' : undefined}
+        data-testid="session-header"
+      >
         <div className={styles.topLeft}>
           <Button
             variant="ghost"
@@ -519,7 +531,7 @@ function SessionRunner({
           >
             {t('session.exit')}
           </Button>
-          <div>
+          <div className={hasMultipleSteps ? styles.headingWrapWithSteps : styles.headingWrap}>
             <div className={styles.workoutKicker}>{workout.name}</div>
             <h1 className={styles.blockHeading}>{activeBlock.title}</h1>
           </div>
@@ -534,7 +546,8 @@ function SessionRunner({
               variant={wakeLock.isActive ? 'primary' : 'secondary'}
               size="sm"
               icon={wakeLock.isActive ? 'visibility' : 'bedtime'}
-              style={{ minInlineSize: '7.5rem' }}
+              className={styles.wakeLockBtn}
+              data-testid="session-wake-lock"
               onClick={wakeLock.toggle}
               aria-label={wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
               title={t('session.wakeLock')}
@@ -545,27 +558,28 @@ function SessionRunner({
             </Button>
           )}
         </div>
-      </header>
 
-      {workout.blocks.length > 1 && (
-        <nav className={styles.stepStrip} aria-label="Workout exercises">
-          {workout.blocks.map((blk, idx) => {
-            const isCurrent = idx === safeStepIndex;
-            const isDone = completedIds.has(blk.id);
-            return (
-              <button
-                key={blk.id}
-                type="button"
-                aria-current={isCurrent ? 'step' : undefined}
-                className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
-                onClick={() => setStepIndex(idx)}
-              >
-                <span className="mono-tabular">{idx + 1}.</span> {blk.title}
-              </button>
-            );
-          })}
-        </nav>
-      )}
+        {hasMultipleSteps && (
+          <nav ref={stepStripRef} className={styles.stepStrip} aria-label="Workout exercises">
+            {workout.blocks.map((blk, idx) => {
+              const isCurrent = idx === safeStepIndex;
+              const isDone = completedIds.has(blk.id);
+              return (
+                <button
+                  key={blk.id}
+                  type="button"
+                  aria-current={isCurrent ? 'step' : undefined}
+                  className={`${styles.stepPill} ${isCurrent ? styles.stepCurrent : ''} ${isDone ? styles.stepDone : ''}`}
+                  onClick={() => setStepIndex(idx)}
+                >
+                  <span className={`${styles.stepIndex} mono-tabular`}>{idx + 1}.</span>
+                  <span className={styles.stepTitle}>{blk.title}</span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
+      </header>
 
       <ActiveBlockRunner
         key={`${safeStepIndex}:${activeBlock.id}`}

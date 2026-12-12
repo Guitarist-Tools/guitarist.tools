@@ -264,7 +264,8 @@ mod ios_session {
     }
 
     /// Ensures the iOS audio session is in a record-capable category (`PlayAndRecord`) and active
-    /// without downgrading an already-running `PlayAndRecord` + `Measurement` session.
+    /// without downgrading an already-running `PlayAndRecord` + `Measurement` session or firing
+    /// spurious `AVAudioSessionRouteChangeNotification` events when already active.
     unsafe fn ensure_record_capable_session(session: &AVAudioSession) -> Result<(), String> {
         // SAFETY: Reading `AVAudioSession.category` and setting category/active are thread-safe
         // AVFAudio APIs.
@@ -296,9 +297,15 @@ mod ios_session {
                 }
             }
 
-            session
-                .setActive_error(true)
-                .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
+            let needs_activation = !already_record_capable
+                || session
+                    .availableInputs()
+                    .is_none_or(|inputs| inputs.count() == 0);
+            if needs_activation {
+                session
+                    .setActive_error(true)
+                    .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
+            }
             Ok(())
         }
     }
@@ -331,38 +338,57 @@ mod ios_session {
                 .ok_or_else(|| "AVAudioSessionCategoryPlayAndRecord unavailable".to_string())?;
             let mode = AVAudioSessionModeMeasurement
                 .ok_or_else(|| "AVAudioSessionModeMeasurement unavailable".to_string())?;
+            let desired_opts = play_and_record_options();
+            let already_configured = session.category().to_string() == category.to_string()
+                && session.mode().to_string() == mode.to_string()
+                && session.categoryOptions() == desired_opts;
 
-            // Release any stale startup session lock before reconfiguring category/buffer;
-            // safely ignored if another client is actively playing.
-            let _ = session.setActive_error(false);
+            if !already_configured {
+                // Release any stale startup session lock before switching category/mode;
+                // safely ignored if another client is actively playing.
+                let _ = session.setActive_error(false);
 
-            if session
-                .setCategory_mode_options_error(category, mode, play_and_record_options())
-                .is_err()
-            {
-                let fallback_mode = AVAudioSessionModeDefault.unwrap_or(mode);
-                let fallback_opts = AVAudioSessionCategoryOptions::DefaultToSpeaker
-                    | AVAudioSessionCategoryOptions::MixWithOthers;
+                if session
+                    .setCategory_mode_options_error(category, mode, desired_opts)
+                    .is_err()
+                {
+                    let fallback_mode = AVAudioSessionModeDefault.unwrap_or(mode);
+                    let fallback_opts = AVAudioSessionCategoryOptions::DefaultToSpeaker
+                        | AVAudioSessionCategoryOptions::MixWithOthers;
+                    session
+                        .setCategory_mode_options_error(category, fallback_mode, fallback_opts)
+                        .map_err(|e| {
+                            format!("Failed to set iOS AVAudioSession category/mode: {e}")
+                        })?;
+                }
+
+                // Activate BEFORE querying `availableInputs()` / calling `setPreferredInput:` so
+                // iOS populates connected USB class-compliant audio inputs (e.g. iRig USB, AM4).
                 session
-                    .setCategory_mode_options_error(category, fallback_mode, fallback_opts)
-                    .map_err(|e| format!("Failed to set iOS AVAudioSession category/mode: {e}"))?;
+                    .setActive_error(true)
+                    .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
+            } else if session
+                .availableInputs()
+                .is_none_or(|inputs| inputs.count() == 0)
+            {
+                session
+                    .setActive_error(true)
+                    .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
             }
-
-            // Activate BEFORE querying `availableInputs()` / calling `setPreferredInput:` so iOS
-            // populates connected USB class-compliant audio inputs (e.g. iRig USB, AM4).
-            session
-                .setActive_error(true)
-                .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
 
             select_preferred_input(&session, cfg.preferred_input_name);
 
-            // Re-assert preferred rate & I/O buffer AFTER route selection and activation so
-            // USB-C / Lightning interfaces commit the requested 32–64 frame hardware buffer.
+            // Re-assert preferred rate & I/O buffer only when they actually differ so redundant
+            // re-opens never churn `AVAudioSessionRouteChangeNotification`.
             let target_sr = f64::from(cfg.sample_rate.clamp(44_100, 96_000));
             let target_duration =
                 preferred_io_buffer_duration_secs(cfg.buffer_frames, cfg.sample_rate);
-            let _ = session.setPreferredSampleRate_error(target_sr);
-            let _ = session.setPreferredIOBufferDuration_error(target_duration);
+            if (session.sampleRate() - target_sr).abs() > 1.0 {
+                let _ = session.setPreferredSampleRate_error(target_sr);
+            }
+            if (session.IOBufferDuration() - target_duration).abs() > 0.000_25 {
+                let _ = session.setPreferredIOBufferDuration_error(target_duration);
+            }
 
             Ok(read_telemetry(&session))
         }
@@ -395,6 +421,25 @@ mod ios_session {
         if let Some(target_idx) = choose_ios_preferred_input_index(&descriptors, requested)
             && let Some(port) = inputs.iter().nth(target_idx)
         {
+            // Skip redundant `setPreferredInput` calls when the target port is already pinned
+            // and active so we don't fire unnecessary `AVAudioSessionRouteChangeNotification`s.
+            // SAFETY: Reading `preferredInput`, `currentRoute`, and port `UID` is thread-safe.
+            let target_uid = unsafe { port.UID().to_string() };
+            let already_preferred = unsafe {
+                session
+                    .preferredInput()
+                    .is_some_and(|cur| cur.UID().to_string() == target_uid)
+            };
+            let already_active = unsafe {
+                session
+                    .currentRoute()
+                    .inputs()
+                    .iter()
+                    .any(|cur| cur.UID().to_string() == target_uid)
+            };
+            if already_preferred && already_active {
+                return;
+            }
             // SAFETY: Setting preferred input to an element returned by `availableInputs()`.
             let _ = unsafe { session.setPreferredInput_error(Some(&port)) };
         }

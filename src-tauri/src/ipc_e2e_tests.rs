@@ -59,10 +59,11 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
             .expect("test DesktopStorage should initialize in temp dir"),
     );
 
+    let live_rig = Arc::new(LiveRigEngine::new());
     let app = mock_builder()
         .manage(storage)
-        .manage(Arc::new(CoreAudioEngine::new()))
-        .manage(Arc::new(LiveRigEngine::new()))
+        .manage(Arc::new(CoreAudioEngine::new(Arc::clone(&live_rig))))
+        .manage(live_rig)
         .manage(Arc::new(TracksEngineManager::new()))
         .manage(Arc::new(JamEngineManager::new()))
         .manage(Arc::new(DroppedFilesAllowlist::new()))

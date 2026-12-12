@@ -226,6 +226,7 @@ export interface EngineStartConfig {
   soundType: string;
   fineTrimMs: number;
   clickSubdivision?: ClickSubdivision;
+  clickPulses?: number[];
   pitchWindowMs?: number;
   minPitchHz?: number;
   onsetProfile?: 'guitar' | 'bass';
@@ -240,6 +241,7 @@ export interface EngineParamPatch {
   soundType?: string;
   fineTrimMs?: number;
   clickSubdivision?: ClickSubdivision;
+  clickPulses?: number[];
   pitchWindowMs?: number;
   minPitchHz?: number;
   onsetProfile?: 'guitar' | 'bass';

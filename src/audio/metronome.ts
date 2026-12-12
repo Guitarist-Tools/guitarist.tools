@@ -21,6 +21,7 @@ export interface MetronomeTickInfo {
 }
 
 export interface MetronomeStepInfo {
+  ticksPerBeat: number;
   tick: number;
   barIndex: number;
   audioTime: number;
@@ -220,6 +221,7 @@ export class MetronomeEngine {
     const beats = this.studio ? this.studio.barTicks / this.studio.ticksPerTempoBeat : this.beatsPerBar;
     const barDurationSec = (60 / this.tempo) * beats;
     this.onStep?.({
+      ticksPerBeat: this.studio?.ticksPerTempoBeat ?? TICKS_PER_BEAT,
       tick,
       barIndex: this.barIndex,
       audioTime,

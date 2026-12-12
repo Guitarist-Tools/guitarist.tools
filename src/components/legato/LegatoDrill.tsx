@@ -51,6 +51,7 @@ const INITIAL_PROGRESS: LegatoProgressSnapshot = {
 async function playLegatoStepNote(
   step: LegatoStep,
   instrument: InstrumentFamily = 'guitar',
+  signal?: AbortSignal,
 ): Promise<void> {
   const ctx = getSharedAudioContext();
   if (ctx.state === 'suspended') await ctx.resume();
@@ -77,11 +78,13 @@ async function playLegatoStepNote(
       });
   }
 
+  if (signal?.aborted) return;
   const t0 = ctx.currentTime + 0.01;
   const lp = ctx.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.value = useBass ? 2400 : 4200;
   lp.connect(ctx.destination);
+  signal?.addEventListener('abort', () => lp.disconnect(), { once: true });
 
   const src = ctx.createBufferSource();
   src.buffer = buf;
@@ -114,12 +117,14 @@ async function playLegatoPreview(
   steps: readonly LegatoStep[],
   bpm: number,
   instrument: InstrumentFamily = 'guitar',
+  signal?: AbortSignal,
 ): Promise<void> {
   const ctx = getSharedAudioContext();
   if (ctx.state === 'suspended') await ctx.resume();
   const useBass = instrument === 'bass';
   const bank = useBass ? null : getGuitarDiSampleBank(ctx);
   if (bank) await bank.preload();
+  if (signal?.aborted) return;
 
   const stepSec = 60 / Math.max(30, bpm) / 4; // 16th-note pace
   const t0 = ctx.currentTime + 0.03;
@@ -127,6 +132,7 @@ async function playLegatoPreview(
   lp.type = 'lowpass';
   lp.frequency.value = useBass ? 2400 : 4200;
   lp.connect(ctx.destination);
+  signal?.addEventListener('abort', () => lp.disconnect(), { once: true });
 
   let activePrev: { env: GainNode; src: AudioBufferSourceNode } | null = null;
 
@@ -190,6 +196,7 @@ export interface LegatoDrillProps {
   readonly initialBaseFret?: number;
   readonly initialStringIndex?: number;
   readonly previewBpm?: number;
+  readonly beginPreview?: () => AbortSignal;
   readonly workoutContext?: WorkoutContext;
 }
 
@@ -203,6 +210,7 @@ export function LegatoDrill({
   initialBaseFret,
   initialStringIndex,
   previewBpm,
+  beginPreview,
   workoutContext,
 }: LegatoDrillProps = {}) {
   const { t } = useI18n();
@@ -375,7 +383,7 @@ export function LegatoDrill({
               variant="secondary"
               size="sm"
               icon="volume_up"
-              onClick={() => void playLegatoPreview(steps, previewBpm ?? spec.defaultBpm, activeInstrument)}
+              onClick={() => void playLegatoPreview(steps, previewBpm ?? spec.defaultBpm, activeInstrument, beginPreview?.())}
             >
               {t('drill.hearPattern')}
             </Button>
@@ -486,7 +494,7 @@ export function LegatoDrill({
           cursor={progress.cursor}
           repickedIndices={repickedSet}
           tuning={guitarTuning}
-          onPreviewStep={(step) => void playLegatoStepNote(step, activeInstrument)}
+          onPreviewStep={(step) => void playLegatoStepNote(step, activeInstrument, beginPreview?.())}
         />
 
         <p className={styles.tipText}>{spec.tip}</p>

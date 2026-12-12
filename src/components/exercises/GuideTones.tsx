@@ -1,3 +1,6 @@
+import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import { fourBeatPattern } from '../../audio/trainerPulse';
+import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { scheduleGuideChord } from '../../audio/guideToneBacking';
@@ -159,6 +162,8 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
     ? Math.round(Math.max(METRONOME_BPM_RANGE.min, Math.min(METRONOME_BPM_RANGE.max, bpm))) : 80);
   const [listening, setListening] = useState(false);
   const [backing, setBacking] = useState(false);
+  const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
+  const [pulseTick, setPulseTick] = useState<number>();
   const [playing, setPlaying] = useState(false);
   const [index, setIndex] = useState(-1);
   const [beat, setBeat] = useState(0);
@@ -217,7 +222,7 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
 
   const start = () => {
     const ctx = getSharedAudioContext();
-    const engine = new MetronomeEngine({ tempo, soundType: data.metronomeSound });
+    const engine = new MetronomeEngine({ tempo, soundType: clickPattern?.sound ?? data.metronomeSound });
     const bus = ctx.createGain();
     bus.gain.value = backing ? 1 : 0;
     bus.connect(ctx.destination);
@@ -234,7 +239,10 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
         scheduleGuideChord(ctx, bus, transposeChordSpec(chord.spec, value.transpose), audioTime, barDurationSec);
       }
     };
-    engine.onTick = ({ beatIndex }) => {
+    engine.setStudioPattern(fourBeatPattern(clickPattern));
+    engine.onTick = ({ beatIndex, studioTick, isBeat }) => {
+      setPulseTick(studioTick);
+      if (!isBeat) return;
       setBeat(beatIndex);
       if (beatIndex !== 0 || bar === 0) return;
       const next = (bar - 1) % targets.length;
@@ -303,6 +311,8 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
           <span>{pitch.isConnecting ? t('settings.models.connecting') : pitch.noteName ?? t('ui.listen')}</span>
         )}
       </div>
+      <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
+        disabled={playing} tick={playing ? pulseTick : undefined} />
       {pitch.error && (
         <div className={styles.row} role="alert">{pitch.error}<Button onClick={pitch.retry}>{t('common.retry')}</Button></div>
       )}

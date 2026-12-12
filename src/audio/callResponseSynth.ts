@@ -1,3 +1,5 @@
+import type { MetronomeMaterial } from '../domain/studyTypes';
+import { playTrainerPulses } from './trainerPulse';
 import type { InstrumentFamily } from '../domain/modes/types';
 import type { MetronomeSound } from '../domain/types';
 import { triggerMetronomeClick } from './clickSynth';
@@ -88,6 +90,7 @@ export function scheduleCallResponseCycle(opts: {
   includeCountIn: boolean;
   clickEnabled: boolean;
   clickSound: MetronomeSound;
+  clickPattern?: MetronomeMaterial;
   instrument?: InstrumentFamily;
 }): ScheduledCallResponseTimings {
   const {
@@ -155,22 +158,22 @@ export function scheduleCallResponseCycle(opts: {
     }
   }
 
-  // 2. Call phase: subtle quarter pulse (if click enabled) + guitar chug motif
-  const totalBeats = bars * 4;
-  if (clickEnabled) {
-    for (let b = 0; b < totalBeats; b++) {
-      triggerMetronomeClick(
-        ctx,
-        cycleBus,
-        callStartAudio + b * beatSec,
-        b % 4 === 0 ? 0.36 : 0.24,
-        clickSound,
-        b % 4 === 0,
-        true,
-      );
+  function pulsePhase(start: number, barOffset: number, volume: number) {
+    if (!clickEnabled) return;
+    if (opts.clickPattern) {
+      for (let bar = 0; bar < bars; bar++) {
+        playTrainerPulses(ctx, cycleBus, opts.clickPattern, 4, start + bar * 4 * beatSec, beatSec,
+          0, 96, bar + barOffset, volume);
+      }
+      return;
+    }
+    for (let b = 0; b < bars * 4; b++) {
+      const accent = b % 4 === 0;
+      triggerMetronomeClick(ctx, cycleBus, start + b * beatSec, accent ? volume * 1.5 : volume, clickSound, accent, true);
     }
   }
 
+  pulsePhase(callStartAudio, 0, 0.24);
   for (const slot of slots) {
     triggerCallGuitarChug(
       ctx,
@@ -181,20 +184,7 @@ export function scheduleCallResponseCycle(opts: {
     );
   }
 
-  // 3. Response phase: subtle quarter pulse (if click enabled) so player stays anchored to the groove
-  if (clickEnabled) {
-    for (let b = 0; b < totalBeats; b++) {
-      triggerMetronomeClick(
-        ctx,
-        cycleBus,
-        responseStartAudio + b * beatSec,
-        b % 4 === 0 ? 0.48 : 0.32,
-        clickSound,
-        b % 4 === 0,
-        true,
-      );
-    }
-  }
+  pulsePhase(responseStartAudio, bars, 0.32);
 
   // Convert responseStartAudio into performance.now() domain for live onset comparison
   const perfNow = performance.now();

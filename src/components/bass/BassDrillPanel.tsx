@@ -28,6 +28,7 @@ export interface BassDrillPanelProps {
   readonly mode: BassDrillMode;
   readonly settings?: BassExerciseSettings;
   readonly bpm?: number;
+  readonly beginPreview?: () => AbortSignal;
   readonly workoutContext?: WorkoutContext;
   readonly leftHanded?: boolean;
 }
@@ -95,6 +96,7 @@ export function BassDrillPanel({
   mode,
   settings,
   bpm,
+  beginPreview,
   workoutContext,
   leftHanded: leftHandedProp,
 }: BassDrillPanelProps) {
@@ -198,6 +200,7 @@ export function BassDrillPanel({
   }, [stopPreview]);
 
   const playSingleBassTarget = useCallback(async (target: BassDrillTarget) => {
+    beginPreview?.().addEventListener('abort', stopPreview, { once: true });
     const runAtStart = previewRunIdRef.current;
     const ctx = getSharedAudioContext();
     if (ctx.state === 'suspended') await ctx.resume();
@@ -230,7 +233,7 @@ export function BassDrillPanel({
     };
     src.start(t0);
     src.stop(t0 + 0.92);
-  }, []);
+  }, [beginPreview, stopPreview]);
 
   const handlePlayPreview = useCallback(async () => {
     if (isPlayingPreview) {
@@ -238,6 +241,7 @@ export function BassDrillPanel({
       return;
     }
     stopPreview();
+    beginPreview?.().addEventListener('abort', stopPreview, { once: true });
     const myRunId = previewRunIdRef.current;
     setIsPlayingPreview(true);
     const ctx = getSharedAudioContext();
@@ -290,7 +294,7 @@ export function BassDrillPanel({
       setPreviewIndex(-1);
     }, endMs);
     previewTimersRef.current.push(endTimer);
-  }, [defaultPreviewBpm, isPlayingPreview, stopPreview, targets]);
+  }, [beginPreview, defaultPreviewBpm, isPlayingPreview, stopPreview, targets]);
 
   const handleStepCursor = useCallback(
     (nextIndex: number) => {

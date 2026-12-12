@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { getSharedAudioContext } from '../../audio/audioContext';
+import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import { playTrainerPulses } from '../../audio/trainerPulse';
+import type { MetronomeMaterial } from '../../domain/studies';
 import { triggerMetronomeClick } from '../../audio/clickSynth';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import {
@@ -120,6 +123,9 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
 
   const bpmRef = useRef(bpm);
   const beatsPerChordRef = useRef(beatsPerChord);
+  const [pulseBar, setPulseBar] = useState(0);
+  const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
+  const clickPatternRef = useRef(clickPattern);
   const soundRef = useRef(data.metronomeSound);
   const chordSequenceRef = useRef(chordSequence);
   const chordIndexRef = useRef(chordIndex);
@@ -142,6 +148,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
   useEffect(() => {
     bpmRef.current = bpm;
     beatsPerChordRef.current = beatsPerChord;
+    clickPatternRef.current = clickPattern;
     soundRef.current = data.metronomeSound;
     chordSequenceRef.current = chordSequence;
     chordIndexRef.current = chordIndex;
@@ -332,6 +339,9 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
       void ctx.resume().catch(() => {});
     }
 
+    const clickBus = ctx.createGain();
+    clickBus.connect(ctx.destination);
+    let clickBar = -1;
     scheduledBeatRef.current = 0;
     nextBeatTimeRef.current = ctx.currentTime + 0.06;
 
@@ -343,26 +353,26 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
         const beatNum = (scheduledBeatRef.current % totalBeats) + 1;
         const isAccent = beatNum === 1;
 
-        triggerMetronomeClick(
-          ctx,
-          ctx.destination,
-          beatTime,
-          isAccent ? 0.62 : 0.4,
-          soundRef.current,
-          isAccent,
-          true,
-        );
+        const beatDurationSec = 60 / Math.max(MIN_BPM, bpmRef.current);
+        if (isAccent) clickBar++;
+        if (clickPatternRef.current) {
+          playTrainerPulses(ctx, clickBus, clickPatternRef.current, totalBeats, beatTime,
+            beatDurationSec, (beatNum - 1) * 24, 24, clickBar);
+        } else {
+          triggerMetronomeClick(ctx, clickBus, beatTime, isAccent ? 0.62 : 0.4, soundRef.current, isAccent, true);
+        }
 
+        const pulseIndex = clickBar;
         const delayMs = Math.max(0, (beatTime - ctx.currentTime) * 1000);
         const timerId = window.setTimeout(() => {
           uiTimersRef.current.delete(timerId);
           if (!cancelled) {
+            if (beatNum === 1) setPulseBar(pulseIndex);
             handleBeatBoundary(beatNum);
           }
         }, delayMs);
         uiTimersRef.current.add(timerId);
 
-        const beatDurationSec = 60 / Math.max(MIN_BPM, bpmRef.current);
         nextBeatTimeRef.current += beatDurationSec;
         scheduledBeatRef.current = (scheduledBeatRef.current + 1) % totalBeats;
       }
@@ -373,6 +383,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
 
     return () => {
       cancelled = true;
+      clickBus.disconnect();
       clearMetronomeTimers();
     };
   }, [clearMetronomeTimers, handleBeatBoundary, isRunning]);
@@ -628,7 +639,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
             >
               −
             </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}>{t('drill.bpmUnit', { bpm })}</span>
+            <span className={`${styles.bpmReadout} mono-tabular`}>♩ = {t('drill.bpmUnit', { bpm })}</span>
             <button
               type="button"
               className={styles.stepBtn}
@@ -682,6 +693,8 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
       </div>
 
       {/* Focused Chord Header right on top of the Fretboard */}
+      <TrainerMetronome bar={isRunning ? pulseBar : 0} pattern={clickPattern} onChange={setClickPattern}
+        beats={beatsPerChord} tick={isRunning ? (activeBeat - 1) * 24 : undefined} />
       <div className={styles.chordHeader}>
         <div className={styles.chordIdentity}>
           <span

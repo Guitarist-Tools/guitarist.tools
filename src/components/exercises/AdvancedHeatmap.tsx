@@ -1,3 +1,6 @@
+import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import { fourBeatPattern } from '../../audio/trainerPulse';
+import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { MetronomeEngine } from '../../audio/metronome';
 import {
@@ -159,6 +162,8 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
     },
   });
   const clickRef = useRef<MetronomeEngine | null>(null);
+  const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
+  const [pulseTick, setPulseTick] = useState<number>();
   const [playing, setPlaying] = useState(false);
   const [tempo, setTempo] = useState(() =>
     bpm !== undefined && Number.isFinite(bpm)
@@ -213,6 +218,7 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
   useEffect(() => {
     const click = new MetronomeEngine();
     clickRef.current = click;
+    click.onTick = info => setPulseTick(info.studioTick);
     click.onStop = () => setPlaying(false);
     return () => {
       click.onStop = null;
@@ -224,12 +230,13 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
     const click = clickRef.current;
     if (!click) return;
     click.setTempo(tempo);
-    click.setSoundType(data.metronomeSound);
+    click.setSoundType(clickPattern?.sound ?? data.metronomeSound);
+    click.setStudioPattern(fourBeatPattern(clickPattern));
     click.setSubdivision(data.metronomeSubdivision);
     if (playing) {
       clickMetrics.current = { bpm: tempo, peakBpm: Math.max(clickMetrics.current.peakBpm ?? 0, tempo) };
     }
-  }, [tempo, data.metronomeSound, data.metronomeSubdivision, playing, sessionKey]);
+  }, [tempo, clickPattern, data.metronomeSound, data.metronomeSubdivision, playing, sessionKey]);
 
   return (
     <Card className={styles.panel}>
@@ -285,6 +292,8 @@ export function AdvancedHeatmap({ settings, bpm, workoutContext }: AdvancedHeatm
           <Button onClick={pitch.retry}>{t('common.retry')}</Button>
         </div>
       )}
+      <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
+        disabled={playing} tick={playing ? pulseTick : undefined} />
       <MobileDisclosure label={t('tools.scaleExplorer')} summaryHint={position} icon="tune">
         <AdvancedHeatmapFields value={value} onChange={setValue} />
       </MobileDisclosure>

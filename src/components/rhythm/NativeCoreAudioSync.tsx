@@ -1,6 +1,9 @@
+import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import { nativeRhythmPulses } from '../../audio/nativeRhythmPulses';
+import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
@@ -142,7 +145,10 @@ export function NativeCoreAudioSync({
     () => loadNativeAudioPrefs().monitorEnabled,
   );
   const [monitorGain, setMonitorGain] = useState<number>(() => loadNativeAudioPrefs().monitorGain);
+  const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
   const clickSubdivision = savedGallop.clickSubdivision;
+  const sound = clickPattern?.sound ?? data.metronomeSound;
+  const clickPulses = useMemo(() => nativeRhythmPulses(clickPattern), [clickPattern]);
   const [threshold, setThreshold] = useState<number>(savedGallop.threshold);
   const [fineTrimMs, setFineTrimMs] = useState<number>(savedGallop.fineTrimMs);
 
@@ -175,6 +181,7 @@ export function NativeCoreAudioSync({
   });
   const [isPlaying, setIsPlaying] = useState(false);
   const [isConnecting, setIsConnecting] = useState(true);
+  const [pulseBar, setPulseBar] = useState(0);
   const [activeSlot, setActiveSlot] = useState<number>(-1);
   const [slotGrades, setSlotGrades] = useState<Record<number, HitJudgment['grade']>>({});
   const [judgments, setJudgments] = useState<HitJudgment[]>([]);
@@ -235,12 +242,19 @@ export function NativeCoreAudioSync({
     if (engineRunning) {
       void updateNativeAudioParams({
         clickSubdivision,
+        clickPulses,
+        soundType: sound,
         pitchWindowMs: dspConfig.pitchWindowMs,
         minPitchHz: dspConfig.minPitchHz,
         onsetProfile: dspConfig.onsetProfile,
       });
     }
-  }, [clickSubdivision, dspConfig, engineRunning]);
+  }, [clickPulses, clickSubdivision, dspConfig, engineRunning, sound]);
+
+  // Stream recovery recreates the engine from its original start configuration.
+  const restoreClick = useEffectEvent(() => {
+    void updateNativeAudioParams({ clickPulses, clickSubdivision, soundType: sound });
+  });
 
   const startCoreAudio = useCallback(
     async (opts: {
@@ -253,6 +267,7 @@ export function NativeCoreAudioSync({
       trim: number;
       snd: MetronomeSound;
       clickSub: ClickSubdivision;
+      clickPulses: number[];
     }) => {
       setEngineError(null);
       setIsConnecting(true);
@@ -270,6 +285,7 @@ export function NativeCoreAudioSync({
           soundType: opts.snd,
           fineTrimMs: opts.trim,
           clickSubdivision: opts.clickSub,
+          clickPulses: opts.clickPulses,
           pitchWindowMs: activeDsp.pitchWindowMs,
           minPitchHz: activeDsp.minPitchHz,
           onsetProfile: activeDsp.onsetProfile,
@@ -344,8 +360,9 @@ export function NativeCoreAudioSync({
           curBpm: bpm,
           gate: threshold,
           trim: fineTrimMs,
-          snd: data.metronomeSound,
+          snd: sound,
           clickSub: clickSubdivision,
+          clickPulses,
         });
       })
       .catch((err) => {
@@ -435,6 +452,7 @@ export function NativeCoreAudioSync({
         cs.isRestBar = curPhase.mode === 'rest';
 
         if (step.slotInBar === 0) {
+          setPulseBar(step.barIndex);
           if (step.barIndex > lastRampBarRef.current && speedRampConfigRef.current.enabled) {
             const finishedBarIndex = step.barIndex - 1;
             const finishedPhase = getBarPhase(
@@ -546,6 +564,7 @@ export function NativeCoreAudioSync({
       },
       onRecovered: (status) => {
         if (!mountedRef.current) return;
+        restoreClick();
         setEngineError(null);
         setEngineRunning(status.running);
         setIsPlaying(status.metronomePlaying);
@@ -757,8 +776,9 @@ export function NativeCoreAudioSync({
       curBpm: bpm,
       gate: threshold,
       trim: fineTrimMs,
-      snd: data.metronomeSound,
+      snd: sound,
       clickSub: clickSubdivision,
+      clickPulses,
     });
   };
 
@@ -779,11 +799,11 @@ export function NativeCoreAudioSync({
   };
 
   const handleClickSubdivisionChange = (nextSub: ClickSubdivision) => {
+    if (clickPattern) setClickPattern(undefined);
     updateExercisePrefs('gallop', { clickSubdivision: nextSub });
     if (nextSub === '1/4') setMetronomeSubdivision(1);
     else if (nextSub === '1/8') setMetronomeSubdivision(2);
     else if (nextSub === '1/16') setMetronomeSubdivision(4);
-    void updateNativeAudioParams({ clickSubdivision: nextSub });
   };
 
   const handleCycleChange = (nextPlayBars: number, nextRestBars: number) => {
@@ -1099,18 +1119,18 @@ export function NativeCoreAudioSync({
               onKeyDown={radioNav.onKeyDown}
             >
               {SOUNDS.map((s, idx) => {
-                const checked = data.metronomeSound === s.value;
+                const checked = sound === s.value;
                 return (
                   <button
                     key={s.value}
                     type="button"
                     role="radio"
-                    tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === data.metronomeSound))}
+                    tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === sound))}
                     aria-checked={checked}
                     className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
                     onClick={() => {
-                      setMetronomeSound(s.value);
-                      void updateNativeAudioParams({ soundType: s.value });
+                      if (clickPattern) setClickPattern({ ...clickPattern, sound: s.value });
+                      else setMetronomeSound(s.value);
                     }}
                   >
                     {t(s.labelKey)}
@@ -1172,13 +1192,14 @@ export function NativeCoreAudioSync({
                   onKeyDown={radioNav.onKeyDown}
                 >
                   {CLICK_SUBDIVISIONS.map((sub, idx) => {
-                    const checked = clickSubdivision === sub.value;
+                    const checked = !clickPattern && clickSubdivision === sub.value;
                     return (
                       <button
                         key={sub.value}
                         type="button"
                         role="radio"
-                        tabIndex={radioNav.getTabIndex(checked, idx, CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
+                        disabled={!!clickPattern && isPlaying}
+                        tabIndex={radioNav.getTabIndex(checked, idx, !clickPattern && CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
                         aria-checked={checked}
                         title={t(sub.titleKey)}
                         className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
@@ -1252,6 +1273,9 @@ export function NativeCoreAudioSync({
             </div>
           </MobileDisclosure>
 
+          <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern} disabled={isPlaying}
+            initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
+            bar={isPlaying ? pulseBar : 0} tick={isPlaying ? activeSlot * 6 : undefined} />
           <div className={styles.transportStack}>
             <div className={styles.transportRow}>
               <Button

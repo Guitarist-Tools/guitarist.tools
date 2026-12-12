@@ -1,3 +1,5 @@
+import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import type { MetronomeMaterial } from '../../domain/studies';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -80,6 +82,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
   const bars = saved.bars;
   const bpm = saved.bpm;
   const clickEnabled = saved.clickEnabled;
+  const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
   const earMode = saved.earMode;
   const autoLoop = saved.autoLoop;
   const speedRampConfig = saved.speedRamp;
@@ -284,7 +287,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
         accentSlots: targetPattern.accentSlots,
         includeCountIn,
         clickEnabled,
-        clickSound: data.metronomeSound,
+        clickPattern, clickSound: clickPattern?.sound ?? data.metronomeSound,
         instrument: activeInstrument,
       });
       timingsRef.current = timings;
@@ -413,7 +416,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
       rafRef.current = window.requestAnimationFrame(tick);
     },
-    [activeInstrument, autoLoop, bars, clickEnabled, data.metronomeSound, difficulty, updateActiveSlot, updateBpm, updateCountInBeat],
+    [activeInstrument, autoLoop, bars, clickEnabled, clickPattern, data.metronomeSound, difficulty, updateActiveSlot, updateBpm, updateCountInBeat],
   );
 
   useEffect(() => {
@@ -611,7 +614,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
         <MobileDisclosure
           label={t('callResp.options')}
-          summaryHint={`${bpm} BPM · ${bars}B`}
+          summaryHint={`♩ = ${t('drill.bpmUnit', { bpm })} · ${t(bars === 2 ? 'callResp.twoBars' : 'callResp.oneBar')}`}
           icon="tune"
         >
           <div className={styles.subRow}>
@@ -633,7 +636,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
             >
               −1
             </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}>{bpm} BPM</span>
+            <span className={`${styles.bpmReadout} mono-tabular`}>♩ = {t('drill.bpmUnit', { bpm })}</span>
             <button
               type="button"
               className={styles.nudgeBtn}
@@ -801,6 +804,9 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
         )}
       </Card>
 
+      <TrainerMetronome pattern={clickPattern} onChange={setClickPattern} beats={4}
+        bar={Math.max(0, Math.floor(activeSlot / 16)) + (phase === 'response' ? bars : 0)}
+        disabled={phase !== 'idle' && phase !== 'review'} tick={activeSlot < 0 ? undefined : activeSlot % 16 * 6} />
       <Card className={styles.stageCard}>
         <div className={styles.stageHeader}>
           <div>

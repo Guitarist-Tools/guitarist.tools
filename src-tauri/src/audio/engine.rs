@@ -87,6 +87,9 @@ pub struct EngineStartConfig {
     pub fine_trim_ms: f64,
     #[serde(default)]
     pub click_subdivision: Option<String>,
+    /// Complete 4/4 Studio cycle. Empty restores the legacy subdivision.
+    #[serde(default)]
+    pub click_pulses: Option<Vec<u8>>,
     #[serde(default)]
     pub pitch_window_ms: Option<u32>,
     #[serde(default)]
@@ -110,6 +113,9 @@ pub struct EngineParamPatch {
     pub sound_type: Option<String>,
     pub fine_trim_ms: Option<f64>,
     pub click_subdivision: Option<String>,
+    /// Complete 4/4 Studio cycle. Empty restores the legacy subdivision.
+    #[serde(default)]
+    pub click_pulses: Option<Vec<u8>>,
     #[serde(default)]
     pub pitch_window_ms: Option<u32>,
     #[serde(default)]
@@ -173,12 +179,91 @@ enum AudioEvent {
     StreamError { is_fatal: bool, message: String },
 }
 
+// The grading grid remains at sixteen slots. The native clock also has to
+// represent triplets, dotted notes and user-edited pulses between those slots.
+const TICKS_PER_BAR: u32 = 96;
+const TICKS_PER_SLOT: u32 = TICKS_PER_BAR / 16;
+// Dotted notes repeat after at most three bars. Accents every five beats
+// have the longest independent period in 4/4.
+const MAX_CYCLE_TICKS: usize = 15 * TICKS_PER_BAR as usize;
+
+struct ClickCycle {
+    bars: AtomicU32,
+    ticks: [AtomicU8; MAX_CYCLE_TICKS],
+}
+
+impl ClickCycle {
+    const fn new() -> Self {
+        Self {
+            bars: AtomicU32::new(0),
+            ticks: [const { AtomicU8::new(0) }; MAX_CYCLE_TICKS],
+        }
+    }
+
+    fn set(&self, pulses: &[u8]) {
+        if pulses.len() > MAX_CYCLE_TICKS
+            || !pulses.len().is_multiple_of(TICKS_PER_BAR as usize)
+            || pulses.iter().any(|&value| value > 3)
+        {
+            return;
+        }
+        for (dst, &value) in self.ticks.iter().zip(pulses) {
+            dst.store(value, Ordering::Relaxed);
+        }
+        self.bars
+            .store(pulses.len() as u32 / TICKS_PER_BAR, Ordering::Release);
+    }
+
+    fn tier(&self, bar: u32, tick: u32, subdivision: u8) -> Option<u8> {
+        let bars = self.bars.load(Ordering::Acquire);
+        if bars == 0 {
+            return grade_slot(tick).and_then(|slot| click_tier_for_slot(slot, subdivision));
+        }
+        let index = (bar % bars) * TICKS_PER_BAR + tick;
+        // 0 = silent. The other values encode the existing three ClickVoice tiers.
+        self.ticks
+            .get(index as usize)?
+            .load(Ordering::Relaxed)
+            .checked_sub(1)
+    }
+}
+
+#[derive(Default)]
+struct RhythmClock {
+    samples_left: f64,
+    tick: u32,
+    bar: u32,
+}
+
+impl RhythmClock {
+    fn advance(&mut self, samples_per_tick: f64) -> Option<(u32, u32)> {
+        if self.samples_left > 0.0 {
+            self.samples_left -= 1.0;
+            return None;
+        }
+        self.samples_left += samples_per_tick - 1.0;
+        let position = (self.bar, self.tick);
+        self.tick += 1;
+        if self.tick == TICKS_PER_BAR {
+            self.tick = 0;
+            self.bar = self.bar.wrapping_add(1);
+        }
+        Some(position)
+    }
+}
+
+fn grade_slot(tick: u32) -> Option<u32> {
+    tick.is_multiple_of(TICKS_PER_SLOT)
+        .then_some(tick / TICKS_PER_SLOT)
+}
+
 struct SharedParams {
     metronome_playing: AtomicBool,
     bpm: AtomicU32,
     threshold_milli: AtomicU32,
     channel_mode_code: AtomicU8, // 0=auto, 1=ch1-2, 2=ch3-4, 3=ch1, 4=ch2, 5=ch3, 6=ch4
     sound_kind: AtomicU8,        // 0=wood, 1=synth, 2=bell
+    click_cycle: ClickCycle,
     click_subdivision_code: AtomicU8, // 0=1/2, 1=1/4, 2=1/8, 3=1/16
     fine_trim_micros: AtomicI32,
     min_debounce_ms: AtomicU32,
@@ -209,6 +294,7 @@ impl SharedParams {
             threshold_milli: AtomicU32::new(45),
             channel_mode_code: AtomicU8::new(0), // Default Auto (works on any 1–8ch interface/modeler)
             sound_kind: AtomicU8::new(0),
+            click_cycle: ClickCycle::new(),
             click_subdivision_code: AtomicU8::new(1), // Default 1/4 quarter notes
             fine_trim_micros: AtomicI32::new(0),
             min_debounce_ms: AtomicU32::new(45),
@@ -275,6 +361,8 @@ impl SharedParams {
         );
         self.set_channel_mode_str(&cfg.channel_mode);
         self.set_sound_str(&cfg.sound_type);
+        self.click_cycle
+            .set(cfg.click_pulses.as_deref().unwrap_or_default());
         if let Some(ref sub) = cfg.click_subdivision {
             self.set_click_subdivision_str(sub);
         }
@@ -545,6 +633,9 @@ impl CoreAudioEngine {
         }
         if let Some(ref sound) = patch.sound_type {
             self.params.set_sound_str(sound);
+        }
+        if let Some(ref pulses) = patch.click_pulses {
+            self.params.click_cycle.set(pulses);
         }
         if let Some(ref sub) = patch.click_subdivision {
             self.params.set_click_subdivision_str(sub);
@@ -1621,9 +1712,7 @@ where
     let mut monitor_drain = GuitarMonitorDrain::new(buffer_frames, sr_f32);
     let mut dry_scratch = vec![0.0_f32; MAX_BLOCK];
     let mut was_playing = false;
-    let mut samples_until_next_slot: f64 = 0.0;
-    let mut slot_in_bar: u32 = 0;
-    let mut bar_index: u32 = 0;
+    let mut clock = RhythmClock::default();
     let mut bar_start_time: f64 = 0.0;
     let mut last_bpm: f64 = 0.0;
     let mut last_ping_seq: u32 = params.loopback_trigger_seq.load(Ordering::Relaxed);
@@ -1643,8 +1732,8 @@ where
                 let bpm = f64::from(params.bpm.load(Ordering::Relaxed).max(30));
                 let sound_kind = params.sound_kind.load(Ordering::Relaxed);
                 let click_sub_code = params.click_subdivision_code.load(Ordering::Relaxed);
-                let samples_per_slot = (60.0 / bpm / 4.0) * sr; // 16th-note grid
                 let bar_dur_sec = (60.0 / bpm) * 4.0;
+                let samples_per_tick = bar_dur_sec * sr / f64::from(TICKS_PER_BAR);
                 let is_loopback = params.loopback_active.load(Ordering::Relaxed);
                 external_rig.apply_commands();
                 let rig_active = !is_loopback && external_rig.is_active();
@@ -1668,11 +1757,39 @@ where
                 };
 
                 if playing && !was_playing {
-                    samples_until_next_slot = 0.0;
-                    slot_in_bar = 0;
-                    bar_index = 0;
+                    clock = RhythmClock::default();
                 }
                 was_playing = playing;
+
+                // The RigChain and dry-output paths share one sample clock. Extra
+                // clicks must never create extra targets or waveform markers.
+                let mut advance_rhythm = |frame_idx: usize, voice: &mut ClickVoice| {
+                    if !playing {
+                        return;
+                    }
+                    let Some((bar_index, tick)) = clock.advance(samples_per_tick) else {
+                        return;
+                    };
+                    if let Some(tier) = params.click_cycle.tier(bar_index, tick, click_sub_code) {
+                        voice.trigger_click(sr_f32, tier, sound_kind);
+                    }
+                    let Some(slot_in_bar) = grade_slot(tick) else {
+                        return;
+                    };
+                    let exact_audio_time = playback_start + frame_idx as f64 / sr + hw_out_sec;
+                    if slot_in_bar == 0 || (bpm - last_bpm).abs() > 0.1 {
+                        bar_start_time =
+                            exact_audio_time - f64::from(slot_in_bar) * (bar_dur_sec / 16.0);
+                        last_bpm = bpm;
+                    }
+                    let _ = tx.try_send(AudioEvent::Step(NativeStepEvent {
+                        slot_in_bar,
+                        bar_index,
+                        audio_time: exact_audio_time,
+                        bar_start_time,
+                        bar_duration_sec: bar_dur_sec,
+                    }));
+                };
 
                 let silence = T::from_sample(0.0_f32);
                 let mut frame_idx = 0usize;
@@ -1692,41 +1809,7 @@ where
                                 let _ = tx.try_send(AudioEvent::LoopbackEmit(physical_emit));
                                 fire_ping_at_start = false;
                             }
-                            if playing {
-                                if samples_until_next_slot <= 0.0 {
-                                    let exact_audio_time =
-                                        playback_start + (frame_idx as f64 / sr) + hw_out_sec;
-                                    if slot_in_bar == 0 {
-                                        bar_start_time = exact_audio_time;
-                                        last_bpm = bpm;
-                                    } else if (bpm - last_bpm).abs() > 0.1 {
-                                        bar_start_time = exact_audio_time
-                                            - f64::from(slot_in_bar) * (bar_dur_sec / 16.0);
-                                        last_bpm = bpm;
-                                    }
-                                    if let Some(tier) =
-                                        click_tier_for_slot(slot_in_bar, click_sub_code)
-                                    {
-                                        click_voice.trigger_click(sr_f32, tier, sound_kind);
-                                    }
-                                    let _ = tx.try_send(AudioEvent::Step(NativeStepEvent {
-                                        slot_in_bar,
-                                        bar_index,
-                                        audio_time: exact_audio_time,
-                                        bar_start_time,
-                                        bar_duration_sec: bar_dur_sec,
-                                    }));
-
-                                    slot_in_bar += 1;
-                                    if slot_in_bar >= 16 {
-                                        slot_in_bar = 0;
-                                        bar_index += 1;
-                                    }
-                                    samples_until_next_slot += samples_per_slot;
-                                }
-                                samples_until_next_slot -= 1.0;
-                            }
-
+                            advance_rhythm(frame_idx, &mut click_voice);
                             let click_sample = click_voice.next_sample(sr_f32);
                             if channels == 1 {
                                 let mono = soft_limit_monitor(
@@ -1750,41 +1833,7 @@ where
                                 let _ = tx.try_send(AudioEvent::LoopbackEmit(physical_emit));
                                 fire_ping_at_start = false;
                             }
-                            if playing {
-                                if samples_until_next_slot <= 0.0 {
-                                    let exact_audio_time =
-                                        playback_start + (frame_idx as f64 / sr) + hw_out_sec;
-                                    if slot_in_bar == 0 {
-                                        bar_start_time = exact_audio_time;
-                                        last_bpm = bpm;
-                                    } else if (bpm - last_bpm).abs() > 0.1 {
-                                        bar_start_time = exact_audio_time
-                                            - f64::from(slot_in_bar) * (bar_dur_sec / 16.0);
-                                        last_bpm = bpm;
-                                    }
-                                    if let Some(tier) =
-                                        click_tier_for_slot(slot_in_bar, click_sub_code)
-                                    {
-                                        click_voice.trigger_click(sr_f32, tier, sound_kind);
-                                    }
-                                    let _ = tx.try_send(AudioEvent::Step(NativeStepEvent {
-                                        slot_in_bar,
-                                        bar_index,
-                                        audio_time: exact_audio_time,
-                                        bar_start_time,
-                                        bar_duration_sec: bar_dur_sec,
-                                    }));
-
-                                    slot_in_bar += 1;
-                                    if slot_in_bar >= 16 {
-                                        slot_in_bar = 0;
-                                        bar_index += 1;
-                                    }
-                                    samples_until_next_slot += samples_per_slot;
-                                }
-                                samples_until_next_slot -= 1.0;
-                            }
-
+                            advance_rhythm(frame_idx, &mut click_voice);
                             let click_sample = click_voice.next_sample(sr_f32);
                             let guitar_sample = monitor_drain.next_sample(
                                 &monitor_ring,
@@ -1926,6 +1975,51 @@ fn classify_stream_error(kind: cpal::ErrorKind, detail: &str, is_ios: bool) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn studio_triplets_use_native_samples_without_creating_grading_slots() {
+        let mut clock = RhythmClock::default();
+        let cycle = ClickCycle::new();
+        let mut pattern = [0; TICKS_PER_BAR as usize];
+        for tick in (0..pattern.len()).step_by(8) {
+            pattern[tick] = if tick == 0 { 3 } else { 1 };
+        }
+        cycle.set(&pattern);
+        let mut clicks = Vec::new();
+        let mut slots = Vec::new();
+        for sample in 0..96_000 {
+            let Some((bar, tick)) = clock.advance(1_000.0) else {
+                continue;
+            };
+            if cycle.tier(bar, tick, 1).is_some() {
+                clicks.push(sample);
+            }
+            if let Some(slot) = grade_slot(tick) {
+                slots.push((sample, slot));
+            }
+        }
+        assert_eq!(clicks, (0..12).map(|i| i * 8_000).collect::<Vec<_>>());
+        assert_eq!(slots, (0..16).map(|i| (i * 6_000, i)).collect::<Vec<_>>());
+        assert_eq!(clock.advance(1_000.0), Some((1, 0)));
+    }
+
+    #[test]
+    fn studio_clicks_cycle_across_bars_and_can_restore_legacy_subdivision() {
+        let cycle = ClickCycle::new();
+        let mut pattern = [0; 2 * TICKS_PER_BAR as usize];
+        pattern[0] = 3;
+        pattern[96 + 9] = 2;
+        cycle.set(&pattern);
+        assert_eq!(cycle.tier(0, 0, 1), Some(2));
+        assert_eq!(cycle.tier(1, 0, 1), None);
+        assert_eq!(cycle.tier(3, 9, 1), Some(1));
+        cycle.set(&[3]); // malformed patches leave the active pattern alone
+        assert_eq!(cycle.tier(1, 9, 1), Some(1));
+        cycle.set(&[]);
+        for tick in 0..TICKS_PER_BAR {
+            assert_eq!(cycle.tier(0, tick, 3).is_some(), tick.is_multiple_of(6));
+        }
+    }
 
     #[test]
     fn ios_advisory_audio_route_changed_is_ignored_instead_of_fatal() {

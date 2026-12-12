@@ -3,6 +3,8 @@ import type { MetronomeSound, Subdivision } from '../../domain/types';
 import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
 import {
   METRONOME_BPM_RANGE,
+  normalizeStudioPattern,
+  subdivisionForStudioNote,
   studioNotesPerBeat,
   studioPulses,
   studioTempoNote,
@@ -71,12 +73,34 @@ interface DeckProps {
   personalBestBpm?: number | null;
   graduationBpm?: number;
   enableSpaceShortcut?: boolean;
+  onBeforeStart?: () => void;
 }
 
 export type MetronomeDeckProps = DeckProps & (
   | { studioPattern: StudioMetronomePattern; onStudioPatternChange: (pattern: StudioMetronomePattern) => void }
   | { studioPattern?: undefined; onStudioPatternChange?: undefined }
 );
+
+/** Keep the existing warm-up deck and tempo log. Pulse edits are temporary. */
+export function CagedMetronomeDeck(props: DeckProps) {
+  const { t } = useI18n();
+  const [pattern, setPattern] = useState<StudioMetronomePattern>();
+  const [sound, setSound] = useState<MetronomeSound>();
+  const subdivision = pattern && subdivisionForStudioNote(pattern.note);
+  const custom = pattern ? {
+    studioPattern: pattern, onStudioPatternChange: setPattern,
+    soundType: sound ?? props.soundType, onSoundChange: setSound,
+    // Existing log records only support quarter, eighth, triplet and sixteenth.
+    subdivision: subdivision ?? props.subdivision, onLogBpm: subdivision ? props.onLogBpm : undefined,
+  } : {};
+  return <>
+    <Button size="sm" icon="tune" variant="ghost" aria-pressed={!!pattern}
+      onClick={() => setPattern(pattern ? undefined : normalizeStudioPattern(undefined, props.beatsPerBar, props.subdivision))}>
+      {t('metronome.pulsePattern')}
+    </Button>
+    <MetronomeDeck {...props} {...custom} />
+  </>;
+}
 
 /** Precision studio metronome deck for both Workout Runner and standalone Tools view. */
 export function MetronomeDeck({
@@ -93,6 +117,7 @@ export function MetronomeDeck({
   personalBestBpm,
   graduationBpm,
   enableSpaceShortcut = true,
+  onBeforeStart,
   studioPattern,
   onStudioPatternChange,
 }: MetronomeDeckProps) {
@@ -151,10 +176,11 @@ export function MetronomeDeck({
     if (engine.isPlaying) {
       engine.stop();
     } else {
+      onBeforeStart?.();
       engine.start();
       setIsPlaying(true);
     }
-  }, []);
+  }, [onBeforeStart]);
 
   useEffect(() => {
     if (!enableSpaceShortcut) return;

@@ -19,7 +19,8 @@ import { ExerciseTrainer } from '../exercises/ExerciseTrainer';
 import { AdvancedHeatmap } from '../exercises/AdvancedHeatmap';
 import { CagedStepper } from '../fretboard/CagedStepper';
 import { LegatoDrill } from '../legato/LegatoDrill';
-import { MetronomeDeck } from '../metronome/MetronomeDeck';
+import { CagedMetronomeDeck } from '../metronome/MetronomeDeck';
+import { PracticeMetronome } from '../metronome/PracticeMetronome';
 import { NativeCoreAudioSync } from '../rhythm/NativeCoreAudioSync';
 import { RhythmSyncMonitor } from '../rhythm/RhythmSyncMonitor';
 import { StudyPlayer } from '../studies/StudyPlayer';
@@ -61,7 +62,7 @@ function CagedSessionWidget({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-      <MetronomeDeck
+      <CagedMetronomeDeck
         bpm={bpm}
         subdivision={subdivision}
         beatsPerBar={block.beatsPerBar}
@@ -164,7 +165,7 @@ function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
 
     case 'bending':
       return (
-        <BendingDrill
+        <PracticeMetronome initialBpm={block.defaultBpm}
           key={[
             block.id,
             widget.mode ?? 'regular',
@@ -177,32 +178,38 @@ function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
             widget.endMidi ?? 'any',
             widget.curveShape ?? 'bend-release',
             widget.curveDurationMs ?? 3000,
-          ].join('-')}
-          initialMode={widget.mode}
-          initialIntervalId={widget.intervalId}
-          initialStringFilter={widget.stringFilter}
-          initialPrecision={widget.precision}
-          initialAutoAdvance={widget.autoAdvance}
-          initialOrderMode={widget.orderMode}
-          initialStartMidi={widget.startMidi}
-          initialEndMidi={widget.endMidi}
-          initialCurveShape={widget.curveShape}
-          initialCurveDurationMs={widget.curveDurationMs}
-          persistToPrefs={false}
-          workoutContext={workoutContext}
-        />
+          ].join('-')}>
+          {beginPreview => <BendingDrill
+            beginPreview={beginPreview}
+            initialMode={widget.mode}
+            initialIntervalId={widget.intervalId}
+            initialStringFilter={widget.stringFilter}
+            initialPrecision={widget.precision}
+            initialAutoAdvance={widget.autoAdvance}
+            initialOrderMode={widget.orderMode}
+            initialStartMidi={widget.startMidi}
+            initialEndMidi={widget.endMidi}
+            initialCurveShape={widget.curveShape}
+            initialCurveDurationMs={widget.curveDurationMs}
+            persistToPrefs={false}
+            workoutContext={workoutContext}
+          />}
+        </PracticeMetronome>
       );
 
     case 'legato':
       return (
-        <LegatoDrill
-          key={`${block.id}-${widget.drillId ?? 'hammer-climb'}-${widget.baseFret ?? 7}`}
-          initialDrillId={widget.drillId}
-          initialBaseFret={widget.baseFret}
-          initialStringIndex={widget.stringIndex}
-          previewBpm={block.defaultBpm}
-          workoutContext={workoutContext}
-        />
+        <PracticeMetronome initialBpm={block.defaultBpm}
+          key={`${block.id}-${widget.drillId ?? 'hammer-climb'}-${widget.baseFret ?? 7}`}>
+          {(beginPreview, previewBpm) => <LegatoDrill
+            beginPreview={beginPreview}
+            initialDrillId={widget.drillId}
+            initialBaseFret={widget.baseFret}
+            initialStringIndex={widget.stringIndex}
+            previewBpm={previewBpm}
+            workoutContext={workoutContext}
+          />}
+        </PracticeMetronome>
       );
 
     case 'caged':

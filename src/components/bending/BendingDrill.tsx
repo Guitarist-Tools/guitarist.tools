@@ -108,6 +108,7 @@ export interface BendingDrillProps {
    * Routine session widgets pass `false` so block-specific presets don't overwrite standalone defaults.
    */
   readonly persistToPrefs?: boolean;
+  readonly beginPreview?: () => AbortSignal;
   readonly workoutContext?: WorkoutContext;
 }
 
@@ -149,6 +150,7 @@ export function BendingDrill({
   initialCurveShape,
   initialCurveDurationMs,
   persistToPrefs = true,
+  beginPreview,
   workoutContext,
 }: BendingDrillProps = {}) {
   const { t } = useI18n();
@@ -894,7 +896,7 @@ export function BendingDrill({
               size="sm"
               icon="volume_up"
               title={t('bend.hearTarget')}
-              onClick={() => void playBendReference(prompt)}
+              onClick={() => void playBendReference(prompt, beginPreview?.())}
             >
               {t('bend.hearTarget')}
             </Button>

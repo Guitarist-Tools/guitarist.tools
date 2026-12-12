@@ -1,3 +1,6 @@
+import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import { fourBeatPattern } from '../../audio/trainerPulse';
+import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -116,8 +119,11 @@ export function RhythmSyncMonitor({
   const lastRampBarRef = useRef(0);
   const recentAccuracyRef = useRef<number | null>(null);
   const updateBpmRef = useRef<(next: number) => void>(() => {});
+  const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
   const clickSubdivision = savedGallop.clickSubdivision;
+  const sound = clickPattern?.sound ?? data.metronomeSound;
   const [isPlaying, setIsPlaying] = useState(false);
+  const [pulseBar, setPulseBar] = useState(0);
   const [activeSlot, setActiveSlot] = useState<number>(-1);
   const [slotGrades, setSlotGrades] = useState<Record<number, HitJudgment['grade']>>({});
   const [judgments, setJudgments] = useState<HitJudgment[]>([]);
@@ -171,10 +177,6 @@ export function RhythmSyncMonitor({
   }, [activeInstrument, data.guitarTuning]);
 
   useEffect(() => {
-    metronomeRef.current?.setSoundType(data.metronomeSound);
-  }, [data.metronomeSound]);
-
-  useEffect(() => {
     const engine = metronomeRef.current;
     if (!engine) return;
     if (clickSubdivision === '1/2') {
@@ -185,6 +187,15 @@ export function RhythmSyncMonitor({
       engine.setSubdivision(clickSubdivision === '1/16' ? 4 : clickSubdivision === '1/8' ? 2 : 1);
     }
   }, [clickSubdivision]);
+
+  // The editor is only enabled on a stopped clock. Changing resolution mid-bar
+  // would move the grading window even if the written tempo stayed the same.
+  useEffect(() => {
+    const engine = metronomeRef.current;
+    if (!engine) return;
+    engine.setStudioPattern(fourBeatPattern(clickPattern));
+    engine.setSoundType(clickPattern?.sound ?? data.metronomeSound);
+  }, [clickPattern, data.metronomeSound]);
 
   // Mount persistent MetronomeEngine & audio-clock scheduler
   useEffect(() => {
@@ -204,9 +215,9 @@ export function RhythmSyncMonitor({
     engine.halfNoteClick = clickSubdivision === '1/2';
 
     engine.onStep = (step: MetronomeStepInfo) => {
-      // Every 3 ticks on the 12-ticks/beat grid equals one 16th-note slot (0..15)
-      if (step.tick % 3 !== 0) return;
-      const slotInBar = Math.floor(step.tick / 3);
+      const ticksPerSlot = step.ticksPerBeat / 4;
+      if (step.tick % ticksPerSlot !== 0) return;
+      const slotInBar = step.tick / ticksPerSlot;
       const curState = canvasStateRef.current;
 
       if (slotInBar === 0) {
@@ -257,6 +268,7 @@ export function RhythmSyncMonitor({
         if (!engine.isPlaying) return;
         setActiveSlot(slotInBar);
         if (slotInBar === 0) {
+          setPulseBar(step.barIndex);
           setSlotGrades({});
         }
       }, delayMs);
@@ -384,6 +396,7 @@ export function RhythmSyncMonitor({
   };
 
   const handleClickSubdivisionChange = (nextSub: ClickSubdivision) => {
+    if (clickPattern) setClickPattern(undefined);
     updateExercisePrefs('gallop', { clickSubdivision: nextSub });
     if (nextSub === '1/4') setMetronomeSubdivision(1);
     else if (nextSub === '1/8') setMetronomeSubdivision(2);
@@ -771,16 +784,19 @@ export function RhythmSyncMonitor({
               onKeyDown={radioNav.onKeyDown}
             >
               {SOUNDS.map((s, idx) => {
-                const checked = data.metronomeSound === s.value;
+                const checked = sound === s.value;
                 return (
                   <button
                     key={s.value}
                     type="button"
                     role="radio"
-                    tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === data.metronomeSound))}
+                    tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === sound))}
                     aria-checked={checked}
                     className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
-                    onClick={() => setMetronomeSound(s.value)}
+                    onClick={() => {
+                      if (clickPattern) setClickPattern({ ...clickPattern, sound: s.value });
+                      else setMetronomeSound(s.value);
+                    }}
                   >
                     {t(s.labelKey)}
                   </button>
@@ -851,13 +867,14 @@ export function RhythmSyncMonitor({
                   onKeyDown={radioNav.onKeyDown}
                 >
                   {CLICK_SUBDIVISIONS.map((sub, idx) => {
-                    const checked = clickSubdivision === sub.value;
+                    const checked = !clickPattern && clickSubdivision === sub.value;
                     return (
                       <button
                         key={sub.value}
                         type="button"
                         role="radio"
-                        tabIndex={radioNav.getTabIndex(checked, idx, CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
+                        disabled={!!clickPattern && isPlaying}
+                        tabIndex={radioNav.getTabIndex(checked, idx, !clickPattern && CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
                         aria-checked={checked}
                         className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
                         onClick={() => handleClickSubdivisionChange(sub.value)}
@@ -871,6 +888,9 @@ export function RhythmSyncMonitor({
             </div>
           </MobileDisclosure>
 
+          <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern} disabled={isPlaying}
+            initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
+            bar={isPlaying ? pulseBar : 0} tick={isPlaying ? activeSlot * 6 : undefined} />
           <div className={styles.transportRow}>
             <Button
               variant="primary"

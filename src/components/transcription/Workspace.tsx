@@ -121,11 +121,12 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
   }, [duration, position, project, write]);
   useEffect(() => {
     const flush = () => checkpoint.current();
-    window.addEventListener('pagehide', flush);
+    // Update the playhead before the library takes its page-hide snapshot.
+    window.addEventListener('pagehide', flush, true);
     const timer = window.setInterval(flush, 5000);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('pagehide', flush, true);
       flush();
     };
   }, []);

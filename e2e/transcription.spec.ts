@@ -22,6 +22,38 @@ async function writeNote(page: Page) {
   await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
 }
 
+for (const desktop of [false, true]) {
+  test(`reload preserves queued fret edits while a ${desktop ? 'desktop' : 'web'} save is pending`, async ({page}) => {
+    await stubExternalNetwork(page);
+    if (desktop) await installDesktopHarness(page);
+    await gotoAppRoute(page, library);
+    await importWav(page);
+    await button(page,'Edit tab').click();
+    const cell = (step: number) => page.getByRole('button', {name:new RegExp(`^Bar 1, step ${step}, string G,`)});
+    await cell(1).click();
+    // Hold the first IndexedDB write open through navigation. The next edit
+    // cannot reach either IndexedDB or the desktop document before reload.
+    await page.evaluate(() => {
+      const open = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (name, version) => {
+        const request = open(name, version);
+        if (name === 'guitarist_tools_tab_library_v1') {
+          request.addEventListener('success', event => event.stopImmediatePropagation());
+        }
+        return request;
+      };
+    });
+    await page.keyboard.press('7');
+    await cell(3).click();
+    await page.keyboard.press('9');
+    await button(page,'Done').click();
+    await expect(page.locator('[data-fret="9"]')).toHaveCount(1);
+    await page.reload();
+    await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
+    await expect(page.locator('[data-fret="9"]')).toHaveCount(1);
+  });
+}
+
 test('WAV transcription resumes with anchored TAB, source-independent progress and editable exports', async ({page}) => {
   const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);

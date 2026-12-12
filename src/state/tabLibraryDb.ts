@@ -19,6 +19,7 @@ const DB_NAME = 'guitarist_tools_tab_library_v1';
 const STORE_NAME = 'library';
 const RECORD_KEY = 'root';
 const FALLBACK_STORAGE_KEY = 'guitarist_tools_tab_library_fallback_v1';
+const PENDING_PROJECTS_KEY = 'guitarist_tools_pending_transcriptions_v1';
 const SYNC_EVENT = 'gt:tab-library-updated';
 const PERSIST_DEBOUNCE_MS = 240;
 const MAX_LOCAL_FALLBACK_BYTES = 1_500_000;
@@ -33,7 +34,7 @@ let latestRevision = 0;
 let persistTimer: number | null = null;
 let persistInFlight: Promise<void> | null = null;
 let lastPersistedRevision = 0;
-let unloadListenerBound = false;
+let persistedProjects: TabLibraryState['transcriptions'];
 
 function isValidLibraryState(val: unknown): val is TabLibraryState {
   if (!val || typeof val !== 'object') return false;
@@ -129,6 +130,7 @@ async function flushPersistQueue(): Promise<void> {
       const targetRev = latestRevision;
       const targetState = memoryCache;
       await persistSnapshotToStorage(targetState);
+      if (targetRev > lastPersistedRevision) persistedProjects = targetState.transcriptions;
       lastPersistedRevision = Math.max(lastPersistedRevision, targetRev);
     }
   })();
@@ -156,19 +158,23 @@ function getLatestTimestamp(state: TabLibraryState): string {
   return maxTs;
 }
 
-function ensureUnloadFlushBound(): void {
-  if (unloadListenerBound || typeof window === 'undefined') return;
-  unloadListenerBound = true;
-  window.addEventListener('pagehide', () => {
-    if (memoryCache && lastPersistedRevision < latestRevision) {
-      writeLocalFallback(JSON.stringify(memoryCache));
-      void flushPersistQueue();
-    }
-  });
+function flushOnPageHide(): void {
+  if (!memoryCache || lastPersistedRevision >= latestRevision) return;
+  writeLocalFallback(JSON.stringify(memoryCache));
+  // A queued write cannot start until the previous transaction finishes. On
+  // reload, native disk may still be stale and a large library may not fit the
+  // web fallback. Keep just the changed projects for this tab's next load.
+  try {
+    const saved = new Set(persistedProjects);
+    const pending = memoryCache.transcriptions?.filter(row => !saved.has(row));
+    if (pending?.length) window.sessionStorage.setItem(PENDING_PROJECTS_KEY, JSON.stringify(pending));
+  } catch {
+    // Storage can be unavailable or full.
+  }
+  void flushPersistQueue();
 }
 
 function scheduleDebouncedPersist(): void {
-  ensureUnloadFlushBound();
   if (typeof window === 'undefined') {
     void flushPersistQueue();
     return;
@@ -209,17 +215,18 @@ export function __resetTabLibraryCacheForTests(): void {
   memoryCache = null;
   latestRevision = 0;
   lastPersistedRevision = 0;
+  persistedProjects = undefined;
   persistInFlight = null;
 }
 
 /** Same ordering as the desktop merge. Playback cannot replace a newer edit. */
-function keepPendingTranscriptions(disk: TabLibraryState, local: TabLibraryState): TabLibraryState {
-  if (!Array.isArray(local.transcriptions) || !local.transcriptions.length) return disk;
+function keepPendingTranscriptions(disk: TabLibraryState, pending: TabLibraryState['transcriptions']): TabLibraryState {
+  if (!Array.isArray(pending) || !pending.length) return disk;
   const rows = new Map((Array.isArray(disk.transcriptions) ? disk.transcriptions : [])
     .filter(row => row?.id).map(row => [row.id, row]));
   const edited = (row: TranscriptionRecord) => 'editedAt' in row ? row.editedAt : row.updatedAt;
   let changed = false;
-  for (const row of local.transcriptions) {
+  for (const row of pending) {
     if (!row?.id) continue;
     const other = rows.get(row.id);
     if (!other || edited(row) > edited(other)
@@ -246,13 +253,14 @@ export async function reloadTabLibraryFromDisk(): Promise<TabLibraryState | null
     const ensured = ensureSongsFolder(parsed);
     // An incoming sync can arrive during the debounce after a fret edit.
     if (memoryCache && latestRevision > persistedBeforeRead) {
-      const next = keepPendingTranscriptions(ensured.library, memoryCache);
+      const next = keepPendingTranscriptions(ensured.library, memoryCache.transcriptions);
       if (next !== ensured.library) {
         await saveTabLibrary(next);
         return next;
       }
     }
     memoryCache = ensured.library;
+    persistedProjects = ensured.library.transcriptions;
     latestRevision += 1;
     const revision = latestRevision;
     lastPersistedRevision = latestRevision;
@@ -279,6 +287,7 @@ export async function reloadTabLibraryFromDisk(): Promise<TabLibraryState | null
 }
 
 if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushOnPageHide);
   window.addEventListener(SYNC_RELOAD_EVENT, () => {
     void reloadTabLibraryFromDisk();
   });
@@ -286,6 +295,18 @@ if (typeof window !== 'undefined') {
     void subscribeSyncDataUpdated(() => {
       void reloadTabLibraryFromDisk();
     });
+  }
+}
+
+function recoverProjects(library: TabLibraryState): TabLibraryState {
+  persistedProjects = library.transcriptions;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_PROJECTS_KEY);
+    if (!raw) return library;
+    window.sessionStorage.removeItem(PENDING_PROJECTS_KEY);
+    return keepPendingTranscriptions(library, JSON.parse(raw));
+  } catch {
+    return library;
   }
 }
 
@@ -302,9 +323,10 @@ export async function loadTabLibrary(): Promise<TabLibraryState> {
         const parsed: unknown = JSON.parse(rawDisk);
         if (isValidLibraryState(parsed)) {
           if (latestRevision !== revAtStart && memoryCache) return memoryCache;
-          const ensured = ensureSongsFolder(parsed);
+          const recovered = recoverProjects(parsed);
+          const ensured = ensureSongsFolder(recovered);
           memoryCache = ensured.library;
-          if (ensured.changed) {
+          if (ensured.changed || recovered !== parsed) {
             await saveTabLibrary(ensured.library);
           }
           return memoryCache;
@@ -335,9 +357,10 @@ export async function loadTabLibrary(): Promise<TabLibraryState> {
         fromLocal && getLatestTimestamp(fromLocal) > getLatestTimestamp(fromIdb)
           ? fromLocal
           : fromIdb;
-      const ensured = ensureSongsFolder(chosen);
+      const recovered = recoverProjects(chosen);
+      const ensured = ensureSongsFolder(recovered);
       memoryCache = ensured.library;
-      if (ensured.changed || chosen !== fromIdb || isTauriRuntime()) {
+      if (ensured.changed || recovered !== fromIdb || isTauriRuntime()) {
         await saveTabLibrary(ensured.library);
       }
       return ensured.library;
@@ -347,7 +370,7 @@ export async function loadTabLibrary(): Promise<TabLibraryState> {
   if (latestRevision !== revAtStart && memoryCache) return memoryCache;
   const fromLocal = readLocalFallback();
   const base = fromLocal ?? createDefaultTabLibrary();
-  const resolved = ensureSongsFolder(base).library;
+  const resolved = ensureSongsFolder(recoverProjects(base)).library;
   await saveTabLibrary(resolved);
   return resolved;
 }

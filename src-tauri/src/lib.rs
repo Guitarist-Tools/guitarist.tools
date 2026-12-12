@@ -11,6 +11,7 @@ mod dropped_files;
     )
 ))]
 mod host_env;
+mod ios_share;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod jam;
 #[cfg(any(test, target_os = "linux"))]
@@ -1224,6 +1225,7 @@ pub fn run() {
             mobile_recordings::mobile_rec_trim,
             mobile_recordings::mobile_rec_delete,
             mobile_recordings::mobile_rec_export,
+            mobile_recordings::mobile_rec_share,
             mobile_recordings::mobile_rec_sync_take,
             mobile_recordings::mobile_rec_sync_all,
             mobile_recordings::desktop_reveal_recording,

@@ -53,7 +53,7 @@
   border-radius: 10px;
   border: none;
   background: var(--accent-primary);
-  color: #ffffff;
+  color: var(--accent-contrast);
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
@@ -69,43 +69,54 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 8px;
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 8px 0 2px;
+  border: none;
   border-top: 1px solid var(--border-subtle);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
 }
 
 .autoSyncLabel {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--text-secondary);
 }
 
-.switchBtn {
+.switchTrack {
   position: relative;
-  width: 44px;
-  height: 26px;
-  border-radius: 999px;
-  border: none;
-  background: color-mix(in srgb, var(--text-muted) 34%, transparent);
+  display: inline-flex;
+  align-items: center;
+  inline-size: 46px;
+  block-size: 26px;
   padding: 3px;
-  cursor: pointer;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-muted) 38%, transparent);
+  flex-shrink: 0;
+  box-sizing: border-box;
   transition: background-color 140ms ease;
 }
 
-.switchBtnOn {
+.switchTrackOn {
   background: var(--accent-primary);
 }
 
 .switchThumb {
   display: block;
-  width: 20px;
-  height: 20px;
+  inline-size: 20px;
+  block-size: 20px;
   border-radius: 999px;
   background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
   transition: transform 140ms ease;
 }
 
-.switchBtnOn .switchThumb {
-  transform: translateX(18px);
+.switchTrackOn .switchThumb {
+  background: var(--accent-contrast);
+  transform: translateX(20px);
 }
 
 .searchWrap {

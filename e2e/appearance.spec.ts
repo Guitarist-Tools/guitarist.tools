@@ -95,14 +95,45 @@ test('a second tab repaints the idle rhythm canvas without remounting it', async
 test('every theme and accent keeps notation, fret markers, text and focus readable', async ({ page }) => {
   await gotoAppRoute(page, '#/settings');
   await expect(option(page, 'System')).toBeChecked();
-  const failures = await page.evaluate((themes) => {
+  await checkContrast(page, 'tokens');
+});
+
+test('Legato strings and exercise labels remain readable over the actual tinted backgrounds', async ({ page }) => {
+  await gotoAppRoute(page, '#/exercises?tab=legato');
+  await expect(page.getByRole('region', { name: /Legato .*tablature/ })).toBeVisible();
+  await checkContrast(page, 'legato');
+  await gotoAppRoute(page, '#/exercises?tab=bending');
+  await expect(page.getByRole('button', { name: /200¢/, pressed: true })).toBeVisible();
+  await checkContrast(page, 'bending');
+});
+
+test('Rig Builder keeps the rack focus ring and global switch visible in every theme', async ({ page }) => {
+  await gotoAppRoute(page, '#/rig-builder');
+  const toggle = page.getByRole('switch', { name: /Use globally/ });
+  const addFx = page.getByRole('button', { name: 'Add FX' });
+  for (const enabled of [false, true]) {
+    if (enabled) await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-checked', String(enabled));
+    await page.keyboard.press('Tab');
+    await addFx.focus();
+    await expect(addFx).toHaveCSS('outline-style', 'solid');
+    await checkContrast(page, 'rack');
+  }
+});
+
+async function checkContrast(page: Page, view: 'tokens' | 'bending' | 'legato' | 'rack') {
+  const failures = await page.evaluate(({ themes, view }) => {
     // Resolve CSS functions in the browser and measure sRGB relative luminance.
     const probe = document.createElement('span');
     document.body.append(probe);
     const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-    const luminance = (name: string) => {
+    const token = (name: string) => {
       probe.style.color = `var(--${name})`;
-      ctx.fillStyle = getComputedStyle(probe).color;
+      return getComputedStyle(probe).color;
+    };
+    const luminance = (color: string, opacity = 1) => {
+      ctx.globalAlpha = opacity;
+      ctx.fillStyle = color;
       ctx.fillRect(0, 0, 1, 1);
       const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, (byte) => {
         const v = byte / 255;
@@ -115,11 +146,52 @@ test('every theme and accent keeps notation, fret markers, text and focus readab
       window.gtAppearance.setPreference(theme);
       for (const accent of ['default', 'indigo', 'teal', 'copper', 'blue'] as const) {
         window.gtAppearance.setAccent(accent);
-        function check(fg: string, bg: string, minimum = 4.5) {
-          const a = luminance(fg);
+        function checkColors(label: string, fg: string, bg: string, minimum = 4.5, opacity = 1) {
+          // Paint the background first so thin, translucent lines are measured as rendered.
           const b = luminance(bg);
+          const a = luminance(fg, opacity);
           const contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-          if (contrast < minimum) errors.push(`${theme}/${accent} ${fg} on ${bg}: ${contrast.toFixed(2)}`);
+          if (contrast < minimum) errors.push(`${theme}/${accent} ${label}: ${contrast.toFixed(2)}`);
+        }
+        if (view === 'rack') {
+          const slot = document.querySelector('main :focus-visible')!;
+          const thumb = document.querySelector('main [class*="globalToggleThumb"]')!;
+          const selected = document.querySelector('main [class*="blockSelected"]')!;
+          const ring = getComputedStyle(slot).outlineColor;
+          if (getComputedStyle(selected).outlineColor !== ring || ring !== token('accent-on-dark')) {
+            errors.push(`${theme}/${accent} rack selection and focus must follow the accent`);
+          }
+          checkColors('rack focus', ring, getComputedStyle(slot.parentElement!).backgroundColor, 3);
+          checkColors(
+            'switch thumb', getComputedStyle(thumb).backgroundColor,
+            getComputedStyle(thumb.parentElement!).backgroundColor, 3,
+          );
+          continue;
+        }
+        if (view === 'legato' || view === 'bending') {
+          const label = document.querySelector(view === 'legato'
+            ? 'main [class*="nextTargetLabel"]'
+            : 'main [aria-pressed="true"] [class*="chipSub"]')!;
+          checkColors(view, getComputedStyle(label).color, getComputedStyle(label.parentElement!).backgroundColor);
+          if (view === 'legato') {
+            const sheet = document.querySelector('main [class*="tabSheetWrap"]')!;
+            const line = getComputedStyle(sheet.querySelector('[class*="stringLineRow"]')!, '::before');
+            const cursor = sheet.querySelector('[class*="tabColCurrent"]')!;
+            for (const surface of [sheet, cursor]) {
+              checkColors(
+                'legato string', line.backgroundColor, getComputedStyle(surface).backgroundColor,
+                3, Number(line.opacity),
+              );
+            }
+            for (const note of sheet.querySelectorAll('button')) {
+              const style = getComputedStyle(note);
+              checkColors('legato fret', style.color, style.backgroundColor);
+            }
+          }
+          continue;
+        }
+        function check(fg: string, bg: string, minimum = 4.5) {
+          checkColors(`${fg} on ${bg}`, token(fg), token(bg), minimum);
         }
         for (const surface of ['surface-canvas', 'surface-panel', 'surface-raised']) {
           for (const label of ['text-primary', 'text-secondary', 'text-muted', 'accent-primary',
@@ -143,6 +215,6 @@ test('every theme and accent keeps notation, fret markers, text and focus readab
     }
     probe.remove();
     return errors;
-  }, THEME_PREFERENCES);
+  }, { themes: THEME_PREFERENCES, view });
   expect(failures).toEqual([]);
-});
+}

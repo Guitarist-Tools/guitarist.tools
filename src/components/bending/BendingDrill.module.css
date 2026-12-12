@@ -150,7 +150,8 @@
   }
 
   .chipBtnActive .chipSub {
-    color: var(--accent-primary);
+    color: inherit;
+    font-weight: var(--weight-semibold);
   }
 
   .precisionWrap {

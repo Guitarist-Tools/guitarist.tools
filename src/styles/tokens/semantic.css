@@ -43,6 +43,7 @@
     --shadow-md: 0 4px 14px rgba(9, 9, 11, 0.09);
     --shadow-lg: 0 12px 32px rgba(9, 9, 11, 0.14);
     --accent-primary: var(--accent-indigo);
+    --accent-on-dark: var(--accent-indigo-dark);
     --accent-hover: color-mix(in srgb, var(--accent-primary) 78%, var(--text-primary));
     --accent-soft: color-mix(in srgb, var(--accent-primary) 10%, transparent);
     --surface-highlight: inset 0 1px 0 var(--surface-highlight-color);
@@ -140,18 +141,31 @@
     --accent-teal: #006158;
     --accent-copper: #92421c;
     --accent-blue: #195593;
+    --accent-indigo-dark: #aeb6ff;
+    --accent-teal-dark: #64dfcc;
+    --accent-copper-dark: #ffb484;
+    --accent-blue-dark: #85c6ff;
   }
 
   :root[data-theme='dark'], [data-sample][data-scheme='dark'] {
-    --accent-indigo: #aeb6ff;
-    --accent-teal: #64dfcc;
-    --accent-copper: #ffb484;
-    --accent-blue: #85c6ff;
+    --accent-indigo: var(--accent-indigo-dark);
+    --accent-teal: var(--accent-teal-dark);
+    --accent-copper: var(--accent-copper-dark);
+    --accent-blue: var(--accent-blue-dark);
   }
 
-  :root[data-accent='teal'] { --accent-primary: var(--accent-teal); }
-  :root[data-accent='copper'] { --accent-primary: var(--accent-copper); }
-  :root[data-accent='blue'] { --accent-primary: var(--accent-blue); }
+  :root[data-accent='teal'] {
+    --accent-primary: var(--accent-teal);
+    --accent-on-dark: var(--accent-teal-dark);
+  }
+  :root[data-accent='copper'] {
+    --accent-primary: var(--accent-copper);
+    --accent-on-dark: var(--accent-copper-dark);
+  }
+  :root[data-accent='blue'] {
+    --accent-primary: var(--accent-blue);
+    --accent-on-dark: var(--accent-blue-dark);
+  }
 
   @media (forced-colors: active) {
     :root[data-theme] {
@@ -169,6 +183,7 @@
       --btn-primary-bg: ButtonFace;
       --btn-primary-text: ButtonText;
       --accent-primary: Highlight;
+      --accent-on-dark: Highlight;
       --accent-contrast: HighlightText;
       --status-success: Highlight;
       --status-warning: Highlight;

@@ -1,15 +1,4 @@
 @layer base {
-  :root {
-    /* Apple macOS HIG / Linear desktop control baseline; coarse touch pointers expand to 44px */
-    --target-size: 28px;
-  }
-
-  @media (pointer: coarse) {
-    :root {
-      --target-size: 44px;
-    }
-  }
-
   html {
     font-family: var(--font-sans);
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
@@ -85,8 +74,12 @@
     text-decoration: none;
   }
 
-  :where(button, select, input:not([type='checkbox'], [type='radio'], [type='range']), nav a, [role='button']) {
+  :where(button, nav a, [role='button'], summary) {
     min-block-size: var(--target-size);
+  }
+
+  :where(select, input:not([type='checkbox'], [type='radio'], [type='range'])) {
+    min-block-size: var(--control-height, var(--control-height-sm));
   }
 
   :where(
@@ -95,7 +88,7 @@
       textarea
     ) {
     padding-block: var(--space-1);
-    padding-inline: var(--space-2);
+    padding-inline: var(--control-padding-inline);
     line-height: 1.25;
     border-radius: var(--control-radius);
     background-color: var(--control-bg);
@@ -114,7 +107,7 @@
     font-weight: var(--weight-medium);
     line-height: 1.25;
     padding-block: var(--space-1);
-    padding-inline: 0.6rem 1.9rem;
+    padding-inline: var(--control-padding-inline) 1.9rem;
     background-image: var(--select-chevron);
     background-repeat: no-repeat;
     background-position: right 0.5rem center;

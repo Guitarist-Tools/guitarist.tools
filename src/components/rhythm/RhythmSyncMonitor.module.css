@@ -240,6 +240,7 @@
   }
 
   .soundChip {
+    min-inline-size: var(--target-size);
     padding-inline: var(--space-2);
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);

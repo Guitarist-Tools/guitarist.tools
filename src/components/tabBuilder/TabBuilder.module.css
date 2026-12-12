@@ -14,6 +14,13 @@
     container-name: tab-builder-toolbar;
   }
 
+  /* Wrapped touch controls otherwise cover most of the score in landscape. */
+  @media (pointer: coarse) and (max-height: 800px) and (max-width: 1100px) {
+    .toolbarStickyHost {
+      position: relative;
+    }
+  }
+
   .toolbarStack {
     display: flex;
     flex-direction: column;
@@ -51,14 +58,15 @@
   .toolbarBands {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: var(--control-gap);
   }
 
   .toolbarBand {
+    --toolbar-h: var(--control-height-sm);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.35rem 0.45rem;
+    gap: var(--control-gap);
   }
 
   .toolbarBandNotation {
@@ -88,8 +96,6 @@
   }
 
   .paletteCluster .tbBtn {
-    min-inline-size: 1.55rem;
-    min-block-size: 1.65rem;
     padding: 0.14rem 0.38rem;
   }
 
@@ -178,8 +184,8 @@
     align-items: center;
     justify-content: center;
     gap: 0.26rem;
-    min-inline-size: 1.75rem;
-    min-block-size: 1.75rem;
+    min-inline-size: var(--control-height-sm);
+    min-block-size: var(--control-height-sm);
     padding: 0.18rem 0.5rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
@@ -494,7 +500,6 @@
 
   .inlineField input {
     inline-size: 3.2rem;
-    min-block-size: 1.75rem;
     padding: 0.14rem 0.3rem;
     text-align: center;
     font-family: var(--font-mono);
@@ -517,7 +522,6 @@
   }
 
   .inlineSelect select {
-    min-block-size: max(1.75rem, var(--target-size));
     max-inline-size: min(11rem, 100%);
     min-inline-size: 0;
     padding-block: 0.14rem;
@@ -963,7 +967,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.45rem;
+    gap: var(--control-gap);
     padding: 0.32rem var(--space-3);
     border-radius: var(--radius-md);
     background: var(--surface-panel);
@@ -1066,7 +1070,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.18rem;
-    min-block-size: 1.7rem;
+    min-block-size: var(--control-height-sm);
     padding: 0.1rem 0.45rem;
     border-radius: var(--radius-sm);
     border: 1px dashed var(--border-strong);
@@ -1484,9 +1488,12 @@
   }
 
   @media (pointer: coarse) {
-    .tbBtn {
-      min-inline-size: 2.5rem;
-      min-block-size: 2.5rem;
+    .volumeMuteBtn,
+    .speedIconBtn,
+    .speedPctBtn,
+    .bendPitchBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
     }
   }
 
@@ -2052,7 +2059,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.3rem;
-    min-block-size: 2.2rem;
+    min-block-size: var(--control-height-lg);
     padding-inline: 0.45rem;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
@@ -2203,7 +2210,7 @@
     flex: 1 1 auto;
     inline-size: 0;
     min-inline-size: 3.75rem;
-    min-block-size: 1.95rem;
+    min-block-size: var(--control-height-lg);
     padding: 0.15rem 0.4rem;
     text-align: center;
     font-family: var(--font-mono);
@@ -2219,7 +2226,7 @@
     flex: 1 1 auto;
     min-inline-size: 0;
     max-inline-size: 100%;
-    min-block-size: max(2.25rem, var(--target-size));
+    min-block-size: var(--control-height-lg);
     padding-block: 0.15rem;
     padding-inline: 0.55rem 1.85rem;
     font-size: var(--text-xs);
@@ -2398,19 +2405,6 @@
       position: relative;
       padding: 0.32rem 0.45rem;
       gap: 0.35rem;
-    }
-
-    .mobileToolbarHost .tbBtn {
-      min-block-size: 2rem;
-    }
-
-    .mobileIconBtn {
-      inline-size: 2.15rem;
-      min-inline-size: 2.15rem;
-    }
-
-    .mobileDrawerTab {
-      min-block-size: 1.9rem;
     }
 
     .mobileDrawerBody {

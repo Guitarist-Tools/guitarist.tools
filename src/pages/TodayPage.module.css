@@ -87,7 +87,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--control-gap);
+  }
+
+  .heroActions:has(.startPrimaryBtn) {
+    --control-height: var(--control-height-lg);
   }
 
   .blockList {
@@ -216,7 +220,7 @@
   .inlineLink {
     display: inline-flex;
     align-items: center;
-    min-block-size: 1.6rem;
+    min-block-size: var(--control-height-sm);
     padding-inline: 0.2rem;
     font-size: var(--text-xs);
     font-weight: var(--weight-medium);
@@ -323,10 +327,6 @@
 
     .heroTop > div:first-child {
       flex: 0 1 auto;
-    }
-
-    .inlineLink {
-      min-block-size: var(--target-size);
     }
 
     .heroActions {

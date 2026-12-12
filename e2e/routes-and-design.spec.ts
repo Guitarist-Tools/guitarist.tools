@@ -151,6 +151,23 @@ test.describe('Routes, Design Consistency & Control Geometry', () => {
   });
 });
 
+for (const hasTouch of [false, true]) {
+  test.describe(hasTouch ? 'Touch controls' : 'Desktop controls', () => {
+    test.use({ hasTouch, viewport: { width: 1280, height: 820 } });
+
+    test('Settings aligns selects, segmented controls and buttons at the same density', async ({ page }) => {
+      await stubExternalNetwork(page);
+      await gotoAppRoute(page, '#/settings');
+      const height = hasTouch ? '44px' : '32px';
+      await expect(page.getByRole('combobox', { name: 'Display language' })).toHaveCSS('height', height);
+      await expect(page.getByRole('radio', { name: 'Guitar', exact: true })).toHaveCSS('height', height);
+      await expect(page.getByRole('button', { name: 'Check now' })).toHaveCSS('height', height);
+      await expect(page.getByRole('button', { name: 'Raise string 6 by a semitone' }))
+        .toHaveCSS('height', hasTouch ? '44px' : '28px');
+    });
+  });
+}
+
 test.describe('Touch layouts', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 

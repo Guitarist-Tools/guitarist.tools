@@ -21,6 +21,7 @@
 
   /* Saved Rig Preset Bar */
   .presetBar {
+    --control-height: var(--control-height-lg);
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -38,7 +39,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: var(--space-2);
+    gap: var(--control-gap);
     min-inline-size: 0;
   }
 
@@ -79,26 +80,16 @@
 
   .selectWrap select {
     inline-size: 100%;
-    block-size: 2.125rem;
-    min-block-size: 2.125rem;
-    padding-block: 0;
-    padding-inline: 0.65rem 1.95rem;
     font-size: var(--text-xs);
-    box-sizing: border-box;
   }
 
   .fieldCol input[type='text'] {
     inline-size: 100%;
-    block-size: 2.125rem;
-    min-block-size: 2.125rem;
-    padding-block: 0;
-    padding-inline: 0.65rem;
     font-size: var(--text-xs);
     line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    box-sizing: border-box;
   }
 
   .presetSelectRow {
@@ -112,23 +103,15 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1);
-  }
-
-  .presetBar :global(button),
-  .presetActions :global(button) {
-    block-size: 2.125rem;
-    min-block-size: 2.125rem;
-    box-sizing: border-box;
+    gap: var(--control-gap);
   }
 
   .globalToggleBtn {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    block-size: 2.125rem;
-    min-block-size: 2.125rem;
-    padding-inline: 0.65rem;
+    gap: var(--control-gap);
+    min-block-size: var(--control-height);
+    padding-inline: var(--control-padding-inline);
     border-radius: var(--control-radius);
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
@@ -211,8 +194,6 @@
 
   .globalToggleBtnFull {
     inline-size: 100%;
-    min-block-size: max(2.75rem, var(--target-size));
-    block-size: auto;
     padding-block: 0.45rem;
     padding-inline: 0.75rem;
     justify-content: space-between;
@@ -705,7 +686,6 @@
   }
 
   .rigPickerSelect {
-    min-block-size: 1.75rem;
     max-inline-size: 13.5rem;
     font-size: var(--text-xs);
     padding-inline: 0.55rem 1.85rem;
@@ -715,6 +695,7 @@
   }
 
   .phonePresetBar {
+    --control-height: var(--touch-target);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -727,10 +708,7 @@
   }
 
   .phonePresetRow :global(button) {
-    min-block-size: 2.75rem;
-    min-inline-size: 2.75rem;
-    block-size: 2.75rem;
-    box-sizing: border-box;
+    min-inline-size: var(--touch-target);
   }
 
   .phonePresetSelectWrap {
@@ -741,8 +719,6 @@
   .phonePresetSelectWrap select {
     inline-size: 100%;
     max-inline-size: 100%;
-    block-size: 2.75rem;
-    min-block-size: 2.75rem;
     padding-block: 0;
     padding-inline: 0.7rem 2.05rem;
     line-height: 1.2;
@@ -763,7 +739,7 @@
   .phoneRenameRow input {
     flex: 1;
     min-inline-size: 0;
-    min-block-size: 2.75rem;
+    min-block-size: var(--touch-target);
     font-size: var(--text-sm);
   }
 
@@ -853,23 +829,10 @@
   }
 
   @media (pointer: coarse) {
-    .presetBar :global(button),
-    .presetActions :global(button),
-    .globalToggleBtn,
-    .selectWrap select,
-    .fieldCol input[type='text'] {
-      min-block-size: var(--target-size);
-      block-size: auto;
-    }
-
     .knobRange {
       --slider-thumb-size: 1.35rem;
       min-block-size: var(--target-size);
       block-size: var(--target-size);
-    }
-
-    .rigPickerSelect {
-      min-block-size: var(--target-size);
     }
   }
 }

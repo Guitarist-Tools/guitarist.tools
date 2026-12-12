@@ -25,7 +25,6 @@
   }
 
   .inlineSelect select {
-    min-block-size: max(1.7rem, var(--target-size));
     padding-block: 0.15rem;
     padding-inline: 0.5rem 1.8rem;
     border-radius: var(--control-radius);
@@ -50,8 +49,8 @@
     align-items: center;
     justify-content: center;
     gap: 0.2rem;
-    min-inline-size: max(1.7rem, var(--target-size));
-    min-block-size: max(1.7rem, var(--target-size));
+    min-inline-size: var(--control-height, var(--control-height-sm));
+    min-block-size: var(--control-height, var(--control-height-sm));
     padding: 0.15rem 0.42rem;
     border-radius: var(--radius-xs);
     border: 1px solid var(--border-subtle);

@@ -58,7 +58,7 @@
 
   .shapeBtn {
     min-inline-size: 2.1rem;
-    min-block-size: 1.65rem;
+    min-block-size: var(--control-height-sm);
     padding-inline: 0.5rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
@@ -186,7 +186,7 @@
 
   .degreeChip {
     min-inline-size: 2.15rem;
-    min-block-size: 1.75rem;
+    min-block-size: var(--control-height-sm);
     padding-inline: 0.45rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-strong);

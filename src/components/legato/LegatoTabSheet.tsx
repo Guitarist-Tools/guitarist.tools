@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
   getTuningStringLabels,
@@ -161,6 +161,20 @@ export function LegatoTabSheet({
 }: LegatoTabSheetProps) {
   const systems = splitIntoSystems(steps);
   const stringLabels = getTuningStringLabels(tuning);
+  const currentMeasure = useRef<HTMLDivElement>(null);
+  const currentNote = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const sheet = currentMeasure.current;
+    const note = currentNote.current;
+    if (!note || !sheet || sheet.scrollWidth <= sheet.clientWidth) return;
+    // Keep the active note in view without scrolling the surrounding exercise.
+    const bounds = sheet.getBoundingClientRect();
+    const target = note.getBoundingClientRect();
+    if (target.left < bounds.left || target.right > bounds.right) {
+      sheet.scrollLeft += target.left - bounds.left - (bounds.width - target.width) / 2;
+    }
+  }, [cursor, steps]);
 
   return (
     <div
@@ -205,7 +219,11 @@ export function LegatoTabSheet({
             </div>
 
             {/* Right Engraved 6-Line Measure Area */}
-            <div className={styles.tabMeasureArea}>
+            <div
+              ref={cursor >= sys.startIndex && cursor < sys.startIndex + colCount ? currentMeasure : undefined}
+              className={styles.tabMeasureArea}
+              style={{ '--legato-columns': colCount } as CSSProperties}
+            >
               {/* Curved Slur Arcs (H / P) + Pick Anchors (⊓) above the staff */}
               <div className={styles.slurHeaderRow}>
                 <LegatoArticulationOverlay
@@ -270,6 +288,7 @@ export function LegatoTabSheet({
                         return (
                           <div key={step.index} className={styles.noteSlot}>
                             <button
+                              ref={isCurrent ? currentNote : undefined}
                               type="button"
                               className={[
                                 styles.tabFretBtn,

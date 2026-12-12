@@ -685,5 +685,39 @@
     .compactSelect {
       min-block-size: var(--target-size);
     }
+
+    /* One note per column. Its target can extend above and below the string
+       without increasing the distance between strings or masking other notes. */
+    .tabMeasureArea {
+      --note-size: max(var(--touch-target), 1.75rem);
+      overflow-x: auto;
+    }
+
+    .slurHeaderRow,
+    .tabStaff,
+    .fingerRow {
+      min-inline-size: calc(var(--legato-columns) * var(--note-size) + 0.7rem);
+    }
+
+    .stringCellsGrid {
+      grid-template-rows: minmax(0, 1fr);
+      pointer-events: none;
+    }
+
+    .tabFretBtn {
+      pointer-events: auto;
+      flex: none;
+      inline-size: var(--note-size);
+      block-size: max(var(--touch-target), var(--legato-row));
+      padding: 0;
+      border: solid transparent;
+      border-inline-width: calc((var(--note-size) - 1.65rem) / 2);
+      border-block-width: max(0px, (var(--touch-target) - 1.2rem) / 2);
+      background-clip: padding-box;
+    }
+
+    .tabFretBtn:hover {
+      transform: none;
+    }
   }
 }

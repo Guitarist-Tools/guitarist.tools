@@ -896,6 +896,35 @@
     opacity: 1;
   }
 
+  @media (pointer: coarse) {
+    /* Give every bar the same header height so strings stay aligned with the clef. */
+    .clefTopSpacer,
+    .measureMetaRow {
+      block-size: var(--touch-target);
+    }
+
+    .measureMetaRow {
+      align-items: center;
+      padding-block-end: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .measureSectionBtn,
+    .addBarLabelBtn,
+    .inlineLabelInput,
+    .measureTempoBtn,
+    .inlineTempoInput {
+      min-block-size: var(--touch-target);
+      min-inline-size: var(--touch-target);
+      flex-shrink: 1;
+    }
+
+    .addBarLabelBtn:not(.addBarLabelVisible) {
+      visibility: hidden;
+    }
+  }
+
   @media (hover: hover) {
     .addBarLabelBtn:hover {
       border-color: var(--tab-accent);

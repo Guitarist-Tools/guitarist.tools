@@ -6,6 +6,7 @@ import { Badge, Button } from '../ui/Primitives';
 import styles from './DeviceSyncCard.module.css';
 
 interface RemoteRigsSectionProps {
+  readonly headingTag: 'h3' | 'h4';
   readonly remoteRigs: readonly RemoteRigSummary[];
   readonly busyAction: string | null;
   readonly onDownloadRig: (rig: RemoteRigSummary) => void;
@@ -18,6 +19,7 @@ interface RemoteRigsSectionProps {
  * or sync all rigs in one tap.
  */
 export function RemoteRigsSection({
+  headingTag: Heading,
   remoteRigs,
   busyAction,
   onDownloadRig,
@@ -30,9 +32,9 @@ export function RemoteRigsSection({
   return (
     <div className={styles.songsSection}>
       <div className={styles.songsHeader}>
-        <h3 className={styles.songsTitle}>
+        <Heading className={styles.songsTitle}>
           {t('sync.computerRigs')} ({remoteRigs.length})
-        </h3>
+        </Heading>
         {unsyncedCount > 0 && (
           <Button
             variant="secondary"

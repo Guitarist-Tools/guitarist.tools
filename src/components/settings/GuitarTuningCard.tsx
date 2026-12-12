@@ -55,7 +55,7 @@ export function GuitarTuningCard() {
     <Card className={styles.card}>
       <div className={styles.headerRow}>
         <div>
-          <h2 className={styles.title}>{titleText}</h2>
+          <h3 className={styles.title}>{titleText}</h3>
           <p className={styles.subtitle}>{t('settings.tuning.sub')}</p>
         </div>
 

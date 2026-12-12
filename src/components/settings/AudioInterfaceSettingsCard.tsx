@@ -89,7 +89,7 @@ export function AudioInterfaceSettingsCard() {
     <Card className={styles.section}>
       <div className={styles.rowBetween}>
         <div>
-          <h2 className={styles.sectionTitle}>{t('settings.audio.title')}</h2>
+          <h3 className={styles.sectionTitle}>{t('settings.audio.title')}</h3>
           <p className={styles.sectionSub}>{t('settings.audio.sub')}</p>
         </div>
         <div className={styles.btnGroup}>
@@ -173,7 +173,7 @@ export function AudioInterfaceSettingsCard() {
       <div className={styles.monitorBox}>
         <div className={styles.rowBetween}>
           <div>
-            <h3 className={styles.monitorTitle}>{t('settings.audio.monitor')}</h3>
+            <h4 className={styles.monitorTitle}>{t('settings.audio.monitor')}</h4>
             <p className={styles.sectionSub}>{t('settings.audio.monitorSub')}</p>
           </div>
           <label className={styles.toggleControl}>

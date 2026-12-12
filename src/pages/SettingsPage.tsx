@@ -16,7 +16,7 @@ import { loadTabLibrary, saveTabLibrary } from '../state/tabLibraryDb';
 import { usePractice } from '../state/store';
 import { useTheme } from '../state/useTheme';
 import { Button, Card, ModalDialog, SegmentedControl } from '../components/ui/Primitives';
-import { MobileDisclosure } from '../components/ui/MobileDisclosure';
+import { SettingsSections } from '../components/settings/SettingsSections';
 import { showAppToast } from '../components/ui/AppToast';
 import { AppUpdatesSettingsCard } from '../components/settings/AppUpdatesSettingsCard';
 import { AudioInterfaceSettingsCard } from '../components/settings/AudioInterfaceSettingsCard';
@@ -119,141 +119,144 @@ export default function SettingsPage() {
     <div className={styles.page}>
       <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
 
-      <Card className={styles.section}>
-        <div className={styles.rowBetween}>
-          <h2 className={styles.sectionTitle}>{t('settings.appearance.title')}</h2>
+      <SettingsSections
+        general={
+          <>
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <h3 className={styles.sectionTitle}>{t('settings.appearance.title')}</h3>
 
-          <SegmentedControl<ThemePreference>
-            ariaLabel={t('settings.appearance.title')}
-            value={preference}
-            onChange={setPreference}
-            options={[
-              {
-                value: 'system',
-                label: t('settings.appearance.system', {
-                  mode: systemPrefersDark
-                    ? t('settings.appearance.dark')
-                    : t('settings.appearance.light'),
-                }),
-              },
-              { value: 'dark', label: t('settings.appearance.dark') },
-              { value: 'light', label: t('settings.appearance.light') },
-            ]}
-          />
-        </div>
-      </Card>
-
-      <Card className={styles.section}>
-        <div className={styles.rowBetween}>
-          <h2 className={styles.sectionTitle}>{t('settings.language.title')}</h2>
-
-          <div className={styles.languageControl}>
-            <label htmlFor={languageSelectId} className="sr-only">
-              {t('settings.language.label')}
-            </label>
-            <span className={`material-symbols-outlined ${styles.languageIcon}`} aria-hidden="true">
-              translate
-            </span>
-            <select
-              id={languageSelectId}
-              className={styles.languageSelect}
-              value={locale}
-              aria-busy={isLoadingLocale}
-              onChange={(e) => handleLanguageChange(e.target.value as LocaleCode)}
-            >
-              {SUPPORTED_LANGUAGES.map((lang) => (
-                <option key={lang.code} value={lang.code}>
-                  {lang.code === 'en'
-                    ? lang.nativeName
-                    : `${lang.nativeName} (${lang.englishName})`}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </Card>
-
-      {isDesktopApp && <DeviceSyncCard />}
-
-      <WorkspaceModeCard showInstrumentSelector />
-
-      <GuitarTuningCard />
-
-      <LeftHandedSettingsCard />
-
-      {isDesktopApp && <AudioInterfaceSettingsCard />}
-
-      <MobileDisclosure label={t('settings.more')} icon="tune" className={styles.more}>
-        <div className={styles.advancedStack}>
-          {!isMobileNativeApp && <AppUpdatesSettingsCard />}
-
-          {!isMobileNativeApp && <ExperimentalFeaturesCard />}
-
-          {isDesktopApp && !isMobileNativeApp && <ModelManagerCard />}
-
-          <GeminiApiSettingsCard />
-
-          {isDesktopApp && !isMobileNativeApp && <DesktopStorageCard />}
-
-          <Card className={styles.section}>
-            <div className={styles.rowBetween}>
-              <div>
-                <h2 className={styles.sectionTitle}>{t('settings.backup.title')}</h2>
-                <p className={styles.sectionSub}>{t('settings.backup.sub')}</p>
-                {data.geminiApiKey && (
-                  <p className={styles.sectionSub}>{t('settings.backup.includesKey')}</p>
-                )}
-              </div>
-
-              <div className={styles.btnGroup}>
-                <Button variant="primary" icon="download" onClick={() => void handleExport()}>
-                  {t('settings.backup.exportBtn')}
-                </Button>
-                <Button variant="secondary" icon="upload" onClick={() => fileInputRef.current?.click()}>
-                  {t('settings.backup.importBtn')}
-                </Button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/json"
-                  className="sr-only"
-                  tabIndex={-1}
-                  aria-label={t('settings.backup.importBtn')}
-                  onChange={(e) => {
-                    void handleImportFile(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
+                <SegmentedControl<ThemePreference>
+                  ariaLabel={t('settings.appearance.title')}
+                  value={preference}
+                  onChange={setPreference}
+                  options={[
+                    {
+                      value: 'system',
+                      label: t('settings.appearance.system', {
+                        mode: systemPrefersDark
+                          ? t('settings.appearance.dark')
+                          : t('settings.appearance.light'),
+                      }),
+                    },
+                    { value: 'dark', label: t('settings.appearance.dark') },
+                    { value: 'light', label: t('settings.appearance.light') },
+                  ]}
                 />
               </div>
-            </div>
-          </Card>
+            </Card>
 
-          <Card className={styles.section}>
-            <div className={styles.rowBetween}>
-              <div>
-                <h2 className={styles.sectionTitle}>{t('settings.reset.title')}</h2>
-                <p className={styles.sectionSub}>{t('settings.reset.sub')}</p>
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <h3 className={styles.sectionTitle}>{t('settings.language.title')}</h3>
+
+                <div className={styles.languageControl}>
+                  <label htmlFor={languageSelectId} className="sr-only">
+                    {t('settings.language.label')}
+                  </label>
+                  <span className={`material-symbols-outlined ${styles.languageIcon}`} aria-hidden="true">
+                    translate
+                  </span>
+                  <select
+                    id={languageSelectId}
+                    className={styles.languageSelect}
+                    value={locale}
+                    aria-busy={isLoadingLocale}
+                    onChange={(e) => handleLanguageChange(e.target.value as LocaleCode)}
+                  >
+                    {SUPPORTED_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.code === 'en'
+                          ? lang.nativeName
+                          : `${lang.nativeName} (${lang.englishName})`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div className={styles.btnGroup}>
-                <Button
-                  variant="secondary"
-                  icon="bar_chart"
-                  onClick={() => setConfirmResetStatsOpen(true)}
-                >
-                  {t('settings.reset.statsOnlyBtn')}
-                </Button>
-                <Button
-                  variant="danger"
-                  icon="restart_alt"
-                  onClick={() => setConfirmResetAllOpen(true)}
-                >
-                  {t('settings.reset.allBtn')}
-                </Button>
+            </Card>
+            {!isMobileNativeApp && <AppUpdatesSettingsCard />}
+          </>
+        }
+        instrument={
+          <>
+            <WorkspaceModeCard showInstrumentSelector />
+            <GuitarTuningCard />
+            <LeftHandedSettingsCard />
+          </>
+        }
+        audio={isDesktopApp && <AudioInterfaceSettingsCard />}
+        sync={isDesktopApp && <DeviceSyncCard />}
+        ai={
+          <>
+            {!isMobileNativeApp && <ExperimentalFeaturesCard />}
+            {isDesktopApp && !isMobileNativeApp && <ModelManagerCard />}
+            <GeminiApiSettingsCard />
+          </>
+        }
+        data={
+          <>
+            {isDesktopApp && !isMobileNativeApp && <DesktopStorageCard />}
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <div>
+                  <h3 className={styles.sectionTitle}>{t('settings.backup.title')}</h3>
+                  <p className={styles.sectionSub}>{t('settings.backup.sub')}</p>
+                  {data.geminiApiKey && (
+                    <p className={styles.sectionSub}>{t('settings.backup.includesKey')}</p>
+                  )}
+                </div>
+
+                <div className={styles.btnGroup}>
+                  <Button variant="primary" icon="download" onClick={() => void handleExport()}>
+                    {t('settings.backup.exportBtn')}
+                  </Button>
+                  <Button variant="secondary" icon="upload" onClick={() => fileInputRef.current?.click()}>
+                    {t('settings.backup.importBtn')}
+                  </Button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json"
+                    className="sr-only"
+                    tabIndex={-1}
+                    aria-label={t('settings.backup.importBtn')}
+                    onChange={(e) => {
+                      void handleImportFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
               </div>
-            </div>
-          </Card>
-        </div>
-      </MobileDisclosure>
+            </Card>
+
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <div>
+                  <h3 className={styles.sectionTitle}>{t('settings.reset.title')}</h3>
+                  <p className={styles.sectionSub}>{t('settings.reset.sub')}</p>
+                </div>
+                <div className={styles.btnGroup}>
+                  <Button
+                    variant="secondary"
+                    icon="bar_chart"
+                    onClick={() => setConfirmResetStatsOpen(true)}
+                  >
+                    {t('settings.reset.statsOnlyBtn')}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    icon="restart_alt"
+                    onClick={() => setConfirmResetAllOpen(true)}
+                  >
+                    {t('settings.reset.allBtn')}
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          </>
+        }
+      />
 
       <ModalDialog
         open={confirmResetStatsOpen}

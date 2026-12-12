@@ -34,7 +34,7 @@ export function WorkspaceModeCard({ showInstrumentSelector = false }: WorkspaceM
   return (
     <Card className={settingsStyles.section}>
       <div>
-        <h2 className={settingsStyles.sectionTitle}>{t('settings.workspace.title')}</h2>
+        <h3 className={settingsStyles.sectionTitle}>{t('settings.workspace.title')}</h3>
         <p className={settingsStyles.sectionSub}>{t('settings.workspace.sub')}</p>
       </div>
 

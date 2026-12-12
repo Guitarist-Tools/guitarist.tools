@@ -21,9 +21,9 @@ export function LeftHandedSettingsCard() {
     <Card className={settingsStyles.section}>
       <div className={settingsStyles.rowBetween}>
         <div>
-          <h2 id={titleId} className={settingsStyles.sectionTitle}>
+          <h3 id={titleId} className={settingsStyles.sectionTitle}>
             {t('settings.leftHanded.title')}
-          </h2>
+          </h3>
           <p id={subId} className={settingsStyles.sectionSub}>
             {t('settings.leftHanded.sub')}
           </p>

@@ -1,0 +1,131 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { de } from '../src/i18n/locales/de';
+import { installDesktopHarness } from './desktop-harness';
+import { assertLayoutAndControlGeometry, gotoAppRoute, stubExternalNetwork } from './helpers';
+
+async function openSettings(page: Page) {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/settings');
+  return page.getByRole('navigation', { name: 'Settings sections' });
+}
+
+async function expectSections(nav: Locator, names: string[]) {
+  const buttons = nav.getByRole('button');
+  await expect(buttons).toHaveCount(names.length);
+  for (const [index, name] of names.entries()) {
+    await expect(buttons.nth(index)).toHaveAccessibleName(name);
+  }
+}
+
+async function expectJump(page: Page, name: string) {
+  const heading = page.getByRole('heading', { level: 2, name, exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const picker = page.locator('main nav button[aria-expanded]');
+  if (await picker.isVisible()) {
+    const bounds = await picker.boundingBox();
+    expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(bounds!.y + bounds!.height);
+  }
+}
+
+test('web index follows scrolling without moving focus and supports keyboard jumps', async ({ page }) => {
+  const nav = await openSettings(page);
+  const current = nav.locator('[aria-current="location"]');
+  await expectSections(nav, ['General', 'Instrument', 'AI', 'Data']);
+  await expect(current).toHaveAccessibleName('General');
+
+  const instrument = nav.getByRole('button', { name: 'Instrument', exact: true });
+  await instrument.focus();
+  await page.keyboard.press('Enter');
+  await expectJump(page, 'Instrument');
+  await expect(current).toHaveAccessibleName('Instrument');
+  await page.keyboard.press('Tab');
+  const guitar = page.getByRole('radio', { name: 'Guitar', exact: true });
+  await expect(guitar).toBeFocused();
+
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await expect(current).toHaveAccessibleName('Data');
+  await expect(nav).toBeInViewport({ ratio: 1 });
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(current).toHaveAccessibleName('General');
+  await expect(guitar).toBeFocused();
+
+  // The last two groups are both shorter than the viewport.
+  await nav.getByRole('button', { name: 'AI', exact: true }).click();
+  await expectJump(page, 'AI');
+  await expect(current).toHaveAccessibleName('AI');
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await expect(current).toHaveAccessibleName('Data');
+});
+
+test('desktop app includes Audio and Sync in the section order', async ({ page }) => {
+  await installDesktopHarness(page);
+  const nav = await openSettings(page);
+  await expectSections(nav, ['General', 'Instrument', 'Audio', 'Sync', 'AI', 'Data']);
+  await nav.getByRole('button', { name: 'Audio', exact: true }).click();
+  await expectJump(page, 'Audio');
+  await expect(page.getByRole('heading', { name: 'Audio interface', exact: true })).toBeInViewport();
+});
+
+test.describe('Compact Settings picker', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('Escape returns focus and a touch jump reveals backup actions', async ({ page }) => {
+    const nav = await openSettings(page);
+    const picker = nav.locator('button[aria-expanded]');
+    const backup = page.getByRole('button', { name: 'Export JSON' });
+    await expect(backup).toBeHidden();
+    await expect(picker).toHaveAccessibleName(/General/);
+    await picker.tap();
+    await expect(picker).toHaveAttribute('aria-expanded', 'true');
+    await nav.getByRole('button', { name: 'Data', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveAttribute('aria-expanded', 'false');
+    await expect(picker).toBeFocused();
+
+    await picker.tap();
+    await nav.getByRole('button', { name: 'Data', exact: true }).tap();
+    await expectJump(page, 'Data');
+    await expect(picker).toHaveAttribute('aria-expanded', 'false');
+    await expect(picker).toHaveAccessibleName(/Data/);
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    await expect(backup).toBeInViewport();
+    await expect(page.getByRole('button', { name: 'AI', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await assertLayoutAndControlGeometry(page, 'Mobile Settings data', { maxSelectHeightPx: 50 });
+  });
+
+  test('native phone in landscape can reach Sync below the sticky picker', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await installDesktopHarness(page);
+    await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'iPhone' }));
+    const nav = await openSettings(page);
+    const picker = nav.locator('button[aria-expanded]');
+    await picker.tap();
+    await nav.getByRole('button', { name: 'Sync', exact: true }).tap();
+    await expectJump(page, 'Sync');
+    await expect(picker).toHaveAccessibleName(/Sync/);
+    await expect(picker).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('heading', { name: 'Device sync', exact: true })).toBeInViewport();
+  });
+
+  test('translated native settings fit a narrow phone with enlarged text', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await installDesktopHarness(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'iPhone' });
+      localStorage.setItem('gt_language', 'de');
+    });
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, '#/settings');
+    await page.addStyleTag({ content: 'html { font-size: 200% }' });
+    const nav = page.getByRole('navigation', { name: de['settings.sections.label'] });
+    const picker = nav.locator('button[aria-expanded]');
+    for (const id of ['audio', 'sync', 'ai', 'data'] as const) {
+      const name = de[`settings.sections.${id}`];
+      await picker.tap();
+      await nav.getByRole('button', { name, exact: true }).tap();
+      await expectJump(page, name);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    }
+  });
+});

@@ -43,9 +43,9 @@ export function AppUpdatesSettingsCard() {
       <div className={settingsStyles.rowBetween}>
         <div>
           <div className={styles.titleRow}>
-            <h2 id={titleId} className={settingsStyles.sectionTitle}>
+            <h3 id={titleId} className={settingsStyles.sectionTitle}>
               {t('settings.updates.title')}
-            </h2>
+            </h3>
             <Badge tone="neutral">{currentTag}</Badge>
           </div>
           <p id={subId} className={settingsStyles.sectionSub}>

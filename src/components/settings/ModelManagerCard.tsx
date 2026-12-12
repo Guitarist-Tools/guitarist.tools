@@ -271,7 +271,7 @@ export function ModelManagerCard() {
     <Card className={settingsStyles.section}>
       <div className={settingsStyles.rowBetween}>
         <div>
-          <h2 className={settingsStyles.sectionTitle}>{t('settings.models.title')}</h2>
+          <h3 className={settingsStyles.sectionTitle}>{t('settings.models.title')}</h3>
           <p className={settingsStyles.sectionSub}>{t('settings.models.sub')}</p>
         </div>
 
@@ -368,7 +368,7 @@ export function ModelManagerCard() {
         if (groupModels.length === 0) return null;
         return (
           <div key={group.id} className={styles.modelGroup}>
-            <span className={styles.groupTitle}>{t(group.title)}</span>
+            <h4 className={styles.groupTitle}>{t(group.title)}</h4>
             <div className={styles.modelList}>
               {groupModels.map((model) => (
                 <ModelRow

@@ -44,9 +44,9 @@ export function GeminiApiSettingsCard() {
     <Card className={styles.section}>
       <div className={styles.rowBetween}>
         <div>
-          <h2 id={headingId} className={styles.sectionTitle}>
+          <h3 id={headingId} className={styles.sectionTitle}>
             {t('settings.gemini.title')}
-          </h2>
+          </h3>
           <p id={helpId} className={styles.sectionSub}>
             {t('settings.gemini.sub')}
           </p>

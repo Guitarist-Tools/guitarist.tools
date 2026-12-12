@@ -1,5 +1,6 @@
 @layer components {
   .page {
+    container: settings / inline-size;
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
@@ -41,13 +42,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-    max-inline-size: 100%;
-  }
-
-  .more > summary > span:last-child,
-  .advancedStack button {
-    white-space: normal;
-    overflow-wrap: anywhere;
     max-inline-size: 100%;
   }
 
@@ -159,7 +153,7 @@
 
   .audioGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
     gap: var(--space-3);
   }
 
@@ -320,6 +314,9 @@
 
   .toggleControl {
     display: inline-flex;
+    flex-wrap: wrap;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
     align-items: center;
     gap: var(--space-2);
     flex-shrink: 0;
@@ -387,6 +384,7 @@
 
   .monitorGainRow {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     font-size: var(--text-xs);
@@ -395,7 +393,8 @@
   }
 
   .monitorGainRow input[type='range'] {
-    flex: 1;
+    flex: 1 1 8rem;
+    min-inline-size: 0;
     max-inline-size: 16rem;
     accent-color: var(--accent-primary);
   }
@@ -486,12 +485,6 @@
     gap: 0.25rem;
   }
 
-  .advancedStack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-5);
-  }
-
   .advancedDetails {
     margin-block-start: var(--space-3);
     padding-block-start: var(--space-3);
@@ -526,8 +519,7 @@
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
-    .page,
-    .advancedStack {
+    .page {
       gap: var(--space-3);
     }
 

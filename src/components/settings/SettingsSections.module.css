@@ -1,0 +1,171 @@
+@layer components {
+  .layout {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 1fr);
+    gap: var(--space-8);
+  }
+
+  .index {
+    position: sticky;
+    inset-block-start: var(--space-5);
+    align-self: start;
+    z-index: var(--z-sticky);
+    font-size: var(--text-sm);
+  }
+
+  .trigger {
+    display: none;
+  }
+
+  .list {
+    display: grid;
+    max-block-size: calc(100dvh - var(--space-10));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .list button {
+    border-inline-start: 2px solid var(--border-subtle);
+    min-block-size: max(2.25rem, var(--target-size));
+    padding: var(--space-1) var(--space-3);
+    text-align: start;
+    font-weight: var(--weight-medium);
+    color: var(--text-secondary);
+    overflow-wrap: anywhere;
+    outline-offset: -2px;
+  }
+
+  .list button:hover {
+    color: var(--text-primary);
+    background: var(--surface-elevated);
+  }
+
+  .list button[aria-current] {
+    border-color: var(--accent-primary);
+    background: var(--accent-soft);
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+  }
+
+  .groups,
+  .cards:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .groups {
+    gap: var(--space-8);
+  }
+
+  .heading {
+    font-size: var(--text-xl);
+    overflow-wrap: anywhere;
+    border-radius: var(--radius-sm);
+  }
+
+  .heading button,
+  .trigger {
+    inline-size: 100%;
+    min-block-size: max(44px, var(--target-size));
+    align-items: center;
+    gap: var(--space-2);
+    text-align: start;
+    border-radius: var(--control-radius);
+  }
+
+  .heading button {
+    display: flex;
+    justify-content: space-between;
+    padding-inline: 0;
+  }
+
+  .heading button span,
+  .trigger span {
+    color: var(--text-secondary);
+    --icon-size: 1.125rem;
+  }
+
+  .trigger span {
+    flex: none;
+  }
+
+  .cards {
+    margin-block-start: var(--space-3);
+  }
+
+  .cards button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-inline-size: 100%;
+  }
+
+  /* Use the space left by the app sidebar, including when it is collapsed. */
+  @container settings (width < 50rem) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+    }
+
+    .index {
+      inset-block-start: 0;
+      padding-block: max(var(--space-2), env(safe-area-inset-top, 0px)) var(--space-2);
+      background: var(--surface-canvas);
+    }
+
+    .trigger {
+      display: flex;
+      border: 1px solid var(--border-strong);
+      padding-inline: var(--space-3);
+      background: var(--surface-panel);
+      font-weight: var(--weight-medium);
+      overflow-wrap: anywhere;
+    }
+
+    .trigger span:last-child {
+      margin-inline-start: auto;
+    }
+
+    .trigger[aria-expanded='false'] + .list {
+      display: none;
+    }
+
+    .list {
+      position: absolute;
+      inset-block-start: 100%;
+      inset-inline: 0;
+      max-block-size: 52dvh;
+      padding: var(--space-1);
+      background: var(--surface-panel);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+    }
+
+    .list button {
+      min-block-size: max(44px, var(--target-size));
+      border-inline-start-color: transparent;
+      border-radius: var(--radius-sm);
+    }
+
+    .groups {
+      gap: var(--space-5);
+    }
+
+    .groups :focus {
+      scroll-margin-block-start: calc(44px + var(--space-4) + env(safe-area-inset-top, 0px));
+    }
+  }
+
+  @container settings (width < 15rem) {
+    .trigger {
+      padding-inline: var(--space-1);
+      gap: var(--space-1);
+    }
+
+    .trigger span:first-child {
+      display: none;
+    }
+  }
+}

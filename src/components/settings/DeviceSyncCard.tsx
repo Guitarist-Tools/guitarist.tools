@@ -464,11 +464,12 @@ export function DeviceSyncCard({
     <Badge tone="neutral">{t('sync.localWifiBadge')}</Badge>
   );
 
+  const Subheading = embedded ? 'h3' : 'h4';
   const cardContent = (
     <>
       <div className={styles.header}>
         <div className={styles.headerCopy}>
-          {!embedded && <h2 className={styles.title}>{t('sync.title')}</h2>}
+          {!embedded && <h3 className={styles.title}>{t('sync.title')}</h3>}
           <p className={styles.subtitle}>
             {isMobileRole ? t('sync.mobileSubtitle') : t('sync.desktopSubtitle')}
           </p>
@@ -598,9 +599,9 @@ export function DeviceSyncCard({
 
               <div className={styles.songsSection}>
                 <div className={styles.songsHeader}>
-                  <h3 className={styles.songsTitle}>
+                  <Subheading className={styles.songsTitle}>
                     {t('sync.computerSongs')} ({remoteSongs.length})
-                  </h3>
+                  </Subheading>
                   {unsyncedCount > 0 && (
                     <Button
                       variant="secondary"
@@ -683,6 +684,7 @@ export function DeviceSyncCard({
               </div>
 
               <RemoteRigsSection
+                headingTag={Subheading}
                 remoteRigs={remoteRigs}
                 busyAction={busyAction}
                 onDownloadRig={(rig) => void handleDownloadRig(rig)}

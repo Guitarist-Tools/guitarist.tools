@@ -93,7 +93,7 @@ export function DesktopStorageCard() {
     <Card className={styles.section}>
       <div className={styles.rowBetween}>
         <div>
-          <h2 className={styles.sectionTitle}>{t('settings.storage.title')}</h2>
+          <h3 className={styles.sectionTitle}>{t('settings.storage.title')}</h3>
           <p className={styles.sectionSub}>{t('settings.storage.sub')}</p>
         </div>
         <div className={styles.btnGroup}>

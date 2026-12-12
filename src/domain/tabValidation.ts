@@ -122,12 +122,74 @@ function canFillTrailingRest(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRh
   );
 }
 
+const VALID_REST_SIXTEENTHS = [24, 16, 12, 8, 6, 4, 3, 2, 1.5, 1, 0.75, 0.5] as const;
+
+function isMusicalRestSteps(stepCount: number, sixteenthsPerStep: number): boolean {
+  const sixteenths = stepCount * sixteenthsPerStep;
+  return VALID_REST_SIXTEENTHS.some((valid) => Math.abs(valid - sixteenths) < 1e-6);
+}
+
+/** Decomposes a trailing gap into standard musical rest durations aligned to beat boundaries. */
+function splitTrailingRestSteps(
+  startStep: number,
+  capacitySteps: number,
+  bar: TabBar,
+): Array<{ step: number; durationSteps: number }> {
+  const beats = Math.max(1, bar.beats ?? 4);
+  const beatType = bar.beatType ?? 4;
+  const totalSixteenths = (beats * 16) / beatType;
+  const sixteenthsPerStep = totalSixteenths / Math.max(1, capacitySteps);
+  const stepsPerBeat = capacitySteps / beats;
+
+  const chunks: Array<{ step: number; durationSteps: number }> = [];
+  let cursor = startStep;
+
+  while (cursor < capacitySteps) {
+    const remaining = capacitySteps - cursor;
+    // If off a beat boundary, finish the current beat first when that slice is a clean musical rest.
+    const beatOffset = Number.isInteger(stepsPerBeat) && stepsPerBeat > 1 ? cursor % stepsPerBeat : 0;
+    const toNextBeat = beatOffset > 0 ? stepsPerBeat - beatOffset : 0;
+    if (
+      toNextBeat > 0 &&
+      toNextBeat < remaining &&
+      isMusicalRestSteps(toNextBeat, sixteenthsPerStep)
+    ) {
+      chunks.push({ step: cursor, durationSteps: toNextBeat });
+      cursor += toNextBeat;
+      continue;
+    }
+
+    let chosen = 0;
+    for (const validSixteenths of VALID_REST_SIXTEENTHS) {
+      const candidateSteps = validSixteenths / sixteenthsPerStep;
+      const rounded = Math.round(candidateSteps);
+      if (
+        rounded >= 1 &&
+        rounded <= remaining &&
+        Math.abs(candidateSteps - rounded) < 1e-6
+      ) {
+        chosen = rounded;
+        break;
+      }
+    }
+    const dur = chosen > 0 ? chosen : 1;
+    chunks.push({ step: cursor, durationSteps: dur });
+    cursor += dur;
+  }
+
+  return chunks;
+}
+
 function fillTrailingRest(bar: TabBar): TabBar {
   const rhythm = analyzeBarRhythm(bar);
   if (!canFillTrailingRest(bar, rhythm)) return bar;
   const { capacitySteps, lastEventEnd } = rhythm;
+  const chunks = splitTrailingRestSteps(lastEventEnd, capacitySteps, bar);
   const columns = [...bar.columns];
-  columns[lastEventEnd] = { ...columns[lastEventEnd]!, restDurationSteps: capacitySteps - lastEventEnd };
+  for (const chunk of chunks) {
+    if (columns[chunk.step]?.stepInBar !== chunk.step) continue;
+    columns[chunk.step] = { ...columns[chunk.step]!, restDurationSteps: chunk.durationSteps };
+  }
   return { ...bar, columns };
 }
 
@@ -815,10 +877,36 @@ export function fixSingleIssue(bars: readonly TabBar[], issue: TabScoreIssue): T
 /** Applies score repairs, including rests for trailing gaps eligible for a safe fill. */
 export function fixAllSafeIssues(bars: readonly TabBar[]): TabBar[] {
   const { issues, fixableCount } = validateTabScore(bars);
-  const restBars = new Set(
-    issues.filter((issue) => issue.code === 'bar-underfilled' && issue.fixable).map((issue) => issue.barIndex),
-  );
-  const restOnly = restBars.size > 0 && restBars.size === fixableCount;
-  const repaired = restOnly ? bars : autoFixArticulations(completeAndReduceBars(bars));
-  return repaired.map((bar, index) => restBars.has(index) ? fillTrailingRest(bar) : bar);
+  if (fixableCount === 0) return [...bars];
+
+  const restBars = new Set<number>();
+  const rhythmRepairBars = new Set<number>();
+  let needsArticulationRepair = false;
+
+  for (const issue of issues) {
+    if (!issue.fixable) continue;
+    if (issue.code === 'bar-underfilled') {
+      restBars.add(issue.barIndex);
+    } else if (
+      issue.code === 'bar-overfilled' ||
+      issue.code === 'barline-overflow' ||
+      issue.code === 'note-overlap'
+    ) {
+      rhythmRepairBars.add(issue.barIndex);
+    } else {
+      needsArticulationRepair = true;
+    }
+  }
+
+  let repaired: TabBar[] = [...bars];
+  for (const barIndex of rhythmRepairBars) {
+    repaired = fixBarOverlapsAndOverflows(repaired, barIndex);
+  }
+  if (restBars.size > 0) {
+    repaired = repaired.map((bar, index) => (restBars.has(index) ? fillTrailingRest(bar) : bar));
+  }
+  if (needsArticulationRepair) {
+    repaired = autoFixArticulations(repaired);
+  }
+  return repaired;
 }

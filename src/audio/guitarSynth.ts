@@ -1057,8 +1057,9 @@ export class TabPlaybackEngine {
         ((60 / curBarBpm) * ((curBar.beats ?? 4) * (4 / curBarBeatType))) /
         Math.max(1, curBar.stepsPerBar);
 
-      // Entire sustain-only empty bar (e.g. tied chord holding across bar 41 in Run To The Hills)
-      if (curBar.columns.every((c) => c.notes.length === 0) && scanStep === 0) {
+      // Entire sustain-only empty bar (e.g. tied chord holding across bar 41 in Run To The Hills);
+      // explicit rest bars terminate sustain cleanly.
+      if (curBar.columns.every((c) => c.notes.length === 0 && !c.restDurationSteps) && scanStep === 0) {
         totalSec += curBar.stepsPerBar * curBarStepSec;
         scanStep = curBar.stepsPerBar;
         continue;

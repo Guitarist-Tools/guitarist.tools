@@ -97,4 +97,14 @@ describe('tabSheetLayout', () => {
     expect(notesWidth / (notesWidth + trailingWidth)).toBeGreaterThan(0.8);
     expect(trailingWidth).toBeLessThan(35);
   });
+
+  it('allocates visible width to explicit trailing rest columns instead of collapsing them', () => {
+    const bar = makeBar(0, 8, [0], 5, { durationSteps: 2 });
+    bar.columns[2]!.restDurationSteps = 2;
+    bar.columns[4]!.restDurationSteps = 4;
+
+    const geom = computeBarColumnGeometry(bar.columns, 200);
+    expect(geom.widths[2]!).toBeGreaterThan(geom.widths[1]! * 1.5);
+    expect(geom.widths[4]!).toBeGreaterThan(geom.widths[3]! * 1.5);
+  });
 });

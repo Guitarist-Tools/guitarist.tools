@@ -306,7 +306,10 @@ export function pasteClipboardAtCursor(
     const destCol = destBar?.columns[pos.stepInBar];
     if (!destCol) return;
     destCol.notes = item.notes.map((n) => ({ ...n }));
-    destCol.restDurationSteps = item.restDurationSteps && Math.min(item.restDurationSteps, destBar.stepsPerBar - pos.stepInBar);
+    destCol.restDurationSteps =
+      item.restDurationSteps && item.restDurationSteps > 0
+        ? Math.min(item.restDurationSteps, destBar.stepsPerBar - pos.stepInBar)
+        : undefined;
     destCol.isPalmMuted = Boolean(item.isPalmMuted);
   });
 

@@ -232,7 +232,6 @@ function parseMusicXmlPart(
     }
 
     const section = firstTagText(mXml, 'rehearsal') ?? firstTagText(mXml, 'words');
-    const noteBlocks = allTagBlocks(mXml, 'note');
     const divisionsPerBeat = divisions * 4 / currentBeatType;
     const totalDivsInBar = Math.max(1, currentBeats * divisionsPerBeat);
 
@@ -248,7 +247,32 @@ function parseMusicXmlPart(
 
     let cursorDiv = 0;
     let lastNonChordPos = 0;
-    for (const nXml of noteBlocks) {
+    let primaryVoice: string | null = null;
+    const timelineRe = /<(note|backup|forward)(?=[\s/>])[\s\S]*?<\/\1>/gi;
+    let entryMatch: RegExpExecArray | null;
+    while ((entryMatch = timelineRe.exec(mXml)) !== null) {
+      const tag = entryMatch[1]!.toLowerCase();
+      const block = entryMatch[0];
+      if (tag === 'backup') {
+        const backDur = Number(firstTagText(block, 'duration'));
+        if (Number.isFinite(backDur) && backDur > 0) {
+          cursorDiv = Math.max(0, cursorDiv - backDur);
+        }
+        continue;
+      }
+      if (tag === 'forward') {
+        const fwdDur = Number(firstTagText(block, 'duration'));
+        if (Number.isFinite(fwdDur) && fwdDur > 0) {
+          cursorDiv += fwdDur;
+        }
+        continue;
+      }
+
+      const nXml = block;
+      const voice = firstTagText(nXml, 'voice')?.trim() || null;
+      if (primaryVoice === null && voice !== null) {
+        primaryVoice = voice;
+      }
       const isChord = /<chord\s*\/?>/i.test(nXml);
       const restTag = /<rest(?=[\s/>])[^>]*>/i.exec(nXml)?.[0];
       const isMeasureRest = restTag !== undefined && /\bmeasure\s*=\s*["']yes["']/i.test(restTag);
@@ -261,7 +285,10 @@ function parseMusicXmlPart(
         cursorDiv += durVal;
       }
       if (restTag) {
-        rawRests.push({ divPos: pos, divDur: durVal });
+        const isPrimaryVoice = primaryVoice === null || voice === null || voice === primaryVoice;
+        if (isPrimaryVoice && pos < totalDivsInBar) {
+          rawRests.push({ divPos: pos, divDur: Math.min(durVal, totalDivsInBar - pos) });
+        }
         continue;
       }
 

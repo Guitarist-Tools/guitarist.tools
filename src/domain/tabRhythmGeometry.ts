@@ -112,8 +112,15 @@ export function computeBarRhythmGeometry(
     if (col.notes.length === 0) {
       const duration = col.restDurationSteps;
       if (i >= soundingUntil && duration !== undefined && Number.isFinite(duration) && duration > 0) {
-        const dotted = [0.75, 1.5, 3, 6, 12, 24].includes(duration * restSixteenthsPerStep);
-        rests.push({ key: `rest-${i}`, x, duration: stepsToDurationId(dotted ? duration / 1.5 : duration, meter), dotted });
+        const restSixteenths = duration * restSixteenthsPerStep;
+        const dotted = [0.75, 1.5, 3, 6, 12, 24].some((d) => Math.abs(restSixteenths - d) < 1e-4);
+        rests.push({
+          key: `rest-${i}`,
+          x,
+          duration: stepsToDurationId(dotted ? duration / 1.5 : duration, meter),
+          dotted,
+        });
+        soundingUntil = Math.max(soundingUntil, i + duration);
       }
       continue;
     }

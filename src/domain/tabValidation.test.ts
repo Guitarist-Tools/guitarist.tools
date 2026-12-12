@@ -71,7 +71,8 @@ describe('tabValidation', () => {
 
     const fixed = fixSingleIssue(bars, issue);
     expect(fixed[0]?.columns[0]).toEqual(bars[0]?.columns[0]);
-    expect(fixed[0]?.columns[1]?.restDurationSteps).toBe(3);
+    expect(fixed[0]?.columns[1]?.restDurationSteps).toBe(1);
+    expect(fixed[0]?.columns[2]?.restDurationSteps).toBe(2);
     expect(fixed[1]).toBe(bars[1]);
     expect(validateTabScore(fixed).issues).toEqual([]);
     expect(fixAllSafeIssues(bars)).toEqual(fixed);
@@ -227,5 +228,41 @@ describe('tabValidation', () => {
 
     const fixedArt = autoFixArticulations(bars);
     expect(fixedArt).toHaveLength(1);
+  });
+
+  it('splits non-standard trailing underfill gaps into beat-aligned standard musical rests', () => {
+    // 4/4 bar (16 steps) with one 8th note at step 0 (d=2) leaves 14 trailing steps -> 8th rest (2) + dotted-half rest (12)
+    const bars = structuredBarsToTabBars([
+      { barNumber: 1, beats: 4, steps: 16, notes: [{ s: 1, f: 5, t: 0, d: 2 }] },
+      { barNumber: 2, beats: 4, steps: 16, notes: [] },
+    ]);
+    const report = validateTabScore(bars);
+    const underfill = report.issues.find((i) => i.code === 'bar-underfilled')!;
+    expect(underfill.fixable).toBe(true);
+
+    const fixed = fixSingleIssue(bars, underfill);
+    const rests = fixed[0]!.columns
+      .filter((col) => (col.restDurationSteps ?? 0) > 0)
+      .map((col) => [col.stepInBar, col.restDurationSteps]);
+    expect(rests).toEqual([[2, 2], [4, 12]]);
+    expect(validateTabScore(fixed).issues).toEqual([]);
+  });
+
+  it('preserves valid polyphonic ringing notes when fixAllSafeIssues has no rhythm repairs', () => {
+    const bars = structuredBarsToTabBars([
+      {
+        barNumber: 1,
+        beats: 4,
+        steps: 16,
+        notes: [
+          { s: 6, f: 0, t: 0, d: 8 },
+          { s: 3, f: 5, t: 4, d: 4 },
+          { s: 2, f: 7, t: 8, d: 4 },
+        ],
+      },
+    ]);
+    expect(validateTabScore(bars).fixableCount).toBe(0);
+    const repaired = fixAllSafeIssues(bars);
+    expect(repaired[0]!.columns[0]!.notes[0]!.durationSteps).toBe(8);
   });
 });

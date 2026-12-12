@@ -35,7 +35,9 @@ export interface PackedTabSystem {
 }
 
 function getColumnWeight(col: TabColumn, nextCol?: TabColumn): number {
-  if (col.notes.length === 0) return EMPTY_COLUMN_WEIGHT;
+  if (col.notes.length === 0) {
+    return (col.restDurationSteps ?? 0) > 0 ? 0.85 : EMPTY_COLUMN_WEIGHT;
+  }
 
   let weight = SINGLE_DIGIT_COLUMN_WEIGHT;
   let hasBend = false;
@@ -63,12 +65,19 @@ function getColumnWeight(col: TabColumn, nextCol?: TabColumn): number {
 export function computeBarColumnWeights(columns: readonly TabColumn[]): number[] {
   if (columns.length === 0) return [1];
 
-  let lastNoteIdx = -1;
+  let lastEventIdx = -1;
   let usedDurSteps = 0;
   for (let i = 0; i < columns.length; i += 1) {
-    const notes = columns[i]!.notes;
-    if (notes.length === 0) continue;
-    lastNoteIdx = i;
+    const col = columns[i]!;
+    const notes = col.notes;
+    if (notes.length === 0) {
+      if ((col.restDurationSteps ?? 0) > 0) {
+        lastEventIdx = i;
+        usedDurSteps += Math.max(1, col.restDurationSteps ?? 1);
+      }
+      continue;
+    }
+    lastEventIdx = i;
     let minDur = Infinity;
     for (let j = 0; j < notes.length; j += 1) {
       const d = Math.max(1, notes[j]!.durationSteps ?? 1);
@@ -82,7 +91,7 @@ export function computeBarColumnWeights(columns: readonly TabColumn[]): number[]
 
   const weights = new Array<number>(columns.length);
   for (let i = 0; i < columns.length; i += 1) {
-    if (lastNoteIdx >= 0 && i > lastNoteIdx) {
+    if (lastEventIdx >= 0 && i > lastEventIdx) {
       weights[i] = trailingEmptyWeight;
     } else {
       weights[i] = getColumnWeight(columns[i]!, columns[i + 1]);

@@ -436,13 +436,13 @@ export function setDurationAtCursor(
   cursor: TabCursor,
   durationId: NoteDurationId,
 ): TabBar[] {
+  if (bars[cursor.barIndex]?.columns[cursor.stepInBar]?.restDurationSteps) {
+    return setRestAtCursor(bars, cursor, durationId);
+  }
   const { bars: workingBars, stepInBar } = prepareDurationGrid(bars, cursor, durationId);
   const bar = workingBars[cursor.barIndex];
   if (!bar) return workingBars;
   const col = bar.columns[stepInBar];
-  if (col?.restDurationSteps) {
-    return setRestAtCursor(workingBars, { ...cursor, stepInBar }, durationId);
-  }
   if (!col || col.notes.length === 0) return workingBars;
   const durationSteps = durationIdToSteps(durationId, bar);
   return workingBars.map((b, bIdx) =>
@@ -791,7 +791,15 @@ export function setDurationForRange(
     return {
       ...bar,
       columns: bar.columns.map((col, sIdx) => {
-        if (sIdx < sStart || sIdx > sEnd || col.notes.length === 0) return col;
+        if (sIdx < sStart || sIdx > sEnd) return col;
+        if (col.notes.length === 0) {
+          if (!col.restDurationSteps) return col;
+          const nextEvent = bar.columns
+            .slice(sIdx + 1)
+            .find((c) => c.notes.length > 0 || (c.restDurationSteps ?? 0) > 0);
+          const maxSteps = Math.max(1, (nextEvent?.stepInBar ?? bar.stepsPerBar) - sIdx);
+          return { ...col, restDurationSteps: Math.min(durationSteps, maxSteps) };
+        }
         return {
           ...col,
           notes: col.notes.map((n) => ({ ...n, durationSteps })),

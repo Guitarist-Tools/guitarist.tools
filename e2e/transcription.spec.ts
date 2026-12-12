@@ -141,6 +141,81 @@ test('recall named loops and point markers independently on the same recording',
   errors.assertClean();
 });
 
+const recordingSizes = (page:Page) => page.evaluate(() => new Promise<number[]>((resolve,reject) => {
+  const open = indexedDB.open('guitarist_tools_transcription_audio_v1');
+  open.onsuccess = () => {
+    const db = open.result;
+    const req = db.transaction('recordings').objectStore('recordings').getAll();
+    req.onsuccess = () => resolve(req.result.map((b:ArrayBuffer) => b.byteLength).sort((a,b) => a-b));
+    req.onerror = () => reject(req.error);
+    db.close();
+  };
+  open.onerror = () => reject(open.error);
+}));
+
+test('preview, download and keep only a padded WAV with aligned TAB and timing', async ({page}) => {
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page,library);
+  await importWav(page);
+  const start = page.getByRole('spinbutton',{name:'Start (s)'}).first();
+  await start.fill('1');
+  await start.press('Enter');
+  await writeNote(page);
+  await page.getByText(/^Bar timing/).click();
+  const anchor = page.locator('details').getByLabel('Start (s)');
+  await anchor.fill('2.35');
+  await anchor.press('Enter');
+  await button(page,'Mark complete').click();
+  await button(page,'Trim audio').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Pre-roll (s)').fill('0.5');
+  await dialog.getByLabel('Post-roll (s)').fill('0.25');
+  await expect(dialog.getByRole('status')).toHaveText('0:00.500 – 0:04.250 · 0:03.750');
+  await button(page,'Preview clip').click();
+  await button(page,'Stop').click();
+  const download = page.waitForEvent('download');
+  await button(page,'Download WAV').click();
+  expect((await download).suggestedFilename()).toBe('Passage-clip.wav');
+  await button(page,'Replace recording').click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => recordingSizes(page)).toEqual([44 + 3.75 * 44100 * 4]);
+  await page.reload();
+  await expect(waveform(page)).toHaveAttribute('aria-valuemax','3.75');
+  await expect(waveform(page)).toHaveAttribute('aria-valuenow','0.5');
+  await expect(start).toHaveValue('0.500');
+  await expect(page.getByRole('spinbutton',{name:'End (s)'})).toHaveValue('3.500');
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value','0.8');
+  await page.getByText(/^Bar timing/).click();
+  await expect(anchor).toHaveValue('1.850');
+  await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
+  errors.assertClean();
+});
+
+test('an outlying passage prevents replacement but permits an independent clip',async ({page}) => {
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page,library);
+  await importWav(page);
+  const original = page.url();
+  await button(page,'Next passage').click();
+  await writeNote(page);
+  await button(page,'Trim audio').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('combobox')).toHaveValue('copy');
+  await expect(dialog.locator('option[value=replace]')).toBeDisabled();
+  await dialog.getByRole('textbox').fill('Solo');
+  await button(page,'Save clip').click();
+  await expect(page.getByRole('heading',{name:'Solo',exact:true})).toBeVisible();
+  await expect(waveform(page)).toHaveAttribute('aria-valuemax','6');
+  await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
+  await expect.poll(() => recordingSizes(page)).toEqual([44 + 6 * 44100 * 4, 44 + 8 * 44100 * 4]);
+  await page.goto(original);
+  await expect(waveform(page)).toHaveAttribute('aria-valuemax','8');
+  await expect(page.getByRole('combobox',{name:'Passage',exact:true}).locator('option')).toHaveCount(2);
+  errors.assertClean();
+});
+
 test('set a 17-bar phrase and start another from the playhead without disturbing it', async ({page}) => {
   const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);

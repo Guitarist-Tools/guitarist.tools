@@ -66,7 +66,14 @@ Use the pencil beside **Passage** to name the current loop. To keep a riff and a
 
 Choose **Add marker** to bookmark a single instant. Click its flag to seek. **Passages and markers** lists both in time order. Use the pencil to rename a location or delete a marker.
 
-Backups and sync include the project. Imported WAVs stay on the device. Keep the original file to relink after a reset or on another device. You can edit and export the score without the recording.
+### Trim an imported WAV
+
+Select a loop and choose **Trim audio**. Set the pre-roll and post-roll, then **Preview clip**. The extra audio sits outside the loop. **Download WAV** saves the selected audio and margins at the original resolution.
+
+- **Replace recording** keeps only the trimmed audio in the project. All passages and markers must fit. The file on your computer stays untouched.
+- **Save as new project** copies the active passage, TAB and markers within the clip. The original project keeps the full recording.
+
+Backups and sync include the project. Imported WAVs stay on the device. Keep a copy of the matching WAV, including a download of any trimmed clip, to relink after a reset or on another device. You can edit and export the score without the recording.
 
 ### Desktop TAB suggestions
 

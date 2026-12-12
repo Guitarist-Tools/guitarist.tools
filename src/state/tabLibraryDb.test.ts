@@ -8,6 +8,7 @@ import {
   loadTabLibrary,
   reloadTabLibraryFromDisk,
   saveTabLibrary,
+  verifyTranscriptionAudio,
 } from './tabLibraryDb';
 
 const writeCalls: Array<{ payload: string; resolve: () => void }> = [];
@@ -61,6 +62,23 @@ describe('tabLibraryDb async sync ordering', () => {
     await Promise.all([edit, reload]);
     expect(JSON.parse(merged.payload).transcriptions).toEqual([newer, other]);
     expect((await loadTabLibrary()).transcriptions).toEqual([newer, other]);
+  });
+
+  it('only releases a replaced recording after durable readback and checking other references', async () => {
+    const project = newTranscription({kind:'wav', id:'clip', name:'Solo'}, 10, 'guitar', DEFAULT_GUITAR_TUNING_CONFIG);
+    const prior = {...project, source:{kind:'wav' as const, id:'full', name:'Song'}};
+    const base = {...createDefaultTabLibrary(),transcriptions:[project]};
+    const persist = saveTabLibrary(base);
+    writeCalls.shift()!.resolve();
+    await persist;
+    const verify = () => verifyTranscriptionAudio(project.id, 'clip', 'full');
+    const read = vi.mocked(readDesktopDocument);
+    read.mockResolvedValueOnce(JSON.stringify({...base,transcriptions:[prior]}));
+    expect(await verify()).toBe(false);
+    read.mockResolvedValueOnce(JSON.stringify({...base,transcriptions:[project,{...prior,id:'other'}]}));
+    expect(await verify()).toBe(false);
+    read.mockResolvedValueOnce(JSON.stringify(base));
+    expect(await verify()).toBe(true);
   });
 
   it('never reverts UI state to a stale fret (1 -> 15 -> 1 -> 15) when rapid saves overlap', async () => {

@@ -5,7 +5,7 @@ import {
 } from '../../domain/transcription';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
-import { useTabLibrary } from '../../state/tabLibraryDb';
+import { useTabLibrary, verifyTranscriptionAudio } from '../../state/tabLibraryDb';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { deleteTranscriptionAudio, isTranscriptionSource, loadTranscriptionAudio, type TranscriptionAudio } from '../../tracks/transcriptionAudio';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
@@ -13,6 +13,7 @@ import { PageHeader } from '../ui/PageHeader';
 import { showAppToast } from '../ui/AppToast';
 import { SourcePicker } from './SourcePicker';
 import { Workspace } from './Workspace';
+import type { SaveClip } from './TrimAudio';
 import styles from './Transcription.module.css';
 
 const route = '/exercises?transcription';
@@ -51,8 +52,32 @@ export default function Transcription({id}: {id: string}) {
     return committed;
   }, [commit]);
 
+  const saveClip: SaveClip = (next, audio) => {
+    if (!project || project.source.kind !== 'wav' || next.source.kind !== 'wav') return false;
+    const previous = project.source;
+    const replace = next.id === project.id;
+    let accepted = false;
+    commit(prev => {
+      const rows = prev.transcriptions ?? [];
+      const old = rows.find(row => row.id === project.id);
+      if (!old || 'deleted' in old || old.editedAt !== project.editedAt) return prev;
+      const now = new Date(Math.max(Date.now(), Date.parse(old.updatedAt)+1)).toISOString();
+      accepted = true;
+      return {...prev, transcriptions:[{...next,updatedAt:now,editedAt:now}, ...rows.filter(row => row.id !== next.id)]};
+    },true);
+    if (!accepted) return false;
+    setLoaded({id:next.id, audio});
+    if (!replace) navigate(route + '=' + next.id);
+    void verifyTranscriptionAudio(next.id, next.source.id, replace ? previous.id : undefined).then(verified => {
+      if (!verified) showAppToast({tone:'danger', message:t('transcription.kept')});
+      else if (replace) return deleteTranscriptionAudio(previous);
+    }).catch(() => showAppToast({tone:'danger', message:t('transcription.storageError')}));
+    return true;
+  };
+
   if (!isLoaded) return <p role="status">{t('common.loading')}</p>;
-  if (project) return <OpenProject key={project.id} project={project} write={write}
+  if (project) return <OpenProject key={project.id + (project.source.kind === 'wav' ? project.source.id : '')}
+    project={project} write={write} saveClip={saveClip}
     initialAudio={loaded?.id === project.id ? loaded.audio : undefined}
     close={() => { setLoaded(undefined); navigate(route); }} />;
 
@@ -103,11 +128,12 @@ export default function Transcription({id}: {id: string}) {
   </div>;
 }
 
-function OpenProject({project, initialAudio, write, close}: {
+function OpenProject({project, initialAudio, write, close, saveClip}: {
   project: Project;
   initialAudio?: TranscriptionAudio;
   write: (project: Project) => void;
   close: () => void;
+  saveClip: SaveClip;
 }) {
   const [audio, setAudio] = useState<TranscriptionAudio | null | undefined>(initialAudio);
   const { t } = useI18n();
@@ -127,7 +153,7 @@ function OpenProject({project, initialAudio, write, close}: {
   if (audio === undefined) return <p role="status">{t('common.loading')}</p>;
   const matches = (next: TranscriptionAudio) => Math.abs(next.buffer.duration - project.duration) < 0.05;
   const available = audio && audio.source === source && matches(audio);
-  return <Workspace project={project} buffer={available ? audio.buffer : null} write={write} close={close}
+  return <Workspace project={project} buffer={available ? audio.buffer : null} write={write} close={close} saveClip={saveClip}
     missing={!available && <Card className={styles.stack}>
       <p>{t('transcription.missing', {name: source.name})}</p>
       <SourcePicker relink={{source, duration: project.duration}} onLoad={next => {

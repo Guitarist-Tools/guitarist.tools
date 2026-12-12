@@ -11,6 +11,7 @@ import { Waveform } from './Waveform';
 import { ScoreEditor, Suggestions } from './ScoreEditor';
 import { SavePassage } from './SavePassage';
 import { Speed } from './Speed';
+import { TrimAudio, type SaveClip } from './TrimAudio';
 import { LocationEditor, LocationList, type EditLocation } from './Locations';
 import { locations, time, type Location } from './locationsModel';
 import styles from './Transcription.module.css';
@@ -23,6 +24,7 @@ interface Props {
   write: (next: Transcription) => void;
   close: () => void;
   missing: ReactNode;
+  saveClip: SaveClip;
 }
 
 function NumericField({label, value, min, max, change, decimals = 3}: {
@@ -81,13 +83,14 @@ function Anchors({passage, times, position, update}: {
   </details>;
 }
 
-export function Workspace({project, buffer, write, close, missing}: Props) {
+export function Workspace({project, buffer, write, close, missing, saveClip}: Props) {
   const {t} = useI18n();
   const {passages, active, duration, speed, loop} = project;
   const passage = passages[active]!;
   const {tab, start, end} = passage;
   const [view, setView] = useState<'tab'|'notation'|'edit'>('tab');
   const [saving, setSaving] = useState(false);
+  const [trimming, setTrimming] = useState(false);
   const [remove, setRemove] = useState(false);
   const [edit, setEdit] = useState<EditLocation>();
   const times = useMemo(() => barTimes(passage), [passage]);
@@ -180,6 +183,8 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
         <progress value={progress} max={1} aria-label={t('ui.progress')} />
         <span>{Math.floor(progress*100)}%</span>
       </div>
+      {buffer && project.source.kind === 'wav' && <Button icon="content_cut" size="sm"
+        onClick={() => {pause(); setTrimming(true);}}>{t('transcription.trim')}</Button>}
       <Button icon="ios_share" size="sm" onClick={() => { pause(); setSaving(true); }}>{t('transcription.save')}</Button>
     </header>
     {missing}
@@ -255,6 +260,7 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
     </Suspense>
     <Anchors key={passage.id} passage={passage} times={times} position={position} update={update}/>
     {edit && <LocationEditor project={project} edit={edit} close={() => setEdit(undefined)} update={patch}/>}
+    {trimming && buffer && <TrimAudio project={project} buffer={buffer} save={saveClip} close={() => setTrimming(false)}/>}
     {saving && <SavePassage title={passage.name || project.title + ' · ' + (active+1)} tab={tab} close={() => setSaving(false)}/>}
     {remove && <ModalDialog open title={t('common.delete')} onClose={() => setRemove(false)}
       footer={<>

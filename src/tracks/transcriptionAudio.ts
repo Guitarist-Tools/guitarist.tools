@@ -62,6 +62,34 @@ export async function clearTranscriptionAudio(): Promise<void> {
   await recordingStore('readwrite', store => store.clear());
 }
 
+export async function recordingBytes(id: string): Promise<ArrayBuffer> {
+  const bytes = await recordingStore<ArrayBuffer | undefined>('readonly', store => store.get(id));
+  if (!bytes) throw new RecordingStorageError('Missing recording');
+  return bytes;
+}
+
+/** Never overwrite the only copy. Decode and verify the new WAV before switching references. */
+export async function storeClip(bytes: ArrayBuffer, name: string): Promise<TranscriptionAudio> {
+  const source = {kind:'wav' as const, id:newId('wav'), name};
+  const buffer = await decodeWav(bytes.slice(0));
+  let stored = false;
+  try {
+    await recordingStore('readwrite', store => store.add(bytes, source.id));
+    stored = true;
+    const saved = await recordingBytes(source.id);
+    const original = new Uint8Array(bytes);
+    const check = new Uint8Array(saved);
+    if (check.length !== original.length) throw new Error('Incomplete WAV');
+    for (let i = 0; i < original.length; i++) {
+      if (check[i] !== original[i]) throw new Error('WAV verification failed');
+    }
+  } catch (cause) {
+    if (stored) await deleteTranscriptionAudio(source).catch(() => {});
+    throw new RecordingStorageError('Could not save audio clip', {cause});
+  }
+  return {source, buffer};
+}
+
 function checkDuration(buffer: AudioBuffer, expected?: number) {
   if (expected !== undefined && Math.abs(buffer.duration - expected) >= 0.05) {
     throw new RecordingDurationError('Recording duration differs');
@@ -131,8 +159,7 @@ export async function loadTranscriptionAudio(
 ): Promise<TranscriptionAudio> {
   signal?.throwIfAborted();
   if (source.kind === 'wav') {
-    const bytes = await recordingStore<ArrayBuffer | undefined>('readonly', store => store.get(source.id));
-    if (!bytes) throw new Error('Missing recording');
+    const bytes = await recordingBytes(source.id);
     return { source, buffer: await decodeWav(bytes, signal, expectedDuration) };
   }
 

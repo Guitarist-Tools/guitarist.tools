@@ -35,6 +35,30 @@ export interface Transcription {
 }
 export type TranscriptionRecord = Transcription | {id: string; updatedAt: string; deleted: true};
 
+/** Replacing the recording must preserve every saved location. */
+export function fitsClip(project: Transcription, start: number, end: number) {
+  return project.passages.every(p => p.start >= start && p.end <= end)
+    && !project.markers?.some(m => m.time < start || m.time > end);
+}
+
+export function clipProject(project: Transcription, source: TranscriptionSource,
+  start: number, end: number, copy: boolean, title: string): Transcription {
+  const target = project.passages[project.active]!;
+  if (target.start < start || target.end > end || (!copy && !fitsClip(project, start, end))) {
+    throw new RangeError('Clip would discard a saved location');
+  }
+  const passages = (copy ? [structuredClone(target)] : project.passages).map(p => ({
+    ...p, id:copy ? newId('passage') : p.id,
+    start:p.start-start, end:p.end-start,
+    anchors:Object.fromEntries(Object.entries(p.anchors).map(([bar,time]) => [bar, time-start])),
+  }));
+  const markers = project.markers?.filter(m => m.time >= start && m.time <= end)
+    .map(m => ({...m, time:m.time-start}));
+  return {...project, id:copy ? newId('transcription') : project.id,
+    active:copy ? 0 : project.active, duration:end-start, position:target.start-start,
+    title, source, loop:true, passages, markers};
+}
+
 export function newTranscription(source: TranscriptionSource, duration: number,
   instrument: InstrumentFamily, tuning: GuitarTuningConfig, tempo = 120): Transcription {
   const title = source.name.replace(/\.wav$/i, '').trim().slice(0, 160) || 'TAB';

@@ -360,6 +360,34 @@ export async function saveTabLibrary(state: TabLibraryState): Promise<void> {
   await flushPersistQueue();
 }
 
+/** Read from durable storage, bypassing both the optimistic cache and localStorage fallback. */
+export async function verifyTranscriptionAudio(projectId: string, recordingId: string, previousId?: string) {
+  await flushPersistQueue();
+  let saved: unknown;
+  if (isTauriRuntime()) {
+    saved = JSON.parse(await readDesktopDocument('tab-library') ?? 'null');
+  } else {
+    const db = await openLibraryDb();
+    if (!db) return false;
+    try {
+      saved = await new Promise<unknown>((resolve, reject) => {
+        const req = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).get(RECORD_KEY);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+  return [saved, memoryCache].every(state => {
+    if (!isValidLibraryState(state) || !Array.isArray(state.transcriptions)) return false;
+    const rows = state.transcriptions;
+    return rows.some(row => row.id === projectId && !('deleted' in row)
+      && row.source.kind === 'wav' && row.source.id === recordingId)
+      && !rows.some(row => !('deleted' in row) && row.source.kind === 'wav' && row.source.id === previousId);
+  });
+}
+
 /** Ensures the latest Tab Builder library (including custom tabs linked to routines) is flushed to native disk before sync. */
 export async function flushTabLibraryToDisk(): Promise<void> {
   if (!isTauriRuntime()) return;

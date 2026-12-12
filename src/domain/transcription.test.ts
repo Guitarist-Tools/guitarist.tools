@@ -7,7 +7,7 @@ import { createEmptyBar } from './tabBuilder';
 import { exportTabDocumentToMusicXml } from './tabExporters';
 import { DEFAULT_BASS_TUNING_CONFIG } from './tuning';
 import {
-  audition, barTimes, completion, fillGaps, newTranscription, nextPassage, passageDocument,
+  audition, barTimes, clipProject, completion, fillGaps, fitsClip, newTranscription, nextPassage, passageDocument,
   passageStudy, resizePassage, scoreCursor, validProject,
 } from './transcription';
 
@@ -128,5 +128,30 @@ describe('transcription', () => {
     for (const anchors of [{1:4}, {1:-1}, {0:2}, {2:3}, {1:NaN}]) {
       expect(validProject({...p, passages:[{...p.passages[0], anchors}]}, isTranscriptionSource)).toBe(false);
     }
+  });
+
+  it('rebases every location on replace and guards outlying markers even without other passages', () => {
+    const p = project();
+    const row = p.passages[0]!;
+    Object.assign(row,{name:'Solo', start:4, end:8, anchors:{1:6.25}, complete:true});
+    p.speed = .25;
+    p.markers = [{id:'m1',time:5.5,label:'Slide',color:'info'}, {id:'m2',time:11,label:'Ending',color:'accent'}];
+    const source = {kind:'wav' as const, id:'wav-2',name:'Solo-clip.wav'};
+    expect(fitsClip(p,3,10)).toBe(false);
+    expect(() => clipProject(p,source,3,10,false,p.title)).toThrow();
+    const copy = clipProject(p,source,3,10,true,'Solo');
+    expect(copy.id).not.toBe(p.id);
+    expect(copy.markers).toEqual([{...p.markers[0],time:2.5}]);
+    expect(copy.passages[0]!.tab).not.toBe(row.tab);
+    expect(row.start).toBe(4);
+    p.passages.push(nextPassage(row,p.duration));
+    const replaced = clipProject(p,source,3,12,false,p.title);
+    expect(replaced).toMatchObject({id:p.id, duration:9, position:1,speed:.25,loop:true});
+    expect(replaced.passages).toMatchObject([
+      {id:row.id, name:'Solo', start:1, end:5, anchors:{1:3.25}, complete:true},
+      {start:5,end:9},
+    ]);
+    expect(replaced.markers?.map(m => m.time)).toEqual([2.5,8]);
+    expect(validProject(replaced,isTranscriptionSource)).toBe(true);
   });
 });

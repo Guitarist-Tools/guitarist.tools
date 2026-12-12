@@ -45,6 +45,7 @@ export interface TabScoreValidationReport {
   readonly issues: readonly TabScoreIssue[];
   readonly errorCount: number;
   readonly warningCount: number;
+  /** Number of issues eligible for Fix All Safe. */
   readonly fixableCount: number;
   readonly byBar: ReadonlyMap<number, readonly TabScoreIssue[]>;
 }
@@ -54,12 +55,146 @@ function formatBeatsCompact(beats: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/\.?0+$/, '');
 }
 
-/**
- * Validates that note durations inside a measure do not sum to more than 1 full bar
- * or extend past the end of the measure. Free-time measures bypass rhythmic overflow checks.
- */
-export function validateTabBar(bar: TabBar): BarValidationResult {
+function getRestDurationSteps(column: TabColumn): number {
+  const duration = column.restDurationSteps ?? 0;
+  return Number.isInteger(duration) && duration > 0 ? duration : 0;
+}
+
+function analyzeBarRhythm(bar: TabBar) {
   const capacitySteps = Math.max(1, bar.stepsPerBar || bar.columns.length || 8);
+  const events = bar.columns.flatMap((column) => {
+    const restDuration = getRestDurationSteps(column);
+    if (!restDuration && column.notes.length === 0) return [];
+    const noteDurations = column.notes
+      .map((note) => Math.max(1, note.durationSteps ?? 1))
+      .filter(Number.isFinite);
+    const noteDurationFallback = column.notes.length ? 1 : 0;
+    return [{
+      start: column.stepInBar,
+      shortestNote: noteDurations.length ? Math.min(...noteDurations) : noteDurationFallback,
+      longestNote: Math.max(noteDurationFallback, ...noteDurations),
+      restDuration,
+    }];
+  });
+  events.sort((a, b) => a.start - b.start);
+
+  const hasRests = events.some((event) => event.restDuration > 0);
+  let legacyNoteSteps = 0;
+  let coveredSteps = 0;
+  let lastEventEnd = 0;
+  let overflow: { step: number; kind: 'note' | 'rest' } | null = null;
+  for (const event of events) {
+    const end = event.start + Math.max(event.longestNote, event.restDuration);
+    coveredSteps += Math.max(0, end - Math.max(event.start, lastEventEnd));
+    lastEventEnd = Math.max(lastEventEnd, end);
+    legacyNoteSteps += event.shortestNote;
+
+    const checkedEnd = hasRests ? end : event.start + event.shortestNote;
+    if (!overflow && checkedEnd > capacitySteps) {
+      overflow = {
+        step: event.start + 1,
+        kind: event.restDuration > event.longestNote ? 'rest' : 'note',
+      };
+    }
+  }
+
+  return {
+    capacitySteps,
+    hasRests,
+    coveredSteps,
+    lastEventEnd,
+    overflow,
+    // Preserve the duration check for legacy bars. Explicit rests use actual timed coverage.
+    usedSteps: hasRests ? coveredSteps : legacyNoteSteps,
+  };
+}
+
+function canFillTrailingRest(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhythm>): boolean {
+  const { capacitySteps, coveredSteps, lastEventEnd, usedSteps } = rhythm;
+  return (
+    !bar.freeTime &&
+    !bar.anacrusis &&
+    lastEventEnd > 0 &&
+    lastEventEnd < capacitySteps &&
+    usedSteps <= capacitySteps &&
+    coveredSteps === lastEventEnd &&
+    bar.columns[lastEventEnd]?.stepInBar === lastEventEnd
+  );
+}
+
+const VALID_REST_SIXTEENTHS = [24, 16, 12, 8, 6, 4, 3, 2, 1.5, 1, 0.75, 0.5] as const;
+
+function isMusicalRestSteps(stepCount: number, sixteenthsPerStep: number): boolean {
+  const sixteenths = stepCount * sixteenthsPerStep;
+  return VALID_REST_SIXTEENTHS.some((valid) => Math.abs(valid - sixteenths) < 1e-6);
+}
+
+/** Decomposes a trailing gap into standard musical rest durations aligned to beat boundaries. */
+function splitTrailingRestSteps(
+  startStep: number,
+  capacitySteps: number,
+  bar: TabBar,
+): Array<{ step: number; durationSteps: number }> {
+  const beats = Math.max(1, bar.beats ?? 4);
+  const beatType = bar.beatType ?? 4;
+  const totalSixteenths = (beats * 16) / beatType;
+  const sixteenthsPerStep = totalSixteenths / Math.max(1, capacitySteps);
+  const stepsPerBeat = capacitySteps / beats;
+
+  const chunks: Array<{ step: number; durationSteps: number }> = [];
+  let cursor = startStep;
+
+  while (cursor < capacitySteps) {
+    const remaining = capacitySteps - cursor;
+    // If off a beat boundary, finish the current beat first when that slice is a clean musical rest.
+    const beatOffset = Number.isInteger(stepsPerBeat) && stepsPerBeat > 1 ? cursor % stepsPerBeat : 0;
+    const toNextBeat = beatOffset > 0 ? stepsPerBeat - beatOffset : 0;
+    if (
+      toNextBeat > 0 &&
+      toNextBeat < remaining &&
+      isMusicalRestSteps(toNextBeat, sixteenthsPerStep)
+    ) {
+      chunks.push({ step: cursor, durationSteps: toNextBeat });
+      cursor += toNextBeat;
+      continue;
+    }
+
+    let chosen = 0;
+    for (const validSixteenths of VALID_REST_SIXTEENTHS) {
+      const candidateSteps = validSixteenths / sixteenthsPerStep;
+      const rounded = Math.round(candidateSteps);
+      if (
+        rounded >= 1 &&
+        rounded <= remaining &&
+        Math.abs(candidateSteps - rounded) < 1e-6
+      ) {
+        chosen = rounded;
+        break;
+      }
+    }
+    const dur = chosen > 0 ? chosen : 1;
+    chunks.push({ step: cursor, durationSteps: dur });
+    cursor += dur;
+  }
+
+  return chunks;
+}
+
+function fillTrailingRest(bar: TabBar): TabBar {
+  const rhythm = analyzeBarRhythm(bar);
+  if (!canFillTrailingRest(bar, rhythm)) return bar;
+  const { capacitySteps, lastEventEnd } = rhythm;
+  const chunks = splitTrailingRestSteps(lastEventEnd, capacitySteps, bar);
+  const columns = [...bar.columns];
+  for (const chunk of chunks) {
+    if (columns[chunk.step]?.stepInBar !== chunk.step) continue;
+    columns[chunk.step] = { ...columns[chunk.step]!, restDurationSteps: chunk.durationSteps };
+  }
+  return { ...bar, columns };
+}
+
+function validateBarRhythm(bar: TabBar, rhythm: ReturnType<typeof analyzeBarRhythm>): BarValidationResult {
+  const { capacitySteps, hasRests, overflow, usedSteps } = rhythm;
   const capacityBeats = Math.max(1, bar.beats ?? 4);
   const beatType = bar.beatType ?? 4;
   const stepsPerBeat = capacitySteps / capacityBeats;
@@ -76,45 +211,9 @@ export function validateTabBar(bar: TabBar): BarValidationResult {
     };
   }
 
-  let totalDurSteps = 0;
-  let maxEndStep = 0;
-  let overflowingStep: number | null = null;
-
-  for (let i = 0; i < bar.columns.length; i += 1) {
-    const col = bar.columns[i]!;
-    if (col.notes.length === 0) continue;
-
-    let minDur = Infinity;
-    for (let j = 0; j < col.notes.length; j += 1) {
-      const d = Math.max(1, col.notes[j]!.durationSteps ?? 1);
-      if (d < minDur) minDur = d;
-    }
-    const colDur = Number.isFinite(minDur) ? minDur : 1;
-    totalDurSteps += colDur;
-
-    const endStep = col.stepInBar + colDur;
-    if (endStep > maxEndStep) maxEndStep = endStep;
-    if (endStep > capacitySteps && overflowingStep === null) {
-      overflowingStep = col.stepInBar + 1;
-    }
-  }
-
-  const usedFraction = totalDurSteps / capacitySteps;
-  const usedBeats = totalDurSteps / stepsPerBeat;
-  const sumOverflow = totalDurSteps > capacitySteps;
-  const barlineOverflow = maxEndStep > capacitySteps;
-
-  if (!sumOverflow && !barlineOverflow) {
-    return {
-      barIndex: bar.index,
-      isValid: true,
-      usedFraction,
-      usedBeats,
-      capacityBeats,
-      badgeLabel: null,
-      message: null,
-    };
-  }
+  const usedFraction = usedSteps / capacitySteps;
+  const usedBeats = usedSteps / stepsPerBeat;
+  const sumOverflow = usedSteps > capacitySteps;
 
   const barNum = bar.barNumber ?? bar.index + 1;
   if (sumOverflow) {
@@ -126,19 +225,36 @@ export function validateTabBar(bar: TabBar): BarValidationResult {
       usedBeats,
       capacityBeats,
       badgeLabel: `${usedText}/${capacityBeats}`,
-      message: `Bar ${barNum} exceeds ${capacityBeats}/${beatType} (${usedText}/${capacityBeats} beats — shorten note durations)`,
+      message: `Bar ${barNum} exceeds ${capacityBeats}/${beatType} (${usedText}/${capacityBeats} beats — shorten ${hasRests ? 'note or rest' : 'note'} durations)`,
+    };
+  }
+
+  if (overflow) {
+    return {
+      barIndex: bar.index,
+      isValid: false,
+      usedFraction,
+      usedBeats,
+      capacityBeats,
+      badgeLabel: `>${capacityBeats}/${beatType}`,
+      message: `Bar ${barNum} ${overflow.kind} at step ${overflow.step} extends past the end of the ${capacityBeats}/${beatType} measure`,
     };
   }
 
   return {
     barIndex: bar.index,
-    isValid: false,
+    isValid: true,
     usedFraction,
     usedBeats,
     capacityBeats,
-    badgeLabel: `>${capacityBeats}/${beatType}`,
-    message: `Bar ${barNum} note at step ${overflowingStep ?? 1} extends past the end of the ${capacityBeats}/${beatType} measure`,
+    badgeLabel: null,
+    message: null,
   };
+}
+
+/** Checks rhythmic coverage and barline overflow in metered bars. */
+export function validateTabBar(bar: TabBar): BarValidationResult {
+  return validateBarRhythm(bar, analyzeBarRhythm(bar));
 }
 
 /** Validates every measure in a tab sheet and returns a barIndex-indexed map plus invalid count. */
@@ -216,12 +332,13 @@ export function validateTabScore(
   for (let bIdx = 0; bIdx < bars.length; bIdx += 1) {
     const bar = bars[bIdx]!;
     const barNum = bar.barNumber ?? bIdx + 1;
-    const capacitySteps = Math.max(1, bar.stepsPerBar || bar.columns.length || 8);
+    const rhythm = analyzeBarRhythm(bar);
+    const { capacitySteps, coveredSteps, hasRests, lastEventEnd } = rhythm;
     const capacityBeats = Math.max(1, bar.beats ?? 4);
     const beatType = bar.beatType ?? 4;
 
     // 1. Rhythmic bar capacity check
-    const basic = validateTabBar(bar);
+    const basic = validateBarRhythm(bar, rhythm);
     if (!basic.isValid && basic.message) {
       const isSumOverflow = basic.usedFraction > 1;
       issues.push({
@@ -235,30 +352,28 @@ export function validateTabScore(
       });
     }
 
-    // 2. Underfilled bar check (non-empty, non-anacrusis, non-free-time, non-final bar)
-    const nonEmptyCols = bar.columns.filter((c) => c.notes.length > 0);
+    // 2. Explicit rests participate in coverage. Legacy bars retain the underfill heuristic.
+    const underfilled = hasRests
+      ? coveredSteps < capacitySteps
+      : lastEventEnd < capacitySteps && basic.usedFraction < 0.75;
     if (
       !bar.freeTime &&
       !bar.anacrusis &&
       bIdx < bars.length - 1 &&
-      nonEmptyCols.length > 0 &&
-      basic.isValid
+      lastEventEnd > 0 &&
+      basic.isValid &&
+      underfilled
     ) {
-      let maxCoveredEnd = 0;
-      for (const col of nonEmptyCols) {
-        const maxDur = Math.max(...col.notes.map((n) => Math.max(1, n.durationSteps ?? 1)));
-        maxCoveredEnd = Math.max(maxCoveredEnd, col.stepInBar + maxDur);
-      }
-      if (maxCoveredEnd < capacitySteps && basic.usedFraction < 0.75) {
-        issues.push({
-          id: `bar-${bIdx}-underfilled`,
-          code: 'bar-underfilled',
-          severity: 'warning',
-          barIndex: bIdx,
-          message: `Bar ${barNum} is incomplete (${formatBeatsCompact(basic.usedBeats)}/${capacityBeats} beats in ${capacityBeats}/${beatType}) — mark as Pickup/Anacrusis or fill remaining beats`,
-          fixable: false,
-        });
-      }
+      const canFill = canFillTrailingRest(bar, rhythm);
+      issues.push({
+        id: `bar-${bIdx}-underfilled`,
+        code: 'bar-underfilled',
+        severity: 'warning',
+        barIndex: bIdx,
+        message: `Bar ${barNum} is incomplete (${formatBeatsCompact(basic.usedBeats)}/${capacityBeats} beats in ${capacityBeats}/${beatType}) — mark as Pickup/Anacrusis or fill remaining beats`,
+        fixable: canFill,
+        ...(canFill ? { fixLabel: 'Fill with rests' } : {}),
+      });
     }
 
     // 3. Per-column note overlaps, articulation integrity, fret range & chord span
@@ -521,7 +636,12 @@ export function fixBarOverlapsAndOverflows(
     }
 
     const nextColumns = bar.columns.map((col, sIdx) => {
-      if (col.notes.length === 0) return col;
+      const restDuration = getRestDurationSteps(col);
+      const clampedRest = Math.min(restDuration, Math.max(0, capacity - col.stepInBar));
+      const nextColumn = clampedRest < restDuration
+        ? { ...col, restDurationSteps: clampedRest || undefined }
+        : col;
+      if (col.notes.length === 0) return nextColumn;
       const nextOccupiedIdx = occupiedSteps.find((idx) => idx > sIdx);
       const maxColDur = (nextOccupiedIdx !== undefined ? nextOccupiedIdx : capacity) - sIdx;
 
@@ -532,7 +652,7 @@ export function fixBarOverlapsAndOverflows(
         const curDur = Math.max(1, note.durationSteps ?? 1);
         return curDur > limit ? { ...note, durationSteps: limit } : note;
       });
-      return { ...col, notes: nextNotes };
+      return { ...nextColumn, notes: nextNotes };
     });
 
     return { ...bar, columns: nextColumns };
@@ -574,7 +694,7 @@ export function completeAndReduceBars(bars: readonly TabBar[]): TabBar[] {
 
 /**
  * Guitar Pro 8 "Bar Arranger":
- * packs and reflows note events sequentially across barlines according to each bar's capacity,
+ * packs and reflows note and rest events sequentially across barlines according to each bar's capacity,
  * creating extra bars if needed and trimming empty trailing overflow.
  */
 export function arrangeBarsToTimeSignature(
@@ -588,14 +708,17 @@ export function arrangeBarsToTimeSignature(
   const targetSteps = Math.max(4, refBar.stepsPerBar || 16);
   const targetBeats = refBar.beats ?? 4;
 
-  // Flatten all note columns in [startBar..endBar] into sequential events with their durations
+  // Flatten the timed columns in [startBar..endBar] into sequential events.
   const events: { col: TabColumn; durSteps: number }[] = [];
   for (let b = startBar; b <= endBar; b += 1) {
     const bar = bars[b]!;
     const scale = targetSteps / Math.max(1, bar.stepsPerBar || targetSteps);
     for (const col of bar.columns) {
-      if (col.notes.length === 0) continue;
-      const minDur = Math.min(...col.notes.map((n) => Math.max(1, n.durationSteps ?? 1)));
+      const restDuration = getRestDurationSteps(col);
+      if (col.notes.length === 0 && restDuration === 0) continue;
+      const minDur = col.notes.length
+        ? Math.min(...col.notes.map((n) => Math.max(1, n.durationSteps ?? 1)))
+        : restDuration;
       const scaledDur = Math.max(1, Math.round(minDur * scale));
       events.push({
         col: {
@@ -604,6 +727,7 @@ export function arrangeBarsToTimeSignature(
             ...n,
             durationSteps: Math.max(1, Math.round((n.durationSteps ?? 1) * scale)),
           })),
+          ...(restDuration ? { restDurationSteps: Math.max(1, Math.round(restDuration * scale)) } : {}),
         },
         durSteps: scaledDur,
       });
@@ -629,6 +753,7 @@ export function arrangeBarsToTimeSignature(
       cursorStep = 0;
     }
     const clampedDur = Math.min(targetSteps - cursorStep, stepDur);
+    const restDuration = getRestDurationSteps(ev.col);
     cursorBar.columns[cursorStep] = {
       ...ev.col,
       id: `b${arranged.length}-s${cursorStep}`,
@@ -638,6 +763,7 @@ export function arrangeBarsToTimeSignature(
         ...n,
         durationSteps: Math.min(targetSteps - cursorStep, n.durationSteps ?? clampedDur),
       })),
+      ...(restDuration ? { restDurationSteps: Math.min(targetSteps - cursorStep, restDuration) } : {}),
     };
     cursorStep += clampedDur;
     if (cursorStep >= targetSteps) {
@@ -696,6 +822,10 @@ export function autoFixArticulations(bars: readonly TabBar[]): TabBar[] {
 /** Applies the safe deterministic repair for a single `TabScoreIssue`. */
 export function fixSingleIssue(bars: readonly TabBar[], issue: TabScoreIssue): TabBar[] {
   switch (issue.code) {
+    case 'bar-underfilled':
+      return bars.map((bar, barIndex) => (
+        barIndex === issue.barIndex && barIndex < bars.length - 1 ? fillTrailingRest(bar) : bar
+      ));
     case 'bar-overfilled':
     case 'barline-overflow':
     case 'note-overlap':
@@ -744,7 +874,39 @@ export function fixSingleIssue(bars: readonly TabBar[], issue: TabScoreIssue): T
   }
 }
 
-/** Applies all safe deterministic repairs (duration trims + articulation/tie/fret fixes) in one pass. */
+/** Applies score repairs, including rests for trailing gaps eligible for a safe fill. */
 export function fixAllSafeIssues(bars: readonly TabBar[]): TabBar[] {
-  return autoFixArticulations(completeAndReduceBars(bars));
+  const { issues, fixableCount } = validateTabScore(bars);
+  if (fixableCount === 0) return [...bars];
+
+  const restBars = new Set<number>();
+  const rhythmRepairBars = new Set<number>();
+  let needsArticulationRepair = false;
+
+  for (const issue of issues) {
+    if (!issue.fixable) continue;
+    if (issue.code === 'bar-underfilled') {
+      restBars.add(issue.barIndex);
+    } else if (
+      issue.code === 'bar-overfilled' ||
+      issue.code === 'barline-overflow' ||
+      issue.code === 'note-overlap'
+    ) {
+      rhythmRepairBars.add(issue.barIndex);
+    } else {
+      needsArticulationRepair = true;
+    }
+  }
+
+  let repaired: TabBar[] = [...bars];
+  for (const barIndex of rhythmRepairBars) {
+    repaired = fixBarOverlapsAndOverflows(repaired, barIndex);
+  }
+  if (restBars.size > 0) {
+    repaired = repaired.map((bar, index) => (restBars.has(index) ? fillTrailingRest(bar) : bar));
+  }
+  if (needsArticulationRepair) {
+    repaired = autoFixArticulations(repaired);
+  }
+  return repaired;
 }

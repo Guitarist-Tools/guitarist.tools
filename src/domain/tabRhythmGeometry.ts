@@ -1,4 +1,5 @@
 import type { PickStrokeKind, TabColumn, TupletDivision } from './tabModel';
+import { stepsToDurationId, type NoteDurationId } from './tabBuilder';
 import { computeBarColumnGeometry } from './tabSheetLayout';
 
 export interface RhythmStem {
@@ -35,11 +36,19 @@ export interface RhythmTripletBracket {
   readonly label?: string;
 }
 
+export interface RhythmRest {
+  readonly key: string;
+  readonly x: number;
+  readonly duration: NoteDurationId;
+  readonly dotted: boolean;
+}
+
 export interface BarRhythmGeometry {
   readonly stems: readonly RhythmStem[];
   readonly beams: readonly RhythmBeamLine[];
   readonly flags: readonly RhythmFlag[];
   readonly triplets: readonly RhythmTripletBracket[];
+  readonly rests: readonly RhythmRest[];
 }
 
 interface RhythmEvent {
@@ -78,6 +87,7 @@ export function computeBarRhythmGeometry(
   beats: number,
   staffInnerWidthPx: number,
   zoom = 1,
+  beatType: 4 | 8 = 4,
 ): BarRhythmGeometry {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const n = Math.max(1, columns.length);
@@ -92,9 +102,29 @@ export function computeBarRhythmGeometry(
   const yHalfTop = 8.5 * safeZoom;
 
   const events: RhythmEvent[] = [];
+  const rests: RhythmRest[] = [];
+  const meter = { beats: safeBeats, beatType, stepsPerBar: stepsPerBar || n };
+  const restSixteenthsPerStep = sixteenthsPerStep * 4 / beatType;
+  let soundingUntil = 0;
   for (let i = 0; i < columns.length; i += 1) {
     const col = columns[i]!;
-    if (col.notes.length === 0) continue;
+    const x = colGeom.centers[i] ?? (i + 0.5) * stepW;
+    if (col.notes.length === 0) {
+      const duration = col.restDurationSteps;
+      if (i >= soundingUntil && duration !== undefined && Number.isFinite(duration) && duration > 0) {
+        const restSixteenths = duration * restSixteenthsPerStep;
+        const dotted = [0.75, 1.5, 3, 6, 12, 24].some((d) => Math.abs(restSixteenths - d) < 1e-4);
+        rests.push({
+          key: `rest-${i}`,
+          x,
+          duration: stepsToDurationId(dotted ? duration / 1.5 : duration, meter),
+          dotted,
+        });
+        soundingUntil = Math.max(soundingUntil, i + duration);
+      }
+      continue;
+    }
+    for (const note of col.notes) soundingUntil = Math.max(soundingUntil, i + (note.durationSteps ?? 1));
     const minDurSteps = col.notes.reduce(
       (acc, note) => Math.min(acc, note.durationSteps ?? 1),
       Infinity,
@@ -103,7 +133,7 @@ export function computeBarRhythmGeometry(
     const tupletNote = col.notes.find((note) => note.tuplet !== undefined);
     events.push({
       step: i,
-      x: colGeom.centers[i] ?? (i + 0.5) * stepW,
+      x,
       durSteps,
       sixteenths: durSteps * sixteenthsPerStep,
       dotted: col.notes.some((note) => Boolean(note.dotted)),
@@ -293,5 +323,5 @@ export function computeBarRhythmGeometry(
   }
   flushTriplet();
 
-  return { stems, beams, flags, triplets };
+  return { stems, beams, flags, triplets, rests };
 }

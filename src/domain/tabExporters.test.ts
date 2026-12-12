@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankTabDocument, setFretAtCursor, updateMeasureMeta } from './tabBuilder';
+import { createBlankTabDocument, setFretAtCursor, setRestAtCursor, updateMeasureMeta } from './tabBuilder';
 import { addTrackToDocument, updateActiveTrackBars } from './tabTracks';
 import { DEFAULT_BASS_TUNING_CONFIG } from './tuning';
 import { parseMusicXmlTab } from '../audio/tabImport/musicXmlParser';
@@ -14,6 +14,20 @@ import {
 import { exportTabDocumentToAscii, exportTabDocumentToMusicXml } from './tabExporters';
 
 describe('tabExporters (MusicXML for Guitar Pro & ASCII)', () => {
+  it('preserves separate authored rests in a MusicXML round-trip', () => {
+    const doc = createBlankTabDocument('Rest entry', null, 120);
+    let bars = updateMeasureMeta(doc.bars, 0, { beats: 2, stepsPerBeat: 2 });
+    bars = setFretAtCursor(bars, { barIndex: 0, stepInBar: 0, stringIndex: 5 }, 4);
+    for (const stepInBar of [1, 2, 3]) {
+      bars = setRestAtCursor(bars, { barIndex: 0, stepInBar, stringIndex: 5 }, '1/8');
+    }
+
+    const xml = exportTabDocumentToMusicXml({ ...doc, bars });
+    const reparsed = parseMusicXmlTab(xml);
+    expect(reparsed.bars[0]!.columns.map((col) => col.restDurationSteps)).toEqual([undefined, 1, 1, 1]);
+    expect(reparsed.bars[0]!.columns[0]!.notes[0]!.fret).toBe(4);
+  });
+
   it('exports multi-track MusicXML with tunings, frets, dead notes, harmonics, ghost, accent, compound meter, repeats, and voltas', () => {
     let doc = createBlankTabDocument('Iron Study', 'Guitarist Tools', 150);
     let bars = updateMeasureMeta(doc.bars, 0, { beats: 6, beatType: 8 });

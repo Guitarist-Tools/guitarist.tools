@@ -17,6 +17,7 @@ import {
 export interface CopiedNoteStep {
   readonly offsetSteps: number;
   readonly notes: readonly TabNote[];
+  readonly restDurationSteps?: number;
   readonly isPalmMuted?: boolean;
 }
 
@@ -156,6 +157,7 @@ export function toggleDeadNoteAtCursor(
               : {
                   ...c,
                   notes: [...c.notes, deadNote].sort((a, b2) => a.stringIndex - b2.stringIndex),
+                  restDurationSteps: undefined,
                 },
           ),
         },
@@ -218,12 +220,13 @@ export function copyStepsToClipboard(
 
   if (!selection) {
     const col = bars[cursor.barIndex]?.columns[cursor.stepInBar];
-    if (!col || col.notes.length === 0) return null;
+    if (!col || (col.notes.length === 0 && !col.restDurationSteps)) return null;
     return {
       steps: [
         {
           offsetSteps: 0,
           notes: col.notes.map((n) => ({ ...n })),
+          restDurationSteps: col.restDurationSteps,
           isPalmMuted: col.isPalmMuted,
         },
       ],
@@ -238,10 +241,11 @@ export function copyStepsToClipboard(
     const sEnd = b === selection.endBar ? selection.endStep : bar.stepsPerBar - 1;
     for (let s = sStart; s <= sEnd; s += 1) {
       const col = bar.columns[s]!;
-      if (col.notes.length > 0) {
+      if (col.notes.length > 0 || col.restDurationSteps) {
         steps.push({
           offsetSteps: offset,
           notes: col.notes.map((n) => ({ ...n })),
+          restDurationSteps: col.restDurationSteps,
           isPalmMuted: col.isPalmMuted,
         });
       }
@@ -298,9 +302,14 @@ export function pasteClipboardAtCursor(
 
   clipboard.steps.forEach((item, idx) => {
     const pos = stepMap[idx]!;
-    const destCol = cloned[pos.barIndex]?.columns[pos.stepInBar];
+    const destBar = cloned[pos.barIndex];
+    const destCol = destBar?.columns[pos.stepInBar];
     if (!destCol) return;
     destCol.notes = item.notes.map((n) => ({ ...n }));
+    destCol.restDurationSteps =
+      item.restDurationSteps && item.restDurationSteps > 0
+        ? Math.min(item.restDurationSteps, destBar.stepsPerBar - pos.stepInBar)
+        : undefined;
     destCol.isPalmMuted = Boolean(item.isPalmMuted);
   });
 

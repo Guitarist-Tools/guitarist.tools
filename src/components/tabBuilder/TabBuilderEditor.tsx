@@ -54,6 +54,7 @@ import {
   setDurationAtCursor,
   setDurationForRange,
   setFretAtCursor,
+  setRestAtCursor,
   stepsToDurationId,
   summarizeSelection,
   toggleTechniqueAtCursor,
@@ -351,6 +352,7 @@ export function TabBuilderEditor({
     if (!safeBar) return activeDuration;
     const refNote = activeNote ?? activeCol?.notes[0] ?? null;
     if (refNote) return stepsToDurationId(refNote.durationSteps, safeBar);
+    if (activeCol?.restDurationSteps) return stepsToDurationId(activeCol.restDurationSteps, safeBar);
     return activeDuration;
   }, [activeCol, activeDuration, activeNote, safeBar]);
 
@@ -841,7 +843,7 @@ export function TabBuilderEditor({
         commitBars(setDurationForRange(bars, safeSelection, dur), `Set selected notes to ${dur}`);
         return;
       }
-      if (activeCol && activeCol.notes.length > 0 && safeBar) {
+      if (activeCol && (activeCol.notes.length > 0 || activeCol.restDurationSteps) && safeBar) {
         const prevSteps = safeBar.stepsPerBar;
         const nextBars = setDurationAtCursor(bars, safeCursor, dur);
         const nextBarSteps = nextBars[safeCursor.barIndex]?.stepsPerBar ?? prevSteps;
@@ -1713,11 +1715,32 @@ export function TabBuilderEditor({
       }
       if (lower === 'r') {
         e.preventDefault();
-        handleClearSelectionOrNote();
-        if (safeBar) {
-          const stepDelta = durationIdToSteps(activeDuration, safeBar);
-          setCursor((c) => advanceCursorSteps(bars, c, stepDelta));
+        if (!safeBar) return;
+        digitBufRef.current = null;
+        const targetCursor: TabCursor = safeSelection
+          ? {
+              barIndex: safeSelection.startBar,
+              stepInBar: safeSelection.startStep,
+              stringIndex: safeCursor.stringIndex,
+            }
+          : safeCursor;
+        const targetBar = bars[targetCursor.barIndex] ?? safeBar;
+        const cleared = safeSelection ? clearRange(bars, safeSelection) : clearNoteAtCursor(bars, targetCursor);
+        const next = setRestAtCursor(cleared, targetCursor, activeDuration);
+        const nextBar = next[targetCursor.barIndex] ?? targetBar;
+        const stepInBar = Math.min(
+          nextBar.stepsPerBar - 1,
+          Math.round(targetCursor.stepInBar * nextBar.stepsPerBar / targetBar.stepsPerBar),
+        );
+        const rest = nextBar.columns[stepInBar]?.restDurationSteps;
+        const changed = next.some((b, idx) => b !== bars[idx]);
+        if (changed) {
+          commitBars(next, rest ? 'Inserted rest' : safeSelection ? 'Cleared selected notes' : 'Cleared note');
         }
+        setSelection(null);
+        shiftAnchorRef.current = null;
+        const stepDelta = rest ?? durationIdToSteps(activeDuration, nextBar);
+        setCursor(advanceCursorSteps(next, { ...targetCursor, stepInBar }, stepDelta));
         return;
       }
       const techMap: Record<string, TabTechniqueId> = {

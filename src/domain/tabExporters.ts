@@ -164,9 +164,12 @@ function buildMeasureXml(
     out.push(`      <barline location="left">${parts.join('')}</barline>`);
   }
 
-  const timeChanged =
-    barIdx > 0 &&
-    ((prevBar?.beats ?? 4) !== beats || (prevBar?.beatType ?? 4) !== beatType);
+  const prevBeats = prevBar?.beats ?? 4;
+  const prevBeatType = prevBar?.beatType ?? 4;
+  const prevSteps = Math.max(1, prevBar?.stepsPerBar ?? prevBar?.columns.length ?? 8);
+  const prevDivisions = Math.max(1, Math.round(prevSteps / (prevBeats * (4 / prevBeatType))));
+  const timeChanged = barIdx > 0 && (prevBeats !== beats || prevBeatType !== beatType);
+  const divisionsChanged = barIdx > 0 && prevDivisions !== divisions;
 
   if (barIdx === 0) {
     out.push('      <attributes>');
@@ -178,10 +181,12 @@ function buildMeasureXml(
     if (capo > 0) out.push(`          <capo>${capo}</capo>`);
     out.push('        </staff-details>');
     out.push('      </attributes>');
-  } else if (timeChanged) {
+  } else if (timeChanged || divisionsChanged) {
     out.push('      <attributes>');
     out.push(`        <divisions>${divisions}</divisions>`);
-    out.push(`        <time><beats>${beats}</beats><beat-type>${beatType}</beat-type></time>`);
+    if (timeChanged) {
+      out.push(`        <time><beats>${beats}</beats><beat-type>${beatType}</beat-type></time>`);
+    }
     out.push('      </attributes>');
   }
 
@@ -202,14 +207,48 @@ function buildMeasureXml(
     out.push('      </direction>');
   }
 
+  const VALID_XML_REST_SIXTEENTHS = [24, 16, 12, 8, 6, 4, 3, 2, 1.5, 1, 0.75, 0.5] as const;
+  const DOTTED_XML_REST_SIXTEENTHS = [24, 12, 6, 3, 1.5, 0.75] as const;
+
+  const appendRest = (totalSteps: number) => {
+    let remaining = totalSteps;
+    while (remaining > 0) {
+      let chunk = 0;
+      for (const validSixteenths of VALID_XML_REST_SIXTEENTHS) {
+        const candidate = validSixteenths / sixteenthsPerStep;
+        const rounded = Math.round(candidate);
+        if (rounded >= 1 && rounded <= remaining && Math.abs(candidate - rounded) < 1e-6) {
+          chunk = rounded;
+          break;
+        }
+      }
+      if (chunk === 0) chunk = remaining;
+      const sixteenths = chunk * sixteenthsPerStep;
+      const dotted = DOTTED_XML_REST_SIXTEENTHS.some((v) => Math.abs(v - sixteenths) < 1e-6);
+      const type = sixteenthsToXmlType(dotted ? sixteenths / 1.5 : sixteenths);
+      out.push(`      <note><rest/><duration>${chunk}</duration><type>${type}</type>${dotted ? '<dot/>' : ''}</note>`);
+      remaining -= chunk;
+    }
+  };
+
   let cursor = 0;
   for (let s = 0; s < bar.columns.length; s += 1) {
     const col = bar.columns[s]!;
-    if (col.notes.length === 0) continue;
+    if (col.notes.length === 0 && !col.restDurationSteps) continue;
 
     if (s > cursor) {
-      const restDivs = s - cursor;
-      out.push(`      <note><rest/><duration>${restDivs}</duration><type>${sixteenthsToXmlType(restDivs * sixteenthsPerStep)}</type></note>`);
+      appendRest(s - cursor);
+      cursor = s;
+    }
+
+    if (col.notes.length === 0) {
+      const nextEvent = bar.columns.slice(s + 1).find((event) => event.notes.length > 0 || event.restDurationSteps);
+      const end = Math.min(s + (col.restDurationSteps ?? 0), nextEvent?.stepInBar ?? steps);
+      if (end > cursor) {
+        appendRest(end - cursor);
+        cursor = end;
+      }
+      continue;
     }
 
     if (col.dynamic || col.annotation || col.chordName) {
@@ -243,8 +282,7 @@ function buildMeasureXml(
   }
 
   if (cursor < steps) {
-    const restDivs = steps - cursor;
-    out.push(`      <note><rest/><duration>${restDivs}</duration><type>${sixteenthsToXmlType(restDivs * sixteenthsPerStep)}</type></note>`);
+    appendRest(steps - cursor);
   }
 
   if (bar.repeatEnd || bar.volta || bar.doubleBarline) {

@@ -88,6 +88,8 @@ export interface TabColumn {
   barIndex: number;
   stepInBar: number; // 0-based column index within bar
   notes: TabNote[];
+  /** Duration of an explicit rest starting at this column, in bar grid steps. */
+  restDurationSteps?: number;
   isPalmMuted?: boolean;
   /** Beat-level dynamic marking (`ppp`..`fff`). */
   dynamic?: DynamicLevel;
@@ -259,6 +261,7 @@ export interface StructuredBarInput {
   repeatEnd?: number;
   volta?: number;
   notes?: StructuredBarNoteInput[];
+  rests?: { t: number; d: number }[];
 }
 
 function normalizeTechnique(k?: string): TabNote['technique'] | undefined {
@@ -398,7 +401,15 @@ export function structuredBarsToTabBars(
         ? Math.round(raw.beats)
         : 4;
     const beatType = raw?.beatType === 8 ? 8 : undefined;
-    const maxStep = rawNotes.reduce((acc, n) => Math.max(acc, Number.isFinite(n?.t) ? Math.round(n.t) : 0), 0);
+    const rawRests = Array.isArray(raw?.rests) ? raw.rests : [];
+    const restMap = new Map<number, number>();
+    for (const rest of rawRests) {
+      if (!Number.isFinite(rest?.t) || !Number.isFinite(rest?.d) || rest.d < 1) continue;
+      const step = Math.max(0, Math.min(63, Math.round(rest.t)));
+      restMap.set(step, Math.round(rest.d));
+    }
+    const maxRestStep = Math.max(0, ...restMap.keys());
+    const maxStep = rawNotes.reduce((acc, n) => Math.max(acc, Number.isFinite(n?.t) ? Math.round(n.t) : 0), maxRestStep);
     const stepsPerBar = resolveStepsPerBar(raw?.steps, maxStep, beats);
     const colMap = new Map<number, TabNote[]>();
 
@@ -413,17 +424,17 @@ export function structuredBarsToTabBars(
         const safeNote = typeof n.f === 'number' ? n : { ...n, f: 0 };
         existing.push(buildTabNoteFromStructured(safeNote, stringIndex, openMidi, step, stepsPerBar));
         colMap.set(step, existing);
+        restMap.delete(step);
       }
     }
 
     // Infer missing note durations cleanly from spacing to the next event in the bar
-    const activeSteps = Array.from(colMap.keys()).sort((a, b) => a - b);
+    const activeSteps = [...colMap.keys(), ...restMap.keys()].sort((a, b) => a - b);
     for (let idx = 0; idx < activeSteps.length; idx++) {
       const step = activeSteps[idx]!;
       const nextStep = activeSteps[idx + 1] ?? stepsPerBar;
       const inferredDur = Math.max(1, nextStep - step);
-      const colNotes = colMap.get(step)!;
-      for (const note of colNotes) {
+      for (const note of colMap.get(step) ?? []) {
         if (note.durationSteps === undefined) {
           note.durationSteps = inferredDur;
         }
@@ -431,7 +442,7 @@ export function structuredBarsToTabBars(
     }
 
     // Skip leading empty rest bars before the instrument enters (unless preserving exact multi-track alignment)
-    if (colMap.size === 0 && bars.length === 0 && !raw?.sustain && !preserveLeadingRests) continue;
+    if (activeSteps.length === 0 && bars.length === 0 && !raw?.sustain && !preserveLeadingRests) continue;
 
     const barIndex = bars.length;
     const bpm =
@@ -454,11 +465,13 @@ export function structuredBarsToTabBars(
 
     const columns: TabColumn[] = Array.from({ length: stepsPerBar }, (_, stepInBar) => {
       const notes = colMap.get(stepInBar) ?? [];
+      const restDuration = restMap.get(stepInBar);
       return {
         id: `b${barIndex}-s${stepInBar}`,
         barIndex,
         stepInBar,
         notes,
+        ...(restDuration !== undefined ? { restDurationSteps: Math.min(restDuration, stepsPerBar - stepInBar) } : {}),
         isPalmMuted: notes.some((n) => n.technique === 'pm'),
       };
     });

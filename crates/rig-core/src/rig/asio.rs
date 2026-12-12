@@ -551,12 +551,45 @@ struct AsioCallbackState {
     buffer_frames: usize,
     left: Vec<f32>,
     right: Vec<f32>,
+    dry_scratch: Vec<f32>,
     asio_ptr: *mut IAsioRaw,
     use_output_ready: bool,
     stopped: AtomicBool,
 }
 
 static ACTIVE_STATE: AtomicPtr<AsioCallbackState> = AtomicPtr::new(ptr::null_mut());
+
+fn process_asio_dsp_block(state: &mut AsioCallbackState, n: usize) {
+    state.meters.push_pitch_samples(&state.left[..n]);
+    let recording = state.meters.recorder.is_active();
+    if recording {
+        state.dry_scratch[..n].copy_from_slice(&state.left[..n]);
+    }
+    let t0 = Instant::now();
+    state
+        .chain
+        .process_stereo(&mut state.left[..n], &mut state.right[..n]);
+    if recording {
+        state.meters.recorder.push_block(
+            &state.dry_scratch[..n],
+            &state.left[..n],
+            &state.right[..n],
+        );
+    }
+    state
+        .meters
+        .record_dsp_load(t0.elapsed(), n, state.chain.sample_rate());
+    state
+        .meters
+        .input_gate_clamping
+        .store(state.chain.is_input_gate_clamping(), Ordering::Relaxed);
+    state
+        .meters
+        .publish_metronome(state.chain.metronome_status());
+    if let Some(old) = state.chain.take_retired_pedals() {
+        retire(&state.garbage_tx, Garbage::Pedals(old));
+    }
+}
 
 unsafe extern "C" fn asio_buffer_switch(double_buffer_index: i32, _direct_process: i32) {
     let ptr = ACTIVE_STATE.load(Ordering::Acquire);
@@ -611,24 +644,7 @@ unsafe extern "C" fn asio_buffer_switch(double_buffer_index: i32, _direct_proces
             continue;
         }
 
-        state.meters.push_pitch_samples(&state.left[..n]);
-        let t0 = Instant::now();
-        state
-            .chain
-            .process_stereo(&mut state.left[..n], &mut state.right[..n]);
-        state
-            .meters
-            .record_dsp_load(t0.elapsed(), n, state.chain.sample_rate());
-        state
-            .meters
-            .input_gate_clamping
-            .store(state.chain.is_input_gate_clamping(), Ordering::Relaxed);
-        state
-            .meters
-            .publish_metronome(state.chain.metronome_status());
-        if let Some(old) = state.chain.take_retired_pedals() {
-            retire(&state.garbage_tx, Garbage::Pedals(old));
-        }
+        process_asio_dsp_block(state, n);
 
         if state.out_buffers.len() == 1 {
             for i in 0..n {
@@ -1237,6 +1253,7 @@ fn run_asio_session(
         buffer_frames: buffer_frames as usize,
         left: vec![0.0; MAX_BLOCK],
         right: vec![0.0; MAX_BLOCK],
+        dry_scratch: vec![0.0; MAX_BLOCK],
         asio_ptr: asio.ptr,
         use_output_ready,
         stopped: AtomicBool::new(false),

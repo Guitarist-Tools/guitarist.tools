@@ -111,6 +111,10 @@ impl DesktopStorage {
         self.data_dir().join("rig-assets")
     }
 
+    pub fn recordings_dir(&self) -> PathBuf {
+        self.data_dir().join("recordings")
+    }
+
     pub fn models_cache_dir(&self) -> PathBuf {
         self.data_dir().join("models_cache")
     }

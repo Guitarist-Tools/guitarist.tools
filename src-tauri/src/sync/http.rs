@@ -71,17 +71,31 @@ const fn is_allowed_lan_ip(ip: IpAddr) -> bool {
     }
 }
 
+/// Parsed inbound HTTP/1.1 request headers without reading the body yet.
+#[derive(Debug)]
+pub struct HttpRequestHead {
+    pub method: String,
+    pub path: String,
+    pub headers: HashMap<String, String>,
+}
+
 /// Parsed inbound HTTP/1.1 request.
 #[derive(Debug)]
 pub struct HttpRequest {
     pub method: String,
     pub path: String,
     pub headers: HashMap<String, String>,
+    #[expect(
+        dead_code,
+        reason = "Retained on general HTTP request struct for future handlers and tests"
+    )]
     pub body: Vec<u8>,
 }
 
-/// Parses a single HTTP/1.1 request from a connected stream with strict size limits.
-pub fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, String> {
+/// Parses only the HTTP/1.1 request line and headers, returning a buffered reader positioned at the body.
+pub fn read_http_request_head(
+    stream: &mut TcpStream,
+) -> Result<(HttpRequestHead, BufReader<&mut TcpStream>), String> {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
 
@@ -125,6 +139,21 @@ pub fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, String> 
         }
     }
 
+    Ok((
+        HttpRequestHead {
+            method,
+            path,
+            headers,
+        },
+        reader,
+    ))
+}
+
+/// Reads a bounded JSON/control request body (<= 32 MB) after `read_http_request_head`.
+pub fn read_bounded_body<R: Read>(
+    reader: &mut R,
+    headers: &HashMap<String, String>,
+) -> Result<Vec<u8>, String> {
     let content_len: usize = headers
         .get("content-length")
         .and_then(|v| v.parse::<usize>().ok())
@@ -132,18 +161,62 @@ pub fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, String> 
     if content_len > MAX_JSON_BODY_BYTES {
         return Err("HTTP request body exceeded 32 MB limit".to_string());
     }
-
     let mut body = vec![0u8; content_len];
     if content_len > 0 {
         reader
             .read_exact(&mut body)
             .map_err(|e| format!("Failed reading HTTP request body: {e}"))?;
     }
+    Ok(body)
+}
 
+/// Streams a large inbound binary request body (<= 512 MB) directly to disk via atomic `.part` rename.
+pub fn stream_body_to_file<R: Read>(
+    reader: &mut R,
+    headers: &HashMap<String, String>,
+    dest_path: &Path,
+) -> Result<u64, String> {
+    let content_len = headers
+        .get("content-length")
+        .and_then(|v| v.parse::<u64>().ok())
+        .ok_or_else(|| "Missing Content-Length header on binary upload".to_string())?;
+    if content_len > MAX_DOWNLOAD_FILE_BYTES {
+        return Err("Upload exceeded maximum allowed file size (512 MB).".to_string());
+    }
+    if let Some(parent) = dest_path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+    }
+    let mut tmp_os = dest_path.as_os_str().to_os_string();
+    tmp_os.push(".part");
+    let tmp = std::path::PathBuf::from(tmp_os);
+    let mut out =
+        File::create(&tmp).map_err(|e| format!("Failed creating {}: {e}", tmp.display()))?;
+    let written = std::io::copy(&mut reader.take(content_len), &mut out).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Failed receiving upload stream: {e}")
+    })?;
+    if written != content_len {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!(
+            "Incomplete upload: expected {content_len} bytes, received {written}"
+        ));
+    }
+    out.flush().map_err(|e| format!("Flush failed: {e}"))?;
+    drop(out);
+    std::fs::rename(&tmp, dest_path)
+        .map_err(|e| format!("Failed committing {}: {e}", dest_path.display()))?;
+    Ok(written)
+}
+
+/// Parses a single HTTP/1.1 request from a connected stream with strict size limits.
+pub fn read_http_request(stream: &mut TcpStream) -> Result<HttpRequest, String> {
+    let (head, mut reader) = read_http_request_head(stream)?;
+    let body = read_bounded_body(&mut reader, &head.headers)?;
     Ok(HttpRequest {
-        method,
-        path,
-        headers,
+        method: head.method,
+        path: head.path,
+        headers: head.headers,
         body,
     })
 }
@@ -170,7 +243,7 @@ pub fn write_cors_preflight(stream: &mut TcpStream) {
     let head = concat!(
         "HTTP/1.1 204 No Content\r\n",
         "Access-Control-Allow-Origin: *\r\n",
-        "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n",
+        "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n",
         "Access-Control-Allow-Headers: Authorization, Content-Type, Range\r\n",
         "Content-Length: 0\r\n",
         "Connection: close\r\n\r\n"
@@ -243,6 +316,8 @@ pub fn stream_file_response(
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: {content_type}\r\n\
          Content-Length: {send_len}\r\n\
+         Cache-Control: no-store, no-cache, must-revalidate\r\n\
+         Pragma: no-cache\r\n\
          Accept-Ranges: bytes\r\n\
          Access-Control-Allow-Origin: *\r\n"
     );
@@ -296,6 +371,7 @@ fn parse_range(header: &str, total: u64) -> Option<(u64, u64)> {
 /// Validates a single URL path segment (job ID or filename) against path traversal and HTTP framing breaks.
 pub fn is_safe_segment(seg: &str) -> bool {
     !seg.is_empty()
+        && seg != "."
         && seg.len() <= 180
         && !seg.contains("..")
         && !seg.contains('/')
@@ -567,6 +643,81 @@ pub fn http_download_to_file(
     std::fs::rename(&tmp, dest_path)
         .map_err(|e| format!("Failed committing {}: {e}", dest_path.display()))?;
     Ok(written)
+}
+
+/// Streams a local file to the paired peer via HTTP/1.1 PUT with chunked progress callbacks.
+pub fn http_upload_file_with_progress<F>(
+    host_port: &str,
+    path: &str,
+    bearer_token: &str,
+    src_path: &Path,
+    mut on_progress: F,
+) -> Result<(u16, serde_json::Value), String>
+where
+    F: FnMut(u64, u64),
+{
+    let (host_only, base_path) = split_host_and_base_path(host_port);
+    let request_path = join_http_path(&base_path, path);
+    if contains_http_token_break(&request_path) {
+        return Err("Invalid upload request path.".to_string());
+    }
+    if contains_http_control(bearer_token) {
+        return Err("Invalid authorization token.".to_string());
+    }
+    let mut file = File::open(src_path)
+        .map_err(|e| format!("Failed opening {} for upload: {e}", src_path.display()))?;
+    let total_bytes = file
+        .metadata()
+        .map_err(|e| format!("Failed reading file metadata: {e}"))?
+        .len();
+    if total_bytes > MAX_DOWNLOAD_FILE_BYTES {
+        return Err("Recording file exceeded maximum allowed upload size (512 MB).".to_string());
+    }
+
+    let (mut stream, host_header) = connect_host_port(&host_only)?;
+    let content_type = src_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map_or("application/octet-stream", content_type_for_name);
+    let head = format!(
+        "PUT {request_path} HTTP/1.1\r\n\
+         Host: {host_header}\r\n\
+         Authorization: Bearer {bearer_token}\r\n\
+         Content-Type: {content_type}\r\n\
+         Content-Length: {total_bytes}\r\n\
+         Connection: close\r\n\r\n"
+    );
+    stream
+        .write_all(head.as_bytes())
+        .map_err(|e| format!("Upload header write failed: {e}"))?;
+
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut sent = 0u64;
+    loop {
+        let n = file
+            .read(&mut buf)
+            .map_err(|e| format!("Upload file read failed: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        stream
+            .write_all(&buf[..n])
+            .map_err(|e| format!("Upload stream write failed: {e}"))?;
+        sent += n as u64;
+        on_progress(sent, total_bytes);
+    }
+    stream
+        .flush()
+        .map_err(|e| format!("Upload flush failed: {e}"))?;
+
+    let (status, _headers, resp_bytes) = read_http_response_bytes(&mut stream)?;
+    let parsed: serde_json::Value = if resp_bytes.is_empty() {
+        serde_json::Value::Null
+    } else {
+        serde_json::from_slice(&resp_bytes)
+            .map_err(|e| format!("Invalid JSON response (HTTP {status}): {e}"))?
+    };
+    Ok((status, parsed))
 }
 
 fn read_response_head<R: BufRead>(
@@ -926,5 +1077,69 @@ mod tests {
             Some("no-store, no-cache, must-revalidate")
         );
         assert_eq!(headers.get("pragma").map(String::as_str), Some("no-cache"));
+    }
+
+    #[test]
+    fn streams_binary_upload_to_file_over_loopback_with_progress() {
+        let dir = std::env::temp_dir().join(format!("gt-upload-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let src_file = dir.join("wet.wav");
+        let dst_file = dir.join("received.wav");
+        let payload = vec![0x5Au8; 160_000];
+        std::fs::write(&src_file, &payload).expect("write src");
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let port = listener.local_addr().expect("addr").port();
+        let dst_for_srv = dst_file.clone();
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let (head, mut reader) = super::read_http_request_head(&mut stream).expect("head");
+            assert_eq!(head.method, "PUT");
+            assert_eq!(head.path, "/sync/recordings/rec-1/file/wet.wav");
+            assert_eq!(
+                head.headers.get("authorization").map(String::as_str),
+                Some("Bearer tok123")
+            );
+            let written =
+                super::stream_body_to_file(&mut reader, &head.headers, &dst_for_srv).expect("save");
+            let s = reader.into_inner();
+            write_json_response(s, 200, "OK", &json!({ "saved": true, "bytes": written }));
+        });
+
+        let mut progress_calls = 0usize;
+        let mut last_sent = 0u64;
+        let (status, resp) = super::http_upload_file_with_progress(
+            &format!("127.0.0.1:{port}"),
+            "/sync/recordings/rec-1/file/wet.wav",
+            "tok123",
+            &src_file,
+            |sent, total| {
+                progress_calls += 1;
+                last_sent = sent;
+                assert_eq!(total, 160_000);
+            },
+        )
+        .expect("upload succeeds");
+        server.join().expect("server thread");
+
+        assert_eq!(status, 200);
+        assert_eq!(resp["bytes"], 160_000);
+        assert!(progress_calls >= 2);
+        assert_eq!(last_sent, 160_000);
+        assert_eq!(std::fs::read(&dst_file).expect("read dst"), payload);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn is_safe_segment_rejects_dot_dotdot_and_slashes() {
+        assert!(!super::is_safe_segment(""));
+        assert!(!super::is_safe_segment("."));
+        assert!(!super::is_safe_segment(".."));
+        assert!(!super::is_safe_segment("../escape"));
+        assert!(!super::is_safe_segment("a/b"));
+        assert!(super::is_safe_segment("rec-123_abc.wav"));
     }
 }

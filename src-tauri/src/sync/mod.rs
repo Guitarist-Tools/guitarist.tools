@@ -57,6 +57,7 @@ pub struct PersistedSyncConfig {
     pub paired_clients: Vec<String>,
     pub preferred_server_port: Option<u16>,
     pub last_sync_iso: Option<String>,
+    pub auto_sync_recordings: bool,
 }
 
 /// Complete sync status snapshot returned to the Settings / Song Studio / Jam UI.
@@ -76,6 +77,7 @@ pub struct DeviceSyncStatus {
     pub last_sync_iso: Option<String>,
     pub synced_tracks_api_url: Option<String>,
     pub synced_song_count: usize,
+    pub auto_sync_recordings: bool,
 }
 
 /// Live progress event emitted while downloading song stems from the paired computer.
@@ -195,6 +197,7 @@ impl DeviceSyncManager {
             last_sync_iso: cfg.last_sync_iso,
             synced_tracks_api_url,
             synced_song_count,
+            auto_sync_recordings: cfg.auto_sync_recordings,
         }
     }
 
@@ -391,6 +394,18 @@ impl DeviceSyncManager {
             cfg.paired_token = Some(token);
         })?;
 
+        Ok(self.status(storage))
+    }
+
+    /// Persists whether new mobile recordings should auto-sync to the paired computer on Wi-Fi.
+    pub fn set_auto_sync_recordings(
+        &self,
+        storage: &Arc<DesktopStorage>,
+        enabled: bool,
+    ) -> Result<DeviceSyncStatus, String> {
+        update_sync_config(storage, |cfg| {
+            cfg.auto_sync_recordings = enabled;
+        })?;
         Ok(self.status(storage))
     }
 
@@ -812,6 +827,11 @@ impl DeviceSyncManager {
     }
 }
 
+/// Reads paired host and Bearer token for LAN sync requests from mobile to desktop.
+pub fn read_paired_credentials(storage: &DesktopStorage) -> Result<(String, String), String> {
+    paired_credentials(storage)
+}
+
 fn paired_credentials(storage: &DesktopStorage) -> Result<(String, String), String> {
     let cfg = read_sync_config(storage);
     let host = cfg
@@ -1077,7 +1097,7 @@ fn write_sync_config_unlocked(
     Ok(())
 }
 
-fn default_device_name() -> String {
+pub fn default_device_name() -> String {
     #[cfg(target_os = "ios")]
     {
         "iPhone".to_string()

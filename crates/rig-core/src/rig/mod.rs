@@ -14,6 +14,7 @@ pub mod ios_remoteio;
 pub mod modulation;
 pub mod pedals;
 pub mod plugin_host;
+pub mod recorder;
 pub mod resampler;
 pub mod ring;
 pub mod shaper;

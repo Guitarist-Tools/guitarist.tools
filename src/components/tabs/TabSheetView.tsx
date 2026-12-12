@@ -532,6 +532,7 @@ const TabMeasureView = memo(function TabMeasureView({
           columns={bar.columns}
           stepsPerBar={bar.stepsPerBar}
           beats={bar.beats}
+          beatType={bar.beatType}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={SHEET_STAFF_PADDING_X_PX}
           zoom={zoom}

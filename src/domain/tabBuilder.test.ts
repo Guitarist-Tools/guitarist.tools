@@ -24,6 +24,7 @@ import {
   setDurationAtCursor,
   setDurationForRange,
   setFretAtCursor,
+  setRestAtCursor,
   summarizeSelection,
   toggleTechniqueAtCursor,
   toggleTechniqueForRange,
@@ -32,6 +33,18 @@ import {
 } from './tabBuilder';
 
 describe('tabBuilder domain operations & nested folder tree', () => {
+  it('enters a sixteenth rest in an eighth-note grid without moving the preceding note', () => {
+    const doc = createBlankTabDocument();
+    const coarseGrid = updateMeasureMeta(doc.bars, 0, { beats: 2, stepsPerBeat: 2 });
+    const withNote = setFretAtCursor(coarseGrid, { barIndex: 0, stepInBar: 0, stringIndex: 5 }, 4);
+    const withRest = setRestAtCursor(withNote, { barIndex: 0, stepInBar: 1, stringIndex: 5 }, '1/16');
+    expect(withRest[0]?.stepsPerBar).toBe(8);
+    expect(withRest[0]?.columns[0]?.notes[0]).toMatchObject({ fret: 4, durationSteps: 2 });
+    expect(withRest[0]?.columns[2]?.restDurationSteps).toBe(1);
+    expect(clearNoteAtCursor(withRest, { barIndex: 0, stepInBar: 2, stringIndex: 5 })[0]?.columns[2]?.restDurationSteps)
+      .toBeUndefined();
+  });
+
   it('adds polyphonic frets, toggles techniques/ties/durations, and clears notes cleanly', () => {
     const doc = createBlankTabDocument('Test Riff', null, 140);
     // Low E open + A-2 power chord at bar 0, step 0

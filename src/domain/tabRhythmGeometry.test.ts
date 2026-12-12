@@ -4,6 +4,25 @@ import { computeBarArticulationGeometry } from './tabArticulationGeometry';
 import { computeBarRhythmGeometry } from './tabRhythmGeometry';
 
 describe('tabRhythmGeometry', () => {
+  it('renders explicit rests at their column centers in compound meter', () => {
+    const [bar] = structuredBarsToTabBars([
+      {
+        beats: 6,
+        beatType: 8,
+        steps: 12,
+        notes: [{ s: 3, f: 5, t: 6, d: 2 }],
+      },
+    ]);
+    bar!.columns[0]!.restDurationSteps = 2;
+    bar!.columns[2]!.restDurationSteps = 4;
+
+    const geom = computeBarRhythmGeometry(bar!.columns, 12, 6, 188, 1, 8);
+    expect(geom.rests.map((rest) => rest.duration)).toEqual(['1/8', '1/4']);
+    expect(geom.rests[1]!.x).toBeGreaterThan(geom.rests[0]!.x);
+    expect(geom.rests[1]!.x).toBeLessThan(geom.stems[0]!.x);
+    expect(geom.stems).toHaveLength(1);
+  });
+
   it('beams consecutive 8th notes across beats 1-2 in 4/4 (matching Supersonic Chorus Bar 37)', () => {
     const [bar] = structuredBarsToTabBars([
       {

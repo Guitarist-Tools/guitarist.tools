@@ -118,6 +118,65 @@ describe('Zero-Python Tiered Tab Importer (Tier 0 GP/MusicXML, Tier 1 Vector PDF
     expect(allNotes[3]!.tied).toBe(true);
   });
 
+  it('Tier 0: preserves MusicXML rests and their positions in the bar', () => {
+    const xml = `<score-partwise version="4.0">
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>4</divisions><time><beats>2</beats><beat-type>4</beat-type></time></attributes>
+      <note><duration>2</duration><notations><technical><string>6</string><fret>4</fret></technical></notations></note>
+      <note><rest/><duration>2</duration><type>eighth</type></note>
+      <note><rest/><duration>2</duration><type>eighth</type></note>
+      <note><rest/><duration>2</duration><type>eighth</type></note>
+    </measure>
+    <measure number="2">
+      <attributes><time><beats>6</beats><beat-type>8</beat-type></time></attributes>
+      <note><rest/><duration>2</duration><type>eighth</type></note>
+      <note><duration>2</duration><notations><technical><string>6</string><fret>5</fret></technical></notations></note>
+      <note><rest/><duration>8</duration><type>half</type></note>
+    </measure>
+    <measure number="3"><note><rest measure="yes"/></note></measure>
+  </part>
+</score-partwise>`;
+
+    const [shortBar, compoundBar, silentBar] = parseMusicXmlTab(xml).bars;
+    expect(shortBar?.columns[0]?.notes[0]).toMatchObject({ fret: 4, durationSteps: 1 });
+    expect(shortBar?.columns.map((col) => col.restDurationSteps)).toEqual([undefined, 1, 1, 1]);
+    expect(compoundBar).toMatchObject({ beats: 6, beatType: 8, stepsPerBar: 12 });
+    expect(compoundBar?.columns[0]?.restDurationSteps).toBe(2);
+    expect(compoundBar?.columns[2]?.notes[0]).toMatchObject({ fret: 5, durationSteps: 2 });
+    expect(compoundBar?.columns[4]?.restDurationSteps).toBe(8);
+    expect(silentBar).toMatchObject({ beats: 6, beatType: 8, stepsPerBar: 12 });
+    expect(silentBar?.columns[0]?.restDurationSteps).toBe(12);
+  });
+
+  it('Tier 0: ignores secondary-voice rests after <backup> in multi-voice MusicXML', () => {
+    const xml = `<?xml version="1.0" encoding="utf-8"?>
+<score-partwise version="3.1">
+  <part-list><score-part id="P1"><part-name>Guitar</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>4</divisions>
+        <time><beats>4</beats><beat-type>4</beat-type></time>
+      </attributes>
+      <note>
+        <pitch><step>E</step><octave>4</octave></pitch>
+        <duration>16</duration>
+        <voice>1</voice>
+        <notations><technical><string>1</string><fret>0</fret></technical></notations>
+      </note>
+      <backup><duration>16</duration></backup>
+      <note><rest/><duration>16</duration><voice>2</voice></note>
+    </measure>
+  </part>
+</score-partwise>`;
+
+    const [bar] = parseMusicXmlTab(xml).bars;
+    expect(bar).toBeDefined();
+    expect(bar?.columns[0]?.notes[0]).toMatchObject({ fret: 0, durationSteps: bar!.stepsPerBar });
+    expect(bar?.columns.every((col) => col.restDurationSteps === undefined)).toBe(true);
+  });
+
   it('Tier 0: parses Guitar Pro (.gp) ZIP archive containing Content/score.gpif losslessly', async () => {
     const gpif = `<?xml version="1.0" encoding="utf-8"?>
 <GPIF>

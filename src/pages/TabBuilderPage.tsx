@@ -68,6 +68,7 @@ import { DriveModals, type DriveNameModalState } from '../components/tabBuilder/
 import { TabBuilderEditor } from '../components/tabBuilder/TabBuilderEditor';
 import { TabExportMenu } from '../components/tabBuilder/TabExportMenu';
 import { TrackStrip } from '../components/tabBuilder/TrackStrip';
+import { handleTabContextMenu } from '../components/tabBuilder/tabContextMenu';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from './TabBuilderPage.module.css';
 
@@ -237,12 +238,7 @@ export default function TabBuilderPage() {
   };
 
   const handleItemContextMenu = (target: DriveContextTarget, e: MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX === 0 && e.clientY === 0 ? rect.left + rect.width / 2 : e.clientX;
-    const y = e.clientX === 0 && e.clientY === 0 ? rect.top + rect.height / 2 : e.clientY;
-    window.requestAnimationFrame(() => openContextMenuAtCoords(target, x, y));
+    handleTabContextMenu(e, (x, y) => openContextMenuAtCoords(target, x, y));
   };
 
   const handleContextRename = (target: DriveContextTarget) => {
@@ -862,6 +858,7 @@ export default function TabBuilderPage() {
                       onDragLeave={() => setDropZoneKey((prev) => (prev === cardKey ? null : prev))}
                       onDrop={(e) => handleDropOnFolder(folder.id, e)}
                       onContextMenu={(e) => handleItemContextMenu({ kind: 'folder', item: folder }, e)}
+                      onPointerUp={(e) => handleItemContextMenu({ kind: 'folder', item: folder }, e)}
                     >
                       <button
                         type="button"
@@ -951,6 +948,7 @@ export default function TabBuilderPage() {
                       onDragStart={(e) => handleDragStartItem({ kind: 'tab', id: doc.id }, e)}
                       onDragEnd={handleDragEndItem}
                       onContextMenu={(e) => handleItemContextMenu({ kind: 'tab', item: doc }, e)}
+                      onPointerUp={(e) => handleItemContextMenu({ kind: 'tab', item: doc }, e)}
                     >
                       <Card className={styles.tabCard}>
                         <div className={styles.tabCardTop}>

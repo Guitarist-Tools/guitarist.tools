@@ -10,6 +10,7 @@ import type { TabCursor } from '../../domain/tabBuilder';
 import { formatNoteFretGlyph } from '../../domain/tabArticulationGeometry';
 import { TabArticulationOverlay } from '../tabs/TabArticulationOverlay';
 import { TabRhythmSvg } from '../tabs/TabRhythmSvg';
+import { handleTabContextMenu } from './tabContextMenu';
 import styles from './TabBuilder.module.css';
 
 const EDITOR_STAFF_ROW_HEIGHT_PX = 13.44; // matches --ed-row: 0.84rem
@@ -275,6 +276,10 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
       } as const)[bar.roadmap]
     : null;
 
+  const handleMeasureContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    handleTabContextMenu(event, (x, y) => onBarContextMenu(bar.index, x, y), 24);
+  };
+
   return (
     <div
       className={[
@@ -288,14 +293,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
       ]
         .filter(Boolean)
         .join(' ')}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const rect = e.currentTarget.getBoundingClientRect();
-        const x = e.clientX === 0 && e.clientY === 0 ? rect.left + rect.width / 2 : e.clientX;
-        const y = e.clientX === 0 && e.clientY === 0 ? rect.top + 24 : e.clientY;
-        window.requestAnimationFrame(() => onBarContextMenu(bar.index, x, y));
-      }}
+      onContextMenu={handleMeasureContextMenu}
+      onPointerUp={handleMeasureContextMenu}
     >
       <div
         className={`${styles.measureMetaRow} ${styles.playScrubZone}`}
@@ -533,7 +532,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                         stringIndex: sIdx,
                       })
                     }
-                    aria-label={`Bar ${barNum}, step ${col.stepInBar + 1}, string ${strLabel}${note ? `, fret ${note.fret}` : ', empty'}`}
+                    aria-label={`Bar ${barNum}, step ${col.stepInBar + 1}, string ${strLabel}${note ? `, fret ${note.fret}` : col.restDurationSteps ? ', rest' : ', empty'}`}
                   >
                     {note ? (
                       <span className={styles.fretGlyph}>
@@ -560,6 +559,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           columns={bar.columns}
           stepsPerBar={bar.stepsPerBar}
           beats={bar.beats}
+          beatType={bar.beatType}
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
           className={styles.rhythmSvg}

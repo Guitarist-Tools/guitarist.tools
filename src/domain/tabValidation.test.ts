@@ -41,6 +41,83 @@ describe('tabValidation', () => {
     expect(validateTabBars([fullBar!, chordBar!]).invalidBars).toHaveLength(0);
   });
 
+  it('counts the note and three explicit eighth rests of a complete 2/4 measure', () => {
+    const bars = structuredBarsToTabBars([
+      {
+        barNumber: 163,
+        beats: 2,
+        steps: 4,
+        notes: [{ s: 1, f: 4, t: 0, d: 1 }],
+        rests: [{ t: 1, d: 1 }, { t: 2, d: 1 }, { t: 3, d: 1 }],
+      },
+      { barNumber: 164, beats: 2, steps: 4, notes: [] },
+    ]);
+
+    expect(validateTabBar(bars[0]!)).toMatchObject({ isValid: true, usedBeats: 2, usedFraction: 1 });
+    expect(validateTabScore(bars).issues).toEqual([]);
+    expect(arrangeBarsToTimeSignature(bars)[0]?.columns.map((column) => column.restDurationSteps))
+      .toEqual([undefined, 1, 1, 1]);
+  });
+
+  it('fills legacy trailing underfill through either safe repair without changing notes', () => {
+    const bars = structuredBarsToTabBars([
+      { barNumber: 163, beats: 2, steps: 4, notes: [{ s: 1, f: 4, t: 0, d: 1 }] },
+      { barNumber: 164, beats: 2, steps: 4, notes: [] },
+    ]);
+    const report = validateTabScore(bars);
+    const issue = report.issues[0]!;
+    expect(issue).toMatchObject({ code: 'bar-underfilled', fixable: true, fixLabel: 'Fill with rests' });
+    expect(report.fixableCount).toBe(1);
+
+    const fixed = fixSingleIssue(bars, issue);
+    expect(fixed[0]?.columns[0]).toEqual(bars[0]?.columns[0]);
+    expect(fixed[0]?.columns[1]?.restDurationSteps).toBe(1);
+    expect(fixed[0]?.columns[2]?.restDurationSteps).toBe(2);
+    expect(fixed[1]).toBe(bars[1]);
+    expect(validateTabScore(fixed).issues).toEqual([]);
+    expect(fixAllSafeIssues(bars)).toEqual(fixed);
+  });
+
+  it('counts overlapping notes and rests once and still warns on uncovered time', () => {
+    const bars = structuredBarsToTabBars([
+      {
+        beats: 2,
+        steps: 4,
+        notes: [{ s: 1, f: 4, t: 0, d: 3 }, { s: 2, f: 4, t: 1, d: 2 }],
+        rests: [{ t: 2, d: 2 }, { t: 3, d: 1 }],
+      },
+      {
+        beats: 2,
+        steps: 4,
+        notes: [{ s: 1, f: 4, t: 0, d: 1 }],
+        rests: [{ t: 3, d: 1 }],
+      },
+      { beats: 2, steps: 4, notes: [] },
+    ]);
+
+    expect(validateTabBar(bars[0]!)).toMatchObject({ isValid: true, usedBeats: 2 });
+    expect(validateTabScore(bars).issues).toEqual([
+      expect.objectContaining({ barIndex: 1, code: 'bar-underfilled', fixable: false }),
+    ]);
+    expect(validateTabScore(fixAllSafeIssues(bars)).issues[0]).toMatchObject({ barIndex: 1, code: 'bar-underfilled' });
+  });
+
+  it('reports and trims an explicit rest that extends beyond the barline', () => {
+    const [bar] = structuredBarsToTabBars([
+      { beats: 2, steps: 4, notes: [], rests: [{ t: 3, d: 1 }] },
+    ]);
+    const bars = [{
+      ...bar!,
+      columns: bar!.columns.map((column) => (column.stepInBar === 3
+        ? { ...column, restDurationSteps: 2 }
+        : column)),
+    }];
+
+    const issue = validateTabScore(bars).issues[0]!;
+    expect(issue).toMatchObject({ code: 'barline-overflow', message: expect.stringContaining('rest at step 4') });
+    expect(fixSingleIssue(bars, issue)[0]?.columns[3]?.restDurationSteps).toBe(1);
+  });
+
   it('flags measures whose note durations sum to more than 1 full bar', () => {
     const [overflowBar] = structuredBarsToTabBars([
       {
@@ -151,5 +228,41 @@ describe('tabValidation', () => {
 
     const fixedArt = autoFixArticulations(bars);
     expect(fixedArt).toHaveLength(1);
+  });
+
+  it('splits non-standard trailing underfill gaps into beat-aligned standard musical rests', () => {
+    // 4/4 bar (16 steps) with one 8th note at step 0 (d=2) leaves 14 trailing steps -> 8th rest (2) + dotted-half rest (12)
+    const bars = structuredBarsToTabBars([
+      { barNumber: 1, beats: 4, steps: 16, notes: [{ s: 1, f: 5, t: 0, d: 2 }] },
+      { barNumber: 2, beats: 4, steps: 16, notes: [] },
+    ]);
+    const report = validateTabScore(bars);
+    const underfill = report.issues.find((i) => i.code === 'bar-underfilled')!;
+    expect(underfill.fixable).toBe(true);
+
+    const fixed = fixSingleIssue(bars, underfill);
+    const rests = fixed[0]!.columns
+      .filter((col) => (col.restDurationSteps ?? 0) > 0)
+      .map((col) => [col.stepInBar, col.restDurationSteps]);
+    expect(rests).toEqual([[2, 2], [4, 12]]);
+    expect(validateTabScore(fixed).issues).toEqual([]);
+  });
+
+  it('preserves valid polyphonic ringing notes when fixAllSafeIssues has no rhythm repairs', () => {
+    const bars = structuredBarsToTabBars([
+      {
+        barNumber: 1,
+        beats: 4,
+        steps: 16,
+        notes: [
+          { s: 6, f: 0, t: 0, d: 8 },
+          { s: 3, f: 5, t: 4, d: 4 },
+          { s: 2, f: 7, t: 8, d: 4 },
+        ],
+      },
+    ]);
+    expect(validateTabScore(bars).fixableCount).toBe(0);
+    const repaired = fixAllSafeIssues(bars);
+    expect(repaired[0]!.columns[0]!.notes[0]!.durationSteps).toBe(8);
   });
 });

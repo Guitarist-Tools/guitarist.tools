@@ -3,6 +3,7 @@ import { THEME_PREFERENCES, type AccentPreference, type ThemePreference } from '
 import { useI18n } from '../../i18n/useI18n';
 import { useTheme, getAppearance } from '../../state/useTheme';
 import { Card } from '../ui/Primitives';
+import { InterfaceScaleSection } from './InterfaceScaleSection';
 import styles from './AppearanceSettingsCard.module.css';
 
 const accents = ['default', 'indigo', 'teal', 'copper', 'blue'] as const;
@@ -72,6 +73,8 @@ export function AppearanceSettingsCard() {
           ))}
         </div>
       </div>
+
+      <InterfaceScaleSection />
     </Card>
   );
 }

@@ -36,6 +36,7 @@ mod sync;
 mod tone3000;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod tracks;
+mod ui_scale;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod uv_bootstrap;
 mod webview_debug;
@@ -1059,6 +1060,9 @@ pub fn run() {
             )?);
             app.manage(Arc::clone(&storage));
 
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            ui_scale::apply_persisted_on_startup(app.handle(), &storage);
+
             // Pre-warm the local Songs sidecar and auto-resume LAN sync for previously paired phones on desktop.
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
             {
@@ -1133,6 +1137,8 @@ pub fn run() {
             read_desktop_document,
             write_desktop_document,
             set_desktop_data_dir,
+            ui_scale::get_ui_scale_prefs,
+            ui_scale::set_ui_scale_prefs,
             open_release_url,
             reveal_desktop_data_dir,
             save_exported_pdf,

@@ -153,9 +153,145 @@
     outline: 1px solid var(--text-primary);
   }
 
+  .scaleSection {
+    display: grid;
+    gap: var(--space-3);
+    padding-block-start: var(--space-4);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .scaleHeader,
+  .scalePresetRow,
+  .scaleToggleRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .scaleCopy {
+    display: grid;
+    gap: 0.15rem;
+    min-inline-size: 0;
+  }
+
+  .scaleTitle,
+  .scaleToggleTitle {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+  }
+
+  .scaleSub {
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .scaleStepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.2rem;
+    border-radius: var(--control-radius);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-sunken);
+  }
+
+  .stepBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2rem;
+    block-size: 2rem;
+    border-radius: calc(var(--control-radius) - 2px);
+    border: 1px solid transparent;
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .stepBtn:hover:not(:disabled) {
+    background: var(--surface-raised);
+    border-color: var(--border-strong);
+  }
+
+  .stepBtn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .stepBtn:focus-visible,
+  .presetBtn:focus-visible,
+  .resetScaleBtn:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .scaleValue {
+    min-inline-size: 3.6rem;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+  }
+
+  .scalePresets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--control-gap);
+  }
+
+  .presetBtn,
+  .resetScaleBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: var(--control-height-md);
+    padding: var(--space-1) var(--control-padding-inline);
+    border-radius: var(--control-radius);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+
+  .presetBtn:hover,
+  .resetScaleBtn:hover:not(:disabled) {
+    background: var(--surface-raised);
+  }
+
+  .presetBtnActive {
+    border-color: var(--accent-primary);
+    box-shadow: inset 0 0 0 1px var(--accent-primary);
+    background: var(--accent-soft);
+    font-weight: var(--weight-semibold);
+  }
+
+  .resetScaleBtn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .scaleToggleRow {
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
   @container appearance (width < 42rem) {
     .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .accents .choice { flex: 1 0 auto; }
+    .scalePresets .presetBtn { flex: 1 0 auto; }
   }
 
   @container appearance (width < 18rem) {

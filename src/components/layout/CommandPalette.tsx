@@ -8,6 +8,12 @@ import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { useTheme } from '../../state/useTheme';
+import {
+  isUiScaleSupported,
+  resetUiScale,
+  zoomInUiScale,
+  zoomOutUiScale,
+} from '../../state/uiScale';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { ModalDialog } from '../ui/Primitives';
 import styles from './CommandPalette.module.css';
@@ -115,6 +121,43 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
         keywords: 'workout builder new',
         run: () => go('/workouts?new=1'),
       },
+      ...(isUiScaleSupported()
+        ? [
+            {
+              id: 'act-zoom-in',
+              label: t('palette.zoomIn'),
+              group: appearanceGroup,
+              icon: 'zoom_in',
+              keywords: 'zoom in scale bigger larger font ui interface',
+              run: () => {
+                zoomInUiScale({ showHud: true });
+                onClose();
+              },
+            },
+            {
+              id: 'act-zoom-out',
+              label: t('palette.zoomOut'),
+              group: appearanceGroup,
+              icon: 'zoom_out',
+              keywords: 'zoom out scale smaller compact font ui interface',
+              run: () => {
+                zoomOutUiScale({ showHud: true });
+                onClose();
+              },
+            },
+            {
+              id: 'act-zoom-reset',
+              label: t('palette.zoomReset'),
+              group: appearanceGroup,
+              icon: 'restart_alt',
+              keywords: 'zoom reset 100% default scale ui interface',
+              run: () => {
+                resetUiScale({ showHud: true });
+                onClose();
+              },
+            },
+          ]
+        : []),
       ...THEME_PREFERENCES.filter((theme) => theme !== preference).map((theme) => ({
         id: `act-theme-${theme}`,
         label: t('palette.useTheme', { name: t(`settings.appearance.${theme}`) }),

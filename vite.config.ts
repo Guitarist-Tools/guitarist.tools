@@ -29,6 +29,12 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      // Keep the stable React runtime cacheable across curriculum and locale updates.
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'react-runtime', test: /[/\\]node_modules[/\\](?:react|react-dom|scheduler)[/\\]/ }],
+        },
+      },
       input: {
         main: resolveHtmlInput('./index.html'),
         app: resolveHtmlInput('./app.html'),

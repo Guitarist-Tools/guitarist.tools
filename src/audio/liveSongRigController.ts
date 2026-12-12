@@ -94,9 +94,9 @@ export class SongLiveRigController {
     if (!this.isNative()) return 'web';
 
     const currentStatus = this.engine.getSnapshot().status;
-    if (currentStatus === 'live') {
+    if (currentStatus === 'live' || currentStatus === 'connecting') {
       await this.engine.syncBoard(board);
-    } else if (currentStatus !== 'connecting') {
+    } else {
       await this.engine.start(board);
     }
 

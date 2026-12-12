@@ -7,7 +7,6 @@ import {
   getAudioDeviceDisplayName,
 } from '../audio/audioDeviceFormatting';
 import { getDefaultNativeBufferFrames } from '../audio/nativeBufferDefaults';
-import { stopSharedSongLiveRig } from '../audio/liveSongRigController';
 import { deriveAudioInputConfig } from '../domain/dspConfig';
 import { NOTES } from '../domain/music';
 import { PracticeContext } from './practiceContext';
@@ -468,7 +467,6 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           unsubEvents = unsub;
 
           const activeDsp = dspConfigRef.current;
-          await stopSharedSongLiveRig();
           if (cancelled) return;
           nativeStartRequested = true;
           const status = await startNativeAudioEngine({

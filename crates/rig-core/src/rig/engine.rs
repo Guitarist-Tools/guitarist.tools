@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,9 +18,7 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(target_os = "windows")]
 use super::asio::{AsioStream, try_open_asio_rig_stream};
-#[cfg(not(target_os = "windows"))]
-use super::chain::MAX_BLOCK;
-use super::chain::{LoadedModel, RigChain, RigParams};
+use super::chain::{LoadedModel, MAX_BLOCK, RigChain, RigParams};
 use super::convolver::Convolver;
 #[cfg(target_os = "ios")]
 use super::ios_remoteio::{IosRemoteIoStream, try_open_ios_remoteio_stream};
@@ -155,6 +153,77 @@ pub struct LiveRigStatus {
     pub metronome: MetronomeStatus,
     /// Latest detected raw-DI guitar pitch when tuner tracking is active.
     pub pitch: Option<NativePitchEvent>,
+}
+
+/// Hardware telemetry provided by an external audio host (such as the exercise rhythm/pitch
+/// engine) while it owns the physical audio streams and runs [`ExternalRigProcessor`] inline.
+#[derive(Debug, Clone)]
+pub struct ExternalHostInfo {
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+    pub input_is_interface: bool,
+    pub sample_rate: u32,
+    pub buffer_frames: u32,
+    pub input_channels: u16,
+    pub output_channels: u16,
+    pub hardware_latency_ms: f64,
+}
+
+/// Opaque command channel handle pairing an [`ExternalRigProcessor`] with [`LiveRigEngine`].
+pub struct ExternalRigCommandTx {
+    tx: Sender<RigCommand>,
+}
+
+/// Real-time-safe `RigChain` processor hosted inside an external audio output callback.
+///
+/// Runs the active Global Rig (pedals, NAM amp capture, and cabinet IR) inline inside an
+/// exercise audio stream so a single hardware stream pair handles both detection and tone.
+pub struct ExternalRigProcessor {
+    chain: RigChain,
+    rig_rx: Receiver<RigCommand>,
+    garbage_tx: Sender<Garbage>,
+    meters: Arc<Meters>,
+    left: Vec<f32>,
+    right: Vec<f32>,
+}
+
+impl ExternalRigProcessor {
+    /// Drains pending parameter, model, IR, pedal, and output-gate updates lock-free.
+    /// Metronome commands are ignored because the exercise host synthesizes its own click.
+    pub fn apply_commands(&mut self) {
+        while let Ok(cmd) = self.rig_rx.try_recv() {
+            if matches!(cmd, RigCommand::Metronome(_)) {
+                continue;
+            }
+            apply_rig_command(&mut self.chain, &self.meters, &self.garbage_tx, cmd);
+        }
+    }
+
+    /// Returns `true` when the hosted Global Rig should actively process and output audio.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        self.meters.output_open.load(Ordering::Relaxed)
+            && !self.meters.meter_only.load(Ordering::Relaxed)
+    }
+
+    /// Processes `dry` mono guitar DI samples (up to `MAX_BLOCK`) through the active rig chain
+    /// and returns `(left, right)` stereo slices without allocating on the audio thread.
+    pub fn process_mono_block(&mut self, dry: &[f32]) -> (&[f32], &[f32]) {
+        let n = dry.len().min(MAX_BLOCK);
+        self.left[..n].copy_from_slice(&dry[..n]);
+        let t0 = Instant::now();
+        self.chain
+            .process_stereo(&mut self.left[..n], &mut self.right[..n]);
+        self.meters
+            .record_dsp_load(t0.elapsed(), n, self.chain.sample_rate());
+        self.meters
+            .input_gate_clamping
+            .store(self.chain.is_input_gate_clamping(), Ordering::Relaxed);
+        if let Some(old) = self.chain.take_retired_pedals() {
+            retire(&self.garbage_tx, Garbage::Pedals(old));
+        }
+        (&self.left[..n], &self.right[..n])
+    }
 }
 
 pub(super) enum RigCommand {
@@ -441,19 +510,76 @@ struct EngineInner {
     )]
     plugin_guis: Mutex<HashMap<u64, ExternalPluginGuiHandle>>,
     last_start_cfg: Mutex<Option<LiveRigStartConfig>>,
-    /// Serializes `start`, `stop`, and background recovery so a stale recovery can never resurrect
-    /// streams after a newer `stop()` or `start()`.
+    /// Serializes `start`, `stop`, background recovery, and external-host handoff so a stale
+    /// recovery or concurrent engine start can never collide on hardware audio streams.
     lifecycle_lock: Mutex<()>,
     lifecycle_gen: AtomicU64,
     recovery_in_progress: AtomicBool,
+    /// True while an external audio host (such as `CoreAudioEngine` during exercises) owns the
+    /// hardware streams and processes `RigChain` inline via [`ExternalRigProcessor`].
+    external_host_active: AtomicBool,
+    external_host_info: Mutex<Option<ExternalHostInfo>>,
+    /// Signals when `suspend_hardware_for_external_host` is mid-transition waiting for either
+    /// `activate_external_host` or `detach_external_host` so concurrent `start()` calls wait for
+    /// valid host telemetry (`sample_rate`, `input_is_interface`, and `rig_tx`).
+    handoff_in_progress: Mutex<bool>,
+    handoff_cv: Condvar,
+    /// Tracks whether the user's Global Rig should stay running while externally hosted and
+    /// automatically resume its own streams when the external host detaches.
+    hosted_running: AtomicBool,
+    hosted_output_open: AtomicBool,
+    garbage_tx: Sender<Garbage>,
 }
 
 impl EngineInner {
+    fn build_hosted_status(info: &ExternalHostInfo, running: bool) -> LiveRigStatus {
+        LiveRigStatus {
+            running,
+            driver_id: "native".into(),
+            input_device: info.input_device.clone(),
+            output_device: info.output_device.clone(),
+            input_is_interface: info.input_is_interface,
+            sample_rate: info.sample_rate,
+            buffer_frames: info.buffer_frames,
+            hardware_latency_ms: info.hardware_latency_ms,
+            input_channels: info.input_channels,
+            output_channels: info.output_channels,
+            ..LiveRigStatus::default()
+        }
+    }
+
     fn start_locked(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
         let is_meter_only = cfg.meter_only;
         self.meters
             .meter_only
             .store(is_meter_only, Ordering::Relaxed);
+
+        if self.external_host_active.load(Ordering::Acquire) {
+            if let Ok(mut saved) = self.last_start_cfg.lock() {
+                *saved = Some(cfg);
+            }
+            self.hosted_running.store(true, Ordering::Release);
+            let hosted_info = self.external_host_info.lock().ok().and_then(|g| g.clone());
+            if let Some(info) = hosted_info {
+                self.meters
+                    .buffer_frames
+                    .store(info.buffer_frames, Ordering::Relaxed);
+                self.meters
+                    .cushion_frames
+                    .store(info.buffer_frames, Ordering::Relaxed);
+                self.meters.stream_failed.store(false, Ordering::Relaxed);
+                *self.status.lock().map_err(|_| "lock poisoned")? =
+                    Self::build_hosted_status(&info, true);
+            } else if let Ok(mut status) = self.status.lock() {
+                status.running = true;
+                status.stream_error = None;
+            }
+            if !is_meter_only {
+                self.replay_state()?;
+            }
+            return Ok(self.snapshot_status());
+        }
+
         let (reply_tx, reply_rx) = bounded(1);
         self.owner_tx
             .send(OwnerCommand::Start {
@@ -488,6 +614,25 @@ impl EngineInner {
         if let Ok(mut saved) = self.last_start_cfg.lock() {
             *saved = None;
         }
+        self.hosted_running.store(false, Ordering::Release);
+        self.hosted_output_open.store(false, Ordering::Release);
+        self.meters.output_open.store(false, Ordering::Relaxed);
+        self.meters.meter_only.store(false, Ordering::Relaxed);
+
+        if self.external_host_active.load(Ordering::Acquire) {
+            // Keep the external host's `rig_tx` intact so Global Rig can be re-enabled mid-exercise
+            // without reopening hardware streams; smoothly mute the hosted RigChain instead.
+            self.send(RigCommand::OutputOpen(false));
+            if let Ok(mut status) = self.status.lock() {
+                status.running = false;
+                status.stream_error = error;
+            }
+            self.meters.stream_failed.store(false, Ordering::Relaxed);
+            self.meters.dsp_cpu_bits.store(0, Ordering::Relaxed);
+            self.meters.dsp_cpu_peak_bits.store(0, Ordering::Relaxed);
+            return;
+        }
+
         if let Ok(mut slot) = self.rig_tx.lock() {
             *slot = None;
         }
@@ -510,8 +655,6 @@ impl EngineInner {
                 ..LiveRigStatus::default()
             };
         }
-        self.meters.output_open.store(false, Ordering::Relaxed);
-        self.meters.meter_only.store(false, Ordering::Relaxed);
         self.meters.model_loaded.store(false, Ordering::Relaxed);
         self.meters.stream_failed.store(false, Ordering::Relaxed);
         self.meters.tuner_sample_rate.store(0, Ordering::Relaxed);
@@ -521,6 +664,7 @@ impl EngineInner {
     }
 
     fn set_output_open(&self, open: bool) {
+        self.hosted_output_open.store(open, Ordering::Release);
         self.send(RigCommand::OutputOpen(open));
         self.meters.output_open.store(open, Ordering::Relaxed);
     }
@@ -618,8 +762,9 @@ impl EngineInner {
             }
         }
         self.install_pedals(&pedals);
-        self.install_model(model.as_deref().map(String::as_str), sr)?;
-        self.install_ir(ir.as_ref().map(|(s, sr)| (s.as_slice(), *sr)))
+        let model_res = self.install_model(model.as_deref().map(String::as_str), sr);
+        let ir_res = self.install_ir(ir.as_ref().map(|(s, sr)| (s.as_slice(), *sr)));
+        model_res.and(ir_res)
     }
 
     fn install_model(&self, json: Option<&str>, device_sr: u32) -> Result<(), String> {
@@ -693,6 +838,7 @@ impl LiveRigEngine {
     pub fn new() -> Self {
         let (owner_tx, owner_rx) = bounded::<OwnerCommand>(8);
         let meters = Arc::new(Meters::default());
+        let (garbage_tx, garbage_rx) = bounded::<Garbage>(64);
         let inner = Arc::new(EngineInner {
             owner_tx,
             rig_tx: Mutex::new(None),
@@ -711,13 +857,219 @@ impl LiveRigEngine {
             lifecycle_lock: Mutex::new(()),
             lifecycle_gen: AtomicU64::new(0),
             recovery_in_progress: AtomicBool::new(false),
+            external_host_active: AtomicBool::new(false),
+            external_host_info: Mutex::new(None),
+            handoff_in_progress: Mutex::new(false),
+            handoff_cv: Condvar::new(),
+            hosted_running: AtomicBool::new(false),
+            hosted_output_open: AtomicBool::new(false),
+            garbage_tx: garbage_tx.clone(),
         });
         let pitch_meters = Arc::downgrade(&meters);
-        let (garbage_tx, garbage_rx) = bounded::<Garbage>(64);
         thread::spawn(move || while garbage_rx.recv().is_ok() {});
         thread::spawn(move || pitch_worker_loop(&pitch_meters));
         thread::spawn(move || owner_loop(owner_rx, meters, garbage_tx));
         Self { inner }
+    }
+
+    /// Real-time-safe check used by an external audio host's input callback to know whether to
+    /// forward guitar DI samples into the monitor ring for live rig processing.
+    #[must_use]
+    pub fn is_monitoring_active(&self) -> bool {
+        self.inner.meters.output_open.load(Ordering::Relaxed)
+            && !self.inner.meters.meter_only.load(Ordering::Relaxed)
+    }
+
+    /// Real-time-safe input peak update from an external audio host so the Global Rig UI meter
+    /// stays active while hosted inside an exercise stream.
+    pub fn record_external_input_peak(&self, peak: f32) {
+        let prev = f32::from_bits(self.inner.meters.input_peak_bits.load(Ordering::Relaxed));
+        if peak > prev {
+            self.inner
+                .meters
+                .input_peak_bits
+                .store(peak.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    /// Closes `LiveRigEngine`'s own hardware streams BEFORE an external audio host opens streams
+    /// on the same device, while preserving `RigState` and `running` status so the Global Rig
+    /// hands off seamlessly without stream contention or spurious buffer errors.
+    pub fn suspend_hardware_for_external_host(&self) {
+        self.inner.lifecycle_gen.fetch_add(1, Ordering::AcqRel);
+        let _lifecycle = self
+            .inner
+            .lifecycle_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Ok(mut in_progress) = self.inner.handoff_in_progress.lock() {
+            *in_progress = true;
+        }
+        if self.inner.external_host_active.load(Ordering::Acquire) {
+            if let Ok(mut info_slot) = self.inner.external_host_info.lock() {
+                *info_slot = None;
+            }
+            if let Ok(mut slot) = self.inner.rig_tx.lock() {
+                *slot = None;
+            }
+            return;
+        }
+        let was_running = self.inner.snapshot_status().running;
+        let was_open = self.inner.meters.output_open.load(Ordering::Relaxed);
+        self.inner
+            .hosted_running
+            .store(was_running, Ordering::Release);
+        self.inner
+            .hosted_output_open
+            .store(was_running && was_open, Ordering::Release);
+        self.inner
+            .external_host_active
+            .store(true, Ordering::Release);
+        if let Ok(mut slot) = self.inner.rig_tx.lock() {
+            *slot = None;
+        }
+        let (reply_tx, reply_rx) = bounded(1);
+        if self
+            .inner
+            .owner_tx
+            .send(OwnerCommand::Stop { reply: reply_tx })
+            .is_ok()
+        {
+            let _ = reply_rx.recv();
+        }
+        self.inner
+            .meters
+            .stream_failed
+            .store(false, Ordering::Relaxed);
+    }
+
+    /// Creates a real-time-safe [`ExternalRigProcessor`] and its paired command sender for an
+    /// external audio output callback running at `sample_rate`.
+    #[must_use]
+    pub fn create_external_processor(
+        &self,
+        sample_rate: u32,
+    ) -> (ExternalRigProcessor, ExternalRigCommandTx) {
+        let (tx, rx) = bounded::<RigCommand>(64);
+        let processor = ExternalRigProcessor {
+            chain: RigChain::new(sample_rate.max(8_000) as f32),
+            rig_rx: rx,
+            garbage_tx: self.inner.garbage_tx.clone(),
+            meters: Arc::clone(&self.inner.meters),
+            left: vec![0.0; MAX_BLOCK],
+            right: vec![0.0; MAX_BLOCK],
+        };
+        (processor, ExternalRigCommandTx { tx })
+    }
+
+    /// Installs the winning external audio host's command channel, publishes its HAL telemetry,
+    /// and replays the full stored `RigState` (NAM model, Cab IR, pedals, params, output gate)
+    /// into the hosted `RigChain`.
+    pub fn activate_external_host(&self, tx: ExternalRigCommandTx, info: ExternalHostInfo) {
+        let _lifecycle = self
+            .inner
+            .lifecycle_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.inner
+            .external_host_active
+            .store(true, Ordering::Release);
+        if let Ok(mut slot) = self.inner.rig_tx.lock() {
+            *slot = Some(tx.tx);
+        }
+        if let Ok(mut info_slot) = self.inner.external_host_info.lock() {
+            *info_slot = Some(info.clone());
+        }
+        let is_running = self.inner.hosted_running.load(Ordering::Acquire);
+        self.inner
+            .meters
+            .buffer_frames
+            .store(info.buffer_frames, Ordering::Relaxed);
+        self.inner
+            .meters
+            .cushion_frames
+            .store(info.buffer_frames, Ordering::Relaxed);
+        self.inner
+            .meters
+            .stream_failed
+            .store(false, Ordering::Relaxed);
+        if let Ok(mut status) = self.inner.status.lock() {
+            *status = EngineInner::build_hosted_status(&info, is_running);
+        }
+        if is_running && !self.inner.meters.meter_only.load(Ordering::Relaxed) {
+            if let Err(err) = self.inner.replay_state() {
+                eprintln!("LiveRigEngine external host replay warning: {err}");
+            }
+            let open = self.inner.hosted_output_open.load(Ordering::Acquire);
+            self.inner.set_output_open(open);
+        }
+        if let Ok(mut in_progress) = self.inner.handoff_in_progress.lock() {
+            *in_progress = false;
+            self.inner.handoff_cv.notify_all();
+        }
+    }
+
+    /// Releases external host ownership after the exercise engine's hardware streams are closed.
+    /// If the Global Rig is still active, seamlessly reopens `LiveRigEngine`'s own streams.
+    pub fn detach_external_host(&self) {
+        self.inner.lifecycle_gen.fetch_add(1, Ordering::AcqRel);
+        let _lifecycle = self
+            .inner
+            .lifecycle_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !self
+            .inner
+            .external_host_active
+            .swap(false, Ordering::AcqRel)
+        {
+            if let Ok(mut in_progress) = self.inner.handoff_in_progress.lock() {
+                *in_progress = false;
+                self.inner.handoff_cv.notify_all();
+            }
+            return;
+        }
+        if let Ok(mut info_slot) = self.inner.external_host_info.lock() {
+            *info_slot = None;
+        }
+        if let Ok(mut slot) = self.inner.rig_tx.lock() {
+            *slot = None;
+        }
+        let should_resume = self.inner.hosted_running.swap(false, Ordering::AcqRel);
+        let was_open = self.inner.hosted_output_open.load(Ordering::Acquire);
+        if should_resume {
+            let cfg = self
+                .inner
+                .last_start_cfg
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .unwrap_or_else(|| LiveRigStartConfig {
+                    input_device: None,
+                    output_device: None,
+                    buffer_frames: crate::devices::DEFAULT_BUFFER_FRAMES,
+                    input_channel: self.inner.meters.input_channel.load(Ordering::Relaxed),
+                    output_pair: self.inner.meters.output_pair.load(Ordering::Relaxed),
+                    driver: None,
+                    meter_only: false,
+                });
+            match self.inner.start_locked(cfg) {
+                Ok(_) => {
+                    if was_open {
+                        self.inner.set_output_open(true);
+                    }
+                }
+                Err(err) => {
+                    self.inner.stop_locked(Some(err));
+                }
+            }
+        } else {
+            self.inner.stop_locked(None);
+        }
+        if let Ok(mut in_progress) = self.inner.handoff_in_progress.lock() {
+            *in_progress = false;
+            self.inner.handoff_cv.notify_all();
+        }
     }
 
     pub fn set_metronome(&self, config: MetronomeConfig) -> Result<(), String> {
@@ -743,6 +1095,26 @@ impl LiveRigEngine {
     }
 
     pub fn start(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
+        // If an external host (e.g. an exercise engine) is mid-handoff between
+        // `suspend_hardware_for_external_host` and `activate_external_host`, wait briefly so
+        // `start_locked` sees the live host's real sample rate, interface flag, and command channel.
+        if let Ok(mut guard) = self.inner.handoff_in_progress.lock() {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while *guard {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                let Ok((next, wait_res)) = self.inner.handoff_cv.wait_timeout(guard, remaining)
+                else {
+                    break;
+                };
+                guard = next;
+                if wait_res.timed_out() {
+                    break;
+                }
+            }
+        }
         self.inner.lifecycle_gen.fetch_add(1, Ordering::AcqRel);
         let _lifecycle = self
             .inner
@@ -1039,6 +1411,7 @@ impl LiveRigEngine {
     pub fn status(&self) -> LiveRigStatus {
         let s = self.inner.snapshot_status();
         if s.running
+            && !self.inner.external_host_active.load(Ordering::Acquire)
             && self
                 .inner
                 .meters
@@ -1918,5 +2291,179 @@ mod tests {
             assert!(s.running && s.model_loaded, "rig state survives a restart");
         }
         engine.stop();
+    }
+
+    #[test]
+    fn external_host_runs_rig_chain_without_hardware_contention_and_handles_live_start_stop() {
+        let engine = LiveRigEngine::new();
+        let params = RigParams {
+            nam_enabled: false,
+            input_gate_db: -90.0,
+            volume: 0.9,
+            ..RigParams::default()
+        };
+        engine.set_params(params).expect("set params");
+        engine
+            .set_pedals(vec![PedalSpec {
+                kind: "overdrive".into(),
+                position: "pre".into(),
+                params: HashMap::from([("drive".into(), 0.9), ("level".into(), 0.8)]),
+                voicing: crate::rig::pedals::RigVoicing::Guitar,
+            }])
+            .expect("set pedals");
+
+        // Exercise engine suspends hardware and attaches an inline ExternalRigProcessor.
+        engine.suspend_hardware_for_external_host();
+        let (mut processor, tx) = engine.create_external_processor(48_000);
+        engine.activate_external_host(
+            tx,
+            ExternalHostInfo {
+                input_device: Some("iRig USB".into()),
+                output_device: Some("iRig USB".into()),
+                input_is_interface: true,
+                sample_rate: 48_000,
+                buffer_frames: 128,
+                input_channels: 1,
+                output_channels: 2,
+                hardware_latency_ms: 8.5,
+            },
+        );
+
+        // Calling start() while externally hosted succeeds without opening duplicate streams.
+        let started = engine
+            .start(LiveRigStartConfig {
+                input_device: Some("iRig USB".into()),
+                output_device: Some("iRig USB".into()),
+                buffer_frames: 128,
+                input_channel: 0,
+                output_pair: 0,
+                driver: None,
+                meter_only: false,
+            })
+            .expect("hosted start should succeed without hardware conflict");
+        assert!(started.running);
+        assert_eq!(started.sample_rate, 48_000);
+        assert_eq!(started.buffer_frames, 128);
+        assert!(started.input_is_interface);
+
+        engine.set_output_open(true);
+        assert!(engine.is_monitoring_active());
+        processor.apply_commands();
+        assert!(processor.is_active());
+
+        // Process enough blocks for the 30ms output gate to open and produce overdrive audio.
+        let mut dry = [0.0_f32; 256];
+        for (i, s) in dry.iter_mut().enumerate() {
+            *s = (i as f32 * 0.15).sin() * 0.25;
+        }
+        let mut peak = 0.0_f32;
+        for _ in 0..12 {
+            let (left, right) = processor.process_mono_block(&dry);
+            assert_eq!(left.len(), dry.len());
+            assert_eq!(right.len(), dry.len());
+            for (&l, &r) in left.iter().zip(right.iter()) {
+                assert!(l.is_finite() && r.is_finite());
+                peak = peak.max(l.abs()).max(r.abs());
+            }
+        }
+        assert!(peak > 0.05, "expected non-silent rig output, got {peak}");
+
+        // Bypassing Global Rig mid-exercise mutes the hosted RigChain cleanly.
+        engine.stop();
+        processor.apply_commands();
+        assert!(!processor.is_active());
+        assert!(!engine.status().running);
+
+        // Detaching while stopped leaves LiveRigEngine cleanly idle.
+        engine.detach_external_host();
+        assert!(!engine.status().running);
+    }
+
+    #[test]
+    fn concurrent_start_during_external_host_handoff_waits_for_real_host_telemetry() {
+        let engine = Arc::new(LiveRigEngine::new());
+        engine.suspend_hardware_for_external_host();
+
+        let start_engine = Arc::clone(&engine);
+        let handle = thread::spawn(move || {
+            start_engine.start(LiveRigStartConfig {
+                input_device: Some("iRig USB".into()),
+                output_device: Some("iRig USB".into()),
+                buffer_frames: 64,
+                input_channel: 0,
+                output_pair: 0,
+                driver: None,
+                meter_only: false,
+            })
+        });
+
+        // Simulate hardware stream setup taking ~25ms before activate_external_host completes.
+        thread::sleep(Duration::from_millis(25));
+        let (mut processor, tx) = engine.create_external_processor(48_000);
+        engine.activate_external_host(
+            tx,
+            ExternalHostInfo {
+                input_device: Some("iRig USB".into()),
+                output_device: Some("iRig USB".into()),
+                input_is_interface: true,
+                sample_rate: 48_000,
+                buffer_frames: 64,
+                input_channels: 1,
+                output_channels: 2,
+                hardware_latency_ms: 4.5,
+            },
+        );
+
+        let started = handle
+            .join()
+            .expect("join start thread")
+            .expect("start should complete with activated external host telemetry");
+        assert!(started.running);
+        assert_eq!(started.sample_rate, 48_000);
+        assert!(started.input_is_interface);
+
+        // Configure a high-gain overdrive pedal and verify the hosted output is distinctly wet
+        // (not clean dry passthrough).
+        engine
+            .set_params(RigParams {
+                nam_enabled: false,
+                input_gate_db: -90.0,
+                volume: 0.9,
+                ..RigParams::default()
+            })
+            .expect("set params");
+        engine
+            .set_pedals(vec![PedalSpec {
+                kind: "overdrive".into(),
+                position: "pre".into(),
+                params: HashMap::from([("drive".into(), 1.0), ("level".into(), 0.9)]),
+                voicing: crate::rig::pedals::RigVoicing::Guitar,
+            }])
+            .expect("set pedals");
+        engine.set_output_open(true);
+        processor.apply_commands();
+        assert!(processor.is_active());
+
+        let mut dry = [0.0_f32; 256];
+        for (i, s) in dry.iter_mut().enumerate() {
+            *s = (i as f32 * 0.12).sin() * 0.35;
+        }
+        let mut last_left = vec![0.0_f32; dry.len()];
+        for _ in 0..16 {
+            let (left, _) = processor.process_mono_block(&dry);
+            last_left.copy_from_slice(left);
+        }
+        let max_diff = last_left
+            .iter()
+            .zip(dry.iter())
+            .map(|(w, d)| (w - d).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(
+            max_diff > 0.05,
+            "expected processed rig tone distinct from clean dry input, got max_diff={max_diff}"
+        );
+
+        engine.stop();
+        engine.detach_external_host();
     }
 }

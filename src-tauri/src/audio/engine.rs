@@ -7,6 +7,11 @@ use std::time::Duration;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{Receiver, Sender, bounded};
+use rig_core::devices::is_guitar_interface_or_modeler;
+use rig_core::rig::chain::MAX_BLOCK;
+use rig_core::rig::engine::{
+    ExternalHostInfo, ExternalRigCommandTx, ExternalRigProcessor, LiveRigEngine,
+};
 use rig_core::rig::ring::SampleRing;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
@@ -26,6 +31,7 @@ use crate::audio::diagnostics::{
 use crate::audio::dsp::{
     ChannelSelect, ClickVoice, GuitarMonitorDrain, OnsetDetector, OnsetProfile,
     click_tier_for_slot, soft_limit_monitor, summarize_latency_ms, write_stereo_monitor_frame,
+    write_stereo_pair_frame,
 };
 use crate::audio::hal::{
     HalLatencyReport, device_nominal_sample_rate, native_driver_name, query_hal_latency,
@@ -352,7 +358,7 @@ pub struct CoreAudioEngine {
 }
 
 impl CoreAudioEngine {
-    pub fn new() -> Self {
+    pub fn new(live_rig: Arc<LiveRigEngine>) -> Self {
         let params = Arc::new(SharedParams::new());
         let meta = Arc::new(Mutex::new(None));
         let loopback = Arc::new(Mutex::new(LoopbackState {
@@ -376,6 +382,7 @@ impl CoreAudioEngine {
                 thread_meta,
                 thread_loopback,
                 thread_diag,
+                live_rig,
             );
         });
 
@@ -663,6 +670,7 @@ fn run_stream_owner_loop(
     meta: Arc<Mutex<Option<ActiveMeta>>>,
     loopback: Arc<Mutex<LoopbackState>>,
     diagnostics: Arc<Mutex<DiagnosticRecorder>>,
+    live_rig: Arc<LiveRigEngine>,
 ) {
     let mut active_streams: Option<RunningStreams> = None;
     let mut last_start: Option<(AppHandle, EngineStartConfig)> = None;
@@ -678,6 +686,9 @@ fn run_stream_owner_loop(
                 if let Ok(mut guard) = meta.lock() {
                     *guard = None;
                 }
+                // Release hardware streams first, then hand back ownership to LiveRigEngine so
+                // any active Global Rig seamlessly resumes outside the exercise.
+                live_rig.detach_external_host();
                 let _ = reply.send(());
             }
             StreamCommand::Start { app, cfg, reply } => {
@@ -694,6 +705,7 @@ fn run_stream_owner_loop(
                     &diagnostics,
                     cmd_tx.clone(),
                     active_gen,
+                    &live_rig,
                 ) {
                     Ok((streams, active_meta, snapshot)) => {
                         let actual_buf = active_meta.hal.buffer_frames;
@@ -715,6 +727,7 @@ fn run_stream_owner_loop(
                         if let Ok(mut guard) = meta.lock() {
                             *guard = None;
                         }
+                        live_rig.detach_external_host();
                         let _ = reply.send(Err(err));
                     }
                 }
@@ -734,6 +747,7 @@ fn run_stream_owner_loop(
                     &loopback,
                     &diagnostics,
                     &cmd_tx,
+                    &live_rig,
                 );
             }
         }
@@ -742,7 +756,7 @@ fn run_stream_owner_loop(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Coordinates stream ownership, params, diagnostics, and recovery re-open state"
+    reason = "Coordinates stream ownership, params, diagnostics, live rig handoff, and recovery re-open state"
 )]
 fn recover_unstable_stream(
     reason: &str,
@@ -754,6 +768,7 @@ fn recover_unstable_stream(
     loopback: &Arc<Mutex<LoopbackState>>,
     diagnostics: &Arc<Mutex<DiagnosticRecorder>>,
     cmd_tx: &Sender<StreamCommand>,
+    live_rig: &Arc<LiveRigEngine>,
 ) {
     let Some((app, mut cfg)) = last_start.clone() else {
         return;
@@ -778,6 +793,7 @@ fn recover_unstable_stream(
             diagnostics,
             cmd_tx.clone(),
             generation,
+            live_rig,
         ) {
             Ok((streams, active_meta, mut snapshot)) => {
                 if was_playing {
@@ -804,6 +820,7 @@ fn recover_unstable_stream(
                 if let Ok(mut guard) = meta.lock() {
                     *guard = None;
                 }
+                live_rig.detach_external_host();
                 let _ = app.emit(
                     "rhythm:error",
                     format!(
@@ -819,6 +836,7 @@ fn recover_unstable_stream(
     if let Ok(mut guard) = meta.lock() {
         *guard = None;
     }
+    live_rig.detach_external_host();
     let _ = app.emit(
         "rhythm:error",
         format!(
@@ -836,6 +854,11 @@ fn resolve_device_label(raw_name: String, mobile_active: String) -> String {
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "Coordinates audio device setup, telemetry, diagnostics, and shared LiveRigEngine handoff"
+)]
 fn open_streams(
     app: AppHandle,
     cfg: EngineStartConfig,
@@ -844,7 +867,12 @@ fn open_streams(
     diagnostics: &Arc<Mutex<DiagnosticRecorder>>,
     cmd_tx: Sender<StreamCommand>,
     generation: u64,
+    live_rig: &Arc<LiveRigEngine>,
 ) -> Result<(RunningStreams, ActiveMeta, EngineStatusSnapshot), String> {
+    // Suspend LiveRigEngine's own hardware streams BEFORE touching AVAudioSession/CoreAudio
+    // so both engines never fight over the same audio interface or trigger false buffer errors.
+    live_rig.suspend_hardware_for_external_host();
+
     let mobile_session = rig_core::mobile_audio::configure_low_latency_session(
         rig_core::mobile_audio::MobileAudioSessionConfig {
             preferred_input_name: cfg.input_device.as_deref(),
@@ -874,6 +902,7 @@ fn open_streams(
     let raw_out = output_device
         .description()
         .map_or_else(|_| "Output".into(), |d| d.name().to_string());
+    let mobile_safe_output = mobile_session.is_usb_audio || mobile_session.output_is_headphones;
     let in_name = resolve_device_label(raw_in, mobile_session.active_input_name);
     let out_name = resolve_device_label(raw_out, mobile_session.active_output_name);
 
@@ -886,21 +915,40 @@ fn open_streams(
     if let Some(rate) = device_nominal_sample_rate(&out_name) {
         out_spec.config.sample_rate = rate;
     }
+    if mobile_session.sample_rate > 0 {
+        in_spec.config.sample_rate = mobile_session.sample_rate;
+        out_spec.config.sample_rate = mobile_session.sample_rate;
+    }
 
     let sample_rate = in_spec.config.sample_rate.max(out_spec.config.sample_rate);
-    let initial_frames = in_spec
-        .effective_buffer_frames
-        .max(out_spec.effective_buffer_frames);
-    let initial_buf_size = match (in_spec.config.buffer_size, out_spec.config.buffer_size) {
-        (BufferSize::Default, _) | (_, BufferSize::Default) => BufferSize::Default,
-        _ => BufferSize::Fixed(initial_frames),
+    let (initial_buf_size, initial_frames) = if cfg!(target_os = "ios") {
+        // On iOS, `AVAudioSession` already owns the low-latency hardware I/O buffer (32–1024
+        // frames via `configure_low_latency_session`). Passing `BufferSize::Fixed` to `cpal`
+        // clamps buffers to >= 256 frames AND calls `setPreferredIOBufferDuration` twice,
+        // firing spurious `RouteConfigurationChange` notifications. `BufferSize::Default`
+        // preserves the exact `AVAudioSession` buffer without re-mutating the session.
+        let ios_frames = if mobile_session.io_buffer_frames > 0 {
+            mobile_session.io_buffer_frames
+        } else {
+            cfg.buffer_frames.clamp(32, 1024)
+        };
+        (BufferSize::Default, ios_frames)
+    } else {
+        let frames = in_spec
+            .effective_buffer_frames
+            .max(out_spec.effective_buffer_frames);
+        let buf_size = match (in_spec.config.buffer_size, out_spec.config.buffer_size) {
+            (BufferSize::Default, _) | (_, BufferSize::Default) => BufferSize::Default,
+            _ => BufferSize::Fixed(frames),
+        };
+        (buf_size, frames)
     };
     let in_channels = in_spec.config.channels;
     let out_channels = out_spec.config.channels;
 
     params.apply_start_config(&cfg);
 
-    let (input_stream, output_stream, buffer_frames, rx) = open_synchronized_stream_pair(
+    let (input_stream, output_stream, buffer_frames, rx, rig_tx) = open_synchronized_stream_pair(
         &input_device,
         &output_device,
         &in_spec.config,
@@ -910,6 +958,7 @@ fn open_streams(
         initial_buf_size,
         initial_frames,
         params,
+        live_rig,
     )?;
 
     let hal = query_hal_latency(
@@ -919,6 +968,24 @@ fn open_streams(
         buffer_frames,
         in_channels,
         out_channels,
+    );
+
+    let in_selection = rig_core::device_catalog::device_selection_id(&input_device)
+        .unwrap_or_else(|| in_name.clone());
+    let out_selection = rig_core::device_catalog::device_selection_id(&output_device)
+        .unwrap_or_else(|| out_name.clone());
+    live_rig.activate_external_host(
+        rig_tx,
+        ExternalHostInfo {
+            input_device: Some(in_selection),
+            output_device: Some(out_selection),
+            input_is_interface: mobile_safe_output || is_guitar_interface_or_modeler(&in_name),
+            sample_rate: out_spec.config.sample_rate,
+            buffer_frames,
+            input_channels: in_channels,
+            output_channels: out_channels,
+            hardware_latency_ms: hal.round_trip_hardware_ms,
+        },
     );
 
     let sr_f64 = f64::from(sample_rate);
@@ -974,7 +1041,7 @@ fn open_streams(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "Coordinates input/output devices, formats, and shared buffer fallback ladder"
+    reason = "Coordinates input/output devices, formats, shared buffer fallback ladder, and live rig processor"
 )]
 fn open_synchronized_stream_pair(
     input_device: &cpal::Device,
@@ -986,7 +1053,17 @@ fn open_synchronized_stream_pair(
     initial_buf_size: BufferSize,
     initial_frames: u32,
     params: &Arc<SharedParams>,
-) -> Result<(Stream, Stream, u32, Receiver<AudioEvent>), String> {
+    live_rig: &Arc<LiveRigEngine>,
+) -> Result<
+    (
+        Stream,
+        Stream,
+        u32,
+        Receiver<AudioEvent>,
+        ExternalRigCommandTx,
+    ),
+    String,
+> {
     let candidates = buffer_fallback_candidates(initial_buf_size, initial_frames);
     let mut last_err = String::from("Failed to open audio streams.");
 
@@ -1001,6 +1078,7 @@ fn open_synchronized_stream_pair(
         };
         let (tx, rx): (Sender<AudioEvent>, Receiver<AudioEvent>) = bounded(2048);
         let monitor_ring = SampleRing::new((effective_frames as usize).max(128) * 16);
+        let (external_rig, rig_tx) = live_rig.create_external_processor(out_cfg.sample_rate);
 
         let input_stream = match build_input_stream_for_format(
             input_device,
@@ -1009,6 +1087,7 @@ fn open_synchronized_stream_pair(
             Arc::clone(params),
             tx.clone(),
             Arc::clone(&monitor_ring),
+            Arc::clone(live_rig),
         ) {
             Ok(s) => s,
             Err(err) => {
@@ -1025,6 +1104,7 @@ fn open_synchronized_stream_pair(
             tx,
             monitor_ring,
             effective_frames as usize,
+            external_rig,
         ) {
             Ok(s) => s,
             Err(err) => {
@@ -1045,7 +1125,7 @@ fn open_synchronized_stream_pair(
             last_err = msg;
             continue;
         }
-        return Ok((input_stream, output_stream, effective_frames, rx));
+        return Ok((input_stream, output_stream, effective_frames, rx, rig_tx));
     }
 
     Err(last_err)
@@ -1058,24 +1138,29 @@ fn build_input_stream_for_format(
     params: Arc<SharedParams>,
     tx: Sender<AudioEvent>,
     monitor_ring: Arc<SampleRing>,
+    live_rig: Arc<LiveRigEngine>,
 ) -> Result<Stream, String> {
     match sample_format {
         SampleFormat::F32 => {
-            build_input_stream_typed::<f32>(device, config, params, tx, monitor_ring)
+            build_input_stream_typed::<f32>(device, config, params, tx, monitor_ring, live_rig)
         }
         SampleFormat::I32 => {
-            build_input_stream_typed::<i32>(device, config, params, tx, monitor_ring)
+            build_input_stream_typed::<i32>(device, config, params, tx, monitor_ring, live_rig)
         }
         SampleFormat::I16 => {
-            build_input_stream_typed::<i16>(device, config, params, tx, monitor_ring)
+            build_input_stream_typed::<i16>(device, config, params, tx, monitor_ring, live_rig)
         }
         SampleFormat::U16 => {
-            build_input_stream_typed::<u16>(device, config, params, tx, monitor_ring)
+            build_input_stream_typed::<u16>(device, config, params, tx, monitor_ring, live_rig)
         }
         other => Err(format!("Unsupported input sample format: {other:?}")),
     }
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Forwards typed stream config, shared params, monitor ring, and hosted rig processor"
+)]
 fn build_output_stream_for_format(
     device: &cpal::Device,
     config: &StreamConfig,
@@ -1084,6 +1169,7 @@ fn build_output_stream_for_format(
     tx: Sender<AudioEvent>,
     monitor_ring: Arc<SampleRing>,
     buffer_frames: usize,
+    external_rig: ExternalRigProcessor,
 ) -> Result<Stream, String> {
     match sample_format {
         SampleFormat::F32 => build_output_stream_typed::<f32>(
@@ -1093,6 +1179,7 @@ fn build_output_stream_for_format(
             tx,
             monitor_ring,
             buffer_frames,
+            external_rig,
         ),
         SampleFormat::I32 => build_output_stream_typed::<i32>(
             device,
@@ -1101,6 +1188,7 @@ fn build_output_stream_for_format(
             tx,
             monitor_ring,
             buffer_frames,
+            external_rig,
         ),
         SampleFormat::I16 => build_output_stream_typed::<i16>(
             device,
@@ -1109,6 +1197,7 @@ fn build_output_stream_for_format(
             tx,
             monitor_ring,
             buffer_frames,
+            external_rig,
         ),
         SampleFormat::U16 => build_output_stream_typed::<u16>(
             device,
@@ -1117,6 +1206,7 @@ fn build_output_stream_for_format(
             tx,
             monitor_ring,
             buffer_frames,
+            external_rig,
         ),
         other => Err(format!("Unsupported output sample format: {other:?}")),
     }
@@ -1124,7 +1214,7 @@ fn build_output_stream_for_format(
 
 #[expect(
     clippy::too_many_lines,
-    reason = "Real-time audio input callback keeps onset, pitch, and diagnostics state together to avoid extra indirection"
+    reason = "Real-time audio input callback keeps onset, pitch, rig feed, and diagnostics state together to avoid extra indirection"
 )]
 fn build_input_stream_typed<T>(
     device: &cpal::Device,
@@ -1132,6 +1222,7 @@ fn build_input_stream_typed<T>(
     params: Arc<SharedParams>,
     tx: Sender<AudioEvent>,
     monitor_ring: Arc<SampleRing>,
+    live_rig: Arc<LiveRigEngine>,
 ) -> Result<Stream, String>
 where
     T: cpal::SizedSample,
@@ -1231,7 +1322,10 @@ where
                     (sr_usize.saturating_mul(active_win_ms) / 1000).clamp(3072, max_pitch_win);
                 let is_loopback = params.loopback_active.load(Ordering::Relaxed);
                 let is_diag = params.diag_recording.load(Ordering::Relaxed);
-                let monitor_active = !is_loopback && params.monitor_enabled.load(Ordering::Relaxed);
+                let rig_monitoring = live_rig.is_monitoring_active();
+                let monitor_active = !is_loopback
+                    && (params.monitor_enabled.load(Ordering::Relaxed) || rig_monitoring);
+                let mut cb_peak = 0.0_f32;
                 let threshold = if is_loopback {
                     (params.threshold_milli.load(Ordering::Relaxed) as f32 / 1000.0).min(0.018)
                 } else {
@@ -1318,6 +1412,9 @@ where
                     }
 
                     let abs_s = s.abs();
+                    if abs_s > cb_peak {
+                        cb_peak = abs_s;
+                    }
                     acc_sum_sq += f64::from(s) * f64::from(s);
                     if abs_s > acc_peak {
                         acc_peak = abs_s;
@@ -1403,24 +1500,21 @@ where
                         acc_samples = 0;
                     }
                 }
+                if rig_monitoring {
+                    live_rig.record_external_input_peak(cb_peak);
+                }
             },
             move |err| {
                 eprintln!("Native audio input stream error: {err}");
-                let kind = err.kind();
-                if matches!(
-                    kind,
-                    cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
-                ) {
+                let detail = err.to_string();
+                let Some(is_fatal) =
+                    classify_stream_error(err.kind(), &detail, cfg!(target_os = "ios"))
+                else {
                     return;
-                }
+                };
                 let _ = err_tx.try_send(AudioEvent::StreamError {
-                    is_fatal: matches!(
-                        kind,
-                        cpal::ErrorKind::DeviceNotAvailable
-                            | cpal::ErrorKind::StreamInvalidated
-                            | cpal::ErrorKind::HostUnavailable
-                    ),
-                    message: format!("Input stream error: {err}"),
+                    is_fatal,
+                    message: format!("Input stream error: {detail}"),
                 });
             },
             None,
@@ -1428,6 +1522,10 @@ where
         .map_err(|e| format!("Failed to open input stream: {e}"))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Real-time output callback combines sample-accurate click synthesis with hosted RigChain or dry monitoring"
+)]
 fn build_output_stream_typed<T>(
     device: &cpal::Device,
     config: &StreamConfig,
@@ -1435,6 +1533,7 @@ fn build_output_stream_typed<T>(
     tx: Sender<AudioEvent>,
     monitor_ring: Arc<SampleRing>,
     buffer_frames: usize,
+    mut external_rig: ExternalRigProcessor,
 ) -> Result<Stream, String>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
@@ -1445,6 +1544,7 @@ where
 
     let mut click_voice = ClickVoice::new();
     let mut monitor_drain = GuitarMonitorDrain::new(buffer_frames, sr_f32);
+    let mut dry_scratch = vec![0.0_f32; MAX_BLOCK];
     let mut was_playing = false;
     let mut samples_until_next_slot: f64 = 0.0;
     let mut slot_in_bar: u32 = 0;
@@ -1470,11 +1570,18 @@ where
                 let click_sub_code = params.click_subdivision_code.load(Ordering::Relaxed);
                 let samples_per_slot = (60.0 / bpm / 4.0) * sr; // 16th-note grid
                 let bar_dur_sec = (60.0 / bpm) * 4.0;
-                let monitor_active = !params.loopback_active.load(Ordering::Relaxed)
-                    && params.monitor_enabled.load(Ordering::Relaxed);
+                let is_loopback = params.loopback_active.load(Ordering::Relaxed);
+                external_rig.apply_commands();
+                let rig_active = !is_loopback && external_rig.is_active();
+                let dry_monitor_active =
+                    !is_loopback && !rig_active && params.monitor_enabled.load(Ordering::Relaxed);
                 let monitor_gain = params.monitor_gain();
                 let block_frames = data.len() / channels;
-                monitor_drain.begin_block(&monitor_ring, block_frames, monitor_active);
+                monitor_drain.begin_block(
+                    &monitor_ring,
+                    block_frames,
+                    rig_active || dry_monitor_active,
+                );
 
                 // Check for loopback ping request
                 let ping_seq = params.loopback_trigger_seq.load(Ordering::Relaxed);
@@ -1492,73 +1599,142 @@ where
                 }
                 was_playing = playing;
 
-                for (frame_idx, frame) in data.chunks_exact_mut(channels).enumerate() {
-                    if fire_ping_at_start && frame_idx == 0 {
-                        click_voice.trigger_loopback_ping(sr_f32);
-                        let physical_emit = playback_start + hw_out_sec;
-                        let _ = tx.try_send(AudioEvent::LoopbackEmit(physical_emit));
-                        fire_ping_at_start = false;
-                    }
+                let silence = T::from_sample(0.0_f32);
+                let mut frame_idx = 0usize;
 
-                    if playing {
-                        if samples_until_next_slot <= 0.0 {
-                            let exact_audio_time =
-                                playback_start + (frame_idx as f64 / sr) + hw_out_sec;
-                            if slot_in_bar == 0 {
-                                bar_start_time = exact_audio_time;
-                                last_bpm = bpm;
-                            } else if (bpm - last_bpm).abs() > 0.1 {
-                                bar_start_time = exact_audio_time
-                                    - f64::from(slot_in_bar) * (bar_dur_sec / 16.0);
-                                last_bpm = bpm;
-                            }
-                            if let Some(tier) = click_tier_for_slot(slot_in_bar, click_sub_code) {
-                                click_voice.trigger_click(sr_f32, tier, sound_kind);
-                            }
-                            let _ = tx.try_send(AudioEvent::Step(NativeStepEvent {
-                                slot_in_bar,
-                                bar_index,
-                                audio_time: exact_audio_time,
-                                bar_start_time,
-                                bar_duration_sec: bar_dur_sec,
-                            }));
-
-                            slot_in_bar += 1;
-                            if slot_in_bar >= 16 {
-                                slot_in_bar = 0;
-                                bar_index += 1;
-                            }
-                            samples_until_next_slot += samples_per_slot;
+                for chunk_data in data.chunks_mut(channels * MAX_BLOCK) {
+                    let chunk_frames = chunk_data.len() / channels;
+                    if rig_active {
+                        for dst in &mut dry_scratch[..chunk_frames] {
+                            *dst = monitor_drain.next_sample(&monitor_ring, true, 1.0);
                         }
-                        samples_until_next_slot -= 1.0;
-                    }
+                        let (wet_l, wet_r) =
+                            external_rig.process_mono_block(&dry_scratch[..chunk_frames]);
+                        for (i, frame) in chunk_data.chunks_exact_mut(channels).enumerate() {
+                            if fire_ping_at_start && frame_idx == 0 {
+                                click_voice.trigger_loopback_ping(sr_f32);
+                                let physical_emit = playback_start + hw_out_sec;
+                                let _ = tx.try_send(AudioEvent::LoopbackEmit(physical_emit));
+                                fire_ping_at_start = false;
+                            }
+                            if playing {
+                                if samples_until_next_slot <= 0.0 {
+                                    let exact_audio_time =
+                                        playback_start + (frame_idx as f64 / sr) + hw_out_sec;
+                                    if slot_in_bar == 0 {
+                                        bar_start_time = exact_audio_time;
+                                        last_bpm = bpm;
+                                    } else if (bpm - last_bpm).abs() > 0.1 {
+                                        bar_start_time = exact_audio_time
+                                            - f64::from(slot_in_bar) * (bar_dur_sec / 16.0);
+                                        last_bpm = bpm;
+                                    }
+                                    if let Some(tier) =
+                                        click_tier_for_slot(slot_in_bar, click_sub_code)
+                                    {
+                                        click_voice.trigger_click(sr_f32, tier, sound_kind);
+                                    }
+                                    let _ = tx.try_send(AudioEvent::Step(NativeStepEvent {
+                                        slot_in_bar,
+                                        bar_index,
+                                        audio_time: exact_audio_time,
+                                        bar_start_time,
+                                        bar_duration_sec: bar_dur_sec,
+                                    }));
 
-                    let click_sample = click_voice.next_sample(sr_f32);
-                    let guitar_sample =
-                        monitor_drain.next_sample(&monitor_ring, monitor_active, monitor_gain);
-                    let mixed = soft_limit_monitor(click_sample + guitar_sample);
-                    let out = T::from_sample(mixed);
-                    let silence = T::from_sample(0.0_f32);
-                    write_stereo_monitor_frame(frame, out, silence);
+                                    slot_in_bar += 1;
+                                    if slot_in_bar >= 16 {
+                                        slot_in_bar = 0;
+                                        bar_index += 1;
+                                    }
+                                    samples_until_next_slot += samples_per_slot;
+                                }
+                                samples_until_next_slot -= 1.0;
+                            }
+
+                            let click_sample = click_voice.next_sample(sr_f32);
+                            if channels == 1 {
+                                let mono = soft_limit_monitor(
+                                    click_sample + f32::midpoint(wet_l[i], wet_r[i]),
+                                );
+                                frame[0] = T::from_sample(mono);
+                            } else {
+                                let out_l =
+                                    T::from_sample(soft_limit_monitor(click_sample + wet_l[i]));
+                                let out_r =
+                                    T::from_sample(soft_limit_monitor(click_sample + wet_r[i]));
+                                write_stereo_pair_frame(frame, out_l, out_r, silence);
+                            }
+                            frame_idx += 1;
+                        }
+                    } else {
+                        for frame in chunk_data.chunks_exact_mut(channels) {
+                            if fire_ping_at_start && frame_idx == 0 {
+                                click_voice.trigger_loopback_ping(sr_f32);
+                                let physical_emit = playback_start + hw_out_sec;
+                                let _ = tx.try_send(AudioEvent::LoopbackEmit(physical_emit));
+                                fire_ping_at_start = false;
+                            }
+                            if playing {
+                                if samples_until_next_slot <= 0.0 {
+                                    let exact_audio_time =
+                                        playback_start + (frame_idx as f64 / sr) + hw_out_sec;
+                                    if slot_in_bar == 0 {
+                                        bar_start_time = exact_audio_time;
+                                        last_bpm = bpm;
+                                    } else if (bpm - last_bpm).abs() > 0.1 {
+                                        bar_start_time = exact_audio_time
+                                            - f64::from(slot_in_bar) * (bar_dur_sec / 16.0);
+                                        last_bpm = bpm;
+                                    }
+                                    if let Some(tier) =
+                                        click_tier_for_slot(slot_in_bar, click_sub_code)
+                                    {
+                                        click_voice.trigger_click(sr_f32, tier, sound_kind);
+                                    }
+                                    let _ = tx.try_send(AudioEvent::Step(NativeStepEvent {
+                                        slot_in_bar,
+                                        bar_index,
+                                        audio_time: exact_audio_time,
+                                        bar_start_time,
+                                        bar_duration_sec: bar_dur_sec,
+                                    }));
+
+                                    slot_in_bar += 1;
+                                    if slot_in_bar >= 16 {
+                                        slot_in_bar = 0;
+                                        bar_index += 1;
+                                    }
+                                    samples_until_next_slot += samples_per_slot;
+                                }
+                                samples_until_next_slot -= 1.0;
+                            }
+
+                            let click_sample = click_voice.next_sample(sr_f32);
+                            let guitar_sample = monitor_drain.next_sample(
+                                &monitor_ring,
+                                dry_monitor_active,
+                                monitor_gain,
+                            );
+                            let mixed = soft_limit_monitor(click_sample + guitar_sample);
+                            let out = T::from_sample(mixed);
+                            write_stereo_monitor_frame(frame, out, silence);
+                            frame_idx += 1;
+                        }
+                    }
                 }
             },
             move |err| {
                 eprintln!("Native audio output stream error: {err}");
-                let kind = err.kind();
-                if matches!(
-                    kind,
-                    cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
-                ) {
+                let detail = err.to_string();
+                let Some(is_fatal) =
+                    classify_stream_error(err.kind(), &detail, cfg!(target_os = "ios"))
+                else {
                     return;
-                }
+                };
                 let _ = err_tx.try_send(AudioEvent::StreamError {
-                    is_fatal: matches!(
-                        kind,
-                        cpal::ErrorKind::DeviceNotAvailable
-                            | cpal::ErrorKind::StreamInvalidated
-                            | cpal::ErrorKind::HostUnavailable
-                    ),
-                    message: format!("Output stream error: {err}"),
+                    is_fatal,
+                    message: format!("Output stream error: {detail}"),
                 });
             },
             None,
@@ -1635,4 +1811,84 @@ fn spawn_event_dispatcher(
             }
         }
     });
+}
+
+/// Classifies a `cpal` stream callback error into `None` (ignore benign OS advisory),
+/// `Some(false)` (transient/non-fatal), or `Some(true)` (fatal instability requiring recovery).
+fn classify_stream_error(kind: cpal::ErrorKind, detail: &str, is_ios: bool) -> Option<bool> {
+    if matches!(
+        kind,
+        cpal::ErrorKind::DeviceChanged | cpal::ErrorKind::RealtimeDenied
+    ) {
+        return None;
+    }
+    // On iOS, `cpal`'s `SessionEventManager` maps `AVAudioSessionRouteChangeNotification`
+    // (`CategoryChange`, `Override`, `RouteConfigurationChange`) to
+    // `StreamInvalidated("Audio route changed")` without stopping the `RemoteIO` AudioUnit.
+    // Treating that notification as fatal causes an endless reopen -> route-change -> step-up
+    // crash loop up to 1024 frames.
+    if is_ios
+        && kind == cpal::ErrorKind::StreamInvalidated
+        && detail.contains("Audio route changed")
+    {
+        return None;
+    }
+    Some(matches!(
+        kind,
+        cpal::ErrorKind::DeviceNotAvailable
+            | cpal::ErrorKind::StreamInvalidated
+            | cpal::ErrorKind::HostUnavailable
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ios_advisory_audio_route_changed_is_ignored_instead_of_fatal() {
+        assert_eq!(
+            classify_stream_error(
+                cpal::ErrorKind::StreamInvalidated,
+                "Audio route changed",
+                true
+            ),
+            None
+        );
+        // Real iOS interruptions or device removals still trigger recovery.
+        assert_eq!(
+            classify_stream_error(
+                cpal::ErrorKind::StreamInvalidated,
+                "Audio session interrupted",
+                true
+            ),
+            Some(true)
+        );
+        assert_eq!(
+            classify_stream_error(
+                cpal::ErrorKind::DeviceNotAvailable,
+                "Device disconnected",
+                true
+            ),
+            Some(true)
+        );
+        // Desktop StreamInvalidated remains fatal.
+        assert_eq!(
+            classify_stream_error(
+                cpal::ErrorKind::StreamInvalidated,
+                "Audio route changed",
+                false
+            ),
+            Some(true)
+        );
+        // Benign DeviceChanged / RealtimeDenied are always ignored.
+        assert_eq!(
+            classify_stream_error(cpal::ErrorKind::DeviceChanged, "route", false),
+            None
+        );
+        assert_eq!(
+            classify_stream_error(cpal::ErrorKind::RealtimeDenied, "rt", true),
+            None
+        );
+    }
 }

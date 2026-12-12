@@ -373,6 +373,19 @@ pub fn write_stereo_monitor_frame<T: Copy>(frame: &mut [T], signal: T, silence: 
     }
 }
 
+/// Writes independent stereo left/right monitoring audio strictly to Ch 1–2 (mixing to mono on
+/// 1-channel devices) and silences auxiliary re-amp output channels (Ch 3+).
+#[inline]
+pub fn write_stereo_pair_frame<T: Copy>(frame: &mut [T], left: T, right: T, silence: T) {
+    for (ch_idx, ch_sample) in frame.iter_mut().enumerate() {
+        *ch_sample = match ch_idx {
+            0 => left,
+            1 => right,
+            _ => silence,
+        };
+    }
+}
+
 /// Computes median and sample standard deviation (jitter) for a slice of millisecond readings.
 pub fn summarize_latency_ms(readings: &[f64]) -> (f64, f64) {
     if readings.is_empty() {
@@ -674,5 +687,15 @@ mod tests {
             (prev - 0.5).abs() < 0.02,
             "expected settled gain 0.4 * 1.25 = 0.5, got {prev}"
         );
+    }
+
+    #[test]
+    fn stereo_pair_frame_routes_independent_lr_to_ch1_2_and_silences_reamp_channels() {
+        let mut frame = [9.0_f32; 4];
+        write_stereo_pair_frame(&mut frame, 0.25, -0.75, 0.0);
+        assert!((frame[0] - 0.25).abs() < 1e-6);
+        assert!((frame[1] - (-0.75)).abs() < 1e-6);
+        assert!((frame[2] - 0.0).abs() < 1e-6);
+        assert!((frame[3] - 0.0).abs() < 1e-6);
     }
 }

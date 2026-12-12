@@ -117,8 +117,13 @@ export default function Transcription({id}: {id: string}) {
           const deleted = write({id: remove.id, updatedAt: remove.updatedAt, deleted: true});
           const shared = source.kind === 'wav' && records?.some(row => row && row.id !== remove.id
             && !('deleted' in row) && row.source?.kind === 'wav' && row.source.id === source.id);
-          if (deleted && !shared) void deleteTranscriptionAudio(source).catch(() =>
-            showAppToast({tone:'danger', message: t('transcription.storageError')}));
+          if (!deleted) showAppToast({tone:'danger', message:t('study.stale')});
+          if (deleted && source.kind === 'wav' && !shared) {
+            void verifyTranscriptionAudio(remove.id, null, source.id).then(verified => {
+              if (verified) return deleteTranscriptionAudio(source);
+              showAppToast({tone:'danger', message:t('transcription.storageError')});
+            }).catch(() => showAppToast({tone:'danger', message:t('transcription.storageError')}));
+          }
           setRemove(undefined);
           if (loaded?.id === remove.id) setLoaded(undefined);
         }}>{t('common.delete')}</Button>

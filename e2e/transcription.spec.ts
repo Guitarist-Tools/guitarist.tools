@@ -185,6 +185,36 @@ const recordingSizes = (page:Page) => page.evaluate(() => new Promise<number[]>(
   open.onerror = () => reject(open.error);
 }));
 
+test('failed desktop deletion retains the WAV until a durable deletion succeeds', async ({page}) => {
+  await stubExternalNetwork(page);
+  await installDesktopHarness(page);
+  await gotoAppRoute(page, library);
+  await importWav(page);
+  await button(page,'Transcription').click();
+  const remove = async () => {
+    await button(page,'Delete Passage').click();
+    await page.getByRole('dialog').getByRole('button',{name:'Delete'}).click();
+  };
+  await page.evaluate(() => {
+    const api = (window as unknown as {__TAURI_INTERNALS__: {
+      invoke: (cmd:string, args?: {docKey?:string}) => Promise<unknown>;
+    }}).__TAURI_INTERNALS__;
+    const invoke = api.invoke;
+    api.invoke = async (cmd,args) => {
+      if (cmd === 'write_desktop_document' && args?.docKey === 'tab-library') throw new Error('Disk full');
+      return invoke(cmd,args);
+    };
+  });
+  await remove();
+  await expect(page.getByText(/Could not update local audio storage/).first()).toBeVisible();
+  await page.reload();
+  await page.getByRole('button',{name:/Passage.*0%/}).click();
+  await expect(waveform(page)).toBeVisible();
+  await button(page,'Transcription').click();
+  await remove();
+  await expect.poll(() => recordingSizes(page)).toEqual([]);
+});
+
 test('preview, download and keep only a padded WAV with aligned TAB and timing', async ({page}) => {
   const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);

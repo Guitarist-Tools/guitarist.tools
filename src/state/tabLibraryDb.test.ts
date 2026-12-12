@@ -81,6 +81,29 @@ describe('tabLibraryDb async sync ordering', () => {
     expect(await verify()).toBe(true);
   });
 
+  it('requires a durable tombstone and no live WAV references before deletion', async () => {
+    const project = newTranscription({kind:'wav', id:'wav-a', name:'A'}, 10, 'guitar', DEFAULT_GUITAR_TUNING_CONFIG);
+    const removed = {id:project.id, updatedAt:project.updatedAt, deleted:true as const};
+    const other = {...project, id:'transcription-b'};
+    const base = {...createDefaultTabLibrary(), transcriptions:[removed]};
+    const persist = saveTabLibrary(base);
+    writeCalls.shift()!.resolve();
+    await persist;
+    const read = vi.mocked(readDesktopDocument);
+    const verify = () => verifyTranscriptionAudio(project.id, null, 'wav-a');
+    for (const transcriptions of [[], [project], [removed,other]]) {
+      read.mockResolvedValueOnce(JSON.stringify({...base,transcriptions}));
+      expect(await verify()).toBe(false);
+    }
+    read.mockResolvedValueOnce(JSON.stringify(base));
+    expect(await verify()).toBe(true);
+    const reuse = saveTabLibrary({...base,transcriptions:[removed,other]});
+    writeCalls.shift()!.resolve();
+    await reuse;
+    read.mockResolvedValueOnce(JSON.stringify(base));
+    expect(await verify()).toBe(false);
+  });
+
   it('never reverts UI state to a stale fret (1 -> 15 -> 1 -> 15) when rapid saves overlap', async () => {
     const base = createDefaultTabLibrary();
     const target = base.tabs[0]!;

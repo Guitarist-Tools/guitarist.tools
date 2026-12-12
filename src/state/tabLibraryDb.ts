@@ -383,8 +383,8 @@ export async function saveTabLibrary(state: TabLibraryState): Promise<void> {
   await flushPersistQueue();
 }
 
-/** Read from durable storage, bypassing both the optimistic cache and localStorage fallback. */
-export async function verifyTranscriptionAudio(projectId: string, recordingId: string, previousId?: string) {
+/** Verify a saved clip or deletion (null) and check both copies for remaining WAV references. */
+export async function verifyTranscriptionAudio(projectId: string, recordingId: string | null, previousId?: string) {
   await flushPersistQueue();
   let saved: unknown;
   if (isTauriRuntime()) {
@@ -405,9 +405,12 @@ export async function verifyTranscriptionAudio(projectId: string, recordingId: s
   return [saved, memoryCache].every(state => {
     if (!isValidLibraryState(state) || !Array.isArray(state.transcriptions)) return false;
     const rows = state.transcriptions;
-    return rows.some(row => row.id === projectId && !('deleted' in row)
-      && row.source.kind === 'wav' && row.source.id === recordingId)
-      && !rows.some(row => !('deleted' in row) && row.source.kind === 'wav' && row.source.id === previousId);
+    const project = rows.find(row => row?.id === projectId);
+    if (!project) return false;
+    const matches = recordingId === null ? 'deleted' in project && project.deleted === true
+      : !('deleted' in project) && project.source?.kind === 'wav' && project.source.id === recordingId;
+    return matches && !rows.some(row => row && !('deleted' in row)
+      && row.source?.kind === 'wav' && row.source.id === previousId);
   });
 }
 

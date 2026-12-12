@@ -27,7 +27,9 @@ test('compare picked and legato bars at reading size without scrolling sideways'
       const rects = (query: string) => [...el.querySelectorAll(query)].map(n => n.getBoundingClientRect());
       const frets = rects('[data-fret]');
       const arcs = rects('svg path');
-      const sheet = el.closest('[class*="sheet"]')!;
+      // A resize can move this bar to a new row between lookup and evaluation.
+      const sheet = el.closest('[class*="sheet"]');
+      if (!sheet) return false;
       return sheet.scrollWidth === sheet.clientWidth && frets.every(f => f.height >= 16)
         && arcs.length === 6 && arcs.every(a => frets.every(f =>
           a.right <= f.left || a.left >= f.right || a.top >= f.bottom || a.bottom <= f.top));

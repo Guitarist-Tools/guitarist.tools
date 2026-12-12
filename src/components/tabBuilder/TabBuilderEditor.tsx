@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   getEffectiveBpmAtBar,
   type BendStyle,
@@ -127,9 +127,10 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
-import { showAppToast } from '../ui/AppToast';
+import { dismissAppToast, showAppToast } from '../ui/AppToast';
 import { PedalboardModal } from '../tabs/PedalboardModal';
 import { BarContextMenu, type BarContextMenuState } from './BarContextMenu';
+import { applyBarEdit, type BarAnchors, type BarEdit } from './barHistory';
 import { TabBuilderToolbar, type TabSectionAnchor } from './TabBuilderToolbar';
 import { TabBuilderCanvas } from './TabBuilderCanvas';
 import { useOpenShortcutHelp, useScreenShortcuts } from '../layout/shortcutHelpContext';
@@ -172,7 +173,8 @@ export interface TabBuilderEditorProps {
   bpm: number;
   tuning?: GuitarTuningConfig;
   compact?: boolean | 'study';
-  onChangeBars: (nextBars: TabBar[]) => void;
+  barAnchors?: BarAnchors;
+  onChangeBars: (nextBars: TabBar[], anchors?: BarAnchors) => void;
   onChangeBpm: (nextBpm: number) => void;
   onChangeCapo?: (capo: number) => void;
   onChangeAutoLetRing?: (enabled: boolean) => void;
@@ -198,6 +200,7 @@ export function TabBuilderEditor({
   autoLetRing: autoLetRingProp,
   bpm,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
+  barAnchors,
   onChangeBars,
   onChangeBpm,
   onChangeCapo,
@@ -328,8 +331,9 @@ export function TabBuilderEditor({
   }>({ state: 'idle' });
   const [statusMessage, setStatusMessage] = useState('');
 
-  const [undoStack, setUndoStack] = useState<TabBar[][]>([]);
-  const [redoStack, setRedoStack] = useState<TabBar[][]>([]);
+  const [undoStack, setUndoStack] = useState<BarEdit[]>([]);
+  const [redoStack, setRedoStack] = useState<BarEdit[]>([]);
+  const deletion = useRef<{ bars: TabBar[]; index: number } | null>(null);
   const digitBufRef = useRef<{ digit: number; atMs: number; key: string } | null>(null);
 
   const safeBarIdx = Math.max(0, Math.min(bars.length - 1, cursor.barIndex));
@@ -549,33 +553,51 @@ export function TabBuilderEditor({
     }
   }, [activeLoopRange, isPlaying, loopEnabled]);
 
+  const applyEdit = useCallback((edit: BarEdit) => {
+    const { anchors, inverse } = applyBarEdit(bars, barAnchors, edit);
+    onChangeBars(edit.bars, anchors);
+    return inverse;
+  }, [bars, barAnchors, onChangeBars]);
+
   const commitBars = useCallback(
-    (nextBars: TabBar[], announcement?: string) => {
-      setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), bars]);
+    (nextBars: TabBar[], announcement?: string, at?: number) => {
+      const inverse = applyEdit({ bars: nextBars, at });
+      setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), inverse]);
       setRedoStack([]);
-      onChangeBars(nextBars);
       if (announcement) setStatusMessage(announcement);
     },
-    [bars, onChangeBars],
+    [applyEdit],
   );
 
   const handleUndo = useCallback(() => {
     if (undoStack.length === 0) return;
-    const prev = undoStack[undoStack.length - 1]!;
+    const inverse = applyEdit(undoStack[undoStack.length - 1]!);
     setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((r) => [...r.slice(-(MAX_HISTORY - 1)), bars]);
-    onChangeBars(prev);
+    setRedoStack((r) => [...r.slice(-(MAX_HISTORY - 1)), inverse]);
     setStatusMessage('Undid last change');
-  }, [bars, onChangeBars, undoStack]);
+  }, [applyEdit, undoStack]);
 
   const handleRedo = useCallback(() => {
     if (redoStack.length === 0) return;
-    const next = redoStack[redoStack.length - 1]!;
+    const inverse = applyEdit(redoStack[redoStack.length - 1]!);
     setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((s) => [...s.slice(-(MAX_HISTORY - 1)), bars]);
-    onChangeBars(next);
+    setUndoStack((s) => [...s.slice(-(MAX_HISTORY - 1)), inverse]);
     setStatusMessage('Redid change');
-  }, [bars, onChangeBars, redoStack]);
+  }, [applyEdit, redoStack]);
+
+  // The toast must use the current project revision and expire after another edit.
+  const undoDeletion = useEffectEvent(handleUndo);
+  useEffect(() => {
+    const pending = deletion.current;
+    if (!pending || pending.bars !== bars) return;
+    deletion.current = null;
+    const id = showAppToast({
+      tone: 'info',
+      message: `Deleted bar ${pending.index + 1}`,
+      action: { label: 'Undo', onClick: () => undoDeletion() },
+    });
+    return () => dismissAppToast(id);
+  }, [bars]);
 
   const handleTogglePlay = useCallback(() => {
     const engine = engineRef.current;
@@ -623,7 +645,7 @@ export function TabBuilderEditor({
   const handleDuplicateBarAt = useCallback(
     (barIndex: number) => {
       const next = duplicateMeasure(bars, barIndex);
-      commitBars(next, `Duplicated bar ${barIndex + 1}`);
+      commitBars(next, `Duplicated bar ${barIndex + 1}`, barIndex + 1);
       setSelection(null);
       setCursor({
         barIndex: Math.min(next.length - 1, barIndex + 1),
@@ -636,28 +658,17 @@ export function TabBuilderEditor({
 
   const handleDeleteBarAt = useCallback(
     (barIndex: number) => {
-      const previousBars = bars;
       const next = deleteMeasure(bars, barIndex);
-      commitBars(next, `Deleted bar ${barIndex + 1}`);
+      deletion.current = { bars: next, index: barIndex };
+      commitBars(next, `Deleted bar ${barIndex + 1}`, barIndex);
       setSelection(null);
       setCursor((c) => ({
         ...c,
         barIndex: Math.max(0, Math.min(next.length - 1, barIndex >= next.length ? next.length - 1 : barIndex)),
         stepInBar: 0,
       }));
-      showAppToast({
-        tone: 'info',
-        message: `Deleted bar ${barIndex + 1}`,
-        action: {
-          label: 'Undo',
-          onClick: () => {
-            onChangeBars(previousBars);
-            setStatusMessage('Restored deleted bar');
-          },
-        },
-      });
     },
-    [bars, commitBars, onChangeBars],
+    [bars, commitBars],
   );
 
   const handleCopyBarAt = useCallback(
@@ -675,7 +686,7 @@ export function TabBuilderEditor({
     (barIndex: number) => {
       if (!copiedBar) return;
       const next = pasteMeasureAfter(bars, barIndex, copiedBar);
-      commitBars(next, `Pasted bar after bar ${barIndex + 1}`);
+      commitBars(next, `Pasted bar after bar ${barIndex + 1}`, barIndex + 1);
       setSelection(null);
       setCursor({
         barIndex: Math.min(next.length - 1, barIndex + 1),
@@ -699,7 +710,7 @@ export function TabBuilderEditor({
   const handleInsertBarAfter = useCallback(
     (barIndex: number) => {
       const next = insertMeasureAfter(bars, barIndex);
-      commitBars(next, `Added bar ${barIndex + 2}`);
+      commitBars(next, `Added bar ${barIndex + 2}`, barIndex + 1);
       setSelection(null);
       setCursor({
         barIndex: Math.min(next.length - 1, barIndex + 1),
@@ -1276,7 +1287,9 @@ export function TabBuilderEditor({
   );
 
   const handleBarArranger = useCallback(() => {
-    commitBars(arrangeBarsToTimeSignature(bars, safeSelection), 'Arranged bars to time signature');
+    const next = arrangeBarsToTimeSignature(bars, safeSelection);
+    const trailing = safeSelection ? bars.length - safeSelection.endBar - 1 : 0;
+    commitBars(next, 'Arranged bars to time signature', Math.min(bars.length, next.length) - trailing);
     showAppToast({ tone: 'success', message: 'Reflowed notes across barlines cleanly' });
   }, [bars, commitBars, safeSelection]);
 
@@ -1513,14 +1526,7 @@ export function TabBuilderEditor({
 
       if (mod && key === 'Enter') {
         e.preventDefault();
-        const next = insertMeasureAfter(bars, safeCursor.barIndex);
-        commitBars(next, `Inserted bar after bar ${safeCursor.barIndex + 1}`);
-        setSelection(null);
-        setCursor({
-          barIndex: Math.min(next.length - 1, safeCursor.barIndex + 1),
-          stepInBar: 0,
-          stringIndex: safeCursor.stringIndex,
-        });
+        handleInsertBarAfter(safeCursor.barIndex);
         return;
       }
 
@@ -1845,6 +1851,7 @@ export function TabBuilderEditor({
       handleCutSelectionOrNote,
       handleDuplicateBarAt,
       handleEditBarLabel,
+      handleInsertBarAfter,
       handlePromptBeatAnnotation,
       handleInsertRest,
       handleRedo,

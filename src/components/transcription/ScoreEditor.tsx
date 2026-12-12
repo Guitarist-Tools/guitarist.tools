@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { validateMaterial, type TabMaterial } from '../../domain/studies';
 import { retuneTab } from '../../domain/studyTuning';
+import { recomputeBarsMidiForTuning } from '../../domain/tabModel';
 import { audition, fillGaps } from '../../domain/transcription';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
@@ -13,24 +14,29 @@ import styles from './Transcription.module.css';
 
 const TabBuilderEditor = lazy(() => import('../tabBuilder/TabBuilderEditor').then(m => ({default:m.TabBuilderEditor})));
 
-export function ScoreEditor({tab, update, review}: {
-  tab: TabMaterial; update: (tab: TabMaterial) => void; review?: boolean;
+export function ScoreEditor({tab, anchors, update, review}: {
+  tab: TabMaterial; anchors?: Record<number, number>; review?: boolean;
+  update: (tab: TabMaterial, anchors?: Record<number, number>) => void;
 }) {
   const {t} = useI18n();
   const [warning, setWarning] = useState<TranslationKey>();
-  function apply(next?: TabMaterial) {
+  function apply(next?: TabMaterial, nextAnchors = anchors) {
     if (!next) return setWarning('study.tabNeedsStrings');
     if (!validateMaterial(next)) return setWarning('study.invalid');
     setWarning(undefined);
-    update(next);
+    // Undo and clipboard snapshots can predate a tuning change. Keep the frets.
+    const stalePitch = next.bars.some(bar => bar.columns.some(col => col.notes.some(note =>
+      note.midiNote !== next.tuning.midiNotes[note.stringIndex]! + note.fret)));
+    update(stalePitch ? {...next, bars:recomputeBarsMidiForTuning(next.bars, next.tuning)} : next, nextAnchors);
   }
   return <div className={styles.stack}>
     {!review && <TabTuningControl value={tab.tuning} instrument={tab.instrument} lockInstrument
       onChange={tuning => apply(retuneTab(tab, tuning))}/>}
     {warning && <p role="alert">{t(warning)}</p>}
-    <TabBuilderEditor compact="study" bars={tab.bars} activeTrackInstrument={tab.instrument}
+    <TabBuilderEditor key={tab.tuning.stringCount} compact="study" bars={tab.bars} barAnchors={anchors}
+      activeTrackInstrument={tab.instrument}
       capo={tab.capo} bpm={tab.bpm} tuning={tab.tuning}
-      onChangeBars={bars => apply({...tab, bars})}
+      onChangeBars={(bars, pins) => apply({...tab, bars}, pins)}
       onChangeBpm={bpm => apply({...tab, bpm})}
       onChangeCapo={review ? undefined : capo => apply({...tab, capo})}/>
   </div>;

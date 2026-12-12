@@ -137,12 +137,11 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
   const update = useCallback((change: Partial<Passage>, transport?: Pick<Transcription, 'loop' | 'position'>) => {
     const next = {...passage, ...change};
     if (!validAnchors(next)) {
-      // Reposition a passage as a unit when a drag moves it beyond an anchor.
+      // Reposition on drag. An undo after resizing may restore a pin outside the loop.
       const anchors: Passage['anchors'] = {};
       for (const [key, seconds] of Object.entries(next.anchors)) {
-        if (+key < next.tab.bars.length) {
-          anchors[+key] = next.start + (seconds-start) / (end-start) * (next.end-next.start);
-        }
+        const at = change.tab ? seconds : next.start + (seconds-start) / (end-start) * (next.end-next.start);
+        if (+key < next.tab.bars.length && at > next.start && at < next.end) anchors[+key] = at;
       }
       next.anchors = anchors;
     }
@@ -260,7 +259,8 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
     <Suspense fallback={<p>{t('common.loading')}</p>}>
       {view === 'tab' && <CompactTab tab={tab} bar={cursor.bar} step={cursor.step} onSelect={bar => jump(bar)}/>}
       {view === 'notation' && <Notation tab={tab} barIndex={cursor.bar} step={cursor.step} onSeek={jump} label={t('transcription.notation')}/>}
-      {view === 'edit' && <ScoreEditor key={passage.id} tab={tab} update={tab => update({tab})}/>}
+      {view === 'edit' && <ScoreEditor key={passage.id} tab={tab} anchors={passage.anchors}
+        update={(tab, anchors = passage.anchors) => update({tab, anchors})}/>}
     </Suspense>
     <Anchors key={passage.id} passage={passage} times={times} position={position} update={update}/>
     {edit && <LocationEditor project={project} edit={edit} close={() => setEdit(undefined)} update={patch}/>}

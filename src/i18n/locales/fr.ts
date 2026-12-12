@@ -1766,4 +1766,12 @@ export const fr: TranslationDictionary = {
   'study.icon.graphic_eq': "Égaliseur rythmique",
   'fretboard.guitarAria': "Manche de guitare interactif",
   'fretboard.bassAria': "Manche de basse interactif",
+  'rig.unsavedTitle': "Modifications du rig non enregistrées",
+  'rig.unsavedMessage': "Vous avez des modifications de rig ou d’enregistrement non enregistrées. Enregistrer ou annuler avant de quitter ?",
+  'exercises.classicOnlyNotice': "« {name} » est un exercice du mode Classique et est masqué en mode Avancé.",
+  'exercises.advancedOnlyNotice': "« {name} » est une étude du mode Avancé. Passez en mode Avancé pour l’ouvrir.",
+  'workouts.wrongWorkspaceTitle': "La routine appartient à un autre espace",
+  'workouts.wrongWorkspaceBody': "« {name} » appartient à l’espace {workspace}. Changez d’espace pour la modifier ou la lancer.",
+  'session.classicSongTitle': "Morceau du mode Classique",
+  'session.classicSongBody': "« {title} » est un morceau du mode Classique. Passez en mode Classique pour le travailler.",
 };

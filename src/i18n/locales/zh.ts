@@ -1766,4 +1766,12 @@ export const zh: TranslationDictionary = {
   'study.icon.graphic_eq': "节奏均衡器",
   'fretboard.guitarAria': "交互式吉他指板",
   'fretboard.bassAria': "交互式贝斯指板",
+  'rig.unsavedTitle': "未保存的音色链更改",
+  'rig.unsavedMessage': "您有未保存的音色链或录音更改。离开前要保存还是放弃？",
+  'exercises.classicOnlyNotice': "“{name}”是经典模式练习，在高级模式中已隐藏。",
+  'exercises.advancedOnlyNotice': "“{name}”是高级模式曲目研究。切换到高级模式即可打开。",
+  'workouts.wrongWorkspaceTitle': "训练计划属于另一个工作区",
+  'workouts.wrongWorkspaceBody': "“{name}”属于 {workspace} 工作区。请切换工作区以编辑或运行它。",
+  'session.classicSongTitle': "经典模式歌曲谱表",
+  'session.classicSongBody': "“{title}”是经典模式歌曲谱表。切换到经典模式即可练习。",
 };

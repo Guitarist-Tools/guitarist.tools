@@ -1766,4 +1766,12 @@ export const ja: TranslationDictionary = {
   'study.icon.graphic_eq': "リズムイコライザー",
   'fretboard.guitarAria': "インタラクティブなギター指板",
   'fretboard.bassAria': "インタラクティブなベース指板",
+  'rig.unsavedTitle': "未保存のリグ変更",
+  'rig.unsavedMessage': "リグまたは録音に未保存の変更があります。移動する前に保存または破棄しますか？",
+  'exercises.classicOnlyNotice': "「{name}」はクラシックモード専用の練習で、アドバンスモードでは非表示です。",
+  'exercises.advancedOnlyNotice': "「{name}」はアドバンスモードのスタディです。開くにはアドバンスモードに切り替えてください。",
+  'workouts.wrongWorkspaceTitle': "別のワークスペースのルーティン",
+  'workouts.wrongWorkspaceBody': "「{name}」は{workspace}ワークスペースに属しています。編集または実行するにはワークスペースを切り替えてください。",
+  'session.classicSongTitle': "クラシックモードの曲チャート",
+  'session.classicSongBody': "「{title}」はクラシックモードの曲チャートです。練習するにはクラシックモードに切り替えてください。",
 };

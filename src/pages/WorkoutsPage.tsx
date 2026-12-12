@@ -49,6 +49,7 @@ import { MobileActionSheet, type MobileSheetAction } from '../components/ui/Mobi
 import { useIsPhone } from '../hooks/useIsPhone';
 import { BlockEditorModal } from '../components/builder/BlockEditorModal';
 import { ExerciseLibraryPalette } from '../components/builder/ExerciseLibraryPalette';
+import { NumericDraftInput } from '../components/builder/NumericDraftInput';
 import { useBuilderPointerDrag } from '../components/builder/useBuilderPointerDrag';
 import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -71,6 +72,8 @@ export default function WorkoutsPage() {
     upsertCustomWorkout,
     deleteCustomWorkout,
     setActiveTodayWorkout,
+    setWorkspaceInstrument,
+    setPracticeProfile,
   } = usePractice();
   const mode = useWorkspaceMode();
   const activeInstrument = mode.instrument.id;
@@ -197,15 +200,20 @@ export default function WorkoutsPage() {
     });
   }, [handleCreateNewRoutine, searchParams, setSearchParams]);
 
+  const crossModeTarget = useMemo(() => {
+    if (!requestedId || selectedId !== requestedId) return null;
+    if (visibleWorkouts.some((w) => w.id === requestedId)) return null;
+    return data.customWorkouts.find((w) => w.id === requestedId) ?? null;
+  }, [data.customWorkouts, requestedId, selectedId, visibleWorkouts]);
+
+  useEffect(() => {
+    if (!requestedId || selectedId !== requestedId) return;
+    if (visibleWorkouts.some((w) => w.id === requestedId) || crossModeTarget) return;
+    clearIdParamIfPresent();
+  }, [clearIdParamIfPresent, crossModeTarget, requestedId, selectedId, visibleWorkouts]);
+
   const selectedWorkout =
     visibleWorkouts.find((w) => w.id === selectedId) ??
-    (requestedId && selectedId === requestedId
-      ? data.customWorkouts.find(
-          (w) =>
-            w.id === requestedId &&
-            filterWorkoutsByInstrument([w], w.instrument ?? 'guitar', mode.profile.id).length > 0,
-        )
-      : undefined) ??
     visibleWorkouts[0] ??
     null;
 
@@ -495,6 +503,58 @@ export default function WorkoutsPage() {
         </div>
       )}
 
+      {crossModeTarget && (() => {
+        const targetInstrument = crossModeTarget.instrument ?? 'guitar';
+        const needsInstrumentSwitch = targetInstrument !== activeInstrument;
+        const needsClassicSwitch =
+          mode.profile.id === 'advanced' &&
+          filterWorkoutsByInstrument([crossModeTarget], targetInstrument, 'advanced').length === 0;
+        const workspaceLabel = [
+          t(targetInstrument === 'bass' ? 'settings.workspace.bass' : 'settings.workspace.guitar'),
+          needsClassicSwitch ? t('settings.workspace.classic') : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        const switchLabel = needsInstrumentSwitch
+          ? t(targetInstrument === 'bass' ? 'palette.switchBass' : 'palette.switchGuitar')
+          : t('palette.switchClassic');
+        return (
+          <Card>
+            <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+              <strong>{t('workouts.wrongWorkspaceTitle')}</strong>
+              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
+                {t('workouts.wrongWorkspaceBody', {
+                  name: crossModeTarget.name,
+                  workspace: workspaceLabel,
+                })}
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    if (needsInstrumentSwitch) setWorkspaceInstrument(targetInstrument);
+                    if (needsClassicSwitch) setPracticeProfile('classic');
+                  }}
+                >
+                  {switchLabel}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedId(visibleWorkouts[0]?.id ?? '');
+                    clearIdParamIfPresent();
+                  }}
+                >
+                  {t('common.close')}
+                </Button>
+              </div>
+            </div>
+          </Card>
+        );
+      })()}
+
       <div className={styles.builderLayout}>
         <Card className={styles.canvasCard}>
           <div
@@ -670,19 +730,14 @@ export default function WorkoutsPage() {
                             <div className={styles.blkQuickRow}>
                               <label className={styles.miniInput}>
                                 <span>{t('common.min')}</span>
-                                <input
-                                  type="number"
-                                  aria-label={`${t('common.min')} · ${blk.title}`}
+                                <NumericDraftInput
+                                  value={blk.durationMin}
                                   min={1}
                                   max={90}
-                                  step="any"
-                                  value={blk.durationMin}
-                                  onChange={(e) =>
-                                    updateBlock({
-                                      ...blk,
-                                      durationMin: Math.max(1, Number(e.target.value) || 10),
-                                    })
-                                  }
+                                  fallback={10}
+                                  allowDecimal
+                                  ariaLabel={`${t('common.min')} · ${blk.title}`}
+                                  onCommit={(durationMin) => updateBlock({ ...blk, durationMin })}
                                 />
                               </label>
                               {widget.type === 'song' ? (
@@ -879,18 +934,21 @@ export default function WorkoutsPage() {
                               ) : (
                                 <label className={styles.miniInput}>
                                   <span>BPM</span>
-                                  <input
-                                    type="number"
-                                    aria-label={`BPM · ${blk.title}`}
-                                    min={widget.type === 'study' ? 20 : Math.max(30, (blk.tabSourceBpm ?? 0) * 0.25)}
-                                    max={widget.type === 'study' ? 400 : Math.min(300, (blk.tabSourceBpm ?? 300) * 1.5)}
-                                    step="any"
+                                  <NumericDraftInput
                                     value={blk.defaultBpm}
-                                    onChange={(e) => {
-                                      const nextBpm = Math.max(
-                                        Number(e.target.min),
-                                        Math.min(Number(e.target.max), Number(e.target.value) || 120),
-                                      );
+                                    min={
+                                      widget.type === 'study'
+                                        ? 20
+                                        : Math.max(30, (blk.tabSourceBpm ?? 0) * 0.25)
+                                    }
+                                    max={
+                                      widget.type === 'study'
+                                        ? 400
+                                        : Math.min(300, (blk.tabSourceBpm ?? 300) * 1.5)
+                                    }
+                                    fallback={120}
+                                    ariaLabel={`BPM · ${blk.title}`}
+                                    onCommit={(nextBpm) =>
                                       updateBlock({
                                         ...blk,
                                         defaultBpm: nextBpm,
@@ -898,8 +956,8 @@ export default function WorkoutsPage() {
                                           widget.type === 'gallop'
                                             ? { ...widget, bpm: nextBpm }
                                             : blk.widget,
-                                      });
-                                    }}
+                                      })
+                                    }
                                   />
                                 </label>
                               )}
@@ -1052,6 +1110,7 @@ export default function WorkoutsPage() {
       <BlockEditorModal
         key={editingBlock?.id ?? 'closed'}
         block={editingBlock}
+        instrument={selectedWorkout?.instrument ?? activeInstrument}
         onClose={() => setEditingBlock(null)}
         onSave={(updated) => {
           updateBlock(updated);

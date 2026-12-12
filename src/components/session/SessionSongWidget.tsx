@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useIsPhone } from '../../hooks/useIsPhone';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import type { SongWidgetConfig } from '../../domain/routineWidgets';
 import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
@@ -21,6 +22,8 @@ interface SessionSongWidgetProps {
  */
 export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetProps) {
   const isPhone = useIsPhone();
+  const navigate = useNavigate();
+  const { guardAction } = useNavigationGuard();
   const { isMobileNativeApp } = getRuntimeCapabilities();
   const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(
     true,
@@ -70,7 +73,23 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
             <Button variant="secondary" size="sm" icon="refresh" onClick={() => void refresh(true)}>
               Retry Connection
             </Button>
-            <Link to="/track-extraction" style={{ color: 'var(--accent-primary)', fontSize: 'var(--text-sm)', alignSelf: 'center' }}>
+            <Link
+              to="/track-extraction"
+              onClick={(event) => {
+                if (
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                guardAction(() => navigate('/track-extraction'));
+              }}
+              style={{ color: 'var(--accent-primary)', fontSize: 'var(--text-sm)', alignSelf: 'center' }}
+            >
               Open Songs Studio →
             </Link>
           </div>

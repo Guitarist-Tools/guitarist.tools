@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   parseAsciiTabToBars,
@@ -14,10 +14,10 @@ import {
   type TabFolder,
 } from '../../domain/tabBuilder';
 import {
-  DEFAULT_BASS_TUNING_CONFIG,
   formatTuningShortName,
   inferTuningInstrument,
   normalizeGuitarTuning,
+  resolveTuningForTabRole,
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import {
@@ -36,6 +36,7 @@ import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import { TabTuningControl } from './TabTuningControl';
@@ -91,6 +92,8 @@ export function UploadTabModal({
   onImported,
 }: UploadTabModalProps) {
   const { t } = useI18n();
+  const navigate = useNavigate();
+  const { guardAction } = useNavigationGuard();
   const { data } = usePractice();
   const mode = useWorkspaceMode();
   const idPrefix = useId();
@@ -167,11 +170,8 @@ export function UploadTabModal({
     setTrackRole(role);
     const matched = TRACK_ROLE_OPTIONS.find((opt) => opt.value === role);
     if (matched) setTrackName(matched.defaultName);
-    if (role === 'bass' && inferTuningInstrument(tabTuning) !== 'bass') {
-      setTabTuning(DEFAULT_BASS_TUNING_CONFIG);
-    } else if (role !== 'bass' && role !== 'custom' && inferTuningInstrument(tabTuning) === 'bass') {
-      setTabTuning(normalizeGuitarTuning(data.guitarTuning, 'guitar'));
-    }
+    const nextTuning = resolveTuningForTabRole(role, tabTuning, data.guitarTuning);
+    if (nextTuning !== tabTuning) setTabTuning(nextTuning);
   };
 
   const handleImport = async () => {
@@ -531,7 +531,26 @@ export function UploadTabModal({
                 ? t('ui.geminiImport', { model: GEMINI_TAB_MODEL })
                 : t('ui.geminiRequired')}
             </span>
-            <Link to="/settings#gemini" onClick={onClose} className={styles.settingsLink}>
+            <Link
+              to="/settings#gemini"
+              onClick={(event) => {
+                if (
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                guardAction(() => {
+                  onClose();
+                  navigate('/settings#gemini');
+                });
+              }}
+              className={styles.settingsLink}
+            >
               {t('nav.settings')} · {t('settings.gemini.title')}
             </Link>
           </div>

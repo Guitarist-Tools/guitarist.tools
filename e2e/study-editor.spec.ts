@@ -32,11 +32,13 @@ test('author the 7/8 reference from blank and practice after a reload without in
   await field('Time signature 1').selectOption('8');
   await field('Grouping').fill('3+2+2');
   await button('bar').click();
+  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Rhythm').click();
   await field('Steps').fill('14');
   await field('Accent').check();
   await page.getByRole('button',{name:'3 · Hit · 1/8',exact:true}).click();
   await page.getByRole('combobox',{name:'Rhythm',exact:true}).selectOption('rest');
+  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Chord progression').click();
   await page.getByRole('combobox',{name:'Saved sequences'}).selectOption('source');
   await button('G7 7/8').first().click();
@@ -103,15 +105,16 @@ for (const theme of ['dark','light'] as const) {
 test('saved rhythm revisions require an explicit update',async ({page}) => {
   const {button,field} = await author(page);
   await field('Exercise title').fill('First');
+  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Rhythm').click();
-  await page.getByText('Saved material',{exact:true}).click();
+  await page.getByText('Saved modules',{exact:true}).click();
   await button('Save As New').click();
   await button('Save').first().click();
   await button('New exercise').click();
   await field('Exercise title').fill('Second');
-  await page.getByRole('combobox',{name:'Saved material'}).selectOption({index:1});
+  await page.getByRole('combobox',{name:'Saved modules'}).selectOption({index:1});
   await field('Steps').fill('5');
-  await page.locator('summary').filter({hasText:'Saved material'}).click();
+  await page.locator('summary').filter({hasText:'Saved modules'}).click();
   await button('Save').last().click();
   await button('Save').first().click();
   await button('First').click();

@@ -2,7 +2,8 @@ import { DEFAULT_ADVANCED_HEATMAP, resolveAdvancedHeatmap } from './advancedHeat
 import { bassPitchClass, formatChordSymbol, getChordIntervalLabel, getChordQuality, type ChordSpec } from './chordCatalog';
 import { shapeOffsets, transposeChordSpec } from './chordTranspose';
 import { build3NpsPositionCells, isCellInPositionMask } from './fretboardModel';
-import { WHOLE, type Fraction, type Meter, type Pulse, type Study } from './studyTypes';
+import { WHOLE, type Fraction, type Meter, type MetronomeMaterial, type Pulse, type Study } from './studyTypes';
+import { pulsesForMeter, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
 
 // TAB columns are evenly spaced fractions of their own bar, never rounded to this grid.
 export const ticks = ([n,d]: Fraction) => WHOLE * n / d;
@@ -14,6 +15,7 @@ export interface StudyFrame {
   bar: number;
   beat?: number;
   click?: 1 | 2;
+  metronomeTick?: number;
   change?: number;
   pulse?: number;
   attack?: Pulse;
@@ -117,6 +119,27 @@ function meterLength(m: Meter) { return ticks([m.beats, m.unit]); }
 
 export interface StudyRange { from: number; to: number }
 
+export function studyMeterAt(study: Study, index: number): Meter {
+  const meter = study.meters[index % study.meters.length]!;
+  const bar = study.tab?.bars[index];
+  if (!bar) return meter;
+  const beats = bar.beats ?? 4, unit = bar.beatType ?? 4;
+  return meter.beats === beats && meter.unit === unit ? meter : { beats, unit, groups: [beats] };
+}
+
+const studyTicksPerPulseTick = WHOLE / STUDIO_TICKS_PER_WHOLE;
+
+interface StudyBar {
+  meter: Meter;
+  index: number;
+  start: number;
+  at: number;
+  rate: number;
+  elapsedTicks: number;
+  elapsedGroups: number;
+  firstFrame: number;
+}
+
 /** Compile one pass. Independent cycles carry their phase across the next downbeat. */
 export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Math.random) {
   const { offset, position, round, response } = studyKey(s, pass);
@@ -127,10 +150,12 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
   const steps = s.rhythm?.steps ?? [];
   const rhythm = steps.map(step => ticks(step.duration));
   const firstBar = range?.from ?? 0;
-  const bars: { meter: Meter; index: number; start: number; at: number; rate: number }[] = [];
-  let length = 0, duration = 0;
+  const bars: StudyBar[] = [];
+  let length = 0, duration = 0, elapsedGroups = 0;
   function addBar(meter: Meter, index: number, rate = secondsPerTick) {
-    bars.push({ meter, index, start: length, at: duration, rate });
+    bars.push({ meter, index, start: length, at: duration, rate, firstFrame: 0,
+      elapsedTicks: length / studyTicksPerPulseTick, elapsedGroups });
+    elapsedGroups += meter.groups.length;
     length += meterLength(meter);
     duration += meterLength(meter) * rate;
   }
@@ -139,10 +164,7 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
     s.tab.bars.forEach((bar, i) => {
       sourceTempo = bar.bpm ?? sourceTempo;
       if (i < firstBar || i > (range?.to ?? Infinity)) return;
-      const beats = bar.beats ?? 4, unit = bar.beatType ?? 4;
-      const meter = s.meters[i % s.meters.length]!;
-      addBar(meter.beats === beats && meter.unit === unit ? meter : { beats, unit, groups: [beats] }, i,
-        secondsPerTick * s.tab!.bpm / sourceTempo);
+      addBar(studyMeterAt(s, i), i, secondsPerTick * s.tab!.bpm / sourceTempo);
     });
   } else {
     const required = Math.max(total(harmony), total(rhythm), total(s.meters.map(meterLength)));
@@ -157,6 +179,8 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
     return frame;
   }
   for (const bar of bars) {
+    bar.elapsedTicks += pass * length / studyTicksPerPulseTick;
+    bar.elapsedGroups += pass * elapsedGroups;
     const { meter, start, index } = bar;
     let next = 0, group = 0;
     for (let i = 0; i < meter.beats; i++) {
@@ -216,7 +240,8 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
   }
   const frames = [...events.values()].sort((a,b) => a.at - b.at);
   let current = chords[0];
-  for (const frame of frames) {
+  for (const [i, frame] of frames.entries()) {
+    if (frame.beat === 0) bars[frame.bar - firstBar]!.firstFrame = i;
     if (frame.change !== undefined) {
       current = chords[frame.change];
       if (!steps.length || s.melody) {
@@ -234,3 +259,27 @@ export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Ma
   return { duration, frames, offset, position, response, chords, scale, bars, tab: transposeTab(s.tab, offset) };
 }
 export type StudyTimeline = ReturnType<typeof resolveStudy>;
+
+export function studyPulses(pattern: MetronomeMaterial, meter: Meter, elapsedTicks = 0, elapsedGroups = 0) {
+  const overrides = pattern.overrides[meter.beats + '/' + meter.unit] ?? {};
+  return pulsesForMeter({ ...pattern, overrides }, meter, elapsedTicks, elapsedGroups);
+}
+
+/** Keep the extra pulse grid bounded to one bar. A live edit never regenerates
+ * random melodies, repositions a chord change, or adds a second beat click. */
+export function studyBarFrames(timeline: StudyTimeline, index: number, pattern?: MetronomeMaterial): StudyFrame[] {
+  const bar = timeline.bars[index]!;
+  const frames = timeline.frames.slice(bar.firstFrame, timeline.bars[index + 1]?.firstFrame);
+  if (!pattern) return frames;
+  const pulses = studyPulses(pattern, bar.meter, bar.elapsedTicks, bar.elapsedGroups);
+  const result: StudyFrame[] = [];
+  let i = 0;
+  for (const pulse of pulses) {
+    const at = bar.at + pulse.tick * studyTicksPerPulseTick * bar.rate;
+    while (i < frames.length && frames[i]!.at < at) result.push(frames[i++]!);
+    const frame = frames[i]?.at === at ? frames[i++]! : { at, bar: bar.index };
+    result.push({ ...frame, metronomeTick: pulse.tick,
+      click: pulse.state === 'off' ? undefined : pulse.state === 'accent' ? 2 : 1 });
+  }
+  return result.concat(frames.slice(i));
+}

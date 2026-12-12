@@ -115,9 +115,10 @@ import { StudyTempo } from './StudyTempo';
 function renderTree(study: Study): ReactElement<Record<string, unknown>> {
   runtime.index = 0;
   runtime.effectIndex = 0;
-  const tree = StudyPlayer({ study }) as ReactElement<Record<string, unknown>>;
-  // Expand direct BarNumber function elements inside the tree so we can inspect/invoke their input handlers.
-  return tree;
+  // The keyed transport owns the range controls. This shallow renderer needs to enter it explicitly.
+  const player = StudyPlayer({ study }) as ReactElement<{ study: Study }>;
+  const renderTransport = player.type as (props: typeof player.props) => ReactElement<Record<string, unknown>>;
+  return renderTransport(player.props);
 }
 
 function findElement(

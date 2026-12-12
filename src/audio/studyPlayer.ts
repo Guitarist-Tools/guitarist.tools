@@ -1,7 +1,7 @@
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
 import { TabPlaybackEngine } from './guitarSynth';
 import { triggerMetronomeClick } from './clickSynth';
-import { resolveStudy, ticks, type StudyFrame, type StudyRange, type StudyTimeline } from '../domain/studyTimeline';
+import { resolveStudy, studyBarFrames, ticks, type StudyFrame, type StudyRange, type StudyTimeline } from '../domain/studyTimeline';
 import type { Study } from '../domain/studyTypes';
 import type { TabBar, TabColumn } from '../domain/tabModel';
 import type { PracticeData } from '../domain/types';
@@ -16,6 +16,7 @@ export interface Cursor {
   chord: number;
   notes: number[];
   count?: number;
+  metronomeTick?: number;
 }
 
 // Preserve absolute bar indices and keep the full score visible. The synth
@@ -107,6 +108,9 @@ function sound(ctx: AudioContext, bus: GainNode, frame: StudyFrame, time: number
   });
 }
 
+type StudyMix = Pick<Study, 'click' | 'metronome' | 'backing'>;
+interface QueuedFrame { when: number; cursor: Cursor; frame?: StudyFrame }
+
 export function playStudy(study: Study, range: StudyRange | undefined,
   { metronomeSound, pedalboard }: Pick<PracticeData, 'metronomeSound' | 'pedalboard'>,
   onFrame: (cursor: Cursor) => void, onEnd: () => void,
@@ -114,24 +118,78 @@ export function playStudy(study: Study, range: StudyRange | undefined,
 ) {
   const ctx = getSharedAudioContext();
   unlockAudioContextSynchronously(ctx);
-  const bus = ctx.createGain();
-  bus.connect(ctx.destination);
-  let pass = 0, index = 0;
+  let bus = ctx.createGain(), backingBus = ctx.createGain();
+  let tab: TabPlaybackEngine | undefined;
+  let syncedTab: StudyTimeline['tab'];
+  let pass = 0, barIndex = 0, index = 0;
+  let mix: StudyMix = study;
   let timeline = resolveStudy(study, pass, range);
-  const tab = study.tab && new TabPlaybackEngine();
-  if (tab && study.tab && timeline.tab) {
-    tab.configure({ bars: timeline.tab.bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
-      studyBarSeconds: new Map(timeline.bars.map(({ index, meter, rate }) => [index, ticks([meter.beats, meter.unit]) * rate])),
-      baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
-    tab.startStudyPlayback(studyAudioBars(timeline.tab.bars, range), study.bpm, study.tab.bpm);
+  let frames = studyBarFrames(timeline, barIndex, mix.metronome);
+  let lastAt = -Infinity;
+  function connect() {
+    bus.connect(ctx.destination);
+    backingBus.connect(ctx.destination);
+    tab = study.tab && new TabPlaybackEngine();
+    if (tab && study.tab && timeline.tab) {
+      syncedTab = timeline.tab;
+      const bars = studyAudioBars(syncedTab.bars, range);
+      tab.configure({ bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
+        studyBarSeconds: new Map(timeline.bars.map(({ index, meter, rate }) => [index, ticks([meter.beats, meter.unit]) * rate])),
+        baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
+      tab.startStudyPlayback(bars, study.bpm, study.tab.bpm);
+    }
   }
+  connect();
   const { meter, rate } = timeline.bars[0]!;
   const spacing = ticks([1,meter.unit]) * rate;
   let count = study.countIn * meter.beats;
   let start = ctx.currentTime + .08 + count * spacing;
-  let cursor: Cursor = { timeline, pass, bar: range?.from ?? 0, beat: 0, pulse: -1, chord: 0, step: -1, notes: [] };
-  const pending: { when: number; cursor: Cursor }[] = [];
+  const initial: Cursor = { timeline, pass, bar: range?.from ?? 0, beat: 0, pulse: -1, chord: 0, step: -1, notes: [] };
+  let cursor = initial;
+  const pending: QueuedFrame[] = [];
   let end = Infinity;
+  let pausedAt: number | undefined;
+  let visible: Cursor | undefined;
+
+  function schedule({ when, cursor, frame }: QueuedFrame, late = false) {
+    const voice = mix.metronome?.sound ?? metronomeSound;
+    const { timeline } = cursor;
+    if (!frame) {
+      triggerMetronomeClick(ctx, bus, when, .44, voice, cursor.count! % meter.beats === 0, true);
+      return;
+    }
+    if (frame.change !== undefined && onChord) {
+      const chord = timeline.chords[frame.change]!;
+      const atMs = performance.now() + (when + (ctx.outputLatency || 0) - ctx.currentTime) * 1000;
+      onChord(frame.change, chord.symbol, atMs, chord.chord.rootPc);
+    }
+    if (late) return;
+    if (frame.click && mix.click) triggerMetronomeClick(ctx, bus, when, frame.click === 2 ? .4 : .19,
+      voice, frame.click === 2, true);
+    if (!timeline.response && mix.backing) {
+      if (frame.pitches || frame.attack) sound(ctx, backingBus, frame, when);
+      if (frame.column !== undefined && timeline.tab && tab) {
+        const column = studyAttackColumn(timeline, frame.bar, frame.column);
+        if (column) {
+          // Queued frames may belong to another transposed pass after a pause.
+          if (syncedTab !== timeline.tab) {
+            syncedTab = timeline.tab;
+            tab.syncStudyPass(studyAudioBars(syncedTab.bars, range));
+          }
+          tab.playStudyColumn(timeline.tab.bars[frame.bar]!, column, when, frame.stepSeconds!);
+        }
+      }
+    }
+  }
+
+  function publish(until: number) {
+    let current;
+    while (pending.length && pending[0]!.when <= until) current = pending.shift()!;
+    if (current) {
+      visible = current.cursor;
+      onFrame(visible);
+    }
+  }
 
   // Schedule sound and chord attribution ahead, publish visuals on the output clock.
   function pump() {
@@ -140,49 +198,111 @@ export function playStudy(study: Study, range: StudyRange | undefined,
       if (count > 0) {
         const when = start - count * spacing;
         if (when > now + .15) break;
-        if (when >= now - .02) triggerMetronomeClick(ctx, bus, when, .44, metronomeSound, count % meter.beats === 0, true);
-        pending.push({ when, cursor: { ...cursor, count } });
+        const item = { when, cursor: { ...cursor, count } };
+        if (when >= now - .02) schedule(item);
+        pending.push(item);
         count--;
         continue;
       }
-      const frame = timeline.frames[index];
+      const frame = frames[index];
       if (!frame) {
-        if (start + timeline.duration > now + .15) break;
-        start += timeline.duration;
-        if (!study.loop && pass + 1 >= study.repeats * (study.echo ? 2 : 1)) { end = start; break; }
-        timeline = resolveStudy(study, ++pass, range);
-        if (timeline.tab) tab?.syncStudyPass(studyAudioBars(timeline.tab.bars, range));
+        const nextBar = timeline.bars[barIndex + 1];
+        if (start + (nextBar?.at ?? timeline.duration) > now + .15) break;
+        if (nextBar) {
+          barIndex++;
+        } else {
+          if (!study.loop && pass + 1 >= study.repeats * (study.echo ? 2 : 1)) {
+            end = start + timeline.duration;
+            break;
+          }
+          start += timeline.duration;
+          timeline = resolveStudy(study, ++pass, range);
+          barIndex = 0;
+        }
         index = 0;
+        lastAt = -Infinity;
+        frames = studyBarFrames(timeline, barIndex, mix.metronome);
         continue;
       }
       const when = start + frame.at;
       if (when > now + .15) break;
       index++;
-      if (frame.change !== undefined && onChord) {
-        const chord = timeline.chords[frame.change]!;
-        onChord(frame.change, chord.symbol, performance.now() + (when + latency - now) * 1000, chord.chord.rootPc);
-      }
-      if (when >= now - .02) {
-        if (frame.click && study.click) triggerMetronomeClick(ctx, bus, when, frame.click === 2 ? .4 : .19,
-          metronomeSound, frame.click === 2, true);
-        if (!timeline.response && study.backing) {
-          if (frame.pitches || frame.attack) sound(ctx, bus, frame, when);
-          if (frame.column !== undefined && timeline.tab) {
-            const column = studyAttackColumn(timeline, frame.bar, frame.column);
-            if (column) tab?.playStudyColumn(timeline.tab.bars[frame.bar]!, column, when, frame.stepSeconds!);
-          }
-        }
-      }
+      lastAt = frame.at;
       cursor = { timeline, pass, bar: frame.bar, beat: frame.beat ?? cursor.beat, pulse: frame.pulse ?? cursor.pulse,
-        step: frame.column ?? cursor.step, chord: frame.change ?? cursor.chord, notes: frame.pitches ?? cursor.notes };
-      pending.push({ when, cursor });
+        step: frame.column ?? cursor.step, chord: frame.change ?? cursor.chord, notes: frame.pitches ?? cursor.notes,
+        metronomeTick: frame.metronomeTick ?? cursor.metronomeTick };
+      const item = { when, cursor, frame };
+      schedule(item, when < now - .02);
+      pending.push(item);
     }
-    let current;
-    while (pending.length && pending[0]!.when <= now - latency) current = pending.shift()!;
-    if (current) onFrame(current.cursor);
+    publish(now - latency);
     if (now - latency >= end) onEnd();
   }
   pump();
-  const timer = window.setInterval(pump, 20);
-  return () => { window.clearInterval(timer); bus.disconnect(); tab?.dispose(); };
+  let timer = window.setInterval(pump, 20);
+  function disconnect() {
+    window.clearInterval(timer);
+    bus.disconnect();
+    backingBus.disconnect();
+    tab?.dispose();
+    tab = undefined;
+  }
+
+  return {
+    stop: disconnect,
+    setMix(next: StudyMix) {
+      if (pausedAt === undefined && mix.backing && !next.backing) {
+        // Cut held and already queued notes without interrupting the pulse.
+        tab?.stop();
+        backingBus.disconnect();
+        backingBus = ctx.createGain();
+        backingBus.connect(ctx.destination);
+      }
+      if (mix.metronome !== next.metronome) {
+        if (pausedAt !== undefined) {
+          // Recompile the unplayed part of this bar, including the lookahead
+          // that was disconnected on pause. Earlier bars retain their queue.
+          const bar = timeline.bars[barIndex]!;
+          const first = pending.findIndex(item => item.cursor.pass === pass && item.frame?.bar === bar.index);
+          if (first !== -1) {
+            pending.splice(first);
+            cursor = pending.at(-1)?.cursor ?? visible ?? initial;
+          }
+          lastAt = pausedAt - start;
+          end = Infinity;
+        }
+        frames = studyBarFrames(timeline, barIndex, next.metronome);
+        const cutoff = Math.max(lastAt, (pausedAt ?? ctx.currentTime) - start);
+        index = frames.findIndex(frame => frame.at > cutoff);
+        if (index < 0) index = frames.length;
+      }
+      mix = next;
+    },
+    pause() {
+      if (pausedAt !== undefined) return;
+      pausedAt = ctx.currentTime;
+      // Already rendered audio stays in the output buffer. Replay only future events.
+      publish(pausedAt);
+      disconnect();
+    },
+    resume() {
+      if (pausedAt === undefined) return;
+      unlockAudioContextSynchronously(ctx);
+      bus = ctx.createGain();
+      backingBus = ctx.createGain();
+      connect();
+      const delta = ctx.currentTime + .08 - pausedAt;
+      pausedAt = undefined;
+      start += delta;
+      end += delta;
+      const active = visible?.timeline.chords[visible.chord];
+      if (visible && !visible.count && active) onChord?.(visible.chord, active.symbol, performance.now(), active.chord.rootPc);
+      for (const item of pending) {
+        item.when += delta;
+        schedule(item);
+      }
+      timer = window.setInterval(pump, 20);
+      pump();
+    },
+  };
 }

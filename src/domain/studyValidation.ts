@@ -2,6 +2,7 @@ import { normalizeAdvancedHeatmapSettings } from './advancedHeatmap';
 import { normalizeChordSequences } from './chordSequence';
 import { inferTuningInstrument, type GuitarTuningConfig } from './tuning';
 import { isStudyIcon } from './studyIcons';
+import { STUDIO_ACCENT_INTERVALS, STUDIO_NOTES, STUDIO_TICKS_PER_WHOLE } from './studioMetronome';
 import { TAB_BEAT_TYPES } from './tabModel';
 import { WHOLE, type Fraction, type Material, type Meter, type Study, type TabMaterial } from './studyTypes';
 
@@ -28,6 +29,19 @@ function tuning(t: GuitarTuningConfig, instrument: string) {
 
 function optionalText(value: unknown, maxLen: number): boolean {
   return value === undefined || (typeof value === 'string' && value.length <= maxLen);
+}
+
+function pulseOverrides(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  return Object.entries(value).every(([key, overrides]) => {
+    const [beats, unit] = key.split('/').map(Number);
+    if (!beats || !unit || key !== beats + '/' + unit || !int(beats, 1, 128) ||
+      !TAB_BEAT_TYPES.some(n => n === unit) || !overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return false;
+    const length = beats * STUDIO_TICKS_PER_WHOLE / unit;
+    return Object.entries(overrides).every(([tick, state]) =>
+      String(Number(tick)) === tick && int(Number(tick), 0, length - 1) &&
+      (state === 'off' || state === 'normal' || state === 'accent'));
+  });
 }
 
 function tab(v: TabMaterial) {
@@ -60,6 +74,10 @@ export function validateMaterial(raw: unknown): raw is Material {
   if (!header(v) || (v.basedOnRevision !== undefined && typeof v.basedOnRevision !== 'string')) return false;
   switch (v.kind) {
     case 'tab': return tab(v);
+    case 'metronome':
+      return (v.note === 'beat' || STUDIO_NOTES.includes(v.note))
+        && (v.accent === 'group' || v.accent === 'bar' || v.accent === 'none' || STUDIO_ACCENT_INTERVALS.includes(v.accent))
+        && ['woodblock', 'synth', 'cowbell'].includes(v.sound) && pulseOverrides(v.overrides);
     case 'scale': {
       if (!v.settings || typeof v.settings !== 'object') return false;
       const normalized = normalizeAdvancedHeatmapSettings(v.settings);
@@ -123,9 +141,9 @@ export function validateStudy(raw: unknown): raw is Study {
     || !Array.isArray(v.strings) || !v.strings.length || v.strings.length > v.tuning.stringCount
     || !v.strings.every(n => int(n, 1, v.tuning.stringCount))
     || !Array.isArray(v.tones) || v.tones.length > 13 || !v.tones.every(n => int(n, 1, 13))
-    || !Array.isArray(v.views) || !v.views.length || v.views.length > 4
+    || !Array.isArray(v.views) || v.views.length > 4
     || !v.views.every(x => ['chart','grid','fretboard','tab'].includes(x))) return false;
-  return (['harmony','melody','rhythm','scale','tab'] as const).every(kind => {
+  return (['harmony','melody','rhythm','scale','tab','metronome'] as const).every(kind => {
     const material = v[kind];
     return material === undefined || (validateMaterial(material) && material.kind === kind && material.instrument === v.instrument);
   }) && fitsTimeline(v);

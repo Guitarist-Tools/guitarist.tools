@@ -168,12 +168,12 @@ test('MCP creates a study from scratch and keeps a running workout on its origin
   await expect(page.getByLabel('Tempo (BPM) · 1/4')).toHaveValue('99');
 });
 
-test('a playing study keeps its title and musical material until playback ends', async ({ page }) => {
+test('a playing study keeps its title and modules until playback ends', async ({ page }) => {
   await gotoAppRoute(page, '#/settings');
   await page.getByRole('radio', { name: 'Advanced', exact: true }).click();
   await gotoAppRoute(page, '#/exercises');
   const created = await call(page, 'create_exercise', {
-    requestId: 'pinned', definition: { title: 'Before', countIn: 0, meters: [{ beats: 5, unit: 8, groups: [3,2] }] },
+    requestId: 'pinned', definition: { title: 'Before', metronome: {}, countIn: 0, meters: [{ beats: 5, unit: 8, groups: [3,2] }] },
   }) as { data: { id: string; revision: string } };
   const { id, revision } = created.data;
   const button = (name: string) => page.getByRole('button', { name, exact: true });

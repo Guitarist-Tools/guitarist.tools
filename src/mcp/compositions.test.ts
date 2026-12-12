@@ -48,7 +48,7 @@ describe('MCP study composition', () => {
   it('starts with a title alone, validates an inline rhythm and copies an independent material', async () => {
     const { run, read } = harness();
     const blank = await run<{ definition: Study }>('validate_exercise', { definition: { title: 'Blank' } });
-    expect(blank.definition).toMatchObject({ title: 'Blank', meters: [{ beats: 4, unit: 4 }], beat: [1, 4] });
+    expect(blank.definition).toMatchObject({ title: 'Blank', click: false, countIn: 0, views: [], meters: [{ beats: 4, unit: 4 }], beat: [1, 4] });
     expect(read().studies ?? []).toHaveLength(0);
     const definition = {
       title: 'Seven', meters: [{ beats: 7, unit: 8, groups: [3,2,2] }],
@@ -65,6 +65,25 @@ describe('MCP study composition', () => {
     expect(copy.id).not.toBe(rhythm.id);
     expect(await run('read_material', { id: rhythm.id })).toEqual(rhythm);
     expect(await run('read_material', { id: copy.id })).toMatchObject({ title: 'Alternate' });
+  });
+
+  it('pins a metronome alone, restores it from backup and detaches without leaving a click', async () => {
+    const { run, read } = harness();
+    const pulse = await run<Material>('create_material', {
+      requestId: 'pattern', definition: { kind: 'metronome', title: 'Triplets', note: 'eighth-triplet', sound: 'synth' },
+    });
+    const saved = await run('create_exercise', {
+      requestId: 'with-click', definition: { title: 'Time' }, materials: [{ id: pulse.id, revision: pulse.revision }],
+    });
+    expect(saved).toMatchObject({ metronome: pulse, click: true, views: [] });
+    const restored = parseBackup(serializeBackup(read()), createInitialPracticeData());
+    if (!restored.ok) throw new Error(restored.error);
+    expect(JSON.stringify(restored.data.studies)).toContain('eighth-triplet');
+    const empty = await run('edit_exercise', {
+      id: saved.id, expectedRevision: saved.revision, definition: { metronome: null },
+    });
+    expect(empty.click).toBe(false);
+    expect(empty.metronome).toBeUndefined();
   });
 
   it('accepts a catalog icon, clears it on request and rejects arbitrary text', async () => {

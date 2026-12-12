@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   STUDIO_ACCENT_INTERVALS,
   STUDIO_METERS,
@@ -6,6 +6,7 @@ import {
   studioTempoNote,
   withStudioAccent,
   withStudioPulseState,
+  type StudioAccent,
   type StudioPulse,
   type StudioMetronomePattern,
   type StudioNote,
@@ -48,6 +49,53 @@ interface StudioPulseEditorProps {
 
 export function StudioPulseEditor({ pattern, pulses, activeTick, meta, onChange }: StudioPulseEditorProps) {
   const { t } = useI18n();
+  return <PulseControls
+    pulses={pulses} activeTick={activeTick} meta={meta}
+    onPulse={(tick, state) => onChange(withStudioPulseState(pattern, tick, state))}
+    note={pattern.note}
+    onNote={note => { if (note !== 'beat') onChange({ ...pattern, note, overrides: {} }); }}
+    accent={pattern.accent}
+    onAccent={accent => { if (accent !== 'group') onChange(withStudioAccent(pattern, accent)); }}
+    settings={<label>
+      {t('metronome.meter')}
+      <select value={pattern.meter} onChange={(event) => {
+        const meter = STUDIO_METERS.find((item) => item === event.target.value);
+        if (!meter) return;
+        const note = pattern.note === studioTempoNote(pattern.meter) ? studioTempoNote(meter) : pattern.note;
+        onChange({ ...pattern, meter, note, overrides: {} });
+      }}>
+        {STUDIO_METERS.map((meter) => <option key={meter}>{meter}</option>)}
+      </select>
+    </label>}
+  />;
+}
+
+interface PulseControlsProps extends Pick<StudioPulseEditorProps, 'pulses' | 'activeTick' | 'meta'> {
+  note: StudioNote | 'beat';
+  accent: StudioAccent | 'group';
+  onNote: (note: StudioNote | 'beat') => void;
+  onAccent: (accent: StudioAccent | 'group') => void;
+  onPulse: (tick: number, state: StudioPulseState) => void;
+  settings: ReactNode;
+  followMeter?: boolean;
+  compact?: boolean;
+  disabled?: boolean;
+}
+
+/** Controlled pulse display. Both Studio and exercise playback provide the audio clock. */
+export function PulseControls({ pulses, activeTick, meta, note, accent, onNote, onAccent,
+  onPulse, settings, followMeter, compact, disabled }: PulseControlsProps) {
+  const { t } = useI18n();
+  const grid = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const row = grid.current;
+    if (!compact || !row || activeTick === undefined || row.scrollWidth <= row.clientWidth) return;
+    const selected = row.querySelector<HTMLButtonElement>('[data-current="true"]');
+    if (!selected) return;
+    const viewport = row.getBoundingClientRect();
+    const active = selected.getBoundingClientRect();
+    if (active.left < viewport.left || active.right > viewport.right) row.scrollLeft += active.left - viewport.left;
+  }, [activeTick, compact]);
   const activeBeat = pulses.find(pulse => pulse.tick === activeTick)?.beatIndex;
   const groups = useMemo(() => {
     const byBeat: number[][] = [];
@@ -60,7 +108,7 @@ export function StudioPulseEditor({ pattern, pulses, activeTick, meta, onChange 
   return (
     <div className={styles.editor}>
       <div className={styles.pulseRow}>
-        <div role="group" aria-label={t('metronome.pulsePattern')} className={styles.grid}>
+        <div ref={grid} data-compact={compact || undefined} role="group" aria-label={t('metronome.pulsePattern')} className={styles.grid}>
           {groups.map((indices, beat) => (
             <div key={beat} data-pulse-group="" className={styles.group}>
               {indices.map((index) => {
@@ -79,7 +127,8 @@ export function StudioPulseEditor({ pattern, pulses, activeTick, meta, onChange 
                     aria-label={label}
                     aria-current={tick === activeTick ? 'step' : undefined}
                     title={label}
-                    onClick={() => onChange(withStudioPulseState(pattern, tick, NEXT_STATE[state]))}
+                    disabled={disabled}
+                    onClick={() => onPulse(tick, NEXT_STATE[state])}
                   >
                     <span className={styles.dot} aria-hidden="true" />
                   </button>
@@ -91,34 +140,28 @@ export function StudioPulseEditor({ pattern, pulses, activeTick, meta, onChange 
         {meta}
       </div>
 
-      <div className={styles.settings}>
-        <label>
-          {t('metronome.meter')}
-          <select value={pattern.meter} onChange={(event) => {
-            const meter = STUDIO_METERS.find((item) => item === event.target.value);
-            if (!meter) return;
-            const note = pattern.note === studioTempoNote(pattern.meter) ? studioTempoNote(meter) : pattern.note;
-            onChange({ ...pattern, meter, note, overrides: {} });
-          }}>
-            {STUDIO_METERS.map((meter) => <option key={meter}>{meter}</option>)}
-          </select>
-        </label>
+      {!compact && <div className={styles.settings}>
+        {settings}
         <label>
           {t('metronome.noteValue')}
-          <select value={pattern.note} onChange={(event) => {
-            const note = STUDIO_NOTES.find((item) => item === event.target.value);
-            if (note) onChange({ ...pattern, note, overrides: {} });
+          <select value={note} disabled={disabled} onChange={(event) => {
+            const value = event.target.value;
+            const item = value === 'beat' ? 'beat' : STUDIO_NOTES.find(n => n === value);
+            if (item) onNote(item);
           }}>
-            {STUDIO_NOTES.map((note) => <option key={note} value={note}>{t(NOTE_LABELS[note])}</option>)}
+            {followMeter && <option value="beat">{t('study.meterPulse')}</option>}
+            {STUDIO_NOTES.map((n) => <option key={n} value={n}>{t(NOTE_LABELS[n])}</option>)}
           </select>
         </label>
         <label>
           {t('metronome.accentPattern')}
-          <select value={pattern.accent} onChange={(event) => {
+          <select value={accent} disabled={disabled} onChange={(event) => {
             const raw = event.target.value;
-            const accent = raw === 'bar' || raw === 'none' ? raw : STUDIO_ACCENT_INTERVALS.find((n) => String(n) === raw);
-            if (accent !== undefined) onChange(withStudioAccent(pattern, accent));
+            const item = raw === 'bar' || raw === 'none' || raw === 'group' ? raw
+              : STUDIO_ACCENT_INTERVALS.find((n) => String(n) === raw);
+            if (item !== undefined) onAccent(item);
           }}>
+            {followMeter && <option value="group">{t('study.groupAccent')}</option>}
             <option value="bar">{t('metronome.barAccent')}</option>
             <option value="none">{t('metronome.noAccent')}</option>
             {STUDIO_ACCENT_INTERVALS.map((n) => (
@@ -128,7 +171,7 @@ export function StudioPulseEditor({ pattern, pulses, activeTick, meta, onChange 
             ))}
           </select>
         </label>
-      </div>
+      </div>}
     </div>
   );
 }

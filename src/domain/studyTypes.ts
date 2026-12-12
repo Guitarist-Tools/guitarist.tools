@@ -2,8 +2,10 @@ import type { AdvancedHeatmapSettings } from './advancedHeatmap';
 import type { ChordSequence } from './chordSequence';
 import type { InstrumentFamily } from './modes/types';
 import type { StudyIcon } from './studyIcons';
+import type { StudioAccent, StudioNote, StudioPulseState } from './studioMetronome';
 import type { TabBar } from './tabModel';
 import type { GuitarTuningConfig } from './tuning';
+import type { MetronomeSound } from './types';
 
 // Binary subdivisions through 1/256, triplets, quintuplets and septuplets.
 export const WHOLE = 26880;
@@ -56,6 +58,15 @@ export interface ScaleMaterial extends MaterialHeader {
   kind: 'scale';
   settings: AdvancedHeatmapSettings;
 }
+export interface MetronomeMaterial extends MaterialHeader {
+  kind: 'metronome';
+  /** Follow the written denominator, or keep a fixed note value across barlines. */
+  note: StudioNote | 'beat';
+  accent: StudioAccent | 'group';
+  sound: MetronomeSound;
+  /** Local Studio ticks by written meter, so editing 7/8 leaves 4/4 intact. */
+  overrides: Record<string, Record<number, StudioPulseState>>;
+}
 export interface TabMaterial extends MaterialHeader {
   kind: 'tab';
   tuning: GuitarTuningConfig;
@@ -64,7 +75,7 @@ export interface TabMaterial extends MaterialHeader {
   bars: TabBar[];
   source?: { id: string; trackId?: string; from: number; to: number; updatedAt: string };
 }
-export type Material = RhythmMaterial | HarmonyMaterial | MelodyMaterial | ScaleMaterial | TabMaterial;
+export type Material = RhythmMaterial | HarmonyMaterial | MelodyMaterial | ScaleMaterial | TabMaterial | MetronomeMaterial;
 export type View = 'chart' | 'grid' | 'fretboard' | 'tab';
 
 /** Pins carry the selected material snapshot so routines remain portable when detached. */
@@ -98,6 +109,7 @@ export interface Study extends DocumentHeader {
   melody?: MelodyMaterial;
   scale?: ScaleMaterial;
   tab?: TabMaterial;
+  metronome?: MetronomeMaterial;
 }
 export interface StudyRevision {
   id: string;

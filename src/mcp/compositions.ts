@@ -1,10 +1,11 @@
 import { DEFAULT_ADVANCED_HEATMAP } from '../domain/advancedHeatmap';
 import { hiddenExerciseIds } from '../domain/exerciseLibrary';
 import {
-  duplicateStudy, fromSequence, getMaterials, getStudies, materialHeader, mergeStudies, newStudy,
+  duplicateStudy, fromSequence, getMaterials, getStudies, makeMetronome, materialHeader, mergeStudies, newStudy,
   reviseStudy, validateMaterial, validateStudy,
   type Material, type Study, type TabMaterial,
 } from '../domain/studies';
+import { moduleKinds, moduleViews, newBlankStudy } from '../domain/studyModules';
 import { copyExcerpt } from '../domain/studyTab';
 import { refreshStudyWorkouts } from '../domain/studyWorkouts';
 import { inferTuningInstrument } from '../domain/tuning';
@@ -22,6 +23,7 @@ const materialFields = {
   melody: ['mode', 'values'],
   harmony: ['sequence', 'sequenceId', 'durations', 'source'],
   scale: ['settings'],
+  metronome: ['note', 'accent', 'sound', 'overrides'],
   tab: ['tuning', 'capo', 'bpm', 'bars', 'source'],
 } as const;
 const kinds = Object.keys(materialFields) as Material['kind'][];
@@ -107,7 +109,7 @@ function deepEqualJson(a: unknown, b: unknown): boolean {
 function buildMaterial(context: ToolContext, input: Fields, base?: Material): Material {
   const kind = base?.kind ?? input.kind;
   if (!kinds.some((key) => key === kind) || (input.kind !== undefined && input.kind !== kind)) {
-    throw new McpToolError('Choose a material kind from rhythm, harmony, melody, scale or tab.');
+    throw new McpToolError('Choose a material kind from rhythm, harmony, melody, scale, tab or metronome.');
   }
   const name = kind as Material['kind'];
   assertArgumentKeys(input, [...headerKeys, ...materialFields[name]]);
@@ -122,6 +124,7 @@ function buildMaterial(context: ToolContext, input: Fields, base?: Material): Ma
     fields.settings = { ...defaults, ...settings };
   }
   let original = base;
+  if (name === 'metronome' && !base) original = makeMetronome(instrument, '', context.data.metronomeSound);
   if (sequenceId !== undefined) {
     if (fields.sequence !== undefined) throw new McpToolError('Supply sequenceId or sequence.');
     const sequence = context.data.chordSequences.find((item) => item.id === sequenceId);
@@ -169,7 +172,7 @@ async function draft(
     if (prior && prior.kind !== material.kind) throw new McpToolError('A material cannot change kind.');
     return { ...material, id };
   }
-  const defaults = newStudy(instrument, id);
+  const defaults = newBlankStudy(instrument, id);
   const tuning = context.data.guitarTuning;
   if (inferTuningInstrument(tuning) === instrument) {
     defaults.tuning = tuning;
@@ -211,7 +214,16 @@ async function draft(
     const current = fields.tuning as Study['tuning'];
     if (Array.isArray(current.midiNotes)) fields.strings = current.midiNotes.map((_, i) => i + 1);
   }
+  if (Object.hasOwn(fields, 'metronome') && !!fields.metronome !== !!base.metronome) {
+    fields.click ??= !!fields.metronome;
+  }
   const study = { ...base, ...fields, id, revision: base.revision };
+  if (!fields.views && !base.views.length) {
+    study.views = [...new Set(moduleKinds.flatMap(kind => {
+      const view = moduleViews[kind];
+      return view && study[kind] ? [view] : [];
+    }))];
+  }
   if (!validateStudy(study)) throw new McpToolError('Invalid exercise. Check title, tuning, meters, durations, display and playback fields.');
   return study;
 }

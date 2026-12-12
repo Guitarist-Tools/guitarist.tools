@@ -27,6 +27,19 @@
     gap: var(--space-2);
   }
 
+  .grid[data-compact] {
+    max-inline-size: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: thin;
+  }
+
+  .grid[data-compact] .group {
+    flex: none;
+    flex-wrap: nowrap;
+    max-inline-size: none;
+  }
+
   .group {
     padding: 0.125rem;
     border: 1px solid var(--border-subtle);

@@ -1,4 +1,5 @@
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
+import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 
 export const GITHUB_RELEASES_API_URL =
   'https://api.github.com/repos/Guitarist-Tools/guitarist.tools/releases/latest';
@@ -186,11 +187,12 @@ export function readPreviewUpdateOverride(): AppReleaseInfo | null {
   }
 }
 
-/** Opens the official GitHub Release download page in the OS browser (Desktop) or a new tab (Web). */
+/** Opens the official GitHub Release download page in the OS browser (Desktop) or a new tab (Mobile/Web). */
 export async function openReleaseDownloadUrl(url: string): Promise<void> {
   const safeUrl = isAllowedReleaseUrl(url) ? url.trim() : GITHUB_RELEASES_PAGE_URL;
+  const { isMobileNativeApp } = getRuntimeCapabilities();
 
-  if (isTauriRuntime()) {
+  if (isTauriRuntime() && !isMobileNativeApp) {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       await invoke('open_release_url', { url: safeUrl });

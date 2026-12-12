@@ -8,8 +8,11 @@ export const DEFAULT_T3K_PUBLISHABLE_KEY =
 
 const STORAGE_WEB_CONFIG = 'gt_t3k_web_config';
 const STORAGE_WEB_TOKENS = 'gt_t3k_web_tokens';
+const STORAGE_WEB_PENDING_STATE = 'gt_t3k_oauth_pending_state';
 const OAUTH_CHANNEL = 'gt_t3k_oauth';
 const REFRESH_MARGIN_MS = 60_000;
+const WEB_OAUTH_TIMEOUT_MS = 180_000;
+const PENDING_STATE_TTL_MS = 300_000;
 
 let activeWebAuthCancel: (() => void) | null = null;
 let refreshInFlight: Promise<WebTokens> | null = null;
@@ -271,16 +274,60 @@ function readWebConfig(): T3kConfig {
 }
 
 function writeWebConfig(cfg: T3kConfig): T3kConfig {
+  const defaultRedirect = defaultWebRedirectUri();
   const clean: T3kConfig = {
     publishableKey: cfg.publishableKey.trim() || DEFAULT_T3K_PUBLISHABLE_KEY,
-    redirectUri: cfg.redirectUri.trim() || defaultWebRedirectUri(),
+    redirectUri: cfg.redirectUri.trim() || defaultRedirect,
   };
   try {
-    window.localStorage.setItem(STORAGE_WEB_CONFIG, JSON.stringify(clean));
+    if (
+      clean.publishableKey === DEFAULT_T3K_PUBLISHABLE_KEY &&
+      clean.redirectUri === defaultRedirect
+    ) {
+      window.localStorage.removeItem(STORAGE_WEB_CONFIG);
+    } else {
+      window.localStorage.setItem(STORAGE_WEB_CONFIG, JSON.stringify(clean));
+    }
   } catch {
     // Ignore storage quota errors
   }
   return clean;
+}
+
+function writePendingOAuthState(state: string): void {
+  try {
+    window.localStorage.setItem(
+      STORAGE_WEB_PENDING_STATE,
+      JSON.stringify({ state, ts: Date.now() }),
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearPendingOAuthState(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_WEB_PENDING_STATE);
+  } catch {
+    // Ignore
+  }
+}
+
+function matchesPendingOAuthState(state: string | null): boolean {
+  if (!state) return false;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_WEB_PENDING_STATE);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as { state?: unknown; ts?: unknown };
+    if (typeof parsed.state !== 'string' || typeof parsed.ts !== 'number') return false;
+    if (Date.now() - parsed.ts > PENDING_STATE_TTL_MS) {
+      clearPendingOAuthState();
+      return false;
+    }
+    return parsed.state === state;
+  } catch {
+    return false;
+  }
 }
 
 function readWebTokens(): WebTokens | null {
@@ -318,7 +365,10 @@ export function handleWebOAuthCallbackIfPresent(): boolean {
   const params = new URLSearchParams(window.location.search);
   const hasOAuth = params.has('code') || params.has('error') || params.get('canceled') === 'true';
   if (!hasOAuth) return false;
-  const isPopup = window.name === OAUTH_CHANNEL || Boolean(window.opener);
+  const isPopup =
+    window.name === OAUTH_CHANNEL ||
+    Boolean(window.opener) ||
+    matchesPendingOAuthState(params.get('state'));
   if (!isPopup) return false;
 
   const payload = {
@@ -494,12 +544,16 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
   url.searchParams.set('state', state);
   for (const [k, v] of Object.entries(extra)) url.searchParams.set(k, v);
 
+  writePendingOAuthState(state);
   const popup = window.open(
     url.toString(),
     OAUTH_CHANNEL,
     'width=520,height=720,resizable=yes,scrollbars=yes',
   );
-  if (!popup) throw new Error('Popup blocked — allow popups for this site to sign in to TONE3000.');
+  if (!popup) {
+    clearPendingOAuthState();
+    throw new Error('Popup blocked — allow popups for this site to sign in to TONE3000.');
+  }
 
   const callback = await new Promise<{
     code: string | null;
@@ -515,6 +569,8 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
       window.removeEventListener('message', onMsg);
       bc?.close();
       window.clearInterval(pollClosed);
+      window.clearTimeout(timeoutId);
+      clearPendingOAuthState();
       if (activeWebAuthCancel === cancelFn) {
         activeWebAuthCancel = null;
       }
@@ -551,6 +607,17 @@ async function runWebOAuthPopup(extra: Record<string, string> = {}): Promise<{ u
     };
     window.addEventListener('message', onMsg);
     if (bc) bc.onmessage = (ev) => handlePayload(ev.data);
+    const timeoutId = window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        popup.close();
+      } catch {
+        // Ignore cross-origin close errors
+      }
+      reject(new Error('TONE3000 sign-in timed out. Check the pop-up window or API Settings and try again.'));
+    }, WEB_OAUTH_TIMEOUT_MS);
     const pollClosed = window.setInterval(() => {
       if (!settled && popup.closed) {
         settled = true;

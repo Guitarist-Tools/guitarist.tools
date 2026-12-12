@@ -12,6 +12,7 @@ import {
   downloadT3kModelBytes,
   formatCompactCount,
   formatGearBadge,
+  handleWebOAuthCallbackIfPresent,
   isToneFullRig,
   isToneIr,
   normalizeModel,
@@ -20,6 +21,7 @@ import {
   resolveValidatedT3kUrl,
   tone3000SavedIrId,
   tone3000SavedNamId,
+  updateT3kConfig,
 } from './tone3000Client';
 
 describe('tone3000Client', () => {
@@ -193,6 +195,75 @@ describe('tone3000Client', () => {
         tags: ['overdrive'],
       }),
     ).toBe('riff');
+  });
+
+  it('clears persisted web config when reset to defaults and relays COOP-detached OAuth callbacks via pending state', async () => {
+    const storage = new Map<string, string>();
+    const posted: unknown[] = [];
+    const closeSpy = vi.fn();
+    const replaceStateSpy = vi.fn();
+
+    class FakeBroadcastChannel {
+      postMessage(data: unknown) {
+        posted.push(data);
+      }
+      close() {}
+    }
+
+    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+    vi.stubGlobal('window', {
+      location: {
+        origin: 'https://guitarist.tools',
+        pathname: '/app.html',
+        search: '?code=abc123&state=pending-state-xyz',
+        hash: '',
+        href: 'https://guitarist.tools/app.html?code=abc123&state=pending-state-xyz',
+      },
+      name: '',
+      opener: null,
+      history: { replaceState: replaceStateSpy },
+      close: closeSpy,
+      localStorage: {
+        getItem: (k: string) => storage.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storage.set(k, v);
+        },
+        removeItem: (k: string) => {
+          storage.delete(k);
+        },
+      },
+    });
+
+    // Saving custom config writes to storage; resetting to defaults removes stale override
+    await updateT3kConfig({
+      publishableKey: 't3k_pub_custom_override',
+      redirectUri: 'https://guitarist.tools/app.html',
+    });
+    expect(storage.has('gt_t3k_web_config')).toBe(true);
+
+    await updateT3kConfig({
+      publishableKey: DEFAULT_T3K_PUBLISHABLE_KEY,
+      redirectUri: 'https://guitarist.tools/app.html',
+    });
+    expect(storage.has('gt_t3k_web_config')).toBe(false);
+
+    // Without matching pending state (and no opener/name), callback is ignored
+    expect(handleWebOAuthCallbackIfPresent()).toBe(false);
+
+    // With matching pending state (e.g. COOP cleared window.opener & window.name), callback relays cleanly
+    storage.set(
+      'gt_t3k_oauth_pending_state',
+      JSON.stringify({ state: 'pending-state-xyz', ts: Date.now() }),
+    );
+    expect(handleWebOAuthCallbackIfPresent()).toBe(true);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({
+      type: 'gt_t3k_oauth_callback',
+      code: 'abc123',
+      state: 'pending-state-xyz',
+    });
+    expect(replaceStateSpy).toHaveBeenCalledOnce();
+    expect(closeSpy).toHaveBeenCalledOnce();
   });
 
   afterEach(() => {

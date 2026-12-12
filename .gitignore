@@ -24,6 +24,7 @@ crates/rig-core/Cargo.lock
 crates/rig-session/Cargo.lock
 src-tauri/gen/schemas/windows-schema.json
 src-tauri/appimage-libs/
+src-tauri/appimage-gst-plugins/
 src-tauri/sidecars/*
 !src-tauri/sidecars/.gitkeep
 src-tauri/tracks-engine/.venv

@@ -1,6 +1,16 @@
 mod audio;
 mod audio_decode;
 mod dropped_files;
+#[cfg(any(
+    test,
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    )
+))]
+mod host_env;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod jam;
 #[cfg(any(test, target_os = "linux"))]
@@ -243,23 +253,31 @@ fn open_url_in_system_browser(url: &str) -> Result<(), String> {
         not(target_os = "ios"),
         not(target_os = "android")
     ))]
-    let status = std::process::Command::new("xdg-open")
-        .arg(safe_url)
-        .status();
+    {
+        host_env::open_linux_target(std::ffi::OsStr::new(safe_url), false)
+    }
 
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    let status: std::io::Result<std::process::ExitStatus> = {
-        let _ = safe_url;
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "External browser launch is handled by the mobile OS webview",
-        ))
-    };
+    #[cfg(not(all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    )))]
+    {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let status: std::io::Result<std::process::ExitStatus> = {
+            let _ = safe_url;
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "External browser launch is handled by the mobile OS webview",
+            ))
+        };
 
-    match status {
-        Ok(exit) if exit.success() => Ok(()),
-        Ok(exit) => Err(format!("System browser exited with status {exit}")),
-        Err(err) => Err(format!("Could not launch system browser: {err}")),
+        match status {
+            Ok(exit) if exit.success() => Ok(()),
+            Ok(exit) => Err(format!("System browser exited with status {exit}")),
+            Err(err) => Err(format!("Could not launch system browser: {err}")),
+        }
     }
 }
 
@@ -967,6 +985,8 @@ const fn configure_webkit_rendering() {}
 )]
 pub fn run() {
     configure_webkit_rendering();
+    #[cfg(target_os = "linux")]
+    host_env::configure_linux_appimage_gstreamer();
 
     let core_audio_engine = Arc::new(CoreAudioEngine::new());
     let core_audio_engine_for_exit = Arc::clone(&core_audio_engine);

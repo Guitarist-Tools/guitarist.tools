@@ -435,7 +435,9 @@ export function Tone3000Modal({
     setAuthBusy(true);
     setAuthError(null);
     try {
-      await updateT3kConfig(config);
+      if (showSettings) {
+        await updateT3kConfig(config);
+      }
       const u = await signInT3k();
       if (!openRef.current) return;
       setUser(u);
@@ -458,7 +460,9 @@ export function Tone3000Modal({
     setAuthBusy(true);
     setAuthError(null);
     try {
-      await updateT3kConfig(config);
+      if (showSettings) {
+        await updateT3kConfig(config);
+      }
       const res = await selectToneInBrowserT3k(format);
       if (!openRef.current) return;
       setUser(res.user);

@@ -10,7 +10,7 @@ import styles from './UpdateBanner.module.css';
  */
 export function UpdateBanner() {
   const { t } = useI18n();
-  const { isDesktopApp } = getRuntimeCapabilities();
+  const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
   const { currentVersion, availableRelease, isBannerVisible, dismissBanner } = useAppUpdates();
 
   if (!isBannerVisible || !availableRelease) return null;
@@ -26,17 +26,31 @@ export function UpdateBanner() {
     <div className={styles.banner} role="status" aria-live="polite">
       <div className={styles.inner}>
         <div className={styles.messageGroup}>
-          <span className={`material-symbols-outlined ${styles.icon}`} aria-hidden="true">
-            system_update_alt
+          <span className={styles.iconBadge} aria-hidden="true">
+            <span className="material-symbols-outlined">system_update_alt</span>
           </span>
-          <span className={styles.label}>{t('updates.banner.title')}</span>
-          <span className={`${styles.versionPill} mono-tabular`}>
-            {currentTag} → {nextTag}
-          </span>
+          <div className={styles.textGroup}>
+            <span className={styles.label}>{t('updates.banner.title')}</span>
+            <span className={`${styles.versionPill} mono-tabular`}>
+              {currentTag} → {nextTag}
+            </span>
+          </div>
         </div>
 
         <div className={styles.actions}>
-          {isDesktopApp ? (
+          {isMobileNativeApp ? (
+            <button
+              type="button"
+              className={styles.primaryBtn}
+              aria-label={`${t('updates.banner.releaseNotes')} ${nextTag}`}
+              onClick={handleOpenRelease}
+            >
+              <span>{t('updates.banner.releaseNotes')}</span>
+              <span className="material-symbols-outlined" aria-hidden="true">
+                open_in_new
+              </span>
+            </button>
+          ) : isDesktopApp ? (
             <button type="button" className={styles.primaryBtn} onClick={handleOpenRelease}>
               <span className="material-symbols-outlined" aria-hidden="true">
                 download
@@ -55,8 +69,13 @@ export function UpdateBanner() {
                 </span>
                 <span>{t('updates.banner.reload')}</span>
               </button>
-              <button type="button" className={styles.secondaryBtn} onClick={handleOpenRelease}>
-                <span>{t('updates.banner.releaseNotes')}</span>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                aria-label={t('updates.banner.releaseNotes')}
+                onClick={handleOpenRelease}
+              >
+                <span className={styles.secondaryLabel}>{t('updates.banner.releaseNotes')}</span>
                 <span className="material-symbols-outlined" aria-hidden="true">
                   open_in_new
                 </span>

@@ -1,4 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useBarSelection } from './useBarSelection';
+import type { StudyRange } from '../../domain/studyTimeline';
 import type { TabMaterial } from '../../domain/studies';
 import { computeBarColumnGeometry, computeCompactMeasureWidthPx, packBarsIntoFixedSystems } from '../../domain/tabSheetLayout';
 import { formatTuningSummary, getTuningStringLabels } from '../../domain/tuning';
@@ -11,7 +13,8 @@ interface Props {
   tab: TabMaterial;
   bar: number;
   step: number;
-  onSelect?: (bar: number) => void;
+  range?: StudyRange;
+  onRange?: (range: StudyRange) => void;
 }
 
 const ROW = 24;
@@ -57,9 +60,10 @@ const Staff = memo(function Staff({ tab, bar, width, fingering }: StaffProps) {
   </>;
 });
 
-export function CompactTab({ tab, bar, step, onSelect }: Props) {
+export function CompactTab({ tab, bar, step, range, onRange }: Props) {
   const { t } = useI18n();
   const sheet = useRef<HTMLDivElement>(null);
+  const { handlers } = useBarSelection(sheet, range, onRange);
   const current = useRef<HTMLButtonElement>(null);
   const [width, setWidth] = useState(0);
   const [showFingers, setShowFingers] = useState(true);
@@ -82,11 +86,22 @@ export function CompactTab({ tab, bar, step, onSelect }: Props) {
 
   useLayoutEffect(() => {
     const node = sheet.current!;
-    const measure = () => setWidth(node.clientWidth);
+    // Controls, headers and optional views wrap independently of viewport width.
+    // Use the actual space left above the mobile navigation or safe area.
+    const measure = () => {
+      setWidth(node.clientWidth);
+      const bottom = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 12;
+      const top = node.getBoundingClientRect().top;
+      node.style.setProperty('--score-space', Math.floor(window.innerHeight - Math.max(0, top) - bottom - 2) + 'px');
+    };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
+    for (let parent: HTMLElement | null = node; parent; parent = parent.parentElement) observer.observe(parent);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
   }, []);
 
   // Follow the cursor inside the score only. Never move page controls out of reach.
@@ -114,7 +129,7 @@ export function CompactTab({ tab, bar, step, onSelect }: Props) {
       </label>}
       {overflows && <span>{t('study.scrollTab')} ↔</span>}
     </div>
-    <div className={styles.sheet} ref={sheet} tabIndex={onSelect ? undefined : 0}>
+    <div className={styles.sheet} ref={sheet} tabIndex={onRange ? undefined : 0}>
       <div className={styles.score} style={{ paddingInline: INSET }}>
         {systems.map(system => <div className={styles.system} key={system.startOffset}>
           <span className={styles.labels} style={{ width: GUTTER }} aria-hidden>
@@ -128,11 +143,11 @@ export function CompactTab({ tab, bar, step, onSelect }: Props) {
             const center = geo?.centers[step];
             return <button key={index} type="button" className={styles.measure} data-end={index === tab.bars.length - 1}
               ref={active ? current : undefined} style={{ width: size }}
-              aria-current={active || undefined} disabled={!onSelect} onClick={() => onSelect?.(index)}>
+              aria-current={active || undefined} disabled={!onRange} {...handlers(index)}>
               <span className={styles.heading}>
                 <b>{t('callResp.barLabel', { n: measure.barNumber ?? index + 1 })}</b>
                 {(!measure.section || measure.beats) && <> · {measure.beats ?? 4}/{measure.beatType ?? 4}</>}
-                {measure.bpm && ' · ♩ ' + measure.bpm}
+                {measure.bpm && ' · ♩ = ' + measure.bpm + ' BPM'}
                 {measure.section && ' · ' + measure.section}
               </span>
               {center !== undefined && <mark style={{ left: center, width: Math.max(15, geo!.widths[step]!) }} />}

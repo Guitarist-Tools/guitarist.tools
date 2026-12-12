@@ -47,6 +47,7 @@ export const es: TranslationDictionary = {
   'study.pickedBar': "Púa alternada",
   'study.legatoBar': "Ligados ascendentes y descendentes",
   'study.legatoCue': "Pulsa cada nota en el primer compás. En el segundo, pulsa solo la primera nota de cada cuerda. Mantén el mismo volumen y ritmo.",
+  'study.clearRange': "Borrar selección",
   'study.scrollTab': "Desplázate hacia los lados para ver el compás completo",
   'common.loading': 'Cargando…',
   'common.cancel': 'Cancelar',

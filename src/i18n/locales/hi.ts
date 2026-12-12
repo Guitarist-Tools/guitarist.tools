@@ -47,6 +47,7 @@ export const hi: TranslationDictionary = {
   'study.pickedBar': "बारी-बारी से पिकिंग",
   'study.legatoBar': "हैमर-ऑन और पुल-ऑफ़",
   'study.legatoCue': "पहले बार में हर स्वर पिक करें। दूसरे में हर तार का केवल पहला स्वर पिक करें। पहले बार की आवाज़ और लय बनाए रखें।",
+  'study.clearRange': "चयन हटाएँ",
   'study.scrollTab': "पूरा बार देखने के लिए दाएँ-बाएँ स्क्रॉल करें",
   'common.loading': 'लोड हो रहा है…',
   'common.cancel': 'रद्द करें',

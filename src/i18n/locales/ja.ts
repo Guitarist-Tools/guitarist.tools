@@ -47,6 +47,7 @@ export const ja: TranslationDictionary = {
   'study.pickedBar': "オルタネイトピッキング",
   'study.legatoBar': "ハンマリングとプリング",
   'study.legatoCue': "1小節目はすべての音を弾き、2小節目は各弦の最初の音だけを弾きます。音量とタイミングをそろえましょう。",
+  'study.clearRange': "選択を解除",
   'study.scrollTab': "横にスクロールして小節全体を表示",
   'common.loading': '読み込み中…',
   'common.cancel': 'キャンセル',

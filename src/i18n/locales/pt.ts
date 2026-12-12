@@ -47,6 +47,7 @@ export const pt: TranslationDictionary = {
   'study.pickedBar': "Palhetada alternada",
   'study.legatoBar': "Hammer-ons e pull-offs",
   'study.legatoCue': "No primeiro compasso, palhete cada nota. No segundo, palhete só a primeira nota de cada corda. Mantenha o mesmo volume e ritmo.",
+  'study.clearRange': "Limpar seleção",
   'study.scrollTab': "Role para o lado para ver o compasso inteiro",
   'common.loading': 'Carregando…',
   'common.cancel': 'Cancelar',

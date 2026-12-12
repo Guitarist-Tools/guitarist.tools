@@ -47,6 +47,7 @@ export const ko: TranslationDictionary = {
   'study.pickedBar': "얼터네이트 피킹",
   'study.legatoBar': "해머링온과 풀링오프",
   'study.legatoCue': "첫 마디에서는 모든 음을, 둘째 마디에서는 각 줄의 첫 음만 피킹하세요. 두 마디의 음량과 타이밍을 맞추세요.",
+  'study.clearRange': "선택 해제",
   'study.scrollTab': "좌우로 스크롤하여 마디 전체 보기",
   'common.loading': '불러오는 중…',
   'common.cancel': '취소',

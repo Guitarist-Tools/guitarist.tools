@@ -47,6 +47,7 @@ export const zh: TranslationDictionary = {
   'study.pickedBar': "交替拨弦",
   'study.legatoBar': "击弦和勾弦",
   'study.legatoCue': "第 1 小节每个音都拨弦。第 2 小节每根弦只拨第一个音，保持音量和节奏与第 1 小节一致。",
+  'study.clearRange': "清除选择",
   'study.scrollTab': "横向滚动查看完整小节",
   'common.loading': '加载中…',
   'common.cancel': '取消',

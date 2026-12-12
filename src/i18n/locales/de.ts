@@ -47,6 +47,7 @@ export const de: TranslationDictionary = {
   'study.pickedBar': "Wechselschlag",
   'study.legatoBar': "Hammer-ons und Pull-offs",
   'study.legatoCue': "Schlage in Takt 1 jeden Ton an, in Takt 2 nur den ersten Ton jeder Saite. Halte Lautstärke und Timing in beiden Takten gleich.",
+  'study.clearRange': "Auswahl aufheben",
   'study.scrollTab': "Seitlich scrollen für den ganzen Takt",
   'common.loading': 'Wird geladen…',
   'common.cancel': 'Abbrechen',

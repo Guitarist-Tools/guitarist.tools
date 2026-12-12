@@ -47,6 +47,7 @@ export const fr: TranslationDictionary = {
   'study.pickedBar': "Aller-retour",
   'study.legatoBar': "Hammer-ons et pull-offs",
   'study.legatoCue': "Attaque chaque note à la première mesure, puis seulement la première note de chaque corde à la deuxième. Garde le même volume et le même rythme.",
+  'study.clearRange': "Effacer la sélection",
   'study.scrollTab': "Fais défiler horizontalement pour voir toute la mesure",
   'common.loading': 'Chargement…',
   'common.cancel': 'Annuler',

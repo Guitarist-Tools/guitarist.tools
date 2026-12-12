@@ -47,6 +47,7 @@ export const ru: TranslationDictionary = {
   'study.pickedBar': "Переменный штрих",
   'study.legatoBar': "Хаммеры и пулл-оффы",
   'study.legatoCue': "В первом такте извлекайте каждую ноту, во втором — только первую на каждой струне. Сохраните громкость и ритм первого такта.",
+  'study.clearRange': "Снять выделение",
   'study.scrollTab': "Прокрутите по горизонтали, чтобы увидеть весь такт",
   'common.loading': 'Загрузка…',
   'common.cancel': 'Отмена',

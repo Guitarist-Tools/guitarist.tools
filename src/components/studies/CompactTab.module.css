@@ -22,7 +22,7 @@
 
   .sheet {
     position: relative;
-    max-height: min(64dvh, 48rem);
+    max-height: max(min(17rem, 72dvh), var(--score-space, 100dvh));
     overflow: auto;
     overscroll-behavior-inline: contain;
   }
@@ -60,6 +60,11 @@
   .measure:enabled { cursor: pointer; }
   .measure:enabled:hover, .measure[aria-current] {
     --paper: color-mix(in oklab, var(--accent-primary) 7%, var(--surface-panel));
+  }
+  .measure[aria-pressed=true] {
+    --paper: color-mix(in oklab, var(--accent-primary) 14%, var(--surface-panel));
+    border-block-end: 3px solid var(--accent-primary);
+    padding-bottom: 7px;
   }
   .measure[aria-current] { box-shadow: 0 2px var(--accent-primary) inset; }
   .measure:focus-visible { outline-offset: -2px; }

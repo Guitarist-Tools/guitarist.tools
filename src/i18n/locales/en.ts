@@ -51,6 +51,7 @@ export const en = {
   'study.pickedBar': "Alternate picking",
   'study.legatoBar': "Hammer-ons and pull-offs",
   'study.legatoCue': "Pick every note in bar 1. In bar 2, pick only the first note on each string. Match the volume and timing of the first bar.",
+  'study.clearRange': "Clear selection",
   'study.scrollTab': "Scroll sideways to see the full bar",
   'common.loading': 'Loading…',
   'common.cancel': 'Cancel',

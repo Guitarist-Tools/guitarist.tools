@@ -31,6 +31,13 @@
   .stack :is(input, select, textarea) { min-inline-size: 0; max-inline-size: 100%; color: var(--text-primary); }
   .stack input[type="number"] { inline-size: 5.1rem; }
   .stack input[type="checkbox"] { flex-shrink: 0; }
+  .stack .tempo {
+    flex-wrap: nowrap;
+    color: var(--text-primary);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+  }
+  .tempo span { font-size: var(--text-lg); }
   .stack label:has(input[type="checkbox"]) { cursor: pointer; min-block-size: var(--target-size); }
   .stack textarea { resize: vertical; }
   .stack details { border-block-start: 1px solid var(--border-subtle); }

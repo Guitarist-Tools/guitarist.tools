@@ -12,6 +12,7 @@ import { Fretboard } from '../fretboard/Fretboard';
 import { Button, Card } from '../ui/Primitives';
 import HarmonicReview from './HarmonicReview';
 import { ProgressionChart } from './ProgressionChart';
+import { StudyTempo } from './StudyTempo';
 import { CompactTab } from './CompactTab';
 import styles from './Study.module.css';
 
@@ -158,22 +159,23 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
   const markers = new Set<number>();
   let position = 0;
   for (const group of meter.groups) { markers.add(position); position += group; }
-  const changeRange = (next: StudyRange) => {
+  const changeRange = (next?: StudyRange) => {
     if (playing) finish();
     setRange(next);
   };
 
-  return <div className={styles.stack}>
+  return <div className={styles.stack} onKeyDown={event => {
+    if (bounded && event.key === 'Escape' && !event.defaultPrevented) {
+      event.stopPropagation();
+      changeRange();
+    }
+  }}>
     <Card className={longChart ? `${styles.stack} ${styles.progressionControls}` : styles.stack}>
       <div className={styles.row}>
         <Button variant="primary" icon={playing ? 'stop' : 'play_arrow'} onClick={playing ? finish : start}>
           {t(playing ? 'common.stop' : 'common.play')}
         </Button>
-        <label>{t('common.tempo')} · {study.beat.join('/')}
-          <input type="number" min={20} max={400} disabled={!!playing} value={tempo}
-            onChange={e => setOverride(e.currentTarget.valueAsNumber || 0)}
-            onBlur={() => setOverride(Math.max(20, Math.min(400, tempo)))} />
-        </label>
+        <StudyTempo beat={study.beat} value={tempo} disabled={!!playing} onChange={setOverride} />
         <label>{t('common.speed')}
           <select disabled={!!playing} value={speed} onChange={e => setSpeed(Number(e.target.value))}>
             {[25,50,60,70,75,80,90,100,110,125,150].map(pct => <option key={pct} value={pct}>{pct}%</option>)}
@@ -183,11 +185,13 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
         {tab && <div className={styles.range}>
           <label>{t('ramp.bars')}
             <input aria-label={`${t('ramp.bars')} · ${t('markers.from')}`} type="number" min={1} max={to+1} value={from+1}
-              onChange={e => changeRange({ from: Math.max(0,Math.min(to,Number(e.target.value)-1)), to })} />
+              onChange={e => changeRange({ from: Math.max(0,Math.min(to, Math.trunc(Number(e.target.value))-1)), to })} />
           </label>
           <span aria-hidden="true">–</span>
           <input aria-label={`${t('ramp.bars')} · ${t('markers.to')}`} type="number" min={from+1} max={tab.bars.length} value={to+1}
-            onChange={e => changeRange({ from, to: Math.max(from,Math.min(tab.bars.length-1,Number(e.target.value)-1)) })} />
+            onChange={e => changeRange({ from, to: Math.max(from,Math.min(tab.bars.length-1, Math.trunc(Number(e.target.value))-1)) })} />
+          {bounded && <Button size="sm" variant="ghost" icon="close" onClick={() => changeRange()}
+            aria-label={t('study.clearRange')} title={t('study.clearRange')} />}
         </div>}
         {study.harmony && !preview && <label><input type="checkbox" disabled={!!playing} checked={analysis}
           onChange={e => setAnalysis(e.target.checked)} />{t('study.heatmap')}</label>}
@@ -254,7 +258,7 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
         }} />
     </Card>}
     {study.views.includes('tab') && displayedTab && <CompactTab tab={displayedTab} bar={cursor?.bar ?? from} step={cursor?.step ?? -1}
-      onSelect={bar => changeRange({ from: bar, to: Math.max(bar, to) })} />}
+      range={bounded} onRange={changeRange} />}
     {!playing && summary && <HarmonicReview summary={summary} />}
   </div>;
 }

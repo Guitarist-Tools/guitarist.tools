@@ -48,6 +48,7 @@ export const bg: TranslationDictionary = {
   'study.pickedBar': "Редуващо перо",
   'study.legatoBar': "Хамър-он и пул-оф",
   'study.legatoCue': "В такт 1 свири всяка нота с перо. В такт 2 удряй само първата нота на всяка струна. Запази силата и ритъма на първия такт.",
+  'study.clearRange': "Изчистване на избора",
   'study.scrollTab': "Превърти настрани, за да видиш целия такт",
   'common.loading': 'Зареждане…',
   'common.cancel': 'Отказ',

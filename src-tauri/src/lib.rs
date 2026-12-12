@@ -253,7 +253,9 @@ fn open_url_in_system_browser(url: &str) -> Result<(), String> {
         not(target_os = "ios"),
         not(target_os = "android")
     ))]
-    return host_env::open_linux_target(std::ffi::OsStr::new(safe_url), false);
+    {
+        host_env::open_linux_target(std::ffi::OsStr::new(safe_url), false)
+    }
 
     #[cfg(not(all(
         unix,

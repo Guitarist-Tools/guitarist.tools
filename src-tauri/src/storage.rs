@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
@@ -272,8 +272,8 @@ pub fn reveal_path_in_os(path: &Path) -> Result<(), String> {
         } else {
             path
         };
-        return crate::host_env::open_linux_target(target.as_os_str(), false)
-            .map_err(|e| format!("Could not open file manager: {e}"));
+        crate::host_env::open_linux_target(target.as_os_str(), false)
+            .map_err(|e| format!("Could not open file manager: {e}"))
     }
 
     #[cfg(not(all(

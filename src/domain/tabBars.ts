@@ -1,5 +1,16 @@
 import type { TabBar, TabColumn } from './tabModel';
 
+/** Blank imported measures let notes ring across them. Explicit rests end the hold. */
+export function isBlankBar(bar: TabBar): boolean {
+  return bar.columns.every(column => !column.notes.length && !column.restDurationSteps);
+}
+
+export function previousNonBlankBar(bars: readonly TabBar[], before: number): number {
+  let index = before - 1;
+  while (index >= 0 && bars[index] && isBlankBar(bars[index]!)) index--;
+  return index;
+}
+
 /** Creates an empty playable guitar measure with cleanly indexed columns. */
 export function createEmptyBar(
   barIndex: number,

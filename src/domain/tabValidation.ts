@@ -1,6 +1,6 @@
 import type { TabBar, TabColumn, TabNote } from './tabModel';
 import type { TabSelectionRange } from './tabBuilder';
-import { reindexBars, splitRestSteps } from './tabBars';
+import { previousNonBlankBar, reindexBars, splitRestSteps } from './tabBars';
 import { rebarScore } from './tabMeter';
 
 export interface BarValidationResult {
@@ -220,7 +220,9 @@ function findPreviousNoteOnString(
   stepInBar: number,
   stringIndex: number,
 ): TabNote | null {
-  for (let b = barIndex; b >= Math.max(0, barIndex - 1); b -= 1) {
+  // A downbeat tie can follow any number of blank imported sustain measures.
+  const previous = stepInBar === 0 ? previousNonBlankBar(bars, barIndex) : barIndex - 1;
+  for (const b of [barIndex, previous]) {
     const bar = bars[b];
     if (!bar) continue;
     const startStep = b === barIndex ? stepInBar - 1 : bar.columns.length - 1;
@@ -228,7 +230,10 @@ function findPreviousNoteOnString(
       const col = bar.columns[s];
       if (!col) continue;
       const match = col.notes.find((n) => n.stringIndex === stringIndex);
-      if (match) return match;
+      if (match) {
+        if (b < barIndex - 1 && s + (match.durationSteps ?? 1) !== bar.stepsPerBar) return null;
+        return match;
+      }
     }
   }
   return null;

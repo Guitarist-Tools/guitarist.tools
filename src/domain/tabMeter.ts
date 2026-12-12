@@ -1,6 +1,6 @@
 import type { TabSelectionRange } from './tabBuilder';
 import type { TabBar, TabBeatType, TabColumn, TabNote } from './tabModel';
-import { createEmptyBar, reindexBars, splitRestSteps } from './tabBars';
+import { createEmptyBar, isBlankBar, previousNonBlankBar, reindexBars, splitRestSteps } from './tabBars';
 
 type BarRange = Pick<TabSelectionRange, 'startBar' | 'endBar'>;
 type Tracks = readonly (readonly TabBar[])[];
@@ -68,6 +68,37 @@ interface Event {
   scale: number;
 }
 
+function continuation({ stringIndex, fret, midiNote }: TabNote, durationSteps: number): TabNote {
+  return { stringIndex, fret, midiNote, durationSteps, tied: true };
+}
+
+// Playback carries voices ending on a barline through completely blank measures.
+// Make those holds explicit before new barlines and closing rests erase their meaning.
+function expandSustains(track: readonly TabBar[], start: number, end: number): TabBar[] {
+  const bars = [...track];
+  let previous = previousNonBlankBar(bars, start);
+  // Include the following measure for the outgoing tie check. It stays outside the edit.
+  for (let index = start; index <= end + 1 && index < bars.length; index++) {
+    const bar = bars[index]!;
+    if (!isBlankBar(bar)) {
+      previous = index;
+      continue;
+    }
+    const from = bars[previous];
+    if (!from) continue;
+    const notes = from.columns.flatMap(c => c.notes
+      .filter(note => c.stepInBar + (note.durationSteps ?? 1) === from.stepsPerBar)
+      .map(note => continuation(note, bar.stepsPerBar)));
+    if (notes.length) {
+      const columns = [...bar.columns];
+      columns[0] = { ...columns[0]!, notes };
+      bars[index] = { ...bar, columns };
+    }
+    previous = index;
+  }
+  return bars;
+}
+
 function timedEvents(
   bars: readonly TabBar[], start: number, end: number, grid: number, meter: Meter, repair: boolean,
 ) {
@@ -87,8 +118,10 @@ function timedEvents(
       const original = offset + column.stepInBar * scale;
       // Bar Arranger can repair a same-string overlap. A meter edit never moves
       // a valid polyphonic attack to the end of an unrelated sustained note.
-      if (repair) {
-        for (const note of notes) shift = Math.max(shift, (voiceEnds.get(note.stringIndex) ?? 0) - original);
+      for (const note of notes) {
+        const overlap = (voiceEnds.get(note.stringIndex) ?? 0) - original;
+        if (overlap > shift && !repair) return;
+        shift = Math.max(shift, overlap);
       }
       const at = original + shift;
       if (!Number.isSafeInteger(at) || at < 0 || (notes.length && rest)) return;
@@ -120,9 +153,8 @@ function writeEvents(bars: TabBar[], events: Event[], grid: number): boolean {
       if (column.restDurationSteps) return false;
       if (note) {
         if (column.notes.some(n => n.stringIndex === note.stringIndex)) return false;
-        const continuation = remaining !== duration;
-        column.notes.push(continuation
-          ? { stringIndex: note.stringIndex, fret: note.fret, midiNote: note.midiNote, durationSteps: part, tied: true }
+        column.notes.push(remaining !== duration
+          ? continuation(note, part)
           : { ...note, durationSteps: part });
       } else {
         if (column.notes.length) return false;
@@ -177,8 +209,7 @@ export function rebarScore(
   // Imported parts can end early. Supply silent measures up to the edited
   // downbeat instead of skipping that part or deleting another part's tail.
   const tracks = source.map(track => {
-    if (track.length > endBar) return track;
-    const padded = [...track];
+    const padded = expandSustains(track, startBar, endBar);
     while (padded.length <= endBar) {
       const i = padded.length;
       const template = source.find(part => part[i])![i]!;
@@ -190,10 +221,17 @@ export function rebarScore(
   let columns = 0;
   let start = startBar;
   for (let end = start; end <= endBar; end++) {
+    const reference = tracks[0]![end]!;
+    for (const track of tracks) {
+      const bar = track[end]!;
+      if ((bar.beats ?? 4) * (reference.beatType ?? 4) !==
+          (reference.beats ?? 4) * (bar.beatType ?? 4)) return conflict;
+    }
     if (end < endBar && !tracks.some(track => endsSection(track[end]) || startsSection(track[end + 1]))) continue;
     const grid = gridSize(tracks, start, end, meter);
     if (!Number.isSafeInteger(grid) || grid < 1 || grid > 4096) return tooDense;
-    const parts = tracks.map(track => timedEvents(track, start, end, grid, meter, repair));
+    // Repairing an overlap by moving one part would displace it against the others.
+    const parts = tracks.map(track => timedEvents(track, start, end, grid, meter, repair && tracks.length === 1));
     let length = 0;
     let empty = true;
     for (const part of parts) {
@@ -245,6 +283,6 @@ export function rebarScore(
     ok: true,
     endBar: output[0]!.length - 1,
     tracks: output.map((next, i) =>
-      reindexBars(next.concat(tracks[i]!.slice(endBar + 1)), tracks[i]![0]?.barNumber)),
+      reindexBars(next.concat(source[i]!.slice(endBar + 1)), tracks[i]![0]?.barNumber)),
   };
 }

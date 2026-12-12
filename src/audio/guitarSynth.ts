@@ -1,5 +1,6 @@
 import type { MetronomeSound } from '../domain/types';
 import type { DynamicLevel, TabBar, TabColumn, TabNote } from '../domain/tabModel';
+import { isBlankBar } from '../domain/tabBars';
 import { buildPlaybackBarOrder } from '../domain/tabAuthoringOps';
 import { METRONOME_BPM_RANGE } from '../domain/studioMetronome';
 
@@ -249,7 +250,7 @@ export function tiedDurationSec(
     const col = next?.columns[step];
     if (!next || !col) break;
     // Imported scores can use blank sustain-only measures. Explicit rests stop the voice.
-    if (step === 0 && next.columns.every(c => !c.notes.length && !c.restDurationSteps)) {
+    if (step === 0 && isBlankBar(next)) {
       duration = next.stepsPerBar;
       continue;
     }
@@ -326,6 +327,7 @@ export class TabPlaybackEngine {
 
   public configure(opts: {
     bars: TabBar[];
+    studyBarSeconds?: ReadonlyMap<number, number>;
     backingTracks?: BackingTabTrack[];
     activeTrackInstrument?: InstrumentFamily;
     activeTrackMuted?: boolean;
@@ -366,7 +368,7 @@ export class TabPlaybackEngine {
     }
     this.loopEnabled = opts.loopEnabled;
     this.loopRange = opts.loopRange ? this.clampLoopRange(opts.loopRange) : null;
-    this.studyBarSeconds = undefined;
+    this.studyBarSeconds = opts.studyBarSeconds;
     this.studyBaseBpm = null;
     this.studyTempoScale = null;
     this.syncPedalboardAudio();
@@ -1110,10 +1112,7 @@ export class TabPlaybackEngine {
   }
 
   /** Prepares the audio graph and opens the pedalboard output gate for external study playback. */
-  public startStudyPlayback(
-    bars: TabBar[], studyBpm: number, tabSourceBpm: number, barSeconds?: ReadonlyMap<number, number>,
-  ): void {
-    this.studyBarSeconds = barSeconds;
+  public startStudyPlayback(bars: TabBar[], studyBpm: number, tabSourceBpm: number): void {
     this.bars = bars;
     this.studyBaseBpm = Math.max(5, studyBpm);
     this.studyTempoScale = tabSourceBpm > 0 ? studyBpm / tabSourceBpm : 1;

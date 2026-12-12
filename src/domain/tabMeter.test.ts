@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyBar, setFretAtCursor } from './tabBuilder';
 import { rebarScore, selectionMeter } from './tabMeter';
-import { arrangeBarsToTimeSignature, validateTabBar } from './tabValidation';
+import { arrangeBarsToTimeSignature, fixAllSafeIssues, validateTabBar, validateTabScore } from './tabValidation';
 import type { TabBar } from './tabModel';
 
 const two = { startBar: 0, endBar: 1 };
@@ -88,6 +88,58 @@ describe('rebarScore', () => {
     expect(parts[1]![2]!.repeatEnd).toBe(3);
     expect(parts[0]![3]).toMatchObject({ bpm: 95, section: 'Solo' });
     expect(parts[0]![4]!.doubleBarline).toBe(true);
+  });
+
+  it('preserves blank sustain bars as ties and stops at an explicit rest', () => {
+    const chord = createEmptyBar(0, 4, 4);
+    chord.columns[0]!.notes = [note(5, 4), note(3, 2, 1)];
+    const sustain = createEmptyBar(1, 4, 4);
+    const [bars] = change([[chord, sustain]], two, waltz);
+    expect(bars).toHaveLength(3);
+    expect(bars![1]!.columns[0]!.notes).toEqual([{ ...note(5), tied: true }]);
+    expect(bars![1]!.columns[1]!.notes).toEqual([{ ...note(5, 2), tied: true }]);
+    expect(bars![2]!.columns[0]!.notes).toEqual([{ ...note(5, 2), tied: true }]);
+    expect(bars![2]!.columns[2]!.restDurationSteps).toBe(1);
+    expect(sustain.columns[0]!.notes).toEqual([]);
+
+    sustain.columns[0]!.restDurationSteps = 4;
+    const [silent] = change([[chord, sustain]], two, waltz);
+    expect(silent![1]!.columns[1]!.restDurationSteps).toBe(2);
+    expect(silent![2]!.columns[0]!.notes).toEqual([]);
+  });
+
+  it('resolves held voices across a selection boundary without rewriting unselected bars', () => {
+    const held = [quarters(0), createEmptyBar(1, 4, 4), createEmptyBar(2, 4, 4)];
+    const [bars] = change([held], { startBar: 2, endBar: 2 }, waltz);
+    expect(bars!.slice(0, 2)).toEqual(held.slice(0, 2));
+    expect(bars![2]!.columns[0]!.notes).toEqual([{ ...note(4, 3), tied: true }]);
+    expect(validateTabScore(bars!).issues).toEqual([]);
+    expect(fixAllSafeIssues(bars!)).toEqual(bars);
+    const stopped = [...bars!];
+    stopped[1] = createEmptyBar(1, 4, 4);
+    stopped[1].columns[0]!.restDurationSteps = 4;
+    expect(validateTabScore(stopped).issues.map(issue => issue.code)).toContain('dangling-tie');
+    expect(rebarScore([held], { startBar: 0, endBar: 0 }, waltz))
+      .toEqual({ ok: false, reason: 'tabs.meterConflict' });
+    const [short] = change([[quarters(0)], held.slice(0, 2)], two, waltz);
+    expect(frets(short!)).toEqual([[1, 2, 3], [4], []]);
+  });
+
+  it('requires matching downbeats across parts while allowing equivalent grids', () => {
+    const lead = [createEmptyBar(0, 3, 3), quarters(1)];
+    const bass = [createEmptyBar(0, 4, 4), quarters(1)];
+    expect(rebarScore([lead, bass], two, waltz)).toEqual({ ok: false, reason: 'tabs.meterConflict' });
+    bass[0] = createEmptyBar(0, 6, 6, { beatType: 8 });
+    const parts = change([lead, bass], two, waltz);
+    for (const bars of parts) expect(bars[1]!.columns[0]!.notes).toEqual([note(5, 2)]);
+  });
+
+  it('refuses to shift later downbeats in just one part when repairing an overlap', () => {
+    const overlapping = [quarters(0), quarters(1)];
+    overlapping[0]!.columns[0]!.notes[0]!.durationSteps = 2;
+    const aligned = [quarters(0), quarters(1)];
+    expect(rebarScore([overlapping, aligned], two, waltz, true))
+      .toEqual({ ok: false, reason: 'tabs.meterConflict' });
   });
 
   it('lets the user write inside a generated rest without leaving overlaps', () => {

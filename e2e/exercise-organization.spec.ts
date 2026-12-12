@@ -115,6 +115,7 @@ test('mobile management keeps exercises through tag merges, removal and folder d
   const result = await new AxeBuilder({ page }).include('#main-content')
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   expect(result.violations).toEqual([]);
+  await page.getByRole('searchbox', { name: 'Search tags' }).fill('chord');
   await button(page, 'Edit Chord tones').click();
   await button(page, 'Delete').click();
   await button(page, 'Delete').click();

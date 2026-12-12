@@ -3,7 +3,7 @@ import { createInitialPracticeData, mergePracticeExercises, mergePracticeStudies
 import { parseBackup, serializeBackup } from './backup';
 import { createStudyBlock } from './linkedWorkouts';
 import {
-  indexOrganization, mergeOrganization, migrateExerciseCategories, normalizeOrganization, organizeExercises,
+  indexOrganization, mergeOrganization, migrateExerciseCategories, normalizeOrganization, organizeExercises, tagChanges,
   type OrganizationChange,
 } from './exerciseOrganization';
 import { deleteStudy, newStudy, reviseStudy } from './studies';
@@ -98,6 +98,23 @@ describe('exercise folders and tags', () => {
     expect(index(updated).keywords('custom-solo')).toBe('Scales');
     const deleted = apply(updated, { action: 'delete', id: 'tag-a' });
     expect(index(deleted).tagsOf('custom-solo')).toEqual([]);
+  });
+
+  it('keeps a live tag selection editable when sync replaces the displayed ID', () => {
+    const id = 'custom-solo';
+    const device = apply(initial, { action: 'name', id: 'tag-c', name: 'full neck' },
+      { action: 'assign', id, add: ['tag-c'] });
+    const opened = index(device).tagsOf(id).map(tag => tag.id);
+    const peer = apply(names, { action: 'assign', id, add: ['tag-a'] });
+    const merged = mergePracticeExercises(device, [], [], peer.exerciseOrganization);
+    const { canonicalTags } = index(merged);
+    expect(canonicalTags(opened)).toEqual(['tag-a']);
+    expect(canonicalTags([...opened, 'tag-a', 'tag-missing'])).toEqual(['tag-a']);
+    const unchanged = tagChanges(id, canonicalTags(opened), ['tag-a']);
+    expect(apply(merged, unchanged)).toBe(merged);
+    const removed = apply(merged, tagChanges(id, canonicalTags(opened), []));
+    expect(index(removed).tagsOf(id)).toEqual([]);
+    expect(mergePracticeExercises(removed, [], [], peer.exerciseOrganization)).toBe(removed);
   });
 
   it('accepts legacy MCP categories on new revisions without leaking malformed records', () => {

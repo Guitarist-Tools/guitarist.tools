@@ -87,8 +87,10 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const [failed,setFailed] = useState(false);
   const [baselineJson, setBaselineJson] = useState(() => JSON.stringify(initialStudy));
   const organization = useMemo(() => indexOrganization(data.exerciseOrganization), [data.exerciseOrganization]);
-  const [initialTags, setInitialTags] = useState(() => organization.tagsOf(source?.id ?? study.id).map(tag => tag.id));
-  const [tags, setTags] = useState(initialTags);
+  const [originalIds, setInitialTags] = useState(() => organization.tagsOf(source?.id ?? study.id).map(tag => tag.id));
+  const [selectedIds, setTags] = useState(originalIds);
+  const initialTags = useMemo(() => organization.canonicalTags(originalIds), [organization, originalIds]);
+  const tags = useMemo(() => organization.canonicalTags(selectedIds), [organization, selectedIds]);
   const musicChanged = useMemo(() => JSON.stringify(study) !== baselineJson, [baselineJson, study]);
   const dirty = musicChanged || initialTags.length !== tags.length || tags.some(id => !initialTags.includes(id));
   const persist = useCallback(async (row: StudyRevision, assignment?: OrganizationChange) => {

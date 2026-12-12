@@ -9,7 +9,7 @@ export function useExerciseFilter() {
   const [selection, setTags] = useState<string[]>([]);
   const [view, setView] = useState<'folders' | 'tags'>('folders');
   const folder = location === 'unfiled' ? location : index.canonical.get(location)?.id ?? '';
-  const tags = selection.filter(id => id === 'untagged' || index.canonical.has(id));
+  const tags = selection.includes('untagged') ? ['untagged'] : index.canonicalTags(selection);
   const inFolder = (id: string) => !folder || (index.locations.get(id)?.id ?? 'unfiled') === folder;
   const tagged = (id: string) => tags.every(key => key === 'untagged'
     ? !index.members.has(id)

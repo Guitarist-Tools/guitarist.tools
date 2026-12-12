@@ -72,6 +72,7 @@ function TagChoices({ tags, selected, change, counts, edit, create }: {
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
+  if (!tags.length && query) setQuery('');
   const options = counts ? [{ id: 'untagged', name: t('organize.untagged') }, ...tags] : tags;
   return <div className={styles.stack}>
     <div className={styles.row}>
@@ -118,8 +119,10 @@ export function AssignExercise({ id, title, kind, close }: { id: string; title: 
   const { data, organize } = usePractice();
   const index = useMemo(() => indexOrganization(data.exerciseOrganization), [data.exerciseOrganization]);
   const [folder, setFolder] = useState(index.locations.get(id)?.id ?? '');
-  const [previous] = useState(() => index.tagsOf(id).map(tag => tag.id));
-  const [selected, setSelected] = useState(previous);
+  const [originalIds] = useState(() => index.tagsOf(id).map(tag => tag.id));
+  const [selectedIds, setSelected] = useState(originalIds);
+  const previous = index.canonicalTags(originalIds);
+  const selected = index.canonicalTags(selectedIds);
   const [creating, setCreating] = useState(false);
   const move = kind === 'folder';
   return <ModalDialog open title={move ? t('ui.moveItem', { name: title }) : t('organize.tags') + ' · ' + title}
@@ -131,7 +134,7 @@ export function AssignExercise({ id, title, kind, close }: { id: string; title: 
       }}>{t(move ? 'ui.move' : 'common.save')}</Button>
     </>}>
     {move ? <div className={styles.row}>
-      <select aria-label={t('ui.folderPath')} value={folder} onChange={e => setFolder(e.target.value)}>
+      <select aria-label={t('ui.folderPath')} value={index.canonical.get(folder)?.id ?? ''} onChange={e => setFolder(e.target.value)}>
         <option value="">{t('organize.unfiled')}</option>
         {index.folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>

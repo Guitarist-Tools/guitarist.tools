@@ -89,7 +89,16 @@ export function indexOrganization(records: ExerciseOrganization) {
   }
   const tagsOf = (id: string) => [...(members.get(id) ?? [])].sort(byName);
   const keywords = (id: string) => [locations.get(id)?.name, ...tagsOf(id).map(tag => tag.name)].filter(Boolean).join(' ');
-  return { folders, tags, canonical, locations, members, tagsOf, keywords };
+  // A sync can change which ID represents a name while a picker is open.
+  const canonicalTags = (ids: readonly string[]) => {
+    const selected = new Set<string>();
+    for (const id of ids) {
+      const item = canonical.get(id);
+      if (item && tagId.test(item.id)) selected.add(item.id);
+    }
+    return [...selected];
+  };
+  return { folders, tags, canonical, locations, members, tagsOf, keywords, canonicalTags };
 }
 export type OrganizationIndex = ReturnType<typeof indexOrganization>;
 

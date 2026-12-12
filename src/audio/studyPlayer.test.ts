@@ -3,7 +3,7 @@ import { newStudy, studyCollection } from '../domain/studies';
 import { blankTab } from '../domain/studyTab';
 import { resolveStudy } from '../domain/studyTimeline';
 import type { TabNote } from '../domain/tabModel';
-import { studyAttackColumn } from './studyPlayer';
+import { studyAttackColumn, studyAudioBars } from './studyPlayer';
 
 function phrase() {
   const study = newStudy('guitar');
@@ -75,4 +75,21 @@ describe('study TAB attacks', () => {
     columns[1]!.notes = [note(7, 'b'), note(7, 'v', 1)];
     expect(attacks()).toEqual(['b', 'v']);
   });
+});
+
+it('starts a tie at the loop boundary and stops it at the end without truncating the visible tab', () => {
+  const study = phrase();
+  const bars = study.tab.bars;
+  bars.push({ ...structuredClone(bars[1]!), index: 2 });
+  for (const bar of bars) {
+    bar.columns[0]!.notes = [{ ...note(5), durationSteps: bar.stepsPerBar, tied: bar.index > 0 }];
+  }
+  const range = { from: 1, to: 1 };
+  for (const pass of [0, 1]) {
+    const timeline = resolveStudy(study, pass, range);
+    expect(studyAttackColumn(timeline, 1, 0)!.notes[0]!.tied).toBe(false);
+    expect(studyAudioBars(timeline.tab!.bars, range).map(b => b.index)).toEqual([0, 1]);
+    expect(timeline.tab!.bars).toHaveLength(3);
+  }
+  expect(studyAttackColumn(resolveStudy(study), 1, 0)!.notes[0]!.tied).toBe(true);
 });

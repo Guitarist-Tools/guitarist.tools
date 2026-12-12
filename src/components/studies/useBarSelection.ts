@@ -19,6 +19,7 @@ export function useBarSelection(sheet: RefObject<HTMLDivElement | null>, range?:
   const anchor = useRef<number>(undefined);
   const touchStart = useRef<number>(undefined);
   const gesture = useRef<Gesture>(undefined);
+  const touchPointer = useRef(false);
   const ignoreClick = useRef(false);
   const [preview, setPreview] = useState<StudyRange>();
   const activeRange = preview ?? range;
@@ -82,7 +83,8 @@ export function useBarSelection(sheet: RefObject<HTMLDivElement | null>, range?:
       onPointerDown(event: PointerEvent<HTMLButtonElement>) {
         if (!onRange || event.button !== 0 || !event.isPrimary) return;
         ignoreClick.current = false;
-        if (event.pointerType === 'touch') return;
+        touchPointer.current = event.pointerType === 'touch';
+        if (touchPointer.current) return;
         touchStart.current = undefined;
         event.currentTarget.setPointerCapture(event.pointerId);
         gesture.current = { pointer: event.pointerId, last: index,
@@ -94,7 +96,10 @@ export function useBarSelection(sheet: RefObject<HTMLDivElement | null>, range?:
       onPointerCancel: end,
       onClick(event: React.MouseEvent<HTMLButtonElement>) {
         if (!onRange || (ignoreClick.current && event.detail)) return;
-        const touch = (event.nativeEvent as PointerEventInit).pointerType === 'touch';
+        // Some WebViews deliver a plain MouseEvent after a touch pointer.
+        const type = (event.nativeEvent as PointerEventInit).pointerType;
+        const touch = type === 'touch' || (!type && event.detail > 0 && touchPointer.current);
+        touchPointer.current = false;
         const start = (event.shiftKey ? anchor.current : touch ? touchStart.current : undefined) ?? index;
         anchor.current = start;
         touchStart.current = touch && touchStart.current === undefined ? index : undefined;

@@ -3,7 +3,7 @@ import { TabPlaybackEngine } from './guitarSynth';
 import { triggerMetronomeClick } from './clickSynth';
 import { resolveStudy, ticks, type StudyFrame, type StudyRange, type StudyTimeline } from '../domain/studyTimeline';
 import type { Study } from '../domain/studyTypes';
-import type { TabColumn } from '../domain/tabModel';
+import type { TabBar, TabColumn } from '../domain/tabModel';
 import type { PracticeData } from '../domain/types';
 
 export interface Cursor {
@@ -16,6 +16,12 @@ export interface Cursor {
   chord: number;
   notes: number[];
   count?: number;
+}
+
+// Preserve absolute bar indices and keep the full score visible. The synth
+// follows ties by scanning ahead, so only give it bars through the last beat.
+export function studyAudioBars(bars: TabBar[], range?: StudyRange) {
+  return range && range.to + 1 < bars.length ? bars.slice(0, range.to + 1) : bars;
 }
 
 /**
@@ -42,6 +48,7 @@ export function studyAttackColumn(timeline: StudyTimeline, barIndex: number, ste
   }
 
   const notes = column.notes.map(note => {
+    if (note.tied && step === 0 && barIndex === timeline.bars[0]!.index) return { ...note, tied: false };
     if (note.technique && note.technique !== 'h' && note.technique !== 'p') return note;
     const from = source?.notes.find(n => n.stringIndex === note.stringIndex);
     const slurred = from && !from.dead && !note.dead && !note.tied && (from.durationSteps ?? 1) >= distance &&
@@ -91,7 +98,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   if (tab && study.tab && timeline.tab) {
     tab.configure({ bars: timeline.tab.bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
       baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
-    tab.startStudyPlayback(timeline.tab.bars, study.bpm, study.tab.bpm);
+    tab.startStudyPlayback(studyAudioBars(timeline.tab.bars, range), study.bpm, study.tab.bpm);
   }
   const { meter, rate } = timeline.bars[0]!;
   const spacing = ticks([1,meter.unit]) * rate;
@@ -119,7 +126,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
         start += timeline.duration;
         if (!study.loop && pass + 1 >= study.repeats * (study.echo ? 2 : 1)) { end = start; break; }
         timeline = resolveStudy(study, ++pass, range);
-        if (timeline.tab) tab?.syncStudyPass(timeline.tab.bars);
+        if (timeline.tab) tab?.syncStudyPass(studyAudioBars(timeline.tab.bars, range));
         index = 0;
         continue;
       }

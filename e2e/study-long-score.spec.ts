@@ -41,6 +41,13 @@ test('163 seven-string bars use the remaining viewport and follow the selected s
         && (rect.bottom <= innerHeight || rect.height <= 273);
     })).toBe(true);
   }
+  await page.locator('[data-bar-index="9"]').click();
+  const to = page.getByLabel('bars · To');
+  await to.selectText();
+  await to.pressSequentially('16');
+  await expect(to).toHaveValue('16');
+  await expect(page.locator('[data-bar-index][aria-pressed=true]')).toHaveCount(7);
+  await page.getByRole('button', { name: 'Clear selection' }).click();
   await page.getByLabel('bars · From').fill('155');
   const current = page.locator('[data-bar-index="154"]');
   await expect(current).toHaveAttribute('aria-current', 'true');

@@ -16,6 +16,28 @@ import { StudyTempo } from './StudyTempo';
 import { CompactTab } from './CompactTab';
 import styles from './Study.module.css';
 
+function BarNumber({ label, value, min, max, onChange }: {
+  label: string; value: number; min: number; max: number; onChange: (n: number) => void;
+}) {
+  // An incomplete number can still become a valid endpoint, e.g. 1 → 16 when From is 10.
+  const [draft, setDraft] = useState<string>();
+  return <input aria-label={label} type="number" min={min} max={max} value={draft ?? value}
+    onChange={e => {
+      const { valueAsNumber, validity, value } = e.currentTarget;
+      if (!value || !validity.valid) { setDraft(value); return; }
+      setDraft(undefined);
+      onChange(valueAsNumber);
+    }}
+    onKeyDown={e => {
+      if (e.key === 'Escape') setDraft(undefined);
+      if (e.key === 'Enter') e.currentTarget.blur();
+    }}
+    onBlur={() => {
+      if (draft && Number.isFinite(Number(draft))) onChange(Math.max(min, Math.min(max, Math.trunc(Number(draft)))));
+      setDraft(undefined);
+    }} />;
+}
+
 interface Props {
   study: Study;
   bpm?: number;
@@ -184,12 +206,12 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
         <label><input type="checkbox" disabled={!!playing} checked={looping} onChange={e => setLoop(e.target.checked)} />{t('common.loop')}</label>
         {tab && <div className={styles.range}>
           <label>{t('ramp.bars')}
-            <input aria-label={`${t('ramp.bars')} · ${t('markers.from')}`} type="number" min={1} max={to+1} value={from+1}
-              onChange={e => changeRange({ from: Math.max(0,Math.min(to, Math.trunc(Number(e.target.value))-1)), to })} />
+            <BarNumber label={`${t('ramp.bars')} · ${t('markers.from')}`} value={from+1} min={1} max={to+1}
+              onChange={value => changeRange({ from: value-1, to })} />
           </label>
           <span aria-hidden="true">–</span>
-          <input aria-label={`${t('ramp.bars')} · ${t('markers.to')}`} type="number" min={from+1} max={tab.bars.length} value={to+1}
-            onChange={e => changeRange({ from, to: Math.max(from,Math.min(tab.bars.length-1, Math.trunc(Number(e.target.value))-1)) })} />
+          <BarNumber label={`${t('ramp.bars')} · ${t('markers.to')}`} value={to+1} min={from+1} max={tab.bars.length}
+            onChange={value => changeRange({ from, to: value-1 })} />
           {bounded && <Button size="sm" variant="ghost" icon="close" onClick={() => changeRange()}
             aria-label={t('study.clearRange')} title={t('study.clearRange')} />}
         </div>}

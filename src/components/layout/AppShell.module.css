@@ -379,8 +379,34 @@
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .shell {
+      --landscape-safe-top: min(env(safe-area-inset-top, 0px), 1.25rem);
+    }
+
     .globalRigBar {
-      padding-block-start: max(0.35rem, env(safe-area-inset-top, 0px));
+      flex-wrap: nowrap;
+      gap: var(--space-2);
+      min-block-size: 2.25rem;
+      padding-block: max(0.2rem, var(--landscape-safe-top)) 0.2rem;
+      padding-inline: var(--space-3);
+    }
+
+    .globalRigInfo,
+    .globalRigConfirmBtn,
+    .globalRigBypassBtn {
+      min-block-size: 2rem;
+    }
+
+    .globalRigBar:has(.globalRigAlert) .globalRigMeta {
+      display: none;
+    }
+
+    .globalRigAlert {
+      flex: 1 1 auto;
+      min-inline-size: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
   }
 
@@ -594,9 +620,15 @@
 
     .main,
     .mainFluid {
-      padding-block: max(var(--space-2), env(safe-area-inset-top, 0px))
-        calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
+      padding-block: max(var(--space-2), var(--landscape-safe-top, 0px))
+        calc(env(safe-area-inset-bottom, 0px) + var(--space-3));
       padding-inline: var(--space-3);
+    }
+
+    /* Avoid stacking top safe-area inset twice when GlobalRigBar already occupies the top edge */
+    .globalRigBar ~ .main,
+    .globalRigBar ~ .mainFluid {
+      padding-block-start: var(--space-2);
     }
 
     .mobileBar {
@@ -616,7 +648,7 @@
       background: var(--surface-rail);
       border-block-start: 0;
       border-inline-end: 1px solid var(--border-subtle);
-      padding-block: max(var(--space-1), env(safe-area-inset-top, 0px))
+      padding-block: max(var(--space-1), var(--landscape-safe-top, 0px))
         max(var(--space-1), env(safe-area-inset-bottom, 0px));
       padding-inline: env(safe-area-inset-left, 0px) 0;
     }

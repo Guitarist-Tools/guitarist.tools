@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { RoadmapMarker, TabBar, TabColumn, TripletFeel } from '../../domain/tabModel';
 import { KEY_SIGNATURES } from '../../domain/tabGp8Ops';
+import { positionFloatingPopoverFallback } from './positionPopoverFallback';
 import styles from './TabBuilder.module.css';
 
 export interface TabToolsPopoverProps {
@@ -103,18 +104,7 @@ export function TabToolsPopover({
     if (typeof pop.togglePopover === 'function') {
       pop.togglePopover();
     }
-    const supportsAnchor =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('position-area: block-end');
-    if (!supportsAnchor && pop.matches(':popover-open')) {
-      const rect = btn.getBoundingClientRect();
-      const popRect = pop.getBoundingClientRect();
-      const left = Math.max(8, Math.min(window.innerWidth - popRect.width - 8, rect.left));
-      const top = Math.min(window.innerHeight - popRect.height - 8, rect.bottom + 6);
-      pop.style.left = `${left}px`;
-      pop.style.top = `${Math.max(8, top)}px`;
-    }
+    positionFloatingPopoverFallback(btn, pop);
   };
 
   return (

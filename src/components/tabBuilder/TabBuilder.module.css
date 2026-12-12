@@ -1744,7 +1744,8 @@
       position: fixed;
       inset: auto;
       position-area: block-end span-inline-end;
-      position-try-fallbacks: flip-inline, flip-block;
+      position-try-fallbacks: flip-inline, flip-block, flip-inline flip-block;
+      max-block-size: min(calc(100% - 0.75rem), 36rem);
       margin-top: 0.35rem;
     }
   }

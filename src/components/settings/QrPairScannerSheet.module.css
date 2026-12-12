@@ -88,10 +88,10 @@
   @keyframes qrScanSweep {
     0%,
     100% {
-      transform: translateY(0);
+      inset-block-start: 10%;
     }
     50% {
-      transform: translateY(10rem);
+      inset-block-start: calc(90% - 2px);
     }
   }
 

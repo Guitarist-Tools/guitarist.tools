@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import type { TabScoreIssue, TabScoreValidationReport } from '../../domain/tabValidation';
 import { useI18n } from '../../i18n/useI18n';
+import { positionFloatingPopoverFallback } from './positionPopoverFallback';
 import styles from './TabBuilder.module.css';
 
 export interface TabValidationPopoverProps {
@@ -40,18 +41,7 @@ export function TabValidationPopover({
     } else {
       pop.togglePopover?.();
     }
-    const supportsAnchor =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('position-area: block-end');
-    if (!supportsAnchor && pop.matches(':popover-open')) {
-      const rect = btn.getBoundingClientRect();
-      const popRect = pop.getBoundingClientRect();
-      const left = Math.max(8, Math.min(window.innerWidth - popRect.width - 8, rect.right - popRect.width));
-      const top = Math.min(window.innerHeight - popRect.height - 8, rect.bottom + 6);
-      pop.style.left = `${left}px`;
-      pop.style.top = `${Math.max(8, top)}px`;
-    }
+    positionFloatingPopoverFallback(btn, pop, true);
   };
 
   useEffect(() => {

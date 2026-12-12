@@ -273,7 +273,7 @@
 
   .meterStrip {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     align-items: center;
     gap: var(--space-4);
     padding: var(--space-3) var(--space-4);
@@ -434,7 +434,8 @@
   }
 
   .promptInput {
-    flex: 1 1 18rem;
+    flex: 1 1 min(100%, 18rem);
+    min-inline-size: 0;
     min-block-size: max(2rem, var(--target-size));
     padding: 0 var(--space-3);
     border-radius: var(--control-radius);
@@ -475,7 +476,7 @@
 
   .deviceRow {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     gap: var(--space-3);
   }
 
@@ -499,7 +500,7 @@
 
   .sliderGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     gap: var(--space-4);
   }
 

@@ -524,8 +524,7 @@
   }
 
   .gms-seg-btn.is-active {
-    background: var(--surface-elevated);
-    background: light-dark(var(--surface-panel), var(--surface-elevated));
+    background: var(--segment-active-bg);
     color: var(--text-primary);
     box-shadow: var(--shadow-sm);
   }
@@ -1494,7 +1493,7 @@
   .gmr-rail-flow {
     font-family: var(--font-mono);
     font-size: 0.58rem;
-    color: #71717a;
+    color: #a1a1aa;
   }
 
   .gmr-rail-track {
@@ -2179,6 +2178,7 @@
 
     .gmt-select-rig {
       inline-size: 100%;
+      min-inline-size: 0;
       justify-content: center;
       text-align: center;
     }

@@ -119,7 +119,7 @@
 
     .index {
       inset-block-start: 0;
-      padding-block: max(var(--space-2), env(safe-area-inset-top, 0px)) var(--space-2);
+      padding-block: max(var(--space-2), var(--safe-top)) var(--space-2);
       background: var(--surface-canvas);
     }
 
@@ -137,7 +137,7 @@
       inset-inline: 0;
       max-block-size: min(
         70dvh,
-        calc(100dvh - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+        calc(100dvh - 4.5rem - var(--safe-top) - var(--safe-bottom))
       );
       padding: var(--space-1);
       background: var(--surface-panel);
@@ -157,7 +157,7 @@
     }
 
     .groups :focus {
-      scroll-margin-block-start: calc(44px + var(--space-4) + env(safe-area-inset-top, 0px));
+      scroll-margin-block-start: calc(44px + var(--space-4) + var(--safe-top));
     }
   }
 
@@ -171,7 +171,7 @@
 
     .index {
       inset-block-start: 0;
-      padding-block: max(var(--space-2), env(safe-area-inset-top, 0px)) var(--space-2);
+      padding-block: max(var(--space-2), var(--safe-top)) var(--space-2);
       background: var(--surface-canvas);
     }
 
@@ -188,7 +188,7 @@
       inset-block-start: 100%;
       inset-inline: 0;
       max-block-size: calc(
-        100dvh - 4.25rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+        100dvh - 4.25rem - var(--safe-top) - var(--safe-bottom)
       );
       padding: var(--space-1);
       background: var(--surface-panel);
@@ -208,7 +208,7 @@
     }
 
     .groups :focus {
-      scroll-margin-block-start: calc(44px + var(--space-4) + env(safe-area-inset-top, 0px));
+      scroll-margin-block-start: calc(44px + var(--space-4) + var(--safe-top));
     }
   }
 

@@ -25,6 +25,7 @@ import type {
 import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet } from '../ui/MobileActionSheet';
 import { TakeWaveformCropper } from './TakeWaveformCropper';
+import { commitTakeTitleDraft, type TitleCommitInFlight } from './takeReviewHelpers';
 import styles from './MobileTakesSheet.module.css';
 
 interface MobileTakesSheetProps {
@@ -62,6 +63,7 @@ export function MobileTakesSheet({
   const scrubbingRef = useRef(false);
   const enforceTrimStopRef = useRef(true);
   const pendingSeekRef = useRef<number | null>(null);
+  const titleSaveInFlightRef = useRef<TitleCommitInFlight | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const [activeTrack, setActiveTrack] = useState<AuditionTrackKind>('wet');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -249,15 +251,20 @@ export function MobileTakesSheet({
     }
   };
 
-  const handleSaveTitle = async () => {
-    const trimmed = titleDraft.trim();
-    if (!trimmed || trimmed === take.title) return;
-    try {
-      const updated = await updateMobileRecording({ id: take.id, title: trimmed });
-      onTakeUpdated?.(updated);
-    } catch (err) {
-      showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
-    }
+  const handleSaveTitle = (draftValue = titleDraft) =>
+    commitTakeTitleDraft({
+      draftValue,
+      take,
+      inFlightRef: titleSaveInFlightRef,
+      updateTake: updateMobileRecording,
+      onUpdated: onTakeUpdated,
+      onError: (err) =>
+        showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) }),
+    });
+
+  const handleCloseSheet = () => {
+    void handleSaveTitle();
+    onClose();
   };
 
   const handleToggleStar = async () => {
@@ -365,7 +372,7 @@ export function MobileTakesSheet({
   const hasTakeSwitcher = Boolean(takes && takes.length > 1 && onSelectTake);
 
   return (
-    <MobileActionSheet open={open} onClose={onClose} title="Take Review & Export">
+    <MobileActionSheet open={open} onClose={handleCloseSheet} title="Take Review & Export">
       <div className={styles.stack}>
         {(hasTakeSwitcher || onViewAllTakes) && (
           <div className={styles.switcherSection}>
@@ -379,7 +386,10 @@ export function MobileTakesSheet({
                 <button
                   type="button"
                   className={styles.viewAllBtn}
-                  onClick={onViewAllTakes}
+                  onClick={() => {
+                    void handleSaveTitle();
+                    onViewAllTakes();
+                  }}
                 >
                   <span>View all takes</span>
                   <span className="material-symbols-outlined" aria-hidden="true">
@@ -405,6 +415,7 @@ export function MobileTakesSheet({
                       className={`${styles.takeChip} ${selected ? styles.takeChipActive : ''}`}
                       onClick={() => {
                         if (selected) return;
+                        void handleSaveTitle();
                         audioRef.current?.pause();
                         scrubbingRef.current = false;
                         pendingSeekRef.current = null;
@@ -435,6 +446,13 @@ export function MobileTakesSheet({
             value={titleDraft}
             onChange={(e) => setTitleDraft(e.target.value)}
             onBlur={() => void handleSaveTitle()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSaveTitle(e.currentTarget.value);
+                e.currentTarget.blur();
+              }
+            }}
           />
           <button
             type="button"

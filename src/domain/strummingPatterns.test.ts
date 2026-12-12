@@ -4,7 +4,9 @@ import {
   MUTED_FRETBOARD_VOICING,
   STRUMMING_PATTERNS,
   computeStrumBarAccuracy,
+  evaluateMissedStrumSlot,
   formatStrumPatternArrows,
+  getCompletedStrumSlotIndex,
   getRequiredStrumSlots,
   getStrummingPattern,
   matchOnsetToStrumSlot,
@@ -71,5 +73,29 @@ describe('strummingPatterns domain', () => {
   it('defines a muted fretboard voicing with all 6 strings muted and no pitch classes', () => {
     expect(MUTED_FRETBOARD_VOICING.frets).toEqual([null, null, null, null, null, null]);
     expect(MUTED_FRETBOARD_VOICING.pitchClasses).toEqual([]);
+  });
+
+  it('detects missed final 4& slot when wrapping from slot 7 to slot 0', () => {
+    const pattern = getStrummingPattern('island-pop'); // slot 7 is 'U' (4&)
+    expect(getCompletedStrumSlotIndex(0, pattern.slots.length, false)).toBeNull();
+    expect(getCompletedStrumSlotIndex(3, pattern.slots.length, true)).toBe(2);
+    expect(getCompletedStrumSlotIndex(0, pattern.slots.length, true)).toBe(7);
+
+    // Unhit 4& slot records an 'off' miss for 'Strum 4&' before bar reset
+    const prevSlot = getCompletedStrumSlotIndex(0, pattern.slots.length, true);
+    expect(evaluateMissedStrumSlot(pattern.slots, new Set([0, 2, 3, 5, 6]), prevSlot)).toEqual({
+      slotIndex: 7,
+      slotLabel: 'Strum 4&',
+    });
+
+    // Hit 4& slot does not trigger a miss
+    expect(
+      evaluateMissedStrumSlot(pattern.slots, new Set([0, 2, 3, 5, 6, 7]), prevSlot),
+    ).toBeNull();
+
+    // Rest 4& slot does not trigger a miss
+    expect(
+      evaluateMissedStrumSlot(['D', '-', 'D', 'U', '-', 'U', 'D', '-'], new Set(), prevSlot),
+    ).toBeNull();
   });
 });

@@ -74,13 +74,36 @@ pub fn normalize_asset_key(path: &Path) -> String {
     }
 }
 
+/// Resolves the OS user data directory for `guitarist-tools` when provided by the host OS.
+///
+/// Returns `None` when `dirs::data_local_dir` and `dirs::data_dir` are absent (e.g. mobile sandboxes)
+/// so Tauri callers can route directly to `app.path().app_data_dir()` instead of `.` CWD.
+#[must_use]
+pub fn resolve_system_app_data_root(
+    local_dir: Option<PathBuf>,
+    data_dir: Option<PathBuf>,
+) -> Option<PathBuf> {
+    local_dir
+        .or(data_dir)
+        .map(|dir| dir.join("guitarist-tools"))
+}
+
+/// Root OS user data directory for `guitarist-tools` when provided by the host OS.
+#[must_use]
+pub fn system_app_data_root() -> Option<PathBuf> {
+    resolve_system_app_data_root(dirs::data_local_dir(), dirs::data_dir())
+}
+
+/// Returns the OS user presets directory when available (`.../guitarist-tools/presets`).
+#[must_use]
+pub fn system_user_presets_dir() -> Option<PathBuf> {
+    system_app_data_root().map(|root| root.join("presets"))
+}
+
 /// Root user data directory for `guitarist-tools`.
 #[must_use]
 pub fn app_data_root() -> PathBuf {
-    dirs::data_local_dir()
-        .or_else(dirs::data_dir)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("guitarist-tools")
+    system_app_data_root().unwrap_or_else(|| std::env::temp_dir().join("guitarist-tools"))
 }
 
 /// Returns the default path to `rig_settings.json`.
@@ -425,5 +448,22 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn system_app_data_root_avoids_cwd_fallback_when_os_dirs_are_absent() {
+        assert_eq!(
+            resolve_system_app_data_root(
+                Some(PathBuf::from("/local")),
+                Some(PathBuf::from("/roaming")),
+            ),
+            Some(PathBuf::from("/local").join("guitarist-tools"))
+        );
+        assert_eq!(
+            resolve_system_app_data_root(None, Some(PathBuf::from("/roaming"))),
+            Some(PathBuf::from("/roaming").join("guitarist-tools"))
+        );
+        assert_eq!(resolve_system_app_data_root(None, None), None);
+        assert_ne!(app_data_root(), PathBuf::from(".").join("guitarist-tools"));
     }
 }

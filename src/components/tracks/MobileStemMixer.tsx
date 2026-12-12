@@ -8,6 +8,7 @@ import {
   subscribeMobileRecordingsChanged,
 } from '../../recordings/mobileRecordingApi';
 import { isMobileRecordingEnabled } from '../../recordings/mobileRecordingMath';
+import { ensureSongRigArmedForRecording } from '../../recordings/songRigGuard';
 import type { CaptureMode, RecordingTake, StemMixEntry } from '../../recordings/mobileRecordingTypes';
 import { useMobileRecorder } from '../../recordings/useMobileRecorder';
 import { usePractice } from '../../state/store';
@@ -466,16 +467,19 @@ export function MobileStemMixer({
     audioSeekRef.current = audio.seek;
   }, [audio.play, audio.stop, audio.seek]);
 
-  const ensureRigArmedForSong = useCallback(async () => {
-    if (!liveRig.isNativeAvailable || liveRig.isLive) return;
-    const fallbackRig =
-      liveRig.activeRig ??
-      practiceData.savedRigs.find((r) => r.id === practiceData.activeRigId) ??
-      practiceData.savedRigs[0];
-    if (fallbackRig) {
-      await liveRig.selectRig(fallbackRig);
-    }
-  }, [liveRig, practiceData.activeRigId, practiceData.savedRigs]);
+  const ensureRigArmedForSong = useCallback(
+    () =>
+      ensureSongRigArmedForRecording(
+        {
+          ...liveRig,
+          getEngineSnapshot: () => getSharedNativeLiveRig().getSnapshot(),
+          onRequireHeadphones: () => setActiveSheet('rig'),
+        },
+        practiceData.savedRigs,
+        practiceData.activeRigId,
+      ),
+    [liveRig, practiceData.activeRigId, practiceData.savedRigs],
+  );
 
   const recorder = useMobileRecorder({
     ensureRigArmed: ensureRigArmedForSong,
@@ -996,7 +1000,7 @@ export function MobileStemMixer({
                 : undefined
             }
             onTakeUpdated={(updated) => {
-              setReviewTake(updated);
+              setReviewTake((cur) => (cur?.id === updated.id ? updated : cur));
               setSongTakes((prev) =>
                 prev.map((item) => (item.id === updated.id ? updated : item)),
               );

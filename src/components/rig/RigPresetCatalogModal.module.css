@@ -2,7 +2,7 @@
   .catalogDialog {
     block-size: min(
       44rem,
-      calc(86dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+      calc(86dvb - var(--safe-top) - var(--safe-bottom))
     );
   }
 
@@ -320,7 +320,7 @@
     .catalogDialog {
       block-size: min(
         44rem,
-        calc(90dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+        calc(90dvb - var(--safe-top) - var(--safe-bottom))
       );
     }
 

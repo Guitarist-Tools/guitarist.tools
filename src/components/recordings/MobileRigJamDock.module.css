@@ -1,7 +1,7 @@
 @layer components {
   .dock {
     position: sticky;
-    bottom: calc(var(--nav-mobile-height, 64px) + env(safe-area-inset-bottom, 0px) + 8px);
+    bottom: calc(var(--nav-mobile-height, 64px) + var(--safe-bottom) + 8px);
     z-index: 18;
     margin-top: 12px;
     padding: 10px 12px;

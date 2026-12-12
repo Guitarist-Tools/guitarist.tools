@@ -3,6 +3,7 @@ import type { CustomTabDocument } from './tabBuilder';
 import { getDocumentTracks } from './tabTracks';
 import { barsToAsciiTab, type TabBar, type TabNote } from './tabModel';
 import { getStringOpenMidi, normalizeGuitarTuning, type GuitarTuningConfig } from './tuning';
+import { downloadBlobFile } from '../utils/blobDownload';
 
 const PITCH_NAMES = ['C', 'C', 'D', 'D', 'E', 'F', 'F', 'G', 'G', 'A', 'A', 'B'] as const;
 const PITCH_ALTER = [0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 0] as const;
@@ -362,12 +363,5 @@ export function exportTabDocumentToAscii(doc: CustomTabDocument): string {
 /** Triggers a clean browser file download for generated text/XML tab exports. */
 export function downloadTextFile(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlobFile(blob, filename);
 }

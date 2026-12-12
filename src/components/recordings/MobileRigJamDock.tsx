@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from 'react';
 import { useSyncExternalStore } from 'react';
 import { getSharedNativeLiveRig, peakToMeter } from '../../audio/nativeLiveRig';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
@@ -20,7 +21,7 @@ interface MobileRigJamDockProps {
   readonly jamTakesCount: number;
   readonly onOpenRecordings: () => void;
   readonly reviewTake: RecordingTake | null;
-  readonly onReviewTakeChange: (take: RecordingTake | null) => void;
+  readonly onReviewTakeChange: Dispatch<SetStateAction<RecordingTake | null>>;
   readonly apiBaseUrl: string | null;
 }
 
@@ -235,7 +236,9 @@ export function MobileRigJamDock({
         take={reviewTake}
         apiBaseUrl={apiBaseUrl}
         onClose={() => onReviewTakeChange(null)}
-        onTakeUpdated={(updated) => onReviewTakeChange(updated)}
+        onTakeUpdated={(updated) =>
+          onReviewTakeChange((current) => (current?.id === updated.id ? updated : current))
+        }
         onTakeDeleted={() => onReviewTakeChange(null)}
       />
     </>

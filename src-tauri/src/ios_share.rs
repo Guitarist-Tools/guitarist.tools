@@ -22,37 +22,156 @@ pub const fn ios_documents_dir() -> Option<PathBuf> {
     None
 }
 
+/// Validates that an exported audio file exists on disk before presenting a native share or export sheet.
+fn validate_export_file(path: &Path, missing_msg: &str) -> Result<(), String> {
+    if !path.is_file() {
+        return Err(missing_msg.to_string());
+    }
+    Ok(())
+}
+
 /// Presents the native iOS Share Sheet (`UIActivityViewController`) for a local file.
+/// On Android, invokes `MainActivity.shareAudioFile` (`FileProvider` + `Intent.ACTION_SEND`).
 /// On desktop platforms, reveals the exported file in Finder / File Explorer.
 #[cfg(target_os = "ios")]
 pub fn present_share_sheet(path: &Path) -> Result<(), String> {
-    if !path.is_file() {
-        return Err("Exported WAV file could not be found for sharing.".to_string());
-    }
+    validate_export_file(path, "Exported WAV file could not be found for sharing.")?;
     let path_str = path.to_string_lossy().to_string();
     run_on_main_thread(move |mtm| present_activity_sheet_on_main(mtm, &path_str))
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "android")]
 pub fn present_share_sheet(path: &Path) -> Result<(), String> {
+    validate_export_file(path, "Exported WAV file could not be found for sharing.")?;
+    invoke_main_activity_file_action("shareAudioFile", path)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub fn present_share_sheet(path: &Path) -> Result<(), String> {
+    validate_export_file(path, "Exported WAV file could not be found for sharing.")?;
     crate::storage::reveal_path_in_os(path)
 }
 
 /// Presents the native iOS Files export sheet (`UIDocumentPickerViewController` in export-copy mode)
 /// so users can save the WAV into iCloud Drive, On My iPhone, Downloads, or any provider.
+/// On Android, invokes `MainActivity.exportAudioFile` (`Intent.ACTION_CREATE_DOCUMENT`).
 /// On desktop platforms, reveals the exported file in Finder / File Explorer.
 #[cfg(target_os = "ios")]
 pub fn present_export_picker(path: &Path) -> Result<(), String> {
-    if !path.is_file() {
-        return Err("Exported WAV file could not be found.".to_string());
-    }
+    validate_export_file(path, "Exported WAV file could not be found.")?;
     let path_str = path.to_string_lossy().to_string();
     run_on_main_thread(move |mtm| present_export_picker_on_main(mtm, &path_str))
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "android")]
 pub fn present_export_picker(path: &Path) -> Result<(), String> {
+    validate_export_file(path, "Exported WAV file could not be found.")?;
+    invoke_main_activity_file_action("exportAudioFile", path)
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub fn present_export_picker(path: &Path) -> Result<(), String> {
+    validate_export_file(path, "Exported WAV file could not be found.")?;
     crate::storage::reveal_path_in_os(path)
+}
+
+#[cfg(target_os = "android")]
+fn invoke_main_activity_file_action(method_name: &str, path: &Path) -> Result<(), String> {
+    use jni::JavaVM;
+    use jni::objects::JObject;
+
+    let ctx = ndk_context::android_context();
+    let vm_ptr = ctx.vm();
+    let ctx_ptr = ctx.context();
+    if vm_ptr.is_null() || ctx_ptr.is_null() {
+        return Err("Android application context is unavailable.".to_string());
+    }
+
+    // SAFETY: `ndk_context::android_context()` provides valid, process-lifetime pointers
+    // initialized by `tao` during `Activity.onCreate`, and non-null checks ran above.
+    let vm = unsafe { JavaVM::from_raw(vm_ptr.cast()) }
+        .map_err(|e| format!("Failed attaching to Android JVM: {e}"))?;
+    let mut env = vm
+        .attach_current_thread()
+        .map_err(|e| format!("Failed attaching JNI thread: {e}"))?;
+
+    // SAFETY: `ctx_ptr` is a valid global `android.content.Context` reference held by `tao`
+    // for the lifetime of the Android application.
+    let app_context = unsafe { JObject::from_raw(ctx_ptr.cast()) };
+    let result = env
+        .with_local_frame::<_, _, jni::errors::Error>(16, |frame_env| {
+            Ok(call_main_activity_method(
+                frame_env,
+                &app_context,
+                method_name,
+                path,
+            ))
+        })
+        .map_err(|e| format!("Failed creating JNI local frame: {e}"))?;
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    result
+}
+
+#[cfg(target_os = "android")]
+fn call_main_activity_method(
+    env: &mut jni::JNIEnv<'_>,
+    app_context: &jni::objects::JObject<'_>,
+    method_name: &str,
+    path: &Path,
+) -> Result<(), String> {
+    use jni::objects::{JClass, JString, JValue};
+
+    let class_loader = env
+        .call_method(
+            app_context,
+            "getClassLoader",
+            "()Ljava/lang/ClassLoader;",
+            &[],
+        )
+        .map_err(|e| format!("Failed reading Android ClassLoader: {e}"))?
+        .l()
+        .map_err(|e| format!("Unexpected Android ClassLoader result: {e}"))?;
+
+    let activity_cls_name = env
+        .new_string("tools.guitarist.studio.MainActivity")
+        .map_err(|e| format!("Failed allocating class name: {e}"))?;
+    let activity_cls_obj = env
+        .call_method(
+            &class_loader,
+            "loadClass",
+            "(Ljava/lang/String;)Ljava/lang/Class;",
+            &[JValue::Object(&activity_cls_name)],
+        )
+        .map_err(|e| format!("Failed loading MainActivity class: {e}"))?
+        .l()
+        .map_err(|e| format!("Unexpected Class result: {e}"))?;
+    let activity_cls = JClass::from(activity_cls_obj);
+
+    let path_jstr = env
+        .new_string(path.to_string_lossy().as_ref())
+        .map_err(|e| format!("Failed encoding export path: {e}"))?;
+    let ret = env
+        .call_static_method(
+            activity_cls,
+            method_name,
+            "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+            &[JValue::Object(app_context), JValue::Object(&path_jstr)],
+        )
+        .map_err(|e| format!("Failed invoking Android {method_name}: {e}"))?
+        .l()
+        .map_err(|e| format!("Unexpected Android {method_name} result: {e}"))?;
+
+    if ret.is_null() {
+        return Ok(());
+    }
+    let err_jstr = JString::from(ret);
+    let err_msg = env.get_string(&err_jstr).map_or_else(
+        |_| "Android export/share action failed.".to_string(),
+        |s| s.to_string_lossy().into_owned(),
+    );
+    Err(err_msg)
 }
 
 #[cfg(target_os = "ios")]
@@ -203,4 +322,23 @@ fn present_export_picker_on_main(
     configure_sheet_presentation(mtm, &picker, &presenter);
     presenter.presentViewController_animated_completion(&picker, true, None);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_export_files_are_rejected_cleanly_before_native_presentation() {
+        let missing = std::env::temp_dir().join("gt-nonexistent-export-share-check.wav");
+        let _ = std::fs::remove_file(&missing);
+        assert!(present_share_sheet(&missing).is_err());
+        assert!(present_export_picker(&missing).is_err());
+    }
+
+    #[test]
+    fn ios_documents_dir_only_resolves_on_ios() {
+        #[cfg(not(target_os = "ios"))]
+        assert!(ios_documents_dir().is_none());
+    }
 }

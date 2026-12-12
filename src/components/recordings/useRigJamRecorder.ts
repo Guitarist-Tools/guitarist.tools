@@ -23,7 +23,7 @@ export interface UseRigJamRecorderReturn {
   readonly toggleCaptureMode: () => void;
   readonly jamTakesCount: number;
   readonly reviewTake: RecordingTake | null;
-  readonly setReviewTake: (take: RecordingTake | null) => void;
+  readonly setReviewTake: React.Dispatch<React.SetStateAction<RecordingTake | null>>;
   readonly startJam: () => void;
 }
 

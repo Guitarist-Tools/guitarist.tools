@@ -1,4 +1,5 @@
 import type { ChordVoicingSpec } from './openChords';
+import { formatEighthSlotLabel } from './practiceActivity';
 
 export type StrumAction = 'D' | 'U' | 'X' | '-';
 
@@ -194,4 +195,36 @@ export function computeStrumBarAccuracy(
   }
   const penalty = Math.min(hits, extraSlots.size * 0.5);
   return Math.max(0, Math.min(100, Math.round(((hits - penalty) / required.length) * 100)));
+}
+
+/**
+ * Resolves the outgoing slot index just completed when entering `slotIdx`, including the
+ * bar-wrap transition from the final slot (`4&` / index `7`) back to downbeat slot `0`.
+ */
+export function getCompletedStrumSlotIndex(
+  slotIdx: number,
+  slotCount: number,
+  hasStartedFirstBar: boolean,
+): number | null {
+  if (slotIdx === 0) {
+    return hasStartedFirstBar && slotCount > 0 ? slotCount - 1 : null;
+  }
+  return slotIdx > 0 ? slotIdx - 1 : null;
+}
+
+/**
+ * Checks whether `prevSlot` was a required strum slot that went unhit, returning its slot
+ * index and telemetry label (`"Strum <slot>"`) or `null` when satisfied or resting.
+ */
+export function evaluateMissedStrumSlot(
+  slots: readonly StrumAction[],
+  hitSlots: ReadonlySet<number>,
+  prevSlot: number | null,
+): { readonly slotIndex: number; readonly slotLabel: string } | null {
+  if (prevSlot === null || prevSlot < 0 || prevSlot >= slots.length) return null;
+  if (slots[prevSlot] === '-' || hitSlots.has(prevSlot)) return null;
+  return {
+    slotIndex: prevSlot,
+    slotLabel: `Strum ${formatEighthSlotLabel(prevSlot)}`,
+  };
 }

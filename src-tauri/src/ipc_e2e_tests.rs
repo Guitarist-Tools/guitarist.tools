@@ -521,3 +521,116 @@ fn ui_scale_ipc_persists_clamped_preferences() {
     assert_eq!(reloaded["uiScale"], 1.15);
     assert_eq!(reloaded["wheelZoomEnabled"], false);
 }
+
+#[test]
+fn rig_user_presets_ipc_crud_persists_inside_sandboxed_app_data_dir() {
+    let temp = TempTestDir::new("rig-presets-ipc");
+    let app_data = temp.path.join("sandbox-app-data");
+    let storage = Arc::new(
+        DesktopStorage::new(temp.path.join("cfg"), app_data.clone(), true)
+            .expect("sandboxed DesktopStorage should initialize"),
+    );
+
+    let mut context = mock_context(noop_assets());
+    context.config_mut().app.app_directories_override =
+        Some(tauri::utils::config::AppDirectoriesOverride::Directories(
+            tauri::utils::config::AppDirectoryOverrides {
+                config: Some(temp.path.join("cfg")),
+                data: Some(app_data.clone()),
+                local_data: Some(temp.path.join("local")),
+                cache: Some(temp.path.join("cache")),
+                log: Some(temp.path.join("log")),
+            },
+        ));
+
+    let app = mock_builder()
+        .manage(storage)
+        .invoke_handler(tauri::generate_handler![
+            live_rig::rig_list_user_presets,
+            live_rig::rig_save_new_user_preset,
+            live_rig::rig_overwrite_user_preset,
+            live_rig::rig_delete_user_preset,
+        ])
+        .build(context)
+        .expect("mock Tauri app for user presets should build");
+
+    let webview = WebviewWindowBuilder::new(&app, "main", tauri::WebviewUrl::default())
+        .build()
+        .expect("mock webview window should build");
+
+    let preset_json = json!({
+        "name": "Sandboxed Metal Rig",
+        "params": {
+            "trimDb": 0.0,
+            "inputGateDb": -56.0,
+            "namEnabled": true,
+            "inputDb": 1.0,
+            "outputDb": 0.0,
+            "normalize": true,
+            "gateThresholdDb": -70.0,
+            "eqEnabled": true,
+            "bass": 55.0,
+            "mid": 50.0,
+            "treble": 65.0,
+            "cabEnabled": true,
+            "volume": 0.85,
+            "voicing": "guitar"
+        },
+        "pedals": [],
+        "plugins": [],
+        "model_path": null,
+        "ir_path": null
+    });
+
+    let saved = invoke_ipc(
+        &webview,
+        "rig_save_new_user_preset",
+        json!({ "preset": preset_json }),
+    )
+    .expect("rig_save_new_user_preset should succeed in sandboxed app_data_dir");
+    let saved_path = saved["path"]
+        .as_str()
+        .expect("saved entry should return string path")
+        .to_string();
+    assert!(
+        PathBuf::from(&saved_path).starts_with(app_data.join("presets")),
+        "expected preset path inside sandboxed app_data_dir/presets, got {saved_path}"
+    );
+
+    let listed = invoke_ipc(&webview, "rig_list_user_presets", json!({}))
+        .expect("rig_list_user_presets should succeed");
+    assert_eq!(listed.as_array().map(Vec::len), Some(1));
+
+    let mut updated_preset = preset_json;
+    updated_preset["name"] = json!("Sandboxed Metal Rig v2");
+    let overwritten = invoke_ipc(
+        &webview,
+        "rig_overwrite_user_preset",
+        json!({ "path": saved_path, "preset": updated_preset }),
+    )
+    .expect("rig_overwrite_user_preset should succeed inside presets dir");
+    assert_eq!(overwritten["name"], json!("Sandboxed Metal Rig v2"));
+
+    // Path traversal outside presets dir must be refused
+    let outside = temp.path.join("outside.json");
+    std::fs::write(&outside, "{}").expect("write outside");
+    let bad_delete = invoke_ipc(
+        &webview,
+        "rig_delete_user_preset",
+        json!({ "path": outside.to_string_lossy() }),
+    );
+    assert!(
+        bad_delete.is_err(),
+        "must reject deleting outside presets dir"
+    );
+
+    invoke_ipc(
+        &webview,
+        "rig_delete_user_preset",
+        json!({ "path": saved_path }),
+    )
+    .expect("rig_delete_user_preset should succeed");
+    let after_delete = invoke_ipc(&webview, "rig_list_user_presets", json!({}))
+        .expect("rig_list_user_presets after delete");
+    assert_eq!(after_delete.as_array().map(Vec::len), Some(0));
+}

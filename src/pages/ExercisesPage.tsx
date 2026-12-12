@@ -379,7 +379,12 @@ export default function ExercisesPage() {
           icon="swap_horiz"
           aria-haspopup="dialog"
           aria-label={t('exercises.library.change')}
-          onClick={() => navigate(location.pathname + location.search, { state: { fromLibrary, exercisePicker: true } })}
+          onClick={event => {
+            // WebKit leaves focus on the previous control after a pointer click.
+            // Let the dialog restore focus to its actual opener.
+            event.currentTarget.focus({preventScroll: true});
+            void navigate(location.pathname + location.search, { state: { fromLibrary, exercisePicker: true } });
+          }}
         >
           <span className={styles.controlLabel}>{t('exercises.library.change')}</span>
         </Button>

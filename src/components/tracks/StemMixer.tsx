@@ -93,6 +93,7 @@ import { usePlayAlongRecorder } from '../../tracks/usePlayAlongRecorder';
 import { useSongAutoBalance } from '../../tracks/useSongAutoBalance';
 import { useSyncedTabAlignment } from '../../tracks/useSyncedTabAlignment';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import {
   advanceSpeedRampOnPass,
@@ -101,6 +102,7 @@ import {
   type SpeedRampConfig,
   type SpeedRampState,
 } from '../../domain/speedRamp';
+import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { SmartMetronomeBar } from './SmartMetronomeBar';
@@ -162,6 +164,7 @@ export function StemMixer({
   workoutContext,
 }: StemMixerProps) {
   const { t } = useI18n();
+  const isPhone = useIsPhone();
   useScreenShortcuts('mixer');
   const {
     data: practiceData,
@@ -1979,7 +1982,423 @@ export function StemMixer({
   const isRecorderRecording = recorder.status === 'recording';
   const isRecorderBusy = isRecorderRecording || recorder.status === 'saving';
 
-  const songWorkspace = (
+  const speedSliderControl = (
+    <div className={styles.masterVolumeControl}>
+      <button
+        type="button"
+        className={styles.masterVolumeBtn}
+        disabled={audio.isLoading}
+        onClick={() => handlePlaybackRateChange(DEFAULT_SONG_PLAYBACK_RATE)}
+        aria-label="Reset song speed to 100 percent"
+        title="Reset speed to 100% (pitch is preserved automatically)"
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          speed
+        </span>
+      </button>
+      <label htmlFor={speedSliderId} className={styles.masterVolumeLabel}>
+        Speed
+      </label>
+      <input
+        id={speedSliderId}
+        type="range"
+        min={Math.round(MIN_SONG_PLAYBACK_RATE * 100)}
+        max={Math.round(MAX_SONG_PLAYBACK_RATE * 100)}
+        step={1}
+        value={Math.round(audio.playbackRate * 100)}
+        disabled={audio.isLoading}
+        aria-valuetext={`${Math.round(audio.playbackRate * 100)} percent speed`}
+        className={`${styles.studioSlider} ${styles.transportSlider}`}
+        style={
+          {
+            '--attr-min': Math.round(MIN_SONG_PLAYBACK_RATE * 100),
+            '--attr-max': Math.round(MAX_SONG_PLAYBACK_RATE * 100),
+            '--control-value': Math.round(audio.playbackRate * 100),
+          } as CSSProperties
+        }
+        onChange={(e) => handlePlaybackRateChange(Number(e.target.value) / 100)}
+      />
+      <button
+        type="button"
+        className={`${styles.speedPctBtn} ${
+          Math.abs(audio.playbackRate - DEFAULT_SONG_PLAYBACK_RATE) > 0.005
+            ? styles.speedPctBtnModified
+            : ''
+        }`}
+        disabled={audio.isLoading}
+        title="Click to reset speed to 100%"
+        onClick={() => handlePlaybackRateChange(DEFAULT_SONG_PLAYBACK_RATE)}
+      >
+        {Math.round(audio.playbackRate * 100)}%
+      </button>
+    </div>
+  );
+
+  const masterVolumeControl = (
+    <div className={styles.masterVolumeControl}>
+      <button
+        type="button"
+        className={styles.masterVolumeBtn}
+        onClick={handleToggleMasterMute}
+        aria-label={audio.masterVolume <= 0.001 ? 'Unmute song master volume' : 'Mute song master volume'}
+        title={audio.masterVolume <= 0.001 ? 'Unmute song' : 'Mute song'}
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          {audio.masterVolume <= 0.001
+            ? 'volume_off'
+            : audio.masterVolume < 0.5
+              ? 'volume_down'
+              : 'volume_up'}
+        </span>
+      </button>
+      <label htmlFor={masterVolumeId} className={styles.masterVolumeLabel}>
+        Song Vol
+      </label>
+      <input
+        id={masterVolumeId}
+        type="range"
+        min={0}
+        max={150}
+        step={1}
+        value={Math.round(audio.masterVolume * 100)}
+        aria-valuetext={`${Math.round(audio.masterVolume * 100)} percent`}
+        className={`${styles.studioSlider} ${styles.transportSlider}`}
+        style={
+          {
+            '--attr-min': 0,
+            '--attr-max': 150,
+            '--control-value': Math.round(audio.masterVolume * 100),
+          } as CSSProperties
+        }
+        onChange={(e) => handleMasterVolumeChange(Number(e.target.value) / 100)}
+      />
+      <span
+        className={`${styles.masterVolumePct} ${
+          audio.masterVolume <= 0.001 ? styles.masterVolumeMuted : ''
+        }`}
+      >
+        {audio.masterVolume <= 0.001 ? 'MUTE' : `${Math.round(audio.masterVolume * 100)}%`}
+      </span>
+      <button
+        type="button"
+        className={`${styles.autoBalanceBtn} ${
+          autoBalanceEnabled ? styles.autoBalanceBtnActive : ''
+        } ${autoBalance.isAdjusting ? styles.autoBalanceBtnAdjusting : ''}`}
+        aria-pressed={autoBalanceEnabled}
+        aria-label="Auto-Balance song and guitar"
+        title={
+          autoBalance.isAdjusting
+            ? t('songs.adjustingLevel')
+            : t('songs.autoBalance')
+        }
+        onClick={handleToggleAutoBalance}
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          auto_fix_high
+        </span>
+        <span>Auto</span>
+      </button>
+    </div>
+  );
+
+  const syncedTabPreviewNode = isSyncedTabOpen ? (
+    <SyncedTabPreview
+      candidates={tabCandidates}
+      selectedKey={selectedTabKey}
+      autoMatchedKey={autoTabMatch?.candidate.key ?? null}
+      activeSync={tabAlignment.activeSync}
+      fallbackBarTimings={estimatedBarTimings}
+      isPendingSync={tabAlignment.isPendingSync}
+      syncError={tabAlignment.syncError}
+      getCurrentTime={getAudioCurrentTime}
+      subscribeTime={subscribeAudioTime}
+      isPlaying={audio.isPlaying}
+      songDuration={effectiveTimelineDuration}
+      loopEnabled={loopEnabled}
+      loopRange={visibleLoop}
+      tabZoom={clampSyncedTabZoom(trackPrefs.syncedTabZoom)}
+      expanded={trackPrefs.syncedTabsExpanded}
+      userOffsetSec={savedTabOffsetSec}
+      onTabZoomChange={handleSyncedTabZoomChange}
+      onExpandedChange={handleSyncedTabExpandedChange}
+      onUserOffsetSecChange={handleSyncedTabOffsetChange}
+      onSelectKey={handleSelectSyncedTabKey}
+      onForceResync={handleForceResync}
+      onClearSyncError={tabAlignment.clearError}
+      onSeekSong={handleSyncedTabSeekSong}
+      onDraftLoopChange={setDraftLoop}
+      onCommitLoopRange={handleCommitLoopRange}
+      onClose={handleCloseSyncedTab}
+    />
+  ) : null;
+
+  const timelineNode = (
+    <TrackLoopTimeline
+      currentTime={audio.currentTime}
+      duration={audio.duration}
+      getCurrentTime={getAudioCurrentTime}
+      subscribeTime={subscribeAudioTime}
+      disabled={audio.isLoading}
+      countInState={audio.countInState}
+      masterPeaks={masterPeaks}
+      loopEnabled={loopEnabled}
+      loopRange={visibleLoop}
+      snapToBars={snapToBars}
+      effectiveBeats={beatState.effectiveBeats}
+      downbeatRatios={downbeatRatios}
+      chapters={songChapters}
+      selectedChapterIds={selectedChapterIds}
+      selectedChapterSegments={draftLoop ? EMPTY_LOOP_SEGMENTS : chapterSelection.segments}
+      onChapterClick={handleChapterClick}
+      zoom={zoom}
+      viewWindow={viewWindow}
+      followPlayhead={followPlayhead}
+      scrollViewportRef={scrollViewportRef}
+      onZoomChange={handleZoomChange}
+      onStepZoom={handleStepZoom}
+      onZoomToLoop={handleZoomToLoop}
+      onToggleFollowPlayhead={handleToggleFollowPlayhead}
+      onJumpToRatio={handleJumpToRatio}
+      onViewportScroll={handleViewportSync}
+      onViewportResize={handleViewportSync}
+      onSeek={handleSongSeek}
+      onDraftLoopChange={setDraftLoop}
+      onCommitLoopRange={handleCommitLoopRange}
+      markers={numberedMarkers}
+      markersLocked={songPracticeMap.markersLocked}
+      onMarkerJump={handleJumpToMarker}
+      onMarkerMove={handleMoveMarker}
+      onMarkerNudge={handleNudgeMarker}
+    />
+  );
+
+  const stemRackNode = (
+    <Card className={styles.stemRack}>
+      <ul className={styles.stemList} role="list" aria-label="Separated audio tracks">
+        {visibleStems.map((stem) => {
+          const state = audio.mixState[stem.id] ?? DEFAULT_STEM_MIX_STATE;
+          const isDimmed = state.isMuted || (hasAnySolo && !state.isSolo);
+          return (
+            <StemTrackRow
+              key={stem.id}
+              apiBaseUrl={apiBaseUrl}
+              jobId={job.id}
+              stem={stem}
+              peaks={audio.waveforms[stem.id]}
+              downbeatRatios={downbeatRatios}
+              loopRatios={loopRatios}
+              mixState={state}
+              isDimmed={isDimmed}
+              duration={audio.duration}
+              getCurrentTime={getAudioCurrentTime}
+              subscribeTime={subscribeAudioTime}
+              viewStartRatio={viewWindow.startRatio}
+              viewEndRatio={viewWindow.endRatio}
+              onVolumeChange={handleStemVolumeChange}
+              onToggleMute={handleToggleStemMute}
+              onToggleSolo={handleToggleStemSolo}
+              onSeekRatio={handleWaveformSeek}
+              onWheelNavigate={handleStemWheelNavigate}
+            />
+          );
+        })}
+      </ul>
+    </Card>
+  );
+
+  const mobileStemsHint =
+    audio.masterVolume <= 0.001
+      ? 'Muted'
+      : `${visibleStems.length} stems · ${Math.round(audio.masterVolume * 100)}%`;
+  const mobileLoopHint = [
+    loopEnabled ? 'Loop' : null,
+    countInBars > 0 ? 'Count-In' : null,
+    speedRampConfig.enabled ? 'Ramp' : null,
+    numberedMarkers.length > 0 ? `${numberedMarkers.length} markers` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ') || undefined;
+
+  const songWorkspace = isPhone ? (
+    <div className={styles.workspaceMainPane}>
+      {/* Primary mobile practice surface: Transport + Speed + Timeline */}
+      <Card className={styles.controlsCard}>
+        <div className={styles.mobileTransportRow}>
+          <Button
+            variant="primary"
+            size="sm"
+            className={styles.mobilePlayBtn}
+            icon={audio.isLoading ? 'progress_activity' : audio.isPlaying ? 'pause' : 'play_arrow'}
+            disabled={audio.isLoading || Boolean(audio.loadError)}
+            onClick={audio.togglePlay}
+            aria-label={audio.isPlaying ? 'Pause all stems' : 'Play all stems'}
+          >
+            {audio.isLoading
+              ? 'Loading…'
+              : audio.countInState
+                ? `${audio.countInState.currentBeat}/${audio.countInState.beatsPerBar}`
+                : audio.isPlaying
+                  ? 'Pause'
+                  : 'Play'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="stop"
+            disabled={
+              audio.isLoading ||
+              (!audio.isPlaying && !audio.countInState && audio.currentTime <= 0.01)
+            }
+            onClick={() => audio.stop()}
+            aria-label="Stop playback and return to start"
+          />
+          <Button
+            variant={loopEnabled ? 'primary' : 'secondary'}
+            size="sm"
+            icon="repeat"
+            disabled={audio.isLoading || audio.duration <= 0}
+            aria-pressed={loopEnabled}
+            aria-label="Toggle loop"
+            onClick={handleToggleLoop}
+          />
+          <Button
+            variant={isSyncedTabOpen ? 'primary' : 'secondary'}
+            size="sm"
+            icon="library_music"
+            disabled={audio.isLoading || audio.duration <= 0}
+            aria-pressed={isSyncedTabOpen}
+            aria-label="Toggle synced tablature"
+            onClick={() => updateTrackStudioPrefs({ syncedTabsOpen: !isSyncedTabOpen })}
+          >
+            Tabs
+          </Button>
+        </div>
+
+        {speedSliderControl}
+        {timelineNode}
+      </Card>
+
+      {/* Hero tab sheet immediately below transport when enabled */}
+      {syncedTabPreviewNode}
+
+      {/* Secondary controls cleanly grouped into disclosures */}
+      <MobileDisclosure label="Stems & Mix" icon="tune" summaryHint={mobileStemsHint}>
+        <div className={styles.mobileDisclosureStack}>
+          {masterVolumeControl}
+          {audio.hasSplitGuitar && (
+            <SegmentedControl<GuitarMixMode>
+              ariaLabel="Guitar track mode"
+              value={audio.guitarMode}
+              onChange={handleGuitarModeChange}
+              options={GUITAR_MODE_OPTIONS}
+            />
+          )}
+          {stemRackNode}
+        </div>
+      </MobileDisclosure>
+
+      <MobileDisclosure
+        label="Loop, Speed Ramp & Markers"
+        icon="repeat"
+        summaryHint={mobileLoopHint}
+      >
+        <div className={styles.mobileDisclosureStack}>
+          <div className={styles.mobileSecondaryActions}>
+            <Button
+              variant={countInBars > 0 ? 'primary' : 'secondary'}
+              size="sm"
+              icon="timer"
+              disabled={audio.isLoading || audio.duration <= 0}
+              aria-pressed={countInBars > 0}
+              onClick={() => setCountInEnabled(countInBars === 0)}
+            >
+              {countInBars > 0 ? 'Count-In On' : 'Count-In Off'}
+            </Button>
+          </div>
+          <SpeedRampControl
+            config={speedRampConfig}
+            state={speedRampState}
+            bounds={SONG_SPEED_RAMP_BOUNDS}
+            passNoun="loops"
+            disabled={audio.isLoading || audio.duration <= 0}
+            onChangeConfig={handleChangeSpeedRamp}
+            onResetRamp={handleResetSpeedRamp}
+          />
+          {loopEnabled && (
+            <SongLoopBar
+              loopRange={visibleLoop}
+              effectiveBeats={beatState.effectiveBeats}
+              isPlaying={audio.isPlaying}
+              loopPass={audio.loopPass}
+              snapToBars={snapToBars}
+              selectedChaptersSummary={
+                chapterSelection.summaryLabel || activeSavedSectionSummary || undefined
+              }
+              selectedSegmentCount={chapterSelection.segments.length}
+              onToggleSnapToBars={handleToggleSnapToBars}
+              onSetLoopStart={handleSetLoopStart}
+              onSetLoopEnd={handleSetLoopEnd}
+              onZoomToLoop={handleZoomToLoop}
+              onClearLoopRange={handleClearLoopRange}
+            />
+          )}
+          <SongMarkersPanel
+            markers={numberedMarkers}
+            sections={songPracticeMap.sections}
+            markersLocked={songPracticeMap.markersLocked}
+            duration={effectiveTimelineDuration}
+            effectiveBeats={beatState.effectiveBeats}
+            loopEnabled={loopEnabled}
+            activeFromMarkerId={markerSelection.fromMarkerId}
+            activeToMarkerId={markerSelection.toMarkerId}
+            selectedSectionIds={markerSelection.sectionIds}
+            hasTempAdjustment={hasTempMarkerAdjustment}
+            canImportFromTab={songChapters.length >= 2}
+            disabled={audio.isLoading}
+            onAddMarkerAtPlayhead={handleAddMarkerAtPlayhead}
+            onJumpToMarker={handleJumpToMarker}
+            onUpdateMarker={handleUpdateMarker}
+            onNudgeMarker={handleNudgeMarker}
+            onDeleteMarker={handleDeleteMarker}
+            onToggleMarkersLocked={handleToggleMarkersLocked}
+            onSelectMarkerRange={handleSelectMarkerRange}
+            onToggleLoop={handleToggleLoop}
+            onSaveSection={handleSaveSection}
+            onActivateSection={handleActivateSection}
+            onStepSection={handleStepSection}
+            onRenameSection={handleRenameSection}
+            onDeleteSection={handleDeleteSection}
+            onExtendLeadInBar={handleExtendLeadInBar}
+            onScaleLoopLength={handleScaleLoopLength}
+            onResetTempAdjustment={handleResetTempAdjustment}
+            onImportFromTab={handleImportMarkersFromTab}
+          />
+        </div>
+      </MobileDisclosure>
+
+      <MobileDisclosure
+        label="Smart Metronome"
+        icon="timer"
+        summaryHint={metronomeSettings.enabled ? 'On' : 'Off'}
+      >
+        <SmartMetronomeBar
+          beatMap={beatState.beatMap}
+          effectiveBeats={beatState.effectiveBeats}
+          getCurrentTime={getAudioCurrentTime}
+          subscribeTime={subscribeAudioTime}
+          isPlaying={audio.isPlaying}
+          isLoadingBeatMap={beatState.isLoading}
+          isAnalyzing={beatState.isAnalyzing}
+          analysisError={beatState.error}
+          settings={metronomeSettings}
+          onSettingsChange={handleMetronomeSettingsChange}
+          onAnalyze={handleAnalyzeBeats}
+          onUpdateOverrides={beatState.updateOverrides}
+          onResetOverrides={beatState.resetOverrides}
+        />
+      </MobileDisclosure>
+    </div>
+  ) : (
     <div className={styles.workspaceMainPane}>
       <Card className={styles.controlsCard}>
         <div className={styles.transportTopRow}>
@@ -2080,89 +2499,12 @@ export function StemMixer({
         </div>
       </Card>
 
-      {isSyncedTabOpen && (
-        <SyncedTabPreview
-          candidates={tabCandidates}
-          selectedKey={selectedTabKey}
-          autoMatchedKey={autoTabMatch?.candidate.key ?? null}
-          activeSync={tabAlignment.activeSync}
-          fallbackBarTimings={estimatedBarTimings}
-          isPendingSync={tabAlignment.isPendingSync}
-          syncError={tabAlignment.syncError}
-          getCurrentTime={getAudioCurrentTime}
-          subscribeTime={subscribeAudioTime}
-          isPlaying={audio.isPlaying}
-          songDuration={effectiveTimelineDuration}
-          loopEnabled={loopEnabled}
-          loopRange={visibleLoop}
-          tabZoom={clampSyncedTabZoom(trackPrefs.syncedTabZoom)}
-          expanded={trackPrefs.syncedTabsExpanded}
-          userOffsetSec={savedTabOffsetSec}
-          onTabZoomChange={handleSyncedTabZoomChange}
-          onExpandedChange={handleSyncedTabExpandedChange}
-          onUserOffsetSecChange={handleSyncedTabOffsetChange}
-          onSelectKey={handleSelectSyncedTabKey}
-          onForceResync={handleForceResync}
-          onClearSyncError={tabAlignment.clearError}
-          onSeekSong={handleSyncedTabSeekSong}
-          onDraftLoopChange={setDraftLoop}
-          onCommitLoopRange={handleCommitLoopRange}
-          onClose={handleCloseSyncedTab}
-        />
-      )}
+      {syncedTabPreviewNode}
 
       <Card className={styles.controlsCard}>
         <div className={styles.transportTopRow}>
           <div className={styles.transportRightGroup}>
-            <div className={styles.masterVolumeControl}>
-              <button
-                type="button"
-                className={styles.masterVolumeBtn}
-                disabled={audio.isLoading}
-                onClick={() => handlePlaybackRateChange(DEFAULT_SONG_PLAYBACK_RATE)}
-                aria-label="Reset song speed to 100 percent"
-                title="Reset speed to 100% (pitch is preserved automatically)"
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  speed
-                </span>
-              </button>
-              <label htmlFor={speedSliderId} className={styles.masterVolumeLabel}>
-                Speed
-              </label>
-              <input
-                id={speedSliderId}
-                type="range"
-                min={Math.round(MIN_SONG_PLAYBACK_RATE * 100)}
-                max={Math.round(MAX_SONG_PLAYBACK_RATE * 100)}
-                step={1}
-                value={Math.round(audio.playbackRate * 100)}
-                disabled={audio.isLoading}
-                aria-valuetext={`${Math.round(audio.playbackRate * 100)} percent speed`}
-                className={`${styles.studioSlider} ${styles.transportSlider}`}
-                style={
-                  {
-                    '--attr-min': Math.round(MIN_SONG_PLAYBACK_RATE * 100),
-                    '--attr-max': Math.round(MAX_SONG_PLAYBACK_RATE * 100),
-                    '--control-value': Math.round(audio.playbackRate * 100),
-                  } as CSSProperties
-                }
-                onChange={(e) => handlePlaybackRateChange(Number(e.target.value) / 100)}
-              />
-              <button
-                type="button"
-                className={`${styles.speedPctBtn} ${
-                  Math.abs(audio.playbackRate - DEFAULT_SONG_PLAYBACK_RATE) > 0.005
-                    ? styles.speedPctBtnModified
-                    : ''
-                }`}
-                disabled={audio.isLoading}
-                title="Click to reset speed to 100%"
-                onClick={() => handlePlaybackRateChange(DEFAULT_SONG_PLAYBACK_RATE)}
-              >
-                {Math.round(audio.playbackRate * 100)}%
-              </button>
-            </div>
+            {speedSliderControl}
 
             <SpeedRampControl
               config={speedRampConfig}
@@ -2174,70 +2516,7 @@ export function StemMixer({
               onResetRamp={handleResetSpeedRamp}
             />
 
-            <div className={styles.masterVolumeControl}>
-              <button
-                type="button"
-                className={styles.masterVolumeBtn}
-                onClick={handleToggleMasterMute}
-                aria-label={audio.masterVolume <= 0.001 ? 'Unmute song master volume' : 'Mute song master volume'}
-                title={audio.masterVolume <= 0.001 ? 'Unmute song' : 'Mute song'}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  {audio.masterVolume <= 0.001
-                    ? 'volume_off'
-                    : audio.masterVolume < 0.5
-                      ? 'volume_down'
-                      : 'volume_up'}
-                </span>
-              </button>
-              <label htmlFor={masterVolumeId} className={styles.masterVolumeLabel}>
-                Song Vol
-              </label>
-              <input
-                id={masterVolumeId}
-                type="range"
-                min={0}
-                max={150}
-                step={1}
-                value={Math.round(audio.masterVolume * 100)}
-                aria-valuetext={`${Math.round(audio.masterVolume * 100)} percent`}
-                className={`${styles.studioSlider} ${styles.transportSlider}`}
-                style={
-                  {
-                    '--attr-min': 0,
-                    '--attr-max': 150,
-                    '--control-value': Math.round(audio.masterVolume * 100),
-                  } as CSSProperties
-                }
-                onChange={(e) => handleMasterVolumeChange(Number(e.target.value) / 100)}
-              />
-              <span
-                className={`${styles.masterVolumePct} ${
-                  audio.masterVolume <= 0.001 ? styles.masterVolumeMuted : ''
-                }`}
-              >
-                {audio.masterVolume <= 0.001 ? 'MUTE' : `${Math.round(audio.masterVolume * 100)}%`}
-              </span>
-              <button
-                type="button"
-                className={`${styles.autoBalanceBtn} ${
-                  autoBalanceEnabled ? styles.autoBalanceBtnActive : ''
-                } ${autoBalance.isAdjusting ? styles.autoBalanceBtnAdjusting : ''}`}
-                aria-pressed={autoBalanceEnabled}
-                aria-label="Auto-Balance song and guitar"
-                title={
-                  autoBalance.isAdjusting
-                    ? t('songs.adjustingLevel')
-                    : t('songs.autoBalance')
-                }
-                onClick={handleToggleAutoBalance}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  auto_fix_high
-                </span>
-                <span>Auto</span>
-              </button>
-            </div>
+            {masterVolumeControl}
 
             {audio.hasSplitGuitar && (
               <SegmentedControl<GuitarMixMode>
@@ -2263,43 +2542,7 @@ export function StemMixer({
           )}
         </div>
 
-        <TrackLoopTimeline
-          currentTime={audio.currentTime}
-          duration={audio.duration}
-          getCurrentTime={getAudioCurrentTime}
-          subscribeTime={subscribeAudioTime}
-          disabled={audio.isLoading}
-          countInState={audio.countInState}
-          masterPeaks={masterPeaks}
-          loopEnabled={loopEnabled}
-          loopRange={visibleLoop}
-          snapToBars={snapToBars}
-          effectiveBeats={beatState.effectiveBeats}
-          downbeatRatios={downbeatRatios}
-          chapters={songChapters}
-          selectedChapterIds={selectedChapterIds}
-          selectedChapterSegments={draftLoop ? EMPTY_LOOP_SEGMENTS : chapterSelection.segments}
-          onChapterClick={handleChapterClick}
-          zoom={zoom}
-          viewWindow={viewWindow}
-          followPlayhead={followPlayhead}
-          scrollViewportRef={scrollViewportRef}
-          onZoomChange={handleZoomChange}
-          onStepZoom={handleStepZoom}
-          onZoomToLoop={handleZoomToLoop}
-          onToggleFollowPlayhead={handleToggleFollowPlayhead}
-          onJumpToRatio={handleJumpToRatio}
-          onViewportScroll={handleViewportSync}
-          onViewportResize={handleViewportSync}
-          onSeek={handleSongSeek}
-          onDraftLoopChange={setDraftLoop}
-          onCommitLoopRange={handleCommitLoopRange}
-          markers={numberedMarkers}
-          markersLocked={songPracticeMap.markersLocked}
-          onMarkerJump={handleJumpToMarker}
-          onMarkerMove={handleMoveMarker}
-          onMarkerNudge={handleNudgeMarker}
-        />
+        {timelineNode}
 
         {loopEnabled && (
           <SongLoopBar
@@ -2369,37 +2612,7 @@ export function StemMixer({
         onResetOverrides={beatState.resetOverrides}
       />
 
-      <Card className={styles.stemRack}>
-        <ul className={styles.stemList} role="list" aria-label="Separated audio tracks">
-          {visibleStems.map((stem) => {
-            const state = audio.mixState[stem.id] ?? DEFAULT_STEM_MIX_STATE;
-            const isDimmed = state.isMuted || (hasAnySolo && !state.isSolo);
-            return (
-              <StemTrackRow
-                key={stem.id}
-                apiBaseUrl={apiBaseUrl}
-                jobId={job.id}
-                stem={stem}
-                peaks={audio.waveforms[stem.id]}
-                downbeatRatios={downbeatRatios}
-                loopRatios={loopRatios}
-                mixState={state}
-                isDimmed={isDimmed}
-                duration={audio.duration}
-                getCurrentTime={getAudioCurrentTime}
-                subscribeTime={subscribeAudioTime}
-                viewStartRatio={viewWindow.startRatio}
-                viewEndRatio={viewWindow.endRatio}
-                onVolumeChange={handleStemVolumeChange}
-                onToggleMute={handleToggleStemMute}
-                onToggleSolo={handleToggleStemSolo}
-                onSeekRatio={handleWaveformSeek}
-                onWheelNavigate={handleStemWheelNavigate}
-              />
-            );
-          })}
-        </ul>
-      </Card>
+      {stemRackNode}
     </div>
   );
 
@@ -2434,22 +2647,29 @@ export function StemMixer({
             jobId={job.id}
             hasArtwork={job.has_artwork}
             cacheKey={job.updated_at}
-            size="lg"
+            size={isPhone ? 'sm' : 'lg'}
           />
           <div className={styles.mixerTitleBlock}>
             <h1 className={styles.mixerTitle}>{displayMeta.title}</h1>
             {artistAlbumLine && <p className={styles.mixerArtist}>{artistAlbumLine}</p>}
             <div className={styles.mixerMeta}>
-              <Badge tone="accent">{pipelineBadge(job.mode)}</Badge>
-              <Badge tone="neutral">{job.stems.length} tracks</Badge>
-              <Badge tone="neutral">{job.output_format.toUpperCase()}</Badge>
-              {audio.duration > 0 && <Badge tone="neutral">{formatTrackTime(audio.duration)}</Badge>}
+              {!isPhone && (
+                <>
+                  <Badge tone="accent">{pipelineBadge(job.mode)}</Badge>
+                  <Badge tone="neutral">{job.stems.length} tracks</Badge>
+                  <Badge tone="neutral">{job.output_format.toUpperCase()}</Badge>
+                  {audio.duration > 0 && <Badge tone="neutral">{formatTrackTime(audio.duration)}</Badge>}
+                </>
+              )}
               {job.median_bpm && job.median_bpm > 0 && (
                 <Badge tone={Math.abs(audio.playbackRate - 1) > 0.005 ? 'accent' : 'neutral'}>
                   <span className={`${styles.bpmMetaBadge} mono-tabular`}>
                     {Math.round(job.median_bpm * audio.playbackRate)} BPM
                   </span>
                 </Badge>
+              )}
+              {isPhone && resolvedSection && (
+                <Badge tone="accent">{resolvedSection.label}</Badge>
               )}
             </div>
           </div>

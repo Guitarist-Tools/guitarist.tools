@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
+import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { SONG_LADDER } from '../data/songs';
+import { getDeviceSyncStatus, SYNC_SONGS_UPDATED_EVENT } from '../sync/syncApi';
 import {
   readSongsLibraryCache,
   writeSongsEngineSnapshot,
@@ -27,17 +29,56 @@ export interface AvailableSongsResult {
   readonly refresh: (autoStart?: boolean) => Promise<void>;
 }
 
-export async function fetchExtractedSongs(allowStart: boolean, updateCache = true): Promise<{
+async function fetchSyncedMobileSongs(updateCache: boolean): Promise<{
+  apiBaseUrl: string | null;
+  jobs: TrackJobRecord[];
+}> {
+  const syncStatus = await getDeviceSyncStatus();
+  if (!syncStatus?.syncedTracksApiUrl) {
+    return { apiBaseUrl: null, jobs: [] };
+  }
+  const jobs = await listTrackJobs(syncStatus.syncedTracksApiUrl);
+  if (updateCache) {
+    writeSongsEngineSnapshot(
+      {
+        running: true,
+        apiUrl: syncStatus.syncedTracksApiUrl,
+        pythonReady: false,
+        ffmpegReady: false,
+        pythonPath: null,
+        engineDir: null,
+        storageDir: '',
+        modelsCacheDir: '',
+        isSettingUp: false,
+        error: null,
+      },
+      null,
+    );
+    writeSongsLibraryJobs(jobs);
+  }
+  return {
+    apiBaseUrl: syncStatus.syncedTracksApiUrl,
+    jobs: jobs.filter((job) => job.status === 'completed'),
+  };
+}
+
+export async function fetchExtractedSongs(
+  allowStart: boolean,
+  updateCache = true,
+): Promise<{
   apiBaseUrl: string | null;
   jobs: TrackJobRecord[];
 }> {
   if (!isTauriRuntime()) return { apiBaseUrl: null, jobs: [] };
+  if (getRuntimeCapabilities().isMobileNativeApp) {
+    return fetchSyncedMobileSongs(updateCache);
+  }
   let status = await getTracksEngineStatus();
   if (status && !status.running && status.pythonReady && allowStart) {
     status = await startTracksEngine();
   }
   if (!status?.running || !status.apiUrl) {
-    return { apiBaseUrl: null, jobs: [] };
+    return fetchSyncedMobileSongs(updateCache).catch(() => ({ apiBaseUrl: null, jobs: [] }));
   }
   const [jobs, recentJobs] = await Promise.all([
     listCompletedTrackJobs(status.apiUrl),
@@ -55,19 +96,23 @@ export async function fetchExtractedSongs(allowStart: boolean, updateCache = tru
 
 /**
  * Loads completed multi-track songs from the local Songs sidecar engine (on Desktop)
- * and builds a unified list of song options for Gemini voice planning, Builder, and Session Song Widgets.
+ * or offline synced tracks server (on iOS/Android) and builds a unified list of song options
+ * for Gemini voice planning, Builder, and Session Song Widgets.
  */
 export function useAvailableSongs(autoStartEngine = false, requiredJobId?: string): AvailableSongsResult {
   const initialCache = readSongsLibraryCache();
-  const [apiBaseUrl, setApiBaseUrl] = useState<string | null>(
-    () => (initialCache.engineStatus?.running ? initialCache.engineStatus.apiUrl : null),
-  );
+  const initialApiUrl = initialCache.engineStatus?.running ? initialCache.engineStatus.apiUrl : null;
+  const [apiBaseUrl, setApiBaseUrl] = useState<string | null>(() => initialApiUrl);
   const [extractedJobs, setExtractedJobs] = useState<TrackJobRecord[]>(() =>
     initialCache.jobs.filter((job) => job.status === 'completed'),
   );
   const [isLoading, setIsLoading] = useState<boolean>(() => {
     if (!isTauriRuntime()) return false;
-    if (requiredJobId && !initialCache.jobs.some((job) => job.id === requiredJobId && job.status === 'completed')) {
+    if (!initialApiUrl) return true;
+    if (
+      requiredJobId &&
+      !initialCache.jobs.some((job) => job.id === requiredJobId && job.status === 'completed')
+    ) {
       return true;
     }
     return initialCache.jobs.length === 0 && !initialCache.hasLoadedFromEngine;
@@ -113,6 +158,17 @@ export function useAvailableSongs(autoStartEngine = false, requiredJobId?: strin
       active = false;
     };
   }, [autoStartEngine]);
+
+  useEffect(() => {
+    if (!isTauriRuntime() || typeof window === 'undefined') return;
+    const onSyncedSongsUpdated = () => {
+      void refresh(autoStartEngine);
+    };
+    window.addEventListener(SYNC_SONGS_UPDATED_EVENT, onSyncedSongsUpdated);
+    return () => {
+      window.removeEventListener(SYNC_SONGS_UPDATED_EVENT, onSyncedSongsUpdated);
+    };
+  }, [autoStartEngine, refresh]);
 
   const songOptions = useMemo<AvailableSongOption[]>(() => {
     const extracted: AvailableSongOption[] = extractedJobs.map((job) => {

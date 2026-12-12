@@ -1,6 +1,7 @@
 import { useI18n } from '../../i18n/useI18n';
-import { memo, useCallback, useId, useMemo, useRef, type CSSProperties } from 'react';
+import { memo, useCallback, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import {
   clampSyncedTabZoom,
   DEFAULT_SYNCED_TAB_ZOOM,
@@ -8,6 +9,7 @@ import {
   MIN_SYNCED_TAB_ZOOM,
   SYNCED_TAB_ZOOM_STEP,
 } from '../../domain/trackStudioPrefs';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import {
   resolveSyncedTabCursor,
   resolveSyncedTabPositionToSeconds,
@@ -175,8 +177,8 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
       <div className={styles.hintFooter}>
         <span>
           {loopEnabled
-            ? 'Click any note to seek · Drag loop edges or sweep across notes to adjust the song loop'
-            : 'Click any bar or note to seek the song · Fixed-size compact layout'}
+            ? 'Tap any note to seek · Drag loop edges or sweep across notes to adjust loop'
+            : 'Tap any bar or note to seek the song'}
         </span>
         <span ref={barCounterRef} className="mono-tabular" />
       </div>
@@ -213,7 +215,10 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
   onClose,
 }: SyncedTabPreviewProps) {
   const { t } = useI18n();
+  const isPhone = useIsPhone();
+  const { isMobileNativeApp } = getRuntimeCapabilities();
   const selectId = useId();
+  const [mobileControlsOpen, setMobileControlsOpen] = useState(false);
 
   const selectedTab = useMemo(
     () => candidates.find((c) => c.key === selectedKey) ?? null,
@@ -316,6 +321,8 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
 
   const syncStemLabel =
     selectedTab?.instrument === 'bass' || selectedTab?.role === 'bass' ? 'bass' : 'guitar';
+  const showControlsBar = !isPhone || mobileControlsOpen || !selectedTab;
+  const hasBeatSyncFallback = !activeSync && fallbackBarTimings.length > 0;
 
   return (
     <Card className={styles.panel}>
@@ -326,22 +333,26 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
           </span>
           <h2 className={styles.heading}>Synced Tabs</h2>
           {isPendingSync ? (
-            <Badge tone="info">Syncing with {syncStemLabel} stem…</Badge>
+            <Badge tone="info">{isPhone ? 'Syncing…' : `Syncing with ${syncStemLabel} stem…`}</Badge>
           ) : activeSync ? (
             <Badge
               tone={confidencePct !== null && confidencePct < 45 ? 'danger' : 'success'}
             >
-              {alignmentSummary} · {confidencePct}% ({activeSync.stem_used})
+              {isPhone
+                ? `${confidencePct}% synced`
+                : `${alignmentSummary} · ${confidencePct}% (${activeSync.stem_used})`}
             </Badge>
           ) : selectedTab ? (
-            <Badge tone="neutral">Ready</Badge>
+            <Badge tone={hasBeatSyncFallback ? 'success' : 'neutral'}>
+              {hasBeatSyncFallback ? 'Beat-Synced' : 'Ready'}
+            </Badge>
           ) : (
             <Badge tone="neutral">Select a Tab</Badge>
           )}
-          {selectedTab && selectedTab.key === autoMatchedKey && (
+          {!isPhone && selectedTab && selectedTab.key === autoMatchedKey && (
             <Badge tone="accent">Auto-Matched</Badge>
           )}
-          {warningsText && (
+          {!isPhone && warningsText && (
             <span title={warningsText}>
               <Badge tone="info">Alignment Note</Badge>
             </span>
@@ -349,15 +360,26 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
         </div>
 
         <div className={styles.actionsRight}>
+          {isPhone && selectedTab && (
+            <Button
+              variant={mobileControlsOpen ? 'secondary' : 'ghost'}
+              size="sm"
+              icon="tune"
+              aria-expanded={mobileControlsOpen}
+              aria-label="Tab source, zoom, and sync nudge options"
+              onClick={() => setMobileControlsOpen((prev) => !prev)}
+            />
+          )}
           <Button
             variant="ghost"
             size="sm"
             icon={expanded ? 'unfold_less' : 'unfold_more'}
+            aria-label={expanded ? 'Compact 3-row tab view' : 'Expand tab view'}
             onClick={() => onExpandedChange(!expanded)}
           >
-            {expanded ? '3-Row View' : 'Expand'}
+            {isPhone ? null : expanded ? '3-Row View' : 'Expand'}
           </Button>
-          {selectedTab && (
+          {selectedTab && !isMobileNativeApp && (
             <Button
               variant="ghost"
               size="sm"
@@ -366,7 +388,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
               title={`Re-run measure-locked ${syncStemLabel}-stem synchronization for this tab`}
               onClick={onForceResync}
             >
-              Re-Sync
+              {isPhone ? null : 'Re-Sync'}
             </Button>
           )}
           <Button
@@ -376,11 +398,12 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
             aria-label="Close Synced Tabs"
             onClick={onClose}
           >
-            Close
+            {isPhone ? null : 'Close'}
           </Button>
         </div>
       </div>
 
+      {showControlsBar && (
       <div className={styles.controlsBar}>
         <div className={styles.selectorGroup}>
           <label htmlFor={selectId} className={styles.selectLabel}>
@@ -417,66 +440,71 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
           <div className={styles.rightControls}>
             <div className={styles.offsetGroup} aria-label="Tab zoom controls">
               <span className={styles.selectLabel}>Tab Zoom</span>
-              <button
-                type="button"
-                className={styles.nudgeBtn}
-                disabled={safeTabZoom <= MIN_SYNCED_TAB_ZOOM + 0.001}
-                aria-label="Zoom out tabs"
-                title="Zoom out tabs (saved globally across all songs)"
-                onClick={() => onTabZoomChange(safeTabZoom - SYNCED_TAB_ZOOM_STEP)}
-              >
-                −
-              </button>
-              <button
-                type="button"
-                className={styles.nudgeBtn}
-                title="Reset tab zoom to 100%"
-                onClick={() => onTabZoomChange(DEFAULT_SYNCED_TAB_ZOOM)}
-              >
-                <span className={styles.offsetReadout}>{Math.round(safeTabZoom * 100)}%</span>
-              </button>
-              <button
-                type="button"
-                className={styles.nudgeBtn}
-                disabled={safeTabZoom >= MAX_SYNCED_TAB_ZOOM - 0.001}
-                aria-label="Zoom in tabs"
-                title="Zoom in tabs (saved globally across all songs)"
-                onClick={() => onTabZoomChange(safeTabZoom + SYNCED_TAB_ZOOM_STEP)}
-              >
-                +
-              </button>
+              <div className={styles.stepperGroup}>
+                <button
+                  type="button"
+                  className={styles.nudgeBtn}
+                  disabled={safeTabZoom <= MIN_SYNCED_TAB_ZOOM + 0.001}
+                  aria-label="Zoom out tabs"
+                  title="Zoom out tabs (saved globally across all songs)"
+                  onClick={() => onTabZoomChange(safeTabZoom - SYNCED_TAB_ZOOM_STEP)}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className={styles.nudgeBtn}
+                  title="Reset tab zoom to 100%"
+                  onClick={() => onTabZoomChange(DEFAULT_SYNCED_TAB_ZOOM)}
+                >
+                  <span className={styles.offsetReadout}>{Math.round(safeTabZoom * 100)}%</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.nudgeBtn}
+                  disabled={safeTabZoom >= MAX_SYNCED_TAB_ZOOM - 0.001}
+                  aria-label="Zoom in tabs"
+                  title="Zoom in tabs (saved globally across all songs)"
+                  onClick={() => onTabZoomChange(safeTabZoom + SYNCED_TAB_ZOOM_STEP)}
+                >
+                  +
+                </button>
+              </div>
             </div>
 
             <div className={styles.offsetGroup} aria-label="Tab cursor timing nudge">
               <span className={styles.selectLabel}>Sync Nudge</span>
-              <button
-                type="button"
-                className={styles.nudgeBtn}
-                title="Shift tab cursor 50ms earlier"
-                onClick={() => onUserOffsetSecChange(Math.max(-2, userOffsetSec - 0.05))}
-              >
-                -50ms
-              </button>
-              <button
-                type="button"
-                className={styles.nudgeBtn}
-                title="Reset sync offset to 0ms"
-                onClick={() => onUserOffsetSecChange(0)}
-              >
-                <span className={styles.offsetReadout}>{formatOffsetMs(userOffsetSec)}</span>
-              </button>
-              <button
-                type="button"
-                className={styles.nudgeBtn}
-                title="Shift tab cursor 50ms later"
-                onClick={() => onUserOffsetSecChange(Math.min(2, userOffsetSec + 0.05))}
-              >
-                +50ms
-              </button>
+              <div className={styles.stepperGroup}>
+                <button
+                  type="button"
+                  className={styles.nudgeBtn}
+                  title="Shift tab cursor 50ms earlier"
+                  onClick={() => onUserOffsetSecChange(Math.max(-2, userOffsetSec - 0.05))}
+                >
+                  -50ms
+                </button>
+                <button
+                  type="button"
+                  className={styles.nudgeBtn}
+                  title="Reset sync offset to 0ms"
+                  onClick={() => onUserOffsetSecChange(0)}
+                >
+                  <span className={styles.offsetReadout}>{formatOffsetMs(userOffsetSec)}</span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.nudgeBtn}
+                  title="Shift tab cursor 50ms later"
+                  onClick={() => onUserOffsetSecChange(Math.min(2, userOffsetSec + 0.05))}
+                >
+                  +50ms
+                </button>
+              </div>
             </div>
           </div>
         )}
       </div>
+      )}
 
       {syncError && (
         <div role="alert" className={styles.errorBox}>

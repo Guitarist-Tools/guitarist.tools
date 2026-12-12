@@ -1347,4 +1347,67 @@
       overflow-y: visible;
     }
   }
+
+  .mobileTransportRow {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    inline-size: 100%;
+  }
+
+  .mobilePlayBtn {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .mobileDisclosureStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .mobileSecondaryActions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  @media (max-width: 640px) {
+    .mixerHero {
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .mixerTitle {
+      font-size: var(--text-md);
+      line-height: 1.25;
+    }
+
+    .mixerArtist {
+      font-size: var(--text-xs);
+    }
+
+    .controlsCard {
+      padding: var(--space-3);
+      gap: var(--space-2);
+    }
+
+    .workspaceMainPane {
+      gap: var(--space-3);
+    }
+
+    .masterVolumeControl {
+      inline-size: 100%;
+      min-inline-size: 0;
+    }
+
+    .stemRow {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-2);
+      padding: var(--space-2) var(--space-3);
+    }
+  }
 }

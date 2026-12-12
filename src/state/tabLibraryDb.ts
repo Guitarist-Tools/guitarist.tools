@@ -11,6 +11,7 @@ import {
   migrateUploadedTabSongsToLibrary,
 } from '../domain/tabLibraryMigration';
 import type { UploadedTabSong } from '../domain/tabModel';
+import type { TranscriptionRecord } from '../domain/transcription';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
 import { SYNC_RELOAD_EVENT, subscribeSyncDataUpdated } from '../sync/syncEvents';
 
@@ -141,6 +142,11 @@ async function flushPersistQueue(): Promise<void> {
 
 function getLatestTimestamp(state: TabLibraryState): string {
   let maxTs = '';
+  if (Array.isArray(state.transcriptions)) {
+    for (const item of state.transcriptions) {
+      if (typeof item?.updatedAt === 'string' && item.updatedAt > maxTs) maxTs = item.updatedAt;
+    }
+  }
   for (const tab of state.tabs) {
     if (tab.updatedAt && tab.updatedAt > maxTs) maxTs = tab.updatedAt;
   }
@@ -206,13 +212,29 @@ export function __resetTabLibraryCacheForTests(): void {
   persistInFlight = null;
 }
 
+/** Same ordering as the desktop merge. Playback cannot replace a newer edit. */
+function keepPendingTranscriptions(disk: TabLibraryState, local: TabLibraryState): TabLibraryState {
+  if (!Array.isArray(local.transcriptions) || !local.transcriptions.length) return disk;
+  const rows = new Map((Array.isArray(disk.transcriptions) ? disk.transcriptions : [])
+    .filter(row => row?.id).map(row => [row.id, row]));
+  const edited = (row: TranscriptionRecord) => 'editedAt' in row ? row.editedAt : row.updatedAt;
+  let changed = false;
+  for (const row of local.transcriptions) {
+    if (!row?.id) continue;
+    const other = rows.get(row.id);
+    if (!other || edited(row) > edited(other)
+      || (edited(row) === edited(other) && row.updatedAt > other.updatedAt)) {
+      rows.set(row.id, row);
+      changed = true;
+    }
+  }
+  return changed ? {...disk, transcriptions: [...rows.values()]} : disk;
+}
+
 /** Forces a fresh reload of `tab-library.json` from native disk after two-way device sync. */
 export async function reloadTabLibraryFromDisk(): Promise<TabLibraryState | null> {
   if (!isTauriRuntime()) return null;
-  if (persistTimer !== null && typeof window !== 'undefined') {
-    window.clearTimeout(persistTimer);
-    persistTimer = null;
-  }
+  const persistedBeforeRead = lastPersistedRevision;
   if (persistInFlight) {
     await persistInFlight;
   }
@@ -222,8 +244,17 @@ export async function reloadTabLibraryFromDisk(): Promise<TabLibraryState | null
     const parsed: unknown = JSON.parse(rawDisk);
     if (!isValidLibraryState(parsed)) return null;
     const ensured = ensureSongsFolder(parsed);
+    // An incoming sync can arrive during the debounce after a fret edit.
+    if (memoryCache && latestRevision > persistedBeforeRead) {
+      const next = keepPendingTranscriptions(ensured.library, memoryCache);
+      if (next !== ensured.library) {
+        await saveTabLibrary(next);
+        return next;
+      }
+    }
     memoryCache = ensured.library;
     latestRevision += 1;
+    const revision = latestRevision;
     lastPersistedRevision = latestRevision;
     writeLocalFallback(JSON.stringify(ensured.library));
     const db = await openLibraryDb();
@@ -240,8 +271,8 @@ export async function reloadTabLibraryFromDisk(): Promise<TabLibraryState | null
       });
       db.close();
     }
-    broadcastSync(ensured.library, latestRevision);
-    return ensured.library;
+    if (revision === latestRevision) broadcastSync(ensured.library, revision);
+    return memoryCache;
   } catch {
     return null;
   }

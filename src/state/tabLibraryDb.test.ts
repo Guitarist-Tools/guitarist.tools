@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultTabLibrary, setFretAtCursor } from '../domain/tabBuilder';
+import { newTranscription } from '../domain/transcription';
+import { DEFAULT_GUITAR_TUNING_CONFIG } from '../domain/tuning';
+import { readDesktopDocument } from './desktopStorage';
 import {
   __resetTabLibraryCacheForTests,
   loadTabLibrary,
+  reloadTabLibraryFromDisk,
   saveTabLibrary,
 } from './tabLibraryDb';
 
@@ -36,6 +40,27 @@ describe('tabLibraryDb async sync ordering', () => {
     }
     __resetTabLibraryCacheForTests();
     vi.unstubAllGlobals();
+  });
+
+  it('keeps a fret edit made during a sync reload even when the other device listened later', async () => {
+    const base = createDefaultTabLibrary();
+    const project = newTranscription({kind:'wav', id:'wav-a', name:'A'}, 10, 'guitar', DEFAULT_GUITAR_TUNING_CONFIG);
+    const newer = {...project, editedAt:'2026-12-12', updatedAt:'2026-12-12'};
+    newer.passages = structuredClone(project.passages);
+    newer.passages[0]!.tab.bars = setFretAtCursor(newer.passages[0]!.tab.bars,
+      {barIndex:0, stepInBar:0, stringIndex:1}, 7, '1/8');
+    const replay = {...project, editedAt:'2026-12-11', updatedAt:'2026-12-13', position:2};
+    const other = {...project, id:'transcription-b'};
+    vi.mocked(readDesktopDocument).mockResolvedValueOnce(JSON.stringify({...base, transcriptions:[replay,other]}));
+    const reload = reloadTabLibraryFromDisk();
+    const edit = saveTabLibrary({...base, transcriptions:[newer]});
+    writeCalls.shift()!.resolve();
+    await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
+    const merged = writeCalls.shift()!;
+    merged.resolve();
+    await Promise.all([edit, reload]);
+    expect(JSON.parse(merged.payload).transcriptions).toEqual([newer, other]);
+    expect((await loadTabLibrary()).transcriptions).toEqual([newer, other]);
   });
 
   it('never reverts UI state to a stale fret (1 -> 15 -> 1 -> 15) when rapid saves overlap', async () => {

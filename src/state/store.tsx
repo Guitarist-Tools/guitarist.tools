@@ -1,5 +1,6 @@
 import type { ChordSequence } from '../domain/chordSequence';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type {
   BpmLogEntry,
   MetronomeSound,
@@ -85,7 +86,8 @@ function makeId(prefix: string): string {
 
 export function PracticeProvider({ children }: { children: ReactNode }) {
   const [rawData, setData] = useState<PracticeData>(() => loadPracticeData());
-  const desktopHydratedRef = useRef(!isTauriRuntime());
+  const [desktopReady, setDesktopReady] = useState(!isTauriRuntime());
+  const diskReadable = useRef(false);
 
   // Guard trackStudio & exercisePrefs across live HMR or partial snapshots
   const data = useMemo(() => {
@@ -141,9 +143,18 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const autosaveTimerRef = useRef<number | null>(null);
   const suppressNextDiskWriteRef = useRef(false);
   const flushImmediatelyRef = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latestDataRef.current = data;
   }, [data]);
+
+  // Serialize confirmed saves, autosaves and sync reloads. A timer queued before
+  // an MCP save must never write its older snapshot after that save completes.
+  const diskQueue = useRef(Promise.resolve());
+  const onDisk = useCallback(<T,>(operation: () => Promise<T>) => {
+    const task = diskQueue.current.then(operation);
+    diskQueue.current = task.then(() => {}, () => {});
+    return task;
+  }, []);
 
   // On Desktop, hydrate from portable practice.json first, then reconcile shared user presets
   // from `%LOCALAPPDATA%/guitarist-tools/presets/` so disk presets are never overwritten by
@@ -155,19 +166,15 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       try {
         const raw = await readDesktopDocument('practice');
         if (!active) return;
-        desktopHydratedRef.current = true;
         if (raw) {
-          try {
-            const parsed = JSON.parse(raw) as Partial<PracticeData>;
-            setData(normalizePracticeData(parsed));
-          } catch {
-            void writeDesktopDocument('practice', JSON.stringify(loadPracticeData())).catch(() => {});
-          }
-        } else {
-          void writeDesktopDocument('practice', JSON.stringify(loadPracticeData())).catch(() => {});
+          const parsed = JSON.parse(raw) as Partial<PracticeData>;
+          setData(normalizePracticeData(parsed));
         }
-      } catch {
-        desktopHydratedRef.current = true;
+        diskReadable.current = true;
+      } catch (err) {
+        console.warn('[PracticeProvider] Failed to load practice.json:', err);
+      } finally {
+        if (active) setDesktopReady(true);
       }
 
       if (!active) return;
@@ -239,33 +246,32 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
-    let reloadInFlight: Promise<void> | null = null;
-    const reloadMergedPractice = () => {
+    let assetReload: Promise<unknown> | undefined;
+    const reloadMergedPractice = async () => {
       // Cancel any pending debounced autosave synchronously before awaiting disk I/O so
       // stale pre-sync React state can never overwrite freshly merged `practice.json`.
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
       }
-      if (reloadInFlight) return reloadInFlight;
-      reloadInFlight = (async () => {
-        try {
-          const rigAssetSync = await import('../sync/rigAssetSync').catch(() => null);
-          await rigAssetSync?.hydrateDiskRigAssetsToIndexedDb().catch(() => 0);
+      // Every merge must enqueue a read, even during a previous asset import.
+      try {
+        await onDisk(async () => {
           const diskJson = await readDesktopDocument('practice');
           if (!active || !diskJson) return;
-          const parsed = JSON.parse(diskJson) as Partial<PracticeData>;
-          const normalized = normalizePracticeData(parsed);
+          const normalized = normalizePracticeData(JSON.parse(diskJson) as Partial<PracticeData>);
+          diskReadable.current = true;
           savePracticeData(normalized);
           suppressNextDiskWriteRef.current = true;
-          setData(normalized);
-        } catch {
-          // Ignore malformed disk read; keep in-memory state intact.
-        } finally {
-          reloadInFlight = null;
-        }
-      })();
-      return reloadInFlight;
+          flushSync(() => setData(normalized));
+        });
+        assetReload ??= import('../sync/rigAssetSync')
+          .then((sync) => sync.hydrateDiskRigAssetsToIndexedDb())
+          .finally(() => { assetReload = undefined; });
+        await assetReload;
+      } catch {
+        // Ignore malformed disk read; keep in-memory state intact.
+      }
     };
     const onLocalReload = () => {
       void reloadMergedPractice();
@@ -283,7 +289,18 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(SYNC_RELOAD_EVENT, onLocalReload);
       unsubEvent?.();
     };
-  }, []);
+  }, [onDisk]);
+
+  const saveSnapshot = useCallback(() => {
+    const snapshot = latestDataRef.current;
+    const serialized = savePracticeData(snapshot);
+    if (isTauriRuntime() && desktopReady && diskReadable.current) {
+      void onDisk(() => {
+        const latest = latestDataRef.current;
+        return writeDesktopDocument('practice', latest === snapshot ? serialized : JSON.stringify(latest));
+      }).catch((err) => console.warn('[PracticeProvider] Failed to write practice.json:', err));
+    }
+  }, [desktopReady, onDisk]);
 
   useEffect(() => {
     if (suppressNextDiskWriteRef.current) {
@@ -292,12 +309,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }
     const writeNow = () => {
       autosaveTimerRef.current = null;
-      const serialized = savePracticeData(data);
-      if (isTauriRuntime() && desktopHydratedRef.current) {
-        void writeDesktopDocument('practice', serialized).catch((err) => {
-          console.warn('[PracticeProvider] Failed to write practice.json:', err);
-        });
-      }
+      saveSnapshot();
     };
     if (flushImmediatelyRef.current) {
       flushImmediatelyRef.current = false;
@@ -315,30 +327,21 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         autosaveTimerRef.current = null;
       }
     };
-  }, [data]);
+  }, [data, saveSnapshot]);
 
   // Flush the latest snapshot immediately if the window closes before the debounce fires
   useEffect(() => {
-    const flushNow = () => {
-      const snapshot = latestDataRef.current;
-      const serialized = savePracticeData(snapshot);
-      if (isTauriRuntime() && desktopHydratedRef.current) {
-        void writeDesktopDocument('practice', serialized).catch((err) => {
-          console.warn('[PracticeProvider] Failed to flush practice.json:', err);
-        });
-      }
-    };
-    window.addEventListener('pagehide', flushNow);
-    window.addEventListener('beforeunload', flushNow);
+    window.addEventListener('pagehide', saveSnapshot);
+    window.addEventListener('beforeunload', saveSnapshot);
     return () => {
-      window.removeEventListener('pagehide', flushNow);
-      window.removeEventListener('beforeunload', flushNow);
+      window.removeEventListener('pagehide', saveSnapshot);
+      window.removeEventListener('beforeunload', saveSnapshot);
     };
-  }, []);
+  }, [saveSnapshot]);
 
   // Automatically migrate any legacy practice.json tabSongs into the unified Tabs → Songs folder
   useEffect(() => {
-    if (!desktopHydratedRef.current || rawData.tabSongs.length === 0) return;
+    if (!desktopReady || rawData.tabSongs.length === 0) return;
     let active = true;
     const pendingSongs = rawData.tabSongs;
     void import('./tabLibraryDb')
@@ -350,7 +353,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
     };
-  }, [rawData.tabSongs]);
+  }, [desktopReady, rawData.tabSongs]);
 
   const setActiveStage = useCallback((stageId: string) => {
     setData((prev) => ({ ...prev, activeStageId: stageId }));
@@ -662,6 +665,37 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Confirm the disk write before publishing an external edit. Reapply it
+  // against the latest state so unrelated edits made during I/O survive.
+  const persistPracticeChange = useCallback((apply: (state: PracticeData) => PracticeData) => onDisk(async () => {
+    if (!desktopReady || !diskReadable.current) throw new Error('Desktop storage is unavailable.');
+    const snapshot = latestDataRef.current;
+    const next = apply(snapshot);
+    if (next === snapshot) return snapshot;
+
+    const write = async (state: PracticeData) => {
+      try {
+        await writeDesktopDocument('practice', JSON.stringify(state));
+      } catch {
+        throw new Error('Failed to save changes to desktop storage.');
+      }
+    };
+    await write(next);
+    const latest = latestDataRef.current;
+    // A block editor can open during the write without changing practice data.
+    let committed: PracticeData;
+    try {
+      committed = apply(latest);
+    } catch (conflict) {
+      await write(latest);
+      throw conflict;
+    }
+    suppressNextDiskWriteRef.current = latest === snapshot;
+    flushSync(() => setData(committed));
+    savePracticeData(committed);
+    return committed;
+  }), [desktopReady, onDisk]);
+
   const upsertCustomWorkout = useCallback((workout: Workout) => {
     flushImmediatelyRef.current = true;
     const stamped: Workout = { ...workout, updatedAt: new Date().toISOString() };
@@ -903,6 +937,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   const value = useMemo<PracticeContextValue>(
     () => ({
       data,
+      desktopReady,
+      persistPracticeChange,
       setActiveStage,
       graduateStage,
       setActiveSong,
@@ -952,6 +988,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }),
     [
       data,
+      desktopReady,
+      persistPracticeChange,
       setActiveStage,
       graduateStage,
       setActiveSong,

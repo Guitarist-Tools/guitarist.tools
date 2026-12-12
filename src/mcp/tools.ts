@@ -1,0 +1,173 @@
+import type { ResolvedWorkspaceMode } from '../domain/modes/types';
+import { getWorkoutExactDurationMin } from '../domain/routineStats';
+import { resolveBlockWidget } from '../domain/routineWidgets';
+import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
+import type { PracticeData, Workout, WorkoutBlock } from '../domain/types';
+import type { PracticeContextValue } from '../state/practiceContext';
+import { assertArgumentKeys, boundedInteger, McpToolError, optionalInteger, optionalString } from './arguments';
+import { getBuilderCatalog, loadMcpLibrary, readTabExcerpt, searchLibrary } from './library';
+import { getMetronome, setMetronome } from './metronome';
+import { getMcpRoutineId, prepareMcpRoutine, prepareMcpRoutineEdit } from './routine';
+import { lookupChords, lookupScales } from './theory';
+
+type Arguments = Record<string, unknown>;
+
+export interface ToolRequest {
+  id: string;
+  tool: string;
+  arguments: Arguments;
+}
+
+export interface ToolContext extends Pick<PracticeContextValue, 'data' | 'persistPracticeChange'> {
+  mode: ResolvedWorkspaceMode;
+  openRoutine: (routine: Workout) => Promise<boolean>;
+  editingBlock: (routineId: string) => string | undefined;
+}
+
+function summary(workout: Workout) {
+  return {
+    routineId: workout.id,
+    name: workout.name,
+    instrument: workout.instrument ?? 'guitar',
+    updatedAt: workout.updatedAt ?? '',
+    totalDurationMin: getWorkoutExactDurationMin(workout),
+    blockCount: workout.blocks.length,
+  };
+}
+
+function describeBlock(block: WorkoutBlock) {
+  const widget = resolveBlockWidget(block);
+  const tab = widget.type === 'timer' && (block.tabBars?.length || block.tab);
+  const songBpm = widget.type === 'song' && widget.sourceBpm
+    ? widget.sourceBpm * (widget.playbackRate ?? 1)
+    : undefined;
+  return {
+    blockId: block.id,
+    title: block.title,
+    subtitle: block.subtitle,
+    durationMin: block.durationMin,
+    cues: block.cues,
+    bpm: widget.type === 'song' ? songBpm : widget.type === 'bending' ? undefined : block.defaultBpm,
+    type: tab ? 'tab' : widget.type === 'song' ? 'song' : 'exercise',
+    widget,
+    ...(tab ? {
+      barCount: block.tabBars?.length,
+      tuning: block.tabTuning,
+      capo: block.tabCapo ?? 0,
+      sourceBpm: block.tabSourceBpm,
+      playbackRate: block.tabSourceBpm ? block.defaultBpm / block.tabSourceBpm : undefined,
+    } : {}),
+  };
+}
+
+function availableRoutines(context: ToolContext) {
+  return filterWorkoutsByInstrument(context.data.customWorkouts, context.mode.instrument.id);
+}
+
+function findRoutine(context: ToolContext, routineId: unknown) {
+  const choices = availableRoutines(context);
+  const found = choices.find((workout) => workout.id === routineId);
+  if (!found) {
+    throw new McpToolError('Choose a routine in the active instrument from get_routines.', {
+      choices: choices.slice(0, 20).map(summary),
+    });
+  }
+  return found;
+}
+
+function getRoutines(context: ToolContext, args: Arguments) {
+  if (args.routineId !== undefined) {
+    if (Object.keys(args).length !== 1) throw new Error('Supply only routineId for routine details.');
+    const workout = findRoutine(context, args.routineId);
+    return { ...summary(workout), description: workout.description, blocks: workout.blocks.map(describeBlock) };
+  }
+  assertArgumentKeys(args, ['query', 'offset', 'limit']);
+  const offset = boundedInteger(optionalInteger(args.offset, 'offset') ?? 0, 'offset', 0);
+  const limit = boundedInteger(optionalInteger(args.limit, 'limit') ?? 20, 'limit', 1, 50);
+  const match = optionalString(args.query, 'query')?.trim().toLowerCase() ?? '';
+  const routines = availableRoutines(context).filter((routine) => routine.name.toLowerCase().includes(match));
+  return {
+    routines: routines.slice(offset, offset + limit).map(summary),
+    total: routines.length,
+    nextOffset: offset + limit < routines.length ? offset + limit : null,
+  };
+}
+
+async function saveRoutine(context: ToolContext, args: Arguments, edit: boolean) {
+  const { data, mode, persistPracticeChange, openRoutine } = context;
+  const previous = edit ? findRoutine(context, args.routineId) : undefined;
+  const id = previous?.id ?? getMcpRoutineId(args);
+  const find = (state: PracticeData) => state.customWorkouts.find((item) => item.id === id);
+  const existing = find(data);
+  if (!edit && existing) return reportSaved(existing, openRoutine);
+  const blocks: unknown[] = Array.isArray(args.blocks) ? args.blocks : [];
+  const includes = (type: string) => blocks.some((block) => block && typeof block === 'object' &&
+    'type' in block && block.type === type);
+  const includeSongs = includes('song');
+  const library = includeSongs || includes('tab')
+    ? await loadMcpLibrary(data, { includeSongs })
+    : { tabs: [], songs: [], songsStatus: 'not_requested' as const };
+  const builder = { mode, tuning: data.guitarTuning, library };
+  const workout = previous
+    ? prepareMcpRoutineEdit(args, previous, builder)
+    : prepareMcpRoutine(args, builder);
+  const saved = await persistPracticeChange((latest) => {
+    const current = find(latest);
+    if (!previous && current) return latest;
+    if (previous !== current) throw new Error('The routine changed. Read it again before editing.');
+    const editing = previous && context.editingBlock(id);
+    if (editing && !workout.blocks.some((block) => block.id === editing && previous.blocks.includes(block))) {
+      throw new Error('This block is open in the Builder. Finish editing it before retrying.');
+    }
+    if (latest.deletedWorkoutIds?.[id]) throw new Error('This routine was deleted. Use a new requestId.');
+    if (latest.workspaceMode !== data.workspaceMode || latest.guitarTuning !== data.guitarTuning) {
+      throw new Error('The instrument or tuning changed. Refresh the Builder catalog and retry.');
+    }
+    if (workout === previous) return latest;
+    const customWorkouts = previous
+      ? latest.customWorkouts.map((item) => item === previous ? workout : item)
+      : [workout, ...latest.customWorkouts];
+    return { ...latest, customWorkouts };
+  });
+  return reportSaved(find(saved) ?? workout, openRoutine);
+}
+
+async function reportSaved(workout: Workout, openRoutine: ToolContext['openRoutine']) {
+  const opened = await openRoutine(workout);
+  return { ...summary(workout), opened, status: opened ? 'saved, opened' : 'saved, opening deferred' };
+}
+
+async function runTool({ tool, arguments: args }: ToolRequest, context: ToolContext) {
+  const { data, mode, persistPracticeChange } = context;
+  if ((tool === 'get_builder_catalog' || tool === 'get_metronome') && Object.keys(args).length) {
+    throw new Error(`${tool} takes no arguments.`);
+  }
+  switch (tool) {
+    case 'get_builder_catalog': return getBuilderCatalog(mode, data.guitarTuning);
+    case 'lookup_scales': return lookupScales(mode, data, args);
+    case 'lookup_chords': return lookupChords(mode, data, args);
+    case 'get_metronome': return getMetronome(data);
+    case 'set_metronome': return getMetronome(await persistPracticeChange((state) => setMetronome(state, args)));
+    case 'search_library': return searchLibrary(await loadMcpLibrary(data), args);
+    case 'read_tab_excerpt': {
+      const includeSongs = typeof args.tabId === 'string' && !/^(builder|tabs):/.test(args.tabId);
+      return readTabExcerpt(await loadMcpLibrary(data, { includeSongs }), args);
+    }
+    case 'get_routines': return getRoutines(context, args);
+    case 'create_routine': return saveRoutine(context, args, false);
+    case 'edit_routine': return saveRoutine(context, args, true);
+    default: throw new Error('Unknown MCP tool.');
+  }
+}
+
+export async function handleTool(request: ToolRequest, context: ToolContext) {
+  try {
+    return { ok: true, data: await runTool(request, context) };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : 'The tool could not complete the request.',
+      details: error instanceof McpToolError ? error.details : undefined,
+    };
+  }
+}

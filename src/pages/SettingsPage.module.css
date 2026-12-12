@@ -308,6 +308,19 @@
     min-inline-size: 0;
   }
 
+  .mcpUrl,
+  .mcpCommand {
+    overflow-wrap: anywhere;
+    user-select: all;
+    font-size: var(--text-sm);
+  }
+
+  .mcpCommand {
+    background: var(--surface-sunken);
+    border-radius: var(--radius-sm);
+    padding: var(--space-3);
+  }
+
   .toggleControl {
     display: inline-flex;
     flex-wrap: wrap;

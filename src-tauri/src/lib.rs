@@ -5,6 +5,8 @@ mod dropped_files;
 mod jam;
 #[cfg(any(test, target_os = "linux"))]
 mod linux_media;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod mcp;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod mobile_stubs;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -994,7 +996,11 @@ pub fn run() {
     let is_portable = portable::configure_context(&mut context);
     webview_debug::configure_context(&mut context);
 
-    let app = match tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let builder = builder.on_page_load(mcp::page_load);
+
+    let app = match builder
         .on_window_event(move |_window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 dropped_files_for_window.record_drop(paths);
@@ -1006,6 +1012,8 @@ pub fn run() {
                 .path()
                 .app_config_dir()
                 .map_err(|e| format!("Unable to resolve OS config directory: {e}"))?;
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::setup(app, &config_dir);
             let default_data_dir = app
                 .path()
                 .app_data_dir()
@@ -1053,6 +1061,16 @@ pub fn run() {
         .manage(sync_manager)
         .manage(dropped_files)
         .invoke_handler(tauri::generate_handler![
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_status,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_set_enabled,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_rotate_token,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_set_ready,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            mcp::desktop_mcp_complete_request,
             list_audio_devices,
             start_audio_engine,
             stop_audio_engine,
@@ -1156,7 +1174,13 @@ pub fn run() {
         tone3000_manager: tone3000_manager_for_exit,
     };
 
-    app.run(move |_app_handle, event| {
+    app.run(move |app_handle, event| {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let _ = app_handle;
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        if matches!(event, RunEvent::Exit) {
+            mcp::shutdown(app_handle);
+        }
         handle_run_event(event, &dropped_files_for_run, &exit_handles);
     });
 }

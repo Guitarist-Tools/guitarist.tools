@@ -60,6 +60,8 @@ interface TabPlayerProps {
   songSubtitle?: string;
   notes?: readonly string[];
   disableActivityTracking?: boolean;
+  capo?: number;
+  practiceSpeed?: { readonly ratio: number; readonly onChange: (ratio: number) => void };
   onUpdateTrack: (updated: TabTrack) => void;
 }
 
@@ -71,6 +73,8 @@ export function TabPlayer({
   songSubtitle,
   notes,
   disableActivityTracking = false,
+  capo,
+  practiceSpeed,
   onUpdateTrack,
 }: TabPlayerProps) {
   const { t } = useI18n();
@@ -84,7 +88,16 @@ export function TabPlayer({
   const isControlsStuck = useStickyStuckState(stickyHostRef);
 
   const [isPlaying, setIsPlaying] = useState(false);
-  const [speedRatio, setSpeedRatio] = useState<number>(tabPrefs.speedRatio);
+  const [preferredSpeed, setPreferredSpeed] = useState<number>(tabPrefs.speedRatio);
+  const speedRatio = practiceSpeed?.ratio ?? preferredSpeed;
+  const changeSpeed = (ratio: number) => {
+    if (practiceSpeed) {
+      practiceSpeed.onChange(ratio);
+    } else {
+      setPreferredSpeed(ratio);
+      updateExercisePrefs('tabPlayer', { speedRatio: ratio });
+    }
+  };
   const [volume, setVolume] = useState<number>(tabPrefs.playbackVolume);
   const [pedalboardOpen, setPedalboardOpen] = useState(false);
   const [namStatus, setNamStatus] = useState<{ state: 'idle' | 'loading' | 'ready' | 'error'; message?: string }>({
@@ -201,6 +214,7 @@ export function TabPlayer({
     engineRef.current?.configure({
       bars: track.bars,
       activeTrackInstrument: trackInstrument,
+      capo,
       baseBpm: track.bpm,
       speedRatio,
       pedalboard: data.pedalboard,
@@ -215,6 +229,7 @@ export function TabPlayer({
     track.bpm,
     track.role,
     track.tuning,
+    capo,
     speedRatio,
     data.pedalboard,
     data.metronomeSound,
@@ -573,11 +588,7 @@ export function TabPlayer({
                 max={1.5}
                 step={0.05}
                 value={speedRatio}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setSpeedRatio(next);
-                  updateExercisePrefs('tabPlayer', { speedRatio: next });
-                }}
+                onChange={(e) => changeSpeed(Number(e.target.value))}
                 aria-label="Playback speed percentage"
               />
               <div className={styles.speedCapsule} role="group" aria-label="Speed presets">
@@ -586,23 +597,26 @@ export function TabPlayer({
                     key={ratio}
                     type="button"
                     className={`${styles.speedPill} ${Math.abs(speedRatio - ratio) < 0.01 ? styles.speedPillActive : ''}`}
-                    onClick={() => {
-                      setSpeedRatio(ratio);
-                      updateExercisePrefs('tabPlayer', { speedRatio: ratio });
-                    }}
+                    onClick={() => changeSpeed(ratio)}
                   >
                     {Math.round(ratio * 100)}%
                   </button>
                 ))}
               </div>
-              <label className={styles.inlineBpm}>
-                <span>BPM</span>
-                <BpmInput
-                  value={track.bpm}
-                  onChange={(nextBpm) => onUpdateTrack({ ...track, bpm: nextBpm })}
-                  ariaLabel="Track tempo BPM"
-                />
-              </label>
+              {practiceSpeed ? (
+                <span className={styles.inlineBpm}>
+                  Source: {track.bpm} BPM{capo ? ` · Capo ${capo}` : ''}
+                </span>
+              ) : (
+                <label className={styles.inlineBpm}>
+                  <span>BPM</span>
+                  <BpmInput
+                    value={track.bpm}
+                    onChange={(nextBpm) => onUpdateTrack({ ...track, bpm: nextBpm })}
+                    ariaLabel="Track tempo BPM"
+                  />
+                </label>
+              )}
             </div>
           </div>
 

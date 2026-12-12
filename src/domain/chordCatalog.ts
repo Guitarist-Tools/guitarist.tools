@@ -109,6 +109,11 @@ export function getChordQuality(id: ChordQualityId) {
   return qualities.get(id)!;
 }
 
+/** Returns the named degree of a chord tone while preserving compound tensions. */
+export function getChordIntervalLabel(interval: number, quality: ChordQualityId): string | undefined {
+  return interval === 9 && quality === 'dim7' ? '♭♭7' : DEGREE_BY_INTERVAL.get(interval);
+}
+
 /** Resolves the required lowest sounding pitch class for a chord specification. */
 export function bassPitchClass(spec: ChordSpec): number {
   const layer = spec.lower ?? spec;
@@ -133,7 +138,7 @@ export function formatChordNote(
     if (!layer) continue;
     const member = getChordQuality(layer.quality).intervals.find(n => (layer.rootPc + n) % 12 === pitchClass);
     if (member === undefined) continue;
-    const degree = member === 9 && layer.quality === 'dim7' ? '♭♭7' : DEGREE_BY_INTERVAL.get(member);
+    const degree = getChordIntervalLabel(member, layer.quality);
     if (degree) return formatDegreeNote(pitchClass, formatChordRoot(layer.rootPc), degree);
   }
   // Independent basses have no chord degree. Match the root's accidental when it has one.

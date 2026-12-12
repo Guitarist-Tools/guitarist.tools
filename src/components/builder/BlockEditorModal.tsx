@@ -95,6 +95,8 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
     initializeBlockBars(block, resolveInitialBlockTuning(block, data.guitarTuning)),
   );
   const [linkedTabId, setLinkedTabId] = useState<string>(block?.tabId ?? '');
+  const [tabSourceBpm, setTabSourceBpm] = useState(block?.tabSourceBpm);
+  const [tabCapo, setTabCapo] = useState(block?.tabCapo);
 
   if (!block) return null;
 
@@ -118,7 +120,9 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
     if (!found) return;
     setTabTuning(normalizeGuitarTuning(found.tuning));
     setTabBars(found.bars);
+    setTabCapo(found.capo);
     setDefaultBpm(found.bpm);
+    setTabSourceBpm(undefined);
     if (!title.trim() || title === 'Custom Technique Drill') {
       setTitle(found.title);
     }
@@ -133,8 +137,9 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       title: title.trim() || block.title || 'Routine Exercise Tab',
       artist: existing?.artist ?? 'Routine Builder',
       folderId: existing?.folderId ?? null,
-      bpm: defaultBpm,
+      bpm: tabSourceBpm ?? defaultBpm,
       tuning: tabTuning,
+      capo: tabCapo,
       bars: tabBars,
       starred: existing?.starred,
       createdAt: existing?.createdAt ?? now,
@@ -149,8 +154,10 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean);
-    const hasNotes = hasAnyNotes(tabBars);
-    const clampedBpm = Math.max(30, Math.min(300, defaultBpm));
+    const hasTab = hasAnyNotes(tabBars) || (tabSourceBpm !== undefined && tabBars.length > 0);
+    const minBpm = tabSourceBpm ? Math.max(30, tabSourceBpm * 0.25) : 30;
+    const maxBpm = tabSourceBpm ? Math.min(300, tabSourceBpm * 1.5) : 300;
+    const clampedBpm = Math.max(minBpm, Math.min(maxBpm, defaultBpm));
     const normalizedWidget: ExerciseWidgetConfig =
       widget.type === 'gallop' ? { ...widget, bpm: clampedBpm } : widget;
 
@@ -168,9 +175,11 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
           ? widgetToCagedConfig(normalizedWidget, block.caged)
           : undefined,
       cues: cues.length > 0 ? cues : ['Focus on relaxed hands and clean timing.'],
-      tabBars: hasNotes ? tabBars : undefined,
-      tabTuning: hasNotes ? tabTuning : undefined,
-      tab: hasNotes ? tabBarsToAsciiSnippet(tabBars, tabTuning) : undefined,
+      tabBars: hasTab ? tabBars : undefined,
+      tabTuning: hasTab ? tabTuning : undefined,
+      tabSourceBpm: hasTab ? tabSourceBpm : undefined,
+      tabCapo: hasTab ? tabCapo : undefined,
+      tab: hasTab ? tabBarsToAsciiSnippet(tabBars, tabTuning) : undefined,
       tabId: linkedTabId || undefined,
     });
   };
@@ -237,6 +246,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
             type="number"
             min={1}
             max={90}
+            step="any"
             value={durationMin}
             onChange={(e) => setDurationMin(Number(e.target.value) || 10)}
           />
@@ -248,6 +258,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
             type="number"
             min={30}
             max={300}
+            step="any"
             value={defaultBpm}
             onChange={(e) => setDefaultBpm(Number(e.target.value) || 120)}
           />
@@ -350,7 +361,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                 {t('ui.exportPdf')}
               </Button>
 
-              {hasAnyNotes(tabBars) && (
+              {(tabSourceBpm !== undefined || hasAnyNotes(tabBars)) && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -358,6 +369,8 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                   onClick={() => {
                     setTabBars([createEmptyBar(0, 4, 16), createEmptyBar(1, 4, 16)]);
                     setLinkedTabId('');
+                    setTabSourceBpm(undefined);
+                    setTabCapo(undefined);
                   }}
                 >
                   {t('common.clear')}
@@ -370,9 +383,11 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
             bars={tabBars}
             bpm={defaultBpm}
             tuning={tabTuning}
+            capo={tabCapo ?? 0}
             compact
             onChangeBars={setTabBars}
             onChangeBpm={setDefaultBpm}
+            onChangeCapo={setTabCapo}
           />
         </section>
       )}

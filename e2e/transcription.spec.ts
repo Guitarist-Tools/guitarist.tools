@@ -22,6 +22,27 @@ async function writeNote(page: Page) {
   await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
 }
 
+/** Simulate a disk round trip, optionally with a newer transport checkpoint from another device. */
+async function syncProject(page: Page, checkpoint?: {active: number; position: number}) {
+  await page.evaluate(async change => {
+    const bridge = (window as unknown as {__GT_TEST_TAURI__: {
+      getDocs: () => Record<string, string>; emit: (name: string, payload: unknown) => void;
+    }}).__GT_TEST_TAURI__;
+    if (change) {
+      const docs = bridge.getDocs();
+      const library = JSON.parse(docs['tab-library']!);
+      const project = library.transcriptions[0];
+      Object.assign(project, change, {updatedAt:new Date(Date.parse(project.updatedAt) + 100).toISOString()});
+      docs['tab-library'] = JSON.stringify(library);
+      sessionStorage.setItem('__gt_e2e_tauri_docs_v1', JSON.stringify(docs));
+    }
+    await new Promise<void>(resolve => {
+      window.addEventListener('gt:tab-library-updated', () => resolve(), {once:true});
+      bridge.emit('sync:data-updated', {});
+    });
+  }, checkpoint);
+}
+
 for (const desktop of [false, true]) {
   test(`reload preserves queued fret edits while a ${desktop ? 'desktop' : 'web'} save is pending`, async ({page}) => {
     await stubExternalNetwork(page);
@@ -53,6 +74,29 @@ for (const desktop of [false, true]) {
     await expect(page.locator('[data-fret="9"]')).toHaveCount(1);
   });
 }
+
+test('a synced passage switch invalidates Delete and adopts the paused playhead', async ({page}) => {
+  await stubExternalNetwork(page);
+  await installDesktopHarness(page);
+  await gotoAppRoute(page, library);
+  await importWav(page);
+  await button(page,'Next passage').click();
+  await expect(waveform(page)).toHaveAttribute('aria-valuenow','4');
+  await button(page,'Delete').click();
+  const dialog = page.getByRole('dialog');
+  const confirm = dialog.getByRole('button',{name:'Delete'});
+  await expect(confirm).toBeEnabled();
+  await syncProject(page, {active:0, position:1.5});
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole('button',{name:'Cancel'}).click();
+  await expect(waveform(page)).toHaveAttribute('aria-valuenow','1.5');
+  await page.reload();
+  await expect(waveform(page)).toHaveAttribute('aria-valuenow','1.5');
+  await expect(page.getByRole('combobox', {name:'Passage',exact:true}).locator('option')).toHaveCount(2);
+  await button(page,'Delete').click();
+  await confirm.click();
+  await expect(page.getByRole('combobox', {name:'Passage',exact:true}).locator('option')).toHaveCount(1);
+});
 
 test('WAV transcription resumes with anchored TAB, source-independent progress and editable exports', async ({page}) => {
   const errors = attachErrorWatchers(page);
@@ -329,12 +373,20 @@ test('desktop stem suggestions can be auditioned, discarded or accepted without 
     await button(page,'Analyze passage').click();
     await dialog.getByRole('button',{name:'Play',exact:true}).click();
     await dialog.getByRole('button',{name:'Stop',exact:true}).click();
+    await dialog.getByRole('button',{name:'Bar 1, step 9, string e, fret 5',exact:true}).click();
+    await page.keyboard.press('9');
+    if (action === 'Add suggested notes') {
+      await syncProject(page);
+      await expect(dialog.getByRole('button',{name:'Bar 1, step 9, string e, fret 9',exact:true})).toBeVisible();
+      await expect(button(page,action)).toBeEnabled();
+    }
     await button(page, action).click();
     await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
-    await expect(page.locator('[data-fret="5"]')).toHaveCount(action === 'Discard changes' ? 0 : 1);
+    await expect(page.locator('[data-fret="5"]')).toHaveCount(0);
+    await expect(page.locator('[data-fret="9"]')).toHaveCount(action === 'Discard changes' ? 0 : 1);
   }
   await page.reload();
-  await expect(page.locator('[data-fret="5"]')).toHaveCount(1);
+  await expect(page.locator('[data-fret="9"]')).toHaveCount(1);
   await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
   errors.assertClean();
 });

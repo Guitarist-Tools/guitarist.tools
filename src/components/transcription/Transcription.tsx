@@ -7,7 +7,10 @@ import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { useTabLibrary, verifyTranscriptionAudio } from '../../state/tabLibraryDb';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
-import { deleteTranscriptionAudio, isTranscriptionSource, loadTranscriptionAudio, type TranscriptionAudio } from '../../tracks/transcriptionAudio';
+import {
+  deleteTranscriptionAudio, isTranscriptionSource, loadTranscriptionAudio,
+  type TranscriptionAudio, type TranscriptionSource,
+} from '../../tracks/transcriptionAudio';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
 import { PageHeader } from '../ui/PageHeader';
 import { showAppToast } from '../ui/AppToast';
@@ -133,6 +136,11 @@ export default function Transcription({id}: {id: string}) {
   </div>;
 }
 
+function sameRecording(a: TranscriptionSource | undefined, b: TranscriptionSource) {
+  return b.kind === 'wav' ? a?.kind === 'wav' && a.id === b.id
+    : a?.kind === 'song' && a.jobId === b.jobId && a.stemId === b.stemId;
+}
+
 function OpenProject({project, initialAudio, write, close, saveClip}: {
   project: Project;
   initialAudio?: TranscriptionAudio;
@@ -145,7 +153,7 @@ function OpenProject({project, initialAudio, write, close, saveClip}: {
   const source = project.source;
 
   useEffect(() => {
-    if (audio?.source === source) return;
+    if (sameRecording(audio?.source, source)) return;
     const controller = new AbortController();
     void loadTranscriptionAudio(source, controller.signal).then(result => {
       if (!controller.signal.aborted) setAudio(result);
@@ -157,12 +165,12 @@ function OpenProject({project, initialAudio, write, close, saveClip}: {
 
   if (audio === undefined) return <p role="status">{t('common.loading')}</p>;
   const matches = (next: TranscriptionAudio) => Math.abs(next.buffer.duration - project.duration) < 0.05;
-  const available = audio && audio.source === source && matches(audio);
+  const available = audio && sameRecording(audio.source, source) && matches(audio);
   return <Workspace project={project} buffer={available ? audio.buffer : null} write={write} close={close} saveClip={saveClip}
     missing={!available && <Card className={styles.stack}>
       <p>{t('transcription.missing', {name: source.name})}</p>
       <SourcePicker relink={{source, duration: project.duration}} onLoad={next => {
-        if (next.source !== source) write({...project, source: next.source});
+        if (!sameRecording(next.source, source)) write({...project, source: next.source});
         setAudio(next);
       }}/>
     </Card>}/>;

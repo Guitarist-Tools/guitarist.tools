@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { getSharedAudioContext, unlockAudioContextSynchronously } from '../audio/audioContext';
 import { computePitchRestorerLatencySec, createPitchPreservingNode } from './pitchPreservingWorkletSource';
 import { mapElapsedToSongPosition } from './trackLoopMath';
@@ -6,7 +6,7 @@ import { mapElapsedToSongPosition } from './trackLoopMath';
 interface PlaybackOptions {
   buffer: AudioBuffer | null;
   duration?: number;
-  initialPosition: number;
+  savedPosition: number;
   start: number;
   end: number;
   loop: boolean;
@@ -19,22 +19,25 @@ function disposePitch(node: AudioWorkletNode | null) {
 }
 
 /** Loop on the audio thread. The paint clock only reads the audible position for TAB and waveform. */
-export function useTranscriptionAudio({ buffer, duration = buffer?.duration, initialPosition, start, end, loop, speed }: PlaybackOptions) {
-  const [position, setPosition] = useState(initialPosition);
-  const cursor = useRef(initialPosition);
+export function useTranscriptionAudio({ buffer, duration = buffer?.duration, savedPosition, start, end, loop, speed }: PlaybackOptions) {
+  const [position, setPosition] = useState(savedPosition);
+  const [checkpoint, setCheckpoint] = useState(savedPosition);
   const [playing, setPlaying] = useState(false);
   const [error, setError] = useState(false);
   const [seekId, setSeekId] = useState(0);
 
-  const move = useCallback((time: number) => {
-    cursor.current = time;
-    setPosition(time);
-  }, []);
+  // Adopt a synced playhead before the next paused checkpoint can overwrite it.
+  // A local playback checkpoint must never restart the running audio clock.
+  if (checkpoint !== savedPosition) {
+    setCheckpoint(savedPosition);
+    if (!playing) setPosition(savedPosition);
+  }
+  const readPosition = useEffectEvent(() => position);
   const seek = useCallback((time: number) => {
     if (!Number.isFinite(time)) return;
-    move(Math.max(0, Math.min(time, duration ?? time)));
+    setPosition(Math.max(0, Math.min(time, duration ?? time)));
     setSeekId(id => id + 1);
-  }, [duration, move]);
+  }, [duration]);
   const pause = useCallback(() => setPlaying(false), []);
   const play = useCallback(() => {
     if (!buffer) return;
@@ -65,7 +68,7 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, ini
       const last = Math.min(audio.duration, duration ?? audio.duration);
       const limit = Math.min(end, last);
       const range = loop && limit > start ? { startTime: start, endTime: limit } : null;
-      let offset = cursor.current;
+      let offset = readPosition();
       if (range && (offset < start || offset >= limit)) offset = start;
       if (offset >= last) offset = 0;
       source = ctx.createBufferSource();
@@ -83,7 +86,7 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, ini
       const tick = () => {
         const elapsed = Math.max(0, ctx.currentTime - origin - latency) * rate;
         const { songTime } = mapElapsedToSongPosition(offset, elapsed, range);
-        move(Math.min(last, songTime));
+        setPosition(Math.min(last, songTime));
         if (songTime >= last) pause();
         else frame = requestAnimationFrame(tick);
       };
@@ -103,7 +106,7 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, ini
       source?.disconnect();
       disposePitch(pitch);
     };
-  }, [buffer, duration, playing, loop, start, end, speed, seekId, move, pause]);
+  }, [buffer, duration, playing, loop, start, end, speed, seekId, pause]);
 
   return { position, playing: playing && !!buffer, play, pause, seek, error };
 }

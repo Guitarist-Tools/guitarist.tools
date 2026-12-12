@@ -91,13 +91,14 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
   const [view, setView] = useState<'tab'|'notation'|'edit'>('tab');
   const [saving, setSaving] = useState(false);
   const [trimming, setTrimming] = useState(false);
-  const [remove, setRemove] = useState(false);
+  const [remove, setRemove] = useState<{id: string; editedAt: string}>();
+  const canDelete = passages.length > 1 && remove?.id === passage.id && remove.editedAt === project.editedAt;
   const [edit, setEdit] = useState<EditLocation>();
   const times = useMemo(() => barTimes(passage), [passage]);
   const minBars = useMemo(() => minimumBars(passage), [passage]);
   const progress = useMemo(() => completion(project), [project]);
   const {position, playing, play, pause, seek, error} = useTranscriptionAudio({
-    buffer, duration, initialPosition: project.position, start, end, loop, speed,
+    buffer, duration, savedPosition: project.position, start, end, loop, speed,
   });
   const cursor = scoreCursor(tab, times, position);
   const rows = useMemo(() => locations(project, t), [project, t]);
@@ -224,7 +225,7 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
             {t('transcription.add')}
           </Button>
           {passages.length > 1 && <Button icon="delete" variant="ghost" aria-label={t('common.delete')}
-            onClick={() => setRemove(true)}/>}
+            onClick={() => {pause(); setRemove({id:passage.id, editedAt:project.editedAt});}}/>}
         </div>
         <div className={styles.row}>
           <Button icon={passage.complete ? 'check_circle' : 'radio_button_unchecked'} aria-pressed={passage.complete}
@@ -251,7 +252,7 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
         <NumericField key={passage.id} label={t('ramp.bars')} min={minBars} max={Math.max(128, tab.bars.length)}
           decimals={0} value={tab.bars.length} change={n => update({tab:resizePassage(passage,n)})}/>
       </div>
-      <Suggestions key={passage.id} buffer={buffer} tab={tab} times={times} pause={pause}
+      <Suggestions key={passage.id} buffer={buffer} tab={tab} times={times} editedAt={project.editedAt} pause={pause}
         accept={next => { update({tab:next}); setView('tab'); }}/>
     </div>
     <Suspense fallback={<p>{t('common.loading')}</p>}>
@@ -263,13 +264,14 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
     {edit && <LocationEditor project={project} edit={edit} close={() => setEdit(undefined)} update={patch}/>}
     {trimming && buffer && <TrimAudio project={project} buffer={buffer} save={saveClip} close={() => setTrimming(false)}/>}
     {saving && <SavePassage title={passage.name || project.title + ' · ' + (active+1)} tab={tab} close={() => setSaving(false)}/>}
-    {remove && <ModalDialog open title={t('common.delete')} onClose={() => setRemove(false)}
+    {remove && <ModalDialog open title={t('common.delete')} onClose={() => setRemove(undefined)}
       footer={<>
-        <Button autoFocus onClick={() => setRemove(false)}>{t('common.cancel')}</Button>
-        <Button variant="danger" onClick={() => {
-          choose(Math.max(0,active-1), passages.filter(p => p !== passage));
-          setRemove(false);
+        <Button autoFocus onClick={() => setRemove(undefined)}>{t('common.cancel')}</Button>
+        <Button variant="danger" disabled={!canDelete} onClick={() => {
+          if (!canDelete) return;
+          choose(Math.max(0,active-1), passages.filter(p => p.id !== remove.id));
+          setRemove(undefined);
         }}>{t('common.delete')}</Button>
-      </>}>{t('transcription.remove')}</ModalDialog>}
+      </>}>{t(canDelete ? 'transcription.remove' : 'study.stale')}</ModalDialog>}
   </div>;
 }

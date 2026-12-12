@@ -40,29 +40,31 @@ interface SuggestionProps {
   buffer: AudioBuffer | null;
   tab: TabMaterial;
   times: number[];
+  editedAt: string;
   pause: () => void;
   accept: (next: TabMaterial) => void;
 }
 
-export function Suggestions({buffer, tab, times, pause, accept}: SuggestionProps) {
+export function Suggestions({buffer, tab, times, editedAt, pause, accept}: SuggestionProps) {
   const {t} = useI18n();
   const [open, setOpen] = useState(false);
   if (!canSuggestTab() || !buffer) return null;
   return <>
     <Button size="sm" icon="auto_awesome" onClick={() => { pause(); setOpen(true); }}>{t('transcription.suggest')}</Button>
-    {open && <Review tab={tab} times={times} buffer={buffer} accept={accept} close={() => setOpen(false)}/>}
+    {open && <Review tab={tab} times={times} editedAt={editedAt} buffer={buffer} accept={accept} close={() => setOpen(false)}/>}
   </>;
 }
 
-function Review({buffer, tab, times, close, accept}: Omit<SuggestionProps, 'pause'|'buffer'> & {
+function Review({buffer, tab, times, editedAt, close, accept}: Omit<SuggestionProps, 'pause'|'buffer'> & {
   close: () => void; buffer: AudioBuffer;
 }) {
   const {t} = useI18n();
   const [request, setRequest] = useState<AbortController>();
   const [draft, setDraft] = useState<TabMaterial>();
   const [error, setError] = useState<TranslationKey>();
-  const [source] = useState({tab, times, buffer});
-  const stale = source.tab !== tab || source.buffer !== buffer ||
+  // Sync deserializes fresh objects even when only the playhead changed.
+  const [source] = useState({editedAt, times, buffer});
+  const stale = source.editedAt !== editedAt || source.buffer !== buffer || source.times.length !== times.length ||
     source.times.some((value,i) => times[i] !== value);
   const tooLong = times.at(-1)! - times[0]! > MAX_SUGGESTION_SECONDS || tab.bars.length > MAX_SUGGESTION_BARS
     || tab.bars.reduce((n,b) => n + b.stepsPerBar, 0) > 4096;

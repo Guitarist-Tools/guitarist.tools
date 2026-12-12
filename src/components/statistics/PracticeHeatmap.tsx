@@ -90,41 +90,43 @@ export function PracticeHeatmap({
         </div>
       </div>
 
-      <div ref={scrollerRef} className={styles.gridScroller} tabIndex={0} role="region" aria-label={title}>
-        <div className={styles.gridWrap}>
-          <div className={styles.weekdayLabels} aria-hidden="true">
-            {weekdayLabels.map((lbl, idx) => (
-              <span key={idx}>{lbl}</span>
-            ))}
-          </div>
-          <div className={styles.weeksGrid}>
-            {cells.map((cell) => {
-              if (cell.dateMs > todayStartMs) {
+      <div className={styles.heatmapRow}>
+        <div className={styles.weekdayLabels} aria-hidden="true">
+          {weekdayLabels.map((lbl, idx) => (
+            <span key={idx}>{lbl}</span>
+          ))}
+        </div>
+        <div ref={scrollerRef} className={styles.gridScroller} tabIndex={0} role="region" aria-label={title}>
+          <div className={styles.gridWrap}>
+            <div className={styles.weeksGrid}>
+              {cells.map((cell) => {
+                if (cell.dateMs > todayStartMs) {
+                  return (
+                    <span
+                      key={cell.dateKey}
+                      className={`${styles.cell} ${styles.cellFuture}`}
+                      aria-hidden="true"
+                    />
+                  );
+                }
+                const formattedDate = dateFmt.format(new Date(cell.dateMs));
+                const durText =
+                  cell.durationSec > 0 ? formatLoggedDuration(cell.durationSec) : noPracticeLabel;
+                const isSelected = activeCell?.dateKey === cell.dateKey;
                 return (
-                  <span
+                  <button
                     key={cell.dateKey}
-                    className={`${styles.cell} ${styles.cellFuture}`}
-                    aria-hidden="true"
+                    type="button"
+                    className={`${styles.cell} ${LEVEL_CLASSES[cell.level]} ${isSelected ? styles.cellSelected : ''}`}
+                    title={`${formattedDate}: ${durText}${cell.runCount > 0 ? ` (${cell.runCount})` : ''}`}
+                    aria-label={`${formattedDate}: ${durText}`}
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedKey(cell.dateKey)}
+                    onMouseEnter={() => setSelectedKey(cell.dateKey)}
                   />
                 );
-              }
-              const formattedDate = dateFmt.format(new Date(cell.dateMs));
-              const durText =
-                cell.durationSec > 0 ? formatLoggedDuration(cell.durationSec) : noPracticeLabel;
-              const isSelected = activeCell?.dateKey === cell.dateKey;
-              return (
-                <button
-                  key={cell.dateKey}
-                  type="button"
-                  className={`${styles.cell} ${LEVEL_CLASSES[cell.level]} ${isSelected ? styles.cellSelected : ''}`}
-                  title={`${formattedDate}: ${durText}${cell.runCount > 0 ? ` (${cell.runCount})` : ''}`}
-                  aria-label={`${formattedDate}: ${durText}`}
-                  aria-pressed={isSelected}
-                  onClick={() => setSelectedKey(cell.dateKey)}
-                  onMouseEnter={() => setSelectedKey(cell.dateKey)}
-                />
-              );
-            })}
+              })}
+            </div>
           </div>
         </div>
       </div>

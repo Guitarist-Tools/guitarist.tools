@@ -7,7 +7,7 @@
 
   .statsStrip {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     background: var(--surface-panel);
     border: 1px solid var(--border-subtle);
     border-radius: var(--card-radius);
@@ -140,7 +140,7 @@
 
   .chartsGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
     gap: var(--space-4);
   }
 
@@ -207,7 +207,7 @@
   }
 
   .searchInput {
-    min-inline-size: 10rem;
+    min-inline-size: min(100%, 10rem);
     flex: 1 1 12rem;
   }
 
@@ -334,7 +334,7 @@
 
   @media (max-width: 640px) {
     .chartsGrid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: var(--space-3);
     }
   }

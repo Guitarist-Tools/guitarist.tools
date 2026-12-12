@@ -248,7 +248,7 @@
   }
 
   .ex-spotlight-card-stacked {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
   }
 
@@ -468,7 +468,7 @@
     .ex-spotlight-card,
     .ex-featured-two-grid,
     .ex-compact-three-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 

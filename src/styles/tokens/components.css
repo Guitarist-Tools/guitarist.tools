@@ -7,7 +7,6 @@
     --card-padding: var(--space-4);
 
     --control-bg: var(--surface-elevated);
-    --control-border: var(--border-subtle);
     --control-radius: var(--radius-sm);
 
     /* Metronome Telemetry LEDs */
@@ -36,7 +35,7 @@
   :root[data-theme='dark'],
   [data-sample]:where([data-scheme='dark']) {
     --fretboard-wood: #17181d;
-    --fretboard-wire: #737884;
+    --fretboard-wire: #7e8491;
     --fretboard-string: #acb3c2;
     --fretboard-inlay: #848898;
     --fretboard-scale-bg: #30333c;
@@ -54,7 +53,7 @@
   :root[data-preset='walnut'],
   [data-sample='walnut'] {
     --fretboard-wood: #3b2e28;
-    --fretboard-wire: #a18b78;
+    --fretboard-wire: #ac9582;
     --fretboard-string: #dac5ad;
     --fretboard-inlay: #a58f79;
     --fretboard-scale-bg: #534139;

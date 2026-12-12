@@ -147,7 +147,7 @@
       input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit'], [type='file']):hover,
       textarea:hover
     ) {
-    border-color: var(--border-strong);
+    border-color: var(--text-muted);
   }
 
   :where(input::placeholder, textarea::placeholder) {
@@ -166,7 +166,7 @@
   :where(input[type='range'])::-webkit-slider-runnable-track {
     block-size: 4px;
     border-radius: var(--radius-full);
-    background: var(--border-strong);
+    background: var(--control-border);
   }
 
   :where(input[type='range'])::-webkit-slider-thumb {
@@ -191,7 +191,7 @@
   :where(input[type='range'])::-moz-range-track {
     block-size: 4px;
     border-radius: var(--radius-full);
-    background: var(--border-strong);
+    background: var(--control-border);
   }
 
   :where(input[type='range'])::-moz-range-thumb {

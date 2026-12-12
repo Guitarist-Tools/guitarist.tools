@@ -73,6 +73,20 @@ export function MobileActionSheet({
   }, [open]);
 
   useEffect(() => {
+    if (!open) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      const openDialogs = document.querySelectorAll('dialog[open]');
+      if (openDialogs[openDialogs.length - 1] !== dialogRef.current) return;
+      event.preventDefault();
+      closedByPointerRef.current = false;
+      onClose();
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [open, onClose]);
+
+  useEffect(() => {
     return () => {
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;

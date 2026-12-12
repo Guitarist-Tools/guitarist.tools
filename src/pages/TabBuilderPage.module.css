@@ -277,7 +277,7 @@
 
   .folderGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
     gap: var(--space-3);
   }
 
@@ -369,7 +369,7 @@
 
   .tabGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
     gap: var(--space-3);
   }
 
@@ -493,6 +493,10 @@
   .docTitleInput {
     min-inline-size: 13rem;
     inline-size: clamp(13rem, 22vw, 19rem);
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);

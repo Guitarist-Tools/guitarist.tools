@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent a
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 
-const GlobalRigBridge = lazy(() => import('./GlobalRigBridge'));
 import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
@@ -11,16 +10,19 @@ import { usePractice } from '../../state/store';
 import { useAppUpdateScheduler } from '../../state/useAppUpdates';
 import { trackWebPageView } from '../../utils/analytics';
 import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { AppToastHost } from '../ui/AppToastHost';
 import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
-import { CommandPalette } from './CommandPalette';
 import { MobileImmersiveContext } from './mobileImmersiveContext';
 import { useOpenShortcutHelp } from './shortcutHelpContext';
 import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
+
+const GlobalRigBridge = lazy(() => import('./GlobalRigBridge'));
+const CommandPalette = lazyWithRetry(() => import('./CommandPalette'), 'quick-jump');
 
 interface NavItem {
   to: string;
@@ -539,7 +541,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         title={t('nav.group.studio')}
         actions={studioSheetActions}
       />
-      {paletteOpen && <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />}
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+        </Suspense>
+      )}
       <AppToastHost />
       </div>
     </MobileImmersiveContext.Provider>

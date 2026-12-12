@@ -1,4 +1,5 @@
-import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
+import { defineConfig, transformWithOxc } from 'vite';
 import react from '@vitejs/plugin-react';
 import pkg from './package.json' with { type: 'json' };
 
@@ -11,7 +12,18 @@ function resolveHtmlInput(relativePath: string): string {
 
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'inline-appearance',
+      // The app and landing pages must agree on the palette before first paint.
+      async transformIndexHtml(html) {
+        const file = resolveHtmlInput('./src/state/appearance.ts');
+        const { code } = await transformWithOxc(readFileSync(file, 'utf8'), file);
+        return html.replace('<!-- appearance -->', () => `<script>${code}</script>`);
+      },
+    },
+  ],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
   },

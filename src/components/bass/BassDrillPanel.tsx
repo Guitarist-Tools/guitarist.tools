@@ -856,7 +856,6 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                   rx={8}
                   fill="var(--accent-soft)"
                   stroke="var(--accent-primary)"
-                  strokeOpacity={0.45}
                   strokeWidth={1.25}
                 />
                 <text
@@ -886,9 +885,8 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
               y1={padTop - 8}
               x2={padLeft}
               y2={svgHeight - padBottom + 8}
-              stroke="var(--text-primary)"
+              stroke={startFret === 0 ? 'var(--fretboard-nut)' : 'var(--fretboard-wire)'}
               strokeWidth={startFret === 0 ? 4 : 1.5}
-              opacity={startFret === 0 ? 0.85 : 0.45}
             />
 
             {/* Fret wires and fret numbers */}
@@ -904,24 +902,24 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                     y1={padTop - 6}
                     x2={x}
                     y2={svgHeight - padBottom + 6}
-                    stroke="var(--border-strong)"
+                    stroke="var(--fretboard-wire)"
                     strokeWidth={1}
                   />
                   {FRET_MARKERS.has(fretNum) &&
                     (DOUBLE_MARKERS.has(fretNum) ? (
                       <>
-                        <circle cx={centerX} cy={midY - 18} r={3.5} fill="var(--border-strong)" opacity={0.55} />
-                        <circle cx={centerX} cy={midY + 18} r={3.5} fill="var(--border-strong)" opacity={0.55} />
+                        <circle cx={centerX} cy={midY - 18} r={3.5} fill="var(--fretboard-inlay)" />
+                        <circle cx={centerX} cy={midY + 18} r={3.5} fill="var(--fretboard-inlay)" />
                       </>
                     ) : (
-                      <circle cx={centerX} cy={midY} r={3.5} fill="var(--border-strong)" opacity={0.55} />
+                      <circle cx={centerX} cy={midY} r={3.5} fill="var(--fretboard-inlay)" />
                     ))}
                   <text
                     x={centerX}
                     y={svgHeight - 6}
                     textAnchor="middle"
                     fontSize={11}
-                    fill="var(--text-muted)"
+                    fill="var(--text-secondary)"
                     className="mono-tabular"
                   >
                     {fretNum}
@@ -953,9 +951,8 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                     y1={y}
                     x2={svgWidth - padRight}
                     y2={y}
-                    stroke={isHorizontalActive ? 'var(--accent-primary)' : 'var(--text-muted)'}
+                    stroke={isHorizontalActive ? 'var(--accent-primary)' : 'var(--fretboard-string)'}
                     strokeWidth={isHorizontalActive ? gauge + 0.8 : gauge}
-                    opacity={isHorizontalActive ? 0.78 : 0.55}
                   />
                 </g>
               );
@@ -967,6 +964,7 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
               const cy = stringToY(target.stringIndex);
               const inActiveBerkleePos =
                 !activeBerkleeWindow || target.positionIndex === activeBerkleeWindow.index;
+              const dimmed = !inActiveBerkleePos && !isCurrent && !isPreviewing;
               const fill =
                 isPreviewing || isCurrent
                   ? 'var(--accent-primary)'
@@ -985,7 +983,7 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                 (showGuideTones && target.isGuideTone)
                   ? 'var(--accent-contrast)'
                   : 'var(--text-primary)';
-              const stroke = isCurrent || isPreviewing ? 'var(--text-primary)' : 'var(--border-strong)';
+              const stroke = isCurrent || isPreviewing ? 'var(--text-primary)' : 'var(--fretboard-wire)';
               const dotText =
                 supportsFingering && dotLabelMode === 'fingering' && target.finger
                   ? String(target.finger)
@@ -994,7 +992,6 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                 <g
                   key={`${target.stringIndex}-${target.fret}`}
                   className={styles.noteDotGroup}
-                  opacity={inActiveBerkleePos || isCurrent || isPreviewing ? 1 : 0.42}
                   role="button"
                   tabIndex={0}
                   aria-label={`${target.intervalLabel} ${target.noteName}, string ${stringLabels[target.stringIndex] ?? target.stringIndex + 1} fret ${target.fret}${target.finger ? `, finger ${target.finger}` : ''}`}
@@ -1017,14 +1014,22 @@ export function BassDrillPanel({ mode }: BassDrillPanelProps) {
                       opacity={0.75}
                     />
                   )}
-                  <circle cx={cx} cy={cy} r={12} fill={fill} stroke={stroke} strokeWidth={1.5} />
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={12}
+                    fill={dimmed ? 'var(--surface-sunken)' : fill}
+                    stroke={stroke}
+                    strokeDasharray={dimmed ? '3 2' : undefined}
+                    strokeWidth={1.5}
+                  />
                   <text
                     x={cx}
                     y={cy + 4}
                     textAnchor="middle"
                     fontSize={10}
                     fontWeight={700}
-                    fill={textColor}
+                    fill={dimmed ? 'var(--text-secondary)' : textColor}
                     className="mono-tabular"
                     aria-hidden="true"
                   >

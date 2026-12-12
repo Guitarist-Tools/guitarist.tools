@@ -144,7 +144,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
   onMarkerNudge,
 }: TrackLoopTimelineProps) {
   const scrubberId = useId();
-  const { resolvedScheme } = useTheme();
+  const { resolvedScheme, preference, accent } = useTheme();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const chapterStripRef = useRef<HTMLDivElement | null>(null);
   const lastPlayingChapterIdRef = useRef<string | null>(null);
@@ -336,7 +336,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
     [duration, viewWindow, viewportWidth, zoom, chapters],
   );
 
-  // Rebuild static master waveform layers ONLY when peaks, zoom window, beats, or width change
+  // Rebuild the cached layers when track data, viewport or appearance changes.
   useEffect(() => {
     const canvas = masterCanvasRef.current;
     if (!canvas) return;
@@ -367,9 +367,8 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
         nextCache.played.height = 0;
       }
     };
-  }, [masterPeaks, duration, viewWindow, effectiveBeats, downbeatRatios, viewportWidth, getCurrentTime, paintLivePosition, resolvedScheme]);
+  }, [masterPeaks, duration, viewWindow, effectiveBeats, downbeatRatios, viewportWidth, getCurrentTime, paintLivePosition, resolvedScheme, preference, accent]);
 
-  // Rebuild static overview minimap ONLY when peaks, loop overlay, zoom window, or width change
   useEffect(() => {
     const canvas = minimapCanvasRef.current;
     if (!canvas) return;
@@ -397,7 +396,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
         nextCache.base.height = 0;
       }
     };
-  }, [masterPeaks, highlightRatios, chapterDividerRatios, viewWindow, viewportWidth, getCurrentTime, paintLivePosition, resolvedScheme]);
+  }, [masterPeaks, highlightRatios, chapterDividerRatios, viewWindow, viewportWidth, getCurrentTime, paintLivePosition, resolvedScheme, preference, accent]);
 
   // Subscribe to 60fps audio clock directly for zero-React-render playhead & canvas updates
   useEffect(() => {

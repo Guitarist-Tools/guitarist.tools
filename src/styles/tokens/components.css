@@ -10,63 +10,73 @@
     --control-border: var(--border-subtle);
     --control-radius: var(--radius-sm);
 
-    /* Fretboard Instrument Surface */
-    --fretboard-wood-light: #f4f4f5;
-    --fretboard-wood-dark: #0f0f12;
-    --fretboard-wire-light: #c4c4cc;
-    --fretboard-wire-dark: #2c2c34;
-    --fretboard-nut-light: #3f3f46;
-    --fretboard-nut-dark: #d4d4d8;
-    --fretboard-inlay-light: #d4d4d8;
-    --fretboard-inlay-dark: #23232a;
-    --fretboard-string-light: #71717a;
-    --fretboard-string-dark: #848494;
-    --fretboard-scale-bg-light: #e4e4e7;
-    --fretboard-scale-bg-dark: #25252d;
-
-    --fretboard-wood: var(--fretboard-wood-light);
-    --fretboard-wire: var(--fretboard-wire-light);
-    --fretboard-nut: var(--fretboard-nut-light);
-    --fretboard-inlay: var(--fretboard-inlay-light);
-    --fretboard-string: var(--fretboard-string-light);
-    --fretboard-scale-bg: var(--fretboard-scale-bg-light);
-
-    @media (prefers-color-scheme: dark) {
-      --fretboard-wood: var(--fretboard-wood-dark);
-      --fretboard-wire: var(--fretboard-wire-dark);
-      --fretboard-nut: var(--fretboard-nut-dark);
-      --fretboard-inlay: var(--fretboard-inlay-dark);
-      --fretboard-string: var(--fretboard-string-dark);
-      --fretboard-scale-bg: var(--fretboard-scale-bg-dark);
-    }
-
-    @supports (color: light-dark(white, black)) {
-      --fretboard-wood: light-dark(var(--fretboard-wood-light), var(--fretboard-wood-dark));
-      --fretboard-wire: light-dark(var(--fretboard-wire-light), var(--fretboard-wire-dark));
-      --fretboard-nut: light-dark(var(--fretboard-nut-light), var(--fretboard-nut-dark));
-      --fretboard-inlay: light-dark(var(--fretboard-inlay-light), var(--fretboard-inlay-dark));
-      --fretboard-string: light-dark(var(--fretboard-string-light), var(--fretboard-string-dark));
-      --fretboard-scale-bg: light-dark(var(--fretboard-scale-bg-light), var(--fretboard-scale-bg-dark));
-    }
-
-    --fretboard-root-bg: var(--accent-primary);
-    --fretboard-root-text: var(--accent-contrast);
-    --fretboard-blue-bg: var(--status-info);
-    --fretboard-blue-text: #ffffff;
-    --fretboard-chord-ring: var(--text-primary);
-
-    @media (prefers-color-scheme: dark) {
-      --fretboard-blue-text: #09090b;
-    }
-
-    @supports (color: light-dark(white, black)) {
-      --fretboard-blue-text: light-dark(#ffffff, #09090b);
-    }
-
     /* Metronome Telemetry LEDs */
     --led-idle: var(--border-subtle);
     --led-beat: var(--accent-primary);
     --led-accent: var(--status-warning);
     --led-sub: var(--status-info);
+  }
+
+  :root,
+  [data-sample] {
+    --fretboard-wood: #f3f4f6;
+    --fretboard-wire: #797d85;
+    --fretboard-string: #575e6c;
+    --fretboard-inlay: #797982;
+    --fretboard-scale-bg: #e5e7ed;
+    --fretboard-nut: var(--text-primary);
+    --fretboard-root-bg: var(--accent-primary);
+    --fretboard-root-text: var(--accent-contrast);
+    --fretboard-blue-bg: var(--status-info);
+    --fretboard-blue-text: var(--accent-contrast);
+    --fretboard-chord-ring: var(--text-primary);
+  }
+
+  /* Keep frets visible even where the active position tints the wood. */
+  :root[data-theme='dark'],
+  [data-sample]:where([data-scheme='dark']) {
+    --fretboard-wood: #17181d;
+    --fretboard-wire: #737884;
+    --fretboard-string: #acb3c2;
+    --fretboard-inlay: #848898;
+    --fretboard-scale-bg: #30333c;
+  }
+
+  :root[data-preset='studio'],
+  [data-sample='studio'] {
+    --fretboard-wood: #30393f;
+    --fretboard-wire: #939fa7;
+    --fretboard-string: #c6d2d5;
+    --fretboard-inlay: #8f9ca3;
+    --fretboard-scale-bg: #455159;
+  }
+
+  :root[data-preset='walnut'],
+  [data-sample='walnut'] {
+    --fretboard-wood: #3b2e28;
+    --fretboard-wire: #a18b78;
+    --fretboard-string: #dac5ad;
+    --fretboard-inlay: #a58f79;
+    --fretboard-scale-bg: #534139;
+  }
+
+  :root[data-preset='manuscript'],
+  [data-sample='manuscript'] {
+    --fretboard-wood: #f2ecdd;
+    --fretboard-wire: #7c766a;
+    --fretboard-string: #595547;
+    --fretboard-inlay: #7e786a;
+    --fretboard-scale-bg: #e2dac7;
+  }
+
+  @media (forced-colors: active) {
+    :root[data-theme],
+    [data-sample][data-scheme] {
+      --fretboard-wood: Canvas;
+      --fretboard-wire: CanvasText;
+      --fretboard-string: CanvasText;
+      --fretboard-inlay: GrayText;
+      --fretboard-scale-bg: Canvas;
+    }
   }
 }

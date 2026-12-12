@@ -424,7 +424,6 @@ const TabMeasureView = memo(function TabMeasureView({
                     styles.colLane,
                     loopEnabled ? styles.colLaneLoopMode : '',
                     inLoop ? styles.colLaneLooped : '',
-                    isLoopStart || isLoopEnd ? styles.colLaneHasHandle : '',
                     isActiveCol ? styles.colLaneActive : '',
                     matchChar === 'h' ? styles.colLaneHit : '',
                     matchChar === 'm' ? styles.colLaneMiss : '',
@@ -1316,7 +1315,6 @@ export const TabSheetView = memo(function TabSheetView({
         styles.sheetContainer,
         loopEnabled ? styles.sheetLoopMode : '',
         isDraggingLoop ? styles.sheetDragging : '',
-        isPlaying ? styles.sheetPlaying : '',
       ]
         .filter(Boolean)
         .join(' ')}

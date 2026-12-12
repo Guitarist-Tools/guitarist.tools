@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { isTargetSlot, TIGHT_WINDOW_MS, type HitJudgment, type RhythmPattern } from '../../domain/rhythm';
+import { resolveCanvasTokens } from '../../utils/canvasColors';
 import styles from './RhythmSyncMonitor.module.css';
 
 export interface WaveSample {
@@ -44,6 +45,7 @@ interface CanvasPalette {
   muted: string;
   accent: string;
   success: string;
+  warning: string;
   danger: string;
   info: string;
 }
@@ -54,39 +56,15 @@ function barFractionToX(barFraction: number, width: number): number {
   return shifted * width;
 }
 
-/** Resolves CSS tokens (including `light-dark()` / `color-mix()`) into Canvas-2D-compatible `rgb(...)` strings. */
-function resolveCanvasTokens<K extends string>(
-  el: HTMLElement,
-  spec: Record<K, readonly [string, string]>,
-): Record<K, string> {
-  const probe = document.createElement('span');
-  probe.style.position = 'absolute';
-  probe.style.visibility = 'hidden';
-  probe.style.pointerEvents = 'none';
-  el.appendChild(probe);
-  const out = {} as Record<K, string>;
-  try {
-    for (const key of Object.keys(spec) as K[]) {
-      const [varName, fallback] = spec[key];
-      probe.style.color = '';
-      probe.style.color = `var(${varName})`;
-      const computed = getComputedStyle(probe).color;
-      out[key] = computed && !computed.includes('light-dark(') ? computed : fallback;
-    }
-  } finally {
-    probe.remove();
-  }
-  return out;
-}
-
 function readCanvasPalette(el: HTMLElement): CanvasPalette {
   return resolveCanvasTokens(el, {
     bg: ['--surface-sunken', '#0a0b0e'],
     border: ['--border-subtle', '#232733'],
     textPrimary: ['--text-primary', '#ededf0'],
-    muted: ['--text-muted', '#747b8c'],
-    accent: ['--accent-primary', '#6b77f8'],
+    muted: ['--text-secondary', '#a1a1aa'],
+    accent: ['--accent-primary', '#aeb6ff'],
     success: ['--status-success', '#34d399'],
+    warning: ['--status-warning', '#fcd34d'],
     danger: ['--status-danger', '#f87171'],
     info: ['--status-info', '#38bdf8'],
   });
@@ -124,7 +102,7 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
       ctx.save();
       ctx.scale(dpr, dpr);
 
-      const { bg, border, textPrimary, muted, accent, success, danger, info } = palette;
+      const { bg, border, textPrimary, muted, accent, success, warning, danger, info } = palette;
 
       const padTop = 26;
       const padBottom = 28;
@@ -163,7 +141,7 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
           ctx.strokeStyle = isRest ? muted : accent;
         } else if (isTarget && !isRest) {
           ctx.strokeStyle = accent;
-          ctx.globalAlpha = 0.45;
+          ctx.globalAlpha = 0.85;
         } else {
           ctx.strokeStyle = border;
         }
@@ -191,8 +169,10 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
       }
 
       if (isRest) {
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.08)';
+        ctx.fillStyle = info;
+        ctx.globalAlpha = 0.08;
         ctx.fillRect(0, plotTop, width, plotHeight);
+        ctx.globalAlpha = 1;
         ctx.font = '700 13px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = info;
@@ -210,7 +190,8 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
       const gateOffset = Math.min(plotHeight * 0.44, (state.threshold / 0.15) * (plotHeight * 0.44));
       ctx.save();
       ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+      ctx.strokeStyle = info;
+      ctx.globalAlpha = 0.85;
       ctx.beginPath();
       ctx.moveTo(0, midY - gateOffset);
       ctx.lineTo(width, midY - gateOffset);
@@ -241,7 +222,7 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
         const ageBars = state.barIndex - marker.barIndex;
         if (ageBars < -1 || ageBars > 1) continue;
         const x = barFractionToX(marker.barFraction, width);
-        const color = marker.grade === 'tight' ? success : marker.grade === 'close' ? accent : danger;
+        const color = marker.grade === 'tight' ? success : marker.grade === 'close' ? warning : danger;
         ctx.globalAlpha = ageBars <= 0 ? 1 : 0.35;
 
         ctx.beginPath();
@@ -251,10 +232,21 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
         ctx.lineWidth = 2;
         ctx.stroke();
 
-        ctx.beginPath();
-        ctx.arc(x, midY, 5.5, 0, Math.PI * 2);
+        // Match the legend shapes so grading remains clear with any accent.
         ctx.fillStyle = color;
-        ctx.fill();
+        if (marker.grade === 'tight') {
+          ctx.beginPath();
+          ctx.arc(x, midY, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (marker.grade === 'close') {
+          ctx.save();
+          ctx.translate(x, midY);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillRect(-4.5, -4.5, 9, 9);
+          ctx.restore();
+        } else {
+          ctx.fillRect(x - 5, midY - 5, 10, 10);
+        }
 
         if (ageBars <= 0 && marker.deltaMs !== null) {
           if (Math.abs(x - lastLabelX) < 38) {
@@ -269,7 +261,9 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
           const textY = plotTop + 13 + labelRow * 12;
           ctx.font = '600 10px "JetBrains Mono", monospace';
           ctx.textAlign = 'center';
-          ctx.fillStyle = color;
+          ctx.strokeStyle = bg;
+          ctx.lineWidth = 3;
+          ctx.strokeText(txt, textX, textY);
           ctx.fillText(txt, textX, textY);
         }
       }
@@ -284,6 +278,9 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
         ctx.beginPath();
         ctx.moveTo(playheadX, plotTop);
         ctx.lineTo(playheadX, plotBottom);
+        ctx.strokeStyle = bg;
+        ctx.lineWidth = 4;
+        ctx.stroke();
         ctx.strokeStyle = textPrimary;
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -342,19 +339,6 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
       if (!isActive && isVisible) drawFrame();
     };
 
-    const metaScheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-    const themeObserver =
-      typeof MutationObserver !== 'undefined' && metaScheme
-        ? new MutationObserver(refreshPalette)
-        : null;
-    if (themeObserver && metaScheme) {
-      themeObserver.observe(metaScheme, {
-        attributes: true,
-        attributeFilter: ['content'],
-      });
-    }
-    const schemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
-    schemeQuery?.addEventListener('change', refreshPalette);
     window.addEventListener('gt:theme-changed', refreshPalette);
 
     const onVisibilityState = (event: Event) => {
@@ -384,8 +368,6 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
     return () => {
       stopLoop();
       resizeObserver?.disconnect();
-      themeObserver?.disconnect();
-      schemeQuery?.removeEventListener('change', refreshPalette);
       window.removeEventListener('gt:theme-changed', refreshPalette);
       wrap.removeEventListener('contentvisibilityautostatechange', onVisibilityState);
       observer?.disconnect();

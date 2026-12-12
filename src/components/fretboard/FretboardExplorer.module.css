@@ -257,17 +257,18 @@
   }
 
   .legendHighlight {
-    background: var(--accent-primary);
-    border: 1.5px solid var(--fretboard-chord-ring);
+    background: var(--fretboard-wood);
+    border: 2px solid var(--accent-primary);
   }
 
   .legendAccent {
+    border-radius: 28%;
     background: var(--fretboard-blue-bg);
   }
 
   .legendDimmed {
     background: var(--surface-sunken);
-    border: 1.5px dashed var(--border-strong);
+    border: 1.5px dashed var(--fretboard-wire);
   }
 
   .mobileControlsStack {

@@ -1115,7 +1115,8 @@
     inset-block: 0;
     inset-inline-start: 0;
     inline-size: 1.5px;
-    background: var(--accent-primary);
+    background: var(--text-primary);
+    box-shadow: 0 0 0 1px var(--surface-sunken);
     opacity: 0;
     transform: translate3d(0, 0, 0);
     pointer-events: none;

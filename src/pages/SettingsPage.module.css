@@ -358,6 +358,7 @@
   }
 
   .switchBtnOn .switchThumb {
+    background: var(--accent-contrast);
     transform: translate(1.22rem, -50%);
   }
 

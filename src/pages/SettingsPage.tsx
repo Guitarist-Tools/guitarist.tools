@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import type { PracticeData, ThemePreference } from '../domain/types';
+import type { PracticeData } from '../domain/types';
 import type { TabLibraryState } from '../domain/tabBuilder';
 import { createDefaultTabLibrary } from '../domain/tabBuilder';
 import { parseBackup, serializeBackup } from '../domain/backup';
@@ -14,8 +14,8 @@ import { useI18n } from '../i18n/useI18n';
 import { createInitialPracticeData } from '../state/storage';
 import { loadTabLibrary, saveTabLibrary } from '../state/tabLibraryDb';
 import { usePractice } from '../state/store';
-import { useTheme } from '../state/useTheme';
-import { Button, Card, ModalDialog, SegmentedControl } from '../components/ui/Primitives';
+import { Button, Card, ModalDialog } from '../components/ui/Primitives';
+import { AppearanceSettingsCard } from '../components/settings/AppearanceSettingsCard';
 import { SettingsSections } from '../components/settings/SettingsSections';
 import { showAppToast } from '../components/ui/AppToast';
 import { AppUpdatesSettingsCard } from '../components/settings/AppUpdatesSettingsCard';
@@ -33,7 +33,6 @@ import styles from './SettingsPage.module.css';
 
 export default function SettingsPage() {
   const { data, replaceAllData, resetStatisticsOnly, resetAllData } = usePractice();
-  const { preference, systemPrefersDark, setPreference } = useTheme();
   const { locale, isLoadingLocale, setLocale, t } = useI18n();
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
   const languageSelectId = useId();
@@ -122,29 +121,7 @@ export default function SettingsPage() {
       <SettingsSections
         general={
           <>
-            <Card className={styles.section}>
-              <div className={styles.rowBetween}>
-                <h3 className={styles.sectionTitle}>{t('settings.appearance.title')}</h3>
-
-                <SegmentedControl<ThemePreference>
-                  ariaLabel={t('settings.appearance.title')}
-                  value={preference}
-                  onChange={setPreference}
-                  options={[
-                    {
-                      value: 'system',
-                      label: t('settings.appearance.system', {
-                        mode: systemPrefersDark
-                          ? t('settings.appearance.dark')
-                          : t('settings.appearance.light'),
-                      }),
-                    },
-                    { value: 'dark', label: t('settings.appearance.dark') },
-                    { value: 'light', label: t('settings.appearance.light') },
-                  ]}
-                />
-              </div>
-            </Card>
+            <AppearanceSettingsCard />
 
             <Card className={styles.section}>
               <div className={styles.rowBetween}>

@@ -352,8 +352,15 @@
   }
 
   .dotTight { background: var(--status-success); }
-  .dotClose { background: var(--accent-primary); }
-  .dotOff { background: var(--status-danger); }
+  .dotClose {
+    background: var(--status-warning);
+    border-radius: 0;
+    rotate: 45deg;
+  }
+  .dotOff {
+    background: var(--status-danger);
+    border-radius: 0;
+  }
 
   .canvasWrap {
     content-visibility: auto;
@@ -415,9 +422,9 @@
   }
 
   .grade_close {
-    background: var(--accent-soft);
-    border-color: var(--accent-primary);
-    color: var(--accent-primary);
+    background: var(--status-warning-soft);
+    border-color: var(--status-warning);
+    color: var(--status-warning);
   }
 
   .grade_off {

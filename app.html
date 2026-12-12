@@ -8,21 +8,14 @@
       content="guitarist.tools practice studio: structured daily routines, Guitar Pro-style tab editor, Neural Amp Modeling rigs, CAGED fretboard, metronome, and chromatic tuner."
     />
     <meta name="color-scheme" content="light dark" />
-    <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem('color-scheme');
-          if (stored === 'light' || stored === 'dark') {
-            document.querySelector('meta[name="color-scheme"]').content = stored;
-          }
-        } catch (e) {}
-      })();
-    </script>
+    <meta name="theme-color" content="#fafafa" />
+    <!-- appearance -->
+    <style>
+      html { background: var(--theme-canvas, #fafafa); }
+    </style>
 
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="manifest" href="./manifest.json" />
-    <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

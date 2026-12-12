@@ -357,24 +357,22 @@
   }
 
   .fretboardWood {
-    fill: color-mix(in oklab, var(--surface-canvas) 82%, var(--surface-raised));
+    fill: var(--fretboard-wood);
     stroke: var(--border-subtle);
     stroke-width: 1;
   }
 
   .fretWire {
-    stroke: var(--border-strong);
+    stroke: var(--fretboard-wire);
     stroke-width: 1.25;
-    opacity: 0.72;
   }
 
   .fretInlay {
-    fill: var(--text-muted);
-    opacity: 0.25;
+    fill: var(--fretboard-inlay);
   }
 
   .fretNumLabel {
-    fill: var(--text-muted);
+    fill: var(--text-secondary);
     font-family: var(--font-mono);
     font-size: 10px;
   }
@@ -387,8 +385,7 @@
   }
 
   .stringLine {
-    stroke: var(--border-strong);
-    opacity: 0.75;
+    stroke: var(--fretboard-string);
   }
 
   .anchorDot {

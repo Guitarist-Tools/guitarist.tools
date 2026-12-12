@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
+import { THEME_PREFERENCES } from '../../domain/types';
 import { resolveActiveTodayWorkout } from '../../domain/todayWorkout';
 import { SCALE_EXPLORER_NAV_TO } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
@@ -114,17 +115,17 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
         keywords: 'workout builder new',
         run: () => go('/workouts?new=1'),
       },
-      {
-        id: 'act-theme-toggle',
-        label: preference === 'light' ? t('palette.switchDark') : t('palette.switchLight'),
+      ...THEME_PREFERENCES.filter((theme) => theme !== preference).map((theme) => ({
+        id: `act-theme-${theme}`,
+        label: t('palette.useTheme', { name: t(`settings.appearance.${theme}`) }),
         group: appearanceGroup,
-        icon: preference === 'light' ? 'dark_mode' : 'light_mode',
-        keywords: 'theme color scheme dark light',
+        icon: 'palette',
+        keywords: `theme color scheme ${theme}`,
         run: () => {
-          setPreference(preference === 'light' ? 'dark' : 'light');
+          setPreference(theme);
           onClose();
         },
-      },
+      })),
     ];
 
     if (activeToday && activeToday.blocks.length > 0) {

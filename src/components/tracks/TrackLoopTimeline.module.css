@@ -351,7 +351,7 @@
     inline-size: 2px;
     margin-inline-start: -1px;
     background: var(--text-primary);
-    box-shadow: 0 0 8px rgb(122 133 255 / 0.65);
+    box-shadow: 0 0 0 1px var(--surface-sunken), 0 0 8px var(--accent-soft);
     pointer-events: none;
     will-change: transform;
   }

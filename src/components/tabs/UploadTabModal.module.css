@@ -48,6 +48,11 @@
       background-color var(--duration-fast) var(--ease-standard);
   }
 
+  .field textarea {
+    background-color: var(--tab-paper);
+    color: var(--tab-ink);
+  }
+
   .field input:focus-visible,
   .field textarea:focus-visible,
   .brandedSelect:focus-visible {

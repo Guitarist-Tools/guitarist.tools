@@ -27,7 +27,7 @@
     margin: 0;
     padding: var(--space-3) var(--inline-inset);
     align-self: start;
-    background: var(--surface-sunken);
+    background: var(--fretboard-wood);
     border-radius: var(--card-radius);
     font-family: var(--font-mono);
   }

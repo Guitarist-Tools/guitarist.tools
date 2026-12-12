@@ -184,8 +184,13 @@ export function scoreCursor(tab: TabMaterial, times: number[], seconds: number) 
   const next = times.findIndex(time => time > seconds);
   const bar = next < 0 ? tab.bars.length - 1 : next - 1;
   const count = tab.bars[bar]!.stepsPerBar;
-  const fraction = (seconds - times[bar]!) / (times[bar+1]! - times[bar]!);
-  return {bar, step: Math.min(count - 1, Math.floor(fraction * count))};
+  const start = times[bar]!;
+  const span = times[bar+1]! - start;
+  const step = (seconds - start) / span * count;
+  // Inverting a seek can yield e.g. 1.9999999999999993 at the start of step 2.
+  const nearest = Math.round(step);
+  const index = start + nearest / count * span === seconds ? nearest : Math.floor(step);
+  return {bar, step: Math.min(count - 1, index)};
 }
 
 /** Match the audition to recorded downbeats. Keep these tempo marks out of the authored TAB. */

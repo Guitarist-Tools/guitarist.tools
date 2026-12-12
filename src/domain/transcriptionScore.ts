@@ -32,6 +32,7 @@ function measureEvents(bar: TabBar): ScoreEvent[] {
   }
   changes.push(bar.stepsPerBar);
   let change = 0;
+  let marked: { division: number; first: number; attacks: number } | undefined;
   for (let step = 0; step < bar.stepsPerBar;) {
     while (changes[change]! <= step) change++;
     for (const [string, active] of held) if (active.until <= step) held.delete(string);
@@ -61,6 +62,21 @@ function measureEvents(bar: TabBar): ScoreEvent[] {
       let start = first;
       while (start > 0 && result[start]!.step > end - group) start--;
       result[start]!.tuplet = `(${group}:${normal}:${result.length - start}`;
+    }
+    // Editor brackets group attacks without moving them on the TAB grid.
+    // Use a 1:1 time multiplier unless the grid already supplies a tuplet.
+    if (inTuplet) marked = undefined;
+    else if (col.notes.length) {
+      const division = col.notes.find(note => note.tuplet)?.tuplet;
+      if (!division || ![3, 5, 6, 7].includes(division)) marked = undefined;
+      else {
+        // ABCJS accepts a single digit for the glyph count, including intervening rests.
+        if (marked?.division !== division || marked.attacks === division || first - marked.first >= 9) {
+          marked = { division, first, attacks: 0 };
+        }
+        marked.attacks++;
+        result[marked.first]!.tuplet = `(${division}:${division}:${first - marked.first + 1}`;
+      }
     }
     step = end;
   }

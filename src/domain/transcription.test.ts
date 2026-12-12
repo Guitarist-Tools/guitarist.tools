@@ -67,6 +67,19 @@ describe('transcription', () => {
     expect(fresh).toMatchObject({start:1.25, end:5.25, anchors:{}});
   });
 
+  it('returns to the selected grid step after seeking within an anchored bar', () => {
+    const passage = project().passages[0]!;
+    passage.start = 1;
+    passage.anchors = {1:2.35};
+    const times = barTimes(passage);
+    const count = passage.tab.bars[0]!.stepsPerBar;
+    for (let step = 1; step < count; step++) {
+      const seek = times[0]! + step / count * (times[1]! - times[0]!);
+      expect(scoreCursor(passage.tab, times, seek)).toEqual({bar:0, step});
+      expect(scoreCursor(passage.tab, times, seek - 0.000001)).toEqual({bar:0, step:step-1});
+    }
+  });
+
   it('never replaces an attack, sustain or explicit rest when applying a corrected suggestion', () => {
     const {tab} = project().passages[0]!;
     const cols = tab.bars[0]!.columns;

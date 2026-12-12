@@ -1,5 +1,6 @@
 import { parseOnly } from 'abcjs';
 import { describe, expect, it } from 'vitest';
+import { toggleTripletNotes } from './tabAuthoringOps';
 import { createEmptyBar } from './tabBuilder';
 import type { TabBar, TabNote } from './tabModel';
 import { transcriptionScore } from './transcriptionScore';
@@ -65,6 +66,36 @@ describe('transcription notation', () => {
     const { abc, notes } = render([bar]);
     expect(abc).toContain('(3:2:3');
     expect(notes.map(n => n.duration)).toEqual([1/8,1/8,1/8,1/4,1/2]);
+  });
+
+  it('brackets editor triplets on a straight grid without changing the timing of notes or rests', () => {
+    const bar = createEmptyBar(0);
+    for (const i of [0,2,4,6]) bar.columns[i]!.notes.push(note(60 + i, 2));
+    const selected = toggleTripletNotes([bar], {barIndex:0, stepInBar:0, stringIndex:0},
+      {startBar:0, startStep:0, endBar:0, endStep:4});
+    const { events, notes } = render(selected);
+    expect(events.map(e => e.step)).toEqual([0,2,4,6,8]);
+    expect(notes[0]).toMatchObject({startTriplet:3, tripletMultiplier:1});
+    expect(notes[2]).toMatchObject({endTriplet:true});
+    expect(notes[3]).not.toHaveProperty('startTriplet');
+    expect(notes.map(n => n.duration)).toEqual([1/8,1/8,1/8,1/8,1/2]);
+  });
+
+  it('groups consecutive marked attacks, including chords, and never nests an inferred tuplet', () => {
+    const bar = createEmptyBar(0);
+    for (const i of [0,1,2,3,4,5,6]) bar.columns[i]!.notes.push({...note(60), tuplet:3});
+    bar.columns[0]!.notes.push(note(55, 3, 1));
+    bar.columns[7]!.notes.push({...note(64), tuplet:5});
+    const { notes } = render([bar]);
+    expect(notes[0]).toMatchObject({startTriplet:3, tripletR:3});
+    expect(notes[3]).toMatchObject({startTriplet:3, tripletR:3});
+    expect(notes[6]).toMatchObject({startTriplet:3, endTriplet:true});
+    expect(notes[7]).toMatchObject({startTriplet:5, endTriplet:true});
+
+    const triplets = createEmptyBar(0, 4, 12);
+    for (const i of [0,1,2]) triplets.columns[i]!.notes.push({...note(60), tuplet:3});
+    const grid = render([triplets]);
+    expect(grid.notes[0]).toMatchObject({startTriplet:3, tripletMultiplier:2/3, tripletR:3});
   });
 
   it('keeps one full-measure rest per empty bar across meter changes', () => {

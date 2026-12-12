@@ -1,0 +1,170 @@
+import { isExerciseDefinitionId, mergeRevisions } from './exerciseLibrary';
+import type { PracticeData } from './types';
+
+// A folder or tag name, one location per exercise, and one independently
+// clocked edge per (exercise, tag). null is a durable deletion or removal.
+interface RecordVersion {
+  readonly id: string;
+  readonly updatedAtIso: string;
+  readonly value: string | null;
+}
+export type ExerciseOrganization = readonly RecordVersion[];
+export interface NamedItem { id: string; name: string }
+export type OrganizationChange =
+  | { action: 'name'; id: string; name: string }
+  | { action: 'delete'; id: string; mergeInto?: string }
+  | { action: 'assign'; id: string; folderId?: string | null; add?: string[]; remove?: string[] };
+
+export function cleanName(name: string) {
+  return name.trim().replace(/\s+/gu, ' ');
+}
+export function nameKey(name: string) {
+  return cleanName(name.normalize('NFKC')).toLowerCase();
+}
+const folderId = /^folder-[a-z0-9-]+$/;
+const tagId = /^tag-[a-z0-9-]+$/;
+const location = (id: string) => 'location:' + id;
+const membership = (id: string, tag: string) => 'member:' + id + ':' + tag;
+
+export function mergeOrganization(local: ExerciseOrganization, incoming: ExerciseOrganization) {
+  return mergeRevisions(local, incoming, (a, b) =>
+    b.value !== null && (a.value === null || a.value > b.value));
+}
+
+export function normalizeOrganization(raw: unknown): ExerciseOrganization {
+  if (!Array.isArray(raw)) return [];
+  const valid: RecordVersion[] = [];
+  for (const row of raw) {
+    if (!row || typeof row.id !== 'string' || typeof row.updatedAtIso !== 'string') continue;
+    const { id, value } = row;
+    const time = Date.parse(row.updatedAtIso);
+    if (!Number.isFinite(time) || (value !== null && typeof value !== 'string')) continue;
+    if (folderId.test(id) || tagId.test(id)) {
+      if (value !== null && !cleanName(value)) continue;
+    } else {
+      const parts = id.split(':');
+      if (!isExerciseDefinitionId(parts[1])) continue;
+      if (parts[0] === 'location' && parts.length === 2) {
+        if (value !== null && !folderId.test(value)) continue;
+      } else if (parts[0] === 'member' && parts.length === 3 && tagId.test(parts[2])) {
+        if (value !== null && value !== '1') continue;
+      } else continue;
+    }
+    valid.push({ id, value, updatedAtIso: new Date(time).toISOString() });
+  }
+  return mergeOrganization([], valid);
+}
+
+/** Collapse simultaneous same-name creations without losing either device's assignments. */
+export function indexOrganization(records: ExerciseOrganization) {
+  const canonical = new Map<string, NamedItem>();
+  const names = new Map<string, NamedItem>();
+  const folders: NamedItem[] = [], tags: NamedItem[] = [];
+  for (const { id, value } of [...records].sort((a, b) => a.id < b.id ? -1 : 1)) {
+    if (!value || id.includes(':')) continue;
+    const folder = folderId.test(id);
+    const key = (folder ? 'folder:' : 'tag:') + nameKey(value);
+    const item = names.get(key) ?? { id, name: cleanName(value) };
+    if (!names.has(key)) (folder ? folders : tags).push(item);
+    names.set(key, item);
+    canonical.set(id, item);
+  }
+  const byName = (a: NamedItem, b: NamedItem) => a.name.localeCompare(b.name);
+  folders.sort(byName);
+  tags.sort(byName);
+  const locations = new Map<string, NamedItem>();
+  const members = new Map<string, Set<NamedItem>>();
+  for (const { id, value } of records) {
+    if (!value) continue;
+    const [kind, exercise, tag] = id.split(':');
+    if (!exercise) continue;
+    const item = canonical.get(tag ?? value);
+    if (!item) continue; // A deleted folder leaves its exercises unfiled.
+    if (kind === 'location') locations.set(exercise, item);
+    else {
+      const set = members.get(exercise) ?? new Set<NamedItem>();
+      set.add(item);
+      members.set(exercise, set);
+    }
+  }
+  const tagsOf = (id: string) => [...(members.get(id) ?? [])].sort(byName);
+  const keywords = (id: string) => [locations.get(id)?.name, ...tagsOf(id).map(tag => tag.name)].filter(Boolean).join(' ');
+  return { folders, tags, canonical, locations, members, tagsOf, keywords };
+}
+export type OrganizationIndex = ReturnType<typeof indexOrganization>;
+
+export function tagChanges(id: string, previous: string[], next: string[]): OrganizationChange {
+  return { action: 'assign', id, add: next.filter(tag => !previous.includes(tag)),
+    remove: previous.filter(tag => !next.includes(tag)) };
+}
+
+export function organizeExercises(data: PracticeData, change: OrganizationChange, now: number): PracticeData {
+  const records = data.exerciseOrganization;
+  const { folders, tags, canonical } = indexOrganization(records);
+  const current = new Map(records.map(row => [row.id, row]));
+  const edits: RecordVersion[] = [];
+  const write = (id: string, value: string | null) => {
+    const prior = current.get(id);
+    if ((prior?.value ?? null) === value) return;
+    const time = prior ? Math.max(now, Date.parse(prior.updatedAtIso) + 1) : now;
+    edits.push({ id, value, updatedAtIso: new Date(time).toISOString() });
+  };
+  const { id } = change;
+  const aliases = (key: string) => [...canonical].filter(([, item]) =>
+    item === canonical.get(key)).map(([alias]) => alias);
+  if (change.action === 'assign') {
+    if (!isExerciseDefinitionId(id)) return data;
+    if (change.folderId === null || (change.folderId && canonical.has(change.folderId) && folderId.test(change.folderId))) {
+      write(location(id), change.folderId);
+    }
+    for (const tag of change.remove ?? []) {
+      for (const alias of aliases(tag)) write(membership(id, alias), null);
+    }
+    for (const tag of change.add ?? []) {
+      if (canonical.has(tag) && tagId.test(tag)) write(membership(id, tag), '1');
+    }
+  } else if (change.action === 'name') {
+    const name = cleanName(change.name);
+    if (!name || (!folderId.test(id) && !tagId.test(id)) || current.get(id)?.value === null) return data;
+    const choices = folderId.test(id) ? folders : tags;
+    if (choices.some(item => item !== canonical.get(id) && nameKey(item.name) === nameKey(name))) return data;
+    for (const key of canonical.has(id) ? aliases(id) : [id]) write(key, name);
+  } else {
+    const target = change.mergeInto;
+    if (target && (!tagId.test(id) || !tagId.test(target) || !canonical.has(target)
+      || canonical.get(id) === canonical.get(target))) return data;
+    const removed = new Set(aliases(id));
+    for (const key of removed) write(key, null);
+    if (target) {
+      // Include hidden exercises and all instruments, even on an inactive profile.
+      for (const { id: key, value } of records) {
+        const [, exercise, tag] = key.split(':');
+        if (value && exercise && tag && removed.has(tag)) write(membership(exercise, target), '1');
+      }
+    }
+  }
+  return edits.length ? { ...data, exerciseOrganization: mergeOrganization(records, edits) } : data;
+}
+
+// Only the current revision contributes a legacy category. Stable IDs let
+// independent imports converge. Never re-add a removed membership or a deleted tag.
+export function migrateExerciseCategories(data: PracticeData): PracticeData {
+  const seen = new Set<string>();
+  const existing = new Set(data.exerciseOrganization.map(row => row.id));
+  const additions: RecordVersion[] = [];
+  for (const { id, value, updatedAtIso } of data.studies ?? []) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if (value?.kind !== 'study' || !value.category.trim()) continue;
+    const name = cleanName(value.category);
+    const tag = 'tag-legacy-' + Array.from(new TextEncoder().encode(nameKey(name)),
+      byte => byte.toString(16).padStart(2, '0')).join('');
+    if (!existing.has(tag)) {
+      additions.push({ id: tag, value: name, updatedAtIso });
+      existing.add(tag);
+    }
+    const edge = membership(id, tag);
+    if (!existing.has(edge)) additions.push({ id: edge, value: '1', updatedAtIso });
+  }
+  return additions.length ? { ...data, exerciseOrganization: mergeOrganization(data.exerciseOrganization, additions) } : data;
+}

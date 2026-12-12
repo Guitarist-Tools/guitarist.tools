@@ -1,7 +1,7 @@
 //! Pure, deterministic two-way merge logic for `practice.json` and `tab-library.json`.
 //!
 //! Ensures statistics (`practiceActivities`, `bpmLogs`, `sessions`), routines (`customWorkouts`),
-//! exercises (`exerciseLibrary`, `exerciseVisibility`), rigs, chord sequences, tabs, folders, and
+//! exercises (`exerciseLibrary`, `exerciseVisibility`, `exerciseOrganization`), rigs, chord sequences, tabs, folders, and
 //! song markers merge cleanly between Desktop and Mobile without ever overwriting progress from
 //! the other device.
 
@@ -155,10 +155,15 @@ fn merge_library_and_progress(
     summary: &mut SyncMergeSummary,
 ) {
     let mut changed = HashSet::new();
-    for field in [ExerciseField::Library, ExerciseField::Visibility] {
+    for field in [
+        ExerciseField::Library,
+        ExerciseField::Visibility,
+        ExerciseField::Organization,
+    ] {
         let key = match field {
             ExerciseField::Library => "exerciseLibrary",
             ExerciseField::Visibility => "exerciseVisibility",
+            ExerciseField::Organization => "exerciseOrganization",
         };
         let records =
             merge_exercise_revisions(local_obj.get(key), remote_obj.get(key), field, &mut changed);
@@ -463,6 +468,34 @@ fn merge_studies<'a>(
 enum ExerciseField {
     Library,
     Visibility,
+    Organization,
+}
+
+fn valid_organization_record(id: &str, value: &Value) -> bool {
+    let valid_id = |key: &str, prefix: &str| {
+        key.strip_prefix(prefix).is_some_and(|suffix| {
+            !suffix.is_empty()
+                && suffix
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+    };
+    if valid_id(id, "tag-") || valid_id(id, "folder-") {
+        return value.is_null() || value.as_str().is_some_and(|s| !s.trim().is_empty());
+    }
+    if let Some(exercise) = id.strip_prefix("location:") {
+        return valid_id(exercise, "")
+            && (value.is_null() || value.as_str().is_some_and(|s| valid_id(s, "folder-")));
+    }
+    if let Some((exercise, tag)) = id
+        .strip_prefix("member:")
+        .and_then(|key| key.split_once(':'))
+    {
+        return valid_id(exercise, "")
+            && valid_id(tag, "tag-")
+            && (value.is_null() || value == "1");
+    }
+    false
 }
 
 impl ExerciseField {
@@ -472,6 +505,9 @@ impl ExerciseField {
                 .get("definition")
                 .is_some_and(|definition| definition.is_null() || item_id(definition) == Some(id)),
             Self::Visibility => record["hidden"].is_boolean(),
+            Self::Organization => record
+                .get("value")
+                .is_some_and(|value| valid_organization_record(id, value)),
         }
     }
 
@@ -483,6 +519,16 @@ impl ExerciseField {
                 Self::Visibility => candidate["hidden"]
                     .as_bool()
                     .cmp(&current["hidden"].as_bool()),
+                Self::Organization => {
+                    // Match mergeOrganization: clear wins a tie, then JS UTF-16 ordering.
+                    let a = candidate["value"].as_str();
+                    let b = current["value"].as_str();
+                    a.is_none().cmp(&b.is_none()).then_with(|| {
+                        a.unwrap_or_default()
+                            .encode_utf16()
+                            .cmp(b.unwrap_or_default().encode_utf16())
+                    })
+                }
                 Self::Library => {
                     let a = &candidate["definition"];
                     let b = &current["definition"];
@@ -504,7 +550,7 @@ impl ExerciseField {
     }
 }
 
-/// Definitions and visibility have independent clocks. Keep both null definitions
+/// Definitions, visibility, folder locations and each tag assignment have independent clocks. Keep both null definitions
 /// and explicit `hidden: false` so stale peers cannot undo a deletion, reset or unhide.
 fn merge_exercise_revisions<'a>(
     local: Option<&'a Value>,
@@ -1396,6 +1442,43 @@ mod tests {
         for stale in [&remote, &local, &json!({ "version": 2 })] {
             let (again, delta) = merge_practice_documents(&merged, stale);
             assert_eq!(again["studies"], merged["studies"]);
+            assert_eq!(delta.changed_exercises, 0);
+        }
+    }
+
+    #[test]
+    fn exercise_organization_merges_memberships_and_removals_independently() {
+        let stamp = "2026-03-01T00:00:00.000Z";
+        let local = json!({"exerciseOrganization": [
+            {"id": "tag-a", "value": "Technique", "updatedAtIso": stamp},
+            {"id": "member:custom-x:tag-a", "value": "1", "updatedAtIso": stamp},
+            {"id": "location:custom-x", "value": "folder-a", "updatedAtIso": stamp},
+            {"id": "member:custom-x:tag-b", "value": "1", "updatedAtIso": stamp}
+        ]});
+        let remote = json!({"exerciseOrganization": [
+            {"id": "tag-a", "value": null, "updatedAtIso": stamp},
+            {"id": "location:custom-x", "value": null, "updatedAtIso": stamp},
+            {"id": "member:custom-x:tag-c", "value": "1", "updatedAtIso": stamp},
+            {"id": "member:custom-x:tag-b", "value": false, "updatedAtIso": stamp},
+            {"id": "bad", "value": "ignore", "updatedAtIso": stamp}
+        ]});
+        let (merged, _) = merge_practice_documents(&local, &remote);
+        let (reverse, _) = merge_practice_documents(&remote, &local);
+        let records = &merged["exerciseOrganization"];
+        assert_eq!(records, &reverse["exerciseOrganization"]);
+        assert_eq!(
+            records,
+            &json!([
+                remote["exerciseOrganization"][1],
+                local["exerciseOrganization"][1],
+                local["exerciseOrganization"][3],
+                remote["exerciseOrganization"][2],
+                remote["exerciseOrganization"][0]
+            ])
+        );
+        for stale in [local, remote] {
+            let (again, delta) = merge_practice_documents(&merged, &stale);
+            assert_eq!(*records, again["exerciseOrganization"]);
             assert_eq!(delta.changed_exercises, 0);
         }
     }

@@ -1,6 +1,7 @@
 import { normalizeStudies, migrateStudies, type StudyLibrary } from '../domain/studies';
 import { refreshStudyWorkouts } from '../domain/studyWorkouts';
 import { loadWebStudies, saveWebStudies } from './studyLibraryDb';
+import { organizeExercises, type OrganizationChange } from '../domain/exerciseOrganization';
 import type { ExerciseDefinition } from '../domain/exerciseLibrary';
 import type { ChordSequence } from '../domain/chordSequence';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -114,6 +115,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     const needsExerciseNorm =
       !Array.isArray(rawData.exerciseLibrary) ||
       !Array.isArray(rawData.exerciseVisibility) ||
+      !Array.isArray(rawData.exerciseOrganization) ||
       !rawData.exercisePrefs ||
       !rawData.exercisePrefs.exercisesNav ||
       !rawData.exercisePrefs.gallop ||
@@ -146,6 +148,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       ...rawData,
       exerciseLibrary: rawData.exerciseLibrary ?? [],
       exerciseVisibility: rawData.exerciseVisibility ?? [],
+      exerciseOrganization: rawData.exerciseOrganization ?? [],
       workspaceMode: normalizeWorkspaceMode(rawData.workspaceMode, DEFAULT_WORKSPACE_MODE),
       metronomeSubdivision: normalizeSubdivision(rawData.metronomeSubdivision, 1),
       lastSubdivisionByExercise: rawData.lastSubdivisionByExercise ?? {},
@@ -298,7 +301,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
           const normalized = normalizePracticeData(parsed, undefined, latest.studies);
           diskReadable.current = true;
           const merged = refreshStudyWorkouts(migrateStudies(
-            mergePracticeExercises(normalized, latest.exerciseLibrary, latest.exerciseVisibility),
+            mergePracticeExercises(normalized, latest.exerciseLibrary, latest.exerciseVisibility, latest.exerciseOrganization),
           ));
           const unchanged = stored.length === merged.studies?.length;
           persistedStudies.current = unchanged ? merged.studies ?? stored : stored;
@@ -871,10 +874,14 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Only acknowledge an explicit save once its immutable revisions are durable.
-  const saveStudies = useCallback(async (records: StudyLibrary) => {
+  const saveStudies = useCallback(async (records: StudyLibrary, organization?: OrganizationChange) => {
     const incoming = normalizeStudies(records);
     if (!desktopReady || !incoming.length || incoming.length !== records.length) return false;
-    const apply = (prev: PracticeData) => mergePracticeStudies(prev, incoming);
+    const now = Date.now();
+    const apply = (prev: PracticeData) => {
+      const next = mergePracticeStudies(prev, incoming);
+      return organization ? organizeExercises(next, organization, now) : next;
+    };
     try {
       if (isTauriRuntime()) {
         await persistPracticeChange(apply);
@@ -907,6 +914,12 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     flushImmediatelyRef.current = true;
     const now = Date.now();
     setData((prev) => applyExerciseRevision(prev, id, definition, now));
+  }, []);
+
+  const organize = useCallback((change: OrganizationChange) => {
+    flushImmediatelyRef.current = true;
+    const now = Date.now();
+    setData(prev => organizeExercises(prev, change, now));
   }, []);
 
   const setExerciseHidden = useCallback((id: string, hidden: boolean) => {
@@ -1107,6 +1120,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       saveExerciseDefinition,
       removeExerciseDefinition,
       setExerciseHidden,
+      organize,
       saveChordSequence,
       deleteChordSequence,
       setPedalboard,
@@ -1162,6 +1176,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       saveExerciseDefinition,
       removeExerciseDefinition,
       setExerciseHidden,
+      organize,
       saveChordSequence,
       deleteChordSequence,
       setPedalboard,

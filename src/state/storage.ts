@@ -1,3 +1,4 @@
+import { mergeOrganization, migrateExerciseCategories, type ExerciseOrganization } from '../domain/exerciseOrganization';
 import type { PracticeData, SongProgressState } from '../domain/types';
 import { SONG_LADDER } from '../data/songs';
 import { createDefaultCustomWorkouts } from '../data/presets';
@@ -56,6 +57,7 @@ export function createInitialPracticeData(): PracticeData {
     chordSequences: [],
     exerciseLibrary: [],
     exerciseVisibility: [],
+    exerciseOrganization: [],
     studies: [],
     pedalboard: createDefaultPedalboard(),
     savedRigs: createDefaultSavedRigs(),
@@ -100,16 +102,19 @@ export function mergePracticeStudies(data: PracticeData, incoming: StudyLibrary)
 // retaining the rest of the merged document and its workout overrides.
 export function mergePracticeExercises(
   data: PracticeData, incoming: ExerciseLibrary, visibility: ExerciseVisibility = [],
+  organization: ExerciseOrganization = [],
 ): PracticeData {
   const current = data.exerciseLibrary ?? [];
   const exerciseLibrary = mergeExerciseLibraries(current, incoming);
   const previous = data.exerciseVisibility ?? [];
   const exerciseVisibility = mergeExerciseVisibility(previous, visibility);
-  if (exerciseLibrary === current && exerciseVisibility === previous) return data;
+  const exerciseOrganization = mergeOrganization(data.exerciseOrganization, organization);
+  if (exerciseLibrary === current && exerciseVisibility === previous && exerciseOrganization === data.exerciseOrganization) return data;
   return {
     ...data,
     exerciseLibrary,
     exerciseVisibility,
+    exerciseOrganization,
     customWorkouts: exerciseLibrary === current
       ? data.customWorkouts
       : refreshLinkedWorkouts(data.customWorkouts, exerciseLibrary, data.language),
@@ -152,7 +157,7 @@ export function loadPracticeData(studies: StudyLibrary = []): PracticeData {
   } catch {
     // An unreadable local snapshot must not discard separately stored scores.
   }
-  return { ...createInitialPracticeData(), studies };
+  return migrateExerciseCategories({ ...createInitialPracticeData(), studies });
 }
 
 export function serializePracticeMetadata(data: PracticeData): string {

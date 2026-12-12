@@ -4,6 +4,8 @@ import type { BuilderPreset } from '../../domain/linkedWorkouts';
 import type { ExerciseWidgetConfig } from '../../domain/routineWidgets';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
+import { ExerciseFilters } from '../exercises/ExerciseOrganization';
+import { useExerciseFilter } from '../exercises/useExerciseFilter';
 import { Button, Card, SegmentedControl } from '../ui/Primitives';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import type { BuilderDragPayload } from './useBuilderPointerDrag';
@@ -31,6 +33,13 @@ export function ExerciseLibraryPalette({
 }: ExerciseLibraryPaletteProps) {
   const { t } = useI18n();
   const isPhone = useIsPhone();
+  const filter = useExerciseFilter();
+  const [query, setQuery] = useState('');
+  const search = query.trim().toLocaleLowerCase();
+  const candidates = presets.filter(preset => [preset.label, preset.subtitle, filter.index.keywords(preset.id)]
+    .some(text => text.toLocaleLowerCase().includes(search)));
+  const visible = candidates.filter(preset => !filter.active ||
+    ((preset.study || preset.definition) && filter.matches(preset.id)));
   const [paletteTab, setPaletteTab] = useState<'exercises' | 'songs'>('exercises');
 
   const content = (
@@ -51,9 +60,15 @@ export function ExerciseLibraryPalette({
         {t(isPhone ? 'ui.addToRoutineTouch' : 'ui.addToRoutine')}
       </p>
 
+      {paletteTab === 'exercises' && <>
+        <input type="search" value={query} aria-label={t('exercises.library.search')}
+          placeholder={t('exercises.library.search')} onChange={event => setQuery(event.target.value)} />
+        <ExerciseFilters filter={filter} ids={candidates.filter(preset => preset.study || preset.definition).map(preset => preset.id)} />
+        {!visible.length && <p role="status">{t('exercises.library.none')}</p>}
+      </>}
       <div className={styles.paletteList}>
         {paletteTab === 'exercises' ? (
-          presets.map((preset) => (
+          visible.map((preset) => (
             <div
               key={preset.id}
               className={styles.paletteItem}
@@ -68,6 +83,7 @@ export function ExerciseLibraryPalette({
                 <div className={styles.paletteName}>{preset.label}</div>
                 <div className={styles.paletteMeta}>
                   <span className="mono-tabular">{preset.defaultDurationMin}m</span> · {preset.subtitle}
+                  {filter.index.tagsOf(preset.id).map(tag => <span key={tag.id}> #{tag.name}</span>)}
                 </div>
               </div>
               <Button

@@ -24,7 +24,10 @@ async function author(page: Page) {
 test('author the 7/8 reference from blank and practice after a reload without input',async ({page}) => {
   const {button,field} = await author(page);
   await field('Exercise title').fill('Guide-tone displacement');
-  await field('Category').fill('Voice leading');
+  await page.getByText('Tags · Untagged').click();
+  await button('Create tag').click();
+  await field('Tag name').fill('Voice leading');
+  await page.getByRole('dialog', { name: 'Create tag' }).getByRole('button', { name: 'Save', exact: true }).click();
   await field('bar 1').fill('7');
   await field('Time signature 1').selectOption('8');
   await field('Grouping').fill('3+2+2');
@@ -51,7 +54,7 @@ test('author the 7/8 reference from blank and practice after a reload without in
   await field('Fretboard & Scales').check();
   await field('Count-In · bars').fill('0');
   await button('Save').first().click();
-  await expect(page.getByRole('heading',{name:'Voice leading'})).toBeVisible();
+  await expect(page.getByText('#Voice leading', { exact: true })).toBeVisible();
   await page.reload();
   await button('Guide-tone displacement').click();
   await expect(page.getByText('F · C',{exact:true})).toBeVisible();

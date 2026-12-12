@@ -6,6 +6,8 @@ import { resolveAdvancedHeatmap } from '../domain/advancedHeatmap';
 import { formatChordSymbol } from '../domain/chordCatalog';
 import { StudyPlayer } from '../components/studies/StudyPlayer';
 import { ExerciseTrainer } from '../components/exercises/ExerciseTrainer';
+import { ExerciseFilters } from '../components/exercises/ExerciseOrganization';
+import { useExerciseFilter, type ExerciseFilter } from '../components/exercises/useExerciseFilter';
 import { ExerciseActions } from '../components/exercises/ExerciseActions';
 import { ExerciseIdentity } from '../hooks/usePracticeActivityTracker';
 import {
@@ -72,7 +74,8 @@ interface LibraryRow {
   hidden: boolean;
 }
 
-function ExerciseList({ rows, query, activeId, onSelect, showHidden }: {
+function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
+  filter: ExerciseFilter;
   showHidden?: boolean;
   rows: readonly LibraryRow[];
   query: string;
@@ -82,11 +85,13 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden }: {
   const { t } = useI18n();
   const { setExerciseHidden } = usePractice();
   const search = query.trim().toLocaleLowerCase();
-  const filtered = rows.filter(({ title, description, spec, study, hidden }) =>
-    (!hidden || showHidden) && [title, description, study?.category ?? '', spec ? t(CATEGORY_KEYS[spec.category]) : '', spec ? t(EXERCISE_LABEL_KEYS[spec.id]) : '']
-      .some((text) => text.toLocaleLowerCase().includes(search)),
-  );
-  if (!filtered.length) return <p role="status">{t('exercises.library.none')}</p>;
+  // A public route can name different trainers on guitar and bass.
+  const key = (row: LibraryRow) => row.definition?.id ?? row.id;
+  const candidates = rows.filter(row => (!row.hidden || showHidden) && [
+    row.title, row.description, filter.index.keywords(key(row)),
+    row.spec ? t(CATEGORY_KEYS[row.spec.category]) : '', row.spec ? t(EXERCISE_LABEL_KEYS[row.spec.id]) : '',
+  ].some(text => text.toLocaleLowerCase().includes(search)));
+  const filtered = candidates.filter(row => filter.matches(key(row)));
 
   const toggleVisibility = (row: LibraryRow) => {
     setExerciseHidden(row.definition?.id ?? row.id, !row.hidden);
@@ -104,6 +109,8 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden }: {
     <ul className={styles.list}>
       {items.map((row) => {
         const { id, title, description, spec, definition, study, hidden } = row;
+        const tags = filter.index.tagsOf(key(row));
+        const folder = filter.index.locations.get(key(row));
         return (
           <li key={id} className={styles.row}>
             <div className={styles.open}>
@@ -119,6 +126,10 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden }: {
                   {title}
                 </button>
                 <span id={`description-${id}`}>{description}</span>
+                {(folder || tags.length > 0) && <span className={styles.organization}>
+                  {folder && <span><span aria-hidden="true" className="material-symbols-outlined">folder</span>{folder.name}</span>}
+                  {tags.map(tag => <span className={styles.tag} key={tag.id}>#{tag.name}</span>)}
+                </span>}
               </span>
               {hidden && (
                 <span id={`hidden-${id}`} className={styles.hiddenLabel}>
@@ -126,7 +137,7 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden }: {
                   {t('exercises.library.hidden')}
                 </span>
               )}
-              {!activeId && !hidden && <span className={styles.category}>{spec ? t(CATEGORY_KEYS[spec.category]) : study?.template ? t('study.template') : study?.category}</span>}
+              {!activeId && !hidden && <span className={styles.category}>{spec ? t(CATEGORY_KEYS[spec.category]) : study?.template ? t('study.template') : ''}</span>}
               {activeId && (
                 <span className={`material-symbols-outlined ${styles.indicator}`} aria-hidden="true">
                   {activeId === id ? 'check' : 'chevron_right'}
@@ -140,19 +151,15 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden }: {
     </ul>
   );
   const personal = filtered.filter(({ id }) => id.startsWith('custom-'));
-  const categories = [...new Set(personal.map(row => row.study?.category || ''))];
   return (
     <>
+      <ExerciseFilters filter={filter} ids={candidates.map(key)} manage={!activeId} />
+      {!filtered.length && <p role="status">{t('exercises.library.none')}</p>}
       {list(filtered.filter(({ id }) => !id.startsWith('custom-')))}
       {personal.length > 0 && (
         <section className={styles.personal}>
           <h2>{t('exercises.library.mine')}</h2>
-          {categories.map(name => (
-            <section key={name} className={styles.personal}>
-              {name && <h3>{name}</h3>}
-              {list(personal.filter(({study}) => (study?.category || '') === name))}
-            </section>
-          ))}
+          {list(personal)}
         </section>
       )}
     </>
@@ -194,6 +201,7 @@ function ChangeExercise({ rows, activeId, onClose, onSelect }: {
   onSelect: (id: string) => void;
 }) {
   const [query, setQuery] = useState('');
+  const filter = useExerciseFilter();
   const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   // The dialog must be open before its search field can receive focus.
@@ -201,7 +209,7 @@ function ChangeExercise({ rows, activeId, onClose, onSelect }: {
   return (
     <ModalDialog open title={t('exercises.library.change')} onClose={onClose} dialogClassName={styles.picker}>
       <ExerciseSearch inputRef={input} query={query} onChange={setQuery} onDismiss={onClose} />
-      <ExerciseList rows={rows} query={query} activeId={activeId} onSelect={onSelect} />
+      <ExerciseList filter={filter} rows={rows} query={query} activeId={activeId} onSelect={onSelect} />
     </ModalDialog>
   );
 }
@@ -214,6 +222,7 @@ export default function ExercisesPage() {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
+  const filter = useExerciseFilter();
   const [showHidden, setShowHidden] = useState(false);
   const libraryReturn = useRef<{ id: string; top: number } | null>(null);
   const nextExercise = useRef<string | null>(null);
@@ -343,6 +352,7 @@ export default function ExercisesPage() {
           stackActionsOnPhone
         />
         <ExerciseList
+          filter={filter}
           rows={rows}
           showHidden={showHidden}
           query={query}

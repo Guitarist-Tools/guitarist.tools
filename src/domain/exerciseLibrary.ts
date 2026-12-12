@@ -157,7 +157,7 @@ function tieBreakKey(definition: ExerciseDefinition): string {
   );
 }
 
-function mergeRevisions<T extends ExerciseRevision>(
+export function mergeRevisions<T extends ExerciseRevision>(
   local: readonly T[],
   incoming: readonly T[],
   winsTie: (candidate: T, current: T) => boolean,

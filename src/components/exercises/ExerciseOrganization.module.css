@@ -1,0 +1,44 @@
+@layer components {
+  .stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .row, .choices, .choice, .choice label {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+    gap: var(--space-2);
+  }
+
+  .row, .choices { flex-wrap: wrap; }
+  .row select, .search { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: min(100%, 22rem); }
+  .row button { max-inline-size: 100%; white-space: normal; }
+  .choices { max-block-size: 14rem; overflow-y: auto; padding: var(--space-1); }
+  .choice {
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-panel);
+    gap: 0;
+    max-inline-size: 100%;
+  }
+
+  .choice:has(input:checked) {
+    border-color: var(--accent-primary);
+    background: color-mix(in oklab, var(--accent-primary) 10%, var(--surface-panel));
+  }
+
+  .choice label {
+    padding-inline: var(--space-3);
+    min-block-size: var(--target-size);
+    font-size: var(--text-sm);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  .choice label span, .hint { color: var(--text-secondary); font-size: var(--text-sm); }
+  .details, .hint { overflow-wrap: anywhere; }
+  .details summary { cursor: pointer; padding-block: var(--space-2); font-size: var(--text-sm); }
+}

@@ -160,7 +160,8 @@ export async function getMobileRecordingStatus(): Promise<RigRecordingLiveStatus
 export async function listMobileRecordings(): Promise<RecordingTake[]> {
   if (!isTauriRuntime()) return [...previewTakes];
   const invoke = await getInvoke();
-  return invoke<RecordingTake[]>('mobile_rec_list');
+  const list = await invoke<RecordingTake[] | null>('mobile_rec_list');
+  return Array.isArray(list) ? list : [];
 }
 
 export async function updateMobileRecording(patch: UpdateRecordingInput): Promise<RecordingTake> {

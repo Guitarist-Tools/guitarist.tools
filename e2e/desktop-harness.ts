@@ -737,6 +737,9 @@ export async function installDesktopHarness(page: Page): Promise<void> {
             error: null,
           };
 
+        case 'mobile_rec_list':
+          return [];
+
         default:
           return null;
       }

@@ -46,6 +46,8 @@ export const bg: TranslationDictionary = {
   'transcription.failed': "Анализът не успя. Проверете енджина и опитайте отново.",
   'transcription.grid': "Запазете първоначалния брой тактове, размер и подразделения, за да добавите нотите.",
   'transcription.noGaps': "Няма място за предложените ноти.",
+  'transcription.speedPercent': "Скорост на възпроизвеждане (%)",
+  'transcription.speedPresets': "Готови настройки за скорост",
   'study.new': "Ново упражнение",
   'study.template': "Шаблон",
   'study.blank': "Празно",

@@ -45,6 +45,8 @@ export const hi: TranslationDictionary = {
   'transcription.failed': "विश्लेषण विफल रहा। इंजन जाँचें और फिर कोशिश करें।",
   'transcription.grid': "नोट जोड़ने के लिए बार की मूल संख्या, ताल और उपविभाजन बनाए रखें।",
   'transcription.noGaps': "खाली जगहों में कोई सुझाया गया नोट नहीं समाता।",
+  'transcription.speedPercent': "प्लेबैक की गति (%)",
+  'transcription.speedPresets': "गति के प्रीसेट",
   'study.new': "नया अभ्यास",
   'study.template': "टेम्पलेट",
   'study.blank': "खाली",

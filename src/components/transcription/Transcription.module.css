@@ -40,6 +40,15 @@
   }
   .row input[type=number] { inline-size: 6.8rem; }
   .passage { inline-size: min(21rem, 65vw); text-overflow: ellipsis; }
+  .speed {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-inline-size: 100%;
+    color: var(--text-secondary);
+  }
+  .speed input[type=range] { inline-size: 7.5rem; flex: 1 1 7.5rem; }
+  .row .speed input[type=number] { inline-size: 4.25rem; flex-shrink: 0; }
   .row label:has(input[type=checkbox]) { min-block-size: var(--target-size); cursor: pointer; }
   .split button[aria-pressed=true] {
     background: var(--accent-soft);
@@ -82,6 +91,7 @@
   }
   .anchors summary:focus-visible { outline: 2px solid var(--focus-ring); }
   @media (max-width: 42rem) {
+    .row .speed { order: 1; }
     .top h1 { flex-basis: calc(100% - 5rem); }
     .progress { flex: 1 0 auto; }
     .stack progress { inline-size: 4rem; }

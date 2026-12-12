@@ -45,6 +45,8 @@ export const pt: TranslationDictionary = {
   'transcription.failed': "Falha na análise. Verifique o mecanismo e tente novamente.",
   'transcription.grid': "Para adicionar essas notas, mantenha o número de compassos, a fórmula de compasso e as subdivisões originais.",
   'transcription.noGaps': "Nenhuma das notas sugeridas cabe nos espaços livres.",
+  'transcription.speedPercent': "Velocidade de reprodução (%)",
+  'transcription.speedPresets': "Velocidades predefinidas",
   'study.new': "Novo exercício",
   'study.template': "Modelo",
   'study.blank': "Em branco",

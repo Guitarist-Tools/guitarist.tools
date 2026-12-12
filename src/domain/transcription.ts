@@ -118,7 +118,7 @@ export function validProject(raw: unknown, validSource: (source: unknown) => boo
     && typeof p.title === 'string' && !!p.title.trim() && p.title.length <= 200
     && validSource(p.source) && Number.isFinite(p.duration) && p.duration >= 0.25
     && Number.isFinite(p.position) && p.position >= 0 && p.position <= p.duration
-    && Number.isFinite(p.speed) && p.speed >= 0.5 && p.speed <= 2 && typeof p.loop === 'boolean'
+    && Number.isFinite(p.speed) && p.speed >= 0.25 && p.speed <= 2 && typeof p.loop === 'boolean'
     && (p.markers === undefined || (Array.isArray(p.markers) && p.markers.every(m =>
       m && typeof m.id === 'string' && m.id && typeof m.label === 'string' && m.label.length <= 64
       && SONG_MARKER_COLORS.includes(m.color) && Number.isFinite(m.time) && m.time >= 0 && m.time <= p.duration)

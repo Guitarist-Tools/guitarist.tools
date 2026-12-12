@@ -45,6 +45,8 @@ export const ko: TranslationDictionary = {
   'transcription.failed': "분석하지 못했습니다. 엔진을 확인하고 다시 시도하세요.",
   'transcription.grid': "음표를 추가하려면 원래 마디 수, 박자, 박자 분할을 유지하세요.",
   'transcription.noGaps': "빈칸에 추가할 수 있는 제안 음표가 없습니다.",
+  'transcription.speedPercent': "재생 속도(%)",
+  'transcription.speedPresets': "재생 속도 프리셋",
   'study.new': "새 연습",
   'study.template': "템플릿",
   'study.blank': "빈 설정",

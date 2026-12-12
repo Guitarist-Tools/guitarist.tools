@@ -45,6 +45,8 @@ export const fr: TranslationDictionary = {
   'transcription.failed': "Échec de l’analyse. Vérifiez le moteur et réessayez.",
   'transcription.grid': "Pour ajouter ces notes, conservez le nombre de mesures, le chiffrage et les subdivisions d’origine.",
   'transcription.noGaps': "Aucune note proposée ne tient dans les emplacements libres.",
+  'transcription.speedPercent': "Vitesse de lecture (%)",
+  'transcription.speedPresets': "Vitesses prédéfinies",
   'study.new': "Nouvel exercice",
   'study.template': "Modèle",
   'study.blank': "Vide",

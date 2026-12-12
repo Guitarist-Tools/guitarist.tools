@@ -49,6 +49,8 @@ export const en = {
   'transcription.failed': "Analysis failed. Check the engine and try again.",
   'transcription.grid': "Keep the original bar count, meter and subdivisions to add these notes.",
   'transcription.noGaps': "No proposed notes fit the available spaces.",
+  'transcription.speedPercent': "Playback speed (%)",
+  'transcription.speedPresets': "Speed presets",
   'study.new': "New exercise",
   'study.template': "Template",
   'study.blank': "Blank",

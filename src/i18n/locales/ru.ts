@@ -45,6 +45,8 @@ export const ru: TranslationDictionary = {
   'transcription.failed': "Ошибка анализа. Проверьте движок и повторите попытку.",
   'transcription.grid': "Для добавления нот сохраните исходное число тактов, размер и деления.",
   'transcription.noGaps': "Для предложенных нот нет свободного места.",
+  'transcription.speedPercent': "Скорость воспроизведения (%)",
+  'transcription.speedPresets': "Варианты скорости",
   'study.new': "Новое упражнение",
   'study.template': "Шаблон",
   'study.blank': "С нуля",

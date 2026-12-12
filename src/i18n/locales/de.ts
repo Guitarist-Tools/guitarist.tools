@@ -45,6 +45,8 @@ export const de: TranslationDictionary = {
   'transcription.failed': "Analyse fehlgeschlagen. Prüfe die Engine und versuche es erneut.",
   'transcription.grid': "Behalte die ursprüngliche Taktanzahl, Taktart und Unterteilung bei, um diese Noten hinzuzufügen.",
   'transcription.noGaps': "Keine der vorgeschlagenen Noten passt in die freien Stellen.",
+  'transcription.speedPercent': "Wiedergabegeschwindigkeit (%)",
+  'transcription.speedPresets': "Tempovorgaben",
   'study.new': "Neue Übung",
   'study.template': "Vorlage",
   'study.blank': "Leer",

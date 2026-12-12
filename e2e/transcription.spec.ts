@@ -30,10 +30,15 @@ test('WAV transcription resumes with anchored TAB, source-independent progress a
   await importWav(page);
   await expect(button(page,'Suggest TAB')).toHaveCount(0);
   await writeNote(page);
-  await page.getByRole('combobox', {name:'Speed', exact:true}).selectOption('0.5');
+  await page.getByRole('combobox', {name:'Speed presets'}).selectOption('25');
+  await expect(page.getByRole('slider', {name:'Speed'})).toHaveValue('25');
   await button(page,'Play').click();
   await expect.poll(async () => Number(await waveform(page).getAttribute('aria-valuenow'))).toBeGreaterThan(0);
   await button(page,'Pause').click();
+  const speed = page.getByRole('spinbutton', {name:'Playback speed (%)'});
+  await speed.fill('37');
+  await speed.press('Enter');
+  await expect(page.getByRole('slider', {name:'Speed'})).toHaveValue('37');
   await page.getByText(/^Bar timing/).click();
   const anchor = page.locator('details').getByLabel('Start (s)');
   await anchor.fill('1.875');
@@ -53,7 +58,7 @@ test('WAV transcription resumes with anchored TAB, source-independent progress a
   await waveform(page).press('ArrowRight');
   await page.reload();
   await expect(waveform(page)).toHaveAttribute('aria-valuenow','0.01');
-  await expect(page.getByRole('combobox', {name:'Speed', exact:true})).toHaveValue('0.5');
+  await expect(speed).toHaveValue('37');
   await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
   await page.getByText(/^Bar timing/).click();
   await expect(anchor).toHaveValue('1.875');

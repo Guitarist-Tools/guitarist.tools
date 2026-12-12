@@ -52,9 +52,9 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, ini
 
     const begin = async (audio: AudioBuffer) => {
       const ctx = getSharedAudioContext();
-      const rate = Math.max(0.5, Math.min(2, speed));
+      const rate = Math.max(0.25, Math.min(2, speed));
       if (rate !== 1) {
-        pitch = await createPitchPreservingNode(ctx, rate);
+        pitch = await createPitchPreservingNode(ctx, rate, 'transcription');
         if (cancelled) return disposePitch(pitch);
         // Never offer a slowed, detuned recording for transcription.
         if (!pitch) throw new Error('Pitch preservation unavailable');
@@ -79,7 +79,7 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, ini
       source.connect(pitch ?? ctx.destination);
       const origin = ctx.currentTime;
       source.start(origin, offset);
-      const latency = computePitchRestorerLatencySec(rate, ctx.sampleRate);
+      const latency = computePitchRestorerLatencySec(rate, ctx.sampleRate, 'transcription');
       const tick = () => {
         const elapsed = Math.max(0, ctx.currentTime - origin - latency) * rate;
         const { songTime } = mapElapsedToSongPosition(offset, elapsed, range);

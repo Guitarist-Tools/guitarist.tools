@@ -45,6 +45,8 @@ export const ja: TranslationDictionary = {
   'transcription.failed': "解析に失敗しました。エンジンを確認してもう一度お試しください。",
   'transcription.grid': "音符を追加するには、元の小節数、拍子、拍の分割を維持してください。",
   'transcription.noGaps': "空いている箇所に追加できる音符はありません。",
+  'transcription.speedPercent': "再生速度（%）",
+  'transcription.speedPresets': "再生速度のプリセット",
   'study.new': "新しい練習",
   'study.template': "テンプレート",
   'study.blank': "空白",

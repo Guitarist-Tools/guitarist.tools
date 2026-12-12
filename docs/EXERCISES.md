@@ -54,7 +54,7 @@ Add TAB and choose **Edit tab** to write a phrase. To import a passage, select a
 
 Open **Exercises → Transcription**. Import a WAV (at least 0.25 seconds, up to 200 MiB) or open a Songs Studio mix or stem on desktop. New passages start with the tuning from Settings.
 
-1. Drag across the waveform to loop a passage. Drag the handles or enter start and end times in seconds. Click to seek. Use **Zoom to selection** for finer edits. **Speed** preserves pitch.
+1. Drag across the waveform to loop a passage. Drag the handles or enter start and end times in seconds. Click to seek. Use **Zoom to selection** for finer edits. Choose a **Speed** preset, drag the slider or enter 25–200% to change speed while preserving pitch.
 2. Set the bar count, then choose **Edit tab** to enter notes or change the meter. **Bar timing** lets you pin a downbeat to the playhead. Unpinned bars follow the meter and tempo between pins.
 3. Switch between **TAB** and **Notation**. Click a TAB bar or a note on the staff to hear that part. Both views follow the same recording.
 4. Choose **Mark complete**, then **Next passage** to continue, or **New at playhead** to start elsewhere. Overlapping sections count once. The project saves your score, position, loop, speed and progress automatically.

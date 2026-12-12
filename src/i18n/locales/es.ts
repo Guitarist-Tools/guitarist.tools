@@ -45,6 +45,8 @@ export const es: TranslationDictionary = {
   'transcription.failed': "El análisis ha fallado. Comprueba el motor y vuelve a intentarlo.",
   'transcription.grid': "Para añadir estas notas, mantén el número de compases, la indicación de compás y las subdivisiones originales.",
   'transcription.noGaps': "Ninguna nota sugerida cabe en los espacios libres.",
+  'transcription.speedPercent': "Velocidad de reproducción (%)",
+  'transcription.speedPresets': "Velocidades predefinidas",
   'study.new': "Nuevo ejercicio",
   'study.template': "Plantilla",
   'study.blank': "En blanco",

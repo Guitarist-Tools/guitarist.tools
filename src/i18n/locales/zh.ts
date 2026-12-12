@@ -45,6 +45,8 @@ export const zh: TranslationDictionary = {
   'transcription.failed': "分析失败。请检查引擎后重试。",
   'transcription.grid': "若要添加这些音符，请保留原有的小节数、拍号和节拍细分。",
   'transcription.noGaps': "没有可填入空白处的建议音符。",
+  'transcription.speedPercent': "播放速度（%）",
+  'transcription.speedPresets': "速度预设",
   'study.new': "新建练习",
   'study.template': "模板",
   'study.blank': "空白",

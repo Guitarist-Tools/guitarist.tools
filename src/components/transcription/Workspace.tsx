@@ -10,6 +10,7 @@ import { Button, Card, ModalDialog } from '../ui/Primitives';
 import { Waveform } from './Waveform';
 import { ScoreEditor, Suggestions } from './ScoreEditor';
 import { SavePassage } from './SavePassage';
+import { Speed } from './Speed';
 import { LocationEditor, LocationList, type EditLocation } from './Locations';
 import { locations, time, type Location } from './locationsModel';
 import styles from './Transcription.module.css';
@@ -189,11 +190,7 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
             {t(playing ? 'common.pause' : 'common.play')}
           </Button>
           <span className={styles.clock}>{time(position)} <span>/ {time(duration)}</span></span>
-          <label>{t('common.speed')}
-            <select value={speed} onChange={e => patch({speed: +e.target.value})}>
-              {[50,60,70,75,80,85,90,95,100,110,125,150,200].map(n => <option key={n} value={n/100}>{n}%</option>)}
-            </select>
-          </label>
+          <Speed speed={speed} change={speed => patch({speed})}/>
           <label><input type="checkbox" checked={loop} onChange={() => patch({loop:!loop})}/>{t('common.loop')}</label>
         </div>
         <div className={styles.row} key={passage.id}>

@@ -7,7 +7,7 @@ import {
   writeSongsLibraryJobs,
 } from './songsLibraryCache';
 import { getTrackDisplayMetadata } from './trackMetadata';
-import { getTracksEngineStatus, listTrackJobs, startTracksEngine } from './tracksApi';
+import { getTracksEngineStatus, listCompletedTrackJobs, listTrackJobs, startTracksEngine } from './tracksApi';
 import type { TrackJobRecord } from './types';
 
 export interface AvailableSongOption {
@@ -27,7 +27,7 @@ export interface AvailableSongsResult {
   readonly refresh: (autoStart?: boolean) => Promise<void>;
 }
 
-async function fetchExtractedSongs(allowStart: boolean): Promise<{
+export async function fetchExtractedSongs(allowStart: boolean, updateCache = true): Promise<{
   apiBaseUrl: string | null;
   jobs: TrackJobRecord[];
 }> {
@@ -39,12 +39,17 @@ async function fetchExtractedSongs(allowStart: boolean): Promise<{
   if (!status?.running || !status.apiUrl) {
     return { apiBaseUrl: null, jobs: [] };
   }
-  const jobs = await listTrackJobs(status.apiUrl);
-  writeSongsEngineSnapshot(status, null);
-  writeSongsLibraryJobs(jobs);
+  const [jobs, recentJobs] = await Promise.all([
+    listCompletedTrackJobs(status.apiUrl),
+    updateCache ? listTrackJobs(status.apiUrl) : null,
+  ]);
+  if (recentJobs) {
+    writeSongsEngineSnapshot(status, null);
+    writeSongsLibraryJobs(recentJobs);
+  }
   return {
     apiBaseUrl: status.apiUrl,
-    jobs: jobs.filter((job) => job.status === 'completed'),
+    jobs,
   };
 }
 

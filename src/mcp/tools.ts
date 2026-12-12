@@ -99,7 +99,12 @@ async function saveRoutine(context: ToolContext, args: Arguments, edit: boolean)
   const id = previous?.id ?? getMcpRoutineId(args);
   const find = (state: PracticeData) => state.customWorkouts.find((item) => item.id === id);
   const existing = find(data);
-  if (!edit && existing) return reportSaved(existing, openRoutine);
+  if (!edit && existing) {
+    if ((existing.instrument ?? 'guitar') !== mode.instrument.id) {
+      throw new McpToolError('That requestId was already used for another instrument. Use a new requestId.');
+    }
+    return reportSaved(existing, openRoutine);
+  }
   const blocks: unknown[] = Array.isArray(args.blocks) ? args.blocks : [];
   const includes = (type: string) => blocks.some((block) => block && typeof block === 'object' &&
     'type' in block && block.type === type);
@@ -113,7 +118,12 @@ async function saveRoutine(context: ToolContext, args: Arguments, edit: boolean)
     : prepareMcpRoutine(args, builder);
   const saved = await persistPracticeChange((latest) => {
     const current = find(latest);
-    if (!previous && current) return latest;
+    if (!previous && current) {
+      if ((current.instrument ?? 'guitar') !== mode.instrument.id) {
+        throw new McpToolError('That requestId was already used for another instrument. Use a new requestId.');
+      }
+      return latest;
+    }
     if (previous !== current) throw new Error('The routine changed. Read it again before editing.');
     const editing = previous && context.editingBlock(id);
     if (editing && !workout.blocks.some((block) => block.id === editing && previous.blocks.includes(block))) {
@@ -150,7 +160,8 @@ async function runTool({ tool, arguments: args }: ToolRequest, context: ToolCont
     case 'set_metronome': return getMetronome(await persistPracticeChange((state) => setMetronome(state, args)));
     case 'search_library': return searchLibrary(await loadMcpLibrary(data), args);
     case 'read_tab_excerpt': {
-      const includeSongs = typeof args.tabId === 'string' && !/^(builder|tabs):/.test(args.tabId);
+      const trimmedTabId = typeof args.tabId === 'string' ? args.tabId.trim() : '';
+      const includeSongs = trimmedTabId.length > 0 && !/^(builder|tabs):/.test(trimmedTabId);
       return readTabExcerpt(await loadMcpLibrary(data, { includeSongs }), args);
     }
     case 'get_routines': return getRoutines(context, args);

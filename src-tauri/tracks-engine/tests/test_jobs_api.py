@@ -275,3 +275,25 @@ def test_unexpected_server_error_returns_json_with_cors_headers(tmp_path: Path) 
         assert resp.status_code == 500
         assert "simulated decode failure" in resp.json()["detail"]
         assert resp.headers.get("access-control-allow-origin") == "http://tauri.localhost"
+
+
+def test_list_jobs_rejects_out_of_range_pagination_bounds(tmp_path: Path) -> None:
+    from app.engines.beat_tracker import DspFallbackTracker
+
+    settings = AppSettings(
+        storage_dir=tmp_path / "storage",
+        models_cache_dir=tmp_path / "models",
+        database_path=tmp_path / "storage" / "jobs.sqlite3",
+    )
+    app = create_app(
+        settings=settings,
+        separator=FakeStemSeparator(),
+        beat_tracker=DspFallbackTracker(),
+    )
+
+    with TestClient(app) as client:
+        assert client.get("/api/jobs?limit=0").status_code == 422
+        assert client.get("/api/jobs?limit=-5").status_code == 422
+        assert client.get("/api/jobs?offset=-1").status_code == 422
+        assert client.get("/api/jobs?offset=99999999999999999999").status_code == 422
+        assert client.get("/api/jobs?job_status=bogus").status_code == 422

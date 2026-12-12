@@ -11,6 +11,8 @@ const guitarData = { guitarTuning: DEFAULT_GUITAR_TUNING_CONFIG, exercisePrefs: 
 describe('MCP theory lookups', () => {
   it.each([
     ['C', 'C', 'major'],
+    ['CM', 'C', 'major'],
+    ['Cm', 'Cm', 'minor'],
     ['A', 'A', 'major'],
     ['C6/9', 'C6/9', '69'],
     ['B-flat', 'B♭', 'major'],
@@ -19,6 +21,16 @@ describe('MCP theory lookups', () => {
   ])('parses %s as a single pitched chord', (query, symbol, quality) => {
     expect(lookupChords(guitar, guitarData, { query, voicingLimit: 0 }))
       .toMatchObject({ symbol, spec: { quality } });
+  });
+
+  it('handles Object.prototype keys and quality browse terms without misparsing roots', () => {
+    for (const query of ['toString', 'constructor', 'valueOf', 'altered', 'alt', 'add', 'dominant']) {
+      const res = lookupChords(guitar, guitarData, { query, voicingLimit: 0 });
+      expect('choices' in res).toBe(true);
+      expect('root' in res).toBe(false);
+    }
+    expect(() => lookupChords(guitar, guitarData, { root: 'C', quality: 'major', bass: 'E', inversion: 1 }))
+      .toThrow(/bass or inversion/i);
   });
 
   it('returns bass grips that honor an inversion and the tuning string count', () => {

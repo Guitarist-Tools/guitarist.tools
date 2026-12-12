@@ -86,6 +86,9 @@ export function DesktopMcpBridge() {
         void invoke('desktop_mcp_set_ready', { ready: false }).catch(() => {});
       };
       await invoke('desktop_mcp_set_ready', { ready: true });
+      if (!active) {
+        void invoke('desktop_mcp_set_ready', { ready: false }).catch(() => {});
+      }
     };
     void connect().catch((error) => console.warn('MCP connection failed', error));
     return () => {

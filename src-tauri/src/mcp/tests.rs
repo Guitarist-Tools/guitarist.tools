@@ -73,13 +73,9 @@ async fn streamable_http_discovers_tools_and_enforces_connection_lifecycle() {
     wrong_host
         .headers_mut()
         .insert(header::HOST, HeaderValue::from_static("example.invalid"));
-    assert!(
-        !client
-            .execute(wrong_host)
-            .await
-            .unwrap()
-            .status()
-            .is_success()
+    assert_eq!(
+        client.execute(wrong_host).await.unwrap().status(),
+        StatusCode::FORBIDDEN
     );
     let list = || rpc(&client, &endpoint, "tools/list", json!({}));
     assert_discovery(initialize(), list()).await;
@@ -125,13 +121,100 @@ async fn streamable_http_discovers_tools_and_enforces_connection_lifecycle() {
     assert!(list().bearer_auth("new-token").send().await.is_err());
 }
 
+#[tokio::test]
+async fn rotating_token_aborts_in_flight_tool_call() {
+    let app = tauri::test::mock_app();
+    let listener = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))
+        .await
+        .expect("bind an isolated IPv4 loopback port");
+    let endpoint = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let bridge = Arc::new(WebviewBridge::default());
+    bridge.set_ready(true);
+    let window = WebviewWindowBuilder::new(&app, MAIN_WEBVIEW, tauri::WebviewUrl::default())
+        .build()
+        .unwrap();
+    let (dispatched_tx, dispatched_rx) = tokio::sync::oneshot::channel();
+    let dispatched_tx = Arc::new(std::sync::Mutex::new(Some(dispatched_tx)));
+    window.once(REQUEST_EVENT, move |_| {
+        let tx = dispatched_tx.lock().unwrap().take();
+        if let Some(tx) = tx {
+            let _ = tx.send(());
+        }
+    });
+    let server = HttpServer::start(
+        listener,
+        app.handle().clone(),
+        Arc::clone(&bridge),
+        "initial-token".into(),
+        CancellationToken::new(),
+    );
+    let client = Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(3))
+        .build()
+        .unwrap();
+    let in_flight = tokio::spawn({
+        let client = client.clone();
+        let endpoint = endpoint.clone();
+        async move {
+            rpc(
+                &client,
+                &endpoint,
+                "tools/call",
+                json!({"name": "get_routines", "arguments": {}}),
+            )
+            .bearer_auth("initial-token")
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap()
+        }
+    });
+    dispatched_rx.await.unwrap();
+    server.replace_token("rotated-token".into());
+    let body: Value = serde_json::from_str(&in_flight.await.unwrap()).unwrap();
+    assert_eq!(body["result"]["isError"], true);
+    assert_eq!(body["result"]["structuredContent"]["ok"], false);
+    server.stop().await;
+}
+
+#[test]
+fn config_saves_atomically_and_rejects_invalid_enabled_tokens() {
+    let dir = std::env::temp_dir().join(format!(
+        "guitarist-tools-mcp-cfg-test-{}",
+        std::process::id()
+    ));
+    let path = dir.join("nested").join("mcp-settings.json");
+    let token = "a".repeat(64);
+    let cfg = super::Config {
+        enabled: true,
+        token: Some(token.clone()),
+    };
+    cfg.save(&path).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+    let loaded = super::Config::load(&path).unwrap();
+    assert!(loaded.enabled);
+    assert_eq!(loaded.token.as_deref(), Some(token.as_str()));
+
+    std::fs::write(&path, r#"{"enabled":true,"token":"too-short"}"#).unwrap();
+    assert!(super::Config::load(&path).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 async fn assert_bridge_round_trip(
     window: &WebviewWindow<MockRuntime>,
     bridge: Arc<WebviewBridge>,
     client: &Client,
     endpoint: &str,
 ) {
-    bridge.set_ready(true).unwrap();
+    bridge.set_ready(true);
     window.once(REQUEST_EVENT, move |event| {
         let request: Value = serde_json::from_str(event.payload()).unwrap();
         assert_eq!(request["tool"], "search_library");

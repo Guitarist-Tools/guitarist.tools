@@ -187,7 +187,9 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
 
   const handleBpmChange = (nextBpm: number) => {
     if (block.tabSourceBpm) {
-      setBpm(Math.max(block.tabSourceBpm * 0.25, Math.min(block.tabSourceBpm * 1.5, nextBpm)));
+      const minBpm = Math.max(30, block.tabSourceBpm * 0.25);
+      const maxBpm = Math.min(300, block.tabSourceBpm * 1.5);
+      setBpm(Math.max(minBpm, Math.min(maxBpm, nextBpm)));
     } else {
       setBpm(nextBpm);
       rememberExerciseBpm(block.exerciseId, nextBpm);

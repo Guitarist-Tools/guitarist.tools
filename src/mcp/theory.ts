@@ -148,11 +148,11 @@ function qualityKeys(quality: (typeof CHORD_QUALITIES)[number]): readonly string
 }
 
 const QUALITY_ALIASES: Readonly<Record<string, string>> = {
-  M7: 'maj7', maj: 'major', min: 'minor', '-': 'minor', '°': 'dim', '°7': 'dim7',
+  M: 'major', M7: 'maj7', maj: 'major', min: 'minor', '-': 'minor', '°': 'dim', '°7': 'dim7',
 };
 
 function exactChordQualities(query: string) {
-  const alias = QUALITY_ALIASES[query] ?? query;
+  const alias = Object.hasOwn(QUALITY_ALIASES, query) ? QUALITY_ALIASES[query]! : query;
   const key = searchKey(alias);
   const exactId = CHORD_QUALITIES.find(({ id }) => id === alias);
   if (exactId) return [exactId];
@@ -174,7 +174,7 @@ function parseChordQuery(query: string) {
   const match = CHORD_WITH_ROOT.exec(head);
   if (!match) return undefined;
   const quality = match[2]?.trim() || 'major';
-  if (matchChordQualities(quality).length === 0) return undefined;
+  if (exactChordQualities(quality).length === 0) return undefined;
   return { root: match[1], quality, bass: slash?.[1] };
 }
 

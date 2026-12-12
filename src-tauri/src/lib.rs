@@ -1021,10 +1021,16 @@ pub fn run() {
     let builder = builder.on_page_load(mcp::page_load);
 
     let app = match builder
-        .on_window_event(move |_window, event| {
+        .on_window_event(move |window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 dropped_files_for_window.record_drop(paths);
             }
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                mcp::window_destroyed(window);
+            }
+            #[cfg(any(target_os = "ios", target_os = "android"))]
+            let _ = window;
         })
         .setup(move |app| {
             let _ = rig_core::mobile_audio::configure_playback_session();
@@ -1033,7 +1039,15 @@ pub fn run() {
                 .app_config_dir()
                 .map_err(|e| format!("Unable to resolve OS config directory: {e}"))?;
             #[cfg(not(any(target_os = "ios", target_os = "android")))]
-            mcp::setup(app, &config_dir);
+            {
+                // Keep the revocable MCP token in a machine-local directory outside Roaming AppData
+                // and Portable Mode's practice backup folder.
+                let mcp_dir = app
+                    .path()
+                    .app_local_data_dir()
+                    .unwrap_or_else(|_| config_dir.clone());
+                mcp::setup(app, &mcp_dir);
+            }
             let default_data_dir = app
                 .path()
                 .app_data_dir()

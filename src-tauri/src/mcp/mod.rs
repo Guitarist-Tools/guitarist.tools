@@ -23,7 +23,7 @@ use serde_json::Value;
 use tauri::webview::{PageLoadEvent, PageLoadPayload};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, State, WebviewWindow};
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex as AsyncMutex, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, Semaphore, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -36,10 +36,13 @@ const CONFIG_FILE: &str = "mcp-settings.json";
 const REQUEST_EVENT: &str = "desktop-mcp-request";
 const MAIN_WEBVIEW: &str = "main";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(35);
 const MAX_PENDING_REQUESTS: usize = 16;
+const MAX_CONCURRENT_HTTP_REQUESTS: usize = 32;
 static CONFIG_WRITE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default)]
 struct Config {
     enabled: bool,
     token: Option<String>,
@@ -66,6 +69,10 @@ impl Config {
 
     fn save(&self, path: &Path) -> Result<(), String> {
         let raw = serde_json::to_vec(self).map_err(|err| format!("Invalid MCP settings: {err}"))?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|err| format!("Could not prepare MCP settings folder: {err}"))?;
+        }
         let seq = CONFIG_WRITE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let tmp = path.with_file_name(format!(".mcp-settings.{}.{seq}.tmp", std::process::id()));
         let mut options = OpenOptions::new();
@@ -150,11 +157,23 @@ pub fn setup(app: &tauri::App, config_dir: &Path) {
     let runtime = Arc::clone(&state.runtime);
     let bridge = Arc::clone(&state.bridge);
     let cancellation = state.shutdown.child_token();
+    // Hold the runtime lock across the startup bind so `desktop_mcp_status` never observes a
+    // transient `{ enabled: true, running: false }` state while the initial bind is in flight.
+    let initial_guard = Arc::clone(&runtime).try_lock_owned().ok();
+    let should_start = initial_guard
+        .as_ref()
+        .is_some_and(|guard| guard.config.enabled && guard.config.token.is_some());
     app.manage(state);
+    if !should_start {
+        return;
+    }
     let handle = app.handle().clone();
     tauri::async_runtime::spawn(async move {
-        let mut runtime = runtime.lock().await;
-        if !runtime.config.enabled || runtime.server.is_some() {
+        let mut runtime = match initial_guard {
+            Some(guard) => guard,
+            None => runtime.lock_owned().await,
+        };
+        if cancellation.is_cancelled() || !runtime.config.enabled || runtime.server.is_some() {
             return;
         }
         if let Some(token) = runtime.config.token.clone() {
@@ -180,12 +199,20 @@ pub fn shutdown(app: &AppHandle) {
     }
 }
 
+pub fn window_destroyed(window: &tauri::Window) {
+    if window.label() == MAIN_WEBVIEW
+        && let Some(state) = window.try_state::<DesktopMcp>()
+    {
+        state.bridge.set_ready(false);
+    }
+}
+
 pub fn page_load(webview: &tauri::Webview, payload: &PageLoadPayload<'_>) {
     if webview.label() == MAIN_WEBVIEW
         && matches!(payload.event(), PageLoadEvent::Started)
         && let Some(state) = webview.try_state::<DesktopMcp>()
     {
-        let _ = state.bridge.set_ready(false);
+        state.bridge.set_ready(false);
     }
 }
 
@@ -217,6 +244,9 @@ pub async fn desktop_mcp_set_enabled(
     let mut config = runtime.config.clone();
     config.enabled = enabled;
     if enabled && !runtime.status().running {
+        if let Some(stale) = runtime.server.take() {
+            stale.stop().await;
+        }
         let listener = match bind().await {
             Ok(listener) => listener,
             Err(error) => {
@@ -237,14 +267,23 @@ pub async fn desktop_mcp_set_enabled(
             token,
             state.shutdown.child_token(),
         ));
-    } else {
-        config.save(&state.path)?;
-        if !enabled && let Some(server) = runtime.server.take() {
+        runtime.config = config;
+        runtime.error = None;
+    } else if !enabled {
+        // Always stop the listener before persisting so a disk failure never leaves the server active.
+        if let Some(server) = runtime.server.take() {
             server.stop().await;
         }
+        runtime.config.enabled = false;
+        runtime.error = None;
+        if let Err(err) = config.save(&state.path) {
+            runtime.error = Some(err);
+        }
+    } else {
+        config.save(&state.path)?;
+        runtime.config = config;
+        runtime.error = None;
     }
-    runtime.config = config;
-    runtime.error = None;
     Ok(runtime.status())
 }
 
@@ -276,6 +315,27 @@ async fn bind() -> Result<TcpListener, String> {
 struct Credentials {
     token: Arc<RwLock<String>>,
     cancellation: CancellationToken,
+    token_cancellation: Arc<RwLock<CancellationToken>>,
+    concurrency: Arc<Semaphore>,
+}
+
+fn with_no_store(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
+fn has_valid_host(headers: &axum::http::HeaderMap) -> bool {
+    let mut hosts = headers.get_all(header::HOST).iter();
+    let Some(host) = hosts.next() else {
+        return false;
+    };
+    hosts.next().is_none()
+        && host
+            .to_str()
+            .is_ok_and(|value| value.eq_ignore_ascii_case(AUTHORITY))
 }
 
 async fn authorize(
@@ -283,13 +343,14 @@ async fn authorize(
     request: Request,
     next: Next,
 ) -> Response {
-    // Native CLI clients omit Origin. The desktop server accepts no browser origins.
-    if request.headers().contains_key(header::ORIGIN) {
-        return StatusCode::FORBIDDEN.into_response();
+    // Reject browser origins and DNS-rebinding Host headers before touching credentials.
+    if request.headers().contains_key(header::ORIGIN) || !has_valid_host(request.headers()) {
+        return with_no_store(StatusCode::FORBIDDEN.into_response());
     }
-    let token = request
-        .headers()
-        .get(header::AUTHORIZATION)
+    let mut auth_headers = request.headers().get_all(header::AUTHORIZATION).iter();
+    let token = auth_headers
+        .next()
+        .filter(|_| auth_headers.next().is_none())
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split_once(' '))
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
@@ -302,18 +363,21 @@ async fn authorize(
         ct_eq(provided, expected.as_bytes())
     });
     if !authorized || credentials.cancellation.is_cancelled() {
-        return (
-            StatusCode::UNAUTHORIZED,
-            [(header::WWW_AUTHENTICATE, "Bearer")],
-        )
-            .into_response();
+        return with_no_store(
+            (
+                StatusCode::UNAUTHORIZED,
+                [(header::WWW_AUTHENTICATE, "Bearer")],
+            )
+                .into_response(),
+        );
     }
-    let mut response = next.run(request).await;
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
-    response
+    let Ok(_permit) = credentials.concurrency.clone().try_acquire_owned() else {
+        return with_no_store(StatusCode::SERVICE_UNAVAILABLE.into_response());
+    };
+    let response = tokio::time::timeout(HTTP_REQUEST_TIMEOUT, next.run(request))
+        .await
+        .unwrap_or_else(|_| StatusCode::GATEWAY_TIMEOUT.into_response());
+    with_no_store(response)
 }
 
 struct HttpServer {
@@ -329,11 +393,14 @@ impl HttpServer {
         token: String,
         cancellation: CancellationToken,
     ) -> Self {
+        let token_cancellation = Arc::new(RwLock::new(cancellation.child_token()));
         let credentials = Credentials {
             token: Arc::new(RwLock::new(token)),
             cancellation: cancellation.clone(),
+            token_cancellation: Arc::clone(&token_cancellation),
+            concurrency: Arc::new(Semaphore::new(MAX_CONCURRENT_HTTP_REQUESTS)),
         };
-        let handler = Arc::new(tools::Handler::new(app, bridge, cancellation.clone()));
+        let handler = Arc::new(tools::Handler::new(app, bridge, token_cancellation));
         let service = StreamableHttpService::new(
             move || Ok(Arc::clone(&handler)),
             Arc::new(LocalSessionManager::default()),
@@ -362,6 +429,14 @@ impl HttpServer {
             .token
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = token;
+        // Cancel any in-flight tool calls authorized under the revoked token generation.
+        let mut generation = self
+            .credentials
+            .token_cancellation
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        generation.cancel();
+        *generation = self.credentials.cancellation.child_token();
     }
 
     async fn stop(mut self) {
@@ -415,13 +490,15 @@ impl Drop for PendingRequest<'_> {
 }
 
 impl WebviewBridge {
-    fn set_ready(&self, ready: bool) -> Result<(), String> {
-        let mut state = self.state.lock().map_err(|err| err.to_string())?;
+    fn set_ready(&self, ready: bool) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.ready = ready;
         if !ready {
             state.pending.clear();
         }
-        Ok(())
     }
 
     async fn call<R: tauri::Runtime>(
@@ -430,11 +507,15 @@ impl WebviewBridge {
         tool: &str,
         arguments: JsonObject,
         cancellation: &CancellationToken,
+        request_ct: &CancellationToken,
     ) -> Result<Value, String> {
         let id = self.sequence.fetch_add(1, Ordering::Relaxed).to_string();
         let (reply, response) = oneshot::channel();
         {
-            let mut state = self.state.lock().map_err(|err| err.to_string())?;
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if !state.ready || app.get_webview_window(MAIN_WEBVIEW).is_none() {
                 return Err("Open the Guitarist Tools desktop window, then try again".into());
             }
@@ -457,7 +538,8 @@ impl WebviewBridge {
         )
         .map_err(|err| format!("Could not contact Guitarist Tools: {err}"))?;
         tokio::select! {
-            () = cancellation.cancelled() => Err("The MCP server stopped".into()),
+            () = cancellation.cancelled() => Err("The MCP server stopped or the token was revoked".into()),
+            () = request_ct.cancelled() => Err("The MCP request was cancelled".into()),
             result = tokio::time::timeout(REQUEST_TIMEOUT, response) => match result {
                 Ok(Ok(result)) => Ok(result),
                 Ok(Err(_)) => Err("Guitarist Tools closed or reloaded during the request".into()),
@@ -474,7 +556,8 @@ pub fn desktop_mcp_set_ready(
     ready: bool,
 ) -> Result<(), String> {
     check_webview(&window)?;
-    state.bridge.set_ready(ready)
+    state.bridge.set_ready(ready);
+    Ok(())
 }
 
 #[tauri::command]
@@ -489,7 +572,7 @@ pub fn desktop_mcp_complete_request(
         .bridge
         .state
         .lock()
-        .map_err(|err| err.to_string())?
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .pending
         .remove(&id);
     if let Some(sender) = sender {

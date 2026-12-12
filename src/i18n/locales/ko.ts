@@ -827,7 +827,7 @@ export const ko: TranslationDictionary = {
   'mcp.client': 'MCP 클라이언트',
   'mcp.copyCommand': '명령 복사',
   'mcp.setup': '셸에서 GUITARIST_MCP_TOKEN을 연결 토큰으로 설정하세요. 이 명령을 실행한 뒤 같은 셸에서 클라이언트를 시작하세요.',
-  'mcp.saved': '‘{name}’을 저장했습니다.',
+  'mcp.saved': '‘{name}’을(를) 저장했습니다.',
   'mcp.open': '루틴 열기',
   'settings.language.title': '언어',
   'settings.language.label': '표시 언어',

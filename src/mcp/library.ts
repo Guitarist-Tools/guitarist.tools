@@ -217,9 +217,12 @@ function resolveSection<T extends { id: string; label: string }>(
   const query = section.trim();
   const byId = sections.find(({ id }) => id === query);
   if (byId) return byId;
+  const normalizedQuery = normalizeText(query);
   const ranked = sections.map((choice) => ({
     choice,
-    score: normalizeText(choice.label) === normalizeText(query) ? 100 : scoreSectionLabelMatch(choice.label, query),
+    score: normalizedQuery.length > 0 && normalizeText(choice.label) === normalizedQuery
+      ? 100
+      : scoreSectionLabelMatch(choice.label, query),
   })).filter(({ score }) => score >= 70).sort((a, b) => b.score - a.score);
   const best = query && !query.startsWith(`${type}-section:`) ? ranked[0] : undefined;
   if (!best) throw new McpLibraryError('That section is unavailable. Choose a section from the list.', { choices: sections });

@@ -338,7 +338,13 @@ export async function installDesktopHarness(page: Page): Promise<void> {
     let rhythmMetronomePlaying = false;
 
     let serverRunning = false;
-    const mcp = { enabled: false, running: false, url: 'http://127.0.0.1:27183/mcp', token: '', error: null };
+    const mcp: { enabled: boolean; running: boolean; url: string; token: string | null; error: string | null } = {
+      enabled: false,
+      running: false,
+      url: 'http://127.0.0.1:27183/mcp',
+      token: null,
+      error: null,
+    };
     let pairingPin: string | null = null;
     let pairedClients: string[] = [];
     const syncStatus = () => ({

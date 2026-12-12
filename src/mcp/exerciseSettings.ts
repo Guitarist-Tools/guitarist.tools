@@ -136,10 +136,10 @@ export function applyMcpExerciseSettings(
       throw new Error('Unison bends require string indices 1–3.');
     }
     const stringFilter = normalizeBendStringFilter(filter);
-    if (typeof settings.startMidi === 'number' || typeof settings.endMidi === 'number') {
+    if (typeof configured.startMidi === 'number' || typeof configured.endMidi === 'number') {
       const pitches = getAvailableBendNoteOptions({ mode, intervalId, stringFilter, tuning }).map(({ midi }) => midi);
       for (const bound of ['startMidi', 'endMidi'] as const) {
-        const midi = settings[bound];
+        const midi = configured[bound];
         if (typeof midi === 'number' && !pitches.includes(midi)) {
           throw new Error(`${bound} must be a playable note for this bend: ${pitches.join(', ')}.`);
         }

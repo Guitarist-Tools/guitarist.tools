@@ -1,5 +1,5 @@
 use std::future::{Future, ready};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, RwLock};
 
 use rmcp::ServerHandler;
 use rmcp::model::{
@@ -19,19 +19,19 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(tool_definitions);
 pub(super) struct Handler<R: Runtime> {
     app: AppHandle<R>,
     bridge: Arc<WebviewBridge>,
-    cancellation: CancellationToken,
+    token_cancellation: Arc<RwLock<CancellationToken>>,
 }
 
 impl<R: Runtime> Handler<R> {
     pub(super) const fn new(
         app: AppHandle<R>,
         bridge: Arc<WebviewBridge>,
-        cancellation: CancellationToken,
+        token_cancellation: Arc<RwLock<CancellationToken>>,
     ) -> Self {
         Self {
             app,
             bridge,
-            cancellation,
+            token_cancellation,
         }
     }
 }
@@ -67,7 +67,7 @@ impl<R: Runtime> ServerHandler for Handler<R> {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         if self.get_tool(&request.name).is_none() {
             return Err(ErrorData::invalid_params(
@@ -75,16 +75,27 @@ impl<R: Runtime> ServerHandler for Handler<R> {
                 None,
             ));
         }
-        let result = self
+        let token_ct = self
+            .token_cancellation
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let raw_result = self
             .bridge
             .call(
                 &self.app,
                 &request.name,
                 request.arguments.unwrap_or_default(),
-                &self.cancellation,
+                &token_ct,
+                &context.ct,
             )
             .await
             .unwrap_or_else(|error| json!({"ok": false, "error": error}));
+        let result = if raw_result.is_object() {
+            raw_result
+        } else {
+            json!({"ok": false, "error": "Invalid tool response"})
+        };
         let response = if result.get("ok").and_then(Value::as_bool) == Some(true) {
             CallToolResult::structured(result)
         } else {

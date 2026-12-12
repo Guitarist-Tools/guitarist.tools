@@ -93,8 +93,10 @@ export async function listTrackJobs(apiBaseUrl: string, query?: URLSearchParams)
 /** Loads completed jobs across pages for features that resolve older songs by ID. */
 export async function listCompletedTrackJobs(apiBaseUrl: string): Promise<TrackJobRecord[]> {
   const pageSize = 100;
+  const maxPages = 50;
   const jobs = new Map<string, TrackJobRecord>();
-  for (let offset = 0; ; offset += pageSize) {
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+    const offset = pageIndex * pageSize;
     const page = await listTrackJobs(apiBaseUrl, new URLSearchParams({
       limit: String(pageSize), offset: String(offset), job_status: 'completed',
     }));
@@ -104,6 +106,7 @@ export async function listCompletedTrackJobs(apiBaseUrl: string): Promise<TrackJ
     }
     if (page.length < pageSize || jobs.size === previousCount) return [...jobs.values()];
   }
+  return [...jobs.values()];
 }
 
 export async function getTrackJob(apiBaseUrl: string, jobId: string): Promise<TrackJobRecord> {

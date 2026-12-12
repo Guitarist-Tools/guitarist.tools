@@ -70,7 +70,7 @@ def build_jobs_router(
     @router.get("/jobs", response_model=list[JobRecord])
     def list_jobs(
         limit: int = Query(default=25, ge=1, le=100),
-        offset: int = Query(default=0, ge=0),
+        offset: int = Query(default=0, ge=0, le=1_000_000),
         job_status: JobStatus | None = None,
     ) -> list[JobRecord]:
         """List a page of stem separation jobs, optionally filtered by status."""

@@ -845,7 +845,7 @@ export const en = {
   'mcp.revoked': 'Token replaced. Reconnect clients with the new token.',
   'mcp.client': 'MCP client',
   'mcp.copyCommand': 'Copy command',
-  'mcp.setup': 'Export the connection token as GUITARIST_MCP_TOKEN. Run this command and launch the client from the same shell.',
+  'mcp.setup': 'Set GUITARIST_MCP_TOKEN in your shell to the connection token. Run this command and launch the client from the same shell.',
   'mcp.saved': 'Saved “{name}”.',
   'mcp.open': 'Open routine',
   'settings.language.title': 'Language',

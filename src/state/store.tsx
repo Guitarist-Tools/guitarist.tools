@@ -687,10 +687,15 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     try {
       committed = apply(latest);
     } catch (conflict) {
-      await write(latest);
+      await write(latest).catch((rollbackErr) => {
+        console.warn('Failed to roll back desktop practice document after conflict:', rollbackErr);
+      });
       throw conflict;
     }
-    suppressNextDiskWriteRef.current = latest === snapshot;
+    if (latest !== snapshot && committed !== next) {
+      await write(committed);
+    }
+    suppressNextDiskWriteRef.current = true;
     flushSync(() => setData(committed));
     savePracticeData(committed);
     return committed;

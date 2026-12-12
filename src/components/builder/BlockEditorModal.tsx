@@ -256,8 +256,8 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
           <span>{t('builder.tempo')}</span>
           <input
             type="number"
-            min={30}
-            max={300}
+            min={block.tabSourceBpm ? Math.max(30, block.tabSourceBpm * 0.25) : 30}
+            max={block.tabSourceBpm ? Math.min(300, block.tabSourceBpm * 1.5) : 300}
             step="any"
             value={defaultBpm}
             onChange={(e) => setDefaultBpm(Number(e.target.value) || 120)}

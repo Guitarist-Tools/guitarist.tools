@@ -48,7 +48,10 @@ function scoreJobTitleMatch(targetNorm: string, jobTitle: string, jobArtist?: st
  * Mounts the exact same `StemMixer` used by the Songs studio (no duplication).
  */
 export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetProps) {
-  const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(true);
+  const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(
+    true,
+    widget.trackJobId,
+  );
   const [overrideJobId, setOverrideJobId] = useState<string>('');
 
   const matchedJob = useMemo(() => {
@@ -77,7 +80,7 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
     return extractedJobs[0] ?? null;
   }, [extractedJobs, overrideJobId, widget.songTitle, widget.strictTrackJobId, widget.trackJobId]);
 
-  if (isLoading && !matchedJob) {
+  if (isLoading && (!matchedJob || (widget.trackJobId && matchedJob.id !== widget.trackJobId && !overrideJobId))) {
     return (
       <Card>
         <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
@@ -157,7 +160,7 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
       )}
 
       <StemMixer
-        key={`${matchedJob.id}:${widget.sectionQuery ?? ''}`}
+        key={`${matchedJob.id}:${widget.sectionQuery ?? ''}:${widget.sectionRange ? `${widget.sectionRange.startTime}-${widget.sectionRange.endTime}` : ''}`}
         apiBaseUrl={apiBaseUrl}
         job={matchedJob}
         initialPlaybackRate={widget.playbackRate}

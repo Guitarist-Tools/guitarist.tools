@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import { showAppToast } from '../ui/AppToast';
-import { Button, Card, SegmentedControl } from '../ui/Primitives';
+import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import styles from '../../pages/SettingsPage.module.css';
 
 interface McpStatus {
@@ -35,6 +35,9 @@ async function getStatus(command: string, args?: Record<string, unknown>) {
 
 export function McpSettingsCard() {
   const { t } = useI18n();
+  const titleId = useId();
+  const accessId = useId();
+  const tokenId = useId();
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [client, setClient] = useState<Client>('codex');
   const [visible, setVisible] = useState(false);
@@ -76,14 +79,21 @@ export function McpSettingsCard() {
   }
 
   const command = status ? setupCommand(client, status.url) : '';
-  const token = status?.token;
+  const token = status?.enabled ? status.token : null;
   const problem = error || status?.error;
   return (
     <Card className={styles.section}>
       <div className={styles.rowBetween}>
         <div>
-          <h3 id="mcp-server" className={styles.sectionTitle}>{t('mcp.title')}</h3>
-          <p id="mcp-access" className={styles.sectionSub}>{t('mcp.access')}</p>
+          <div className={styles.mcpTitleRow}>
+            <h3 id={titleId} className={styles.sectionTitle}>{t('mcp.title')}</h3>
+            {status && (
+              <Badge tone={status.running ? 'success' : status.enabled ? 'danger' : 'neutral'}>
+                {status.running ? t('common.on') : t('common.off')}
+              </Badge>
+            )}
+          </div>
+          <p id={accessId} className={styles.sectionSub}>{t('mcp.access')}</p>
         </div>
         {status && (
           <label className={styles.toggleControl}>
@@ -91,20 +101,20 @@ export function McpSettingsCard() {
               type="button"
               role="switch"
               aria-checked={status.enabled}
-              aria-labelledby="mcp-server"
-              aria-describedby="mcp-access"
+              aria-labelledby={titleId}
+              aria-describedby={accessId}
               disabled={busy}
               className={`${styles.switchBtn} ${status.enabled ? styles.switchBtnOn : ''}`}
               onClick={() => void update('desktop_mcp_set_enabled', { enabled: !status.enabled })}
             >
-              <span className={styles.switchThumb} />
+              <span className={styles.switchThumb} aria-hidden="true" />
             </button>
-            {status.enabled ? t('common.on') : t('common.off')}
+            <span aria-hidden="true">{status.enabled ? t('common.on') : t('common.off')}</span>
           </label>
         )}
       </div>
       {problem && <div role="alert" className={`${styles.banner} ${styles.banner_danger}`}>{problem}</div>}
-      {!status && !problem && <p role="status">{t('common.loading')}</p>}
+      {!status && !problem && <p role="status" className={styles.sectionSub}>{t('common.loading')}</p>}
       {((!status && problem) || (status?.enabled && !status.running)) && (
         <div>
           <Button disabled={busy} onClick={() => void (status
@@ -112,27 +122,44 @@ export function McpSettingsCard() {
             : update('desktop_mcp_status'))}>{t('common.retry')}</Button>
         </div>
       )}
-      {status && <code className={styles.mcpUrl}>{status.url}</code>}
+      {status?.enabled && <code className={styles.mcpUrl}>{status.url}</code>}
       {token && (
         <div className={styles.apiKeyField}>
-          <label htmlFor="mcp-token" className={styles.apiKeyLabel}>{t('mcp.token')}</label>
+          <label htmlFor={tokenId} className={styles.apiKeyLabel}>{t('mcp.token')}</label>
           <div className={styles.apiKeyRow}>
             <input
-              id="mcp-token"
+              id={tokenId}
               readOnly
               type={visible ? 'text' : 'password'}
               value={token}
-              className={styles.apiKeyInput}
+              className={`${styles.apiKeyInput} mono-tabular`}
               autoComplete="off"
               spellCheck={false}
             />
-            <Button size="sm" aria-pressed={visible} onClick={() => setVisible(!visible)}>
+            <Button
+              size="sm"
+              icon={visible ? 'visibility_off' : 'visibility'}
+              aria-pressed={visible}
+              aria-label={`${visible ? t('common.hide') : t('common.show')} ${t('mcp.token')}`}
+              onClick={() => setVisible(!visible)}
+            >
               {visible ? t('common.hide') : t('common.show')}
             </Button>
-            <Button size="sm" icon="content_copy" onClick={() => void copy(token)}>
+            <Button
+              size="sm"
+              icon="content_copy"
+              aria-label={`${t('mcp.copy')} ${t('mcp.token')}`}
+              onClick={() => void copy(token)}
+            >
               {t('mcp.copy')}
             </Button>
-            <Button size="sm" icon="key_off" disabled={busy} onClick={() => void update('desktop_mcp_rotate_token')}>
+            <Button
+              size="sm"
+              variant="danger"
+              icon="key_off"
+              disabled={busy}
+              onClick={() => void update('desktop_mcp_rotate_token')}
+            >
               {t('mcp.revoke')}
             </Button>
           </div>
@@ -140,7 +167,7 @@ export function McpSettingsCard() {
       )}
       {status?.running && (
         <div className={styles.monitorBox}>
-          <div className={styles.rowBetween}>
+          <div className={styles.mcpCommandHeader}>
             <SegmentedControl<Client> options={clients} value={client} onChange={setClient} ariaLabel={t('mcp.client')} />
             <Button size="sm" icon="content_copy" onClick={() => void copy(command)}>{t('mcp.copyCommand')}</Button>
           </div>

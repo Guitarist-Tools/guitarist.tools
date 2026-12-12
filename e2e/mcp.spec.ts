@@ -87,10 +87,14 @@ test('MCP setup keeps tokens out of commands and metronome updates persist atomi
   const toggle = page.getByRole('switch', { name: 'Local MCP server' });
   await expect(toggle).not.toBeChecked();
   await toggle.click();
-  const token = page.getByLabel('Connection token');
+  const token = page.getByLabel('Connection token', { exact: true });
   await expect(token).toHaveAttribute('type', 'password');
   const original = await token.inputValue();
   expect(original).toBeTruthy();
+  await page.getByRole('button', { name: 'Show Connection token' }).click();
+  await expect(token).toHaveAttribute('type', 'text');
+  await page.getByRole('button', { name: 'Hide Connection token' }).click();
+  await expect(token).toHaveAttribute('type', 'password');
   await expect(page.getByText(/^codex mcp add/)).toContainText('GUITARIST_MCP_TOKEN');
   for (const client of ['Claude Code', 'Gemini CLI']) {
     await page.getByText(client, { exact: true }).click();

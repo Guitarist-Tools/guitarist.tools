@@ -1408,6 +1408,26 @@ impl LiveRigEngine {
         self.inner.meters.recorder.status()
     }
 
+    /// Enables a real-time stereo wet PCM tap off the active live rig for desktop recording.
+    pub fn enable_wet_tap(&self) -> Result<(Arc<SampleRing>, u32, u32), String> {
+        let st = self.inner.snapshot_status();
+        if !st.running || st.sample_rate == 0 {
+            return Err(
+                "Start Play Live in Rig Builder before recording from the Live Rig.".to_string(),
+            );
+        }
+        if self.inner.meters.meter_only.load(Ordering::Acquire) {
+            return Err("Live rig is currently in silent meter-only mode.".to_string());
+        }
+        let ring = self.inner.meters.recorder.enable_wet_tap();
+        Ok((ring, st.sample_rate, st.buffer_frames.max(64)))
+    }
+
+    /// Disables the real-time stereo wet PCM tap.
+    pub fn disable_wet_tap(&self) {
+        self.inner.meters.recorder.disable_wet_tap();
+    }
+
     pub fn status(&self) -> LiveRigStatus {
         let s = self.inner.snapshot_status();
         if s.running

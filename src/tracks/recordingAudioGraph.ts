@@ -1,4 +1,5 @@
 import { createNativeGuitarBridgeNode } from './nativeGuitarBridgeWorklet';
+import { createStereoWavCaptureNode } from './wavCaptureWorklet';
 import { resolveChannelIndices, type RecordingChannelMode } from './recordingUtils';
 import { clampSyncCompensationMs } from './recordingSyncCalibration';
 
@@ -16,6 +17,8 @@ export interface PlayAlongAudioGraphOptions {
   readonly createMeterContext?: () => AudioContext;
   /** Optional AudioWorklet bridge factory for unit testing native PCM mode. */
   readonly createNativeBridgeNode?: (ctx: AudioContext) => Promise<AudioWorkletNode | null>;
+  /** Optional AudioWorklet WAV capture factory for unit testing audio-only WAV capture. */
+  readonly createWavCaptureNode?: (ctx: AudioContext) => Promise<AudioWorkletNode | null>;
 }
 
 export interface PlayAlongLoudnessSnapshot {
@@ -60,6 +63,12 @@ interface GuitarMeterNodes {
   readonly guitarAnalyser: AnalyserNode;
   readonly silentSink: GainNode;
   readonly buffer: Float32Array<ArrayBuffer>;
+}
+
+interface WavCaptureBranch {
+  readonly node: AudioWorkletNode;
+  readonly silentSink: GainNode;
+  flushResolver: (() => void) | null;
 }
 
 const ANALYSER_FFT_SIZE = 512;
@@ -128,11 +137,13 @@ export class PlayAlongAudioGraph {
   private readonly mixOutputBus: GainNode;
   private readonly createMeterContextFactory?: () => AudioContext;
   private readonly createNativeBridgeFactory: (ctx: AudioContext) => Promise<AudioWorkletNode | null>;
+  private readonly createWavCaptureFactory: (ctx: AudioContext) => Promise<AudioWorkletNode | null>;
   private readonly backingAnalyser: AnalyserNode;
   private readonly backingBuffer: Float32Array<ArrayBuffer>;
 
   private guitarStream: MediaStream | null = null;
   private guitarMeter: GuitarMeterNodes | null = null;
+  private wavCapture: WavCaptureBranch | null = null;
   private hasNativeInput = false;
   private nativeGuitarPeak = 0;
   private nativeGuitarRms = 0;
@@ -157,6 +168,7 @@ export class PlayAlongAudioGraph {
     this.mixOutputBus = mixOutputBus;
     this.createMeterContextFactory = options.createMeterContext;
     this.createNativeBridgeFactory = options.createNativeBridgeNode ?? createNativeGuitarBridgeNode;
+    this.createWavCaptureFactory = options.createWavCaptureNode ?? createStereoWavCaptureNode;
     this.currentChannelMode = options.channelMode;
     this.currentGuitarGain = Math.max(0, Math.min(2, options.guitarGain));
     this.currentBackingGain = Math.max(0, Math.min(2, options.backingGain));
@@ -332,8 +344,88 @@ export class PlayAlongAudioGraph {
     return branch.recordDestination.stream;
   }
 
+  /**
+   * Starts lossless 24-bit stereo PCM capture tapped directly off the post-limiter recording bus
+   * (preserving exact guitar/backing gain balance and `backingSyncDelayNode` latency alignment).
+   * Pass `onBranchReady` to prime native PCM streaming BEFORE connecting the WAV capture node
+   * so zero pre-prime backing-track lead-in leaks into the WAV file.
+   */
+  public async startWavCaptureAsync(
+    onPcmChunk: (bytes: Uint8Array) => void,
+    onBranchReady?: () => Promise<void>,
+  ): Promise<void> {
+    await this.prepareRecordingStreamAsync();
+    const branch = this.recordingBranch;
+    if (!branch) {
+      throw new Error('Recording audio mixer failed to initialize.');
+    }
+    this.teardownWavCapture();
+
+    if (onBranchReady) {
+      await onBranchReady();
+    }
+
+    const node = await this.createWavCaptureFactory(this.ctx);
+    if (!node) {
+      throw new Error('AudioWorklet WAV capture is unavailable in this runtime.');
+    }
+    if (this.disposed || this.recordingBranch !== branch) {
+      safeDisconnect(node);
+      throw new Error('Recording graph closed before WAV capture could start.');
+    }
+
+    const silentSink = this.ctx.createGain();
+    silentSink.gain.value = 0;
+
+    const capture: WavCaptureBranch = {
+      node,
+      silentSink,
+      flushResolver: null,
+    };
+
+    node.port.onmessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; buffer?: ArrayBuffer } | null;
+      if (!msg) return;
+      if (msg.type === 'chunk' && msg.buffer instanceof ArrayBuffer) {
+        onPcmChunk(new Uint8Array(msg.buffer));
+      } else if (msg.type === 'flushed') {
+        capture.flushResolver?.();
+        capture.flushResolver = null;
+      }
+    };
+
+    branch.safetyLimiter.connect(node);
+    node.connect(silentSink);
+    silentSink.connect(this.ctx.destination);
+    this.wavCapture = capture;
+  }
+
+  /** Flushes any remaining PCM samples from the WAV capture worklet and detaches it cleanly. */
+  public async flushAndStopWavCapture(): Promise<void> {
+    const capture = this.wavCapture;
+    if (!capture) return;
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        globalThis.clearTimeout(timerId);
+        resolve();
+      };
+      const timerId = globalThis.setTimeout(done, 350);
+      capture.flushResolver = done;
+      try {
+        capture.node.port.postMessage({ type: 'flush' });
+      } catch {
+        done();
+      }
+    });
+    this.teardownWavCapture();
+  }
+
   /** Detaches the recording pipeline from the live song AudioContext once recording stops. */
   public releaseRecordingBranch(): void {
+    this.teardownWavCapture();
     this.isRecordingActive = false;
     if (!this.currentMonitorGuitar) {
       this.teardownRecordingBranch();
@@ -666,7 +758,25 @@ export class PlayAlongAudioGraph {
     return this.recordingBranch;
   }
 
+  private teardownWavCapture(): void {
+    const capture = this.wavCapture;
+    if (!capture) return;
+    this.wavCapture = null;
+    capture.flushResolver?.();
+    capture.flushResolver = null;
+    try {
+      capture.node.port.postMessage({ type: 'dispose' });
+    } catch {
+      // Already closed.
+    }
+    capture.node.port.onmessage = null;
+    safeDisconnect(this.recordingBranch?.safetyLimiter, capture.node);
+    safeDisconnect(capture.node);
+    safeDisconnect(capture.silentSink);
+  }
+
   private teardownRecordingBranch(): void {
+    this.teardownWavCapture();
     const branch = this.recordingBranch;
     this.nativeBridgePrimed = false;
     this.resolvePrimedWaiters(false);

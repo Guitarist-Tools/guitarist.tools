@@ -1,4 +1,8 @@
 export type RecordingChannelMode = 'ch1-2' | 'ch1-mono' | 'ch2-mono' | 'ch3-4';
+export type RecordingMediaMode = 'video' | 'audio';
+
+/** Virtual device ID tapping processed stereo output directly from Rust `LiveRigEngine`. */
+export const LIVE_RIG_CAPTURE_DEVICE_ID = '__live_rig__';
 
 export interface RecordingChannelOption {
   readonly value: RecordingChannelMode;
@@ -120,7 +124,7 @@ function pad2(value: number): string {
 
 export function buildRecordingFilename(
   songTitle: string,
-  extension: 'mp4' | 'webm',
+  extension: 'mp4' | 'webm' | 'wav',
   now: Date = new Date(),
 ): string {
   const cleanedTitle = songTitle
@@ -250,6 +254,7 @@ export interface SavedRecorderDevicePrefs {
   readonly cameraLabel: string;
   readonly audioId: string;
   readonly audioLabel: string;
+  readonly recordingMode?: RecordingMediaMode;
 }
 
 const EMPTY_RECORDER_DEVICE_PREFS: SavedRecorderDevicePrefs = {
@@ -273,6 +278,10 @@ export function loadSavedRecorderDevicePrefs(): SavedRecorderDevicePrefs {
       cameraLabel: typeof parsed.cameraLabel === 'string' ? parsed.cameraLabel : '',
       audioId: typeof parsed.audioId === 'string' ? parsed.audioId : '',
       audioLabel: typeof parsed.audioLabel === 'string' ? parsed.audioLabel : '',
+      recordingMode:
+        parsed.recordingMode === 'audio' || parsed.recordingMode === 'video'
+          ? parsed.recordingMode
+          : undefined,
     };
   } catch {
     return EMPTY_RECORDER_DEVICE_PREFS;
@@ -289,6 +298,7 @@ export function saveRecorderDevicePrefs(patch: Partial<SavedRecorderDevicePrefs>
       cameraLabel: patch.cameraLabel ?? prev.cameraLabel,
       audioId: patch.audioId ?? prev.audioId,
       audioLabel: patch.audioLabel ?? prev.audioLabel,
+      recordingMode: patch.recordingMode ?? prev.recordingMode,
     };
     window.localStorage.setItem(RECORDER_DEVICES_STORAGE_KEY, JSON.stringify(next));
   } catch {

@@ -1,15 +1,20 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::thread;
+use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{Receiver, Sender, bounded};
+use rig_core::rig::engine::LiveRigEngine;
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
 use crate::audio::devices::{buffer_fallback_candidates, resolve_stream_spec, select_device};
 use crate::audio::hal::device_nominal_sample_rate;
+
+/// Virtual device identifier representing the processed stereo output of `LiveRigEngine`.
+pub const LIVE_RIG_CAPTURE_DEVICE_ID: &str = "__live_rig__";
 
 /// Binary packet header layout (16 bytes, little-endian):
 /// - [0..4]   u32 magic (`0x4754_4132` = "GTA2")
@@ -67,6 +72,7 @@ enum CaptureCommand {
     Start {
         device_name: Option<String>,
         channel_mode: RecordingChannelMode,
+        live_rig: Arc<LiveRigEngine>,
         on_packet: Channel<InvokeResponseBody>,
         reply: Sender<Result<PlayAlongCaptureInfo, String>>,
     },
@@ -75,9 +81,35 @@ enum CaptureCommand {
     },
 }
 
+enum CaptureSource {
+    Cpal { _stream: Stream },
+    LiveRig(Arc<LiveRigEngine>),
+}
+
+impl Drop for CaptureSource {
+    fn drop(&mut self) {
+        if let Self::LiveRig(engine) = self {
+            engine.disable_wet_tap();
+        }
+    }
+}
+
 struct RunningCapture {
-    _stream: Stream,
     stop_forwarder: Arc<AtomicBool>,
+    reader_handle: Option<thread::JoinHandle<()>>,
+    source: CaptureSource,
+}
+
+impl RunningCapture {
+    /// Stops background threads and joins the SPSC ring consumer BEFORE dropping `CaptureSource`
+    /// (which calls `live_rig.disable_wet_tap()` and drains the ring), preserving single-consumer safety.
+    fn stop_and_join(mut self) {
+        self.stop_forwarder.store(true, Ordering::Release);
+        if let Some(handle) = self.reader_handle.take() {
+            let _ = handle.join();
+        }
+        drop(self.source);
+    }
 }
 
 struct CaptureSharedState {
@@ -115,6 +147,7 @@ impl PlayAlongAudioCapture {
         &self,
         device_name: Option<String>,
         channel_mode: &str,
+        live_rig: Arc<LiveRigEngine>,
         on_packet: Channel<InvokeResponseBody>,
     ) -> Result<PlayAlongCaptureInfo, String> {
         let mode = RecordingChannelMode::from_str(channel_mode);
@@ -126,6 +159,7 @@ impl PlayAlongAudioCapture {
             .send(CaptureCommand::Start {
                 device_name,
                 channel_mode: mode,
+                live_rig,
                 on_packet,
                 reply: reply_tx,
             })
@@ -166,24 +200,30 @@ fn run_capture_owner_loop(cmd_rx: Receiver<CaptureCommand>, shared: Arc<CaptureS
         match cmd {
             CaptureCommand::Stop { reply } => {
                 if let Some(prev) = active.take() {
-                    prev.stop_forwarder.store(true, Ordering::Relaxed);
+                    prev.stop_and_join();
                 }
                 let _ = reply.send(());
             }
             CaptureCommand::Start {
                 device_name,
                 channel_mode,
+                live_rig,
                 on_packet,
                 reply,
             } => {
                 if let Some(prev) = active.take() {
-                    prev.stop_forwarder.store(true, Ordering::Relaxed);
+                    prev.stop_and_join();
                 }
+                shared.streaming_pcm.store(false, Ordering::Relaxed);
                 shared
                     .channel_mode
                     .store(channel_mode as u8, Ordering::Relaxed);
-                match open_input_only_stream(device_name.as_deref(), Arc::clone(&shared), on_packet)
-                {
+                let result = if device_name.as_deref() == Some(LIVE_RIG_CAPTURE_DEVICE_ID) {
+                    open_live_rig_wet_tap(live_rig, Arc::clone(&shared), on_packet)
+                } else {
+                    open_input_only_stream(device_name.as_deref(), Arc::clone(&shared), on_packet)
+                };
+                match result {
                     Ok((running, info)) => {
                         active = Some(running);
                         let _ = reply.send(Ok(info));
@@ -197,7 +237,7 @@ fn run_capture_owner_loop(cmd_rx: Receiver<CaptureCommand>, shared: Arc<CaptureS
     }
 
     if let Some(prev) = active.take() {
-        prev.stop_forwarder.store(true, Ordering::Relaxed);
+        prev.stop_and_join();
     }
 }
 
@@ -366,7 +406,7 @@ fn open_input_only_stream(
 
     thread::spawn(move || {
         while !forwarder_stop.load(Ordering::Relaxed) {
-            match pkt_rx.recv_timeout(std::time::Duration::from_millis(120)) {
+            match pkt_rx.recv_timeout(Duration::from_millis(120)) {
                 Ok(packet) => {
                     if on_packet.send(InvokeResponseBody::Raw(packet)).is_err() {
                         break;
@@ -424,8 +464,76 @@ fn open_input_only_stream(
     };
     Ok((
         RunningCapture {
-            _stream: stream,
             stop_forwarder,
+            reader_handle: None,
+            source: CaptureSource::Cpal { _stream: stream },
+        },
+        info,
+    ))
+}
+
+fn open_live_rig_wet_tap(
+    live_rig: Arc<LiveRigEngine>,
+    shared: Arc<CaptureSharedState>,
+    on_packet: Channel<InvokeResponseBody>,
+) -> Result<(RunningCapture, PlayAlongCaptureInfo), String> {
+    let (ring, sample_rate, buffer_frames) = live_rig.enable_wet_tap()?;
+    shared
+        .channel_mode
+        .store(RecordingChannelMode::Ch12 as u8, Ordering::Relaxed);
+
+    let (pkt_tx, pkt_rx) = bounded::<Vec<u8>>(64);
+    let stop_forwarder = Arc::new(AtomicBool::new(false));
+    let forwarder_stop = Arc::clone(&stop_forwarder);
+    thread::spawn(move || {
+        while let Ok(pkt) = pkt_rx.recv() {
+            if forwarder_stop.load(Ordering::Acquire) {
+                break;
+            }
+            if on_packet.send(InvokeResponseBody::Raw(pkt)).is_err() {
+                break;
+            }
+        }
+    });
+
+    let reader_stop = Arc::clone(&stop_forwarder);
+    let reader_handle = thread::spawn(move || {
+        let mut acc = InputAccumulator::new(sample_rate, 2, shared, pkt_tx);
+        let mut batch = Vec::<f32>::with_capacity(1024);
+        while !reader_stop.load(Ordering::Acquire) {
+            batch.clear();
+            while batch.len() < 1024 {
+                if ring.len() < 2 {
+                    break;
+                }
+                let Some(l) = ring.pop() else {
+                    break;
+                };
+                let Some(r) = ring.pop() else {
+                    break;
+                };
+                batch.push(l);
+                batch.push(r);
+            }
+            if batch.is_empty() {
+                thread::sleep(Duration::from_millis(4));
+            } else {
+                acc.process_interleaved_f32(&batch);
+            }
+        }
+    });
+
+    let info = PlayAlongCaptureInfo {
+        device_name: LIVE_RIG_CAPTURE_DEVICE_ID.to_string(),
+        channels: 2,
+        sample_rate,
+        buffer_frames,
+    };
+    Ok((
+        RunningCapture {
+            stop_forwarder,
+            reader_handle: Some(reader_handle),
+            source: CaptureSource::LiveRig(live_rig),
         },
         info,
     ))

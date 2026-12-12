@@ -1,13 +1,14 @@
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{BufWriter, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
-const ALLOWED_VIDEO_EXTENSIONS: &[&str] = &["mp4", "webm", "mov", "mkv"];
+const ALLOWED_VIDEO_EXTENSIONS: &[&str] = &["mp4", "webm", "mov", "mkv", "wav"];
+const WAV_HEADER_LEN: u64 = 44;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,7 +131,16 @@ impl VideoRecordingManager {
 
         if active.bytes_written == 0 {
             let _ = fs::remove_file(&active.part_path);
-            return Err("No video data was captured before stopping.".to_string());
+            return Err("No recording data was captured before stopping.".to_string());
+        }
+
+        if active
+            .final_path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
+        {
+            patch_wav_chunk_sizes(&active.part_path, active.bytes_written)?;
         }
 
         fs::rename(&active.part_path, &active.final_path).map_err(|e| {
@@ -233,6 +243,26 @@ pub fn resolve_unique_video_path(dir: &Path, filename: &str) -> PathBuf {
     dir.join(format!("{stem}-{}.{ext}", std::process::id()))
 }
 
+fn patch_wav_chunk_sizes(part_path: &Path, total_bytes: u64) -> Result<(), String> {
+    if total_bytes <= WAV_HEADER_LEN {
+        let _ = fs::remove_file(part_path);
+        return Err("No audio samples were captured before stopping.".to_string());
+    }
+    let riff_size = u32::try_from(total_bytes - 8).unwrap_or(u32::MAX);
+    let data_size = u32::try_from(total_bytes - WAV_HEADER_LEN).unwrap_or(u32::MAX);
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(part_path)
+        .map_err(|e| format!("Failed opening WAV recording to finalize header: {e}"))?;
+    file.seek(SeekFrom::Start(4))
+        .and_then(|_| file.write_all(&riff_size.to_le_bytes()))
+        .and_then(|()| file.seek(SeekFrom::Start(40)))
+        .and_then(|_| file.write_all(&data_size.to_le_bytes()))
+        .and_then(|()| file.flush())
+        .map_err(|e| format!("Failed finalizing WAV header sizes: {e}"))
+}
+
 fn build_part_path(final_path: &Path) -> PathBuf {
     let mut name = final_path.file_name().map_or_else(
         || "guitar-session.mp4".into(),
@@ -263,6 +293,7 @@ mod tests {
             "Seek - Destroy -2026-11-30.mp4"
         );
         assert_eq!(sanitize_video_filename("my-take.webm"), "my-take.webm");
+        assert_eq!(sanitize_video_filename("my-take.wav"), "my-take.wav");
         assert_eq!(sanitize_video_filename("bad.exe"), "bad.mp4");
         assert_eq!(sanitize_video_filename("..."), "guitar-session.mp4");
     }
@@ -301,6 +332,36 @@ mod tests {
         assert!(s2.target_path.ends_with("Run To The Hills (2).mp4"));
         mgr.cancel_session(&s2.session_id);
         assert!(!Path::new(&s2.target_path).exists());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finalizes_wav_recordings_with_exact_riff_and_data_sizes() {
+        let dir = std::env::temp_dir().join(format!(
+            "guitarist-tools-wav-rec-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let mgr = VideoRecordingManager::new();
+
+        let session = mgr.begin_session(&dir, "5150 Lead Jam.wav").expect("begin");
+        let mut header = [0u8; 44];
+        header[0..4].copy_from_slice(b"RIFF");
+        header[8..12].copy_from_slice(b"WAVE");
+        header[12..16].copy_from_slice(b"fmt ");
+        header[36..40].copy_from_slice(b"data");
+        mgr.append_chunk(&session.session_id, &header)
+            .expect("header");
+        let pcm = vec![0x42u8; 96];
+        mgr.append_chunk(&session.session_id, &pcm).expect("pcm");
+
+        let saved = mgr.finish_session(&session.session_id).expect("finish");
+        assert_eq!(saved.bytes_written, 140);
+        let bytes = fs::read(&saved.saved_path).expect("read wav");
+        assert_eq!(bytes.len(), 140);
+        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 132);
+        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), 96);
 
         let _ = fs::remove_dir_all(&dir);
     }

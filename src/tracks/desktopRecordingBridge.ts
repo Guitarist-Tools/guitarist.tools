@@ -1,10 +1,13 @@
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 
+export type RecordingMediaKind = 'video' | 'audio';
+
 export interface SavedVideoRecording {
   readonly path: string;
   readonly fileName: string;
   readonly bytesWritten: number;
   readonly savedToMovies: boolean;
+  readonly mediaKind?: RecordingMediaKind;
 }
 
 interface BeginRecordingResponse {
@@ -53,6 +56,13 @@ export async function getDesktopMoviesDir(): Promise<string | null> {
   return invoke<string>('get_movies_directory');
 }
 
+/** Returns the OS Music/Audio directory path in Desktop mode, or null in web mode. */
+export async function getDesktopMusicDir(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const invoke = await getInvoke();
+  return invoke<string>('get_music_directory');
+}
+
 /** Reveals a saved recording in Finder / Explorer / file manager on desktop. */
 export async function revealSavedVideo(path: string): Promise<void> {
   if (!isTauriRuntime() || !path) return;
@@ -79,17 +89,19 @@ function triggerBrowserDownload(blob: Blob, fileName: string): void {
 
 /**
  * Opens a streaming recording sink:
- * - On Tauri Desktop: streams raw binary chunks directly into the user's Movies folder.
+ * - On Tauri Desktop: streams raw binary chunks directly into the user's Movies (video) or Music (audio) folder.
  * - In Web Browser: collects chunks and triggers an automatic download on stop.
  */
 export async function openRecordingSink(
   fileName: string,
   mimeType: string,
+  mediaKind: RecordingMediaKind = 'video',
 ): Promise<RecordingSink> {
   if (isTauriRuntime()) {
     const invoke = await getInvoke();
     const started = await invoke<BeginRecordingResponse>('begin_video_recording', {
       filename: fileName,
+      mediaKind,
     });
 
     return {
@@ -110,6 +122,7 @@ export async function openRecordingSink(
           fileName: extractBasename(saved.savedPath, fileName),
           bytesWritten: saved.bytesWritten,
           savedToMovies: true,
+          mediaKind,
         };
       },
       cancel: async () => {
@@ -125,13 +138,26 @@ export async function openRecordingSink(
       if (chunk.size > 0) chunks.push(chunk);
     },
     finish: async () => {
-      const fullBlob = new Blob(chunks, { type: mimeType || 'video/mp4' });
+      let fullBlob = new Blob(chunks, {
+        type: mimeType || (mediaKind === 'audio' ? 'audio/wav' : 'video/mp4'),
+      });
+      if (mediaKind === 'audio' && fileName.toLowerCase().endsWith('.wav')) {
+        if (fullBlob.size <= 44) {
+          throw new Error('No audio samples were captured before stopping.');
+        }
+        const bytes = new Uint8Array(await fullBlob.arrayBuffer());
+        const view = new DataView(bytes.buffer);
+        view.setUint32(4, bytes.byteLength - 8, true);
+        view.setUint32(40, bytes.byteLength - 44, true);
+        fullBlob = new Blob([bytes], { type: 'audio/wav' });
+      }
       triggerBrowserDownload(fullBlob, fileName);
       return {
         path: fileName,
         fileName,
         bytesWritten: fullBlob.size,
         savedToMovies: false,
+        mediaKind,
       };
     },
     cancel: async () => {

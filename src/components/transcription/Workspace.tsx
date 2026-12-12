@@ -134,7 +134,7 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
   useEffect(() => { if (!playing) checkpoint.current(); }, [playing, position]);
 
   const patch = (change: Partial<Transcription>) => write({...project, position: Math.min(position, duration), ...change});
-  const update = useCallback((change: Partial<Passage>) => {
+  const update = useCallback((change: Partial<Passage>, transport?: Pick<Transcription, 'loop' | 'position'>) => {
     const next = {...passage, ...change};
     if (!validAnchors(next)) {
       // Reposition a passage as a unit when a drag moves it beyond an anchor.
@@ -146,13 +146,15 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
       }
       next.anchors = anchors;
     }
-    write({...project, passages: passages.map((item,i) => i === active ? next : item)});
+    write({...project, ...transport, passages: passages.map((item,i) => i === active ? next : item)});
   }, [project, passage, active, passages, start, end, write]);
-  const range = (a: number, b: number) => {
+  const range = (a: number, b: number, newSelection = false) => {
     const from = Math.max(0, a), to = Math.min(duration, b);
     if (to - from < 0.25 - 1e-8 || !Number.isFinite(to-from)) return;
-    update({start:from, end:to, complete:false});
-    if (position < from || position >= to) seek(from);
+    const target = position < from || position >= to ? from : position;
+    update({start:from, end:to, complete:passage.complete && from === start && to === end},
+      {loop:newSelection || loop, position:target});
+    if (target !== position) seek(target);
   };
   const choose = (index: number, items = passages) => {
     pause();

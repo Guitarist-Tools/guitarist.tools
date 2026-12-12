@@ -399,11 +399,15 @@ for (const theme of ['light', 'dark'] as const) {
     await gotoAppRoute(page, library);
     await importWav(page);
     const wave = waveform(page);
+    const loop = page.getByRole('checkbox',{name:'Loop'});
+    await wave.press('End');
+    await expect(loop).not.toBeChecked();
     const box = (await wave.boundingBox())!;
     await page.mouse.move(box.x + box.width/4, box.y + box.height/2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width/2, box.y + box.height/2);
     await page.mouse.up();
+    await expect(loop).toBeChecked();
     await expect.poll(async () => Number(await page.getByLabel('Start (s)').first().inputValue())).toBeCloseTo(2,1);
     await button(page,'Zoom to selection').click();
     for (const [width,height] of [[1280,820],[390,844],[844,390]] as const) {

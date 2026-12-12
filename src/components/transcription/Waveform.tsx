@@ -13,7 +13,7 @@ interface Props extends Range {
   duration?: number;
   position: number;
   onSeek: (time: number) => void;
-  onRange: (start: number, end: number) => void;
+  onRange: (start: number, end: number, newSelection?: boolean) => void;
   anchors?: readonly number[];
   rows: Location[];
   jump: (row: Location) => void;
@@ -124,7 +124,10 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
       onPointerUp={e => {
         if (!e.isPrimary || !drag.current) return;
         const range = selection(e);
-        if (range && (range.start !== start || range.end !== end)) onRange(range.start, range.end);
+        const newSelection = drag.current.target === 'seek';
+        if (range && (newSelection || range.start !== start || range.end !== end)) {
+          onRange(range.start, range.end, newSelection);
+        }
         if (!range && drag.current.target === 'seek') onSeek(timeAt(e));
         drag.current = null;
         setPreview(undefined);

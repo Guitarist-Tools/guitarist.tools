@@ -640,12 +640,7 @@ fn handle_merge(
 
     let merge_result = storage.with_document_lock(
         || -> Result<(Value, Value, super::merge::SyncMergeSummary), String> {
-            let local_practice = storage
-                .read_document("practice")
-                .ok()
-                .flatten()
-                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                .unwrap_or(Value::Null);
+            let local_practice = storage.read_practice()?.unwrap_or(Value::Null);
             let local_tabs = storage
                 .read_document("tab-library")
                 .ok()

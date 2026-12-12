@@ -1741,12 +1741,130 @@ fn open_system_browser(url: &str) -> Result<(), String> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        std::process::Command::new("xdg-open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("Could not open browser: {e}"))?;
-        Ok(())
+        open_linux_browser(url)
     }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn open_linux_browser(url: &str) -> Result<(), String> {
+    const REMOVE_KEYS: &[&str] = &[
+        "APPDIR",
+        "APPIMAGE",
+        "ARGV0",
+        "OWD",
+        "QT_PLUGIN_PATH",
+        "QT_QPA_PLATFORM_PLUGIN_PATH",
+        "QML2_IMPORT_PATH",
+        "GTK_PATH",
+        "GTK_IM_MODULE_FILE",
+        "GTK_EXE_PREFIX",
+        "GTK_DATA_PREFIX",
+        "GDK_PIXBUF_MODULE_FILE",
+        "GDK_PIXBUF_MODULEDIR",
+        "GIO_MODULE_DIR",
+        "GIO_EXTRA_MODULES",
+        "GSETTINGS_SCHEMA_DIR",
+        "GST_PLUGIN_PATH",
+        "GST_PLUGIN_PATH_1_0",
+        "GST_PLUGIN_SYSTEM_PATH",
+        "GST_PLUGIN_SYSTEM_PATH_1_0",
+        "GST_PLUGIN_SCANNER",
+        "GST_PLUGIN_SCANNER_1_0",
+        "GST_REGISTRY",
+        "GST_REGISTRY_1_0",
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "PERLLIB",
+        "PERL5LIB",
+        "WEBKIT_DISABLE_DMABUF_RENDERER",
+    ];
+    const PATH_LIST_KEYS: &[&str] = &[
+        "LD_LIBRARY_PATH",
+        "LD_PRELOAD",
+        "PATH",
+        "XDG_DATA_DIRS",
+        "XDG_CONFIG_DIRS",
+    ];
+
+    let appdir = std::env::var("APPDIR")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
+    let sanitized_env = appdir.as_deref().map(|dir| {
+        let norm = dir.trim_end_matches('/');
+        std::env::vars()
+            .filter_map(|(k, v)| {
+                if REMOVE_KEYS.contains(&k.as_str()) {
+                    return None;
+                }
+                if PATH_LIST_KEYS.contains(&k.as_str()) {
+                    let kept: Vec<&str> = v
+                        .split(':')
+                        .filter(|seg| {
+                            let s = seg.trim();
+                            !s.is_empty()
+                                && s != norm
+                                && !s.strip_prefix(norm).is_some_and(|r| r.starts_with('/'))
+                        })
+                        .collect();
+                    return if kept.is_empty() {
+                        None
+                    } else {
+                        Some((k, kept.join(":")))
+                    };
+                }
+                Some((k, v))
+            })
+            .collect::<Vec<_>>()
+    });
+    let host_cwd = appdir.as_ref().and_then(|_| {
+        ["OWD", "HOME"]
+            .into_iter()
+            .filter_map(|key| std::env::var(key).ok())
+            .map(|s| PathBuf::from(s.trim()))
+            .find(|p| !p.as_os_str().is_empty() && p.is_dir())
+    });
+
+    let openers: [(&str, &[&str]); 2] = [("xdg-open", &[]), ("gio", &["open"])];
+    let mut last_error = String::new();
+    for (program, prefix) in openers {
+        let mut cmd = std::process::Command::new(program);
+        cmd.args(prefix).arg(url);
+        if let Some(ref env) = sanitized_env {
+            cmd.env_clear().envs(env.iter().map(|(k, v)| (k, v)));
+        }
+        if let Some(ref cwd) = host_cwd {
+            cmd.current_dir(cwd);
+        }
+        match cmd.spawn() {
+            Ok(mut child) => {
+                for _ in 0..5 {
+                    match child.try_wait() {
+                        Ok(Some(status)) if status.success() => return Ok(()),
+                        Ok(Some(status)) => {
+                            last_error = format!("{program} exited with status {status}");
+                            break;
+                        }
+                        Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+                        Err(err) => {
+                            last_error = format!("Failed checking {program}: {err}");
+                            break;
+                        }
+                    }
+                }
+                if matches!(child.try_wait(), Ok(None)) {
+                    return Ok(());
+                }
+            }
+            Err(err) => {
+                last_error = format!("Could not open browser via {program}: {err}");
+            }
+        }
+    }
+    Err(if last_error.is_empty() {
+        "Could not open browser via xdg-open or gio open".to_string()
+    } else {
+        last_error
+    })
 }
 
 #[cfg(test)]

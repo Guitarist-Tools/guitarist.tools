@@ -268,6 +268,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GUITARIST_LINUX_APPIMAGE_BUILD: ${{ matrix.platform == 'ubuntu-22.04' && '1' || '' }}
+          GSTREAMER_PLUGINS_DIR: ${{ matrix.os == 'linux' && format('{0}/src-tauri/appimage-gst-plugins', github.workspace) || '' }}
         with:
           releaseId: ${{ needs.prepare-draft.outputs.release_id }}
           tagName: ${{ needs.resolve-release.outputs.tag }}

@@ -1276,11 +1276,8 @@ fn open_system_browser(url: &str) -> Result<(), String> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        std::process::Command::new("xdg-open")
-            .arg(url)
-            .spawn()
-            .map_err(|e| format!("Could not open browser: {e}"))?;
-        Ok(())
+        crate::host_env::open_linux_target(std::ffi::OsStr::new(url), true)
+            .map_err(|e| format!("Could not open browser: {e}"))
     }
 }
 

@@ -243,13 +243,17 @@ export function GuideTones({ settings, bpm = 80, workoutContext }: GuideTonesPro
       setResult(null);
       if (!canGrade.current) return;
       session.current.begin(targets[next]!, downbeatMs);
+      window.clearTimeout(closeTimer);
       closeTimer = window.setTimeout(() => {
+        closeTimer = undefined;
+        if (clock.current !== engine) return;
         setResult(session.current.close());
         setScore(session.current.metrics());
       }, GUIDE_CLOSE_MS);
     };
     engine.onStop = () => {
       window.clearTimeout(closeTimer);
+      closeTimer = undefined;
       bus.disconnect();
       backingBus.current = null;
       session.current.pause();

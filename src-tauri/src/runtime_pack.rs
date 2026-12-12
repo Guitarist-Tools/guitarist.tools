@@ -89,21 +89,19 @@ where
             .map_err(|e| format!("Failed to create download directory: {e}"))?;
     }
 
-    let tmp_path = dest_path.with_extension("download.tmp");
-    let result = stream_parts_to_temp(
+    let tmp_guard = crate::temp_file::TempFileGuard::new(dest_path.with_extension("download.tmp"));
+    let actual_hex = stream_parts_to_temp(
         &client,
         urls,
-        &tmp_path,
+        tmp_guard.path(),
         expected_sha256,
         approx_total_bytes,
         &mut on_progress,
-    );
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp_path);
-    }
-    let actual_hex = result?;
+    )?;
 
-    fs::rename(&tmp_path, dest_path).map_err(|e| format!("Failed to finalize download: {e}"))?;
+    fs::rename(tmp_guard.path(), dest_path)
+        .map_err(|e| format!("Failed to finalize download: {e}"))?;
+    tmp_guard.defuse();
     Ok(actual_hex)
 }
 
@@ -593,6 +591,27 @@ mod tests {
         server.join().expect("server thread");
         assert!(err.contains("HTTP 404"));
         assert!(!dest.exists());
+        assert!(!dest.with_extension("download.tmp").exists());
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn download_parts_verified_cleans_temp_file_when_rename_fails() {
+        let (base_url, server) =
+            spawn_mock_http_server(vec![("/p0".to_string(), 200, b"payload-ok".to_vec())]);
+        let tmp_dir =
+            std::env::temp_dir().join(format!("gt-multipart-rename-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        let dest = tmp_dir.join("model.mlxfn");
+        let blocker = dest.join("blocker");
+        fs::create_dir_all(&blocker).expect("mkdir blocker");
+        fs::write(blocker.join("keep"), b"1").expect("write blocker");
+
+        let u0 = format!("{base_url}/p0");
+        let err = download_parts_verified(&[u0.as_str()], &dest, None, 10, |_, _| {}).unwrap_err();
+
+        server.join().expect("server thread");
+        assert!(err.contains("Failed to finalize download"), "err={err}");
         assert!(!dest.with_extension("download.tmp").exists());
         let _ = fs::remove_dir_all(&tmp_dir);
     }

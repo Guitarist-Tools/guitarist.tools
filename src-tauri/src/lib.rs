@@ -35,6 +35,7 @@ mod runtime_pack;
 mod sidecars;
 mod storage;
 mod sync;
+mod temp_file;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod tone3000;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]

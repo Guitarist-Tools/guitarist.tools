@@ -180,6 +180,7 @@ export function NativeCoreAudioSync({
   const [judgments, setJudgments] = useState<HitJudgment[]>([]);
   const [lastJudgment, setLastJudgment] = useState<HitJudgment | null>(null);
   const [justLogged, setJustLogged] = useState(false);
+  const justLoggedTimerRef = useRef<number | null>(null);
 
   const [isClickVerifying, setIsClickVerifying] = useState(false);
   const [clickSamplesMs, setClickSamplesMs] = useState<number[]>([]);
@@ -625,9 +626,11 @@ export function NativeCoreAudioSync({
     setDiagCountdown(0);
     try {
       const summary = await stopRhythmDiagnostics();
+      if (!mountedRef.current) return;
       setDiagSummary(summary);
       setDiagError(null);
     } catch (err) {
+      if (!mountedRef.current) return;
       setDiagError(err instanceof Error ? err.message : String(err));
     }
   }, []);
@@ -644,9 +647,16 @@ export function NativeCoreAudioSync({
         togglePlay();
       }
       await startRhythmDiagnostics(patternId, 10);
+      if (!mountedRef.current) {
+        void stopRhythmDiagnostics().catch(() => {});
+        return;
+      }
       setDiagRecording(true);
       let remaining = 10;
       setDiagCountdown(remaining);
+      if (diagTimerRef.current !== null) {
+        window.clearInterval(diagTimerRef.current);
+      }
       diagTimerRef.current = window.setInterval(() => {
         remaining -= 1;
         if (remaining <= 0) {
@@ -656,6 +666,7 @@ export function NativeCoreAudioSync({
         }
       }, 1000);
     } catch (err) {
+      if (!mountedRef.current) return;
       setDiagRecording(false);
       setDiagError(err instanceof Error ? err.message : String(err));
     }
@@ -665,6 +676,11 @@ export function NativeCoreAudioSync({
     return () => {
       if (diagTimerRef.current !== null) {
         window.clearInterval(diagTimerRef.current);
+        diagTimerRef.current = null;
+      }
+      if (justLoggedTimerRef.current !== null) {
+        window.clearTimeout(justLoggedTimerRef.current);
+        justLoggedTimerRef.current = null;
       }
     };
   }, []);
@@ -1259,7 +1275,13 @@ export function NativeCoreAudioSync({
                   logBpm(bpmId, bpm, pattern.subdivision,
                     bpmId === pattern.linkedExerciseId ? note : `${definition?.title} · ${note}`);
                   setJustLogged(true);
-                  window.setTimeout(() => setJustLogged(false), 1600);
+                  if (justLoggedTimerRef.current !== null) {
+                    window.clearTimeout(justLoggedTimerRef.current);
+                  }
+                  justLoggedTimerRef.current = window.setTimeout(() => {
+                    justLoggedTimerRef.current = null;
+                    setJustLogged(false);
+                  }, 1600);
                 }}
               >
                 {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}

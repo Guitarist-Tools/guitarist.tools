@@ -450,18 +450,24 @@ export async function extractVectorPdfTabs(
 
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
-    const [textContent, opList] = await Promise.all([page.getTextContent(), page.getOperatorList()]);
+    let tokens: PositionedToken[];
+    let lines: VectorLine[];
+    let systems: DetectedVectorSystem[];
+    try {
+      const [textContent, opList] = await Promise.all([page.getTextContent(), page.getOperatorList()]);
 
-    const tokens: PositionedToken[] = [];
-    for (const item of textContent.items) {
-      if (!('str' in item) || !item.str.trim()) continue;
-      const tr = item.transform as number[];
-      tokens.push(...expandTextItemToTokens(item.str, tr[4] ?? 0, tr[5] ?? 0, item.width || 6, Math.abs(tr[3] ?? item.height ?? 8)));
+      tokens = [];
+      for (const item of textContent.items) {
+        if (!('str' in item) || !item.str.trim()) continue;
+        const tr = item.transform as number[];
+        tokens.push(...expandTextItemToTokens(item.str, tr[4] ?? 0, tr[5] ?? 0, item.width || 6, Math.abs(tr[3] ?? item.height ?? 8)));
+      }
+
+      lines = extractVectorLinesFromOps(opList.fnArray, opList.argsArray as unknown[][], ops);
+      systems = detectVectorSystems(lines, tokens, stringCount);
+    } finally {
+      page.cleanup();
     }
-
-    const lines = extractVectorLinesFromOps(opList.fnArray, opList.argsArray as unknown[][], ops);
-    const systems = detectVectorSystems(lines, tokens, stringCount);
-    page.cleanup();
     if (systems.length === 0) continue;
 
     const modalFretH = computeModalFretHeight(systems, tokens, stringCount);

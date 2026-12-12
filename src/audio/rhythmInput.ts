@@ -163,6 +163,19 @@ export class RhythmInputEngine {
     this.teardown();
     this.update({ status: 'connecting', error: null });
 
+    let activeStream: MediaStream | null = null;
+    let localSource: MediaStreamAudioSourceNode | null = null;
+    const stopStream = (stream: MediaStream | null) => {
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+    const disconnectSource = (source: MediaStreamAudioSourceNode | null) => {
+      try {
+        source?.disconnect();
+      } catch {
+        // Ignore stale source disconnect errors.
+      }
+    };
+
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('unsupported');
       const targetDeviceId = await resolvePreferredInputDeviceId(deviceId);
@@ -180,45 +193,48 @@ export class RhythmInputEngine {
         });
 
       // Request up to 4 channels so USB interfaces (Focusrite Scarlett, Fractal AM4, etc.) expose all inputs.
-      const acquiredStream = await openStream(targetDeviceId);
+      activeStream = await openStream(targetDeviceId);
       if (epoch !== this.connectEpoch) {
-        acquiredStream.getTracks().forEach((t) => t.stop());
+        stopStream(activeStream);
         return;
       }
-      this.stream = acquiredStream;
 
       const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput');
       if (epoch !== this.connectEpoch) {
-        this.teardown();
+        stopStream(activeStream);
         return;
       }
-      let trackSettings = this.stream.getAudioTracks()[0]?.getSettings();
+      let trackSettings = activeStream.getAudioTracks()[0]?.getSettings();
       let activeId = trackSettings?.deviceId ?? targetDeviceId;
 
       if (!deviceId) {
         const betterId = findBetterGuitarInterfaceId(devices, activeId);
         if (betterId) {
-          this.stream.getTracks().forEach((t) => t.stop());
+          stopStream(activeStream);
+          activeStream = null;
           const upgradedStream = await openStream(betterId);
           if (epoch !== this.connectEpoch) {
-            upgradedStream.getTracks().forEach((t) => t.stop());
+            stopStream(upgradedStream);
             return;
           }
-          this.stream = upgradedStream;
-          trackSettings = this.stream.getAudioTracks()[0]?.getSettings();
+          activeStream = upgradedStream;
+          trackSettings = activeStream.getAudioTracks()[0]?.getSettings();
           activeId = trackSettings?.deviceId ?? betterId;
         }
       }
 
-      this.source = ctx.createMediaStreamSource(this.stream);
-      const detectedChannels = Math.max(1, trackSettings?.channelCount ?? this.source.channelCount ?? 1);
+      localSource = ctx.createMediaStreamSource(activeStream);
+      const detectedChannels = Math.max(1, trackSettings?.channelCount ?? localSource.channelCount ?? 1);
       const hwLatencyMs = Math.round(((ctx.baseLatency ?? 0) + (ctx.outputLatency ?? 0)) * 1000);
-      const usedWorklet = await this.attachWorklet(ctx, detectedChannels);
+      const usedWorklet = await this.attachWorklet(ctx, localSource, detectedChannels, epoch);
       if (epoch !== this.connectEpoch) {
-        this.teardown();
+        disconnectSource(localSource);
+        stopStream(activeStream);
         return;
       }
 
+      this.stream = activeStream;
+      this.source = localSource;
       if (!usedWorklet) {
         this.attachFallbackAnalyser(ctx, detectedChannels);
       }
@@ -233,6 +249,8 @@ export class RhythmInputEngine {
         sampleRate: ctx.sampleRate,
       });
     } catch (err) {
+      disconnectSource(localSource);
+      stopStream(activeStream);
       if (epoch !== this.connectEpoch) return;
       this.teardown();
       this.update({ status: 'error', error: mapInputError(err), engineMode: 'idle' });
@@ -252,8 +270,15 @@ export class RhythmInputEngine {
     }
   }
 
-  private async attachWorklet(ctx: AudioContext, channelCount: number): Promise<boolean> {
-    if (!ctx.audioWorklet || !this.source) return false;
+  private async attachWorklet(
+    ctx: AudioContext,
+    source: MediaStreamAudioSourceNode,
+    channelCount: number,
+    epoch: number,
+  ): Promise<boolean> {
+    if (!ctx.audioWorklet) return false;
+    let node: AudioWorkletNode | null = null;
+    let silentGain: GainNode | null = null;
     try {
       if (!this.workletLoadedCtx.has(ctx)) {
         const blob = new Blob([ONSET_WORKLET_SOURCE], { type: 'application/javascript' });
@@ -266,8 +291,8 @@ export class RhythmInputEngine {
         }
       }
 
-      if (!this.source) return false;
-      const node = new AudioWorkletNode(ctx, 'guitar-onset-processor', {
+      if (epoch !== this.connectEpoch) return false;
+      node = new AudioWorkletNode(ctx, 'guitar-onset-processor', {
         numberOfInputs: 1,
         numberOfOutputs: 1,
         channelCount: Math.max(1, channelCount),
@@ -296,14 +321,40 @@ export class RhythmInputEngine {
       };
 
       // Connect through a zero-gain sink so Web Audio keeps pulling the worklet graph without monitoring feedback.
-      this.silentGain = ctx.createGain();
-      this.silentGain.gain.value = 0;
-      this.source.connect(node);
-      node.connect(this.silentGain);
-      this.silentGain.connect(ctx.destination);
+      silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+      source.connect(node);
+      node.connect(silentGain);
+      silentGain.connect(ctx.destination);
+      this.silentGain = silentGain;
       this.workletNode = node;
       return true;
     } catch {
+      if (node) {
+        try {
+          node.port.postMessage({ type: 'dispose' });
+        } catch {
+          // Ignore port dispose errors during failed worklet setup.
+        }
+        try {
+          node.port.onmessage = null;
+          if (typeof node.port.close === 'function') {
+            node.port.close();
+          }
+        } catch {
+          // Ignore port close errors during failed worklet setup.
+        }
+        try {
+          node.disconnect();
+        } catch {
+          // Ignore disconnect errors during failed worklet setup.
+        }
+      }
+      try {
+        silentGain?.disconnect();
+      } catch {
+        // Ignore disconnect errors during failed worklet setup.
+      }
       return false;
     }
   }

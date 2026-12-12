@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   formatLiveRecTimer,
   shouldConfirmDiscard,
@@ -102,12 +102,32 @@ export function MobileRecordingDock({
   onRetry,
 }: MobileRecordingDockProps) {
   const [armDiscardConfirm, setArmDiscardConfirm] = useState(false);
+  const discardTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (discardTimerRef.current !== null) {
+        window.clearTimeout(discardTimerRef.current);
+        discardTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const handleDiscardClick = () => {
     if (shouldConfirmDiscard(elapsedSec) && !armDiscardConfirm) {
       setArmDiscardConfirm(true);
-      window.setTimeout(() => setArmDiscardConfirm(false), 3200);
+      if (discardTimerRef.current !== null) {
+        window.clearTimeout(discardTimerRef.current);
+      }
+      discardTimerRef.current = window.setTimeout(() => {
+        discardTimerRef.current = null;
+        setArmDiscardConfirm(false);
+      }, 3200);
       return;
+    }
+    if (discardTimerRef.current !== null) {
+      window.clearTimeout(discardTimerRef.current);
+      discardTimerRef.current = null;
     }
     setArmDiscardConfirm(false);
     onDiscard();

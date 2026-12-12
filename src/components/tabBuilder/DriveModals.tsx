@@ -98,7 +98,7 @@ export function DriveModals({
             onKeyDown={(e) => {
               if (e.key === 'Enter') onSaveNameModal();
             }}
-            placeholder={nameModal?.mode === 'rename-tab' ? 'e.g. Thrash Gallop Study' : 'e.g. Thrash Warmups'}
+            placeholder={nameLabel}
           />
         </label>
         {nameModal?.mode === 'create-folder' && (

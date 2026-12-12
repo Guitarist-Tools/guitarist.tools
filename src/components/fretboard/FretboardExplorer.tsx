@@ -19,7 +19,6 @@ import {
 } from '../../domain/scaleCatalog';
 import { formatTuningSummary } from '../../domain/tuning';
 import type { ScaleType } from '../../domain/types';
-import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
@@ -28,18 +27,9 @@ import { MobileDisclosure } from '../ui/MobileDisclosure';
 import { AdvancedHarmonicControls, ChordToneOverlayBar } from './AdvancedExplorerControls';
 import { ClassicCagedExplorer } from './ClassicCagedExplorer';
 import { ExplorerRadioGroup, type RadioOption } from './ExplorerRadioGroup';
+import { positionMaskLabel } from './positionMaskLabel';
 import { Fretboard } from './Fretboard';
 import styles from './FretboardExplorer.module.css';
-
-const MASK_LABEL_KEYS: Readonly<Record<PositionMaskKind, TranslationKey>> = {
-  'full-neck': 'explorer.mask.fullNeck',
-  caged: 'tools.cagedFretboard',
-  '3nps': 'explorer.mask.3nps',
-  berklee: 'explorer.mask.berklee',
-  horizontal: 'explorer.mask.horizontal',
-  'bass-cell': 'explorer.mask.bassCell',
-  'fret-range': 'explorer.mask.fretRange',
-};
 
 /**
  * Unified Fretboard Explorer backed by the 3-layer fretboard engine.
@@ -146,13 +136,14 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
     return Math.round((unifiedFretWindow[0] + unifiedFretWindow[1]) / 2);
   }, [unifiedFretWindow]);
 
+  const workspaceProfile = data.workspaceMode?.profile ?? 'classic';
   const maskOptions = useMemo<readonly RadioOption<PositionMaskKind>[]>(
     () =>
       mode.availablePositionMasks.map((maskKind) => ({
         value: maskKind,
-        label: t(MASK_LABEL_KEYS[maskKind]),
+        label: positionMaskLabel(maskKind, workspaceProfile, t),
       })),
-    [mode.availablePositionMasks, t],
+    [mode.availablePositionMasks, workspaceProfile, t],
   );
 
   const showPositionIndex =
@@ -197,7 +188,7 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
     updateExercisePrefs(isAdvanced ? 'scaleExplorer' : 'bassPatterns', patch);
   };
 
-  const positionSummaryLabel = t(MASK_LABEL_KEYS[activeMaskKind]);
+  const positionSummaryLabel = positionMaskLabel(activeMaskKind, workspaceProfile, t);
   const disclosureHint = isAdvanced
     ? `${positionSummaryLabel}${highlightedDegrees.length > 0 ? ` · ${highlightedDegrees.join(' ')}` : ''}`
     : positionSummaryLabel;

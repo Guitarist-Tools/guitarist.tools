@@ -1,20 +1,22 @@
-import { memo, useState } from 'react';
+import { resolveWorkoutStudy } from '../../domain/studyWorkouts';
+import { useI18n } from '../../i18n/useI18n';
+import { StudyPlayer } from '../studies/StudyPlayer';
+import { memo, useMemo, useState } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { formatBendStringFilterKey } from '../../domain/bending';
 import {
+  getHeatmapSettings,
   resolveBlockWidget,
   widgetToCagedConfig,
   type CagedWidgetConfig,
   type ExerciseWidgetConfig,
 } from '../../domain/routineWidgets';
-import {
-  normalizeHarmonicSelection,
-  resolveHarmonicCollection,
-} from '../../domain/scaleCatalog';
 import type { Subdivision, WorkoutBlock } from '../../domain/types';
-import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { ExerciseIdentity, type ExerciseActivityIdentity, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { usePractice } from '../../state/store';
 import { BendingDrill } from '../bending/BendingDrill';
+import { ExerciseTrainer } from '../exercises/ExerciseTrainer';
+import { AdvancedHeatmap } from '../exercises/AdvancedHeatmap';
 import { CagedStepper } from '../fretboard/CagedStepper';
 import { LegatoDrill } from '../legato/LegatoDrill';
 import { MetronomeDeck } from '../metronome/MetronomeDeck';
@@ -83,15 +85,57 @@ function CagedSessionWidget({
   );
 }
 
-/**
- * Single reusable widget renderer for `SessionPage`.
- * Delegates directly to the app's canonical widget components with zero duplication.
- */
+/** Detached copies keep their own history after deletion from the library. */
+function snapshotIdentity(block: WorkoutBlock): ExerciseActivityIdentity | undefined {
+  const widget = block.widget;
+  if (!widget) return;
+  if (widget.type === 'exercise') return { ...widget.definition, title: block.title };
+  const id = block.libraryExerciseId ?? block.exerciseId;
+  if (!block.libraryExerciseId && !id?.startsWith('custom-')) return;
+  const title = block.title;
+  switch (widget.type) {
+    case 'gallop': return { id, title, trainer: 'gallop-sync' };
+    case 'scale-heatmap': return { id, title, trainer: id === 'heatmap-bass' ? id : 'scale-heatmap' };
+    case 'legato':
+    case 'bending': return { id, title, trainer: widget.type };
+  }
+}
+
 export const SessionWidgetHost = memo(function SessionWidgetHost({ block, workoutContext }: SessionWidgetHostProps) {
+  const identity = useMemo(() => snapshotIdentity(block), [block]);
+  return (
+    <ExerciseIdentity.Provider value={identity}>
+      <SessionTrainer block={block} workoutContext={workoutContext} />
+    </ExerciseIdentity.Provider>
+  );
+});
+
+function StudySessionWidget({ block, workoutContext }: SessionWidgetHostProps) {
+  const { data } = usePractice();
+  const { t } = useI18n();
+  const study = useMemo(() => block.widget?.type === 'study'
+    ? resolveWorkoutStudy(block.widget, data.studies ?? [], t) : undefined, [block.widget, data.studies, t]);
+  if (!study) return <Card>{t(data.studies ? 'exercises.library.none' : 'common.loading')}</Card>;
+  return <StudyPlayer study={study} bpm={block.defaultBpm} workoutContext={workoutContext} />;
+}
+
+function SessionTrainer({ block, workoutContext }: SessionWidgetHostProps) {
   const widget: ExerciseWidgetConfig = resolveBlockWidget(block);
   const { isDesktopApp } = getRuntimeCapabilities();
 
   switch (widget.type) {
+    case 'study':
+      return <StudySessionWidget block={block} workoutContext={workoutContext} />;
+    case 'exercise':
+      return (
+        <ExerciseTrainer
+          key={block.id}
+          definition={widget.definition}
+          bpm={block.defaultBpm}
+          workoutContext={workoutContext}
+        />
+      );
+
     case 'gallop':
       return isDesktopApp ? (
         <NativeCoreAudioSync
@@ -155,24 +199,15 @@ export const SessionWidgetHost = memo(function SessionWidgetHost({ block, workou
     case 'caged':
       return <CagedSessionWidget key={block.id} block={block} widget={widget} workoutContext={workoutContext} />;
 
-    case 'scale-heatmap': {
-      const derivedKey = widget.harmonic
-        ? resolveHarmonicCollection(normalizeHarmonicSelection(widget.harmonic)).rootPc
-        : (widget.keyIndex ?? 4);
+    case 'scale-heatmap':
       return (
-        <CagedSessionWidget
+        <AdvancedHeatmap
           key={block.id}
-          block={block}
-          widget={{
-            type: 'caged',
-            drillMode: 'heatmap',
-            keyIndex: derivedKey,
-            scaleType: widget.scaleType ?? 'minor-pentatonic',
-          }}
+          settings={getHeatmapSettings(widget)}
+          bpm={block.defaultBpm}
           workoutContext={workoutContext}
         />
       );
-    }
 
     case 'song':
       return <SessionSongWidget key={block.id} widget={widget} workoutContext={workoutContext} />;
@@ -180,4 +215,4 @@ export const SessionWidgetHost = memo(function SessionWidgetHost({ block, workou
     case 'timer':
       return null;
   }
-});
+}

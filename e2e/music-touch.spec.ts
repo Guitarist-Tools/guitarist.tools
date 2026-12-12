@@ -35,7 +35,7 @@ test('Statistics keeps the first and last weeks tappable while scrolling', async
 
 test('Legato notes have independent touch targets without stretching the strings', async ({ page }) => {
   await gotoAppRoute(page, '#/exercises');
-  await page.getByRole('combobox', { name: 'Exercises', exact: true }).selectOption('legato');
+  await page.getByRole('button', { name: 'Legato Practice', exact: true }).tap();
   const sheet = page.getByRole('region', { name: /Legato .* tablature/ });
   const notes = sheet.getByRole('button');
   await expect(notes).toHaveCount(9);

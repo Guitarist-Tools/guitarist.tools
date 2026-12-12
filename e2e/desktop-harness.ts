@@ -510,7 +510,14 @@ export async function installDesktopHarness(page: Page): Promise<void> {
           const docKey = String(args?.docKey ?? '');
           const jsonContent = String(args?.jsonContent ?? '');
           const docs = loadDocs();
-          docs[docKey] = jsonContent;
+          // Desktop stores larger study revisions separately from frequent metadata writes.
+          if (docKey === 'practice' && docs[docKey]) {
+            const previous = JSON.parse(docs[docKey]);
+            const next = JSON.parse(jsonContent);
+            docs[docKey] = JSON.stringify({ studies: previous.studies, ...next });
+          } else {
+            docs[docKey] = jsonContent;
+          }
           saveDocs(docs);
           return null;
         }

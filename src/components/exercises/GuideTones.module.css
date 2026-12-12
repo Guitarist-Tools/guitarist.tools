@@ -1,0 +1,123 @@
+@layer components {
+  .panel,
+  .fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .panel p,
+  .row {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+
+  .row,
+  .row label,
+  .chord,
+  .beats {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-inline-size: 0;
+  }
+
+  .row select {
+    min-inline-size: 0;
+    max-inline-size: 13rem;
+  }
+
+  .row h2 {
+    color: var(--text-primary);
+    font-size: var(--text-xl);
+    min-inline-size: 7rem;
+  }
+
+  .row button {
+    max-inline-size: 100%;
+  }
+
+  .row button[aria-pressed='true'],
+  .changes li[aria-current] {
+    border-color: var(--accent-primary);
+    background: var(--accent-soft);
+    color: var(--text-primary);
+  }
+
+  .line {
+    max-inline-size: 20rem;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .tempo {
+    inline-size: 4rem;
+    text-align: center;
+    font-weight: var(--weight-semibold);
+  }
+
+  .changes {
+    position: relative;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(7.75rem, 1fr);
+    gap: var(--space-2);
+    overflow-x: auto;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+
+  .changes li {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--space-2);
+    background: var(--surface-panel);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    padding: var(--space-3);
+    min-inline-size: 0;
+  }
+
+  .changes select {
+    min-inline-size: 0;
+    inline-size: 100%;
+  }
+
+  .chord {
+    justify-content: space-between;
+    font-size: var(--text-lg);
+    overflow-wrap: anywhere;
+  }
+
+  .beats span {
+    display: grid;
+    place-items: center;
+    inline-size: 1.65rem;
+    aspect-ratio: 1;
+    font-weight: var(--weight-semibold);
+    background: var(--surface-sunken);
+    border-radius: var(--radius-full);
+  }
+
+  .beats [data-active='true'] {
+    color: var(--btn-primary-text);
+    background: var(--btn-primary-bg);
+  }
+
+  @media (max-width: 640px) {
+    .changes {
+      grid-auto-columns: minmax(6rem, 1fr);
+      gap: var(--space-1);
+    }
+
+    .changes li {
+      padding: var(--space-1);
+    }
+  }
+}

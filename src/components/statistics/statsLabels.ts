@@ -20,6 +20,8 @@ export type TranslateFn = (
 export function buildExerciseTabLabels(t: TranslateFn): Record<ExerciseTabId, string> {
   return {
     'gallop-sync': t('exercises.tab.gallopSync'),
+    'guide-tones': t('exercises.tab.guideTones'),
+    'rhythmic-displacement': t('exercises.tab.displacement'),
     'call-response': t('exercises.tab.callResponse'),
     'open-chords': t('exercises.tab.openChords'),
     'barre-chords': t('exercises.tab.barreChords'),
@@ -187,6 +189,8 @@ export function buildExerciseAnalyticsLabelSets(
       masteryLabel: t('stats.mastery.score'),
       cleanCeiling: t('stats.mastery.cleanCeiling'),
       avgAccuracy: t('stats.avgAccuracy'),
+      coverage: t('stats.metric.coverage'),
+      scaleDegrees: t('heatmap.degrees'),
       bestBpm: t('stats.col.bestBpm'),
       runSingularLabel: t('stats.runSingular'),
       runsLabel: t('stats.runPlural'),

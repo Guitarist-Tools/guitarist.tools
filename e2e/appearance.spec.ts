@@ -73,7 +73,7 @@ test('a saved palette is ready before the app and landing modules load', async (
 });
 
 test('a second tab repaints the idle rhythm canvas without remounting it', async ({ page, context }) => {
-  await gotoAppRoute(page, '#/exercises');
+  await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
   const canvas = page.locator('canvas[role="img"]').first();
   await canvas.scrollIntoViewIfNeeded();
   const before = await canvas.elementHandle();

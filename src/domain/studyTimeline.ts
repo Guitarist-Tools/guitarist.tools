@@ -1,0 +1,236 @@
+import { DEFAULT_ADVANCED_HEATMAP, resolveAdvancedHeatmap } from './advancedHeatmap';
+import { bassPitchClass, formatChordSymbol, getChordIntervalLabel, getChordQuality, type ChordSpec } from './chordCatalog';
+import { shapeOffsets, transposeChordSpec } from './chordTranspose';
+import { build3NpsPositionCells, isCellInPositionMask } from './fretboardModel';
+import { WHOLE, type Fraction, type Meter, type Pulse, type Study } from './studyTypes';
+
+// TAB columns are evenly spaced fractions of their own bar, never rounded to this grid.
+export const ticks = ([n,d]: Fraction) => WHOLE * n / d;
+const mod = (v: number, n: number) => ((v % n) + n) % n;
+const total = (values: number[]) => values.reduce((a,b) => a+b, 0);
+
+export interface StudyFrame {
+  at: number;
+  bar: number;
+  beat?: number;
+  click?: 1 | 2;
+  change?: number;
+  pulse?: number;
+  attack?: Pulse;
+  duration?: number;
+  pitches?: number[];
+  column?: number;
+  stepSeconds?: number;
+}
+
+export function studyKey(s: Study, pass: number) {
+  const round = Math.floor(pass / (s.echo ? 2 : 1));
+  const turn = Math.floor(round / s.repeats);
+  return { offset: s.transpose + mod(turn * s.rotation, 12), round,
+    position: s.advancePosition ? turn : 0, response: s.echo && pass % 2 === 1 };
+}
+
+/** Prefer a single octave shift for the entire passage. When the original
+ * spans the whole neck, fit each grip or note on its original strings. */
+function transposeTab(tab: Study['tab'], offset: number) {
+  if (!offset || !tab) return tab;
+  let low = Infinity, high = -Infinity;
+  for (const bar of tab.bars) for (const col of bar.columns) for (const note of col.notes) {
+    low = Math.min(low, note.fret, note.trillFret ?? note.fret);
+    high = Math.max(high, note.fret, note.trillFret ?? note.fret);
+  }
+  const last = Math.max(24 - tab.capo, high);
+  const shifts = shapeOffsets(offset, last);
+  const common = shifts.find(n => low + n >= 0 && high + n <= last);
+  return { ...tab, bars: tab.bars.map(bar => ({ ...bar, columns: bar.columns.map(col => ({
+    ...col, notes: col.notes.map(note => {
+      const shift = common ?? shifts.find(n => note.fret + n >= 0 && note.fret + n <= last &&
+        (note.trillFret === undefined || (note.trillFret + n >= 0 && note.trillFret + n <= last)))
+        ?? shifts.find(n => note.fret + n >= 0 && note.fret + n <= last)!;
+      return { ...note, fret: note.fret + shift, midiNote: note.midiNote + shift,
+        ...(note.trillFret === undefined ? {} : { trillFret: note.trillFret + shift }) };
+    }),
+  })) })) };
+}
+
+export function studyChords(s: Study, offset: number) {
+  const shifts = shapeOffsets(offset, 24);
+  const chords = s.harmony?.sequence.chords ?? [];
+  const fits = (grip: readonly (number | null)[] | null, n: number) =>
+    !grip || grip.every(f => f === null || (f + n >= 0 && f + n <= 24));
+  const common = shifts.find(n => chords.every(c => fits(c.frets, n)));
+  return chords.map(({ spec, frets: grip }) => {
+    const chord = transposeChordSpec(spec, offset);
+    const slide = common ?? shifts.find(n => fits(grip, n));
+    const frets = !offset ? grip : slide === undefined ? null : grip?.map(f => f === null ? null : f + slide);
+    const voices = frets?.flatMap((fret, i) =>
+      fret === null ? [] : [s.harmony!.sequence.tuning.midiNotes[i]! + fret]);
+    const intervals = getChordQuality(chord.quality).intervals;
+    const pitches = voices ?? [36 + bassPitchClass(chord), ...[chord.lower, chord].flatMap(layer =>
+      layer ? getChordQuality(layer.quality).intervals.map(n => n + layer.rootPc + (layer === chord && chord.lower ? 60 : 48)) : [])];
+    return { chord, pitches, symbol: formatChordSymbol(chord), intervals, frets };
+  });
+}
+
+export function selectedTones(s: Study, chord: ChordSpec) {
+  return getChordQuality(chord.quality).intervals.filter(n => {
+    const label = getChordIntervalLabel(n, chord.quality) ?? '1';
+    return !s.tones.length || s.tones.includes(Number(label.replace(/\D/g, '') || '1'));
+  }).map(n => (n + chord.rootPc) % 12);
+}
+
+export function studyScale(s: Study, offset: number, position: number) {
+  const settings = s.scale?.settings ?? DEFAULT_ADVANCED_HEATMAP;
+  const { collection, mask } = resolveAdvancedHeatmap({
+    ...settings, parentRootPc: mod(settings.parentRootPc + offset, 12),
+    symmetricRootPc: mod((settings.symmetricRootPc ?? settings.symmetricCollection) + offset, 12),
+    positionIndex: settings.positionIndex + position,
+  }, s.tuning.stringCount, 24);
+  const cells = mask.kind === '3nps' ? build3NpsPositionCells(collection, mask.positionIndex, s.tuning, 24) : undefined;
+  const allowed = (string: number, fret: number) => s.strings.includes(string + 1)
+    && fret >= s.frets[0] && fret <= s.frets[1]
+    && isCellInPositionMask(string, fret, collection, mask, s.tuning, 24, cells);
+  const available = new Set<number>();
+  s.tuning.midiNotes.forEach((open, i) => {
+    for (let f = s.frets[0]; f <= s.frets[1]; f++) if (allowed(i, f)) available.add(open + f);
+  });
+  return { collection, allowed, available: [...available].sort((a,b) => a-b) };
+}
+
+export function melodyPitch(s: Study, index: number, offset: number, scale: ReturnType<typeof studyScale>) {
+  const melody = s.melody;
+  if (!melody) return;
+  const { mode, values } = melody;
+  const n = values[index % values.length]!;
+  if (mode === 'notes') return n + offset;
+  const { collection, available } = scale;
+  const intervals = collection.intervals;
+  const degree = n - 1 + (mode === 'generate' ? Math.floor(index / values.length) : 0);
+  const root = available.find(p => p % 12 === collection.rootPc) ?? (s.instrument === 'bass' ? 36 : 48) + collection.rootPc;
+  const pitch = mode === 'intervals' ? root + n
+    : root + intervals[mod(degree, intervals.length)]! + 12 * Math.floor(degree / intervals.length);
+  return available.filter(p => p % 12 === mod(pitch,12))
+    .sort((a,b) => Math.abs(a-pitch) - Math.abs(b-pitch))[0];
+}
+
+function meterLength(m: Meter) { return ticks([m.beats, m.unit]); }
+
+export interface StudyRange { from: number; to: number }
+
+/** Compile one pass. Independent cycles carry their phase across the next downbeat. */
+export function resolveStudy(s: Study, pass = 0, range?: StudyRange, random = Math.random) {
+  const { offset, position, round, response } = studyKey(s, pass);
+  const chords = studyChords(s, offset);
+  const scale = studyScale(s, offset, position);
+  const secondsPerTick = 60 / (s.bpm * ticks(s.beat));
+  const harmony = s.harmony?.durations.map(ticks) ?? [];
+  const steps = s.rhythm?.steps ?? [];
+  const rhythm = steps.map(step => ticks(step.duration));
+  const firstBar = range?.from ?? 0;
+  const bars: { meter: Meter; index: number; start: number; at: number; rate: number }[] = [];
+  let length = 0, duration = 0;
+  function addBar(meter: Meter, index: number, rate = secondsPerTick) {
+    bars.push({ meter, index, start: length, at: duration, rate });
+    length += meterLength(meter);
+    duration += meterLength(meter) * rate;
+  }
+  if (s.tab) {
+    let sourceTempo = s.tab.bpm;
+    s.tab.bars.forEach((bar, i) => {
+      sourceTempo = bar.bpm ?? sourceTempo;
+      if (i < firstBar || i > (range?.to ?? Infinity)) return;
+      const beats = bar.beats ?? 4, unit = bar.beatType ?? 4;
+      const meter = s.meters[i % s.meters.length]!;
+      addBar(meter.beats === beats && meter.unit === unit ? meter : { beats, unit, groups: [beats] }, i,
+        secondsPerTick * s.tab!.bpm / sourceTempo);
+    });
+  } else {
+    const required = Math.max(total(harmony), total(rhythm), total(s.meters.map(meterLength)));
+    while (length < required) addBar(s.meters[bars.length % s.meters.length]!, bars.length);
+  }
+  const events = new Map<number, StudyFrame>();
+  function at(t: number, bar: typeof bars[number]) {
+    const existing = events.get(t);
+    if (existing) return existing;
+    const frame: StudyFrame = { bar: bar.index, at: bar.at + (t - bar.start) * bar.rate };
+    events.set(t, frame);
+    return frame;
+  }
+  for (const bar of bars) {
+    const { meter, start, index } = bar;
+    let next = 0, group = 0;
+    for (let i = 0; i < meter.beats; i++) {
+      const frame = at(start + ticks([i, meter.unit]), bar);
+      frame.beat = i;
+      frame.click = i === next ? 2 : 1;
+      if (i === next) next += meter.groups[group++]!;
+    }
+    const tab = s.tab?.bars[index];
+    tab?.columns.forEach((_, i) => {
+      const frame = at(start + meterLength(meter) * i / tab.stepsPerBar, bar);
+      frame.column = i;
+      frame.stepSeconds = meterLength(meter) * bar.rate / tab.stepsPerBar;
+    });
+  }
+  function cycle(durations: number[], phase: number, emit: (frame: StudyFrame, i: number, iteration: number) => void) {
+    if (!durations.length) return;
+    const period = total(durations);
+    let boundary = -mod(phase, period), i = 0, bar = 0;
+    let iteration = Math.floor(phase / period);
+    while (boundary < length) {
+      const end = boundary + durations[i]!;
+      if (end > 0 && (boundary >= 0 || durations === harmony)) {
+        while (bar + 1 < bars.length && bars[bar + 1]!.start <= boundary) bar++;
+        emit(at(Math.max(0, boundary), bars[bar]!), i, iteration);
+      }
+      boundary = end;
+      if (++i === durations.length) { i = 0; iteration++; }
+    }
+  }
+  cycle(harmony, round * length, (frame, i) => { frame.change = i; });
+  const shift = steps.length ? total(rhythm.slice(0, mod(s.displacement, steps.length))) : 0;
+  const attacks = steps.filter(step => step.action === 'play').length;
+  const sequence = new Map<StudyFrame, number>();
+  let ordinal = 0;
+  if (steps.length) {
+    const counts = steps.map(step => { const n = ordinal; if (step.action === 'play') ordinal++; return n; });
+    cycle(rhythm, round * length - shift, (frame, i, iteration) => {
+      frame.pulse = i;
+      const step = steps[i]!;
+      if (step.action !== 'play') return;
+      frame.attack = step;
+      sequence.set(frame, mod(iteration * attacks + counts[i]!, s.melody?.mode === 'generate'
+        ? s.melody.values.length * scale.collection.intervals.length : s.melody?.values.length ?? 1));
+      let sustain = rhythm[i]!;
+      for (let j = 1; j < steps.length && steps[(i+j) % steps.length]?.action === 'tie'; j++)
+        sustain += rhythm[(i+j) % steps.length]!;
+      frame.duration = sustain * bars[frame.bar - firstBar]!.rate;
+    });
+  } else if (s.melody) {
+    const eighth = ticks([1,8]);
+    cycle([eighth], round * length, (frame, _, i) => {
+      frame.attack = { action: 'play', duration: [1,8] };
+      frame.duration = eighth * secondsPerTick;
+      sequence.set(frame, i);
+    });
+  }
+  const frames = [...events.values()].sort((a,b) => a.at - b.at);
+  let current = chords[0];
+  for (const frame of frames) {
+    if (frame.change !== undefined) {
+      current = chords[frame.change];
+      if (!steps.length || s.melody) {
+        frame.pitches = current!.pitches;
+        frame.duration ??= harmony[frame.change]! * secondsPerTick;
+      }
+    }
+    if (!frame.attack) continue;
+    if (s.melody) {
+      const n = s.random ? Math.floor(random() * s.melody.values.length) : sequence.get(frame)!;
+      const pitch = melodyPitch(s, n, offset, scale);
+      if (pitch !== undefined) frame.pitches = [...(frame.pitches ?? []), pitch];
+    } else if (current) frame.pitches = current.pitches;
+  }
+  return { duration, frames, offset, position, response, chords, scale, bars, tab: transposeTab(s.tab, offset) };
+}
+export type StudyTimeline = ReturnType<typeof resolveStudy>;

@@ -1,7 +1,8 @@
 import { EXERCISES } from '../data/exercises';
+import { exerciseTab } from './exerciseLibrary';
 import { INTERACTIVE_EXERCISES } from './exercisesCatalog';
 import type { InstrumentFamily } from './modes/types';
-import { RHYTHM_PATTERNS } from './rhythm';
+import { getRhythmBpmId, getRhythmPattern, RHYTHM_PATTERNS } from './rhythm';
 import type {
   PracticeActivityEntry,
   PracticeCategoryKey,
@@ -707,6 +708,8 @@ function summarizeItemGroup(
 export function buildUnifiedBpmRecords(
   bpmLogs: readonly BpmLogEntry[],
   activities: readonly PracticeActivityEntry[],
+  library: PracticeData['exerciseLibrary'] = [],
+  defaultGallopTitle = 'Gallop & Rhythm Sync',
 ): UnifiedBpmRecord[] {
   const exerciseMeta = new Map<string, { title: string; targetBpm?: number }>();
   const idAlias = new Map<string, string>();
@@ -716,11 +719,27 @@ export function buildUnifiedBpmRecords(
   for (const ex of INTERACTIVE_EXERCISES) {
     exerciseMeta.set(ex.id, { title: ex.label });
   }
+  const gallopTitle = library.find(({ id }) => id === 'gallop-sync')?.definition?.title ?? defaultGallopTitle;
+  for (const { definition } of library) {
+    if (!definition || definition.id === definition.trainer) continue;
+    if (definition.trainer === 'classic-heatmap' || definition.trainer === 'caged-shapes') {
+      const canonicalId = `exercise:${exerciseTab(definition.trainer)}:${definition.id}`;
+      idAlias.set(definition.id, canonicalId);
+      exerciseMeta.set(canonicalId, { title: definition.title });
+      continue;
+    }
+    if (definition.trainer !== 'gallop-sync') continue;
+    const pattern = getRhythmPattern(definition.settings.patternId);
+    exerciseMeta.set(getRhythmBpmId(pattern, definition), {
+      title: definition.title,
+      targetBpm: pattern.graduationBpm,
+    });
+  }
   for (const pat of RHYTHM_PATTERNS) {
     const canonicalId = `exercise:gallop-sync:${pat.id}`;
     idAlias.set(pat.linkedExerciseId, canonicalId);
     exerciseMeta.set(canonicalId, {
-      title: `${pat.title} · Gallop & Rhythm Sync`,
+      title: `${pat.title} · ${gallopTitle}`,
       targetBpm: pat.graduationBpm,
     });
   }
@@ -764,9 +783,14 @@ export function buildUnifiedBpmRecords(
       if (item.bpm > bestBpm) bestBpm = item.bpm;
     }
     const meta = exerciseMeta.get(exerciseId);
+    // A deleted copy may only have manual logs. Keep its last title instead of a UUID.
+    const [, tab, copy] = exerciseId.split(':');
+    const fallback = tab && copy?.startsWith('custom-')
+      ? history.at(-1)?.note ?? exerciseMeta.get(tab)?.title
+      : undefined;
     records.push({
       exerciseId,
-      title: meta?.title ?? exerciseId,
+      title: meta?.title ?? fallback ?? exerciseId,
       bestBpm,
       latestBpm: history[history.length - 1]!.bpm,
       targetBpm: meta?.targetBpm,

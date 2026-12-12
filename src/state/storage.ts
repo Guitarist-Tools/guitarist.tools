@@ -3,6 +3,18 @@ import { SONG_LADDER } from '../data/songs';
 import { createDefaultCustomWorkouts } from '../data/presets';
 import { createDefaultPedalboard, createDefaultSavedRigs } from '../domain/pedalboard';
 import { DEFAULT_EXERCISE_PREFS, normalizeExercisePreferences } from '../domain/exercisePrefs';
+import {
+  isExerciseDefinitionId,
+  mergeExerciseLibraries,
+  mergeExerciseVisibility,
+  normalizeExerciseLibrary,
+  type ExerciseDefinition,
+  type ExerciseLibrary,
+  type ExerciseVisibility,
+} from '../domain/exerciseLibrary';
+import { mergeStudies, migrateStudies, type StudyLibrary } from '../domain/studies';
+import { refreshStudyWorkouts } from '../domain/studyWorkouts';
+import { refreshLinkedWorkouts } from '../domain/workoutSnapshots';
 import { DEFAULT_WORKSPACE_MODE } from '../domain/modes/specs';
 import {
   MAX_LOG_HISTORY,
@@ -42,6 +54,9 @@ export function createInitialPracticeData(): PracticeData {
     activeTodayWorkoutId: defaultWorkouts[0]?.id,
     tabSongs: [],
     chordSequences: [],
+    exerciseLibrary: [],
+    exerciseVisibility: [],
+    studies: [],
     pedalboard: createDefaultPedalboard(),
     savedRigs: createDefaultSavedRigs(),
     activeRigId: 'metal-5153',
@@ -69,23 +84,83 @@ export function createInitialPracticeData(): PracticeData {
 export function normalizePracticeData(
   parsed: Partial<PracticeData> | null | undefined,
   defaults: PracticeData = createInitialPracticeData(),
+  storedStudies: StudyLibrary = [],
 ): PracticeData {
   if (!parsed || parsed.version !== 2) return defaults;
-  return normalizePracticeDataWithDefaults(parsed, defaults);
+  return normalizePracticeDataWithDefaults(parsed, defaults, storedStudies);
 }
 
-export function loadPracticeData(): PracticeData {
+export function mergePracticeStudies(data: PracticeData, incoming: StudyLibrary): PracticeData {
+  const studies = mergeStudies(data.studies ?? [], incoming);
+  if (studies === data.studies) return data;
+  return refreshStudyWorkouts(migrateStudies({ ...data, studies }));
+}
+
+// A device reload can race local edits. Preserve newer local revisions while
+// retaining the rest of the merged document and its workout overrides.
+export function mergePracticeExercises(
+  data: PracticeData, incoming: ExerciseLibrary, visibility: ExerciseVisibility = [],
+): PracticeData {
+  const current = data.exerciseLibrary ?? [];
+  const exerciseLibrary = mergeExerciseLibraries(current, incoming);
+  const previous = data.exerciseVisibility ?? [];
+  const exerciseVisibility = mergeExerciseVisibility(previous, visibility);
+  if (exerciseLibrary === current && exerciseVisibility === previous) return data;
+  return {
+    ...data,
+    exerciseLibrary,
+    exerciseVisibility,
+    customWorkouts: exerciseLibrary === current
+      ? data.customWorkouts
+      : refreshLinkedWorkouts(data.customWorkouts, exerciseLibrary, data.language),
+  };
+}
+
+// Advance past edits from a device whose clock runs ahead of ours.
+function revisionTime(prior: { updatedAtIso: string } | undefined, nowMs: number) {
+  return new Date(prior ? Math.max(nowMs, Date.parse(prior.updatedAtIso) + 1) : nowMs).toJSON();
+}
+
+export function applyExerciseVisibility(
+  data: PracticeData, id: string, hidden: boolean, nowMs: number,
+): PracticeData {
+  if (!isExerciseDefinitionId(id)) return data;
+  const prior = data.exerciseVisibility?.find((record) => record.id === id);
+  if ((prior?.hidden ?? false) === hidden) return data;
+  const updatedAtIso = revisionTime(prior, nowMs);
+  return updatedAtIso ? mergePracticeExercises(data, [], [{ id, updatedAtIso, hidden }]) : data;
+}
+
+export function applyExerciseRevision(
+  data: PracticeData,
+  id: string,
+  definition: ExerciseDefinition | null,
+  nowMs: number,
+): PracticeData {
+  const prior = data.exerciseLibrary?.find((entry) => entry.id === id);
+  const change = normalizeExerciseLibrary([{ id, definition, updatedAtIso: revisionTime(prior, nowMs) }]);
+  return mergePracticeExercises(data, change);
+}
+
+export function loadPracticeData(studies: StudyLibrary = []): PracticeData {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialPracticeData();
-    return normalizePracticeData(JSON.parse(raw) as Partial<PracticeData>);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PracticeData>;
+      if (parsed?.version === 2) return normalizePracticeData(parsed, undefined, studies);
+    }
   } catch {
-    return createInitialPracticeData();
+    // An unreadable local snapshot must not discard separately stored scores.
   }
+  return { ...createInitialPracticeData(), studies };
+}
+
+export function serializePracticeMetadata(data: PracticeData): string {
+  return JSON.stringify({ ...data, studies: undefined });
 }
 
 export function savePracticeData(data: PracticeData): string {
-  const serialized = JSON.stringify(data);
+  const serialized = serializePracticeMetadata(data);
   try {
     window.localStorage.setItem(STORAGE_KEY, serialized);
   } catch {

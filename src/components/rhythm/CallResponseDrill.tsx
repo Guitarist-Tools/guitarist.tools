@@ -1,7 +1,7 @@
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import { getSharedAudioContext } from '../../audio/audioContext';
@@ -65,7 +65,7 @@ const EMPTY_STATS: SessionStats = {
  * then listens via low-latency pick-onset detection (or Spacebar tap) during the Response window,
  * grading each hit's millisecond accuracy and tracking session timing tendencies.
  */
-export function CallResponseDrill() {
+export function CallResponseDrill({ workoutContext }: { workoutContext?: WorkoutContext } = {}) {
   useScreenShortcuts('callResponse');
   const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
@@ -499,6 +499,7 @@ export function CallResponseDrill() {
 
   const callResponseSpec = useMemo(
     () => ({
+      ...workoutContext,
       source: 'exercise' as const,
       category: 'rhythm' as const,
       itemId: `exercise:call-response:${difficulty}`,
@@ -507,7 +508,7 @@ export function CallResponseDrill() {
       exerciseType: 'call-response',
       route: '/exercises?tab=call-response',
     }),
-    [difficulty, bars],
+    [workoutContext, difficulty, bars],
   );
 
   usePracticeActivityTracker({

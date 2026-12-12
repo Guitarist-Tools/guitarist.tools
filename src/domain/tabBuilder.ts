@@ -123,7 +123,7 @@ export function durationIdToSteps(
 ): number {
   const beats = bar.beats ?? 4;
   const beatType = bar.beatType ?? 4;
-  const sixteenthsPerBar = Math.max(4, Math.round(beats * (16 / beatType)));
+  const sixteenthsPerBar = beats * (16 / beatType);
   const stepsPerSixteenth = bar.stepsPerBar / sixteenthsPerBar;
   const opt = DURATION_OPTIONS.find((d) => d.id === durationId) ?? DURATION_OPTIONS[1]!;
   return Math.max(1, Math.min(bar.stepsPerBar, Math.round(opt.sixteenths * stepsPerSixteenth)));
@@ -136,7 +136,7 @@ export function stepsToDurationId(
 ): NoteDurationId {
   const beats = bar.beats ?? 4;
   const beatType = bar.beatType ?? 4;
-  const sixteenthsPerBar = Math.max(4, Math.round(beats * (16 / beatType)));
+  const sixteenthsPerBar = beats * (16 / beatType);
   const sixteenths = (Math.max(1, durationSteps ?? 1) * sixteenthsPerBar) / Math.max(1, bar.stepsPerBar);
   let best = DURATION_OPTIONS[1]!;
   let bestDiff = Infinity;
@@ -158,7 +158,7 @@ export function createEmptyBar(
   opts?: { section?: string; bpm?: number },
 ): TabBar {
   const safeBeats = Math.max(2, Math.min(7, Math.round(beats)));
-  const safeSteps = Math.max(4, Math.min(32, Math.round(stepsPerBar)));
+  const safeSteps = Math.max(4, Math.min(2048, Math.round(stepsPerBar)));
   const columns: TabColumn[] = [];
   for (let s = 0; s < safeSteps; s++) {
     columns.push({
@@ -423,7 +423,7 @@ function prepareDurationGrid(
   const stepsPerQuarter = (bar.stepsPerBar / Math.max(1, beats)) * (beatType / 4);
   if (stepsPerQuarter >= requiredSteps) return { bars: [...bars], stepInBar: cursor.stepInBar };
 
-  const stepsPerBeat = beatType === 8 ? requiredSteps === 8 ? 4 : 2 : requiredSteps;
+  const stepsPerBeat = Math.max(1, requiredSteps * 4 / beatType);
   const nextBars = updateMeasureMeta(bars, cursor.barIndex, { stepsPerBeat });
   const nextSteps = nextBars[cursor.barIndex]!.stepsPerBar;
   const stepInBar = Math.min(nextSteps - 1, Math.round(cursor.stepInBar * nextSteps / bar.stepsPerBar));
@@ -530,8 +530,8 @@ export function updateMeasureMeta(
   barIndex: number,
   patch: {
     beats?: number;
-    beatType?: 4 | 8;
-    stepsPerBeat?: 2 | 4 | 8;
+    beatType?: TabBar['beatType'];
+    stepsPerBeat?: number;
     section?: string;
     bpm?: number | undefined;
     volta?: number | undefined;
@@ -552,18 +552,12 @@ export function updateMeasureMeta(
 
   const nextBeats = patch.beats ?? target.beats ?? 4;
   const nextBeatType = patch.beatType ?? target.beatType ?? 4;
-  const defaultStepsPerBeat = nextBeatType === 8 ? 2 : 4;
-  const curStepsPerBeat = Math.max(2, Math.round(target.stepsPerBar / (target.beats ?? 4)));
-  const nextStepsPerBeat =
-    patch.stepsPerBeat ??
-    (patch.beatType !== undefined
-      ? defaultStepsPerBeat
-      : curStepsPerBeat >= 8
-        ? 8
-        : curStepsPerBeat >= 4
-          ? 4
-          : 2);
-  const nextStepsPerBar = Math.max(4, Math.min(64, nextBeats * nextStepsPerBeat));
+  const defaultStepsPerBeat = Math.max(1, 16 / nextBeatType);
+  const curStepsPerBeat = target.stepsPerBar / (target.beats ?? 4);
+  const nextStepsPerBeat = patch.stepsPerBeat ?? (patch.beatType !== undefined ? defaultStepsPerBeat : curStepsPerBeat);
+  // Changing a marker, key or tempo must never resample a custom grid.
+  const nextStepsPerBar = patch.stepsPerBeat === undefined && patch.beats === undefined && patch.beatType === undefined
+    ? target.stepsPerBar : Math.max(4, Math.min(4096, Math.round(nextBeats * nextStepsPerBeat)));
 
   let nextColumns = target.columns;
   if (nextStepsPerBar !== target.stepsPerBar) {
@@ -770,11 +764,11 @@ export function setDurationForRange(
     const stepsPerQuarter = (bar.stepsPerBar / Math.max(1, beats)) * (beatType / 4);
     if (durationId === '1/32' && stepsPerQuarter < 8) {
       const prevSteps = bar.stepsPerBar;
-      workingBars = updateMeasureMeta(workingBars, bIdx, { stepsPerBeat: beatType === 8 ? 4 : 8 });
+      workingBars = updateMeasureMeta(workingBars, bIdx, { stepsPerBeat: Math.max(1, 32 / beatType) });
       scaleMap.set(bIdx, workingBars[bIdx]!.stepsPerBar / Math.max(1, prevSteps));
     } else if (durationId === '1/16' && stepsPerQuarter < 4) {
       const prevSteps = bar.stepsPerBar;
-      workingBars = updateMeasureMeta(workingBars, bIdx, { stepsPerBeat: beatType === 8 ? 2 : 4 });
+      workingBars = updateMeasureMeta(workingBars, bIdx, { stepsPerBeat: Math.max(1, 16 / beatType) });
       scaleMap.set(bIdx, workingBars[bIdx]!.stepsPerBar / Math.max(1, prevSteps));
     }
   }

@@ -261,6 +261,12 @@ export function normalizeGuitarTuning(
   return getDefaultTuningForInstrument(resolvedInstrument, count);
 }
 
+/** Custom tunings can share a preset ID but have different open pitches. */
+export function sameTuning(a: GuitarTuningConfig, b: GuitarTuningConfig): boolean {
+  return a.stringCount === b.stringCount && inferTuningInstrument(a) === inferTuningInstrument(b)
+    && a.midiNotes.every((pitch, i) => pitch === b.midiNotes[i]);
+}
+
 /** Switches a tuning config to a new string count (4–8), preserving its instrument family. */
 export function changeTuningStringCount(
   current: GuitarTuningConfig,

@@ -1,0 +1,104 @@
+@layer components {
+  .panel,
+  .fields {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+
+  .fields {
+    gap: var(--space-2);
+  }
+
+  .header,
+  .summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+
+  .header h2,
+  .summary strong {
+    color: var(--text-primary);
+  }
+
+  .tempo {
+    inline-size: 4rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--weight-semibold);
+  }
+
+  .live {
+    min-inline-size: 5.5rem;
+    text-align: center;
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+  }
+
+  .summary {
+    justify-content: flex-start;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .summary button {
+    margin-inline-start: auto;
+  }
+
+  .distribution {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+    gap: var(--space-2);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+  }
+
+  .distribution li {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    background: var(--surface-sunken);
+    border-radius: var(--radius-sm);
+  }
+
+  .distribution li > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .distribution strong {
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  .track {
+    background: var(--border-subtle);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+  }
+
+  .track > span {
+    block-size: 0.25rem;
+    background: var(--accent-primary);
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) {
+    .header,
+    .summary,
+    .panel {
+      gap: var(--space-2);
+    }
+  }
+}

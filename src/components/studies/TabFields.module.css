@@ -1,0 +1,26 @@
+@layer components {
+  .stack {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: end;
+  }
+
+  .row label {
+    display: grid;
+    min-width: 0;
+    max-width: 100%;
+    gap: var(--space-1);
+    font-size: var(--text-sm);
+  }
+
+  .row select { min-width: 0; max-width: 100%; }
+  .row input { width: 6rem; }
+}

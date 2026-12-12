@@ -1,0 +1,134 @@
+@layer components {
+  .panel {
+    min-inline-size: 0;
+    background: var(--surface-panel);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    font: 14px/1.35 var(--font-mono);
+  }
+
+  .info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    padding: var(--space-2) var(--space-4);
+    font: var(--text-sm)/1.4 system-ui, sans-serif;
+    color: var(--text-secondary);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .info label { display: inline-flex; align-items: center; gap: var(--space-2); }
+
+  .sheet {
+    position: relative;
+    max-height: min(64dvh, 48rem);
+    overflow: auto;
+    overscroll-behavior-inline: contain;
+  }
+  .score {
+    width: max-content;
+    margin-inline: auto;
+    padding-block: var(--space-2);
+  }
+  .system {
+    display: flex;
+    width: max-content;
+    padding-block: var(--space-2);
+    --heading-height: 64px;
+  }
+  .labels {
+    display: grid;
+    align-content: start;
+    padding-top: var(--heading-height);
+    color: var(--text-secondary);
+    text-align: center;
+  }
+  .labels > span { display: grid; place-items: center; }
+  .measure {
+    --paper: var(--surface-panel);
+    display: block;
+    position: relative;
+    border: none;
+    border-radius: 0;
+    background: var(--paper);
+    color: inherit;
+    font: inherit;
+    padding: 0 0 10px;
+    opacity: 1;
+  }
+  .measure:enabled { cursor: pointer; }
+  .measure:enabled:hover, .measure[aria-current] {
+    --paper: color-mix(in oklab, var(--accent-primary) 7%, var(--surface-panel));
+  }
+  .measure[aria-current] { box-shadow: 0 2px var(--accent-primary) inset; }
+  .measure:focus-visible { outline-offset: -2px; }
+  .heading {
+    display: block;
+    height: var(--heading-height);
+    padding: 7px 10px 0;
+    font: var(--text-sm)/18px system-ui, sans-serif;
+    text-align: start;
+    color: var(--text-secondary);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .heading b { color: var(--text-primary); }
+  .staff {
+    display: block;
+    position: relative;
+  }
+  .string {
+    position: absolute;
+    inset-inline: 0;
+    height: 1px;
+    background: color-mix(in oklab, currentColor 44%, transparent);
+  }
+  .staff::before, .staff::after {
+    position: absolute;
+    content: '';
+    inset-block: 12px 11px;
+    inset-inline-start: 0;
+    border-inline-start: 1px solid currentColor;
+  }
+  .staff::after { inset-inline-start: auto; inset-inline-end: 0; }
+  .measure[data-end=true] .staff::after {
+    width: 6px;
+    border-inline-end: 3px solid currentColor;
+  }
+  .effects, .column, .measure mark {
+    position: absolute;
+    inset-block: 0;
+  }
+  .measure mark {
+    inset-block-start: 26px;
+    transform: translateX(-50%);
+    background: color-mix(in oklab, var(--accent-primary) 22%, transparent);
+    border-inline: 1px solid var(--accent-primary);
+  }
+  .effects { left: 0; width: 100%; height: 100%; overflow: visible; }
+  .rhythm { display: block; width: 100%; height: 20px; overflow: visible; }
+  .note, .mark, .fingers > span {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    font-weight: 650;
+    line-height: 1;
+  }
+  .mark { top: -26px; font-size: 12px; }
+  .note {
+    background: var(--paper);
+    font-size: 18px;
+    padding-inline: 2px;
+  }
+  .note sup { font-size: 11px; color: var(--accent-primary); }
+  .fingers {
+    position: relative;
+    display: block;
+    margin-top: 10px;
+    height: 20px;
+    color: var(--accent-primary);
+  }
+  .fingers > span { top: 50%; }
+}

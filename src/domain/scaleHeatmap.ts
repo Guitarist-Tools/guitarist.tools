@@ -228,6 +228,8 @@ export function createScaleHeatmapNoteGetter(options: ScaleHeatmapRenderOptions)
 }
 
 export interface UnifiedHeatmapRenderOptions {
+  /** Free play colors every played note by frequency, including chromatic approaches. */
+  readonly freePlay?: boolean;
   readonly collection: ResolvedHarmonicCollection;
   readonly mask: NeckPositionMask;
   readonly labelMode: 'notes' | 'intervals';
@@ -340,7 +342,7 @@ export function createUnifiedHeatmapNoteGetter(options: UnifiedHeatmapRenderOpti
     const octave = Math.floor(midiNote / 12) - 1;
     const interval = collection.degreeLabelByPc.get(pc) ?? getIntervalName(pc, collection.rootPc);
     const heatLevel = computeHeatLevel(playCount, snapshot.maxMidiCount);
-    const heatTone = isInScale ? 'in-scale' : 'outside';
+    const heatTone = options.freePlay || isInScale ? 'in-scale' : 'outside';
     const pct = snapshot.totalPlayed > 0 ? Math.round((playCount / snapshot.totalPlayed) * 100) : 0;
     const countLabel =
       playCount === 0
@@ -356,7 +358,9 @@ export function createUnifiedHeatmapNoteGetter(options: UnifiedHeatmapRenderOpti
       heatLevel,
       heatTone,
       playCount,
-      tooltipDetail: `${noteName}${octave} (${interval}) · ${countLabel} · ${scaleTag}`,
+      tooltipDetail: options.freePlay
+        ? `${noteName}${octave} (${interval}) · ${playCount}× (${pct}%)`
+        : `${noteName}${octave} (${interval}) · ${countLabel} · ${scaleTag}`,
       title: `${noteName}${octave} (${interval}) · fret ${fret} · ${countLabel} · ${scaleTag}`,
     };
   };

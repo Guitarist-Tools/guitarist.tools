@@ -153,7 +153,7 @@ export interface TabBuilderEditorProps {
   autoLetRing?: boolean;
   bpm: number;
   tuning?: GuitarTuningConfig;
-  compact?: boolean;
+  compact?: boolean | 'study';
   onChangeBars: (nextBars: TabBar[]) => void;
   onChangeBpm: (nextBpm: number) => void;
   onChangeCapo?: (capo: number) => void;
@@ -169,6 +169,7 @@ const DIGIT_BUFFER_MS = 480;
  * custom bar labels, undo/redo, and real 48 kHz dry DI + dual-mono stereo NAM playback.
  */
 export function TabBuilderEditor({
+  compact,
   tabMeta,
   bars,
   backingTracks,
@@ -2048,6 +2049,7 @@ export function TabBuilderEditor({
       />
 
       <TabBuilderCanvas
+        studyLayout={compact === 'study'}
         id={canvasId}
         bars={bars}
         baseBpm={bpm}

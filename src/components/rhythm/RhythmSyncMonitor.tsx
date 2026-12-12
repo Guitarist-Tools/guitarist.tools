@@ -1,7 +1,7 @@
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import type { MetronomeSound } from '../../domain/types';
@@ -9,6 +9,7 @@ import {
   computeDebounceSec,
   computeMatchWindows,
   computeTimingStats,
+  getRhythmBpmId,
   getRhythmPattern,
   isTargetSlot,
   matchAttackToTarget,
@@ -92,9 +93,11 @@ export function RhythmSyncMonitor({
     }
   }
   const pattern = getRhythmPattern(patternId);
+  const definition = useContext(ExerciseIdentity);
+  const bpmId = getRhythmBpmId(pattern, definition);
 
   const [bpm, setBpm] = useState<number>(
-    () => initialBpm ?? data.lastBpmByExercise[pattern.linkedExerciseId] ?? pattern.defaultBpm,
+    () => initialBpm ?? data.lastBpmByExercise[bpmId] ?? pattern.defaultBpm,
   );
   const speedRampConfig = savedGallop.speedRamp;
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
@@ -352,8 +355,8 @@ export function RhythmSyncMonitor({
   const handleSelectPattern = (nextId: RhythmPatternId) => {
     const nextPattern = getRhythmPattern(nextId);
     setPatternId(nextId);
-    updateExercisePrefs('gallop', { patternId: nextId });
-    const nextBpm = data.lastBpmByExercise[nextPattern.linkedExerciseId] ?? nextPattern.defaultBpm;
+    if (bpmId === pattern.linkedExerciseId) updateExercisePrefs('gallop', { patternId: nextId });
+    const nextBpm = data.lastBpmByExercise[getRhythmBpmId(nextPattern, definition)] ?? nextPattern.defaultBpm;
     setBpm(nextBpm);
     setJudgments([]);
     setLastJudgment(null);
@@ -420,9 +423,9 @@ export function RhythmSyncMonitor({
         speedRampStateRef.current = nextState;
         return nextState;
       });
-      rememberExerciseBpm(pattern.linkedExerciseId, clamped);
+      rememberExerciseBpm(bpmId, clamped);
     },
-    [pattern.linkedExerciseId, rememberExerciseBpm],
+    [bpmId, rememberExerciseBpm],
   );
 
   useEffect(() => {
@@ -455,7 +458,9 @@ export function RhythmSyncMonitor({
   }, [updateBpm]);
 
   const handleLogBpm = () => {
-    logBpm(pattern.linkedExerciseId, bpm, pattern.subdivision, `${pattern.title} sync (${stats.onGridPercent}% on-grid)`);
+    const note = `${pattern.title} sync (${stats.onGridPercent}% on-grid)`;
+    logBpm(bpmId, bpm, pattern.subdivision,
+      bpmId === pattern.linkedExerciseId ? note : `${definition?.title} · ${note}`);
     setJustLogged(true);
     window.setTimeout(() => setJustLogged(false), 1600);
   };
@@ -493,7 +498,7 @@ export function RhythmSyncMonitor({
       detail: `${bpm} BPM · ${clickSubdivision} click`,
     }),
   });
-  const exerciseStats = getExerciseStats(pattern.linkedExerciseId, data.bpmLogs);
+  const exerciseStats = getExerciseStats(bpmId, data.bpmLogs);
   const isConnected = inputSnap.status === 'connected';
   const inputHint = isConnected
     ? [
@@ -525,6 +530,53 @@ export function RhythmSyncMonitor({
             onChange={handleSelectPattern}
             options={RHYTHM_PATTERNS.map((p) => ({ value: p.id, label: p.shortLabel }))}
           />
+        </div>
+      </Card>
+
+      <Card className={styles.scopeCard}>
+        <div className={styles.scopeHeader}>
+          <div>
+            <h3 className={styles.cardHeading}>{t('rhythm.waveformTitle')}</h3>
+            <p className={styles.cardHint}>{pattern.coachingTip}</p>
+          </div>
+          <div className={styles.legendRow}>
+            <span className={styles.legendItem}>
+              <span className={`${styles.dot} ${styles.dotTight}`} /> {t('rhythm.tight')}
+            </span>
+            <span className={styles.legendItem}>
+              <span className={`${styles.dot} ${styles.dotClose}`} /> {t('rhythm.close')}
+            </span>
+            <span className={styles.legendItem}>
+              <span className={`${styles.dot} ${styles.dotOff}`} /> {t('rhythm.offGrid')}
+            </span>
+          </div>
+        </div>
+
+        <RhythmSyncCanvas pattern={pattern} stateRef={canvasStateRef} isActive={isPlaying} />
+
+        <div className={styles.stepGrid} aria-label={t('rhythm.meterStep')}>
+          {Array.from({ length: SLOTS_PER_BAR }, (_, slot) => {
+            const isTarget = isTargetSlot(pattern, slot);
+            const isCurrent = isPlaying && activeSlot === slot;
+            const grade = slotGrades[slot];
+            const label = pattern.slotLabels[slot % 4] ?? '·';
+            return (
+              <div
+                key={slot}
+                className={[
+                  styles.slotCell,
+                  slot % 4 === 0 ? styles.slotBeatStart : '',
+                  isTarget ? styles.slotTarget : styles.slotRest,
+                  isCurrent ? styles.slotNow : '',
+                  grade ? styles[`grade_${grade}`] : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                <span className="mono-tabular">{label}</span>
+              </div>
+            );
+          })}
         </div>
       </Card>
 
@@ -789,53 +841,6 @@ export function RhythmSyncMonitor({
           </div>
         </Card>
       </div>
-
-      <Card className={styles.scopeCard}>
-        <div className={styles.scopeHeader}>
-          <div>
-            <h3 className={styles.cardHeading}>{t('rhythm.waveformTitle')}</h3>
-            <p className={styles.cardHint}>{pattern.coachingTip}</p>
-          </div>
-          <div className={styles.legendRow}>
-            <span className={styles.legendItem}>
-              <span className={`${styles.dot} ${styles.dotTight}`} /> {t('rhythm.tight')}
-            </span>
-            <span className={styles.legendItem}>
-              <span className={`${styles.dot} ${styles.dotClose}`} /> {t('rhythm.close')}
-            </span>
-            <span className={styles.legendItem}>
-              <span className={`${styles.dot} ${styles.dotOff}`} /> {t('rhythm.offGrid')}
-            </span>
-          </div>
-        </div>
-
-        <RhythmSyncCanvas pattern={pattern} stateRef={canvasStateRef} isActive={isPlaying} />
-
-        <div className={styles.stepGrid} aria-label={t('rhythm.meterStep')}>
-          {Array.from({ length: SLOTS_PER_BAR }, (_, slot) => {
-            const isTarget = isTargetSlot(pattern, slot);
-            const isCurrent = isPlaying && activeSlot === slot;
-            const grade = slotGrades[slot];
-            const label = pattern.slotLabels[slot % 4] ?? '·';
-            return (
-              <div
-                key={slot}
-                className={[
-                  styles.slotCell,
-                  slot % 4 === 0 ? styles.slotBeatStart : '',
-                  isTarget ? styles.slotTarget : styles.slotRest,
-                  isCurrent ? styles.slotNow : '',
-                  grade ? styles[`grade_${grade}`] : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                <span className="mono-tabular">{label}</span>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
 
       <TimingTelemetryCard
         stats={stats}

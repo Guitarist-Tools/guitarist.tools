@@ -6,8 +6,9 @@ import {
   type BendOrderMode,
   type BendPrecisionId,
   type BendStringFilter,
-} from './bending';
-import { BEND_CURVE_SHAPES, type BendCurveShapeId } from './bendCurve';
+  BEND_CURVE_SHAPES,
+  type BendCurveShapeId,
+} from './bendSettings';
 import {
   BARRE_CHORD_PROGRESSIONS,
   BARRE_CHORDS,
@@ -33,7 +34,7 @@ import {
   DEFAULT_OPEN_CHORD_PROGRESSION_ID,
   OPEN_CHORD_PROGRESSIONS,
   OPEN_CHORDS,
-} from './openChords';
+} from './openChordCatalog';
 import { RHYTHM_PATTERNS, type RhythmPatternId } from './rhythm';
 import { SYMMETRIC_SCALES, getSymmetricCollectionRoots } from './scaleCatalog';
 import {
@@ -498,7 +499,7 @@ const VALID_BASS_PATTERN_KINDS: ReadonlySet<string> = new Set([
   'fret-range',
 ]);
 
-function normalizeScaleExplorerPrefs(raw: unknown): ScaleExplorerPrefs {
+export function normalizeScaleExplorerPrefs(raw: unknown): ScaleExplorerPrefs {
   const d = DEFAULT_EXERCISE_PREFS.scaleExplorer;
   if (!raw || typeof raw !== 'object') return d;
   const s = raw as Partial<ScaleExplorerPrefs>;

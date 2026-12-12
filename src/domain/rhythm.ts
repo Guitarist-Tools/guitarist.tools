@@ -1,3 +1,4 @@
+import type { ExerciseDefinition } from './exerciseLibrary';
 import type { Subdivision } from './types';
 
 export type RhythmPatternId = 'gallop' | 'reverse-gallop' | 'downpicking' | 'sixteenths';
@@ -159,6 +160,13 @@ export const RHYTHM_PATTERNS: readonly RhythmPattern[] = [
 
 export function getRhythmPattern(id: RhythmPatternId): RhythmPattern {
   return RHYTHM_PATTERNS.find((p) => p.id === id) ?? RHYTHM_PATTERNS[0]!;
+}
+
+/** Built-ins retain curriculum BPM history. Copies share one ID with their automatic takes. */
+export function getRhythmBpmId(pattern: RhythmPattern, definition?: Pick<ExerciseDefinition, 'id' | 'trainer'>): string {
+  return definition?.trainer === 'gallop-sync' && definition.id !== definition.trainer
+    ? `exercise:gallop-sync:${definition.id}`
+    : pattern.linkedExerciseId;
 }
 
 /** Returns true if a 16th-note slot (0..15) in a 4/4 bar is an expected hit for `pattern`. */

@@ -1,34 +1,40 @@
-import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
-import { BassDrillPanel } from '../components/bass/BassDrillPanel';
-import { BendingDrill } from '../components/bending/BendingDrill';
-import { OpenChordProgressionsDrill } from '../components/chords/OpenChordProgressionsDrill';
-import { StrummingPatternsDrill } from '../components/chords/StrummingPatternsDrill';
-import { CagedStepper, type CagedDrillMode } from '../components/fretboard/CagedStepper';
-import { LegatoDrill } from '../components/legato/LegatoDrill';
-import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
-import { NativeCoreAudioSync } from '../components/rhythm/NativeCoreAudioSync';
-import { CallResponseDrill } from '../components/rhythm/CallResponseDrill';
-import { RhythmSyncMonitor } from '../components/rhythm/RhythmSyncMonitor';
-import { Badge, Card } from '../components/ui/Primitives';
-import { MobileDisclosure } from '../components/ui/MobileDisclosure';
-import { EXERCISE_MAP } from '../data/exercises';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { getStudies, studyAlias, type Study } from '../domain/studies';
+import { studyIcon } from '../domain/studyIcons';
+import { resolveAdvancedHeatmap } from '../domain/advancedHeatmap';
+import { formatChordSymbol } from '../domain/chordCatalog';
+import { StudyPlayer } from '../components/studies/StudyPlayer';
+import { ExerciseTrainer } from '../components/exercises/ExerciseTrainer';
+import { ExerciseActions } from '../components/exercises/ExerciseActions';
+import { ExerciseIdentity } from '../hooks/usePracticeActivityTracker';
 import {
-  getGroupedInteractiveExercisesForMode,
+  getLibraryDefinitions,
+  hiddenExerciseIds,
+  exerciseTab,
+  trainerForMode,
+  resolveExerciseDefinition,
+  type ExerciseDefinition,
+} from '../domain/exerciseLibrary';
+import { Button, ModalDialog } from '../components/ui/Primitives';
+import {
+  EXERCISE_LABEL_KEYS,
+  type InteractiveExerciseSpec,
   INTERACTIVE_EXERCISES,
+  knownExerciseTab,
   parseRhythmPatternParam,
   resolveExerciseTabForMode,
   type ExerciseCategoryId,
   type ExerciseTabId,
 } from '../domain/exercisesCatalog';
-import type { Subdivision } from '../domain/types';
 import type { TranslationKey } from '../i18n/locales/en';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from './ExercisesPage.module.css';
+
+const StudyEditor = lazy(() => import('../components/studies/StudyEditor'));
 
 const CATEGORY_KEYS: Readonly<Record<ExerciseCategoryId, TranslationKey>> = {
   chords: 'exercises.cat.chords',
@@ -37,25 +43,10 @@ const CATEGORY_KEYS: Readonly<Record<ExerciseCategoryId, TranslationKey>> = {
   fretboard: 'exercises.cat.fretboard',
 };
 
-const EXERCISE_LABEL_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
-  'gallop-sync': 'exercises.tab.gallopSync',
-  'call-response': 'exercises.tab.callResponse',
-  'open-chords': 'exercises.tab.openChords',
-  'barre-chords': 'exercises.tab.barreChords',
-  strumming: 'exercises.tab.strumming',
-  bending: 'exercises.tab.bending',
-  legato: 'exercises.tab.legato',
-  'caged-shapes': 'exercises.tab.cagedShapes',
-  'scale-heatmap': 'exercises.tab.scaleHeatmap',
-  'bass-patterns': 'exercises.tab.bassPatterns',
-  'bass-arpeggios': 'exercises.tab.bassArpeggios',
-  'bass-3nps': 'exercises.tab.bass3nps',
-  'bass-horizontal': 'exercises.tab.bassHorizontal',
-  'bass-berklee': 'exercises.tab.bassBerklee',
-};
-
 const EXERCISE_DESC_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
   'gallop-sync': 'exercises.desc.gallopSync',
+  'guide-tones': 'exercises.desc.guideTones',
+  'rhythmic-displacement': 'exercises.desc.displacement',
   'call-response': 'exercises.desc.callResponse',
   'open-chords': 'exercises.desc.openChords',
   'barre-chords': 'exercises.desc.barreChords',
@@ -71,276 +62,346 @@ const EXERCISE_DESC_KEYS: Readonly<Record<ExerciseTabId, TranslationKey>> = {
   'bass-berklee': 'exercises.desc.bassBerklee',
 };
 
-interface CagedExercisePanelProps {
-  readonly drillMode: CagedDrillMode;
+interface LibraryRow {
+  id: string;
+  spec?: InteractiveExerciseSpec;
+  study?: Study;
+  title: string;
+  description: string;
+  definition?: ExerciseDefinition;
+  hidden: boolean;
 }
 
-function CagedExercisePanel({ drillMode }: CagedExercisePanelProps) {
-  const {
-    data,
-    logBpm,
-    rememberExerciseBpm,
-    rememberExerciseSubdivision,
-    setMetronomeSound,
-  } = usePractice();
-  const cagedWarmup = EXERCISE_MAP.get('warmup-caged-eminor');
-  const defaultBpm = cagedWarmup?.defaultBpm ?? 210;
-  const exerciseId = cagedWarmup?.id ?? 'warmup-caged-eminor';
-  const savedCaged = data.exercisePrefs.caged;
-
-  const [bpm, setBpm] = useState<number>(() => data.lastBpmByExercise[exerciseId] ?? defaultBpm);
-  const [subdivision, setSubdivision] = useState<Subdivision>(
-    () =>
-      data.lastSubdivisionByExercise[exerciseId] ??
-      data.metronomeSubdivision ??
-      cagedWarmup?.subdivision ??
-      1,
+function ExerciseList({ rows, query, activeId, onSelect, showHidden }: {
+  showHidden?: boolean;
+  rows: readonly LibraryRow[];
+  query: string;
+  activeId?: string;
+  onSelect: (id: string) => void;
+}) {
+  const { t } = useI18n();
+  const { setExerciseHidden } = usePractice();
+  const search = query.trim().toLocaleLowerCase();
+  const filtered = rows.filter(({ title, description, spec, study, hidden }) =>
+    (!hidden || showHidden) && [title, description, study?.category ?? '', spec ? t(CATEGORY_KEYS[spec.category]) : '', spec ? t(EXERCISE_LABEL_KEYS[spec.id]) : '']
+      .some((text) => text.toLocaleLowerCase().includes(search)),
   );
+  if (!filtered.length) return <p role="status">{t('exercises.library.none')}</p>;
 
-  const mergedCagedConfig = cagedWarmup?.caged
-    ? {
-        ...cagedWarmup.caged,
-        keyIndex: savedCaged.keyIndex,
-        scaleType: savedCaged.scaleType,
-        showPentatonic: savedCaged.showPentatonic,
-        showChord: savedCaged.showChord,
-        showBluesNote: savedCaged.showBluesNote,
-      }
-    : null;
+  const toggleVisibility = (row: LibraryRow) => {
+    setExerciseHidden(row.definition?.id ?? row.id, !row.hidden);
+    if (row.hidden || showHidden) return;
+    // Leave keyboard focus near the row that just disappeared.
+    const index = filtered.indexOf(row);
+    const next = filtered[index + 1] ?? filtered[index - 1];
+    requestAnimationFrame(() => {
+      const target = next ? `exercise-${next.id}` : 'show-hidden-exercises';
+      document.getElementById(target)?.focus({ preventScroll: true });
+    });
+  };
 
+  const list = (items: LibraryRow[]) => items.length > 0 && (
+    <ul className={styles.list}>
+      {items.map((row) => {
+        const { id, title, description, spec, definition, study, hidden } = row;
+        return (
+          <li key={id} className={styles.row}>
+            <div className={styles.open}>
+              <span className={`material-symbols-outlined ${styles.icon}`} aria-hidden="true">{study ? studyIcon(study) : spec?.icon}</span>
+              <span className={styles.copy}>
+                <button
+                  id={`exercise-${id}`}
+                  type="button"
+                  aria-current={activeId === id ? 'true' : undefined}
+                  aria-describedby={hidden ? `hidden-${id} description-${id}` : `description-${id}`}
+                  onClick={() => onSelect(id)}
+                >
+                  {title}
+                </button>
+                <span id={`description-${id}`}>{description}</span>
+              </span>
+              {hidden && (
+                <span id={`hidden-${id}`} className={styles.hiddenLabel}>
+                  <span className="material-symbols-outlined" aria-hidden="true">visibility_off</span>
+                  {t('exercises.library.hidden')}
+                </span>
+              )}
+              {!activeId && !hidden && <span className={styles.category}>{spec ? t(CATEGORY_KEYS[spec.category]) : study?.template ? t('study.template') : study?.category}</span>}
+              {activeId && (
+                <span className={`material-symbols-outlined ${styles.indicator}`} aria-hidden="true">
+                  {activeId === id ? 'check' : 'chevron_right'}
+                </span>
+              )}
+            </div>
+            {!activeId && <ExerciseActions study={study} definition={definition} hidden={hidden} onToggleVisibility={() => toggleVisibility(row)} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+  const personal = filtered.filter(({ id }) => id.startsWith('custom-'));
+  const categories = [...new Set(personal.map(row => row.study?.category || ''))];
   return (
-    <div className={styles.cagedStack}>
-      <MobileDisclosure
-        label="Metronome"
-        summaryHint={`${bpm} BPM`}
-        icon="speed"
-      >
-        <MetronomeDeck
-          bpm={bpm}
-          subdivision={subdivision}
-          soundType={data.metronomeSound}
-          onBpmChange={(next) => {
-            setBpm(next);
-            rememberExerciseBpm(exerciseId, next);
-          }}
-          onSubdivisionChange={(next) => {
-            setSubdivision(next);
-            rememberExerciseSubdivision(exerciseId, next);
-          }}
-          onSoundChange={setMetronomeSound}
-          onLogBpm={(loggedBpm, sub) => logBpm(exerciseId, loggedBpm, sub)}
-          graduationBpm={cagedWarmup?.graduationBpm}
-        />
-      </MobileDisclosure>
-      {mergedCagedConfig && (
-        <Card>
-          <CagedStepper
-            key={drillMode}
-            config={mergedCagedConfig}
-            initialDrillMode={drillMode}
-            hideModeSwitch
-            bpm={bpm}
-            autoListen
-          />
-        </Card>
+    <>
+      {list(filtered.filter(({ id }) => !id.startsWith('custom-')))}
+      {personal.length > 0 && (
+        <section className={styles.personal}>
+          <h2>{t('exercises.library.mine')}</h2>
+          {categories.map(name => (
+            <section key={name} className={styles.personal}>
+              {name && <h3>{name}</h3>}
+              {list(personal.filter(({study}) => (study?.category || '') === name))}
+            </section>
+          ))}
+        </section>
       )}
-    </div>
+    </>
   );
 }
 
-/**
- * Standalone interactive Exercises hub organized with a scalable, collapsible categorized
- * navigation rail on desktop and a grouped `<optgroup>` switcher on narrow viewports.
- */
+function ExerciseSearch({ query, onChange, onDismiss, inputRef }: {
+  inputRef?: Ref<HTMLInputElement>;
+  query: string;
+  onChange: (query: string) => void;
+  onDismiss?: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <label className={styles.search}>
+      <span className="material-symbols-outlined" aria-hidden="true">search</span>
+      <input
+        ref={inputRef}
+        type="search"
+        aria-label={t('exercises.library.search')}
+        placeholder={t('exercises.library.search')}
+        value={query}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(event) => {
+          if (onDismiss && event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            onDismiss();
+          }
+        }}
+      />
+    </label>
+  );
+}
+
+function ChangeExercise({ rows, activeId, onClose, onSelect }: {
+  rows: readonly LibraryRow[];
+  activeId: string;
+  onClose: () => void;
+  onSelect: (id: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const { t } = useI18n();
+  const input = useRef<HTMLInputElement>(null);
+  // The dialog must be open before its search field can receive focus.
+  useEffect(() => { input.current?.focus(); }, []);
+  return (
+    <ModalDialog open title={t('exercises.library.change')} onClose={onClose} dialogClassName={styles.picker}>
+      <ExerciseSearch inputRef={input} query={query} onChange={setQuery} onDismiss={onClose} />
+      <ExerciseList rows={rows} query={query} activeId={activeId} onSelect={onSelect} />
+    </ModalDialog>
+  );
+}
+
 export default function ExercisesPage() {
   const { t } = useI18n();
-  const { data, updateExercisePrefs, setWorkspaceInstrument } = usePractice();
+  const { data, setWorkspaceInstrument } = usePractice();
   const mode = useWorkspaceMode();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [params, setParams] = useSearchParams();
+  const [query, setQuery] = useState('');
+  const [showHidden, setShowHidden] = useState(false);
+  const libraryReturn = useRef<{ id: string; top: number } | null>(null);
+  const nextExercise = useRef<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const changeButton = useRef<HTMLButtonElement>(null);
+  const pickerWasOpen = useRef(false);
+  const pickerOpen = location.state?.exercisePicker === true;
+  const fromLibrary = location.state?.fromLibrary === true;
+  const instrument = params.get('instrument');
 
   useEffect(() => {
-    const instParam = searchParams.get('instrument');
-    if (instParam !== 'guitar' && instParam !== 'bass') return;
-    if (mode.instrument.id !== instParam) {
-      setWorkspaceInstrument(instParam);
-    }
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete('instrument');
-        return next;
-      },
-      { replace: true },
-    );
-  }, [searchParams, mode.instrument.id, setWorkspaceInstrument, setSearchParams]);
-  const { isDesktopApp } = getRuntimeCapabilities();
-  const exercisesNav = data.exercisePrefs.exercisesNav;
-  const railCollapsed = exercisesNav.railCollapsed;
-  const setRailCollapsed = (collapsed: boolean) =>
-    updateExercisePrefs('exercisesNav', { railCollapsed: collapsed });
+    if (instrument !== 'guitar' && instrument !== 'bass') return;
+    if (mode.instrument.id !== instrument) setWorkspaceInstrument(instrument);
+    const next = new URLSearchParams(params);
+    next.delete('instrument');
+    setParams(next, { replace: true });
+  }, [instrument, mode.instrument.id, setWorkspaceInstrument, params, setParams]);
 
-  const rawTabParam = searchParams.get('tab');
-  const { tab: activeTab, outsideCurrentMode } = useMemo(
-    () => resolveExerciseTabForMode(mode, rawTabParam, exercisesNav.lastTab),
-    [mode, rawTabParam, exercisesNav.lastTab],
+  const hiddenIds = useMemo(() => hiddenExerciseIds(data.exerciseVisibility), [data.exerciseVisibility]);
+  const advanced = mode.profile.id === 'advanced';
+  const studies = useMemo(() => getStudies(data.studies ?? [], mode, t), [data.studies, mode, t]);
+  const rows = useMemo<LibraryRow[]>(() => [
+    ...getLibraryDefinitions(data.exerciseLibrary, mode, t).map((definition) => {
+      const tab = exerciseTab(definition.trainer);
+      const spec = INTERACTIVE_EXERCISES.find((item) => item.id === tab)!;
+      return {
+        id: definition.id === definition.trainer ? tab : definition.id,
+        spec,
+        definition,
+        hidden: hiddenIds.has(definition.id),
+        title: definition.title,
+        description: definition.cues || (tab === 'scale-heatmap' && definition.trainer !== 'classic-heatmap'
+          ? t('exercises.library.heatmap') : t(EXERCISE_DESC_KEYS[tab])),
+      };
+    }),
+    ...studies.map(study => ({
+      id: study.id, study, title: study.title, hidden: hiddenIds.has(study.id),
+      description: study.cues || [
+        study.harmony?.sequence.chords.slice(0, 6).map(c => formatChordSymbol(c.spec)).join(' → '),
+        study.tab && study.tab.bars.length + ' ' + t(study.tab.bars.length === 1 ? 'ramp.bar' : 'ramp.bars'),
+        study.scale && resolveAdvancedHeatmap(study.scale.settings, study.tuning.stringCount, 24).collection.displayTitle,
+        study.meters[0]!.beats + '/' + study.meters[0]!.unit,
+        study.bpm + ' BPM',
+      ].filter(Boolean).join(' · '),
+    })),
+  ], [studies, data.exerciseLibrary, hiddenIds, mode, t]);
+  const hasHidden = rows.some((row) => row.hidden);
+  if (!hasHidden && showHidden) setShowHidden(false);
+
+  const rawTab = params.get('tab') ?? (params.has('pattern') ? 'gallop-sync' : null);
+  const personal = rawTab?.startsWith('custom-') && !data.studies?.some(row => row.id === rawTab)
+    ? resolveExerciseDefinition(data.exerciseLibrary, rawTab, t) : undefined;
+  const { tab: activeTab, outsideCurrentMode } = resolveExerciseTabForMode(
+    mode, personal ? exerciseTab(personal.trainer) : rawTab, data.exercisePrefs.exercisesNav.lastTab,
   );
-  const rawPatternParam = searchParams.get('pattern');
-  const initialPattern = rawPatternParam ? parseRhythmPatternParam(rawPatternParam) : undefined;
+  const requested = advanced && rawTab ? studyAlias(knownExerciseTab(rawTab) ?? rawTab, mode.instrument.id) : rawTab;
+  const [playing, setPlaying] = useState<Study>();
+  const pinned = playing && playing.id === requested && playing.instrument === mode.instrument.id
+    && (advanced || playing.id.startsWith('custom-'));
+  if (playing && !pinned) setPlaying(undefined);
+  const study = pinned ? playing : studies.find(s => s.id === requested);
+  const activeId = study?.id ?? (!rawTab || advanced || rawTab.startsWith('study-') ||
+    (rawTab.startsWith('custom-') && !personal) || ['guide-tones','rhythmic-displacement'].includes(rawTab)
+    ? null : personal?.id ?? activeTab);
+  const definition = !study && activeId ? personal ?? rows.find((row) => row.id === activeId)?.definition ??
+    resolveExerciseDefinition(data.exerciseLibrary, trainerForMode(activeTab, mode), t) : undefined;
 
-  const grouped = useMemo(() => getGroupedInteractiveExercisesForMode(mode), [mode]);
-  const activeSpec =
-    INTERACTIVE_EXERCISES.find((ex) => ex.id === activeTab) ?? INTERACTIVE_EXERCISES[0]!;
+  // The picker owns one history entry. Pop it before replacing the drill so Back
+  // always returns to the original library, even after several quick switches.
+  useLayoutEffect(() => {
+    const dismissed = pickerWasOpen.current && !pickerOpen;
+    pickerWasOpen.current = pickerOpen;
+    if (!dismissed) return;
+    if (!nextExercise.current) {
+      changeButton.current?.focus({ preventScroll: true });
+      return;
+    }
+    const id = nextExercise.current;
+    nextExercise.current = null;
+    void navigate(`/exercises?tab=${id}`, { replace: true, state: { fromLibrary } });
+  }, [pickerOpen, navigate, fromLibrary]);
 
-  const handleTabChange = (nextTab: ExerciseTabId) => {
-    updateExercisePrefs('exercisesNav', { lastTab: nextTab });
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set('tab', nextTab);
-        if (nextTab !== 'gallop-sync') {
-          next.delete('pattern');
-        }
-        return next;
-      },
-      { replace: true },
-    );
-  };
+  useLayoutEffect(() => {
+    if (activeId) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      heading.current?.focus({ preventScroll: true });
+    } else if (libraryReturn.current) {
+      const { id, top } = libraryReturn.current;
+      window.scrollTo({ top, behavior: 'instant' });
+      document.getElementById(`exercise-${id}`)?.focus({ preventScroll: true });
+    }
+  }, [activeId]);
 
-  const renderExercisePanel: Readonly<Record<ExerciseTabId, () => ReactNode>> = {
-    'gallop-sync': () =>
-      isDesktopApp ? (
-        <NativeCoreAudioSync initialPatternId={initialPattern} />
-      ) : (
-        <RhythmSyncMonitor initialPatternId={initialPattern} />
-      ),
-    'call-response': () => <CallResponseDrill />,
-    'open-chords': () => <OpenChordProgressionsDrill key="open-chords" mode="open" />,
-    'barre-chords': () => <OpenChordProgressionsDrill key="barre-chords" mode="barre" />,
-    strumming: () => <StrummingPatternsDrill />,
-    bending: () => <BendingDrill />,
-    legato: () => <LegatoDrill />,
-    'caged-shapes': () => <CagedExercisePanel drillMode="shapes" />,
-    'scale-heatmap': () => <CagedExercisePanel drillMode="heatmap" />,
-    'bass-patterns': () => <BassDrillPanel key="bass-patterns" mode="patterns" />,
-    'bass-arpeggios': () => <BassDrillPanel key="bass-arpeggios" mode="arpeggios" />,
-    'bass-3nps': () => <BassDrillPanel key="bass-3nps" mode="3nps" />,
-    'bass-horizontal': () => <BassDrillPanel key="bass-horizontal" mode="horizontal" />,
-    'bass-berklee': () => <BassDrillPanel key="bass-berklee" mode="berklee" />,
-  };
-
-  return (
-    <div className={`${styles.shell} ${railCollapsed ? styles.shellRailCollapsed : ''}`}>
-      {/* Scalable categorized desktop sidebar rail */}
-      {!railCollapsed && (
-        <aside className={styles.rail} aria-label={t('exercises.title')}>
-          <div className={styles.railHeader}>
-            <span className={styles.railTitle}>{t('exercises.title')}</span>
-            <button
-              type="button"
-              className={styles.railCollapseBtn}
-              onClick={() => setRailCollapsed(true)}
-              aria-label={t('common.hide')}
-              title={t('common.hide')}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                left_panel_close
-              </span>
-            </button>
-          </div>
-
-          <nav className={styles.railGroups}>
-            {grouped.map(({ category, exercises }) => (
-              <div key={category.id} className={styles.railGroup}>
-                <div className={styles.railGroupLabel}>{t(CATEGORY_KEYS[category.id])}</div>
-                <ul className={styles.railList}>
-                  {exercises.map((ex) => {
-                    const isActive = ex.id === activeTab;
-                    return (
-                      <li key={ex.id}>
-                        <button
-                          type="button"
-                          className={`${styles.railItem} ${isActive ? styles.railItemActive : ''}`}
-                          aria-current={isActive ? 'page' : undefined}
-                          onClick={() => handleTabChange(ex.id)}
-                        >
-                          <span className="material-symbols-outlined" aria-hidden="true">
-                            {ex.icon}
-                          </span>
-                          <span className={styles.railItemLabel}>{t(EXERCISE_LABEL_KEYS[ex.id])}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ))}
-          </nav>
-        </aside>
-      )}
-
-      {/* Active exercise workspace */}
-      <div className={styles.main}>
+  if ((instrument === 'guitar' || instrument === 'bass') && instrument !== mode.instrument.id) {
+    return <div aria-busy="true">{t('common.loading')}</div>;
+  }
+  const editId = params.get('edit') ?? params.get('duplicate');
+  const source = studies.find(s => s.id === editId);
+  if (editId === 'new' || source) {
+    return <Suspense fallback={<p>{t('common.loading')}</p>}>
+      <StudyEditor key={mode.instrument.id + editId} source={source} duplicate={params.has('duplicate')} studies={studies} />
+    </Suspense>;
+  }
+  if (!activeId || (!definition && !study)) {
+    return (
+      <>
         <PageHeader
-          title={t(EXERCISE_LABEL_KEYS[activeSpec.id])}
-          subtitle={t(EXERCISE_DESC_KEYS[activeSpec.id])}
-          badges={
-            <Badge tone="neutral">
-              {isDesktopApp ? t('exercises.badge.lowLatency') : t('exercises.badge.realTimeMic')}
-            </Badge>
-          }
-          leading={
+          title={t('exercises.title')}
+          subtitle={advanced ? t('study.subtitle') : t('exercises.library.subtitle')}
+          actions={
             <>
-              <select
-                className={styles.mobilePicker}
-                value={activeTab}
-                onChange={(e) => handleTabChange(e.target.value as ExerciseTabId)}
-                aria-label={t('exercises.title')}
-              >
-                {grouped.map(({ category, exercises }) => (
-                  <optgroup key={category.id} label={t(CATEGORY_KEYS[category.id])}>
-                    {exercises.map((ex) => (
-                      <option key={ex.id} value={ex.id}>
-                        {t(EXERCISE_LABEL_KEYS[ex.id])}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-                {outsideCurrentMode && (
-                  <optgroup label={t('exercises.outsideMode.group')}>
-                    <option value={activeSpec.id}>{t(EXERCISE_LABEL_KEYS[activeSpec.id])}</option>
-                  </optgroup>
-                )}
-              </select>
-              {railCollapsed && (
-                <button
-                  type="button"
-                  className={styles.railExpandBtn}
-                  onClick={() => setRailCollapsed(false)}
-                  aria-label={t('exercises.title')}
-                  title={t('exercises.title')}
-                >
-                  <span className="material-symbols-outlined" aria-hidden="true">
-                    left_panel_open
-                  </span>
-                  <span>{t('exercises.title')}</span>
-                </button>
+              <ExerciseSearch query={query} onChange={setQuery} />
+              <Button icon="add" variant="primary" onClick={() => navigate('/exercises?edit=new')}>{t('study.new')}</Button>
+              {hasHidden && (
+                <label className={styles.showHidden}>
+                  <input
+                    id="show-hidden-exercises"
+                    type="checkbox"
+                    checked={showHidden}
+                    onChange={(e) => setShowHidden(e.target.checked)}
+                  />
+                  {t('exercises.library.showHidden')}
+                </label>
               )}
             </>
           }
+          stackActionsOnPhone
         />
+        <ExerciseList
+          rows={rows}
+          showHidden={showHidden}
+          query={query}
+          onSelect={(id) => {
+            libraryReturn.current = { id, top: window.scrollY };
+            void navigate(`/exercises?tab=${id}`, { state: { fromLibrary: true } });
+          }}
+        />
+      </>
+    );
+  }
 
-        {outsideCurrentMode && (
-          <p className={styles.outsideModeBanner} role="status">
-            {t('exercises.outsideMode.banner')}
-          </p>
-        )}
+  const initialPattern = params.has('pattern') ? parseRhythmPatternParam(params.get('pattern')) : undefined;
+  const title = study?.title ?? definition!.title;
+  const outside = outsideCurrentMode || (personal && !rows.some((row) => row.id === activeId));
 
-        <div className={styles.panel}>
-          <Suspense fallback={<div aria-busy="true">{t('common.loading')}</div>}>
-            {renderExercisePanel[activeTab]()}
-          </Suspense>
-        </div>
-      </div>
+  return (
+    <div className={styles.practice}>
+      <header className={styles.practiceHeader}>
+        <Button
+          icon="chevron_left"
+          variant="ghost"
+          aria-label={t('exercises.library.back')}
+          onClick={() => fromLibrary ? navigate(-1) : navigate('/exercises', { replace: true })}
+        >
+          <span className={styles.controlLabel}>{t('exercises.library.back')}</span>
+        </Button>
+        <h1 tabIndex={-1} ref={heading} title={title}>{title}</h1>
+        {study && <Button icon="edit" aria-label={t('common.edit')} onClick={() => navigate('/exercises?edit=' + study.id)}>
+          <span className={styles.controlLabel}>{t('common.edit')}</span>
+        </Button>}
+        <Button
+          ref={changeButton}
+          icon="swap_horiz"
+          aria-haspopup="dialog"
+          aria-label={t('exercises.library.change')}
+          onClick={() => navigate(location.pathname + location.search, { state: { fromLibrary, exercisePicker: true } })}
+        >
+          <span className={styles.controlLabel}>{t('exercises.library.change')}</span>
+        </Button>
+      </header>
+      {!study && outside && <p className={styles.note} role="status">{t('exercises.outsideMode.banner')}</p>}
+      {(study?.cues || definition?.cues) && <p className={styles.note}>{study?.cues ?? definition?.cues}</p>}
+      <ExerciseIdentity.Provider value={definition} key={activeId}>
+        <Suspense fallback={<div aria-busy="true">{t('common.loading')}</div>}>
+          {study ? <StudyPlayer study={study} onPlayingChange={setPlaying} /> : <ExerciseTrainer definition={definition!} pattern={initialPattern} />}
+        </Suspense>
+      </ExerciseIdentity.Provider>
+      {pickerOpen && (
+        <ChangeExercise
+          rows={rows}
+          activeId={activeId}
+          onClose={() => navigate(-1)}
+          onSelect={(id) => {
+            if (id !== activeId) nextExercise.current = id;
+            void navigate(-1);
+          }}
+        />
+      )}
     </div>
   );
 }

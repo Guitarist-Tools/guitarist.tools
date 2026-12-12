@@ -1,4 +1,8 @@
+import { visibleTabLibrary } from '../../domain/studyTab';
 import { useMemo, useState } from 'react';
+import { exerciseTab } from '../../domain/exerciseLibrary';
+import { EXERCISE_LABEL_KEYS } from '../../domain/exercisesCatalog';
+import { formatBlockSummary } from '../../domain/linkedWorkouts';
 import type { Subdivision, WorkoutBlock } from '../../domain/types';
 import {
   createDefaultWidgetConfig,
@@ -23,6 +27,8 @@ import {
   getFolderBreadcrumbs,
   tabBarsToAsciiSnippet,
 } from '../../domain/tabBuilder';
+import { isCapabilityVisibleInMode } from '../../domain/modes/specs';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { usePractice } from '../../state/store';
 import { useTabLibrary } from '../../state/tabLibraryDb';
 import { useAvailableSongs } from '../../tracks/useAvailableSongs';
@@ -72,7 +78,10 @@ function hasAnyNotes(bars: readonly TabBar[]): boolean {
 export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalProps) {
   const { t } = useI18n();
   const { data } = usePractice();
-  const { library, upsertTab } = useTabLibrary();
+  const mode = useWorkspaceMode();
+  const [linked, setLinked] = useState(Boolean(block?.libraryExerciseId));
+  const { library: allTabs, upsertTab } = useTabLibrary();
+  const library = useMemo(() => visibleTabLibrary(allTabs, mode.profile.id), [allTabs, mode.profile.id]);
   const { extractedJobs } = useAvailableSongs(Boolean(block));
   const tabCandidates = useMemo(
     () => collectAvailableTabCandidates(data.tabSongs, library.tabs),
@@ -100,7 +109,16 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
 
   if (!block) return null;
 
+  const snapshot = block.widget?.type === 'exercise' ? block.widget : undefined;
   const handleWidgetTypeChange = (nextType: ExerciseWidgetType) => {
+    if (nextType === 'study') {
+      if (block.widget?.type === 'study') setWidget(block.widget);
+      return;
+    }
+    if (nextType === 'exercise') {
+      if (snapshot) setWidget(snapshot);
+      return;
+    }
     const nextConfig = createDefaultWidgetConfig(nextType);
     setWidget(nextConfig);
     if (nextType === 'gallop' && nextConfig.type === 'gallop' && nextConfig.bpm) {
@@ -149,21 +167,35 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
     showAppToast({ tone: 'success', message: t('common.saved') });
   };
 
+  const minBpm = widget.type === 'study' ? 20 : tabSourceBpm ? Math.max(30, tabSourceBpm * 0.25) : 30;
+  const maxBpm = widget.type === 'study' ? 400 : tabSourceBpm ? Math.min(300, tabSourceBpm * 1.5) : 300;
   const handleSubmit = () => {
     const cues = cuesText
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean);
     const hasTab = hasAnyNotes(tabBars) || (tabSourceBpm !== undefined && tabBars.length > 0);
-    const minBpm = tabSourceBpm ? Math.max(30, tabSourceBpm * 0.25) : 30;
-    const maxBpm = tabSourceBpm ? Math.min(300, tabSourceBpm * 1.5) : 300;
     const clampedBpm = Math.max(minBpm, Math.min(maxBpm, defaultBpm));
-    const normalizedWidget: ExerciseWidgetConfig =
-      widget.type === 'gallop' ? { ...widget, bpm: clampedBpm } : widget;
+    const savedTitle = title.trim() || block.title;
+    let normalizedWidget = widget;
+    if (widget.type === 'gallop') normalizedWidget = { ...widget, bpm: clampedBpm };
+    if (widget.type === 'exercise' && !linked) {
+      normalizedWidget = {
+        ...widget,
+        definition: { ...widget.definition, title: savedTitle, cues: cues.join('\n') },
+      };
+    }
 
     onSave({
       ...block,
-      title: title.trim() || block.title,
+      libraryExerciseId: linked ? block.libraryExerciseId : undefined,
+      // A replacement trainer starts its own history. Timing edits keep the exercise identity.
+      exerciseId: block.widget && normalizedWidget.type !== block.widget.type &&
+          (block.widget.type === 'study' || block.exerciseId?.startsWith('custom-'))
+        ? `widget-${normalizedWidget.type}-${block.id}`
+        : block.exerciseId,
+      title: savedTitle,
+      subtitle: normalizedWidget.type === 'exercise' || normalizedWidget.type === 'study' ? cues.join('\n') : block.subtitle,
       category: WIDGET_META_MAP[normalizedWidget.type].defaultCategory,
       durationMin: Math.max(1, Math.min(90, durationMin)),
       defaultBpm: clampedBpm,
@@ -174,7 +206,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
         normalizedWidget.type === 'caged'
           ? widgetToCagedConfig(normalizedWidget, block.caged)
           : undefined,
-      cues: cues.length > 0 ? cues : ['Focus on relaxed hands and clean timing.'],
+      cues: cues.length > 0 || block.libraryExerciseId || snapshot || widget.type === 'study' ? cues : ['Focus on relaxed hands and clean timing.'],
       tabBars: hasTab ? tabBars : undefined,
       tabTuning: hasTab ? tabTuning : undefined,
       tabSourceBpm: hasTab ? tabSourceBpm : undefined,
@@ -185,6 +217,8 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
   };
 
   const widgetLabels: Record<ExerciseWidgetType, string> = {
+    study: t('stats.source.exercise'),
+    exercise: snapshot ? t(EXERCISE_LABEL_KEYS[exerciseTab(snapshot.definition.trainer)]) : t('ui.exerciseLibrary'),
     caged: `CAGED · ${t('exercises.tab.scaleHeatmap')}`,
     'scale-heatmap': t('exercises.tab.scaleHeatmap'),
     gallop: t('exercises.tab.gallopSync'),
@@ -218,28 +252,45 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
         </>
       }
     >
-      <div className={styles.gridTwo}>
-        <label className={styles.field}>
-          <span>{t('builder.exerciseTitle')}</span>
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} />
-        </label>
+      {linked ? (
+        <div className={styles.cagedBox}>
+          <div className={styles.cagedHeaderRow}>
+            <strong>{formatBlockSummary(block, t)}</strong>
+            <Button size="sm" icon="link_off" onClick={() => setLinked(false)}>
+              {t('builder.unlink')}
+            </Button>
+          </div>
+          <p className={styles.sectionSub}>{t('builder.linkedHint')}</p>
+        </div>
+      ) : (
+        <div className={styles.gridTwo}>
+          <label className={styles.field}>
+            <span>{t('builder.exerciseTitle')}</span>
+            <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} />
+          </label>
 
-        <label className={styles.field}>
-          <span>{t('builder.exerciseType')}</span>
-          <select
-            value={widget.type}
-            onChange={(e) => handleWidgetTypeChange(e.target.value as ExerciseWidgetType)}
-          >
-            {WIDGET_TYPE_LIST.map((item) => (
-              <option key={item.type} value={item.type}>
-                {widgetLabels[item.type]}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+          <label className={styles.field}>
+            <span>{t('builder.exerciseType')}</span>
+            <select
+              value={widget.type}
+              onChange={(e) => handleWidgetTypeChange(e.target.value as ExerciseWidgetType)}
+            >
+              {WIDGET_TYPE_LIST.filter((item) =>
+                item.type === 'study' ? block.widget?.type === 'study'
+                  : item.type === 'exercise' ? Boolean(snapshot)
+                  : mode.profile.id === 'advanced' ? item.type === 'timer' || item.type === 'song'
+                  : item.type === widget.type || isCapabilityVisibleInMode(item.requirement, mode),
+              ).map((item) => (
+                <option key={item.type} value={item.type}>
+                  {widgetLabels[item.type]}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
 
-      <div className={styles.gridThree}>
+      <div className={linked || widget.type === 'study' ? styles.gridTwo : styles.gridThree}>
         <label className={styles.field}>
           <span>{t('builder.duration')}</span>
           <input
@@ -256,42 +307,48 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
           <span>{t('builder.tempo')}</span>
           <input
             type="number"
-            min={block.tabSourceBpm ? Math.max(30, block.tabSourceBpm * 0.25) : 30}
-            max={block.tabSourceBpm ? Math.min(300, block.tabSourceBpm * 1.5) : 300}
+            min={minBpm}
+            max={maxBpm}
             step="any"
             value={defaultBpm}
             onChange={(e) => setDefaultBpm(Number(e.target.value) || 120)}
           />
         </label>
 
-        <label className={styles.field}>
-          <span>{t('builder.subdivision')}</span>
-          <select value={subdivision} onChange={(e) => setSubdivision(Number(e.target.value) as Subdivision)}>
-            <option value={1}>{t('metronome.quarter')}</option>
-            <option value={2}>{t('metronome.eighth')}</option>
-            <option value={3}>{t('metronome.triplet')}</option>
-            <option value={4}>{t('metronome.sixteenth')}</option>
-          </select>
-        </label>
+        {!linked && widget.type !== 'study' && (
+          <label className={styles.field}>
+            <span>{t('builder.subdivision')}</span>
+            <select value={subdivision} onChange={(e) => setSubdivision(Number(e.target.value) as Subdivision)}>
+              <option value={1}>{t('metronome.quarter')}</option>
+              <option value={2}>{t('metronome.eighth')}</option>
+              <option value={3}>{t('metronome.triplet')}</option>
+              <option value={4}>{t('metronome.sixteenth')}</option>
+            </select>
+          </label>
+        )}
       </div>
 
-      <WidgetConfigFields
-        legend={widgetLabels[widget.type]}
-        widget={widget}
-        extractedSongs={extractedJobs}
-        tabCandidates={tabCandidates}
-        onChange={setWidget}
-      />
+      {!linked && (
+        <>
+          <WidgetConfigFields
+            legend={widgetLabels[widget.type]}
+            widget={widget}
+            extractedSongs={extractedJobs}
+            tabCandidates={tabCandidates}
+            onChange={setWidget}
+          />
 
-      <label className={styles.field}>
-        <span>{t('builder.cues')}</span>
-        <textarea
-          className={styles.cuesTextarea}
-          rows={Math.max(3, Math.min(6, cuesText.split('\n').length))}
-          value={cuesText}
-          onChange={(e) => setCuesText(e.target.value)}
-        />
-      </label>
+          <label className={styles.field}>
+            <span>{t('builder.cues')}</span>
+            <textarea
+              className={styles.cuesTextarea}
+              rows={Math.max(3, Math.min(6, cuesText.split('\n').length))}
+              value={cuesText}
+              onChange={(e) => setCuesText(e.target.value)}
+            />
+          </label>
+        </>
+      )}
 
       {widget.type === 'timer' && (
         <section className={styles.tabBuilderSection} aria-label={t('nav.tabs')}>

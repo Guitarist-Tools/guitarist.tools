@@ -1,8 +1,8 @@
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
-import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { deriveAudioInputConfig } from '../../domain/dspConfig';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
@@ -12,6 +12,7 @@ import {
   computeMatchWindows,
   computeTimingStats,
   getBarPhase,
+  getRhythmBpmId,
   getRhythmPattern,
   isTargetSlot,
   matchAttackToTarget,
@@ -123,6 +124,8 @@ export function NativeCoreAudioSync({
     }
   }
   const pattern = getRhythmPattern(patternId);
+  const definition = useContext(ExerciseIdentity);
+  const bpmId = getRhythmBpmId(pattern, definition);
 
   const [devices, setDevices] = useState<NativeAudioDeviceList | null>(null);
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
@@ -143,7 +146,7 @@ export function NativeCoreAudioSync({
   const [hal, setHal] = useState<HalLatencyReport | null>(null);
 
   const [bpm, setBpm] = useState<number>(
-    () => initialBpm ?? data.lastBpmByExercise[pattern.linkedExerciseId] ?? pattern.defaultBpm,
+    () => initialBpm ?? data.lastBpmByExercise[bpmId] ?? pattern.defaultBpm,
   );
   const speedRampConfig = savedGallop.speedRamp;
   const [speedRampState, setSpeedRampState] = useState<SpeedRampState>(() =>
@@ -681,10 +684,10 @@ export function NativeCoreAudioSync({
       canvasStateRef.current.barDurationSec = (60 / clamped) * 4;
       scheduledBarsRef.current.clear();
       targetsRef.current = [];
-      rememberExerciseBpm(pattern.linkedExerciseId, clamped);
+      if (trackTelemetry) rememberExerciseBpm(bpmId, clamped);
       void updateNativeAudioParams({ bpm: clamped });
     },
-    [pattern.linkedExerciseId, rememberExerciseBpm],
+    [bpmId, rememberExerciseBpm],
   );
 
   useEffect(() => {
@@ -741,8 +744,8 @@ export function NativeCoreAudioSync({
   const handleSelectPattern = (nextId: RhythmPatternId) => {
     const nextPat = getRhythmPattern(nextId);
     setPatternId(nextId);
-    updateExercisePrefs('gallop', { patternId: nextId });
-    const nextBpm = data.lastBpmByExercise[nextPat.linkedExerciseId] ?? nextPat.defaultBpm;
+    if (bpmId === pattern.linkedExerciseId) updateExercisePrefs('gallop', { patternId: nextId });
+    const nextBpm = data.lastBpmByExercise[getRhythmBpmId(nextPat, definition)] ?? nextPat.defaultBpm;
     updateBpm(nextBpm, false);
     setJudgments([]);
     setLastJudgment(null);
@@ -799,7 +802,7 @@ export function NativeCoreAudioSync({
       detail: `${bpm} BPM · ${clickSubdivision} click`,
     }),
   });
-  const exerciseStats = getExerciseStats(pattern.linkedExerciseId, data.bpmLogs);
+  const exerciseStats = getExerciseStats(bpmId, data.bpmLogs);
   const gatePercent = Math.min(100, Math.round((threshold / 0.15) * 100));
 
   return (
@@ -828,6 +831,60 @@ export function NativeCoreAudioSync({
               label: isPhone ? p.shortLabel.replace(/\s*\(.*\)$/, '') : p.shortLabel,
             }))}
           />
+        </div>
+      </Card>
+
+      <Card className={styles.scopeCard}>
+        <div className={styles.scopeHeader}>
+          <div>
+            <div className={styles.badges}>
+              <h3 className={styles.cardHeading}>{t('rhythm.waveformTitle')}</h3>
+              <Badge
+                className="mono-tabular"
+                tone={!isPlaying ? 'neutral' : barPhase.mode === 'rest' ? 'info' : 'success'}
+              >
+                <span style={{ display: 'inline-block', minInlineSize: '13.5rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                  {!isPlaying
+                    ? 'IDLE'
+                    : barPhase.mode === 'rest'
+                      ? `REST · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}${activeSlot >= 12 ? ' · GET READY!' : ''}`
+                      : restBars > 0
+                        ? `PLAY · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}`
+                        : 'PLAYING'}
+                </span>
+              </Badge>
+            </div>
+            <p className={styles.cardHint}>{pattern.coachingTip}</p>
+          </div>
+          <div className={styles.legendRow}>
+            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotTight}`} /> {t('rhythm.tight')}</span>
+            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotClose}`} /> {t('rhythm.close')}</span>
+            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotOff}`} /> {t('rhythm.offGrid')}</span>
+          </div>
+        </div>
+
+        <RhythmSyncCanvas pattern={pattern} stateRef={canvasStateRef} isActive={isPlaying} />
+
+        <div className={styles.stepGrid} aria-label={t('rhythm.meterStep')}>
+          {Array.from({ length: SLOTS_PER_BAR }, (_, slot) => {
+            const isTarget = isTargetSlot(pattern, slot);
+            const isCurrent = isPlaying && activeSlot === slot;
+            const grade = slotGrades[slot];
+            return (
+              <div
+                key={slot}
+                className={[
+                  styles.slotCell,
+                  slot % 4 === 0 ? styles.slotBeatStart : '',
+                  isTarget ? styles.slotTarget : styles.slotRest,
+                  isCurrent ? styles.slotNow : '',
+                  grade ? styles[`grade_${grade}`] : '',
+                ].filter(Boolean).join(' ')}
+              >
+                <span className="mono-tabular">{pattern.slotLabels[slot % 4] ?? '·'}</span>
+              </div>
+            );
+          })}
         </div>
       </Card>
 
@@ -1169,7 +1226,9 @@ export function NativeCoreAudioSync({
               className="mono-tabular"
               style={{ minInlineSize: '6.6rem' }}
               onClick={() => {
-                logBpm(pattern.linkedExerciseId, bpm, pattern.subdivision, `CoreAudio ${pattern.title} (${stats.onGridPercent}% on-grid)`);
+                const note = `CoreAudio ${pattern.title} (${stats.onGridPercent}% on-grid)`;
+                logBpm(bpmId, bpm, pattern.subdivision,
+                  bpmId === pattern.linkedExerciseId ? note : `${definition?.title} · ${note}`);
                 setJustLogged(true);
                 window.setTimeout(() => setJustLogged(false), 1600);
               }}
@@ -1197,60 +1256,6 @@ export function NativeCoreAudioSync({
           )}
         </Card>
       </div>
-
-      <Card className={styles.scopeCard}>
-        <div className={styles.scopeHeader}>
-          <div>
-            <div className={styles.badges}>
-              <h3 className={styles.cardHeading}>{t('rhythm.waveformTitle')}</h3>
-              <Badge
-                className="mono-tabular"
-                tone={!isPlaying ? 'neutral' : barPhase.mode === 'rest' ? 'info' : 'success'}
-              >
-                <span style={{ display: 'inline-block', minInlineSize: '13.5rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                  {!isPlaying
-                    ? 'IDLE'
-                    : barPhase.mode === 'rest'
-                      ? `REST · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}${activeSlot >= 12 ? ' · GET READY!' : ''}`
-                      : restBars > 0
-                        ? `PLAY · Bar ${barPhase.barInPhase}/${barPhase.phaseLength}`
-                        : 'PLAYING'}
-                </span>
-              </Badge>
-            </div>
-            <p className={styles.cardHint}>{pattern.coachingTip}</p>
-          </div>
-          <div className={styles.legendRow}>
-            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotTight}`} /> {t('rhythm.tight')}</span>
-            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotClose}`} /> {t('rhythm.close')}</span>
-            <span className={styles.legendItem}><span className={`${styles.dot} ${styles.dotOff}`} /> {t('rhythm.offGrid')}</span>
-          </div>
-        </div>
-
-        <RhythmSyncCanvas pattern={pattern} stateRef={canvasStateRef} isActive={isPlaying} />
-
-        <div className={styles.stepGrid} aria-label={t('rhythm.meterStep')}>
-          {Array.from({ length: SLOTS_PER_BAR }, (_, slot) => {
-            const isTarget = isTargetSlot(pattern, slot);
-            const isCurrent = isPlaying && activeSlot === slot;
-            const grade = slotGrades[slot];
-            return (
-              <div
-                key={slot}
-                className={[
-                  styles.slotCell,
-                  slot % 4 === 0 ? styles.slotBeatStart : '',
-                  isTarget ? styles.slotTarget : styles.slotRest,
-                  isCurrent ? styles.slotNow : '',
-                  grade ? styles[`grade_${grade}`] : '',
-                ].filter(Boolean).join(' ')}
-              >
-                <span className="mono-tabular">{pattern.slotLabels[slot % 4] ?? '·'}</span>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
 
       <TimingTelemetryCard
         stats={stats}

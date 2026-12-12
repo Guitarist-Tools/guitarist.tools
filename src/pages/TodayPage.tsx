@@ -6,9 +6,9 @@ import {
   computeUnifiedStreaks,
   getUnifiedWeeklyMinutes,
 } from '../domain/statisticsAnalytics';
+import { formatBlockSummary } from '../domain/linkedWorkouts';
 import { createStarterBassRoutine } from '../domain/bassCatalog';
 import {
-  formatWidgetSummary,
   getWidgetBadgeLabel,
   resolveBlockWidget,
 } from '../domain/routineWidgets';
@@ -48,12 +48,13 @@ export default function TodayPage() {
 
   const savedHistory = useMemo(
     () =>
-      [...filterWorkoutsByInstrument(data.customWorkouts, activeInstrument)].sort((a, b) =>
+      [...filterWorkoutsByInstrument(data.customWorkouts, activeInstrument, mode.profile.id)].sort((a, b) =>
         (b.updatedAt || '').localeCompare(a.updatedAt || ''),
       ),
-    [data.customWorkouts, activeInstrument],
+    [data.customWorkouts, activeInstrument, mode.profile.id],
   );
 
+  const offerBassStarter = activeInstrument === 'bass' && mode.profile.id === 'classic';
   const handleCreateBassStarter = () => {
     const starter = createStarterBassRoutine();
     upsertCustomWorkout(starter);
@@ -184,10 +185,10 @@ export default function TodayPage() {
                   <div className={styles.blockInfo}>
                     <div className={styles.blockTitle}>{block.title}</div>
                     <div className={`${styles.blockMeta} mono-tabular`}>
-                      {block.durationMin}m · {formatWidgetSummary(block)}
+                      {block.durationMin}m · {formatBlockSummary(block, t)}
                     </div>
                   </div>
-                  {!isPhone && <Badge tone="accent">{getWidgetBadgeLabel(widget, block)}</Badge>}
+                  {!isPhone && <Badge tone="accent">{getWidgetBadgeLabel(widget, block, t)}</Badge>}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -211,7 +212,7 @@ export default function TodayPage() {
             </div>
 
             <div className={styles.heroActions}>
-              {activeInstrument === 'bass' && (
+              {offerBassStarter && (
                 <Button
                   variant="primary"
                   size="lg"
@@ -222,7 +223,7 @@ export default function TodayPage() {
                 </Button>
               )}
               <Button
-                variant={activeInstrument === 'bass' ? 'secondary' : 'primary'}
+                variant={offerBassStarter ? 'secondary' : 'primary'}
                 size="lg"
                 icon="add"
                 onClick={() => navigate('/workouts?new=1')}

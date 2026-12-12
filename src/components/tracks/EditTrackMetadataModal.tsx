@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import {
   getInitialMetadataFormValues,
@@ -64,6 +65,7 @@ function EditTrackMetadataFormDialog({
     artworkChange: TrackArtworkChange,
   ) => Promise<void>;
 }) {
+  const classic = useWorkspaceMode().state.profile === 'classic';
   const defaults = getInitialMetadataFormValues(job);
   const [songTitle, setSongTitle] = useState(defaults.songTitle);
   const [artist, setArtist] = useState(defaults.artist);
@@ -318,7 +320,7 @@ function EditTrackMetadataFormDialog({
             className={styles.metaInput}
             value={songTitle}
             maxLength={200}
-            placeholder="e.g. The Trooper"
+            placeholder={classic ? 'e.g. The Trooper' : undefined}
             autoFocus
             onChange={(e) => setSongTitle(e.target.value)}
           />
@@ -334,7 +336,7 @@ function EditTrackMetadataFormDialog({
             className={styles.metaInput}
             value={artist}
             maxLength={200}
-            placeholder="e.g. Iron Maiden"
+            placeholder={classic ? 'e.g. Iron Maiden' : undefined}
             onChange={(e) => setArtist(e.target.value)}
           />
         </div>
@@ -349,7 +351,7 @@ function EditTrackMetadataFormDialog({
             className={styles.metaInput}
             value={album}
             maxLength={200}
-            placeholder="e.g. Piece of Mind"
+            placeholder={classic ? 'e.g. Piece of Mind' : undefined}
             onChange={(e) => setAlbum(e.target.value)}
           />
         </div>

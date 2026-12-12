@@ -1081,6 +1081,11 @@ export class TabPlaybackEngine {
     return Math.min(4.1, Math.max(0.06, totalSec * letRingMultiplier * staccatoMultiplier));
   }
 
+  /** Share the TAB voice and articulation engine with an external musical clock. */
+  public playStudyColumn(bar: TabBar, column: TabColumn, time: number, stepSec: number) {
+    this.scheduleColumn(bar, column, time, stepSec, 0);
+  }
+
   private scheduleColumn(
     bar: TabBar,
     col: TabColumn,

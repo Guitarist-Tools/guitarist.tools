@@ -1,0 +1,203 @@
+import { useMemo, useState } from 'react';
+import { DEFAULT_CHORD_SPEC, CHORD_NOTE_NAMES, CHORD_QUALITIES, formatFretTab, getChordQuality, type ChordSpec } from '../../domain/chordCatalog';
+import { findChordVoicings } from '../../domain/chordVoicings';
+import { fromSequence, newId, type Fraction, type HarmonyMaterial, type MelodyMaterial, type Pulse, type RhythmMaterial, type Study } from '../../domain/studies';
+import { inferTuningInstrument } from '../../domain/tuning';
+import { useI18n } from '../../i18n/useI18n';
+import { usePractice } from '../../state/store';
+import { Button } from '../ui/Primitives';
+import { PulseMark } from './StudyPlayer';
+import styles from './Study.module.css';
+
+interface FieldProps<T> {
+  value: T;
+  onChange: (value: T) => void;
+}
+
+export function NumberField({ value, onChange, label, min, max }: FieldProps<number> & { label: string; min: number; max: number }) {
+  const [text,setText] = useState<string>();
+  return <label>{label}
+    <input type="number" min={min} max={max} value={text ?? value} onChange={e => {
+      setText(e.target.value);
+      const n = e.currentTarget.valueAsNumber;
+      if (Number.isInteger(n) && n >= min && n <= max) onChange(n);
+    }} onBlur={() => setText(undefined)} />
+  </label>;
+}
+
+export function Duration({ value, onChange, label }: FieldProps<Fraction> & { label: string }) {
+  return <div className={styles.row}>
+    <NumberField label={label} value={value[0]} min={1} max={128} onChange={n => onChange([n,value[1]])} />
+    <label>/<select aria-label={label + ' (1/n)'} value={value[1]} onChange={e => onChange([value[0],Number(e.target.value)])}>
+      {[...new Set([1,2,3,4,5,6,7,8,10,12,14,16,20,24,28,32,40,48,56,64,80,96,112,128,value[1]])].map(n =>
+        <option key={n} value={n}>{n}</option>)}
+    </select></label>
+  </div>;
+}
+
+export function RhythmFields({ value, onChange }: FieldProps<RhythmMaterial>) {
+  const { t } = useI18n();
+  const { steps } = value;
+  const [selected, setSelected] = useState(0);
+  const i = Math.min(selected, steps.length-1);
+  const step = steps[i]!;
+  const update = (patch: Partial<Pulse>) => onChange({ ...value, steps: steps.map((s,k) => k === i ? { ...s, ...patch } : s) });
+  return <>
+    <div className={styles.row}>
+      <NumberField label={t('study.steps')} min={1} max={1024} value={steps.length}
+        onChange={n => onChange({ ...value, steps: Array.from({ length: n }, (_,k) => steps[k % steps.length]!) })} />
+      <label>{t('builder.subdivision')}
+        <select value={steps.every(s => s.duration.join('/') === steps[0]!.duration.join('/')) ? steps[0]!.duration.join('/') : ''}
+          onChange={e => {
+            const [n,d] = e.target.value.split('/').map(Number);
+            onChange({ ...value, steps: steps.map(s => ({ ...s, duration: [n!,d!] })) });
+          }}>
+          <option disabled value="">—</option>
+          {['1/2','1/4','3/8','1/6','1/8','3/16','1/10','1/12','1/14','1/16','3/32','1/20','1/24','1/28','1/32','1/48','1/64']
+            .map(d => <option key={d}>{d}</option>)}
+        </select>
+      </label>
+      <Button size="sm" icon="content_copy" onClick={() => onChange({ ...value, steps: steps.concat(steps) })}>
+        {t('exercises.library.duplicate')}
+      </Button>
+    </div>
+    <div className={styles.cells}>
+      {steps.map((s,k) => <button key={k} type="button" aria-pressed={k===i}
+        aria-label={String(k+1) + ' · ' + t(s.action === 'tie' ? 'tabs.tie' : s.action === 'rest' ? 'displacement.rest' :
+          s.accent ? 'metronome.accent' : 'displacement.hit') + ' · ' + s.duration.join('/')}
+        onClick={() => setSelected(k)}><PulseMark step={s} /></button>)}
+    </div>
+    <div className={styles.row}>
+      <strong>#{i+1}</strong>
+      <label>{t('tabs.rhythm')}
+        <select value={step.action} onChange={e => update({ action: e.target.value as Pulse['action'] })}>
+          <option value="play">{t('displacement.hit')}</option>
+          <option value="rest">{t('displacement.rest')}</option>
+          <option value="tie">{t('tabs.tie')}</option>
+        </select>
+      </label>
+      <label><input type="checkbox" disabled={step.action !== 'play'} checked={!!step.accent}
+        onChange={e => update({ accent: e.target.checked })} />{t('metronome.accent')}</label>
+      <label>{t('tabs.technique')}
+        <select disabled={step.action !== 'play'} value={step.direction ?? ''} onChange={e => update({ direction: e.target.value as Pulse['direction'] || undefined })}>
+          <option value="">—</option><option value="down">↓ {t('chords.transpose.down')}</option>
+          <option value="up">↑ {t('chords.transpose.up')}</option><option value="mute">× {t('chords.editor.muted')}</option>
+        </select>
+      </label>
+      <Duration label={t('stats.col.duration')} value={step.duration} onChange={duration => update({ duration })} />
+    </div>
+  </>;
+}
+
+export function HarmonyFields({ value, onChange, study, preview }: FieldProps<HarmonyMaterial> & { study: Study; preview: (next: HarmonyMaterial) => void }) {
+  const { data } = usePractice();
+  const { t } = useI18n();
+  const { sequence, durations, source } = value;
+  const { chords, tuning } = sequence;
+  const [selected,setSelected] = useState(0);
+  const i = Math.min(selected, chords.length-1);
+  const current = chords[i]!;
+  const { spec } = current;
+  const shapes = useMemo(() => findChordVoicings(spec, tuning, 12, 24), [spec,tuning]);
+  const saved = data.chordSequences.filter(s => s.chords.length && inferTuningInstrument(s.tuning) === study.instrument);
+  const latest = saved.find(s => s.id === source?.id);
+  const replace = (patch: Partial<typeof current>) => onChange({ ...value,
+    sequence: { ...sequence, chords: chords.map((c,k) => k === i ? { ...c, ...patch } : c) } });
+  const patchSpec = (patch: Partial<ChordSpec>) => replace({ spec: { ...spec, ...patch },
+    frets: null, sourceFrets: undefined, overlay: null });
+  return <>
+    <div className={styles.row}>
+      <label className={styles.field}>{t('chords.library')}
+        <select value={source?.id ?? ''} onChange={e => {
+          const next = saved.find(s => s.id === e.target.value);
+          if (next) { onChange(fromSequence(study, next)); setSelected(0); }
+        }}>
+          <option disabled value="">—</option>
+          {saved.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </label>
+      {latest && JSON.stringify(latest) !== JSON.stringify(source) &&
+        <Button onClick={() => preview({ ...value, sequence: latest, source: latest, durations: fromSequence(study, latest, value).durations })}>
+          {t('study.update')}
+        </Button>}
+      <Button icon="add" onClick={() => {
+        setSelected(chords.length);
+        onChange({ ...value, sequence: { ...sequence, chords: [...chords,
+          { id: newId('chord'), spec: DEFAULT_CHORD_SPEC, frets: null, overlay: null }] },
+          durations: [...durations, durations.at(-1)!] });
+      }}>{t('chords.add')}</Button>
+    </div>
+    <div className={styles.chart}>
+      {chords.map((c,k) => <button type="button" key={c.id} onClick={() => setSelected(k)} aria-pressed={i===k}>
+        <b>{CHORD_NOTE_NAMES[c.spec.rootPc]}{getChordQuality(c.spec.quality).symbol}</b>
+        <small>{durations[k]!.join('/')}</small>
+      </button>)}
+    </div>
+    <div className={styles.row}>
+      <label>{t('fretboard.root')}
+        <select value={spec.rootPc} onChange={e => patchSpec({ rootPc: Number(e.target.value), bassPc: undefined })}>
+          {CHORD_NOTE_NAMES.map((note,k) => <option key={note} value={k}>{note}</option>)}
+        </select>
+      </label>
+      <label>{t('chords.editor.quality')}
+        <select value={spec.quality} onChange={e => patchSpec({ quality: e.target.value as ChordSpec['quality'], inversion: 0 })}>
+          {CHORD_QUALITIES.map(q => <option key={q.id} value={q.id}>{q.symbol || t('chords.major')}</option>)}
+        </select>
+      </label>
+      <label>{t('chords.editor.inversion')}
+        <select value={spec.inversion} onChange={e => patchSpec({ inversion: Number(e.target.value), bassPc: undefined })}>
+          {getChordQuality(spec.lower?.quality ?? spec.quality).intervals.map((n,k) =>
+            <option key={n} value={k}>{k} · {CHORD_NOTE_NAMES[((spec.lower ?? spec).rootPc+n)%12]}</option>)}
+        </select>
+      </label>
+      <label>{t('chords.editor.spacing')}
+        <select value={spec.spacing} onChange={e => patchSpec({ spacing: e.target.value as ChordSpec['spacing'] })}>
+          <option value="any">{t('chords.editor.any')}</option>
+          <option value="close">{t('chords.editor.close')}</option>
+          <option value="spread">{t('chords.editor.spread')}</option>
+        </select>
+      </label>
+      <Duration label={t('stats.col.duration')} value={durations[i]!}
+        onChange={d => onChange({ ...value, durations: durations.map((prev,k) => k === i ? d : prev) })} />
+      <label>{t('chords.editor.choose')}
+        <select value={current.frets ? formatFretTab(current.frets) : ''} onChange={e => replace({
+          frets: shapes.find(shape => formatFretTab(shape.frets) === e.target.value)?.frets ?? null, sourceFrets: undefined,
+        })}>
+          <option value="">{t('chords.noShape')}</option>
+          {[...new Set([...(current.frets ? [formatFretTab(current.frets)] : []), ...shapes.map(s => formatFretTab(s.frets))])]
+            .map(label => <option key={label}>{label}</option>)}
+        </select>
+      </label>
+      <Button variant="ghost" icon="delete" disabled={chords.length === 1} onClick={() =>
+        onChange({ ...value, sequence: { ...sequence, chords: chords.filter((_,k) => k!==i) }, durations: durations.filter((_,k) => k!==i) })}>
+        {t('chords.remove')}
+      </Button>
+    </div>
+  </>;
+}
+
+export function MelodyFields({ value, onChange }: FieldProps<MelodyMaterial>) {
+  const { t } = useI18n();
+  const [text,setText] = useState<string>();
+  return <div className={styles.row}>
+    <label>{t('study.melody')}
+      <select value={value.mode} onChange={e => {
+        const mode = e.target.value as MelodyMaterial['mode'];
+        setText(undefined);
+        onChange({ ...value, mode, values: mode === 'notes' ? [60,62,64,67] : mode === 'intervals' ? [0,3,7] : [1,3] });
+      }}>
+        <option value="degrees">{t('heatmap.degrees')}</option>
+        <option value="notes">{t('tools.notes')} · MIDI</option>
+        <option value="intervals">{t('tools.intervals')}</option>
+        <option value="generate">{t('study.generate')}</option>
+      </select>
+    </label>
+    <label className={styles.field}>{t('builder.pattern')}
+      <input value={text ?? value.values.join(' ')} onChange={e => {
+        setText(e.target.value);
+        const values = e.target.value.trim().split(/[ ,]+/).map(Number);
+        if (values.every(Number.isInteger)) onChange({ ...value, values });
+      }} onBlur={() => setText(undefined)}/>
+    </label>
+  </div>;
+}

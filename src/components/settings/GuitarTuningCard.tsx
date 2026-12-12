@@ -8,8 +8,10 @@ import {
   getTuningStringsLowToHigh,
   MAX_OPEN_STRING_MIDI,
   MIN_OPEN_STRING_MIDI,
+  sameTuning,
   setTuningStringMidi,
   type GuitarStringCount,
+  type GuitarTuningConfig,
 } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
@@ -23,40 +25,58 @@ type StringCountKey = '4' | '5' | '6' | '7' | '8';
 export function GuitarTuningCard() {
   const { t } = useI18n();
   const { data, setGuitarTuning } = usePractice();
-  const mode = useWorkspaceMode();
-  const activeInstrument = mode.instrument.id;
-  const tuning = data.guitarTuning;
+  const { instrument } = useWorkspaceMode();
+  return (
+    <Card className={styles.card}>
+      <TuningControls
+        tuning={data.guitarTuning}
+        onChange={setGuitarTuning}
+        defaultTuning={getDefaultTuningForInstrument(instrument.id)}
+        resetLabel={t('settings.tuning.resetDefault')}
+        description={t('settings.tuning.sub')}
+      />
+    </Card>
+  );
+}
+
+interface TuningControlsProps {
+  tuning: GuitarTuningConfig;
+  onChange: (next: GuitarTuningConfig) => void;
+  defaultTuning: GuitarTuningConfig;
+  resetLabel: string;
+  description: string;
+}
+
+export function TuningControls({ tuning, onChange, defaultTuning, resetLabel, description }: TuningControlsProps) {
+  const { t } = useI18n();
+  const { instrument } = useWorkspaceMode();
+  const activeInstrument = instrument.id;
   const presets = getTuningPresetsForInstrument(activeInstrument, tuning.stringCount);
-  const defaultTuning = getDefaultTuningForInstrument(activeInstrument);
   const stringsLowToHigh = getTuningStringsLowToHigh(tuning);
   const stringCountOptions: readonly { value: StringCountKey; label: string }[] =
-    mode.instrument.allowedStringCounts.map((count) => ({
+    instrument.allowedStringCounts.map((count) => ({
       value: String(count) as StringCountKey,
       label: t('settings.tuning.strings', { count }),
     }));
-  const isDefault =
-    tuning.stringCount === defaultTuning.stringCount &&
-    tuning.presetId === defaultTuning.presetId;
-
   const titleText =
     activeInstrument === 'bass' ? t('settings.tuning.titleBass') : t('settings.tuning.title');
 
   const handleStringCountChange = (nextKey: StringCountKey) => {
     const nextCount = Number(nextKey) as GuitarStringCount;
-    setGuitarTuning(changeTuningStringCount(tuning, nextCount, activeInstrument));
+    onChange(changeTuningStringCount(tuning, nextCount, activeInstrument));
   };
 
   const handlePresetChange = (presetId: string) => {
     const presetConfig = getTuningConfigByPresetId(presetId);
-    if (presetConfig) setGuitarTuning(presetConfig);
+    if (presetConfig) onChange(presetConfig);
   };
 
   return (
-    <Card className={styles.card}>
+    <>
       <div className={styles.headerRow}>
         <div>
           <h3 className={styles.title}>{titleText}</h3>
-          <p className={styles.subtitle}>{t('settings.tuning.sub')}</p>
+          <p className={styles.subtitle}>{description}</p>
         </div>
 
         <SegmentedControl<StringCountKey>
@@ -106,11 +126,11 @@ export function GuitarTuningCard() {
           variant="ghost"
           size="sm"
           icon="restart_alt"
-          disabled={isDefault}
-          title={t('settings.tuning.resetDefault')}
-          onClick={() => setGuitarTuning(defaultTuning)}
+          disabled={sameTuning(tuning, defaultTuning)}
+          title={resetLabel}
+          onClick={() => onChange(defaultTuning)}
         >
-          {t('settings.tuning.resetDefault')}
+          {resetLabel}
         </Button>
       </div>
 
@@ -129,7 +149,7 @@ export function GuitarTuningCard() {
                 className={styles.stepBtn}
                 disabled={str.midi <= MIN_OPEN_STRING_MIDI}
                 aria-label={t('settings.tuning.down', { string: str.stringIndex + 1 })}
-                onClick={() => setGuitarTuning(setTuningStringMidi(tuning, str.stringIndex, str.midi - 1))}
+                onClick={() => onChange(setTuningStringMidi(tuning, str.stringIndex, str.midi - 1))}
               >
                 −
               </button>
@@ -138,7 +158,7 @@ export function GuitarTuningCard() {
                 className={styles.stepBtn}
                 disabled={str.midi >= MAX_OPEN_STRING_MIDI}
                 aria-label={t('settings.tuning.up', { string: str.stringIndex + 1 })}
-                onClick={() => setGuitarTuning(setTuningStringMidi(tuning, str.stringIndex, str.midi + 1))}
+                onClick={() => onChange(setTuningStringMidi(tuning, str.stringIndex, str.midi + 1))}
               >
                 +
               </button>
@@ -146,6 +166,6 @@ export function GuitarTuningCard() {
           </div>
         ))}
       </div>
-    </Card>
+    </>
   );
 }

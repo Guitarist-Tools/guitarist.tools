@@ -323,6 +323,76 @@ test.describe('Exercise Progression Statistics & Pattern Insights', () => {
     });
   }
 
+  test('renamed library trainers keep historical variants, separate copy histories and practice links', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    const now = new Date().toISOString();
+    const exerciseLibrary = [
+      { id: 'gallop-sync', title: 'Rhythm Trainer' },
+      { id: 'custom-verse', title: 'Verse warmup' },
+    ].map((identity) => ({
+      id: identity.id, updatedAtIso: now,
+      definition: { ...identity, trainer: 'gallop-sync', cues: '', settings: { patternId: 'sixteenths' } },
+    }));
+    const copyRun = {
+      id: 'copy-run', source: 'exercise', category: 'rhythm', exerciseType: 'gallop-sync',
+      itemId: 'exercise:gallop-sync:custom-verse', title: 'Old verse', subtitle: 'Reverse Gallop',
+      route: '/exercises?tab=custom-verse', startedAtIso: now, endedAtIso: now,
+      durationSec: 120, metrics: { bpm: 175, accuracyPct: 96 },
+    };
+    const earlier = new Date(Date.now() - 86_400_000).toISOString();
+    const practiceActivities = [
+      ...buildSeedActivities(),
+      copyRun,
+      { ...copyRun, id: 'before-edit', subtitle: 'Gallop 16ths', startedAtIso: earlier, endedAtIso: earlier },
+      {
+        id: 'heatmap-run', source: 'exercise', category: 'fretboard', exerciseType: 'scale-heatmap',
+        itemId: 'exercise:scale-heatmap:0:major', title: 'Scale Heatmap', subtitle: 'C major',
+        route: '/exercises?tab=scale-heatmap', startedAtIso: now, endedAtIso: now,
+        durationSec: 90, metrics: { attempts: 30, coverageCompleted: 3, coverageTotal: 7 },
+      },
+    ];
+    await page.addInitScript(({ key, seed }) => window.localStorage.setItem(key, JSON.stringify(seed)), {
+      key: STORAGE_KEY,
+      seed: { version: 2, workspaceMode: { instrument: 'guitar', profile: 'classic' }, exerciseLibrary, practiceActivities },
+    });
+    const errors = attachErrorWatchers(page);
+    await gotoAppRoute(page, '#/statistics');
+    await page.getByRole('tab', { name: /Exercises/i }).click();
+    const tile = (name: string) => page.getByRole('article').filter({
+      has: page.getByRole('heading', { name, exact: true }),
+    });
+    const original = tile('Rhythm Trainer');
+    const copy = tile('Verse warmup');
+    const heatmap = tile('Scale Heatmap');
+    await expect(original).toContainText('4 runs');
+    await expect(original).toContainText('140 BPM');
+    await expect(copy).toContainText('2 runs');
+    await expect(copy).toContainText('175 BPM');
+    await expect(heatmap).toContainText('Scale degrees: 43%');
+    await heatmap.getByRole('button', { name: 'Details' }).click();
+    await expect(page.getByText('Scale degrees', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Scale degrees 3/7')).toBeVisible();
+    await expect(page.getByText('Neck Coverage')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to Overview' }).click();
+
+    await copy.getByRole('button', { name: 'Details' }).click();
+    await expect(page.getByRole('heading', { name: 'Verse warmup' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Run History (2)' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Reverse Gallop' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'Gallop 16ths' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Overview' }).click();
+
+    await original.getByRole('button', { name: 'Details' }).click();
+    await expect(page.getByRole('heading', { name: 'Gallop 16ths' })).toBeVisible();
+    await expect(page.getByText('Rhythm Trainer', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Run History (4)' })).toBeVisible();
+    await page.getByRole('button', { name: 'Practice', exact: true }).click();
+    await expect(page).toHaveURL(/exercises\?tab=gallop-sync&pattern=gallop$/);
+    await expect(page.getByRole('heading', { name: 'Rhythm Trainer' })).toBeVisible();
+    errors.assertClean();
+  });
+
   test('Statistics Exercises analytics stay overflow-free on mobile viewport (390x844)', async ({
     page,
   }) => {

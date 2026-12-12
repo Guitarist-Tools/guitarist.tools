@@ -6,6 +6,7 @@
 import type { ExerciseTabId } from './exercisesCatalog';
 import type { PracticeActivityEntry } from './practiceActivity';
 import {
+  exerciseCopyId,
   meanOf,
   resolveExerciseTabId,
   round1,
@@ -210,7 +211,8 @@ export function buildWeakSpotHotspots(
   for (const entry of entries) {
     const targets = entry.metrics.missedTargets;
     if (!targets) continue;
-    const exerciseId = resolveExerciseTabId(entry);
+    // Copies use their own item key, name and practice link in recommendations.
+    const exerciseId = exerciseCopyId(entry) ? null : resolveExerciseTabId(entry);
     const route = entry.route ?? (exerciseId ? `/exercises?tab=${exerciseId}` : '/exercises');
     for (const [target, rawCount] of Object.entries(targets)) {
       if (!Number.isFinite(rawCount) || rawCount <= 0) continue;
@@ -328,7 +330,7 @@ function collectProgressionInsights(
       actionRoute: improving.route,
       values: {
         exercise: improving.label,
-        exerciseId: improving.exerciseId,
+        exerciseId: improving.copyId ?? improving.exerciseId,
         delta: Math.round(improving.accuracyDeltaPct),
       },
     });
@@ -349,7 +351,7 @@ function collectProgressionInsights(
       actionRoute: plateau.route,
       values: {
         exercise: plateau.label,
-        exerciseId: plateau.exerciseId,
+        exerciseId: plateau.copyId ?? plateau.exerciseId,
         runs: plateau.runCount,
         acc: Math.round(plateau.avgAccuracyPct ?? 0),
       },

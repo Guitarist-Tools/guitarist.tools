@@ -1,6 +1,15 @@
+import type { TranslateFn } from '../i18n/useI18n';
+import type { ExerciseDefinition } from './exerciseLibrary';
+import {
+  DEFAULT_ADVANCED_HEATMAP,
+  normalizeAdvancedHeatmapSettings,
+  type AdvancedHeatmapSettings,
+} from './advancedHeatmap';
+import { buildHarmonicFromExplorerPrefs } from './fretboardExplorerHelpers';
 import {
   formatBendStringFilterLabel,
   formatExactMidiNote,
+  getBendIntervalSpec,
   normalizeBendStringFilter,
   type BendIntervalId,
   type BendMode,
@@ -11,7 +20,7 @@ import {
 import type { BendCurveShapeId } from './bendCurve';
 import { getLegatoDrillSpec, type LegatoDrillId } from './legato';
 import { isCapabilityVisibleInMode } from './modes/specs';
-import type { CapabilityRequirement, ResolvedWorkspaceMode } from './modes/types';
+import type { CapabilityRequirement, InstrumentFamily, ResolvedWorkspaceMode } from './modes/types';
 import { NOTES, SCALE_DEFINITIONS, SHAPES } from './music';
 import { getRhythmPattern, type RhythmPatternId } from './rhythm';
 import {
@@ -25,6 +34,8 @@ import type { TrackLoopRange } from '../tracks/trackLoopMath';
 import type { CagedConfig, ExerciseCategory, ScaleType, WorkoutBlock } from './types';
 
 export type ExerciseWidgetType =
+  | 'study'
+  | 'exercise'
   | 'gallop'
   | 'bending'
   | 'legato'
@@ -75,6 +86,7 @@ export interface ScaleHeatmapWidgetConfig {
   readonly keyIndex?: number;
   readonly scaleType?: ScaleType;
   readonly harmonic?: HarmonicSelection;
+  readonly advanced?: AdvancedHeatmapSettings;
 }
 
 export interface SongWidgetConfig {
@@ -101,7 +113,16 @@ export interface TimerWidgetConfig {
   readonly type: 'timer';
 }
 
+export interface StudyWidgetConfig {
+  readonly type: 'study';
+  readonly studyId: string;
+  readonly revision: string;
+  readonly instrument: InstrumentFamily;
+}
+
 export type ExerciseWidgetConfig =
+  | StudyWidgetConfig
+  | { readonly type: 'exercise'; readonly definition: ExerciseDefinition }
   | GallopWidgetConfig
   | BendingWidgetConfig
   | LegatoWidgetConfig
@@ -124,6 +145,28 @@ export interface WidgetTypeMeta {
 }
 
 export const WIDGET_TYPE_LIST: readonly WidgetTypeMeta[] = [
+  {
+    type: 'study',
+    label: 'Exercise',
+    shortLabel: 'Exercise',
+    icon: 'library_music',
+    defaultCategory: 'custom',
+    defaultTitle: 'Exercise',
+    defaultDurationMin: 10,
+    defaultBpm: 80,
+    description: 'Practice a saved study.',
+  },
+  {
+    type: 'exercise',
+    label: 'Exercise',
+    shortLabel: 'Exercise',
+    icon: 'library_music',
+    defaultCategory: 'custom',
+    defaultTitle: 'Exercise',
+    defaultDurationMin: 10,
+    defaultBpm: 90,
+    description: 'Practice a saved exercise.',
+  },
   {
     type: 'caged',
     label: 'CAGED & Scale Heatmap',
@@ -354,9 +397,11 @@ export function createBlockFromPresetId(presetId: string): WorkoutBlock | null {
   });
 }
 
-/** Returns sensible default configuration for the requested exercise widget type. */
-export function createDefaultWidgetConfig(type: ExerciseWidgetType): ExerciseWidgetConfig {
-  const builders: Record<ExerciseWidgetType, () => ExerciseWidgetConfig> = {
+/** Library exercises require an explicit definition from the palette. */
+type StandaloneWidgetType = Exclude<ExerciseWidgetType, 'exercise' | 'study'>;
+
+export function createDefaultWidgetConfig(type: StandaloneWidgetType): ExerciseWidgetConfig {
+  const builders: Record<StandaloneWidgetType, () => ExerciseWidgetConfig> = {
     gallop: () => ({ type: 'gallop', patternId: 'gallop', bpm: 130 }),
     bending: () => ({ type: 'bending', mode: 'regular', intervalId: 'full', precision: 'standard' }),
     legato: () => ({ type: 'legato', drillId: 'hammer-climb', baseFret: 7, stringIndex: 2 }),
@@ -412,7 +457,8 @@ export function hasDedicatedSessionWidget(block: WorkoutBlock): boolean {
 }
 
 /** Returns a concise human-readable badge label for a block's widget (or legacy song block). */
-export function getWidgetBadgeLabel(widget: ExerciseWidgetConfig, block?: Pick<WorkoutBlock, 'songId'>): string {
+export function getWidgetBadgeLabel(widget: ExerciseWidgetConfig, block?: Pick<WorkoutBlock, 'songId'>, t?: TranslateFn): string {
+  if (widget.type === 'study' && t) return t('stats.source.exercise');
   if (widget.type === 'caged') {
     return widget.drillMode === 'heatmap' ? 'CAGED Heatmap' : 'CAGED Shapes';
   }
@@ -422,10 +468,60 @@ export function getWidgetBadgeLabel(widget: ExerciseWidgetConfig, block?: Pick<W
   return WIDGET_META_MAP[widget.type].shortLabel;
 }
 
+/**
+ * Preserve older key/scale and harmonic widgets when opening the shared Heatmap.
+ * A minor pentatonic root is stored relative to its parent major key in the explorer.
+ */
+export function getHeatmapSettings(widget: ScaleHeatmapWidgetConfig): AdvancedHeatmapSettings {
+  if (widget.advanced) return normalizeAdvancedHeatmapSettings(widget.advanced);
+  const selection = widget.harmonic
+    ? normalizeHarmonicSelection(widget.harmonic)
+    : legacyScaleToHarmonicSelection(widget.keyIndex ?? 4, widget.scaleType ?? 'minor-pentatonic');
+  const defaults = DEFAULT_ADVANCED_HEATMAP;
+  switch (selection.kind) {
+    case 'family-mode':
+      return {
+        ...defaults,
+        category: 'families',
+        parentRootPc: selection.parentRootPc,
+        family: selection.family,
+        modeDegree: selection.modeDegree,
+      };
+    case 'symmetric':
+      return {
+        ...defaults,
+        category: 'symmetric',
+        symmetricVariant: selection.variant,
+        symmetricCollection: selection.collectionIndex,
+        symmetricRootPc: selection.rootPc,
+      };
+    case 'pentatonic': {
+      const minor = selection.variant === 'minor';
+      return {
+        ...defaults,
+        category: 'pentatonic',
+        pentatonicVariant: selection.variant,
+        pentatonicRelativeMinor: minor,
+        parentRootPc: minor ? (selection.rootPc + 3) % 12 : selection.rootPc,
+      };
+    }
+    case 'bebop-blues':
+      return {
+        ...defaults,
+        category: 'bebop-blues',
+        bebopVariant: selection.variant,
+        parentRootPc: selection.rootPc,
+      };
+  }
+}
+
 /** Formats a short one-line parameter summary for Today, Curriculum, and Builder cards. */
 export function formatWidgetSummary(block: WorkoutBlock): string {
   const widget = resolveBlockWidget(block);
   switch (widget.type) {
+    case 'study':
+    case 'exercise':
+      return `${block.defaultBpm} BPM`;
     case 'caged': {
       const key = NOTES[widget.keyIndex ?? block.caged?.keyIndex ?? 4] ?? 'E';
       const scale = SCALE_DEFINITIONS[widget.scaleType ?? block.caged?.scaleType ?? 'minor-pentatonic'].label;
@@ -433,9 +529,7 @@ export function formatWidgetSummary(block: WorkoutBlock): string {
       return `${key} ${scale} · ${modeLabel}`;
     }
     case 'scale-heatmap': {
-      const selection = widget.harmonic
-        ? normalizeHarmonicSelection(widget.harmonic)
-        : legacyScaleToHarmonicSelection(widget.keyIndex ?? 4, widget.scaleType ?? 'minor-pentatonic');
+      const selection = buildHarmonicFromExplorerPrefs(getHeatmapSettings(widget));
       return `${resolveHarmonicCollection(selection).displayTitle} · Heatmap`;
     }
     case 'gallop': {
@@ -446,7 +540,7 @@ export function formatWidgetSummary(block: WorkoutBlock): string {
     case 'bending': {
       const mode =
         widget.mode === 'unison' ? 'Unison' : widget.mode === 'curve' ? 'Curve' : 'Regular';
-      const interval = widget.intervalId === 'mix' ? 'Mixed' : (widget.intervalId ?? 'full');
+      const interval = widget.intervalId === 'mix' ? 'Mixed' : getBendIntervalSpec(widget.intervalId ?? 'full').label;
       const order = widget.orderMode === 'sequential' ? 'Sequential' : 'Random';
       const normalizedStrings = normalizeBendStringFilter(widget.stringFilter);
       const stringsPart =
@@ -456,7 +550,7 @@ export function formatWidgetSummary(block: WorkoutBlock): string {
       const rangePart = hasRange
         ? ` · ${typeof widget.startMidi === 'number' ? formatExactMidiNote(widget.startMidi) : 'Any'}→${typeof widget.endMidi === 'number' ? formatExactMidiNote(widget.endMidi) : 'Any'}`
         : '';
-      return `${mode} · ${interval} step · ${order}${stringsPart}${rangePart}`;
+      return `${mode} · ${interval} · ${order}${stringsPart}${rangePart}`;
     }
     case 'legato': {
       const fret = widget.baseFret ?? 7;

@@ -29,6 +29,85 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
     await expect(page.getByRole('radio', { name: 'Symmetric', exact: true })).toHaveAttribute('aria-checked', 'true');
   });
 
+  test('Advanced search respects the visible collection and supports legacy links', async ({ page }) => {
+    await stubExternalNetwork(page);
+    const errors = attachErrorWatchers(page);
+    await gotoAppRoute(page, '#/settings');
+    const main = page.getByRole('main');
+    await expect(main).toContainText('Classic includes CAGED');
+    await page.getByRole('radio', { name: 'Advanced', exact: true }).click();
+    await expect(main).toContainText('Compose exercises');
+    await expect(main).not.toContainText(/CAGED/i);
+
+    await page.keyboard.press('ControlOrMeta+k');
+    const palette = page.getByRole('dialog');
+    const search = palette.getByRole('searchbox');
+    for (const term of ['CAGED', 'Gallop', 'Call & Response', 'Berklee']) {
+      await search.fill(term);
+      await expect(palette).toContainText('No matching commands.');
+    }
+    await search.fill('Harmonic Heatmap');
+    await search.press('Enter');
+    await expect(page).toHaveURL(/#\/exercises\?tab=study-guitar-heatmap$/);
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('Harmonic Heatmap');
+
+    await gotoAppRoute(page, '#/exercises?tab=caged-shapes');
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('Exercises');
+    await main.getByRole('button', { name: 'More actions · Harmonic Heatmap' }).click();
+    await page.getByRole('button', { name: 'Hide', exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+k');
+    await search.fill('Harmonic Heatmap');
+    await expect(palette).toContainText('No matching commands.');
+    await page.keyboard.press('Escape');
+
+    // A hidden exercise remains available via the original direct link.
+    await gotoAppRoute(page, '#/exercises?tab=scale-heatmap');
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('Harmonic Heatmap');
+    await expect(main).not.toContainText(/accuracy|CAGED|score|misses/i);
+    errors.assertClean();
+  });
+
+  test('personal studies stay searchable across profiles for the same instrument', async ({ page }) => {
+    await stubExternalNetwork(page);
+    const errors = attachErrorWatchers(page);
+    await gotoAppRoute(page, '#/settings');
+    await page.getByRole('radio', { name: 'Advanced', exact: true }).click();
+    const command = async (name: string) => {
+      await page.keyboard.press('ControlOrMeta+k');
+      const palette = page.getByRole('dialog');
+      await palette.getByRole('searchbox').fill(name);
+      await palette.getByRole('option', { name: new RegExp(name) }).click();
+      await expect(palette).toHaveCount(0);
+    };
+    await command('New exercise');
+    await expect(page).toHaveURL(/#\/exercises\?edit=new$/);
+    await page.getByRole('combobox', { name: 'Template', exact: true }).selectOption({ label: 'Rhythmic Displacement' });
+    const title = 'Late night sketch';
+    await page.getByLabel('Exercise title').fill(title);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const exercise = page.getByRole('button', { name: title, exact: true });
+    await expect(exercise).toBeVisible();
+    await page.reload();
+    await expect(exercise).toBeVisible();
+
+    await command('Switch to Classic');
+    await expect(exercise).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Gallop & Rhythm Sync', exact: true })).toBeVisible();
+    await command(title);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    await expect(page).toHaveURL(/#\/exercises\?tab=custom-/);
+
+    await command('Switch to Bass');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Exercises');
+    await expect(exercise).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+k');
+    const palette = page.getByRole('dialog');
+    await palette.getByRole('searchbox').fill(title);
+    await expect(palette).toContainText('No matching commands.');
+    await page.keyboard.press('Escape');
+    errors.assertClean();
+  });
+
   for (const theme of THEMES) {
     test(`Advanced mode switches cleanly in Settings, renders Scale Explorer cleanly, and passes WCAG AA (${theme})`, async ({
       page,
@@ -59,6 +138,8 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
 
       // 4. Verify 24-fret span and rotate to Mode 2 (D Dorian, Parent: C Major)
       await expect(page.locator('main')).toContainText('24 Frets');
+      await expect(page.getByRole('radio', { name: '4 Frets', exact: true })).toBeVisible();
+      await expect(page.locator('main')).not.toContainText(/Berklee|CAGED/i);
       const modeSelect = page.locator('label', { hasText: 'Mode' }).locator('select');
       await modeSelect.selectOption('2');
       await expect(page.locator('h2')).toContainText('D Dorian');
@@ -72,9 +153,17 @@ test.describe('Advanced Theory Mode & Unified Scale Explorer', () => {
         await assertLayoutAndControlGeometry(page, `Scale Explorer ${category} (${theme})`);
       }
 
-      // 6. Verify CAGED is hidden in Exercises rail under Advanced mode
+      // 6. Both instruments use composable studies in Advanced.
       await gotoAppRoute(page, '#/exercises');
-      await expect(page.locator('main aside nav button', { hasText: /CAGED/i })).toHaveCount(0);
+      const library = page.getByRole('main');
+      await expect(library.getByRole('heading', { level: 1 })).toHaveText('Exercises');
+      await expect(library).not.toContainText(/CAGED|Call & Response|Gallop|Berklee/i);
+      for (const name of [
+        'New exercise', 'Rhythmic Displacement', 'Guide Tones Through Changes', 'Rhythmic Comping',
+        'Interval Sequences', 'Articulation Studies', 'Position Studies', 'Harmonic Heatmap', 'Giant Steps · Spread voicings',
+      ]) {
+        await expect(library.getByRole('button', { name, exact: true })).toBeVisible();
+      }
       await assertLayoutAndControlGeometry(page, `Exercises Advanced (${theme})`);
 
       // 7. Return to Scale Explorer and verify zero critical/serious axe-core WCAG 2.1 AA violations

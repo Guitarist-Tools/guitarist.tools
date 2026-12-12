@@ -1573,6 +1573,44 @@
     margin-inline-start: 1px;
   }
 
+  /* Larger staff and shared SVG coordinates for the exercise editor only. */
+  .canvasSurface[data-study-layout] {
+    padding-inline: 12px;
+    gap: var(--space-4);
+
+    .systemClef { inline-size: var(--ed-clef); }
+    .tabWordClef, .clefStringLabel, .measureNum { font-size: 13px; }
+    .timeSigStack { font-size: 17px; }
+    .measureSectionBtn, .addBarLabelBtn, .measureTempoBtn { font-size: 12px; }
+    .clefTopSpacer, .measureMetaRow { block-size: max(24px, var(--target-size)); }
+    .clefArtBand, .measureArtBand { block-size: 48px; }
+
+    .pickGrid {
+      display: grid;
+      padding-inline: 2px;
+      text-align: center;
+      color: var(--tab-ink);
+      font: 600 14px/22px var(--font-mono);
+    }
+
+    .cellBtn { font-size: 18px; }
+    .fretGlyph { position: relative; padding-inline: 1px; }
+    .cellTied .fretGlyph, .cellGhost .fretGlyph { font-size: 15px; }
+    .fingerSub {
+      position: absolute;
+      inset-inline-start: 100%;
+      inset-block-end: -3px;
+      margin: 0;
+      font-size: 11px;
+      line-height: 1;
+      background: var(--tab-paper);
+      color: var(--tab-label);
+    }
+
+    .rhythmSvg { block-size: 24px; }
+    .pmRail { font-size: 11px; }
+  }
+
   .lyricGrid {
     display: grid;
     margin-top: 0.15rem;

@@ -36,6 +36,24 @@ import styles from './TabBuilder.module.css';
 
 const DRAG_THRESHOLD_PX = 6;
 const CANVAS_HORIZONTAL_PADDING_PX = 24;
+const STUDY_CLEF_PX = 40;
+const STUDY_ROW_PX = 28;
+
+/** Exercise phrases fill each system. Preserve a minimum note spacing for dense bars on phones. */
+function packStudyBars(bars: readonly TabBar[], width: number) {
+  const systems = packBarsIntoFixedSystems(bars, width, 2);
+  return systems.map(system => {
+    const natural = system.barWidths.reduce((sum, w) => sum + w, 0);
+    const target = Math.max(width - STUDY_CLEF_PX, Math.ceil(natural * 0.6));
+    const barWidths = system.barWidths.map(w => Math.floor(w * target / natural));
+    return {
+      ...system,
+      barWidths,
+      gridTemplateColumns: barWidths.map(w => w + 'px').join(' '),
+      hasArticulations: system.hasArticulations || system.bars.some(bar => bar.columns.some(col => col.pickStroke)),
+    };
+  });
+}
 
 interface CachedBarBox {
   barIndex: number;
@@ -99,6 +117,7 @@ function rangesEqual(a: TabSelectionRange | null, b: TabSelectionRange | null): 
 
 interface TabBuilderCanvasProps {
   id: string;
+  studyLayout?: boolean;
   bars: readonly TabBar[];
   baseBpm: number;
   tuning?: GuitarTuningConfig;
@@ -130,6 +149,7 @@ interface TabBuilderCanvasProps {
  */
 export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   id,
+  studyLayout = false,
   bars,
   baseBpm,
   tuning = DEFAULT_GUITAR_TUNING_CONFIG,
@@ -400,8 +420,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   }, []);
 
   const systems = useMemo(
-    () => packBarsIntoFixedSystems(bars, containerWidthPx),
-    [bars, containerWidthPx],
+    () => studyLayout ? packStudyBars(bars, containerWidthPx) : packBarsIntoFixedSystems(bars, containerWidthPx),
+    [bars, containerWidthPx, studyLayout],
   );
 
   const activePlaySystemIdx = useMemo(() => {
@@ -431,7 +451,11 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       ref={surfaceRef}
       id={id}
       className={`${styles.canvasSurface} ${isDragging ? styles.canvasDragging : ''}`}
-      style={{ '--string-count': tuning.stringCount } as CSSProperties}
+      data-study-layout={studyLayout || undefined}
+      style={{
+        '--string-count': tuning.stringCount,
+        ...(studyLayout && { '--ed-row': STUDY_ROW_PX + 'px', '--ed-clef': STUDY_CLEF_PX + 'px' }),
+      } as CSSProperties}
       tabIndex={0}
       role="application"
       aria-label={`Interactive ${tuning.stringCount}-string guitar tablature editor. Click or drag across steps to select a group of notes; use arrow keys to move and type 0 to 24 for frets.`}
@@ -523,6 +547,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                     stringLabels={stringLabels}
                     stringCount={tuning.stringCount}
                     barWidthPx={sys.barWidths[barPosInSys] ?? 160}
+                    studyRowHeight={studyLayout ? STUDY_ROW_PX : undefined}
                     hasArticulations={sys.hasArticulations}
                     isLastBar={bar.index === bars.length - 1}
                     isSelectedBar={isCursorBar}

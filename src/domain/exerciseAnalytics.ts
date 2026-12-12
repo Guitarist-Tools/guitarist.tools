@@ -1,6 +1,6 @@
 /**
  * Pure domain analytics engine for Guitar Exercise Progression,
- * Skill Mastery across all 9 interactive drills, and Speed-vs-Accuracy Frontier.
+ * Skill Mastery across all interactive drills, and Speed-vs-Accuracy Frontier.
  */
 
 import {
@@ -9,12 +9,14 @@ import {
   type ExerciseCategoryId,
   type ExerciseTabId,
 } from './exercisesCatalog';
+import { exerciseTab, type ExerciseLibrary, type Trainer } from './exerciseLibrary';
 import type { PracticeActivityEntry } from './practiceActivity';
 
 export type ProgressionTrend = 'improving' | 'steady' | 'declining' | 'unexplored';
 
 export interface ExerciseMasteryCard {
   readonly exerciseId: ExerciseTabId;
+  readonly copyId?: string;
   readonly category: ExerciseCategoryId;
   readonly label: string;
   readonly icon: string;
@@ -85,7 +87,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const EXERCISE_ID_SET: ReadonlySet<string> = new Set(INTERACTIVE_EXERCISES.map((ex) => ex.id));
 
 /** Resolves an activity entry's canonical `ExerciseTabId` from `exerciseType` or `itemId`. */
-export function resolveExerciseTabId(entry: PracticeActivityEntry): ExerciseTabId | null {
+export function resolveExerciseTabId(
+  entry: Pick<PracticeActivityEntry, 'exerciseType' | 'itemId'>,
+): ExerciseTabId | null {
   if (entry.exerciseType && EXERCISE_ID_SET.has(entry.exerciseType)) {
     return entry.exerciseType as ExerciseTabId;
   }
@@ -94,6 +98,44 @@ export function resolveExerciseTabId(entry: PracticeActivityEntry): ExerciseTabI
     if (EXERCISE_ID_SET.has(seg)) return seg as ExerciseTabId;
   }
   return null;
+}
+
+// Variants of a built-in share its mastery card. A personal copy keeps its
+// own card across edits to the variant, title and workout assignment.
+export function exerciseCopyId(entry: PracticeActivityEntry): string | undefined {
+  return /^exercise:[^:]+:(custom-[a-z0-9-]+)$/.exec(entry.itemId)?.[1];
+}
+
+function heatmapTrainerForEntry(entry: PracticeActivityEntry): Trainer {
+  if (entry.instrument === 'bass') return 'heatmap-bass';
+  return entry.itemId.startsWith('exercise:scale-heatmap:advanced:') ? 'scale-heatmap' : 'classic-heatmap';
+}
+
+/** Apply current names at read time, preserving recorded variants, metrics and deep links. */
+export function resolveExerciseHistory(
+  entries: readonly PracticeActivityEntry[],
+  library: ExerciseLibrary,
+  defaults: Readonly<Record<ExerciseTabId, string>>,
+): readonly PracticeActivityEntry[] {
+  if (!library.length) return entries;
+  const definitions = new Map(library.map(({ id, definition }) => [id, definition]));
+  return entries.map((entry) => {
+    if (entry.source !== 'exercise') return entry;
+    const tab = resolveExerciseTabId(entry);
+    if (!tab) return entry;
+    const copyId = exerciseCopyId(entry);
+    if (copyId) {
+      const copy = definitions.get(copyId);
+      return copy
+        ? { ...entry, title: copy.title, route: `/exercises?tab=${copyId}` }
+        : { ...entry, route: '/exercises' };
+    }
+    const trainer = tab === 'scale-heatmap' ? heatmapTrainerForEntry(entry) : tab;
+    if (!definitions.has(trainer)) return entry;
+    const name = definitions.get(trainer)?.title ?? defaults[tab];
+    // Legacy Gallop stores the pattern as the primary title.
+    return tab === 'gallop-sync' ? { ...entry, subtitle: name } : { ...entry, title: name };
+  });
 }
 
 export function round1(val: number): number {
@@ -272,15 +314,19 @@ export function buildSpeedAccuracyFrontier(
 
 function groupByExercise(
   entries: readonly PracticeActivityEntry[],
-): Map<ExerciseTabId, PracticeActivityEntry[]> {
-  const grouped = new Map<ExerciseTabId, PracticeActivityEntry[]>();
+  heatmapTrainer?: Trainer,
+): Map<string, PracticeActivityEntry[]> {
+  const grouped = new Map<string, PracticeActivityEntry[]>();
   for (const entry of entries) {
     if (entry.source !== 'exercise') continue;
     const exId = resolveExerciseTabId(entry);
     if (!exId) continue;
-    const list = grouped.get(exId);
+    const copy = exerciseCopyId(entry);
+    if (!copy && exId === 'scale-heatmap' && heatmapTrainer && heatmapTrainerForEntry(entry) !== heatmapTrainer) continue;
+    const id = copy ?? exId;
+    const list = grouped.get(id);
     if (list) list.push(entry);
-    else grouped.set(exId, [entry]);
+    else grouped.set(id, [entry]);
   }
   return grouped;
 }
@@ -383,10 +429,11 @@ export function buildExerciseMasteryOverview(
   allEntries: readonly PracticeActivityEntry[],
   now = new Date(),
   allowedExerciseIds?: ReadonlySet<ExerciseTabId>,
+  scope?: { readonly library: ExerciseLibrary; readonly heatmapTrainer?: Trainer },
 ): { exercises: ExerciseMasteryCard[]; pillars: SkillPillarScore[] } {
   const nowMs = now.getTime();
-  const byExercise = groupByExercise(periodEntries);
-  const allByExercise = groupByExercise(allEntries);
+  const byExercise = groupByExercise(periodEntries, scope?.heatmapTrainer);
+  const allByExercise = groupByExercise(allEntries, scope?.heatmapTrainer);
 
   const visibleSpecs = allowedExerciseIds
     ? INTERACTIVE_EXERCISES.filter((spec) => allowedExerciseIds.has(spec.id))
@@ -395,6 +442,19 @@ export function buildExerciseMasteryOverview(
   const exercises = visibleSpecs.map((spec) =>
     summarizeExerciseCard(spec, byExercise.get(spec.id) ?? [], allByExercise.get(spec.id) ?? [], nowMs),
   );
+  for (const { id, definition } of scope?.library ?? []) {
+    if (!definition || id === definition.trainer) continue;
+    const tab = exerciseTab(definition.trainer);
+    if (tab === 'scale-heatmap' && scope?.heatmapTrainer && definition.trainer !== scope.heatmapTrainer) continue;
+    const spec = visibleSpecs.find((exercise) => exercise.id === tab);
+    if (!spec) continue;
+    exercises.push({
+      ...summarizeExerciseCard(spec, byExercise.get(id) ?? [], allByExercise.get(id) ?? [], nowMs),
+      copyId: id,
+      label: definition.title,
+      route: `/exercises?tab=${id}`,
+    });
+  }
   const pillars = EXERCISE_CATEGORIES.map((cat) => summarizeSkillPillar(cat, exercises)).filter(
     (pillar) => !allowedExerciseIds || pillar.totalExercises > 0,
   );

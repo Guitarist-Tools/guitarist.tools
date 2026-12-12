@@ -1,0 +1,93 @@
+@layer components {
+  .stack, .projects, .field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-inline-size: 0;
+    gap: var(--space-3);
+    align-content: start;
+  }
+  .stack h1, .stack h2 { overflow-wrap: anywhere; }
+  .stack h1 { flex: 1; font-size: var(--text-xl); }
+  .stack h2 { font-size: var(--text-lg); }
+  .stack :is(h1,h2,p) { margin: 0; }
+  .top, .row, .split, .progress, .row label, .projects li {
+    display: flex;
+    flex-wrap: wrap;
+    min-inline-size: 0;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .top {
+    border-block-end: 1px solid var(--border-subtle);
+    padding-block-end: var(--space-3);
+    gap: var(--space-3);
+  }
+  .top h1 { min-inline-size: 9rem; }
+  .split { justify-content: space-between; }
+  .row { column-gap: var(--space-3); }
+  .clock, .progress, .resume, .row {
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .clock { white-space: nowrap; }
+  .clock span, .row label, .field, .muted, .anchors summary { color: var(--text-secondary); }
+  .field, .muted, .anchors summary { font-size: var(--text-sm); }
+  .field { gap: var(--space-1); }
+  .row :is(input, select), .field :is(input, select) {
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    color: var(--text-primary);
+  }
+  .row input[type=number] { inline-size: 6.8rem; }
+  .row label:has(input[type=checkbox]) { min-block-size: var(--target-size); cursor: pointer; }
+  .split button[aria-pressed=true] {
+    background: var(--accent-soft);
+    border-color: var(--accent-primary);
+    box-shadow: inset 0 -2px var(--accent-primary);
+  }
+  .stack progress { inline-size: 7rem; block-size: 0.65rem; accent-color: var(--accent-primary); }
+  .projects {
+    list-style: none;
+    gap: 0;
+    padding: 0;
+    margin: 0;
+    background: var(--surface-panel);
+    border-radius: var(--card-radius);
+    border: 1px solid var(--border-subtle);
+  }
+  .projects li { padding: var(--space-2); }
+  .projects li + li { border-block-start: 1px solid var(--border-subtle); }
+  .resume {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex: 1;
+    min-inline-size: 0;
+    min-block-size: var(--target-size);
+    text-align: start;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+  .resume strong { flex: 1; overflow-wrap: anywhere; }
+  .resume:hover strong { text-decoration: underline; }
+  .resume > span:first-child { color: var(--accent-primary); }
+  .anchors summary {
+    min-block-size: var(--target-size);
+    padding-block: var(--space-2);
+    cursor: pointer;
+    font-weight: var(--weight-semibold);
+  }
+  .anchors summary:focus-visible { outline: 2px solid var(--focus-ring); }
+  @media (max-width: 42rem) {
+    .top h1 { flex-basis: calc(100% - 5rem); }
+    .progress { flex: 1 0 auto; }
+    .stack progress { inline-size: 4rem; }
+    .resume progress { display: none; }
+    .row { column-gap: var(--space-2); }
+    .row label:has(input[type=number]) { flex: 1 1 6rem; }
+    .row input[type=number] { inline-size: 100%; }
+    .split { align-items: stretch; flex-direction: column; }
+  }
+}

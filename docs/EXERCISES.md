@@ -50,6 +50,26 @@ Enable **Harmonic Heatmap** before playing to estimate single-note pitch from an
 
 Add TAB and choose **Edit tab** to write a phrase. To import a passage, select a saved tab or upload a document, choose the track and inclusive bar range, then **Use these bars**. The exercise owns a copy. Use the compact score to select a start bar, set the end bar, loop and change speed. Transposition keeps the original strings and moves the passage by octaves when needed to fit the neck. The same score is available in Tabs under **Reading view**.
 
+## Transcription
+
+Open **Exercises → Transcription**. Import a WAV (at least 0.25 seconds, up to 200 MiB) or open a Songs Studio mix or stem on desktop. New passages start with the tuning from Settings.
+
+1. Drag across the waveform to loop a passage. Drag the handles or enter start and end times in seconds. Click to seek. Use **Zoom to selection** for finer edits. **Speed** preserves pitch.
+2. Set the bar count, then choose **Edit tab** to enter notes or change the meter. **Bar timing** lets you pin a downbeat to the playhead. Unpinned bars follow the meter and tempo between pins.
+3. Switch between **TAB** and **Notation**. Click a TAB bar or a note on the staff to hear that part. Both views follow the same recording.
+4. Choose **Mark complete**, then **Next passage** to continue, or **New at playhead** to start elsewhere. Overlapping sections count once. The project saves your score, position, loop, speed and progress automatically.
+5. **Save passage** copies the current passage to saved material, a new exercise or My Tabs. Choose **MusicXML** to download a score.
+
+Backups and sync include the project. Imported WAVs stay on the device. Keep the original file to relink after a reset or on another device. You can edit and export the score without the recording.
+
+### Desktop TAB suggestions
+
+Choose **Suggest TAB → Analyze passage**. The desktop engine downloads the Basic Pitch model on first use and analyzes the selection locally. Try an isolated stem. The limit per selection is 60 seconds, 64 bars and 4,096 grid steps.
+
+Play and correct the draft before choosing **Add suggested notes** or **Discard changes**. Keep the bar count, meter and subdivisions intact during review. Suggestions fill gaps around your notes, sustains and rests. Check pitches and fingerings by ear, especially low bass notes.
+
+Standard notation approximates durations finer than a 128th note and tuplets outside groups of three, five or seven. The TAB grid and playback timing stay intact.
+
 ## Desktop MCP
 
 Use `list_materials` for compatible saved sequences and reusable revisions. `list_exercises` and `read_exercise` expose the current collection. Both material and exercise tools support validation, creation, editing and duplication.

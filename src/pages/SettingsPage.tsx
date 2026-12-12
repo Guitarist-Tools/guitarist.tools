@@ -279,6 +279,8 @@ export default function SettingsPage() {
               onClick={() => {
                 resetAllData();
                 void saveTabLibrary(createDefaultTabLibrary());
+                void import('../tracks/transcriptionAudio').then(m => m.clearTranscriptionAudio())
+                  .catch(() => showAppToast({ tone: 'danger', message: t('transcription.storageError') }));
                 setConfirmResetAllOpen(false);
                 showAppToast({ tone: 'success', message: t('settings.reset.allToast') });
               }}
@@ -289,6 +291,7 @@ export default function SettingsPage() {
         }
       >
         <p className={styles.sectionSub}>{t('settings.reset.allModalBody')}</p>
+        <p className={styles.sectionSub}>{t('transcription.local')}</p>
       </ModalDialog>
 
       <ModalDialog
@@ -322,6 +325,10 @@ export default function SettingsPage() {
                 sessions: pendingImport.data.practiceActivities.length + pendingImport.data.sessions.length,
               })}
               {pendingImport.tabLibrary && ` · ${t('nav.tabs')} (${pendingImport.tabLibrary.tabs.length})`}
+              {pendingImport.tabLibrary && ` · ${t('transcription.title')} (${
+                Array.isArray(pendingImport.tabLibrary.transcriptions)
+                  ? pendingImport.tabLibrary.transcriptions.filter(row => row && !('deleted' in row)).length : 0
+              })`}
             </p>
           </div>
         )}

@@ -1,0 +1,259 @@
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  barTimes, completion, minimumBars, nextPassage, resizePassage, scoreCursor, validAnchors, type Passage, type Transcription,
+} from '../../domain/transcription';
+import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { useI18n } from '../../i18n/useI18n';
+import { useTranscriptionAudio } from '../../tracks/transcriptionAudio';
+import { CompactTab } from '../studies/CompactTab';
+import { Button, Card, ModalDialog } from '../ui/Primitives';
+import { Waveform } from './Waveform';
+import { ScoreEditor, Suggestions } from './ScoreEditor';
+import { SavePassage } from './SavePassage';
+import styles from './Transcription.module.css';
+
+const Notation = lazy(() => import('./Notation').then(m => ({default: m.Notation})));
+
+interface Props {
+  project: Transcription;
+  buffer: AudioBuffer | null;
+  write: (next: Transcription, immediate?: boolean) => void;
+  close: () => void;
+  missing: ReactNode;
+}
+
+function time(seconds: number) {
+  const ms = Math.round(seconds * 1000);
+  return Math.floor(ms / 60000) + ':' + ((ms % 60000) / 1000).toFixed(3).padStart(6, '0');
+}
+
+function NumericField({label, value, min, max, change, decimals = 3}: {
+  label: string; value: number; min: number; max: number; change: (value: number) => void; decimals?: 0 | 3;
+}) {
+  const [draft, setDraft] = useState<string>();
+  return <label>{label}
+    <input type="number" step={decimals ? 0.001 : 1} min={min} max={max} value={draft ?? value.toFixed(decimals)}
+      onChange={e => setDraft(e.target.value)}
+      onKeyDown={e => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') setDraft(undefined);
+      }}
+      onBlur={() => {
+        if (draft && Number.isFinite(+draft) && (decimals || Number.isInteger(+draft))) {
+          const next = Math.max(min, Math.min(max, +draft));
+          if (next !== value) change(next);
+        }
+        setDraft(undefined);
+      }}/>
+  </label>;
+}
+
+function Anchors({passage, times, position, update}: {
+  passage: Passage; times: number[]; position: number; update: (patch: Partial<Passage>) => void;
+}) {
+  const {t} = useI18n();
+  const {anchors} = passage;
+  const [selected, select] = useState(1);
+  const bar = Math.min(selected, passage.tab.bars.length - 1);
+  if (bar < 1) return null;
+  const set = (seconds: number) => {
+    const next = {...anchors, [bar]:seconds};
+    if (validAnchors({...passage, anchors: next})) update({anchors:next});
+  };
+  const min = Math.max(passage.start, ...Object.keys(anchors).filter(k => +k < bar).map(k => anchors[+k]!));
+  const max = Math.min(passage.end, ...Object.keys(anchors).filter(k => +k > bar).map(k => anchors[+k]!));
+  return <details className={styles.anchors}>
+    <summary>{t('transcription.anchors')} · {Object.keys(anchors).length}</summary>
+    <div className={styles.row}>
+      <label>{t('ramp.bar')}
+        <select value={bar} onChange={e => select(+e.target.value)}>
+          {times.slice(1,-1).map((_,i) => <option key={i} value={i+1}>{i+2}{anchors[i+1] ? ' •' : ''}</option>)}
+        </select>
+      </label>
+      <NumericField key={bar} label={t('transcription.start')} min={min+0.001} max={max-0.001}
+        value={times[bar]!} change={set}/>
+      <Button size="sm" icon="add_location_alt" disabled={position <= min || position >= max}
+        onClick={() => set(position)}>{t('transcription.pin')}</Button>
+      {anchors[bar] !== undefined && <Button size="sm" onClick={() => {
+        const next = {...anchors};
+        delete next[bar];
+        update({anchors:next});
+      }}>{t('common.reset')}</Button>}
+    </div>
+  </details>;
+}
+
+export function Workspace({project, buffer, write, close, missing}: Props) {
+  const {t} = useI18n();
+  const {passages, active, duration, speed, loop} = project;
+  const passage = passages[active]!;
+  const {tab, start, end} = passage;
+  const [view, setView] = useState<'tab'|'notation'|'edit'>('tab');
+  const [saving, setSaving] = useState(false);
+  const [remove, setRemove] = useState(false);
+  const times = useMemo(() => barTimes(passage), [passage]);
+  const minBars = useMemo(() => minimumBars(passage), [passage]);
+  const progress = useMemo(() => completion(project), [project]);
+  const {position, playing, play, pause, seek, error} = useTranscriptionAudio({
+    buffer, duration, initialPosition: project.position, start, end, loop, speed,
+  });
+  const cursor = scoreCursor(tab, times, position);
+  const completed = useMemo(() => passages.filter(p => p.complete), [passages]);
+
+  usePracticeActivityTracker({
+    isActive: playing,
+    spec: {source:'tab', category:'tabs', itemId:project.id, title:project.title,
+      instrument:tab.instrument, route:'/exercises?transcription=' + project.id},
+    sessionKey: [project.id, passage.id, start, end, speed, loop].join(':'),
+    getMetrics: () => ({speedPct: Math.round(speed*100), usedLoop: loop}),
+  });
+
+  // Checkpoint the playhead on pause, navigation and page hide. Avoid writing
+  // the entire library for each animation frame.
+  const checkpoint = useRef(() => {});
+  useLayoutEffect(() => {
+    checkpoint.current = () => {
+      const seconds = Math.min(duration, position);
+      if (Math.abs(seconds - project.position) > 0.0005) write({...project, position:seconds}, true);
+    };
+  }, [duration, position, project, write]);
+  useEffect(() => {
+    const flush = () => checkpoint.current();
+    window.addEventListener('pagehide', flush);
+    const timer = window.setInterval(flush, 5000);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, []);
+  useEffect(() => { if (!playing) checkpoint.current(); }, [playing, position]);
+
+  const patch = (change: Partial<Transcription>) => write({...project, position: Math.min(position, duration), ...change});
+  const update = useCallback((change: Partial<Passage>) => {
+    const next = {...passage, ...change};
+    if (!validAnchors(next)) {
+      // Reposition a passage as a unit when a drag moves it beyond an anchor.
+      const anchors: Passage['anchors'] = {};
+      for (const [key, seconds] of Object.entries(next.anchors)) {
+        if (+key < next.tab.bars.length) {
+          anchors[+key] = next.start + (seconds-start) / (end-start) * (next.end-next.start);
+        }
+      }
+      next.anchors = anchors;
+    }
+    write({...project, passages: passages.map((item,i) => i === active ? next : item)});
+  }, [project, passage, active, passages, start, end, write]);
+  const range = (a: number, b: number) => {
+    const from = Math.max(0, a), to = Math.min(duration, b);
+    if (to - from < 0.25 - 1e-8 || !Number.isFinite(to-from)) return;
+    update({start:from, end:to, complete:false});
+    if (position < from || position >= to) seek(from);
+  };
+  const choose = (index: number, items = passages) => {
+    pause();
+    const target = items[index]!.start;
+    seek(target);
+    patch({active:index, passages:items, position:target});
+  };
+  const jump = (bar: number, step = 0) => {
+    const fraction = step / tab.bars[bar]!.stepsPerBar;
+    seek(times[bar]! + fraction * (times[bar+1]! - times[bar]!));
+  };
+
+  return <div className={styles.stack}>
+    <header className={styles.top}>
+      <Button icon="chevron_left" variant="ghost" aria-label={t('transcription.title')} onClick={close}/>
+      <h1>{project.title}</h1>
+      <div className={styles.progress}>
+        <progress value={progress} max={1} aria-label={t('ui.progress')} />
+        <span>{Math.floor(progress*100)}%</span>
+      </div>
+      <Button icon="ios_share" size="sm" onClick={() => { pause(); setSaving(true); }}>{t('transcription.save')}</Button>
+    </header>
+    {missing}
+    <Card className={styles.stack}>
+      <div className={styles.split}>
+        <div className={styles.row}>
+          <Button variant="primary" disabled={!buffer} icon={playing ? 'pause' : 'play_arrow'} onClick={playing ? pause : play}>
+            {t(playing ? 'common.pause' : 'common.play')}
+          </Button>
+          <span className={styles.clock}>{time(position)} <span>/ {time(duration)}</span></span>
+          <label>{t('common.speed')}
+            <select value={speed} onChange={e => patch({speed: +e.target.value})}>
+              {[50,60,70,75,80,85,90,95,100,110,125,150,200].map(n => <option key={n} value={n/100}>{n}%</option>)}
+            </select>
+          </label>
+          <label><input type="checkbox" checked={loop} onChange={() => patch({loop:!loop})}/>{t('common.loop')}</label>
+        </div>
+        <div className={styles.row} key={passage.id}>
+          <NumericField label={t('transcription.start')} min={0} max={end-0.25} value={start} change={a => range(a,end)}/>
+          <NumericField label={t('transcription.end')} min={start+0.25} max={duration} value={end} change={b => range(start,b)}/>
+        </div>
+      </div>
+      {error && <p role="alert">{t('transcription.playError')}</p>}
+      {buffer && <Waveform buffer={buffer} duration={duration} position={position} start={start} end={end}
+        onRange={range} onSeek={seconds => {
+          if (loop && (seconds < start || seconds >= end)) patch({loop:false, position:seconds});
+          seek(seconds);
+        }} anchors={times.slice(1,-1)} completed={completed}/>}
+      <div className={styles.split}>
+        <div className={styles.row}>
+          <label>{t('transcription.passage')}
+            <select value={active} onChange={e => choose(+e.target.value)}>
+              {passages.map((p,i) => <option key={p.id} value={i}>
+                {p.complete ? '✓ ' : ''}{i+1} · {time(p.start)}–{time(p.end)}
+              </option>)}
+            </select>
+          </label>
+          <Button icon="add" size="sm" disabled={duration - position < 0.25}
+            onClick={() => choose(passages.length, [...passages, nextPassage(passage, duration, position)])}>
+            {t('transcription.add')}
+          </Button>
+          {passages.length > 1 && <Button icon="delete" variant="ghost" aria-label={t('common.delete')}
+            onClick={() => setRemove(true)}/>}
+        </div>
+        <div className={styles.row}>
+          <Button icon={passage.complete ? 'check_circle' : 'radio_button_unchecked'} aria-pressed={passage.complete}
+            onClick={() => update({complete:!passage.complete})}>
+            {t(passage.complete ? 'transcription.completed' : 'transcription.mark')}
+          </Button>
+          <Button icon="skip_next" disabled={duration - end < 0.25} onClick={() => {
+            const existing = passages.findIndex(p => Math.abs(p.start-end) < 0.001);
+            if (existing >= 0) choose(existing);
+            else choose(passages.length, [...passages, nextPassage(passage, duration)]);
+          }}>{t('transcription.next')}</Button>
+        </div>
+      </div>
+    </Card>
+    <div className={styles.split}>
+      <div className={styles.row}>
+        <Button size="sm" aria-pressed={view==='tab'} onClick={() => setView('tab')}>TAB</Button>
+        <Button size="sm" aria-pressed={view==='notation'} onClick={() => setView('notation')}>{t('transcription.notation')}</Button>
+        <Button size="sm" icon={view==='edit' ? 'check' : 'edit'} aria-pressed={view==='edit'}
+          onClick={() => setView(view==='edit' ? 'tab' : 'edit')}>
+          {t(view==='edit' ? 'markers.done' : 'ui.editTab')}
+        </Button>
+        <NumericField key={passage.id} label={t('ramp.bars')} min={minBars} max={Math.max(128, tab.bars.length)}
+          decimals={0} value={tab.bars.length} change={n => update({tab:resizePassage(passage,n)})}/>
+      </div>
+      <Suggestions key={passage.id} buffer={buffer} tab={tab} times={times} pause={pause}
+        accept={next => { update({tab:next}); setView('tab'); }}/>
+    </div>
+    <Suspense fallback={<p>{t('common.loading')}</p>}>
+      {view === 'tab' && <CompactTab tab={tab} bar={cursor.bar} step={cursor.step} onSelect={bar => jump(bar)}/>}
+      {view === 'notation' && <Notation tab={tab} barIndex={cursor.bar} step={cursor.step} onSeek={jump} label={t('transcription.notation')}/>}
+      {view === 'edit' && <ScoreEditor key={passage.id} tab={tab} update={tab => update({tab})}/>}
+    </Suspense>
+    <Anchors key={passage.id} passage={passage} times={times} position={position} update={update}/>
+    {saving && <SavePassage title={project.title + ' · ' + (active+1)} tab={tab} close={() => setSaving(false)}/>}
+    {remove && <ModalDialog open title={t('common.delete')} onClose={() => setRemove(false)}
+      footer={<>
+        <Button autoFocus onClick={() => setRemove(false)}>{t('common.cancel')}</Button>
+        <Button variant="danger" onClick={() => {
+          choose(Math.max(0,active-1), passages.filter(p => p !== passage));
+          setRemove(false);
+        }}>{t('common.delete')}</Button>
+      </>}>{t('transcription.remove')}</ModalDialog>}
+  </div>;
+}

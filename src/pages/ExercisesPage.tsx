@@ -35,6 +35,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import styles from './ExercisesPage.module.css';
 
 const StudyEditor = lazy(() => import('../components/studies/StudyEditor'));
+const Transcription = lazy(() => import('../components/transcription/Transcription'));
 
 const CATEGORY_KEYS: Readonly<Record<ExerciseCategoryId, TranslationKey>> = {
   chords: 'exercises.cat.chords',
@@ -310,6 +311,11 @@ export default function ExercisesPage() {
   if ((instrument === 'guitar' || instrument === 'bass') && instrument !== mode.instrument.id) {
     return <div aria-busy="true">{t('common.loading')}</div>;
   }
+  if (params.has('transcription')) {
+    return <Suspense fallback={<p>{t('common.loading')}</p>}>
+      <Transcription key={mode.instrument.id} id={params.get('transcription')!} />
+    </Suspense>;
+  }
   const editId = params.get('edit') ?? params.get('duplicate');
   const source = studies.find(s => s.id === editId);
   if (editId === 'new' || source) {
@@ -326,6 +332,7 @@ export default function ExercisesPage() {
           actions={
             <>
               <ExerciseSearch query={query} onChange={setQuery} />
+              <Button icon="voicemail_2" onClick={() => navigate('/exercises?transcription')}>{t('transcription.title')}</Button>
               <Button icon="add" variant="primary" onClick={() => navigate('/exercises?edit=new')}>{t('study.new')}</Button>
               {hasHidden && (
                 <label className={styles.showHidden}>

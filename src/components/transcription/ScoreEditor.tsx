@@ -1,0 +1,116 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { validateMaterial, type TabMaterial } from '../../domain/studies';
+import { retuneTab } from '../../domain/studyTuning';
+import { audition, fillGaps } from '../../domain/transcription';
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
+import {
+  canSuggestTab, MAX_SUGGESTION_BARS, MAX_SUGGESTION_SECONDS, suggestTab, TranscriptionEngineUnavailable,
+} from '../../tracks/transcriptionExtractor';
+import { TabTuningControl } from '../tabs/TabTuningControl';
+import { Button, ModalDialog } from '../ui/Primitives';
+import styles from './Transcription.module.css';
+
+const TabBuilderEditor = lazy(() => import('../tabBuilder/TabBuilderEditor').then(m => ({default:m.TabBuilderEditor})));
+
+export function ScoreEditor({tab, update, review}: {
+  tab: TabMaterial; update: (tab: TabMaterial) => void; review?: boolean;
+}) {
+  const {t} = useI18n();
+  const [warning, setWarning] = useState<TranslationKey>();
+  function apply(next?: TabMaterial) {
+    if (!next) return setWarning('study.tabNeedsStrings');
+    if (!validateMaterial(next)) return setWarning('study.invalid');
+    setWarning(undefined);
+    update(next);
+  }
+  return <div className={styles.stack}>
+    {!review && <TabTuningControl value={tab.tuning} instrument={tab.instrument} lockInstrument
+      onChange={tuning => apply(retuneTab(tab, tuning))}/>}
+    {warning && <p role="alert">{t(warning)}</p>}
+    <TabBuilderEditor compact="study" bars={tab.bars} activeTrackInstrument={tab.instrument}
+      capo={tab.capo} bpm={tab.bpm} tuning={tab.tuning}
+      onChangeBars={bars => apply({...tab, bars})}
+      onChangeBpm={bpm => apply({...tab, bpm})}
+      onChangeCapo={review ? undefined : capo => apply({...tab, capo})}/>
+  </div>;
+}
+
+interface SuggestionProps {
+  buffer: AudioBuffer | null;
+  tab: TabMaterial;
+  times: number[];
+  pause: () => void;
+  accept: (next: TabMaterial) => void;
+}
+
+export function Suggestions({buffer, tab, times, pause, accept}: SuggestionProps) {
+  const {t} = useI18n();
+  const [open, setOpen] = useState(false);
+  if (!canSuggestTab() || !buffer) return null;
+  return <>
+    <Button size="sm" icon="auto_awesome" onClick={() => { pause(); setOpen(true); }}>{t('transcription.suggest')}</Button>
+    {open && <Review tab={tab} times={times} buffer={buffer} accept={accept} close={() => setOpen(false)}/>}
+  </>;
+}
+
+function Review({buffer, tab, times, close, accept}: Omit<SuggestionProps, 'pause'|'buffer'> & {
+  close: () => void; buffer: AudioBuffer;
+}) {
+  const {t} = useI18n();
+  const [request, setRequest] = useState<AbortController>();
+  const [draft, setDraft] = useState<TabMaterial>();
+  const [error, setError] = useState<TranslationKey>();
+  const [source] = useState({tab, times, buffer});
+  const stale = source.tab !== tab || source.buffer !== buffer ||
+    source.times.some((value,i) => times[i] !== value);
+  const tooLong = times.at(-1)! - times[0]! > MAX_SUGGESTION_SECONDS || tab.bars.length > MAX_SUGGESTION_BARS
+    || tab.bars.reduce((n,b) => n + b.stepsPerBar, 0) > 4096;
+  const sameGrid = draft && draft.bars.length === tab.bars.length && draft.bars.every((bar,i) => {
+    const original = tab.bars[i]!;
+    return bar.stepsPerBar === original.stepsPerBar && (bar.beats ?? 4) === (original.beats ?? 4)
+      && (bar.beatType ?? 4) === (original.beatType ?? 4);
+  });
+  useEffect(() => () => request?.abort(), [request]);
+  const generate = async () => {
+    const controller = new AbortController();
+    setRequest(controller);
+    setError(undefined);
+    try {
+      const bars = await suggestTab(buffer, tab, times, controller.signal);
+      if (!controller.signal.aborted) {
+        if (!bars.some(bar => bar.columns.some(c => c.notes.length))) setError('transcription.noNotes');
+        else setDraft(audition(tab, bars, times));
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof TranscriptionEngineUnavailable
+        ? 'transcription.unavailable' : 'transcription.failed');
+    } finally {
+      if (!controller.signal.aborted) setRequest(undefined);
+    }
+  };
+  const merged = draft && sameGrid ? fillGaps(tab, draft.bars) : undefined;
+  const changed = merged?.bars.some((bar,i) => bar !== tab.bars[i]);
+  return <ModalDialog open size="xl" title={t('transcription.suggest')} onClose={close} footer={<>
+    <Button onClick={close}>{t(draft ? 'tabs.discard' : 'common.cancel')}</Button>
+    {draft
+      ? <Button variant="primary" disabled={stale || !changed} onClick={() => {
+          if (merged && changed && !stale) { accept(merged); close(); }
+        }}>{t('transcription.accept')}</Button>
+      : <Button variant="primary" disabled={stale || !!request || tooLong} onClick={() => void generate()}>
+        {t(request ? 'common.loading' : 'transcription.generate')}
+      </Button>}
+  </>}>
+    <div className={styles.stack}>
+      {stale ? <p role="alert">{t('study.stale')}</p> : tooLong
+        ? <p role="alert">{t('transcription.limit')}</p>
+        : <p>{t(draft ? 'transcription.review' : 'transcription.assist')}</p>}
+      {error && <p role="alert">{t(error)}</p>}
+      {draft && !stale && <Suspense fallback={<p>{t('common.loading')}</p>}>
+        <ScoreEditor tab={draft} update={setDraft} review />
+        {!sameGrid ? <p role="alert">{t('transcription.grid')}</p>
+          : !changed && <p role="status">{t('transcription.noGaps')}</p>}
+      </Suspense>}
+    </div>
+  </ModalDialog>;
+}

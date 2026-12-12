@@ -34,6 +34,11 @@ impl SampleRing {
         self.len() == 0
     }
 
+    /// Available empty sample slots before the ring becomes full.
+    pub fn free_space(&self) -> usize {
+        self.slots.len().saturating_sub(self.len())
+    }
+
     /// Producer: appends one sample. Returns false (dropping it) when the ring is full.
     pub fn push(&self, sample: f32) -> bool {
         let w = self.write_pos.load(Ordering::Relaxed);

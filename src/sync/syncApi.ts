@@ -39,6 +39,7 @@ export interface DeviceSyncStatus {
   readonly lastSyncIso: string | null;
   readonly syncedTracksApiUrl: string | null;
   readonly syncedSongCount: number;
+  readonly autoSyncRecordings?: boolean;
 }
 
 export interface LocalSyncSnapshot {
@@ -166,6 +167,12 @@ export async function getDeviceSyncStatus(): Promise<DeviceSyncStatus | null> {
   if (!isTauriRuntime()) return null;
   const invoke = await getInvoke();
   return invoke<DeviceSyncStatus>('get_device_sync_status');
+}
+
+export async function setAutoSyncRecordings(enabled: boolean): Promise<DeviceSyncStatus | null> {
+  if (!isTauriRuntime()) return null;
+  const invoke = await getInvoke();
+  return invoke<DeviceSyncStatus>('set_auto_sync_recordings', { enabled });
 }
 
 export async function startDevicePairingServer(): Promise<DeviceSyncStatus> {

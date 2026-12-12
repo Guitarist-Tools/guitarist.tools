@@ -46,7 +46,12 @@ impl<R: Runtime> ServerHandler for Handler<R> {
             .with_instructions(concat!(
                 "Find arrangements with search_library, inspect passages with read_tab_excerpt, ",
                 "and use get_builder_catalog before choosing a generated exercise. ",
-                "create_routine copies the exact selected tab bars from the library. ",
+                "Use list_exercises and list_materials to find reusable definitions. ",
+                "To start from scratch call validate_exercise with definition.title, add musical ",
+                "fields to the returned draft and call create_exercise with a new requestId. ",
+                "Read a definition before editing. To include a complete tab passage ",
+                "use tabSource even if read_tab_excerpt paginates it. ",
+                "create_routine accepts libraryExerciseId to link an exercise. ",
                 "Reuse the same requestId when retrying creation. ",
                 "Use get_routines to inspect a saved routine before editing it."
             ))
@@ -114,7 +119,7 @@ fn tool(name: &'static str, description: &'static str, schema: Value, read_only:
     .with_annotations(
         ToolAnnotations::new()
             .read_only(read_only)
-            .destructive(name == "edit_routine")
+            .destructive(name.starts_with("edit_"))
             .idempotent(true)
             .open_world(false),
     )
@@ -128,7 +133,8 @@ fn routine_blocks(for_edit: bool) -> Value {
         "bpm": {"type": "number", "minimum": 1, "description": "Target practice tempo. Specify at most one of bpm and playbackRate."},
         "playbackRate": {"type": "number", "minimum": 0.01, "description": "Fraction of source tempo for tab or song blocks, for example 0.75 for 75%."},
         "cues": {"type": "array", "maxItems": 12, "items": {"type": "string", "minLength": 1, "maxLength": 500}, "description": "Coaching cues for the player."},
-        "exerciseId": {"type": "string", "description": "Required for new exercise blocks. Use an ID from get_builder_catalog."},
+        "exerciseId": {"type": "string", "description": "Preset ID from get_builder_catalog. Omit when linking an exercise."},
+        "libraryExerciseId": {"type": "string", "description": "Use the ID from list_exercises to follow a saved exercise. Include durationMin and optional bpm. Omit exerciseId, settings, title and cues."},
         "settings": {"type": "object", "description": "Exercise settings from get_builder_catalog."},
         "tabId": {"type": "string", "description": "Required for new tab blocks. Use an exact tab ID from search_library."},
         "songId": {"type": "string", "description": "Required for new song blocks. Use an exact Songs Studio ID from search_library."},
@@ -249,9 +255,170 @@ fn tool_definitions() -> Vec<Tool> {
             false,
         ),
     ];
+    tools.extend(composition_tools());
     tools.extend(theory_tools());
     tools.extend(metronome_tools());
     tools
+}
+
+fn composition_definition(exercise: bool) -> Value {
+    let rhythm = json!({
+        "type": "array", "minItems": 1,
+        "description": "Durations are whole-note fractions. For example [1,8] is an eighth and [1,12] is a triplet eighth.",
+        "items": {
+            "type": "object", "required": ["action", "duration"],
+            "properties": {
+                "action": {"enum": ["play", "rest", "tie"]},
+                "duration": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1}},
+                "direction": {"enum": ["up", "down", "mute"]},
+                "accent": {"type": "boolean"}
+            }
+        }
+    });
+    if !exercise {
+        return json!({
+            "type": "object",
+            "description": "For a new material supply a title and kind. Rhythm needs steps. Harmony accepts sequenceId from list_materials with an optional duration fraction per chord. Melody needs mode and values. Use tabSource to import a tab. For edits supply only changed fields.",
+            "properties": {
+                "title": {"type": "string"}, "kind": {"enum": ["rhythm", "harmony", "melody", "scale", "tab"]},
+                "steps": rhythm, "sequenceId": {"type": "string"},
+                "durations": {"type": "array", "items": {"type": "array"}},
+                "mode": {"enum": ["notes", "degrees", "intervals", "generate"]},
+                "values": {"type": "array", "items": {"type": "integer"}},
+                "settings": {"type": "object", "description": "Scale Explorer settings from a scale material."},
+                "bars": {"type": "array", "description": "Full tab bars from read_material or read_exercise."}
+            }
+        });
+    }
+    json!({
+        "type": "object",
+        "description": "Begin with just a title for a blank 4/4 exercise. validate_exercise returns every default. Use inline materials or pin saved revisions with materials. On edit, omit unchanged fields or set a material to null to remove it. Use transpose and rotation in semitones, displacement in rhythm steps.",
+        "examples": [{"title": "Seven", "meters": [{"beats": 7, "unit": 8, "groups": [3,2,2]}], "rhythm": {"steps": [{"action": "play", "duration": [1,8]}]}}],
+        "properties": {
+            "title": {"type": "string", "minLength": 1, "maxLength": 200},
+            "bpm": {"type": "integer", "minimum": 20, "maximum": 400},
+            "beat": {"type": "array", "description": "Tempo unit as a whole-note fraction, e.g. [1,4]."},
+            "meters": {"type": "array", "description": "One entry per bar. Group lengths must total beats."},
+            "views": {"type": "array", "items": {"enum": ["grid", "chart", "fretboard", "tab"]}},
+            "rhythm": {"type": ["object","null"], "properties": {"steps": rhythm}},
+            "harmony": {"type": ["object","null"], "description": "Use sequenceId from list_materials and optional durations as whole-note fractions."},
+            "melody": {"type": ["object","null"], "description": "Supply mode (notes, degrees, intervals, generate) and integer values."},
+            "scale": {"type": ["object","null"], "description": "Provide Scale Explorer settings."},
+            "tab": {"type": ["object","null"], "description": "Use tabSource when importing. To vary a tab provide the full changed bars array."},
+            "tones": {"type": "array", "description": "Chord degrees, e.g. [3,7]."},
+            "strings": {"type": "array", "description": "String numbers starting at 1."},
+            "frets": {"type": "array", "description": "Inclusive [first,last] fret range."}
+        }
+    })
+}
+
+fn composition_tools() -> Vec<Tool> {
+    let mut result = Vec::with_capacity(12);
+    for [list, read, validate, create, edit, duplicate] in [
+        [
+            "list_exercises",
+            "read_exercise",
+            "validate_exercise",
+            "create_exercise",
+            "edit_exercise",
+            "duplicate_exercise",
+        ],
+        [
+            "list_materials",
+            "read_material",
+            "validate_material",
+            "create_material",
+            "edit_material",
+            "duplicate_material",
+        ],
+    ] {
+        result.push(tool(
+            list,
+            "Browse compatible definitions for the active instrument. Returns IDs and revisions.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "properties": {
+                    "query": {"type": "string"},
+                    "offset": {"type": "integer", "minimum": 0},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50}
+                }
+            }),
+            true,
+        ));
+        result.push(tool(
+            read,
+            "Read a full definition and its exact revision. Reuse musical fields in a new definition.",
+            json!({
+                "type": "object", "additionalProperties": false,
+                "properties": {"id": {"type": "string"}},
+                "required": ["id"]
+            }),
+            true,
+        ));
+        for (name, description) in [
+            (
+                validate,
+                "Validate a definition without saving. Return the resolved draft.",
+            ),
+            (
+                create,
+                "Create a definition for the current instrument. Reuse requestId to retry.",
+            ),
+            (
+                edit,
+                "Update fields in a definition at expectedRevision. Other fields are preserved.",
+            ),
+            (
+                duplicate,
+                "Copy a definition to an independent ID, optionally changing fields. The original remains intact.",
+            ),
+        ] {
+            let mut fields = json!({
+                "definition": composition_definition(list == "list_exercises"),
+                "tabSource": {
+                    "type": "object", "additionalProperties": false, "required": ["tabId"],
+                    "description": "Copy all selected bars from search_library with tuning, meter, tempo and capo.",
+                    "properties": {
+                        "tabId": {"type": "string"}, "section": {"type": "string"},
+                        "startBar": {"type": "integer", "minimum": 1},
+                        "endBar": {"type": "integer", "minimum": 1}
+                    }
+                }
+            });
+            if list == "list_exercises" {
+                fields["materials"] = json!({
+                    "type": "array", "maxItems": 5,
+                    "description": "Pin one revision per material kind. Supply IDs and revisions from list_materials.",
+                    "items": {
+                        "type": "object", "additionalProperties": false,
+                        "properties": {"id": {"type": "string"}, "revision": {"type": "string"}},
+                        "required": ["id", "revision"]
+                    }
+                });
+            }
+            let mut required = Vec::new();
+            if name == edit || name == duplicate {
+                fields["id"] = json!({"type": "string"});
+                fields["expectedRevision"] = json!({"type": "string"});
+                required.extend(["id", "expectedRevision"]);
+            }
+            if name == create || name == duplicate {
+                fields["requestId"] =
+                    json!({"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"});
+                required.push("requestId");
+            }
+            result.push(tool(
+                name,
+                description,
+                json!({
+                    "type": "object", "additionalProperties": false,
+                    "properties": fields, "required": required, "minProperties": 1
+                }),
+                name == validate,
+            ));
+        }
+    }
+    result
 }
 
 fn theory_tools() -> [Tool; 2] {

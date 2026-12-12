@@ -133,3 +133,58 @@ test('MCP reports a failed write and allows retry with the same request ID', asy
   expect(await call(page, 'create_routine', request)).toMatchObject({ ok: true, data: { opened: true } });
   await expect(page.getByRole('textbox', { name: 'Routine name' })).toHaveValue('Retry save');
 });
+
+test('MCP creates a study from scratch and keeps a running workout on its original revision', async ({ page }) => {
+  await gotoAppRoute(page, '#/settings');
+  await page.getByRole('radio', { name: 'Advanced', exact: true }).click();
+  await gotoAppRoute(page, '#/exercises');
+  await expect(page.getByRole('button', { name: 'New exercise', exact: true })).toBeVisible();
+  const definition = { title: 'Seven', bpm: 104, meters: [{ beats: 7, unit: 8, groups: [3,2,2] }],
+    rhythm: { steps: [{ action: 'play', duration: [1,8] }] } };
+  expect(await call(page, 'validate_exercise', { definition })).toMatchObject({ ok: true, data: { valid: true } });
+  const created = await call(page, 'create_exercise', { requestId: 'pulse', definition });
+  expect(created).toMatchObject({ ok: true, data: definition });
+  const { id, revision } = (created as {data: {id: string; revision: string}}).data;
+  await expect(page.getByRole('button', { name: 'Seven', exact: true })).toBeVisible();
+  const request = {
+    requestId: 'study-test', name: 'Odd pulse',
+    blocks: [{ type: 'exercise', libraryExerciseId: id, durationMin: 2, bpm: 99 }],
+  };
+  expect(await call(page, 'create_routine', request)).toMatchObject({ ok: true, data: { opened: false } });
+  await page.getByRole('button', { name: 'Open routine' }).click();
+  await page.getByRole('button', { name: /^Run / }).click();
+  const heading = page.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText('Seven');
+  const change = { id, expectedRevision: revision, definition: {
+    title: 'Five', bpm: 120, meters: [{ beats: 5, unit: 8, groups: [3,2] }],
+  } };
+  expect(await call(page, 'edit_exercise', change)).toMatchObject({ ok: true, data: change.definition });
+  expect(await call(page, 'edit_exercise', change)).toMatchObject({ ok: false, error: /changed/ });
+  await expect(heading).toHaveText('Seven');
+  await expect(page.getByText('3+2+2', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(heading).toHaveText('Five');
+  await expect(page.getByText('3+2', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Tempo · 1/4')).toHaveValue('99');
+});
+
+test('a playing study keeps its title and musical material until playback ends', async ({ page }) => {
+  await gotoAppRoute(page, '#/settings');
+  await page.getByRole('radio', { name: 'Advanced', exact: true }).click();
+  await gotoAppRoute(page, '#/exercises');
+  const created = await call(page, 'create_exercise', {
+    requestId: 'pinned', definition: { title: 'Before', countIn: 0, meters: [{ beats: 5, unit: 8, groups: [3,2] }] },
+  }) as { data: { id: string; revision: string } };
+  const { id, revision } = created.data;
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Before').click();
+  await button('Play').click();
+  const definition = { title: 'After', meters: [{ beats: 7, unit: 8, groups: [3,2,2] }] };
+  expect(await call(page, 'edit_exercise', { id, expectedRevision: revision, definition })).toMatchObject({ ok: true });
+  const heading = page.getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText('Before');
+  await expect(page.getByText('3+2', { exact: true })).toBeVisible();
+  await button('Stop').click();
+  await expect(heading).toHaveText('After');
+  await expect(page.getByText('3+2+2', { exact: true })).toBeVisible();
+});

@@ -1,3 +1,5 @@
+import { createStudyBlock } from '../domain/linkedWorkouts';
+import type { Study } from '../domain/studies';
 import { LEGATO_DRILLS } from '../domain/legato';
 import type { ResolvedWorkspaceMode } from '../domain/modes/types';
 import {
@@ -8,7 +10,8 @@ import {
 } from '../domain/routineWidgets';
 import { METRONOME_BPM_RANGE } from '../domain/studioMetronome';
 import { tabBarsToAsciiSnippet } from '../domain/tabBuilder';
-import { getEffectiveBpmAtBar, type TabBar } from '../domain/tabModel';
+import { copyExcerpt } from '../domain/studyTab';
+import { getEffectiveBpmAtBar } from '../domain/tabModel';
 import { MAX_SONG_PLAYBACK_RATE, MIN_SONG_PLAYBACK_RATE } from '../domain/trackStudioPrefs';
 import type { GuitarTuningConfig } from '../domain/tuning';
 import type { Workout, WorkoutBlock } from '../domain/types';
@@ -19,6 +22,7 @@ interface RoutineContext {
   mode: ResolvedWorkspaceMode;
   tuning: GuitarTuningConfig;
   library: McpLibrary;
+  studies?: readonly Study[];
 }
 
 const MAX_BLOCKS = 24;
@@ -87,9 +91,10 @@ function blockDuration(value: unknown): number {
   return minutes;
 }
 
-function optionalTempo(raw: Record<string, unknown>): number | undefined {
+function optionalTempo(raw: Record<string, unknown>, study = false): number | undefined {
   if (raw.bpm === undefined) return undefined;
   if (raw.playbackRate !== undefined) throw new Error('Supply bpm or playbackRate.');
+  if (study) return boundedNumber(raw.bpm, 'bpm', 20, 400);
   return boundedNumber(raw.bpm, 'bpm', METRONOME_BPM_RANGE.min, METRONOME_BPM_RANGE.max);
 }
 
@@ -106,9 +111,15 @@ function prepareExercise(
   context: RoutineContext,
   overrides: Partial<WorkoutBlock>,
 ): WorkoutBlock {
+  if (raw.libraryExerciseId !== undefined) {
+    validateKeys(raw, ['type', 'libraryExerciseId', 'bpm', 'durationMin']);
+    const study = context.studies?.find((entry) => entry.id === raw.libraryExerciseId);
+    if (!study) throw new Error('Choose a compatible libraryExerciseId from list_exercises.');
+    return createStudyBlock(study, overrides);
+  }
   validateKeys(raw, [...COMMON_BLOCK_KEYS, 'exerciseId', 'settings']);
   const exerciseId = boundedText(raw.exerciseId, 'exerciseId', 100);
-  const presets = getVisibleExercisePresets(context.mode).filter((preset) => preset.id !== 'song');
+  const presets = context.mode.profile.id === 'advanced' ? [] : getVisibleExercisePresets(context.mode).filter((preset) => preset.id !== 'song');
   const preset = presets.find((candidate) => candidate.id === exerciseId);
   const widget = exerciseId === 'timer' ? { type: 'timer' } as const : preset?.buildWidget();
   if (!widget) {
@@ -132,25 +143,6 @@ function prepareExercise(
       defaultBpm: defaultBpm ?? legatoDrill?.defaultBpm,
     },
   );
-}
-
-function copyExcerpt(
-  source: readonly TabBar[],
-  startBar: number,
-  bars: readonly TabBar[],
-): TabBar[] {
-  // Preserve the feel and key in effect when the excerpt begins partway through a score.
-  const preceding = source.slice(0, startBar - 1).reverse();
-  const tripletFeel = preceding.find((bar) => bar.tripletFeel !== undefined)?.tripletFeel;
-  const keySignature = preceding.find((bar) => bar.keySignature !== undefined)?.keySignature;
-  return structuredClone(bars).map((bar, index) => ({
-    ...bar,
-    index,
-    barNumber: bar.barNumber ?? startBar + index,
-    ...(index === 0 && tripletFeel && !bar.tripletFeel ? { tripletFeel } : {}),
-    ...(index === 0 && keySignature && !bar.keySignature ? { keySignature } : {}),
-    columns: bar.columns.map((column) => ({ ...column, barIndex: index })),
-  }));
 }
 
 function prepareTabBlock(
@@ -233,7 +225,7 @@ function prepareBlock(input: unknown, context: RoutineContext, id: string): Work
     id,
     title: optionalText(raw.title, 'Block title', 160),
     durationMin: blockDuration(raw.durationMin),
-    defaultBpm: optionalTempo(raw),
+    defaultBpm: optionalTempo(raw, raw.type === 'exercise' && raw.libraryExerciseId !== undefined),
     useBlockTempo: raw.bpm !== undefined ? true : undefined,
     cues: coachingCues(raw.cues),
   };
@@ -280,15 +272,19 @@ function editBlock(
   validateKeys(input, ['blockId', 'title', 'durationMin', 'bpm', 'playbackRate', 'settings', 'cues']);
   let widget = resolveBlockWidget(current);
   const exerciseId = widget.type === 'gallop' ? 'galloping' : widget.type;
-  const bpm = optionalTempo(input);
+  const bpm = optionalTempo(input, widget.type === 'study');
   let defaultBpm = bpm ?? current.defaultBpm;
   let tabSourceBpm = current.tabSourceBpm;
-  if (input.settings !== undefined) {
-    const settings = objectValue(input.settings, 'settings');
-    if (Object.keys(settings).length > 0) {
-      widget = applyMcpExerciseSettings(exerciseId, widget, settings, tuning);
-    }
+  const cues = coachingCues(input.cues);
+  const cuesChanged = cues !== undefined && (cues.length !== current.cues.length ||
+    cues.some((cue, index) => cue !== current.cues[index]));
+  const title = optionalText(input.title, 'Block title', 160) ?? current.title;
+  const settings = input.settings === undefined ? {} : objectValue(input.settings, 'settings');
+  const hasSettings = Object.keys(settings).length > 0;
+  if (current.libraryExerciseId && (title !== current.title || cuesChanged || hasSettings)) {
+    throw new Error('This block follows a library exercise. In Workout Builder, choose Configure → Unlink before changing its title, cues or settings.');
   }
+  if (hasSettings) widget = applyMcpExerciseSettings(exerciseId, widget, settings, tuning);
 
   if (bpm !== undefined || input.playbackRate !== undefined) {
     if (widget.type === 'song') {
@@ -315,13 +311,9 @@ function editBlock(
     }
   }
 
-  const cues = coachingCues(input.cues);
-  const title = optionalText(input.title, 'Block title', 160) ?? current.title;
   const durationMin = input.durationMin === undefined ? current.durationMin : blockDuration(input.durationMin);
   const originalWidget = resolveBlockWidget(current);
   const widgetChanged = JSON.stringify(widget) !== JSON.stringify(originalWidget);
-  const cuesChanged = cues !== undefined && (cues.length !== current.cues.length ||
-    cues.some((cue, index) => cue !== current.cues[index]));
   const useBlockTempo = bpm !== undefined ? true : current.useBlockTempo;
   if (!widgetChanged && !cuesChanged && useBlockTempo === current.useBlockTempo &&
     title === current.title && durationMin === current.durationMin &&

@@ -1,3 +1,5 @@
+import type { TranslateFn } from '../i18n/useI18n';
+import { compositionTool, visibleStudies } from './compositions';
 import type { ResolvedWorkspaceMode } from '../domain/modes/types';
 import { getWorkoutExactDurationMin } from '../domain/routineStats';
 import { resolveBlockWidget } from '../domain/routineWidgets';
@@ -20,6 +22,7 @@ export interface ToolRequest {
 
 export interface ToolContext extends Pick<PracticeContextValue, 'data' | 'persistPracticeChange'> {
   mode: ResolvedWorkspaceMode;
+  t?: TranslateFn;
   openRoutine: (routine: Workout) => Promise<boolean>;
   editingBlock: (routineId: string) => string | undefined;
 }
@@ -43,6 +46,7 @@ function describeBlock(block: WorkoutBlock) {
     : undefined;
   return {
     blockId: block.id,
+    ...(block.libraryExerciseId ? { libraryExerciseId: block.libraryExerciseId } : {}),
     title: block.title,
     subtitle: block.subtitle,
     durationMin: block.durationMin,
@@ -61,7 +65,7 @@ function describeBlock(block: WorkoutBlock) {
 }
 
 function availableRoutines(context: ToolContext) {
-  return filterWorkoutsByInstrument(context.data.customWorkouts, context.mode.instrument.id);
+  return filterWorkoutsByInstrument(context.data.customWorkouts, context.mode.instrument.id, context.mode.profile.id);
 }
 
 function findRoutine(context: ToolContext, routineId: unknown) {
@@ -100,8 +104,8 @@ async function saveRoutine(context: ToolContext, args: Arguments, edit: boolean)
   const find = (state: PracticeData) => state.customWorkouts.find((item) => item.id === id);
   const existing = find(data);
   if (!edit && existing) {
-    if ((existing.instrument ?? 'guitar') !== mode.instrument.id) {
-      throw new McpToolError('That requestId was already used for another instrument. Use a new requestId.');
+    if (!availableRoutines(context).includes(existing)) {
+      throw new McpToolError('That requestId was already used in a different workspace. Use a new requestId.');
     }
     return reportSaved(existing, openRoutine);
   }
@@ -112,15 +116,15 @@ async function saveRoutine(context: ToolContext, args: Arguments, edit: boolean)
   const library = includeSongs || includes('tab')
     ? await loadMcpLibrary(data, { includeSongs })
     : { tabs: [], songs: [], songsStatus: 'not_requested' as const };
-  const builder = { mode, tuning: data.guitarTuning, library };
+  const builder = { mode, tuning: data.guitarTuning, library, studies: visibleStudies(context) };
   const workout = previous
     ? prepareMcpRoutineEdit(args, previous, builder)
     : prepareMcpRoutine(args, builder);
   const saved = await persistPracticeChange((latest) => {
     const current = find(latest);
     if (!previous && current) {
-      if ((current.instrument ?? 'guitar') !== mode.instrument.id) {
-        throw new McpToolError('That requestId was already used for another instrument. Use a new requestId.');
+      if (!availableRoutines({ ...context, data: latest }).includes(current)) {
+        throw new McpToolError('That requestId was already used in a different workspace. Use a new requestId.');
       }
       return latest;
     }
@@ -134,6 +138,10 @@ async function saveRoutine(context: ToolContext, args: Arguments, edit: boolean)
       throw new Error('The instrument or tuning changed. Refresh the Builder catalog and retry.');
     }
     if (workout === previous) return latest;
+    if (workout.blocks.some((block) => block.libraryExerciseId) &&
+        (latest.studies !== data.studies || latest.exerciseVisibility !== data.exerciseVisibility)) {
+      throw new Error('The exercise library changed. Read it again before linking a study.');
+    }
     const customWorkouts = previous
       ? latest.customWorkouts.map((item) => item === previous ? workout : item)
       : [workout, ...latest.customWorkouts];
@@ -152,8 +160,15 @@ async function runTool({ tool, arguments: args }: ToolRequest, context: ToolCont
   if ((tool === 'get_builder_catalog' || tool === 'get_metronome') && Object.keys(args).length) {
     throw new Error(`${tool} takes no arguments.`);
   }
+  if (/^(?:list_(?:exercises|materials)|(?:read|validate|create|edit|duplicate)_(?:exercise|material))$/.test(tool)) {
+    return compositionTool({ tool, arguments: args }, context);
+  }
   switch (tool) {
-    case 'get_builder_catalog': return getBuilderCatalog(mode, data.guitarTuning);
+    case 'get_builder_catalog': return {
+      ...getBuilderCatalog(mode, data.guitarTuning),
+      libraryExercises: visibleStudies(context).map(({ id, revision, title, bpm }) =>
+        ({ libraryExerciseId: id, revision, title, defaultBpm: bpm })),
+    };
     case 'lookup_scales': return lookupScales(mode, data, args);
     case 'lookup_chords': return lookupChords(mode, data, args);
     case 'get_metronome': return getMetronome(data);

@@ -1,3 +1,4 @@
+import { visibleTabLibrary } from '../domain/studyTab';
 import type { ResolvedWorkspaceMode } from '../domain/modes/types';
 import { getVisibleExercisePresets, WIDGET_META_MAP } from '../domain/routineWidgets';
 import { getEffectiveBpmAtBar, type TabBar, type TripletFeel } from '../domain/tabModel';
@@ -56,7 +57,7 @@ function describeTuning(tuning: GuitarTuningConfig) {
 }
 
 export function getBuilderCatalog(mode: ResolvedWorkspaceMode, tuning: GuitarTuningConfig) {
-  const presets = getVisibleExercisePresets(mode).filter((preset) => preset.id !== 'song');
+  const presets = mode.profile.id === 'advanced' ? [] : getVisibleExercisePresets(mode).filter((preset) => preset.id !== 'song');
   const exercises = presets.map((preset) => {
     const defaults = preset.buildWidget();
     return {
@@ -88,15 +89,16 @@ export function getBuilderCatalog(mode: ResolvedWorkspaceMode, tuning: GuitarTun
 }
 
 export async function loadMcpLibrary(
-  data: Pick<PracticeData, 'tabSongs' | 'trackStudio'>,
+  data: Pick<PracticeData, 'tabSongs' | 'trackStudio' | 'workspaceMode'>,
   { includeSongs = true }: { includeSongs?: boolean } = {},
 ): Promise<McpLibrary> {
-  const [library, extracted] = await Promise.all([
+  const [allTabs, extracted] = await Promise.all([
     loadTabLibrary(),
     includeSongs ? fetchExtractedSongs(true, false).catch(() => null) : null,
   ]);
   // The practice store clears legacy tabs after migrating them. Use the migrated copy
   // during that transition so the same arrangement is not listed twice.
+  const library = visibleTabLibrary(allTabs, data.workspaceMode?.profile ?? 'classic');
   const savedIds = new Set(library.tabs.map((tab) => tab.id));
   const legacy = data.tabSongs.map((song) => ({
     ...song,

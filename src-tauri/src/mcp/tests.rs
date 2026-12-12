@@ -261,6 +261,23 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
     let listed = list.bearer_auth("initial-token").send().await.unwrap();
     assert_eq!(listed.status(), StatusCode::OK);
     let listed: Value = serde_json::from_str(&listed.text().await.unwrap()).unwrap();
+    let create = listed["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "create_exercise")
+        .unwrap();
+    let definition = &create["inputSchema"]["properties"]["definition"];
+    assert_eq!(
+        definition["examples"][0]["meters"][0]["groups"],
+        json!([3, 2, 2])
+    );
+    assert!(
+        definition["description"]
+            .as_str()
+            .unwrap()
+            .contains("blank")
+    );
     let names = listed["result"]["tools"]
         .as_array()
         .unwrap()
@@ -276,6 +293,18 @@ async fn assert_discovery(initialize: RequestBuilder, list: RequestBuilder) {
             "create_routine",
             "get_routines",
             "edit_routine",
+            "list_exercises",
+            "read_exercise",
+            "validate_exercise",
+            "create_exercise",
+            "edit_exercise",
+            "duplicate_exercise",
+            "list_materials",
+            "read_material",
+            "validate_material",
+            "create_material",
+            "edit_material",
+            "duplicate_material",
             "lookup_scales",
             "lookup_chords",
             "get_metronome",

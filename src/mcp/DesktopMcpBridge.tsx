@@ -38,7 +38,7 @@ export function DesktopMcpBridge() {
 
   const openRoutine = useEffectEvent(async (workout: Workout) => {
     const open = () => navigate(`/workouts?id=${encodeURIComponent(workout.id)}`);
-    const busy = hasDirtyGuard || pathname.startsWith('/session/') || hasOpenModalDialog() ||
+    const busy = hasDirtyGuard || pathname.startsWith('/session/') || pathname.startsWith('/exercises') || hasOpenModalDialog() ||
       document.querySelector('[data-unsaved]') !== null;
     if (!busy) {
       open();
@@ -55,7 +55,7 @@ export function DesktopMcpBridge() {
   const run = useEffectEvent(async (request: ToolRequest) => {
     const { handleTool } = await import('./tools');
     return handleTool(request, {
-      data, mode, persistPracticeChange,
+      data, mode, t, persistPracticeChange,
       openRoutine: (workout) => openRoutine(workout),
       editingBlock: (id) => {
         const canvas = document.querySelector<HTMLElement>('[data-editing-block]');

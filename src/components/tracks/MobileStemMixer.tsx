@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveSongRig } from '../../audio/liveSongRigController';
+import { getSharedNativeLiveRig } from '../../audio/nativeLiveRig';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import {
+  listMobileRecordings,
+  subscribeMobileRecordingsChanged,
+} from '../../recordings/mobileRecordingApi';
+import { isMobileRecordingEnabled } from '../../recordings/mobileRecordingMath';
+import type { CaptureMode, RecordingTake, StemMixEntry } from '../../recordings/mobileRecordingTypes';
+import { useMobileRecorder } from '../../recordings/useMobileRecorder';
 import { usePractice } from '../../state/store';
 import type { TrackMixPresetPatch } from '../../state/practiceContext';
 import { computeMasterWaveformPeaks } from '../../tracks/audioWaveforms';
@@ -18,6 +27,13 @@ import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
 import { useSongAutoBalance } from '../../tracks/useSongAutoBalance';
 import { useTrackBeatMap } from '../../tracks/useTrackBeatMap';
 import { useMobileImmersive } from '../layout/mobileImmersiveContext';
+import {
+  MobileRecordingBanner,
+  MobileRecordingDock,
+} from '../recordings/MobileRecordingDock';
+import { MobileRecordSetupSheet } from '../recordings/MobileRecordSetupSheet';
+import { MobileTakesSheet } from '../recordings/MobileTakesSheet';
+import { showAppToast } from '../ui/AppToast';
 import { LiveRigPicker } from './LiveRigPicker';
 import { MobileLoopSheet } from './MobileLoopSheet';
 import { MobileMasterFader } from './MobileMasterFader';
@@ -56,8 +72,18 @@ export function MobileStemMixer({
   const { data: practiceData, saveTrackMixPreset } = usePractice();
   const savedMixPreset = practiceData.trackStudio.trackMixByJobId[job.id];
   const liveRig = useLiveSongRig(practiceData.savedRigs);
+  const mobileRecordingEnabled = isMobileRecordingEnabled(getRuntimeCapabilities(), true);
   const displayMeta = useMemo(() => getTrackDisplayMetadata(job), [job]);
   const beatMapState = useTrackBeatMap(apiBaseUrl, job.id, job.beat_map_status);
+
+  const [songTakes, setSongTakes] = useState<RecordingTake[]>([]);
+  const [captureMode, setCaptureMode] = useState<CaptureMode>('rig_mix');
+  const [guitarGainDb, setGuitarGainDb] = useState(0);
+  const [recCountInBars, setRecCountInBars] = useState(1);
+  const [fadersLocked, setFadersLocked] = useState(true);
+  const [reviewTake, setReviewTake] = useState<RecordingTake | null>(null);
+  const [setupInputPeak, setSetupInputPeak] = useState(0);
+  const [isRecAudioLocked, setIsRecAudioLocked] = useState(false);
 
   const [autoBalanceEnabled, setAutoBalanceEnabled] = useState(
     () => savedMixPreset?.autoBalance === true,
@@ -121,7 +147,7 @@ export function MobileStemMixer({
   }));
   const [countInBars, setCountInBars] = useState(0);
   const [activeSheet, setActiveSheet] = useState<
-    'speed' | 'click' | 'loop' | 'more' | 'rig' | null
+    'speed' | 'click' | 'loop' | 'more' | 'rig' | 'record-setup' | null
   >(null);
 
   const audioActionsRef = useRef<{
@@ -148,7 +174,7 @@ export function MobileStemMixer({
     beatMapState.effectiveBeats,
     metronome,
     loop.activeLoopRange,
-    countInBars,
+    isRecAudioLocked ? 0 : countInBars,
     job.median_bpm,
     job.dominant_beats_per_bar,
     savedMixPreset,
@@ -410,6 +436,157 @@ export function MobileStemMixer({
     .filter(Boolean)
     .join(' · ');
 
+  useEffect(() => {
+    if (!mobileRecordingEnabled) return;
+    let active = true;
+    const refreshTakes = () => {
+      void listMobileRecordings()
+        .then((list) => {
+          if (active) setSongTakes(list.filter((item) => item.songId === job.id));
+        })
+        .catch(() => {});
+    };
+    refreshTakes();
+    const unsub = subscribeMobileRecordingsChanged(refreshTakes);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [job.id, mobileRecordingEnabled]);
+
+  const audioPlayRef = useRef(audio.play);
+  const audioStopRef = useRef(audio.stop);
+  const audioSeekRef = useRef(audio.seek);
+  const loopAnchorRef = useRef<number>(0);
+  useEffect(() => {
+    audioPlayRef.current = audio.play;
+    audioStopRef.current = audio.stop;
+    audioSeekRef.current = audio.seek;
+  }, [audio.play, audio.stop, audio.seek]);
+
+  const ensureRigArmedForSong = useCallback(async () => {
+    if (!liveRig.isNativeAvailable || liveRig.isLive) return;
+    const fallbackRig =
+      liveRig.activeRig ??
+      practiceData.savedRigs.find((r) => r.id === practiceData.activeRigId) ??
+      practiceData.savedRigs[0];
+    if (fallbackRig) {
+      await liveRig.selectRig(fallbackRig);
+    }
+  }, [liveRig, practiceData.activeRigId, practiceData.savedRigs]);
+
+  const recorder = useMobileRecorder({
+    ensureRigArmed: ensureRigArmedForSong,
+    onRecordingStarted: () => {
+      setIsRecAudioLocked(true);
+      setFadersLocked(true);
+      audioSeekRef.current(loopAnchorRef.current);
+      audioPlayRef.current();
+    },
+    onRecordingStopped: (take) => {
+      setIsRecAudioLocked(false);
+      audioStopRef.current();
+      setReviewTake(take);
+      showAppToast({ tone: 'success', message: `Saved "${take.title}"` });
+    },
+    onRecordingDiscarded: () => {
+      setIsRecAudioLocked(false);
+      audioStopRef.current();
+    },
+    onError: (message) => {
+      setIsRecAudioLocked(false);
+      audioStopRef.current();
+      showAppToast({ tone: 'danger', message });
+    },
+  });
+
+  const { isRecording: isRecLive, stopRecording: stopRecNow } = recorder;
+  const isRecActive = recorder.isRecording || recorder.isCountIn || recorder.phase === 'starting';
+
+  // Poll live input peak while the pre-record setup sheet is open so the IN meter responds in real time.
+  useEffect(() => {
+    if (activeSheet !== 'record-setup' || !liveRig.isNativeAvailable) return;
+    const engine = getSharedNativeLiveRig();
+    const timer = window.setInterval(() => {
+      setSetupInputPeak(engine.getSnapshot().rig?.inputPeak ?? 0);
+    }, 90);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [activeSheet, liveRig.isNativeAvailable]);
+
+  // Auto-stop loop punch-in recording cleanly when playhead reaches loop B end.
+  useEffect(() => {
+    if (!isRecLive || !loop.loopEnabled || !loop.loopRange) return;
+    const endBoundary = loop.loopRange.endTime;
+    let triggered = false;
+    return audio.subscribeTime((t) => {
+      if (!triggered && t >= endBoundary - 0.08) {
+        triggered = true;
+        void stopRecNow();
+      }
+    });
+  }, [audio, isRecLive, loop.loopEnabled, loop.loopRange, stopRecNow]);
+
+  const handleStartSongRecording = useCallback(() => {
+    setIsRecAudioLocked(true);
+    const startSec =
+      loop.loopEnabled && loop.loopRange ? loop.loopRange.startTime : audio.getCurrentTime();
+    loopAnchorRef.current = startSec;
+
+    const stemMix: StemMixEntry[] = visibleStems.map((stem) => {
+      const st = audio.mixState[stem.id] ?? DEFAULT_STEM_STATE;
+      const silenced = st.isMuted || (hasAnySolo && !st.isSolo);
+      return {
+        stemId: stem.id,
+        filename: stem.filename,
+        effectiveGain: silenced ? 0 : st.volume * audio.masterVolume,
+      };
+    });
+
+    const activeRigLabel =
+      liveRig.activeRig?.name ??
+      practiceData.savedRigs.find((r) => r.id === practiceData.activeRigId)?.name ??
+      'Live Rig';
+
+    void recorder.startRecording(
+      {
+        source: 'song_take',
+        captureMode,
+        songId: job.id,
+        songTitle: displayMeta.title,
+        songArtist: displayMeta.artist || undefined,
+        songStartSec: startSec,
+        playbackRate: audio.playbackRate,
+        rigName: activeRigLabel,
+        bpm: bpmNum ?? undefined,
+        guitarGainDb,
+        backingGainDb: 0,
+        stemMix,
+      },
+      recCountInBars,
+      job.dominant_beats_per_bar ?? 4,
+    );
+  }, [
+    audio,
+    bpmNum,
+    captureMode,
+    displayMeta.artist,
+    displayMeta.title,
+    guitarGainDb,
+    hasAnySolo,
+    job.dominant_beats_per_bar,
+    job.id,
+    liveRig.activeRig?.name,
+    loop.loopEnabled,
+    loop.loopRange,
+    practiceData.activeRigId,
+    practiceData.savedRigs,
+    recCountInBars,
+    recorder,
+    visibleStems,
+  ]);
+
   return (
     <div className={styles.studio}>
       <header className={styles.headerGroup}>
@@ -432,6 +609,17 @@ export function MobileStemMixer({
           </div>
 
           <div className={styles.portraitHeaderActions}>
+            {mobileRecordingEnabled && songTakes.length > 0 && (
+              <button
+                type="button"
+                className={styles.takesHeaderPill}
+                aria-label={`Open ${songTakes.length} saved takes`}
+                onClick={() => setReviewTake(songTakes[0] ?? null)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">graphic_eq</span>
+                <span className="mono-tabular">{songTakes.length}</span>
+              </button>
+            )}
             <button
               type="button"
               className={`${styles.iconBtn} ${styles.rigIconBtn} ${liveRig.activeRig ? styles.rigIconBtnActive : ''}`}
@@ -459,49 +647,74 @@ export function MobileStemMixer({
           </div>
         </div>
 
-        <div className={styles.presetsBar} role="group" aria-label="Quick guitar mix presets">
-          {MOBILE_MIX_PRESETS.map((preset) => {
-            const active = activePreset === preset.id;
-            return (
+        {mobileRecordingEnabled && isRecActive ? (
+          <MobileRecordingBanner
+            isCountIn={recorder.isCountIn}
+            countInBeat={recorder.countInBeat}
+            liveStatus={recorder.liveStatus}
+            fadersLocked={fadersLocked}
+            onToggleFadersLocked={() => setFadersLocked((prev) => !prev)}
+            markerCount={recorder.markers.length}
+          />
+        ) : (
+          <div className={styles.presetsBar} role="group" aria-label="Quick guitar mix presets">
+            {MOBILE_MIX_PRESETS.map((preset) => {
+              const active = activePreset === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={active}
+                  className={`${styles.presetPill} ${active ? styles.presetPillActive : ''}`}
+                  onClick={() => applyPreset(preset.id)}
+                >
+                  <span className="material-symbols-outlined" aria-hidden="true">{preset.icon}</span>
+                  <span>{preset.shortLabel}</span>
+                </button>
+              );
+            })}
+            {mobileRecordingEnabled && songTakes.length > 0 && (
               <button
-                key={preset.id}
                 type="button"
-                aria-pressed={active}
-                className={`${styles.presetPill} ${active ? styles.presetPillActive : ''}`}
-                onClick={() => applyPreset(preset.id)}
+                className={`${styles.takesHeaderPill} ${styles.landscapeActionBtn}`}
+                aria-label={`Open ${songTakes.length} saved takes`}
+                onClick={() => setReviewTake(songTakes[0] ?? null)}
               >
-                <span className="material-symbols-outlined" aria-hidden="true">{preset.icon}</span>
-                <span>{preset.shortLabel}</span>
+                <span className="material-symbols-outlined" aria-hidden="true">graphic_eq</span>
+                <span className="mono-tabular">{songTakes.length}</span>
               </button>
-            );
-          })}
-          <button
-            type="button"
-            className={`${styles.iconBtn} ${styles.landscapeActionBtn} ${styles.rigIconBtn} ${liveRig.activeRig ? styles.rigIconBtnActive : ''}`}
-            aria-label={
-              liveRig.activeRig
-                ? `Play-through rig: ${liveRig.activeRig.name}`
-                : 'Play-through rig: Bypass'
-            }
-            aria-haspopup="dialog"
-            onClick={() => setActiveSheet('rig')}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
-            {liveRig.activeRig && <span className={styles.rigLiveDot} aria-hidden="true" />}
-          </button>
-          <button
-            type="button"
-            className={`${styles.iconBtn} ${styles.landscapeActionBtn}`}
-            aria-label="Mix options"
-            aria-haspopup="dialog"
-            onClick={() => setActiveSheet('more')}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
-          </button>
-        </div>
+            )}
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${styles.landscapeActionBtn} ${styles.rigIconBtn} ${liveRig.activeRig ? styles.rigIconBtnActive : ''}`}
+              aria-label={
+                liveRig.activeRig
+                  ? `Play-through rig: ${liveRig.activeRig.name}`
+                  : 'Play-through rig: Bypass'
+              }
+              aria-haspopup="dialog"
+              onClick={() => setActiveSheet('rig')}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
+              {liveRig.activeRig && <span className={styles.rigLiveDot} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className={`${styles.iconBtn} ${styles.landscapeActionBtn}`}
+              aria-label="Mix options"
+              aria-haspopup="dialog"
+              onClick={() => setActiveSheet('more')}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
+            </button>
+          </div>
+        )}
       </header>
 
-      <section className={styles.faderRack} aria-label="Stem and master faders">
+      <section
+        className={`${styles.faderRack} ${isRecActive && fadersLocked ? styles.faderRackLocked : ''}`}
+        aria-label="Stem and master faders"
+      >
         {(audio.loadError || audio.isLoading) && (
           <div
             className={`${styles.audioStatusBanner} ${audio.loadError ? styles.audioStatusError : ''}`}
@@ -578,62 +791,100 @@ export function MobileStemMixer({
         </div>
       </section>
 
-      <footer className={styles.transportDock}>
-        <button
-          type="button"
-          className={`${styles.dockPill} ${audio.playbackRate !== 1 ? styles.dockPillActive : ''}`}
-          aria-haspopup="dialog"
-          onClick={() => setActiveSheet('speed')}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">speed</span>
-          <span className="mono-tabular">{Math.round(audio.playbackRate * 100)}%</span>
-        </button>
-
-        <div className={styles.transportCenter}>
-          <button
-            type="button"
-            className={styles.secondaryTransportBtn}
-            aria-label="Rewind 5 seconds"
-            onClick={() => audio.seek(Math.max(0, audio.getCurrentTime() - 5))}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">replay_5</span>
-          </button>
-
-          <button
-            type="button"
-            className={styles.playBtn}
-            aria-label={audio.isPlaying ? 'Pause' : 'Play'}
-            disabled={audio.isLoading}
-            onClick={audio.togglePlay}
-          >
-            <span
-              className={`material-symbols-outlined ${!audio.isPlaying ? styles.playIconOptical : ''}`}
-              aria-hidden="true"
+      <footer
+        className={`${styles.transportDock} ${isRecActive ? styles.transportDockRecording : ''}`}
+      >
+        {mobileRecordingEnabled && isRecActive ? (
+          <MobileRecordingDock
+            elapsedSec={recorder.liveStatus.elapsedSec}
+            isStopping={recorder.isStopping}
+            onMarkRiff={() => {
+              recorder.addRiffMarker();
+              showAppToast({ tone: 'info', message: `Marked Riff ${recorder.markers.length + 1}` });
+            }}
+            onDiscard={() => void recorder.discardRecording()}
+            onStopAndSave={() =>
+              void recorder.stopRecording().then((take) => {
+                if (!take) setIsRecAudioLocked(false);
+              })
+            }
+            onRetry={() => void recorder.retryRecording()}
+          />
+        ) : (
+          <>
+            <button
+              type="button"
+              className={`${styles.dockPill} ${audio.playbackRate !== 1 ? styles.dockPillActive : ''}`}
+              aria-haspopup="dialog"
+              onClick={() => setActiveSheet('speed')}
             >
-              {audio.isPlaying ? 'pause' : 'play_arrow'}
-            </span>
-          </button>
+              <span className="material-symbols-outlined" aria-hidden="true">speed</span>
+              <span className="mono-tabular">{Math.round(audio.playbackRate * 100)}%</span>
+            </button>
 
-          <button
-            type="button"
-            className={`${styles.secondaryTransportBtn} ${loop.loopEnabled ? styles.secondaryTransportActive : ''}`}
-            aria-label="Toggle loop"
-            aria-pressed={loop.loopEnabled}
-            onClick={loop.toggleLoop}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">repeat</span>
-          </button>
-        </div>
+            <div className={styles.transportCenter}>
+              <button
+                type="button"
+                className={styles.secondaryTransportBtn}
+                aria-label="Rewind 5 seconds"
+                onClick={() => audio.seek(Math.max(0, audio.getCurrentTime() - 5))}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">replay_5</span>
+              </button>
 
-        <button
-          type="button"
-          className={`${styles.dockPill} ${metronome.enabled || countInBars > 0 ? styles.dockPillActive : ''}`}
-          aria-haspopup="dialog"
-          onClick={() => setActiveSheet('click')}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">timer</span>
-          <span>{metronome.enabled ? 'On' : 'Click'}</span>
-        </button>
+              <button
+                type="button"
+                className={styles.playBtn}
+                aria-label={audio.isPlaying ? 'Pause' : 'Play'}
+                disabled={audio.isLoading}
+                onClick={audio.togglePlay}
+              >
+                <span
+                  className={`material-symbols-outlined ${!audio.isPlaying ? styles.playIconOptical : ''}`}
+                  aria-hidden="true"
+                >
+                  {audio.isPlaying ? 'pause' : 'play_arrow'}
+                </span>
+              </button>
+
+              {mobileRecordingEnabled && (
+                <button
+                  type="button"
+                  className={styles.recTriggerBtn}
+                  aria-label="Record take"
+                  aria-haspopup="dialog"
+                  disabled={audio.isLoading}
+                  onClick={() => {
+                    if (audio.isPlaying) audio.stop();
+                    setActiveSheet('record-setup');
+                  }}
+                >
+                  <span className={styles.recTriggerDot} aria-hidden="true" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                className={`${styles.secondaryTransportBtn} ${loop.loopEnabled ? styles.secondaryTransportActive : ''}`}
+                aria-label="Toggle loop"
+                aria-pressed={loop.loopEnabled}
+                onClick={loop.toggleLoop}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">repeat</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className={`${styles.dockPill} ${metronome.enabled || countInBars > 0 ? styles.dockPillActive : ''}`}
+              aria-haspopup="dialog"
+              onClick={() => setActiveSheet('click')}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">timer</span>
+              <span>{metronome.enabled ? 'On' : 'Click'}</span>
+            </button>
+          </>
+        )}
       </footer>
 
       <MobileSpeedSheet
@@ -690,6 +941,41 @@ export function MobileStemMixer({
       />
 
       <LiveRigPicker open={activeSheet === 'rig'} onClose={() => setActiveSheet(null)} />
+
+      {mobileRecordingEnabled && (
+        <>
+          <MobileRecordSetupSheet
+            open={activeSheet === 'record-setup'}
+            onClose={() => setActiveSheet(null)}
+            songTitle={displayMeta.title}
+            activeRigName={
+              liveRig.activeRig?.name ??
+              practiceData.savedRigs.find((r) => r.id === practiceData.activeRigId)?.name ??
+              null
+            }
+            isRigLive={liveRig.isLive}
+            inputPeak={setupInputPeak}
+            captureMode={captureMode}
+            onChangeCaptureMode={setCaptureMode}
+            guitarGainDb={guitarGainDb}
+            onChangeGuitarGainDb={setGuitarGainDb}
+            countInBars={recCountInBars}
+            onChangeCountInBars={setRecCountInBars}
+            loopRangeLabel={loop.loopEnabled && loop.loopRange ? (loop.barLabel ?? 'A–B') : null}
+            onOpenRigPicker={() => setActiveSheet('rig')}
+            onStartRecording={handleStartSongRecording}
+          />
+
+          <MobileTakesSheet
+            open={Boolean(reviewTake)}
+            take={reviewTake}
+            apiBaseUrl={apiBaseUrl}
+            onClose={() => setReviewTake(null)}
+            onTakeUpdated={(updated) => setReviewTake(updated)}
+            onTakeDeleted={() => setReviewTake(null)}
+          />
+        </>
+      )}
     </div>
   );
 }

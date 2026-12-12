@@ -39,6 +39,35 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "3", features = ["v2_40"] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-core-foundation = "0.3"
+objc2-foundation = { version = "0.3", features = [
+    "NSArray",
+    "NSEnumerator",
+    "NSPathUtilities",
+    "NSSet",
+    "NSString",
+    "NSURL",
+] }
+objc2-ui-kit = { version = "0.3", features = [
+    "block2",
+    "objc2-core-foundation",
+    "UIActivity",
+    "UIActivityViewController",
+    "UIApplication",
+    "UIDocumentPickerViewController",
+    "UIPopoverPresentationController",
+    "UIPresentationController",
+    "UIResponder",
+    "UIScene",
+    "UIView",
+    "UIViewController",
+    "UIWindow",
+    "UIWindowScene",
+] }
+
 [dev-dependencies]
 tauri = { version = "2.13", features = ["test"] }
 # ---------------------------------------------------------------------------

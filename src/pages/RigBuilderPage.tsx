@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   clonePedalboardConfig,
   formatChainSummary,
@@ -21,17 +22,23 @@ import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { RigBoardView } from '../components/rig/RigBoardView';
 import { RigPresetCatalogModal } from '../components/rig/RigPresetCatalogModal';
 import { LiveInputPanel } from '../components/rig/LiveInputPanel';
+import { MobileRigJamDock } from '../components/recordings/MobileRigJamDock';
+import { useRigJamRecorder } from '../components/recordings/useRigJamRecorder';
 import { Tone3000Modal } from '../components/tabs/Tone3000Modal';
 import { Badge, Button, Card, ModalDialog } from '../components/ui/Primitives';
 import { MobileActionSheet, type MobileSheetAction } from '../components/ui/MobileActionSheet';
 import { showAppToast } from '../components/ui/AppToast';
 import { useIsPhone } from '../hooks/useIsPhone';
+import { isMobileRecordingEnabled } from '../recordings/mobileRecordingMath';
+import { getDeviceSyncStatus } from '../sync/syncApi';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from '../components/rig/RigBuilder.module.css';
 
 export default function RigBuilderPage() {
   const { t } = useI18n();
-  const { isTone3000Available } = getRuntimeCapabilities();
+  const navigate = useNavigate();
+  const runtimeCaps = getRuntimeCapabilities();
+  const { isTone3000Available } = runtimeCaps;
   const {
     data,
     setPedalboard,
@@ -81,8 +88,15 @@ export default function RigBuilderPage() {
   const visibleFactoryRigs = useMemo(() => visibleRigs.filter((r) => r.isFactory), [visibleRigs]);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const isPhone = useIsPhone();
+  const mobileRecordingEnabled = isMobileRecordingEnabled(runtimeCaps, false);
+  const [recordingsApiUrl, setRecordingsApiUrl] = useState<string | null>(null);
   const [trackedRigId, setTrackedRigId] = useState<string | null>(activeSavedRigId);
   const [rigNameDraft, setRigNameDraft] = useState(activeSavedRig?.name ?? 'My Custom Rig');
+  const rigJam = useRigJamRecorder({
+    enabled: mobileRecordingEnabled,
+    rigName: activeSavedRig?.name ?? rigNameDraft,
+    board: data.pedalboard,
+  });
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [presetCatalogOpen, setPresetCatalogOpen] = useState(false);
   const [t3kModalOpen, setT3kModalOpen] = useState(false);
@@ -95,6 +109,21 @@ export default function RigBuilderPage() {
     setTrackedRigId(activeSavedRigId);
     setRigNameDraft(activeSavedRig?.name ?? 'My Custom Rig');
   }
+
+  useEffect(() => {
+    if (!mobileRecordingEnabled) return;
+    let active = true;
+    void getDeviceSyncStatus()
+      .then((st) => {
+        if (active && st?.syncedTracksApiUrl) {
+          setRecordingsApiUrl(st.syncedTracksApiUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [mobileRecordingEnabled]);
 
   useEffect(() => {
     const engine = new TabPlaybackEngine();
@@ -342,6 +371,31 @@ export default function RigBuilderPage() {
       icon: 'library_music',
       onSelect: () => setPresetCatalogOpen(true),
     },
+    ...(mobileRecordingEnabled
+      ? [
+          {
+            id: 'rig-recordings',
+            label: `Rig Recordings (${rigJam.jamTakesCount})`,
+            subtitle: 'Review, trim, share, or sync jam takes',
+            icon: 'graphic_eq',
+            onSelect: () => navigate('/track-extraction?view=recordings&filter=rig_jam'),
+          },
+          {
+            id: 'rig-capture-mode',
+            label:
+              rigJam.captureMode === 'rig_di'
+                ? 'Capture: Wet + Dry DI'
+                : 'Capture: Wet Only',
+            subtitle:
+              rigJam.captureMode === 'rig_di'
+                ? 'Tap to record processed rig only'
+                : 'Tap to also capture clean Dry DI for re-amping',
+            icon: 'settings_input_component',
+            active: rigJam.captureMode === 'rig_di',
+            onSelect: rigJam.toggleCaptureMode,
+          },
+        ]
+      : []),
     ...(isTone3000Available
       ? [
           {
@@ -461,6 +515,30 @@ export default function RigBuilderPage() {
                   {t('rig.auditionRiff')}
                 </Button>
               </>
+            )}
+            {mobileRecordingEnabled && (
+              <Button
+                variant={rigJam.recorder.isRecording ? 'danger' : 'secondary'}
+                size="sm"
+                icon={rigJam.recorder.isRecording ? 'stop' : 'fiber_manual_record'}
+                className={rigJam.recorder.isRecording ? undefined : styles.recordHeaderBtn}
+                disabled={rigJam.recorder.phase === 'starting' || rigJam.recorder.isStopping}
+                onClick={() => {
+                  if (rigJam.recorder.isRecording) {
+                    void rigJam.recorder.stopRecording();
+                  } else {
+                    rigJam.startJam();
+                  }
+                }}
+              >
+                {rigJam.recorder.isStopping
+                  ? 'Saving…'
+                  : rigJam.recorder.isRecording
+                    ? 'Stop'
+                    : rigJam.recorder.phase === 'starting'
+                      ? 'Arming…'
+                      : 'Record'}
+              </Button>
             )}
           </div>
         }
@@ -791,6 +869,16 @@ export default function RigBuilderPage() {
         namStatus={namStatus}
         onChangeBoard={setPedalboard}
       />
+
+      {mobileRecordingEnabled && (
+        <MobileRigJamDock
+          recorder={rigJam.recorder}
+          captureMode={rigJam.captureMode}
+          reviewTake={rigJam.reviewTake}
+          onReviewTakeChange={rigJam.setReviewTake}
+          apiBaseUrl={recordingsApiUrl}
+        />
+      )}
 
       <RigPresetCatalogModal
         open={presetCatalogOpen}

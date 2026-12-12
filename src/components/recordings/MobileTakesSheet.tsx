@@ -1,0 +1,564 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  deleteMobileRecording,
+  exportMobileRecording,
+  shareMobileRecording,
+  subscribeRecordingSyncProgress,
+  syncMobileRecordingToComputer,
+  trimMobileRecording,
+  updateMobileRecording,
+} from '../../recordings/mobileRecordingApi';
+import {
+  buildRecordingAudioUrl,
+  clampTrimRange,
+  formatLiveRecTimer,
+  formatRecordingSize,
+  formatTakeDuration,
+  getAvailableAuditionTracks,
+  resolveDefaultAuditionTrack,
+} from '../../recordings/mobileRecordingMath';
+import type {
+  AuditionTrackKind,
+  RecordingSyncProgressEvent,
+  RecordingTake,
+} from '../../recordings/mobileRecordingTypes';
+import { showAppToast } from '../ui/AppToast';
+import { MobileActionSheet } from '../ui/MobileActionSheet';
+import { TakeWaveformCropper } from './TakeWaveformCropper';
+import styles from './MobileTakesSheet.module.css';
+
+interface MobileTakesSheetProps {
+  readonly open: boolean;
+  readonly take: RecordingTake | null;
+  readonly apiBaseUrl: string | null;
+  readonly onClose: () => void;
+  readonly onTakeUpdated?: (take: RecordingTake) => void;
+  readonly onTakeDeleted?: (id: string) => void;
+}
+
+const TRACK_LABELS: Record<AuditionTrackKind, string> = {
+  mix: 'Full Mix',
+  wet: 'Guitar Only',
+  dry_di: 'Dry DI',
+};
+
+export function MobileTakesSheet({
+  open,
+  take,
+  apiBaseUrl,
+  onClose,
+  onTakeUpdated,
+  onTakeDeleted,
+}: MobileTakesSheetProps) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const scrubbingRef = useRef(false);
+  const enforceTrimStopRef = useRef(true);
+  const pendingSeekRef = useRef<number | null>(null);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [activeTrack, setActiveTrack] = useState<AuditionTrackKind>('wet');
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playheadSec, setPlayheadSec] = useState(0);
+  const [trimStart, setTrimStart] = useState(0);
+  const [trimEnd, setTrimEnd] = useState(0);
+  const [audioReloadSeq, setAudioReloadSeq] = useState(0);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [syncProgress, setSyncProgress] = useState<RecordingSyncProgressEvent | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const takeId = take?.id ?? null;
+  const takeAudioKey = take ? `${take.id}:${take.totalBytes}:${take.durationSec.toFixed(2)}` : null;
+  const takeTitleKey = take ? `${take.id}:${take.title}` : null;
+  const [trackedAudioKey, setTrackedAudioKey] = useState<string | null>(null);
+  const [trackedTitleKey, setTrackedTitleKey] = useState<string | null>(null);
+  if (take && trackedTitleKey !== takeTitleKey) {
+    setTrackedTitleKey(takeTitleKey);
+    setTitleDraft(take.title);
+  }
+  if (take && trackedAudioKey !== takeAudioKey) {
+    setTrackedAudioKey(takeAudioKey);
+    setActiveTrack(resolveDefaultAuditionTrack(take));
+    setTrimStart(0);
+    setTrimEnd(Number(Math.max(0.5, take.durationSec).toFixed(2)));
+    setPlayheadSec(0);
+    setIsPlaying(false);
+    setConfirmDelete(false);
+    setSyncProgress(null);
+  }
+
+  useEffect(() => {
+    if (!open || !takeId) return;
+    let active = true;
+    let unsub: (() => void) | null = null;
+    void subscribeRecordingSyncProgress((ev) => {
+      if (active && ev.recordingId === takeId) {
+        setSyncProgress(ev);
+      }
+    }).then((fn) => {
+      if (active) unsub = fn;
+      else fn();
+    });
+    return () => {
+      active = false;
+      unsub?.();
+    };
+  }, [open, takeId]);
+
+  useEffect(() => {
+    scrubbingRef.current = false;
+    pendingSeekRef.current = null;
+    if (!open && audioRef.current) {
+      audioRef.current.pause();
+    }
+  }, [open, takeAudioKey]);
+
+  // Smooth 60fps playhead tracking while audio is playing.
+  useEffect(() => {
+    if (!open || !isPlaying) return;
+    let rafId = 0;
+    const tick = () => {
+      const el = audioRef.current;
+      if (el && !scrubbingRef.current) {
+        const t = el.currentTime;
+        setPlayheadSec(t);
+        if (enforceTrimStopRef.current && t >= trimEnd - 0.03) {
+          el.pause();
+          el.currentTime = trimEnd;
+          setPlayheadSec(trimEnd);
+          setIsPlaying(false);
+          return;
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open, isPlaying, trimEnd]);
+
+  const availableTracks = useMemo(
+    () => (take ? getAvailableAuditionTracks(take) : []),
+    [take],
+  );
+  const audioUrl = useMemo(
+    () =>
+      take
+        ? buildRecordingAudioUrl(
+            apiBaseUrl,
+            take.id,
+            activeTrack,
+            take.totalBytes + audioReloadSeq,
+          )
+        : null,
+    [apiBaseUrl, take, activeTrack, audioReloadSeq],
+  );
+
+  const safeDur = Math.max(0.5, take?.durationSec ?? 0.5);
+
+  const handleSeek = useCallback(
+    (targetSec: number) => {
+      const clamped = Math.max(0, Math.min(safeDur, targetSec));
+      // Allow freely auditioning past trimEnd if the user intentionally scrubs into the tail.
+      enforceTrimStopRef.current = clamped < trimEnd - 0.05;
+      setPlayheadSec(clamped);
+      const el = audioRef.current;
+      if (el) {
+        if (el.readyState < 1) {
+          pendingSeekRef.current = clamped;
+        } else {
+          pendingSeekRef.current = null;
+          try {
+            el.currentTime = clamped;
+          } catch {
+            pendingSeekRef.current = clamped;
+          }
+        }
+      }
+    },
+    [safeDur, trimEnd],
+  );
+
+  const handleTrimChange = useCallback(
+    (nextStart: number, nextEnd: number) => {
+      setTrimStart(nextStart);
+      setTrimEnd(nextEnd);
+      const el = audioRef.current;
+      // Keep playhead aligned when dragging handles while paused or when outside the new range.
+      if (!isPlaying || playheadSec < nextStart || playheadSec > nextEnd) {
+        const nextPlayhead =
+          Math.abs(nextStart - trimStart) >= Math.abs(nextEnd - trimEnd)
+            ? nextStart
+            : Math.min(playheadSec, nextEnd);
+        const clamped = Math.max(nextStart, Math.min(nextEnd, nextPlayhead));
+        setPlayheadSec(clamped);
+        enforceTrimStopRef.current = true;
+        if (el) {
+          if (el.readyState < 1) {
+            pendingSeekRef.current = clamped;
+          } else {
+            pendingSeekRef.current = null;
+            try {
+              el.currentTime = clamped;
+            } catch {
+              pendingSeekRef.current = clamped;
+            }
+          }
+        }
+      }
+    },
+    [isPlaying, playheadSec, trimEnd, trimStart],
+  );
+
+  if (!take) return null;
+
+  const peaks = activeTrack === 'mix' && take.mixPeaks.length > 0 ? take.mixPeaks : take.wetPeaks;
+  const hasTrimChange = trimStart > 0.05 || trimEnd < safeDur - 0.05;
+
+  const handleTogglePlay = () => {
+    const el = audioRef.current;
+    if (!el || !audioUrl) {
+      showAppToast({ tone: 'info', message: 'Audio playback requires the local recording stream.' });
+      return;
+    }
+    if (isPlaying) {
+      el.pause();
+      setIsPlaying(false);
+    } else {
+      const targetStart =
+        playheadSec < trimStart || playheadSec >= trimEnd - 0.05 ? trimStart : playheadSec;
+      if (Math.abs(el.currentTime - targetStart) > 0.12) {
+        if (el.readyState < 1) {
+          pendingSeekRef.current = targetStart;
+        } else {
+          try {
+            el.currentTime = targetStart;
+          } catch {
+            pendingSeekRef.current = targetStart;
+          }
+        }
+      }
+      setPlayheadSec(targetStart);
+      enforceTrimStopRef.current = targetStart < trimEnd - 0.05;
+      void el.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+    }
+  };
+
+  const handleSaveTitle = async () => {
+    const trimmed = titleDraft.trim();
+    if (!trimmed || trimmed === take.title) return;
+    try {
+      const updated = await updateMobileRecording({ id: take.id, title: trimmed });
+      onTakeUpdated?.(updated);
+    } catch (err) {
+      showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const handleToggleStar = async () => {
+    try {
+      const updated = await updateMobileRecording({ id: take.id, starred: !take.starred });
+      onTakeUpdated?.(updated);
+    } catch (err) {
+      showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  const handleApplyTrim = async () => {
+    setBusyAction('trim');
+    try {
+      const clamped = clampTrimRange(trimStart, trimEnd, safeDur);
+      const updated = await trimMobileRecording({
+        id: take.id,
+        startSec: clamped.startSec,
+        endSec: clamped.endSec,
+      });
+      audioRef.current?.pause();
+      setIsPlaying(false);
+      setTrimStart(0);
+      setTrimEnd(Number(updated.durationSec.toFixed(2)));
+      setPlayheadSec(0);
+      setAudioReloadSeq((n) => n + 1);
+      onTakeUpdated?.(updated);
+      showAppToast({ tone: 'success', message: `Trimmed to ${formatTakeDuration(updated.durationSec)}` });
+    } catch (err) {
+      showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResetTrim = () => {
+    setTrimStart(0);
+    setTrimEnd(Number(safeDur.toFixed(2)));
+  };
+
+  const handleShare = async () => {
+    setBusyAction('share');
+    try {
+      await shareMobileRecording(take.id, activeTrack);
+    } catch (err) {
+      showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleExport = async () => {
+    setBusyAction('export');
+    try {
+      const res = await exportMobileRecording(take.id, activeTrack);
+      showAppToast({ tone: 'success', message: `Exported ${res.fileName}` });
+    } catch (err) {
+      showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSync = async () => {
+    setBusyAction('sync');
+    try {
+      const updated = await syncMobileRecordingToComputer(take.id);
+      onTakeUpdated?.(updated);
+      showAppToast({ tone: 'success', message: 'Synced to computer' });
+    } catch (err) {
+      showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyAction(null);
+      setSyncProgress(null);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setBusyAction('delete');
+    try {
+      await deleteMobileRecording(take.id);
+      onTakeDeleted?.(take.id);
+      onClose();
+      showAppToast({ tone: 'info', message: 'Recording deleted' });
+    } catch (err) {
+      showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const metaLine = [
+    take.source === 'song_take' ? take.songTitle : take.rigName,
+    `${Math.round(take.sampleRate / 1000)} kHz 24-bit WAV`,
+    formatTakeDuration(take.durationSec),
+    formatRecordingSize(take.totalBytes),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  return (
+    <MobileActionSheet open={open} onClose={onClose} title="Take Review & Export">
+      <div className={styles.stack}>
+        <div className={styles.titleRow}>
+          <input
+            type="text"
+            className={styles.titleInput}
+            aria-label="Take title"
+            value={titleDraft}
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onBlur={() => void handleSaveTitle()}
+          />
+          <button
+            type="button"
+            className={`${styles.starBtn} ${take.starred ? styles.starBtnActive : ''}`}
+            aria-label={take.starred ? 'Unstar take' : 'Star take'}
+            aria-pressed={take.starred}
+            onClick={() => void handleToggleStar()}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {take.starred ? 'star' : 'star_outline'}
+            </span>
+          </button>
+        </div>
+
+        <p className={`${styles.metaLine} mono-tabular`}>{metaLine}</p>
+
+        {availableTracks.length > 1 && (
+          <div className={styles.trackSwitch} role="tablist" aria-label="Audition track">
+            {availableTracks.map((track) => {
+              const selected = activeTrack === track;
+              return (
+                <button
+                  key={track}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  className={`${styles.trackTab} ${selected ? styles.trackTabActive : ''}`}
+                  onClick={() => {
+                    audioRef.current?.pause();
+                    scrubbingRef.current = false;
+                    pendingSeekRef.current = null;
+                    setIsPlaying(false);
+                    setPlayheadSec(trimStart);
+                    setActiveTrack(track);
+                  }}
+                >
+                  {TRACK_LABELS[track]}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <TakeWaveformCropper
+          peaks={peaks}
+          durationSec={safeDur}
+          playheadSec={playheadSec}
+          trimStart={trimStart}
+          trimEnd={trimEnd}
+          markers={take.markers}
+          onSeek={handleSeek}
+          onScrubStateChange={(scrubbing) => {
+            scrubbingRef.current = scrubbing;
+          }}
+          onTrimChange={handleTrimChange}
+        />
+
+        <div className={styles.transportRow}>
+          <button
+            type="button"
+            className={styles.playBtn}
+            aria-label={isPlaying ? 'Pause take' : 'Play take'}
+            onClick={handleTogglePlay}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {isPlaying ? 'pause' : 'play_arrow'}
+            </span>
+          </button>
+
+          <div className={styles.timeMeta}>
+            <span className={`${styles.timeMain} mono-tabular`}>
+              {formatLiveRecTimer(playheadSec)} / {formatLiveRecTimer(safeDur)}
+            </span>
+            <span className={`${styles.timeSub} mono-tabular`}>
+              {hasTrimChange
+                ? `Crop ${formatTakeDuration(trimStart)} → ${formatTakeDuration(trimEnd)}`
+                : 'Drag handles to crop · Tap wave to seek'}
+            </span>
+          </div>
+
+          {hasTrimChange && (
+            <div className={styles.trimActionGroup}>
+              <button
+                type="button"
+                className={styles.resetTrimBtn}
+                disabled={busyAction !== null}
+                aria-label="Reset crop handles"
+                onClick={handleResetTrim}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  restart_alt
+                </span>
+              </button>
+              <button
+                type="button"
+                className={styles.applyTrimBtn}
+                disabled={busyAction !== null}
+                onClick={() => void handleApplyTrim()}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  content_cut
+                </span>
+                <span>{busyAction === 'trim' ? 'Trimming…' : 'Apply Trim'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {audioUrl && (
+          <audio
+            ref={audioRef}
+            src={audioUrl}
+            preload="metadata"
+            onLoadedMetadata={(e) => {
+              if (pendingSeekRef.current !== null) {
+                const target = Math.max(0, Math.min(safeDur, pendingSeekRef.current));
+                pendingSeekRef.current = null;
+                try {
+                  e.currentTarget.currentTime = target;
+                } catch {
+                  // Ignore seek errors on transient reloads.
+                }
+              }
+            }}
+            onTimeUpdate={(e) => {
+              if (scrubbingRef.current) return;
+              const t = e.currentTarget.currentTime;
+              setPlayheadSec(t);
+              if (enforceTrimStopRef.current && t >= trimEnd - 0.03) {
+                e.currentTarget.pause();
+                setIsPlaying(false);
+              }
+            }}
+            onPause={() => setIsPlaying(false)}
+            onEnded={() => setIsPlaying(false)}
+          />
+        )}
+
+        <div className={styles.actionsGrid}>
+          <button
+            type="button"
+            className={`${styles.actionBtn} ${styles.actionBtnPrimary}`}
+            disabled={busyAction !== null}
+            onClick={() => void handleShare()}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              ios_share
+            </span>
+            <span>{busyAction === 'share' ? 'Opening…' : 'Share'}</span>
+          </button>
+
+          <button
+            type="button"
+            className={styles.actionBtn}
+            disabled={busyAction !== null}
+            onClick={() => void handleExport()}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              folder_open
+            </span>
+            <span>{busyAction === 'export' ? 'Exporting…' : 'Export WAV'}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`${styles.actionBtn} ${take.syncedToDesktop ? styles.actionBtnSynced : styles.actionBtnAccent}`}
+            disabled={busyAction !== null}
+            onClick={() => void handleSync()}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {take.syncedToDesktop ? 'check_circle' : 'laptop_mac'}
+            </span>
+            <span>
+              {busyAction === 'sync'
+                ? `${syncProgress?.percent ?? 0}%`
+                : take.syncedToDesktop
+                  ? 'Synced'
+                  : 'Sync PC'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`${styles.actionBtn} ${confirmDelete ? styles.actionBtnDanger : ''}`}
+            disabled={busyAction !== null}
+            onClick={() => void handleDelete()}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              delete_outline
+            </span>
+            <span>{confirmDelete ? 'Confirm' : 'Delete'}</span>
+          </button>
+        </div>
+      </div>
+    </MobileActionSheet>
+  );
+}

@@ -11,12 +11,15 @@ mod dropped_files;
     )
 ))]
 mod host_env;
+mod ios_share;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod jam;
 #[cfg(any(test, target_os = "linux"))]
 mod linux_media;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod mcp;
+mod mobile_recordings;
+mod mobile_recordings_dsp;
 #[cfg(any(target_os = "ios", target_os = "android"))]
 mod mobile_stubs;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -62,6 +65,7 @@ use audio::rig::commands as live_rig;
 use audio::rig::engine::LiveRigEngine;
 use dropped_files::DroppedFilesAllowlist;
 use jam::{JamEngineManager, JamEngineStatus, JamParamPatch, JamStartConfig};
+use mobile_recordings::MobileRecordingsManager;
 use models_manager::{LocalModelStatus, StandaloneEnvironmentSummary};
 use recording::{RecordingSaveResult, RecordingSessionStart, VideoRecordingManager};
 use recording_audio::{PlayAlongAudioCapture, PlayAlongCaptureInfo};
@@ -781,6 +785,21 @@ async fn stop_device_pairing_server(
 }
 
 #[tauri::command]
+async fn set_auto_sync_recordings(
+    storage: State<'_, Arc<DesktopStorage>>,
+    sync_mgr: State<'_, Arc<DeviceSyncManager>>,
+    enabled: bool,
+) -> Result<DeviceSyncStatus, String> {
+    let storage = Arc::clone(storage.inner());
+    let sync_mgr = Arc::clone(sync_mgr.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sync_mgr.set_auto_sync_recordings(&storage, enabled)
+    })
+    .await
+    .map_err(|e| format!("Failed updating auto-sync setting: {e}"))?
+}
+
+#[tauri::command]
 async fn pair_with_desktop(
     storage: State<'_, Arc<DesktopStorage>>,
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
@@ -1005,6 +1024,8 @@ pub fn run() {
     let sync_manager_for_exit = Arc::clone(&sync_manager);
     let recording_manager = Arc::new(VideoRecordingManager::new());
     let recording_manager_for_exit = Arc::clone(&recording_manager);
+    let mobile_recordings_manager = Arc::new(MobileRecordingsManager::new());
+    let mobile_recordings_for_exit = Arc::clone(&mobile_recordings_manager);
     let tone3000_manager = Arc::new(tone3000::Tone3000Manager::new());
     let tone3000_manager_for_exit = Arc::clone(&tone3000_manager);
     let play_along_capture = Arc::new(PlayAlongAudioCapture::new());
@@ -1093,6 +1114,7 @@ pub fn run() {
         .manage(live_rig_engine)
         .manage(Arc::clone(&tone3000_manager))
         .manage(recording_manager)
+        .manage(mobile_recordings_manager)
         .manage(play_along_capture)
         .manage(tracks_manager)
         .manage(jam_manager)
@@ -1178,6 +1200,7 @@ pub fn run() {
             reset_jam_context,
             stop_jam_session,
             get_device_sync_status,
+            set_auto_sync_recordings,
             start_device_pairing_server,
             stop_device_pairing_server,
             pair_with_desktop,
@@ -1193,6 +1216,19 @@ pub fn run() {
             delete_local_rig_asset,
             list_local_rig_assets,
             read_local_rig_asset,
+            mobile_recordings::mobile_rec_start,
+            mobile_recordings::mobile_rec_stop,
+            mobile_recordings::mobile_rec_discard,
+            mobile_recordings::mobile_rec_status,
+            mobile_recordings::mobile_rec_list,
+            mobile_recordings::mobile_rec_update,
+            mobile_recordings::mobile_rec_trim,
+            mobile_recordings::mobile_rec_delete,
+            mobile_recordings::mobile_rec_export,
+            mobile_recordings::mobile_rec_share,
+            mobile_recordings::mobile_rec_sync_take,
+            mobile_recordings::mobile_rec_sync_all,
+            mobile_recordings::desktop_reveal_recording,
         ])
         .build(context)
     {
@@ -1208,6 +1244,7 @@ pub fn run() {
         live_rig_engine: live_rig_engine_for_exit,
         play_along_capture: play_along_capture_for_exit,
         recording_manager: recording_manager_for_exit,
+        mobile_recordings: mobile_recordings_for_exit,
         tracks_manager: tracks_manager_for_exit,
         jam_manager: jam_manager_for_exit,
         sync_manager: sync_manager_for_exit,
@@ -1230,6 +1267,7 @@ struct ExitHandles {
     live_rig_engine: Arc<LiveRigEngine>,
     play_along_capture: Arc<PlayAlongAudioCapture>,
     recording_manager: Arc<VideoRecordingManager>,
+    mobile_recordings: Arc<MobileRecordingsManager>,
     tracks_manager: Arc<TracksEngineManager>,
     jam_manager: Arc<JamEngineManager>,
     sync_manager: Arc<DeviceSyncManager>,
@@ -1257,6 +1295,9 @@ fn handle_run_event(
             exit_handles.live_rig_engine.stop();
             exit_handles.play_along_capture.stop();
             exit_handles.recording_manager.cancel_all();
+            exit_handles
+                .mobile_recordings
+                .discard(&exit_handles.live_rig_engine);
             exit_handles.tracks_manager.stop();
             exit_handles.jam_manager.stop(true);
             exit_handles.sync_manager.shutdown();

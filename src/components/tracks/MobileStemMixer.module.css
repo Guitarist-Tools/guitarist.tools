@@ -189,6 +189,31 @@
     min-inline-size: 0;
     overflow: hidden;
     padding-block: 0.15rem;
+    transition: opacity 150ms ease;
+  }
+
+  .faderRackLocked {
+    opacity: 0.56;
+    pointer-events: none;
+  }
+
+  .takesHeaderPill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-block-size: 2rem;
+    padding: 0 0.55rem;
+    border-radius: 999px;
+    border: 1px solid color-mix(in oklab, var(--accent-primary) 42%, var(--border-subtle));
+    background: color-mix(in oklab, var(--accent-primary) 12%, var(--surface-panel));
+    color: var(--accent-primary);
+    font-size: 0.72rem;
+    font-weight: var(--weight-bold);
+    cursor: pointer;
+  }
+
+  .takesHeaderPill :global(.material-symbols-outlined) {
+    --icon-size: 0.95rem;
   }
 
   .stemScrollArea {
@@ -310,6 +335,39 @@
     align-items: center;
     gap: 0.5rem;
     padding-block-start: 0.2rem;
+  }
+
+  .transportDockRecording {
+    display: flex;
+    align-items: center;
+  }
+
+  .recTriggerBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+    padding: 0;
+    border-radius: 999px;
+    border: 2px solid color-mix(in srgb, #dc2626 55%, transparent);
+    background: color-mix(in srgb, #dc2626 16%, var(--surface-panel));
+    cursor: pointer;
+    transition: transform 120ms ease, background-color 140ms ease;
+  }
+
+  .recTriggerBtn:active {
+    transform: scale(0.94);
+  }
+
+  .recTriggerDot {
+    width: 15px;
+    height: 15px;
+    border-radius: 999px;
+    background: #dc2626;
+    box-shadow: 0 0 10px rgba(220, 38, 38, 0.5);
   }
 
   .dockPill {
@@ -650,7 +708,8 @@
       min-block-size: 3.25rem;
     }
 
-    .secondaryTransportBtn {
+    .secondaryTransportBtn,
+    .recTriggerBtn {
       inline-size: 2.3rem;
       block-size: 2.3rem;
       min-inline-size: 2.3rem;

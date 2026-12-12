@@ -12,19 +12,18 @@ import { trackWebPageView } from '../../utils/analytics';
 import { blocksAppShortcut, hasOpenModalDialog, isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useIsPhone } from '../../hooks/useIsPhone';
-import { useDesktopUiScaleShortcuts } from '../../hooks/useDesktopUiScaleShortcuts';
 import { AppToastHost } from '../ui/AppToastHost';
 import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet, type MobileSheetAction } from '../ui/MobileActionSheet';
 import { BrandLogoMark, BrandWordmark } from './BrandMark';
 import { MobileImmersiveContext } from './mobileImmersiveContext';
 import { useOpenShortcutHelp } from './shortcutHelpContext';
-import { UiScaleHud } from './UiScaleHud';
 import { UpdateBanner } from './UpdateBanner';
 import styles from './AppShell.module.css';
 
 const GlobalRigBridge = lazy(() => import('./GlobalRigBridge'));
 const CommandPalette = lazyWithRetry(() => import('./CommandPalette'), 'quick-jump');
+const DesktopUiScaleBridge = lazy(() => import('./DesktopUiScaleBridge'));
 
 interface NavItem {
   to: string;
@@ -162,7 +161,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsed);
   const sidebarRef = useRef<HTMLElement>(null);
   useAppUpdateScheduler();
-  useDesktopUiScaleShortcuts();
 
   const globalRigEnabled = data.globalRigEnabled === true;
   const activeGlobalRigId = data.activeRigId ?? data.savedRigs[0]?.id ?? null;
@@ -550,7 +548,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Suspense>
       )}
       <AppToastHost />
-      <UiScaleHud />
+      {isDesktopApp && !isMobileNativeApp && (
+        <Suspense fallback={null}>
+          <DesktopUiScaleBridge />
+        </Suspense>
+      )}
       </div>
     </MobileImmersiveContext.Provider>
   );

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
 
-const meshuggah = 'Meshuggah · 17-step cycle';
+const djentCycle = 'Djent-style 17-step rhythmic displacement cycle';
 const wholeTone = 'Whole tone · Five against three';
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 const grid = (page: Page) => page.getByRole('group', { name: 'Rhythmic grid' });
@@ -17,7 +17,7 @@ async function openStudy(page: Page, title: string) {
 
 test('the 17-step accent moves through eight bars of 4/4 and returns to one', async ({ page }) => {
   const errors = attachErrorWatchers(page);
-  await openStudy(page, meshuggah);
+  await openStudy(page, djentCycle);
   await expect(page).toHaveURL(/tab=study-guitar-meshuggah/);
   const score = page.getByRole('main').getByRole('button', { name: /^Bar \d+\b/ });
   await expect(score).toHaveCount(8);
@@ -25,7 +25,7 @@ test('the 17-step accent moves through eight bars of 4/4 and returns to one', as
   const slots = grid(page).locator('[data-slot]');
   await expect(slots).toHaveCount(16);
   await expect(grid(page).locator('[data-slot][data-accent=true]')).toHaveCount(1);
-  await assertLayoutAndControlGeometry(page, meshuggah);
+  await assertLayoutAndControlGeometry(page, djentCycle);
 
   await page.getByLabel('Tempo · 1/4').fill('240');
   await button(page, 'Play').click();
@@ -44,7 +44,7 @@ test('the 17-step accent moves through eight bars of 4/4 and returns to one', as
 
   await gotoAppRoute(page, '#/statistics');
   await page.getByRole('combobox', { name: 'Source' }).selectOption('exercise');
-  const entry = page.getByRole('listitem').filter({ hasText: meshuggah });
+  const entry = page.getByRole('listitem').filter({ hasText: djentCycle });
   await expect(entry).toContainText('240 BPM');
   await expect(entry).toContainText('Repetitions 1');
   await expect(entry).not.toContainText(/accuracy|misses|score/i);
@@ -77,16 +77,18 @@ test('five against three accents each third quintuplet step and transposes after
 
 test('the pulse and chart fit both phone orientations', async ({ page }) => {
   const errors = attachErrorWatchers(page);
-  await openStudy(page, meshuggah);
-  for (const title of [meshuggah, wholeTone]) {
+  await openStudy(page, djentCycle);
+  for (const title of [djentCycle, wholeTone]) {
     if (title === wholeTone) {
       await button(page, 'Change exercise').click();
       await page.getByRole('dialog').getByRole('button', { name: title, exact: true }).click();
     }
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title);
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveText(title);
     for (const [width, height] of [[390, 844], [844, 390]] as const) {
       await page.setViewportSize({ width, height });
       await expect(grid(page)).toBeVisible();
+      expect(await heading.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       await assertLayoutAndControlGeometry(page, title, { maxSelectHeightPx: 50 });
       expect(await grid(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     }

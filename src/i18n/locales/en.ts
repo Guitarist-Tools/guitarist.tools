@@ -43,7 +43,7 @@ export const en = {
   'study.giantSteps': "Giant Steps · Spread voicings",
   'study.icon': "Icon",
   'study.autoIcon': "Automatic",
-  'study.meshuggah': "Meshuggah · 17-step cycle",
+  'study.meshuggah': "Djent-style 17-step rhythmic displacement cycle",
   'study.meshuggahCue': "Keep a steady 4/4 pulse. Shift the accent one sixteenth later each bar. Restart after bar 8.",
   'study.fiveAgainstThree': "Whole tone · Five against three",
   'study.fiveCue': "Play five notes per beat in 3/4. Accent every third note. Echo the phrase before it moves up a semitone.",

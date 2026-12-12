@@ -39,7 +39,7 @@ export const zh: TranslationDictionary = {
   'study.giantSteps': "Giant Steps · 开放式排列",
   'study.icon': "图标",
   'study.autoIcon': "自动",
-  'study.meshuggah': "Meshuggah · 17 步循环",
+  'study.meshuggah': "Djent 风格的 17 步节奏移位循环",
   'study.meshuggahCue': "保持 4/4 拍，每小节将重音延后一个十六分音符。第 8 小节后从头开始。",
   'study.fiveAgainstThree': "全音音阶 · 五对三",
   'study.fiveCue': "3/4 拍中每拍弹五个音，每三个音加一次重音。乐句升高半音前，跟着弹一遍。",

@@ -39,7 +39,7 @@ export const ja: TranslationDictionary = {
   'study.giantSteps': "Giant Steps · スプレッド・ボイシング",
   'study.icon': "アイコン",
   'study.autoIcon': "自動",
-  'study.meshuggah': "Meshuggah · 17ステップの周期",
+  'study.meshuggah': "Djent風のリズムをずらす17ステップの周期",
   'study.meshuggahCue': "4/4の拍を保ち、1小節ごとにアクセントを16分音符1つ分遅らせます。8小節で最初に戻ります。",
   'study.fiveAgainstThree': "全音音階 · 3拍に5つ",
   'study.fiveCue': "3/4拍子で1拍に5音を弾き、3音ごとにアクセントを付けます。半音上がる前に同じフレーズを弾き返します。",

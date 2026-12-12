@@ -39,7 +39,7 @@ export const fr: TranslationDictionary = {
   'study.giantSteps': "Giant Steps · Voicings ouverts",
   'study.icon': "Icône",
   'study.autoIcon': "Automatique",
-  'study.meshuggah': "Meshuggah · Cycle de 17 pas",
+  'study.meshuggah': "Cycle de décalage rythmique en 17 pas dans le style djent",
   'study.meshuggahCue': "Garde la pulsation en 4/4. Décale l’accent d’une double croche à chaque mesure. Reprends après la mesure 8.",
   'study.fiveAgainstThree': "Gamme par tons · Cinq contre trois",
   'study.fiveCue': "Joue cinq notes par temps en 3/4. Accentue une note sur trois. Rejoue la phrase avant qu’elle monte d’un demi-ton.",

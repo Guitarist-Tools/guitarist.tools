@@ -178,9 +178,7 @@
     min-inline-size: 0;
     font-size: var(--text-xl);
     letter-spacing: -0.025em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     outline: none;
   }
 

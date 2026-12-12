@@ -17,7 +17,7 @@ Personal exercises and compatible workouts follow the instrument across profiles
 - **Rhythmic Displacement** sets a five-step pattern against 9/8, grouped `2+2+2+3`.
 - **Giant Steps · Spread voicings** loops 16 bars at 84 BPM with separate guitar and bass fingerings. The chart follows all 26 changes. On guitar, hold D on the fifth string through D7 → Gmaj7/D → B♭7/D and follow the top voice from A through G to A♭.
 
-### Meshuggah · 17-step cycle
+### Djent-style 17-step rhythmic displacement cycle
 
 An original TAB study of a repeating figure over 4/4. Count sixteenths in groups of `3+3+2+3+2+4`. Mute the open-string attacks and let the fretted notes stand out. The accent starts on the downbeat and moves one sixteenth later in each bar. Play seven complete cycles and the first nine steps of the eighth. Restart on one. Use **Edit tab** to vary the pitches or rests. The grid follows the TAB.
 

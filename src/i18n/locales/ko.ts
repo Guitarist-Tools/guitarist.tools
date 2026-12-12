@@ -39,7 +39,7 @@ export const ko: TranslationDictionary = {
   'study.giantSteps': "Giant Steps · 스프레드 보이싱",
   'study.icon': "아이콘",
   'study.autoIcon': "자동",
-  'study.meshuggah': "Meshuggah · 17스텝 주기",
+  'study.meshuggah': "젠트 스타일의 17스텝 리듬 이동 주기",
   'study.meshuggahCue': "4/4박을 유지하며 매 마디마다 악센트를 16분음표 하나씩 늦추세요. 8마디 후 처음으로 돌아갑니다.",
   'study.fiveAgainstThree': "온음 음계 · 3박에 5개",
   'study.fiveCue': "3/4박에서 한 박에 다섯 음을 연주하며 세 음마다 강세를 주세요. 반음 올라가기 전에 프레이즈를 따라 연주하세요.",

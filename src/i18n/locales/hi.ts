@@ -39,7 +39,7 @@ export const hi: TranslationDictionary = {
   'study.giantSteps': "Giant Steps · स्प्रेड वॉइसिंग",
   'study.icon': "आइकन",
   'study.autoIcon': "स्वचालित",
-  'study.meshuggah': "Meshuggah · 17 चरणों का चक्र",
+  'study.meshuggah': "जेंट शैली में लय के विस्थापन का 17 चरणों वाला चक्र",
   'study.meshuggahCue': "4/4 की लय बनाए रखें। हर बार में ज़ोर एक सोलहवाँ स्वर देर से दें। आठवें बार के बाद फिर शुरू करें।",
   'study.fiveAgainstThree': "पूर्ण स्वर · तीन के विरुद्ध पाँच",
   'study.fiveCue': "3/4 में हर बीट पर पाँच स्वर बजाएँ। हर तीसरे स्वर पर ज़ोर दें। आधा स्वर ऊपर जाने से पहले वाक्यांश दोहराएँ।",

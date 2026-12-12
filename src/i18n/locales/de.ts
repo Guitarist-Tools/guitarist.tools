@@ -39,7 +39,7 @@ export const de: TranslationDictionary = {
   'study.giantSteps': "Giant Steps · Weite Voicings",
   'study.icon': "Symbol",
   'study.autoIcon': "Automatisch",
-  'study.meshuggah': "Meshuggah · 17er-Zyklus",
+  'study.meshuggah': "Rhythmische Verschiebung im Djent-Stil über 17 Schritte",
   'study.meshuggahCue': "Halte den 4/4-Puls. Setze den Akzent in jedem Takt eine Sechzehntel später. Nach Takt 8 von vorn.",
   'study.fiveAgainstThree': "Ganztonleiter · Fünf gegen drei",
   'study.fiveCue': "Spiele im 3/4-Takt fünf Töne pro Schlag. Betone jeden dritten Ton. Spiele die Phrase nach, bevor sie einen Halbton höher beginnt.",

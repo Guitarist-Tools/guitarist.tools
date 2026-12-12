@@ -40,7 +40,7 @@ export const bg: TranslationDictionary = {
   'study.giantSteps': "Giant Steps · Широки разположения",
   'study.icon': "Икона",
   'study.autoIcon': "Автоматично",
-  'study.meshuggah': "Meshuggah · Цикъл от 17 стъпки",
+  'study.meshuggah': "Цикъл от 17 стъпки с ритмично изместване в стил джент",
   'study.meshuggahCue': "Поддържай равномерен пулс в 4/4. Мести акцента с една шестнайсетина напред във всеки такт. Започни отначало след такт 8.",
   'study.fiveAgainstThree': "Целотонна гама · Пет срещу три",
   'study.fiveCue': "Свири по пет ноти на дял в 3/4. Акцентирай всяка трета нота. Повтори фразата, преди да се вдигне с полутон.",

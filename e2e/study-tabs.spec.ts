@@ -55,7 +55,7 @@ test('read a tab on a phone and return to the current draft', async ({ page }) =
   const third = page.getByRole('button', { name: /^Bar 3 ·/ });
   await third.click();
   await expect(third).toHaveAttribute('aria-current', 'true');
-  await expect(page.getByRole('spinbutton', { name: 'bars', exact: true })).toHaveValue('3');
+  await expect(page.getByRole('spinbutton', { name: 'bars · From', exact: true })).toHaveValue('3');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('button', { name: 'Edit tab' }).click();
   await expect(title).toHaveValue('Reading practice');

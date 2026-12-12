@@ -25,7 +25,7 @@ const Staff = memo(function Staff({ tab, bar, width, fingering }: StaffProps) {
   const count = tab.tuning.stringCount;
   const { centers } = computeBarColumnGeometry(measure.columns, width);
   return <>
-    <span className={styles.staff} style={{ height: ROW * count }}>
+    <span className={styles.staff} style={{ height: ROW * count }} aria-hidden="true">
       {tab.tuning.midiNotes.map((_, index) => (
         <span key={index} className={styles.string} style={{ top: (index + 0.5) * ROW }} />
       ))}
@@ -114,7 +114,7 @@ export function CompactTab({ tab, bar, step, onSelect }: Props) {
       </label>}
       {overflows && <span>{t('study.scrollTab')} ↔</span>}
     </div>
-    <div className={styles.sheet} ref={sheet}>
+    <div className={styles.sheet} ref={sheet} tabIndex={onSelect ? undefined : 0}>
       <div className={styles.score} style={{ paddingInline: INSET }}>
         {systems.map(system => <div className={styles.system} key={system.startOffset}>
           <span className={styles.labels} style={{ width: GUTTER }} aria-hidden>

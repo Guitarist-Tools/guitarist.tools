@@ -28,10 +28,11 @@ export function NumberField({ value, onChange, label, min, max }: FieldProps<num
 export function Duration({ value, onChange, label }: FieldProps<Fraction> & { label: string }) {
   return <div className={styles.row}>
     <NumberField label={label} value={value[0]} min={1} max={128} onChange={n => onChange([n,value[1]])} />
-    <label>/<select aria-label={label + ' (1/n)'} value={value[1]} onChange={e => onChange([value[0],Number(e.target.value)])}>
+    <span aria-hidden="true">/</span>
+    <select aria-label={label + ' (1/n)'} value={value[1]} onChange={e => onChange([value[0],Number(e.target.value)])}>
       {[...new Set([1,2,3,4,5,6,7,8,10,12,14,16,20,24,28,32,40,48,56,64,80,96,112,128,value[1]])].map(n =>
         <option key={n} value={n}>{n}</option>)}
-    </select></label>
+    </select>
   </div>;
 }
 
@@ -80,8 +81,8 @@ export function RhythmFields({ value, onChange }: FieldProps<RhythmMaterial>) {
         onChange={e => update({ accent: e.target.checked })} />{t('metronome.accent')}</label>
       <label>{t('tabs.technique')}
         <select disabled={step.action !== 'play'} value={step.direction ?? ''} onChange={e => update({ direction: e.target.value as Pulse['direction'] || undefined })}>
-          <option value="">—</option><option value="down">↓ {t('chords.transpose.down')}</option>
-          <option value="up">↑ {t('chords.transpose.up')}</option><option value="mute">× {t('chords.editor.muted')}</option>
+          <option value="">—</option><option value="down">↓ {t('study.pickDown')}</option>
+          <option value="up">↑ {t('study.pickUp')}</option><option value="mute">× {t('chords.editor.muted')}</option>
         </select>
       </label>
       <Duration label={t('stats.col.duration')} value={step.duration} onChange={duration => update({ duration })} />

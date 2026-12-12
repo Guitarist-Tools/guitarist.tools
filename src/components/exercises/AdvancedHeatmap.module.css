@@ -90,6 +90,7 @@
   }
 
   .track > span {
+    display: block;
     block-size: 0.25rem;
     background: var(--accent-primary);
   }

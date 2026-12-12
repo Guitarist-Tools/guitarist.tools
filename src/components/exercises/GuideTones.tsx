@@ -111,7 +111,12 @@ export const GuideTonesFields = memo(function GuideTonesFields({
             <li key={i} aria-current={active ? 'step' : undefined}>
               <div className={styles.chord}>
                 <strong>{symbol}</strong>
-                {active && result != null && <span>{result ? '✓' : '×'}</span>}
+                {active && result != null && (
+                  <span>
+                    <span aria-hidden="true">{result ? '✓' : '×'}</span>
+                    <span className="sr-only">{t(result ? 'displacement.hit' : 'displacement.missed')}</span>
+                  </span>
+                )}
               </div>
               {chord.degree ? (
                 <select

@@ -172,6 +172,13 @@
     cursor: not-allowed;
   }
 
+  @media (pointer: coarse) {
+    .chipBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+    }
+  }
+
   .chipBtnActive {
     background: color-mix(in oklch, var(--accent-primary) 18%, var(--surface-sunken));
     border-color: var(--accent-primary);

@@ -303,6 +303,122 @@ fn timestamp_str<'a>(val: &'a Value, ts_key: &str) -> &'a str {
 
 /// Study revisions are immutable. Preserve every revision, including past
 /// versions referenced by history and tombstones from concurrent devices.
+fn parse_ascii_digits(bytes: &[u8], start: usize, len: usize) -> Option<i64> {
+    let slice = bytes.get(start..start.checked_add(len)?)?;
+    let mut acc: i64 = 0;
+    for &b in slice {
+        if !b.is_ascii_digit() {
+            return None;
+        }
+        acc = acc * 10 + i64::from(b - b'0');
+    }
+    Some(acc)
+}
+
+const fn days_in_month(year: i64, month: i64) -> i64 {
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
+/// Howard Hinnant's civil-from-days inverse: days since 1970-01-01.
+const fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Parses an ISO-8601 timestamp (`YYYY-MM-DDTHH:MM:SS[.fff...](Z|+HH:MM|-HH:MM)`) into UTC epoch
+/// milliseconds, matching TypeScript `Date.parse` validation for canonical sync timestamps.
+fn parse_iso_timestamp_ms(iso: &str) -> Option<i64> {
+    let bytes = iso.as_bytes();
+    if bytes.len() < 20 {
+        return None;
+    }
+    if bytes.get(4) != Some(&b'-')
+        || bytes.get(7) != Some(&b'-')
+        || !matches!(bytes.get(10), Some(b'T' | b't' | b' '))
+        || bytes.get(13) != Some(&b':')
+        || bytes.get(16) != Some(&b':')
+    {
+        return None;
+    }
+    let year = parse_ascii_digits(bytes, 0, 4)?;
+    let month = parse_ascii_digits(bytes, 5, 2)?;
+    let day = parse_ascii_digits(bytes, 8, 2)?;
+    let hour = parse_ascii_digits(bytes, 11, 2)?;
+    let minute = parse_ascii_digits(bytes, 14, 2)?;
+    let second = parse_ascii_digits(bytes, 17, 2)?;
+
+    if !(1..=12).contains(&month)
+        || day < 1
+        || day > days_in_month(year, month)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=59).contains(&second)
+    {
+        return None;
+    }
+
+    let mut idx = 19;
+    let mut millis: i64 = 0;
+    if bytes.get(idx) == Some(&b'.') {
+        idx += 1;
+        let frac_start = idx;
+        let mut scale = 100;
+        while let Some(&b) = bytes.get(idx) {
+            if !b.is_ascii_digit() {
+                break;
+            }
+            if scale > 0 {
+                millis += i64::from(b - b'0') * scale;
+                scale /= 10;
+            }
+            idx += 1;
+        }
+        if idx == frac_start {
+            return None;
+        }
+    }
+
+    let offset_ms: i64 = match bytes.get(idx) {
+        Some(b'Z' | b'z') if idx + 1 == bytes.len() => 0,
+        Some(&sign @ (b'+' | b'-')) => {
+            idx += 1;
+            let tz_hour = parse_ascii_digits(bytes, idx, 2)?;
+            idx += 2;
+            if bytes.get(idx) == Some(&b':') {
+                idx += 1;
+            }
+            let tz_min = parse_ascii_digits(bytes, idx, 2)?;
+            idx += 2;
+            if idx != bytes.len() || tz_hour > 23 || tz_min > 59 {
+                return None;
+            }
+            let total = (tz_hour * 60 + tz_min) * 60 * 1000;
+            if sign == b'+' { total } else { -total }
+        }
+        _ => return None,
+    };
+
+    let days = days_from_civil(year, month, day);
+    let secs = days
+        .checked_mul(86_400)?
+        .checked_add(hour * 3_600 + minute * 60 + second)?;
+    secs.checked_mul(1_000)?
+        .checked_add(millis)?
+        .checked_sub(offset_ms)
+}
+
 fn merge_studies<'a>(
     local: Option<&'a Value>,
     remote: Option<&'a Value>,
@@ -315,13 +431,15 @@ fn merge_studies<'a>(
             let (Some(id), Some(revision), Some(stamp), Some(value)) = (
                 item_id(record),
                 record.get("revision").and_then(Value::as_str),
-                record.get("updatedAtIso").and_then(Value::as_str),
+                record
+                    .get("updatedAtIso")
+                    .and_then(Value::as_str)
+                    .and_then(parse_iso_timestamp_ms),
                 record.get("value"),
             ) else {
                 continue;
             };
             if revision.is_empty()
-                || stamp.is_empty()
                 || (!value.is_null()
                     && (item_id(value) != Some(id) || value["revision"].as_str() != Some(revision)))
                 || !seen.insert(revision)
@@ -358,10 +476,9 @@ impl ExerciseField {
     }
 
     // Match exerciseLibrary.ts. A simultaneous hide, deletion or reset wins.
-    fn wins(self, candidate: &Value, current: &Value) -> bool {
-        candidate["updatedAtIso"]
-            .as_str()
-            .cmp(&current["updatedAtIso"].as_str())
+    fn wins(self, candidate: &Value, candidate_ms: i64, current: &Value, current_ms: i64) -> bool {
+        candidate_ms
+            .cmp(&current_ms)
             .then_with(|| match self {
                 Self::Visibility => candidate["hidden"]
                     .as_bool()
@@ -395,34 +512,41 @@ fn merge_exercise_revisions<'a>(
     field: ExerciseField,
     changed: &mut HashSet<&'a str>,
 ) -> Vec<Value> {
-    let mut revisions: HashMap<&str, &Value> = HashMap::new();
+    let mut revisions: HashMap<&str, (i64, &Value)> = HashMap::new();
     for (source, incoming) in [(local, false), (remote, true)] {
         for record in source.and_then(Value::as_array).into_iter().flatten() {
-            let (Some(id), Some(stamp)) = (
+            let (Some(id), Some(stamp_ms)) = (
                 item_id(record),
-                record.get("updatedAtIso").and_then(Value::as_str),
+                record
+                    .get("updatedAtIso")
+                    .and_then(Value::as_str)
+                    .and_then(parse_iso_timestamp_ms),
             ) else {
                 continue;
             };
-            if stamp.is_empty() || !field.accepts(record, id) {
+            if !field.accepts(record, id) {
                 continue;
             }
-            if revisions.get(id).is_none_or(|old| field.wins(record, old)) {
-                revisions.insert(id, record);
+            if revisions
+                .get(id)
+                .is_none_or(|&(old_ms, old)| field.wins(record, stamp_ms, old, old_ms))
+            {
+                revisions.insert(id, (stamp_ms, record));
                 if incoming {
                     changed.insert(id);
                 }
             }
         }
     }
-    let mut records: Vec<_> = revisions.into_values().cloned().collect();
+    let mut records: Vec<_> = revisions
+        .into_values()
+        .map(|(ms, record)| (ms, record.clone()))
+        .collect();
     records.sort_by(|a, b| {
-        b["updatedAtIso"]
-            .as_str()
-            .cmp(&a["updatedAtIso"].as_str())
-            .then_with(|| item_id(a).cmp(&item_id(b)))
+        b.0.cmp(&a.0)
+            .then_with(|| item_id(&a.1).cmp(&item_id(&b.1)))
     });
-    records
+    records.into_iter().map(|(_, record)| record).collect()
 }
 
 fn merge_tombstone_map(local: Option<&Value>, remote: Option<&Value>) -> HashMap<String, String> {
@@ -1735,5 +1859,55 @@ mod tests {
                 .is_none()
         );
         assert!(fresh_merged.get("leftHandedMode").is_none());
+    }
+
+    #[test]
+    fn merge_exercise_revisions_rejects_invalid_iso_and_compares_milliseconds_numerically() {
+        let local = json!({
+            "version": 2,
+            "exerciseLibrary": [
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "2026-12-01T00:00:00Z",
+                    "definition": { "id": "custom-1", "title": "Original" }
+                }
+            ],
+            "exerciseVisibility": [
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "2026-12-01T00:00:00Z",
+                    "hidden": false
+                }
+            ]
+        });
+        let remote = json!({
+            "version": 2,
+            "exerciseLibrary": [
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "2026-12-01T00:00:00.500Z",
+                    "definition": { "id": "custom-1", "title": "Newer Millis" }
+                },
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "not-a-date",
+                    "definition": null
+                }
+            ],
+            "exerciseVisibility": [
+                {
+                    "id": "custom-1",
+                    "updatedAtIso": "not-a-date",
+                    "hidden": true
+                }
+            ]
+        });
+
+        let (merged, _) = merge_practice_documents(&local, &remote);
+        assert_eq!(
+            merged["exerciseLibrary"][0]["definition"]["title"],
+            "Newer Millis"
+        );
+        assert_eq!(merged["exerciseVisibility"][0]["hidden"], false);
     }
 }

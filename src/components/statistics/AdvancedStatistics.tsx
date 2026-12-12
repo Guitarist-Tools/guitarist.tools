@@ -181,7 +181,7 @@ export default function AdvancedStatistics({ instrument }: { instrument: Instrum
               <option value="analysis">{t('harmonic.saved')}</option>
             </select>
             {filter === 'exercise' && studyTitles.size > 0 && (
-              <select className={styles.selectInput} value={selectedStudy} aria-label={t('harmonic.history')}
+              <select className={styles.selectInput} value={selectedStudy} aria-label={t('stats.filterExercise')}
                 onChange={event => setStudyId(event.target.value)}>
                 <option value="">{t('common.all')}</option>
                 {Array.from(studyTitles, ([id, title]) => <option value={id} key={id}>{title}</option>)}
@@ -192,7 +192,7 @@ export default function AdvancedStatistics({ instrument }: { instrument: Instrum
         {filtered.length === 0 ? (
           <p className={styles.sectionSub}>{entries.length ? t('ui.searchAgain') : t('stats.emptyTitle')}</p>
         ) : (
-          <ol className={studyStyles.rows} aria-label={t('harmonic.history')}>
+          <ol className={studyStyles.rows} aria-label={t('stats.practiceHistory')}>
             {filtered.slice(0, limit).map((entry) => {
               const { metrics } = entry;
               const bpm = metrics.bpm ?? metrics.peakBpm;
@@ -228,7 +228,7 @@ export default function AdvancedStatistics({ instrument }: { instrument: Instrum
             })}
           </ol>
         )}
-        {limit < filtered.length && <Button onClick={() => setLimit(limit + 30)}>{t('stats.more')}</Button>}
+        {limit < filtered.length && <Button onClick={() => setLimit(limit + 30)}>{t('stats.loadMore')}</Button>}
       </Card>
       {review?.metrics.harmonicSummary && (
         <ModalDialog open title={displayTitle(review)} onClose={() => setReviewId('')}>

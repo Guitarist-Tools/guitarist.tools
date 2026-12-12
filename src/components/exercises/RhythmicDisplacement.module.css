@@ -107,6 +107,12 @@
     opacity: 1;
   }
 
+  @media (pointer: coarse) {
+    .cell {
+      min-inline-size: var(--target-size);
+    }
+  }
+
   .cell strong {
     font-size: var(--text-lg);
     line-height: 1;

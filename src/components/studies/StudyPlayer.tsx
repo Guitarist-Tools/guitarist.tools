@@ -182,11 +182,11 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
         <label><input type="checkbox" disabled={!!playing} checked={looping} onChange={e => setLoop(e.target.checked)} />{t('common.loop')}</label>
         {tab && <div className={styles.range}>
           <label>{t('ramp.bars')}
-            <input type="number" min={1} max={to+1} value={from+1}
+            <input aria-label={`${t('ramp.bars')} · ${t('markers.from')}`} type="number" min={1} max={to+1} value={from+1}
               onChange={e => changeRange({ from: Math.max(0,Math.min(to,Number(e.target.value)-1)), to })} />
           </label>
-          <span>–</span>
-          <input aria-label={t('ramp.bar') + ' B'} type="number" min={from+1} max={tab.bars.length} value={to+1}
+          <span aria-hidden="true">–</span>
+          <input aria-label={`${t('ramp.bars')} · ${t('markers.to')}`} type="number" min={from+1} max={tab.bars.length} value={to+1}
             onChange={e => changeRange({ from, to: Math.max(from,Math.min(tab.bars.length-1,Number(e.target.value)-1)) })} />
         </div>}
         {study.harmony && !preview && <label><input type="checkbox" disabled={!!playing} checked={analysis}
@@ -215,7 +215,7 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
       </div>}
       {slots && Number.isInteger(perBeat) && perBeat > 0 ? (
         <div className={styles.pulseGrid} role="group" aria-label={t('study.grid')}
-          style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, calc(${perBeat * (study.melody ? 1.22 : 1)}rem + 2px)), 1fr))` }}>
+          style={{ gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, calc(${perBeat * (study.melody ? 1.6 : 1)}rem + 2px)), 1fr))` }}>
           {Array.from({ length: meter.beats }, (_, i) =>
             <div key={i} className={styles.pulseGroup} data-current={beat === i} data-pitched={!!study.melody}>
               {slots.slice(i * perBeat, (i + 1) * perBeat).map((slot, j) => {
@@ -243,6 +243,7 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
         <span className={styles.note}>{formatTuningSummary(tuning)}</span>
       </div>
       <Fretboard tuning={tuning} numFrets={24} gaugeOffset={study.instrument === 'bass' ? 2 : 0}
+        ariaLabel={t(study.instrument === 'bass' ? 'fretboard.bassAria' : 'fretboard.guitarAria')}
         leftHanded={data.leftHandedMode} activeFretWindow={fretWindow} focusFret={focusFret}
         getNote={(string, fret, midi) => {
           const pc = midi % 12;

@@ -151,6 +151,12 @@ impl DesktopStorage {
     /// Practice and studies travel together over IPC and LAN sync, but ordinary
     /// autosaves can leave the larger immutable score collection untouched.
     pub fn read_practice(&self) -> Result<Option<Value>, String> {
+        self.with_document_lock(|| self.read_practice_unlocked())
+    }
+
+    /// Reads the combined practice + studies document assuming the caller already
+    /// holds `with_document_lock`.
+    pub fn read_practice_unlocked(&self) -> Result<Option<Value>, String> {
         let dir = self.data_dir();
         let Some(raw) = read_optional_file(&dir.join("practice.json"))? else {
             return Ok(None);
@@ -169,9 +175,14 @@ impl DesktopStorage {
     }
 
     pub fn read_document(&self, doc_key: &str) -> Result<Option<String>, String> {
+        self.with_document_lock(|| self.read_document_unlocked(doc_key))
+    }
+
+    /// Reads a portable JSON document assuming the caller already holds `with_document_lock`.
+    pub fn read_document_unlocked(&self, doc_key: &str) -> Result<Option<String>, String> {
         if doc_key == "practice" {
             return self
-                .read_practice()?
+                .read_practice_unlocked()?
                 .map(|doc| {
                     serde_json::to_string(&doc)
                         .map_err(|e| format!("Failed to read practice document: {e}"))

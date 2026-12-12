@@ -123,7 +123,7 @@ export function TabFields({ study, onChange }: Props) {
           }}>{t('study.apply')}</Button>
         </>}>
         <div className={styles.stack}>
-          <TabTuningControl value={draft.tuning} instrument={draft.instrument} onChange={tuning => {
+          <TabTuningControl value={draft.tuning} instrument={draft.instrument} lockInstrument onChange={tuning => {
             const next = retuneTab(draft, tuning);
             setNeedsStrings(!next);
             if (next) setDraft(next);

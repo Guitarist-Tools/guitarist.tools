@@ -26,16 +26,27 @@ function tuning(t: GuitarTuningConfig, instrument: string) {
     && inferTuningInstrument(t) === instrument;
 }
 
+function optionalText(value: unknown, maxLen: number): boolean {
+  return value === undefined || (typeof value === 'string' && value.length <= maxLen);
+}
+
 function tab(v: TabMaterial) {
   const source = v.source;
+  const maxNotesPerCol = v.tuning.stringCount * 2;
   return tuning(v.tuning, v.instrument) && int(v.bpm, 1, 999) && int(v.capo, 0, 12)
     && (!source || (typeof source.id === 'string' && int(source.from, 1, Number.MAX_SAFE_INTEGER)
       && int(source.to, source.from, Number.MAX_SAFE_INTEGER) && typeof source.updatedAt === 'string'))
-    && Array.isArray(v.bars) && v.bars.length > 0 && v.bars.every(bar => int(bar?.stepsPerBar, 1, 4096)
+    && Array.isArray(v.bars) && v.bars.length > 0 && v.bars.every((bar, barIdx) => bar?.index === barIdx
+      && int(bar.stepsPerBar, 1, 4096)
       && int(bar.beats ?? 4, 1, 128) && TAB_BEAT_TYPES.includes(bar.beatType ?? 4)
       && (bar.bpm === undefined || int(bar.bpm, 1, 999))
+      && optionalText(bar.section, 120) && optionalText(bar.keySignature, 32)
       && Array.isArray(bar.columns) && bar.columns.length === bar.stepsPerBar
-      && bar.columns.every((col, step) => col?.stepInBar === step && Array.isArray(col.notes)
+      && bar.columns.every((col, step) => col?.stepInBar === step
+        && (col.restDurationSteps === undefined || int(col.restDurationSteps, 1, 4096))
+        && optionalText(col.annotation, 120) && optionalText(col.chordName, 64)
+        && optionalText(col.dynamic, 16)
+        && Array.isArray(col.notes) && col.notes.length <= maxNotesPerCol
         && col.notes.every(note => int(note?.stringIndex, 0, v.tuning.stringCount - 1)
           && int(note.fret, 0, 36) && int(note.midiNote, 0, 127)
           && (note.trillFret === undefined || int(note.trillFret, 0, 36))
@@ -62,7 +73,7 @@ export function validateMaterial(raw: unknown): raw is Material {
         && (s.accent === undefined || typeof s.accent === 'boolean'));
     case 'melody':
       return ['notes','degrees','intervals','generate'].includes(v.mode)
-        && Array.isArray(v.values) && v.values.length > 0 && v.values.every(n =>
+        && Array.isArray(v.values) && v.values.length > 0 && v.values.length <= 4096 && v.values.every(n =>
           v.mode === 'notes' ? int(n, 0, 127) : v.mode === 'intervals' ? int(n, -48, 48) : int(n, 1, 64));
     case 'harmony': {
       const seq = normalizeChordSequences([v.sequence])[0];
@@ -109,9 +120,11 @@ export function validateStudy(raw: unknown): raw is Study {
     || !int(v.countIn, 0, 8) || !int(v.repeats, 1, 999)
     || !int(v.displacement, -4096, 4096) || !int(v.rotation, -12, 12) || !int(v.transpose, -24, 24)) return false;
   if (!Array.isArray(v.frets) || v.frets.length !== 2 || !int(v.frets[0], 0, 24) || !int(v.frets[1], v.frets[0], 24)
-    || !Array.isArray(v.strings) || !v.strings.length || !v.strings.every(n => int(n, 1, v.tuning.stringCount))
-    || !Array.isArray(v.tones) || !v.tones.every(n => int(n, 1, 13))
-    || !Array.isArray(v.views) || !v.views.length || !v.views.every(x => ['chart','grid','fretboard','tab'].includes(x))) return false;
+    || !Array.isArray(v.strings) || !v.strings.length || v.strings.length > v.tuning.stringCount
+    || !v.strings.every(n => int(n, 1, v.tuning.stringCount))
+    || !Array.isArray(v.tones) || v.tones.length > 13 || !v.tones.every(n => int(n, 1, 13))
+    || !Array.isArray(v.views) || !v.views.length || v.views.length > 4
+    || !v.views.every(x => ['chart','grid','fretboard','tab'].includes(x))) return false;
   return (['harmony','melody','rhythm','scale','tab'] as const).every(kind => {
     const material = v[kind];
     return material === undefined || (validateMaterial(material) && material.kind === kind && material.instrument === v.instrument);

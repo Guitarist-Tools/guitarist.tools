@@ -14,7 +14,7 @@ export interface UnsavedNavigationGuard {
   readonly isDirty: boolean;
   readonly title: string;
   readonly message: string;
-  readonly onSave: () => void;
+  readonly onSave: () => boolean | void | Promise<boolean | void>;
   readonly onDiscard: () => void;
 }
 
@@ -111,10 +111,11 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
     setPendingAction(null);
   }, []);
 
-  const handleSaveAndProceed = useCallback(() => {
+  const handleSaveAndProceed = useCallback(async () => {
     const action = pendingAction;
     setPendingAction(null);
-    guardRef.current?.onSave();
+    const saved = await guardRef.current?.onSave();
+    if (saved === false) return;
     action?.();
   }, [pendingAction]);
 

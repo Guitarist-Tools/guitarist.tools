@@ -4,7 +4,7 @@ Choose **Advanced** in Settings, then **Exercises → New exercise**. Start blan
 
 Choose **Icon** beside the title to pick a Material Symbol. **Automatic** follows the exercise content. New exercises inherit the template’s icon and can change it independently.
 
-Personal exercises and compatible workouts follow the instrument across profiles. Classic keeps its graded trainers. Use the menu next to a title to edit, duplicate, hide or add to a workout. **Show hidden** makes hidden items available to restore.
+Personal exercises and compatible workouts follow the instrument across profiles. Classic keeps its graded trainers. Use the menu next to a title to edit, duplicate, hide or add to a workout. **Show hidden exercises** makes hidden items available to restore.
 
 **Instrument and fretboard** starts with the tuning from Settings, including custom pitches. Selecting a template keeps the current tuning when the TAB fits. Change string count, preset or individual pitches locally, or choose **Use Settings tuning**. Imported TAB keeps its original fingering and tuning.
 

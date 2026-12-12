@@ -88,10 +88,10 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   let pass = 0, index = 0;
   let timeline = resolveStudy(study, pass, range);
   const tab = study.tab && new TabPlaybackEngine();
-  if (tab && study.tab) {
-    tab.configure({ bars: study.tab.bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
+  if (tab && study.tab && timeline.tab) {
+    tab.configure({ bars: timeline.tab.bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
       baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
-    tab.prepareAudio();
+    tab.startStudyPlayback(timeline.tab.bars, study.bpm, study.tab.bpm);
   }
   const { meter, rate } = timeline.bars[0]!;
   const spacing = ticks([1,meter.unit]) * rate;
@@ -119,6 +119,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
         start += timeline.duration;
         if (!study.loop && pass + 1 >= study.repeats * (study.echo ? 2 : 1)) { end = start; break; }
         timeline = resolveStudy(study, ++pass, range);
+        if (timeline.tab) tab?.syncStudyPass(timeline.tab.bars);
         index = 0;
         continue;
       }

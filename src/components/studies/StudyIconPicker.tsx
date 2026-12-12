@@ -1,9 +1,25 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Study } from '../../domain/studies';
 import { STUDY_ICONS, studyIcon, type StudyIcon } from '../../domain/studyIcons';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { Button, ModalDialog } from '../ui/Primitives';
 import styles from './StudyIconPicker.module.css';
+
+const ICON_LABEL_KEYS: Record<StudyIcon, TranslationKey> = {
+  mist: 'study.icon.mist',
+  graph_3: 'study.icon.graph_3',
+  key_visualizer: 'study.icon.key_visualizer',
+  tune: 'study.icon.tune',
+  '360': 'study.icon.360',
+  motion_mode: 'study.icon.motion_mode',
+  tactic: 'study.icon.tactic',
+  earthquake: 'study.icon.earthquake',
+  music_note: 'study.icon.music_note',
+  piano: 'study.icon.piano',
+  grid_on: 'study.icon.grid_on',
+  graphic_eq: 'study.icon.graphic_eq',
+};
 
 interface Props {
   study: Study;
@@ -14,7 +30,7 @@ export function StudyIconPicker({ study, onChange }: Props) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
-  const label = (icon?: StudyIcon) => icon?.replaceAll('_', ' ') ?? t('study.autoIcon');
+  const label = (icon?: StudyIcon) => icon ? t(ICON_LABEL_KEYS[icon]) : t('study.autoIcon');
   const automatic = studyIcon({ ...study, icon: undefined });
 
   useEffect(() => {

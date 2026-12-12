@@ -44,8 +44,8 @@ for (const [width, height] of [[1280, 820], [390, 844], [844, 390]] as const) {
     await assertLayoutAndControlGeometry(page, 'Advanced statistics');
     const source = page.getByRole('combobox', { name: 'Source' });
     await source.selectOption('exercise');
-    await page.getByRole('combobox', { name: 'Tempo history' }).selectOption({ label: 'My melody' });
-    const history = main.getByRole('list', { name: 'Tempo history' });
+    await page.getByRole('combobox', { name: 'Filter by exercise' }).selectOption({ label: 'My melody' });
+    const history = main.getByRole('list', { name: 'Practice history' });
     await expect(history.getByRole('listitem')).toHaveCount(2);
     await expect(history).toContainText('Original melody');
     await expect(history).not.toContainText('Other melody');

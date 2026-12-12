@@ -154,13 +154,16 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     };
   }, [rawData]);
 
+  const rawDataRef = useRef(rawData);
   const latestDataRef = useRef(data);
+  const resetGenerationRef = useRef(0);
   const autosaveTimerRef = useRef<number | null>(null);
   const suppressNextDiskWriteRef = useRef(false);
   const flushImmediatelyRef = useRef(false);
   useLayoutEffect(() => {
+    rawDataRef.current = rawData;
     latestDataRef.current = data;
-  }, [data]);
+  }, [rawData, data]);
 
   // Serialize confirmed saves, autosaves and sync reloads. A timer queued before
   // an MCP save must never write its older snapshot after that save completes.
@@ -334,15 +337,18 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     const snapshot = latestDataRef.current;
     const serialized = savePracticeData(snapshot);
     if (!isTauriRuntime()) {
-      const previous = persistedStudies.current;
-      const studies = snapshot.studies ?? [];
-      const replace = replaceWebStudies.current;
-      if (studies === previous && !replace) return;
-      replaceWebStudies.current = false;
-      persistedStudies.current = studies;
-      void saveWebStudies(studies, previous, replace).catch((error) => {
-        persistedStudies.current = previous;
-        if (replace) replaceWebStudies.current = true;
+      void onDisk(async () => {
+        const startGen = resetGenerationRef.current;
+        const latest = latestDataRef.current;
+        const previous = persistedStudies.current;
+        const studies = latest.studies ?? [];
+        const replace = replaceWebStudies.current;
+        if (studies === previous && !replace) return;
+        await saveWebStudies(studies, previous, replace);
+        if (resetGenerationRef.current !== startGen) return;
+        replaceWebStudies.current = false;
+        persistedStudies.current = studies;
+      }).catch((error) => {
         console.warn('[PracticeProvider] Failed to persist studies:', error);
       });
     } else if (diskReadable.current) {
@@ -758,8 +764,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     if (latest !== snapshot && committed !== next) {
       await write(committed);
     }
-    suppressNextDiskWriteRef.current = true;
-    flushSync(() => setData(committed));
+    if (committed !== rawDataRef.current) {
+      suppressNextDiskWriteRef.current = true;
+      flushSync(() => setData(committed));
+    }
     savePracticeData(committed);
     return committed;
   }), [desktopReady, onDisk]);
@@ -871,16 +879,22 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       if (isTauriRuntime()) {
         await persistPracticeChange(apply);
       } else {
+        const startGen = resetGenerationRef.current;
+        let saved = false;
         await onDisk(async () => {
+          if (resetGenerationRef.current !== startGen) return;
           const snapshot = latestDataRef.current;
           const next = apply(snapshot);
           const studies = next.studies ?? [];
           await saveWebStudies(studies, persistedStudies.current, replaceWebStudies.current);
+          if (resetGenerationRef.current !== startGen) return;
           replaceWebStudies.current = false;
           persistedStudies.current = studies;
           flushImmediatelyRef.current = true;
           flushSync(() => setData(prev => prev === snapshot ? next : apply(prev)));
+          saved = true;
         });
+        return saved;
       }
       return true;
     } catch (error) {
@@ -1028,6 +1042,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const replaceAllData = useCallback((next: PracticeData) => {
+    resetGenerationRef.current += 1;
     flushImmediatelyRef.current = true;
     replaceWebStudies.current = true;
     setData(normalizePracticeData(next));
@@ -1044,6 +1059,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetAllData = useCallback(() => {
+    resetGenerationRef.current += 1;
     flushImmediatelyRef.current = true;
     replaceWebStudies.current = true;
     setData((prev) => ({

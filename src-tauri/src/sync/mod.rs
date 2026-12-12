@@ -475,9 +475,10 @@ impl DeviceSyncManager {
         // while keeping this device's local UI prefs and any concurrent edits intact.
         let (final_practice, mut local_summary) =
             storage.with_document_lock(|| -> Result<(Value, SyncMergeSummary), String> {
-                let latest_local_practice = storage.read_practice()?.unwrap_or(local_practice);
+                let latest_local_practice =
+                    storage.read_practice_unlocked()?.unwrap_or(local_practice);
                 let latest_local_tabs = storage
-                    .read_document("tab-library")
+                    .read_document_unlocked("tab-library")
                     .ok()
                     .flatten()
                     .and_then(|s| serde_json::from_str::<Value>(&s).ok())

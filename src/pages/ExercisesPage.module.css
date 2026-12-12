@@ -179,6 +179,9 @@
     font-size: var(--text-xl);
     letter-spacing: -0.025em;
     overflow-wrap: anywhere;
+  }
+
+  .practiceHeader h1:focus:not(:focus-visible) {
     outline: none;
   }
 

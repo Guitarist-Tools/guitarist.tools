@@ -456,6 +456,10 @@
       min-block-size: var(--target-size);
     }
 
+    .chipBtn {
+      min-inline-size: var(--target-size);
+    }
+
     .stepNavBtn {
       inline-size: var(--target-size);
       block-size: var(--target-size);

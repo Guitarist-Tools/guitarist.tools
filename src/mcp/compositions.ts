@@ -86,6 +86,24 @@ async function importTab(context: ToolContext, input: unknown): Promise<TabMater
   };
 }
 
+function deepEqualJson(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, idx) => deepEqualJson(item, b[idx]));
+  }
+  if (typeof a === 'object' && typeof b === 'object') {
+    const objA = a as Record<string, unknown>;
+    const objB = b as Record<string, unknown>;
+    const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined);
+    const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every((k) => Object.hasOwn(objB, k) && deepEqualJson(objA[k], objB[k]));
+  }
+  return false;
+}
+
 function buildMaterial(context: ToolContext, input: Fields, base?: Material): Material {
   const kind = base?.kind ?? input.kind;
   if (!kinds.some((key) => key === kind) || (input.kind !== undefined && input.kind !== kind)) {
@@ -100,7 +118,7 @@ function buildMaterial(context: ToolContext, input: Fields, base?: Material): Ma
   if (name === 'scale' && fields.settings !== undefined) {
     const defaults = base?.kind === 'scale' ? base.settings : DEFAULT_ADVANCED_HEATMAP;
     const settings = object(fields.settings, 'settings');
-    assertArgumentKeys(settings, Object.keys(defaults));
+    assertArgumentKeys(settings, [...Object.keys(defaults), 'symmetricRootPc']);
     fields.settings = { ...defaults, ...settings };
   }
   let original = base;
@@ -142,7 +160,12 @@ async function draft(
   const tab = args.tabSource === undefined ? undefined : await importTab(context, args.tabSource);
   if (!exercise) {
     if (tab && fields.bars) throw new McpToolError('Supply tabSource or bars.');
-    const material = buildMaterial(context, fields, tab ?? (prior?.kind !== 'study' ? prior : undefined));
+    const priorMaterial = prior?.kind !== 'study' ? prior : undefined;
+    const nextFields =
+      tab && priorMaterial?.kind === 'tab' && fields.title === undefined
+        ? { title: priorMaterial.title, ...fields }
+        : fields;
+    const material = buildMaterial(context, nextFields, tab ?? priorMaterial);
     if (prior && prior.kind !== material.kind) throw new McpToolError('A material cannot change kind.');
     return { ...material, id };
   }
@@ -166,7 +189,7 @@ async function draft(
         ? context.data.studies?.find(row => row.id === patch.id && row.revision === patch.revision)?.value : undefined;
       const original = saved || base[kind];
       fields[kind] = original?.kind === kind && original.instrument === instrument &&
-        JSON.stringify(patch) === JSON.stringify(original)
+        deepEqualJson(patch, original)
         ? original
         : buildMaterial(context, { title: base[kind]?.title ?? fields.title ?? base.title, ...patch, kind }, base[kind]);
     }

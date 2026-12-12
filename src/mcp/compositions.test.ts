@@ -177,4 +177,47 @@ describe('MCP study composition', () => {
     expect(study).toEqual(variation);
     expect(resolveStudy(study).bars).toHaveLength(17);
   });
+
+  it('accepts optional symmetricRootPc in scale.settings and preserves pinned revisions regardless of key order', async () => {
+    const { run } = harness();
+    const preview = await run<{ valid: boolean; definition: Material }>('validate_material', {
+      definition: {
+        kind: 'scale',
+        title: 'Half-Whole Diminished',
+        settings: {
+          category: 'symmetric',
+          symmetricVariant: 'diminished-hw',
+          symmetricCollection: 0,
+          symmetricRootPc: 3,
+        },
+      },
+    });
+    expect(preview.valid).toBe(true);
+    expect(preview.definition.kind).toBe('scale');
+    if (preview.definition.kind === 'scale') {
+      expect(preview.definition.settings.symmetricRootPc).toBe(3);
+    }
+
+    const savedScale = await run<Material>('create_material', {
+      requestId: 'sym-scale',
+      definition: {
+        kind: 'scale',
+        title: 'Half-Whole Diminished',
+        settings: {
+          category: 'symmetric',
+          symmetricVariant: 'diminished-hw',
+          symmetricCollection: 0,
+          symmetricRootPc: 3,
+        },
+      },
+    });
+    // Pass the same scale material inline with reversed object key order
+    const reversedScale = Object.fromEntries(Object.entries(savedScale).reverse());
+    const study = await run('create_exercise', {
+      requestId: 'sym-study',
+      definition: { title: 'Symmetric study', scale: reversedScale },
+    });
+    expect(study.scale?.id).toBe(savedScale.id);
+    expect(study.scale?.revision).toBe(savedScale.revision);
+  });
 });

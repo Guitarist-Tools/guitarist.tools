@@ -41,8 +41,10 @@ test('author the 7/8 reference from blank and practice after a reload without in
   await button('Cmaj7 7/8').first().click();
   await field('Exact Duration').last().fill('4');
   const instrument = page.locator('section').filter({has:page.getByRole('heading',{name:'Instrument and fretboard'})}).last();
-  for (const n of [1,5,6]) await instrument.getByRole('button',{name:String(n),exact:true}).first().click();
-  for (const n of [3,7]) await instrument.getByRole('button',{name:String(n),exact:true}).last().click();
+  const stringGroup = instrument.getByRole('group', { name: 'Strings' });
+  const toneGroup = instrument.getByRole('group', { name: 'Chord tones' });
+  for (const n of [1,5,6]) await stringGroup.getByRole('button',{name:`String ${n}`,exact:true}).click();
+  for (const n of [3,7]) await toneGroup.getByRole('button',{name:`Chord tones ${n}`,exact:true}).click();
   await field('Starting fret').fill('5');
   await field('Last fret').fill('12');
   await page.getByRole('combobox',{name:'Key rotation (semitones)'}).selectOption('5');

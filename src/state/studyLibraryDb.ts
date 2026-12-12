@@ -6,13 +6,44 @@ const FALLBACK = 'guitarist_tools_studies_fallback_v1';
 
 let connection: IDBDatabase | undefined;
 
+function resetConnection(target?: IDBDatabase) {
+  if (!target || connection === target) {
+    connection = undefined;
+  }
+}
+
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DATABASE, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'revision' });
+    request.onblocked = () => reject(new Error('IndexedDB open blocked by another tab'));
     request.onerror = () => reject(request.error);
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onclose = () => resetConnection(db);
+      db.onversionchange = () => {
+        db.close();
+        resetConnection(db);
+      };
+      resolve(db);
+    };
   });
+}
+
+async function runWithDatabase<T>(operation: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  try {
+    const db = (connection ??= await openDatabase());
+    return await operation(db);
+  } catch {
+    resetConnection();
+    const db = (connection = await openDatabase());
+    try {
+      return await operation(db);
+    } catch (retryError) {
+      resetConnection(db);
+      throw retryError;
+    }
+  }
 }
 
 // A blocked database may leave the browser with only the revisions authored
@@ -36,12 +67,14 @@ export async function loadWebStudies(): Promise<StudyLibrary> {
   const fallback = readFallback();
   let stored: StudyLibrary;
   try {
-    connection ??= await openDatabase();
-    const request = connection.transaction(STORE).objectStore(STORE).getAll();
-    const rows = await new Promise<unknown>((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
-    });
+    const rows = await runWithDatabase(
+      (db) =>
+        new Promise<unknown>((resolve, reject) => {
+          const request = db.transaction(STORE).objectStore(STORE).getAll();
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        }),
+    );
     stored = normalizeStudies(rows);
   } catch {
     return fallback?.studies ?? [];
@@ -63,18 +96,21 @@ export async function saveWebStudies(studies: StudyLibrary, previous: StudyLibra
     previous = [];
   }
   try {
-    const db = connection ??= await openDatabase();
-    const known = new Set(previous.map(({ revision }) => revision));
-    const transaction = db.transaction(STORE, 'readwrite');
-    const store = transaction.objectStore(STORE);
-    if (replace) store.clear();
-    for (const record of studies) {
-      if (replace || !known.has(record.revision)) store.put(record);
-    }
-    await new Promise<void>((resolve, reject) => {
-      transaction.oncomplete = () => resolve();
-      transaction.onabort = () => reject(transaction.error);
-    });
+    await runWithDatabase(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const known = new Set(previous.map(({ revision }) => revision));
+          const transaction = db.transaction(STORE, 'readwrite');
+          const store = transaction.objectStore(STORE);
+          if (replace) store.clear();
+          for (const record of studies) {
+            if (replace || !known.has(record.revision)) store.put(record);
+          }
+          transaction.oncomplete = () => resolve();
+          transaction.onerror = () => reject(transaction.error);
+          transaction.onabort = () => reject(transaction.error);
+        }),
+    );
   } catch {
     // Fallback only for browsers that block IndexedDB or reject writes.
     localStorage.setItem(FALLBACK, JSON.stringify({ studies, replace }));

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { normalizeAdvancedHeatmapSettings } from '../../domain/advancedHeatmap';
 import { DEFAULT_CHORD_SPEC } from '../../domain/chordCatalog';
@@ -10,6 +10,7 @@ import { blankTab } from '../../domain/studyTab';
 import { validMeter } from '../../domain/studyValidation';
 import { retuneStudy } from '../../domain/studyTuning';
 import { useI18n } from '../../i18n/useI18n';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { TuningControls } from '../settings/GuitarTuningCard';
@@ -36,10 +37,11 @@ function MeterField({ meter, index, change, remove }: {
   return <div className={styles.row}>
     <NumberField label={t('ramp.bar') + ' ' + (index+1)} min={1} max={128} value={meter.beats}
       onChange={beats => change({ ...meter, beats, groups: [beats] })}/>
-    <label>/<select value={meter.unit} aria-label={t('metronome.meter') + ' ' + (index+1)}
+    <span aria-hidden="true">/</span>
+    <select value={meter.unit} aria-label={t('metronome.meter') + ' ' + (index+1)}
       onChange={e => change({ ...meter, unit: Number(e.target.value) })}>
       {[1,2,4,8,16,32].map(unit => <option key={unit}>{unit}</option>)}
-    </select></label>
+    </select>
     <label>{t('study.group')}
       <input className={styles.small} value={groups ?? meter.groups.join('+')} placeholder="3+2+2"
         aria-invalid={!validMeter(meter)}
@@ -56,39 +58,93 @@ interface EditorProps { source?: Study; studies: Study[]; duplicate: boolean }
 
 export default function StudyEditor({ source, studies, duplicate }: EditorProps) {
   const { t } = useI18n();
+  const { setGuard, guardAction } = useNavigationGuard();
   const { data, saveStudies } = usePractice();
   const { instrument } = useWorkspaceMode();
   const navigate = useNavigate();
+  const stringsGroupId = useId();
+  const tonesGroupId = useId();
   const blank = (): Study => ({ ...newStudy(instrument.id), tuning: data.guitarTuning,
     strings: data.guitarTuning.midiNotes.map((_,i) => i+1) });
-  const [study,setStudy] = useState<Study>(() => !source ? blank() : duplicate
-    ? { ...duplicateStudy(source, t('exercises.library.copy', { title: source.title }).slice(0,100)), template: false } : source);
+  const initialStudy = useMemo<Study>(
+    () => !source ? blank() : duplicate
+      ? { ...duplicateStudy(source, t('exercises.library.copy', { title: source.title }).slice(0,100)), template: false } : source,
+    // Initialize once for this editor instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+  const [study,setStudy] = useState<Study>(initialStudy);
+  const meterSeqRef = useRef(initialStudy.meters.length);
+  const [meterKeys, setMeterKeys] = useState<number[]>(() => initialStudy.meters.map((_, idx) => idx));
   const [needsStrings, setNeedsStrings] = useState(false);
   const [template,setTemplate] = useState('');
+  const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null);
   const [remove,setRemove] = useState<Material>();
   const [pending,setPending] = useState<Material>();
   const [saving,setSaving] = useState(false);
   const [failed,setFailed] = useState(false);
-  const persist = async (row: StudyRevision) => {
+  const [baselineJson, setBaselineJson] = useState(() => JSON.stringify(initialStudy));
+  const dirty = useMemo(() => JSON.stringify(study) !== baselineJson, [baselineJson, study]);
+  const persist = useCallback(async (row: StudyRevision) => {
     setSaving(true);
     const success = await saveStudies([row]);
     setFailed(!success);
     setSaving(false);
     return success;
-  };
+  }, [saveStudies]);
   const [warning,setWarning] = useState(false);
-  const library = data.studies ?? [];
+  const library = useMemo(() => data.studies ?? [], [data.studies]);
   const saved = getMaterials(library, instrument.id);
   const templates = studies.filter(s => s.template && !data.exerciseVisibility.find(v => v.id === s.id)?.hidden);
   const categories = [...new Set(studies.map(s => s.category).filter(Boolean))];
   const update = (patch: Partial<Study>) => setStudy({ ...study, ...patch });
   const stale = !duplicate && !!source && source.revision !== study.revision;
   const valid = validateStudy({ ...study, title: study.title || '…' });
-  const close = () => navigate('/exercises', { replace: true });
-  const commit = async (asCopy = false) => {
-    if (!valid || !study.title.trim()) { setWarning(true); return; }
+  const close = useCallback(() => {
+    setGuard(null);
+    navigate('/exercises', { replace: true });
+  }, [navigate, setGuard]);
+  const saveStudy = useCallback(async (asCopy = false, closeAfter = true) => {
+    if (!valid || !study.title.trim()) { setWarning(true); return false; }
     const value = asCopy ? duplicateStudy(study,study.title) : { ...study, category: study.category.trim() };
-    if (await persist(reviseStudy(value,library))) void close();
+    if (await persist(reviseStudy(value,library))) {
+      setBaselineJson(JSON.stringify(study));
+      if (closeAfter) close();
+      return true;
+    }
+    return false;
+  }, [close, library, persist, study, valid]);
+  const commit = useCallback((asCopy = false) => saveStudy(asCopy, true), [saveStudy]);
+
+  useEffect(() => {
+    if (!dirty) {
+      setGuard(null);
+      return;
+    }
+    setGuard({
+      isDirty: true,
+      title: t('study.unsavedTitle'),
+      message: t('study.unsavedMessage'),
+      onSave: () => saveStudy(stale, false),
+      onDiscard: () => {
+        setBaselineJson(JSON.stringify(study));
+      },
+    });
+    return () => setGuard(null);
+  }, [dirty, saveStudy, setGuard, stale, study, t]);
+
+  const applyTemplateSelection = (nextTemplateId: string) => {
+    setTemplate(nextTemplateId);
+    const base = templates.find(s => s.id === nextTemplateId);
+    const cloned = base ? duplicateStudy(base, study.title) : blank();
+    const draft: Study = { ...cloned, id: study.id, title: study.title, revision: study.revision, template: false };
+    const tuned = retuneStudy(draft, study.tuning);
+    const applied = tuned ?? draft;
+    setNeedsStrings(!tuned);
+    setStudy(applied);
+    const startKey = meterSeqRef.current;
+    meterSeqRef.current += applied.meters.length;
+    setMeterKeys(applied.meters.map((_, idx) => startKey + idx));
   };
   const create = (kind: Kind): Material => {
     const title = t(types[kind]);
@@ -163,8 +219,8 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     <div className={styles.section}>
       <h1>{t(duplicate ? 'exercises.library.duplicate' : source ? 'common.edit' : 'study.new')}</h1>
       <div className={styles.row}>
-        <Button onClick={close}>{t('common.cancel')}</Button>
-        <Button variant="primary" icon="check" disabled={saving} onClick={() => commit(stale)}>{t(stale ? 'rig.saveAsNew' : 'common.save')}</Button>
+        <Button onClick={() => guardAction(close)}>{t('common.cancel')}</Button>
+        <Button variant="primary" icon="check" disabled={saving} onClick={() => void commit(stale)}>{t(stale ? 'rig.saveAsNew' : 'common.save')}</Button>
       </div>
     </div>
     {stale && <p role="alert">{t('study.stale')}</p>}
@@ -175,12 +231,12 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
         <Card className={styles.stack}>
           {!source && <label className={styles.field}>{t('study.template')}
             <select value={template} onChange={e => {
-              setTemplate(e.target.value);
-              const base = templates.find(s => s.id === e.target.value);
-              const draft = { ...(base ?? blank()), id: study.id, title: study.title, revision: study.revision, template: false };
-              const tuned = retuneStudy(draft, study.tuning);
-              setNeedsStrings(!tuned);
-              setStudy(tuned ?? draft);
+              const nextId = e.target.value;
+              if (dirty) {
+                setPendingTemplateId(nextId);
+              } else {
+                applyTemplateSelection(nextId);
+              }
             }}>
               <option value="">{t('study.blank')}</option>
               {templates.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
@@ -196,7 +252,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
               <datalist id="study-groups">{categories.map(c => <option key={c}>{c}</option>)}</datalist>
             </label>
           </div>
-          <label><input type="checkbox" checked={study.template} onChange={e => update({ template: e.target.checked })} />{t('study.template')}</label>
+          <label><input type="checkbox" checked={study.template} onChange={e => update({ template: e.target.checked })} />{t('study.saveAsTemplate')}</label>
           <details>
             <summary>{t('builder.cues')}</summary>
             <label className={styles.field}>{t('builder.cues')}
@@ -221,10 +277,17 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
         <Card className={styles.stack}>
           <div className={styles.section}>
             <h2>{t('study.arrange')}</h2>
-            <Button size="sm" icon="add" onClick={() => update({ meters: [...study.meters,study.meters.at(-1)!] })}>{t('ramp.bar')}</Button>
+            <Button size="sm" icon="add" onClick={() => {
+              const nextKey = meterSeqRef.current++;
+              setMeterKeys(keys => [...keys, nextKey]);
+              update({ meters: [...study.meters,study.meters.at(-1)!] });
+            }}>{t('ramp.bar')}</Button>
           </div>
-          {study.meters.map((meter,i) => <MeterField key={i} index={i} meter={meter}
-            remove={study.meters.length > 1 ? () => update({ meters: study.meters.filter((_,k) => k!==i) }) : undefined}
+          {study.meters.map((meter,i) => <MeterField key={meterKeys[i] ?? i} index={i} meter={meter}
+            remove={study.meters.length > 1 ? () => {
+              setMeterKeys(keys => keys.filter((_,k) => k!==i));
+              update({ meters: study.meters.filter((_,k) => k!==i) });
+            } : undefined}
             change={m => update({ meters: study.meters.map((v,k) => k===i ? m : v) })} />)}
           <div className={styles.row}>
             <NumberField label={t('common.tempo')} min={20} max={400} value={study.bpm} onChange={bpm => update({bpm})}/>
@@ -248,16 +311,20 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
             }}
           />
           {needsStrings && study.tab && <p role="alert">{t('study.tabNeedsStrings')}</p>}
-          <div className={styles.row + ' ' + styles.choices}>{t('builder.strings')}
+          <div className={styles.row + ' ' + styles.choices} role="group" aria-labelledby={stringsGroupId}>
+            <span id={stringsGroupId}>{t('builder.strings')}</span>
             {study.tuning.midiNotes.map((_,i) => <button key={i} type="button" aria-pressed={study.strings.includes(i+1)}
+              aria-label={`${t('bass.drill.stringLabel')} ${i+1}`}
               onClick={() => update({ strings: toggle(study.strings,i+1) })}>{i+1}</button>)}
           </div>
           <div className={styles.row}>
             <NumberField label={t('builder.baseFret')} min={0} max={24} value={study.frets[0]} onChange={n => update({ frets: [n,study.frets[1]] })}/>
             <NumberField label={t('heatmap.lastFret')} min={0} max={24} value={study.frets[1]} onChange={n => update({ frets: [study.frets[0],n] })}/>
           </div>
-          {study.harmony && <div className={styles.row + ' ' + styles.choices}>{t('study.tones')}
+          {study.harmony && <div className={styles.row + ' ' + styles.choices} role="group" aria-labelledby={tonesGroupId}>
+            <span id={tonesGroupId}>{t('study.tones')}</span>
             {[1,3,5,7,9,11,13].map(n => <button key={n} type="button" aria-pressed={study.tones.includes(n)}
+              aria-label={`${t('study.tones')} ${n}`}
               onClick={() => update({ tones: toggle(study.tones,n) })}>{n}</button>)}
           </div>}
         </Card>
@@ -295,6 +362,11 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       footer={<><Button onClick={() => setPending(undefined)}>{t('common.cancel')}</Button>
         <Button variant="primary" onClick={() => { attach(pending); setPending(undefined); }}>{t('study.apply')}</Button></>}>
       <StudyPlayer study={{ ...study, [pending.kind]: pending }} preview />
+    </ModalDialog>}
+    {pendingTemplateId !== null && <ModalDialog open title={t('study.template')} onClose={() => setPendingTemplateId(null)}
+      footer={<><Button onClick={() => setPendingTemplateId(null)}>{t('common.cancel')}</Button>
+        <Button variant="primary" onClick={() => { applyTemplateSelection(pendingTemplateId); setPendingTemplateId(null); }}>{t('study.apply')}</Button></>}>
+      <p>{t('study.replaceTemplateMessage')}</p>
     </ModalDialog>}
     {remove && <ModalDialog open title={t('ui.deleteItem',{ name: remove.title })} onClose={() => setRemove(undefined)}
       footer={<><Button onClick={() => setRemove(undefined)}>{t('common.cancel')}</Button>

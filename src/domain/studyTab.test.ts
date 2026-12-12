@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newStudy, validateMaterial } from './studies';
+import { duplicateStudy, newStudy, reviseStudy, validateMaterial } from './studies';
 import { resolveStudy } from './studyTimeline';
 import { blankTab, tabFromDocument, visibleTabLibrary } from './studyTab';
 import { createBlankTabDocument, createDefaultTabLibrary, createEmptyBar, updateMeasureMeta } from './tabBuilder';
@@ -54,5 +54,47 @@ describe('study tab sources', () => {
     expect(visible.folders.map(folder => folder.name)).toEqual(['Songs']);
     expect(visibleTabLibrary(library, 'classic')).toBe(library);
     expect(library.tabs[2]!.folderId).toBe('folder-metal-sub');
+  });
+
+  it('rejects malformed bar indices, invalid restDurationSteps, oversized note arrays, and non-string annotations', () => {
+    const study = newStudy('guitar');
+    const valid = blankTab(study, 'Check');
+    expect(validateMaterial(valid)).toBe(true);
+
+    const badIndex = structuredClone(valid);
+    badIndex.bars[0]!.index = 4;
+    expect(validateMaterial(badIndex)).toBe(false);
+
+    const badRest = structuredClone(valid);
+    badRest.bars[0]!.columns[0]!.restDurationSteps = -1;
+    expect(validateMaterial(badRest)).toBe(false);
+
+    const badAnnotation = structuredClone(valid);
+    (badAnnotation.bars[0]!.columns[0]! as unknown as { annotation: unknown }).annotation = { text: 'x' };
+    expect(validateMaterial(badAnnotation)).toBe(false);
+
+    const tooManyNotes = structuredClone(valid);
+    tooManyNotes.bars[0]!.columns[0]!.notes = Array.from({ length: 20 }, () => ({
+      stringIndex: 0, fret: 5, midiNote: 69,
+    }));
+    expect(validateMaterial(tooManyNotes)).toBe(false);
+  });
+
+  it('resets inline material revisions when duplicating a study so edits receive distinct revisions', () => {
+    const base = newStudy('guitar');
+    const tab = blankTab(base, 'Phrase');
+    const first = reviseStudy({ ...base, title: 'Original', tab });
+    const firstStudy = first.value!;
+    expect(firstStudy.kind).toBe('study');
+    if (firstStudy.kind !== 'study' || !firstStudy.tab) throw new Error('expected study with tab');
+
+    const copy = duplicateStudy(firstStudy, 'Copy');
+    expect(copy.tab!.revision).toBe(`${copy.tab!.id}-v1`);
+    copy.tab!.bpm = 140;
+    const savedCopy = reviseStudy(copy, [first]);
+    expect(savedCopy.value?.kind).toBe('study');
+    if (savedCopy.value?.kind === 'study') {
+      expect(savedCopy.value.tab!.revision).not.toBe(firstStudy.tab.revision);
+    }
   });
 });

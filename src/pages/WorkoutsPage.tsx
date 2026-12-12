@@ -198,6 +198,13 @@ export default function WorkoutsPage() {
 
   const selectedWorkout =
     visibleWorkouts.find((w) => w.id === selectedId) ??
+    (requestedId && selectedId === requestedId
+      ? data.customWorkouts.find(
+          (w) =>
+            w.id === requestedId &&
+            filterWorkoutsByInstrument([w], w.instrument ?? 'guitar', mode.profile.id).length > 0,
+        )
+      : undefined) ??
     visibleWorkouts[0] ??
     null;
 

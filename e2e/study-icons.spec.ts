@@ -31,15 +31,15 @@ test('a template passes its icon to a new exercise which can return to automatic
   await button('Chord progression').click();
   await expect(icon).toContainText('piano');
   await title.fill('My template');
-  await page.getByRole('checkbox', { name: 'Template' }).check();
+  await page.getByRole('checkbox', { name: 'Save as template' }).check();
   await icon.press('Enter');
   await expect(button('Automatic')).toBeFocused();
   await expect(button('Automatic')).toHaveAttribute('aria-pressed', 'true');
   await expect(picker.getByRole('button', { name: /voicemail/i })).toHaveCount(0);
   await page.keyboard.press('ArrowDown');
-  await expect(button('mist')).toBeFocused();
+  await expect(button('Waves')).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect(button('graph 3')).toBeFocused();
+  await expect(button('Intervals')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(icon).toBeFocused();
   await expect(icon).toContainText('graph_3');
@@ -57,7 +57,7 @@ test('a template passes its icon to a new exercise which can return to automatic
   await button('My variation').click();
   await button('Edit').click();
   await icon.click();
-  await expect(button('graph 3')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button('Intervals')).toHaveAttribute('aria-pressed', 'true');
   await button('Automatic').click();
   await expect(icon).toContainText('piano');
   await button('Save').first().click();
@@ -91,7 +91,7 @@ test.describe('phone icon picker', () => {
     await expect(picker).toBeHidden();
     await expect(icon).toContainText('graphic_eq');
     await icon.tap();
-    await button('motion mode').tap();
+    await button('Motion').tap();
     await expect(icon).toContainText('motion_mode');
     await assertLayoutAndControlGeometry(page, 'Exercise icon on a narrow phone', { maxSelectHeightPx: 50 });
     await button('Save').first().tap();

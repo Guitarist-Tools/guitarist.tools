@@ -582,6 +582,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
           measureWidthPx={barWidthPx}
           horizontalPaddingPx={EDITOR_STAFF_PADDING_X_PX}
           zoom={studyRowHeight ? 1.2 : 1}
+          showPickStrokes={!studyRowHeight}
           className={styles.rhythmSvg}
         />
         {pmSpans.length > 0 && (

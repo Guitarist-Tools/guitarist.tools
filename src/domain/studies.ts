@@ -95,7 +95,22 @@ export function deleteStudy(id: string, library: StudyLibrary = []): StudyRevisi
 }
 
 export function duplicateStudy<T extends Study | Material>(value: T, title: string): T {
-  return { ...structuredClone(value), ...materialHeader(value.instrument, title, newId(value.kind === 'study' ? 'custom' : 'material')) };
+  const copy = {
+    ...structuredClone(value),
+    ...materialHeader(value.instrument, title, newId(value.kind === 'study' ? 'custom' : 'material')),
+  };
+  if (copy.kind === 'study') {
+    for (const kind of ['rhythm', 'harmony', 'melody', 'scale', 'tab'] as const) {
+      const pin = copy[kind];
+      if (!pin) continue;
+      // Inline revisions (stamped `rev-...-<kind>` by reviseStudy) belong to the source study;
+      // reset them to `-v1` on the clone so edits inside the duplicate receive a distinct revision.
+      if (pin.revision.endsWith(`-${kind}`)) {
+        pin.revision = `${pin.id}-v1`;
+      }
+    }
+  }
+  return copy;
 }
 
 export function normalizeStudies(raw: unknown): StudyLibrary {

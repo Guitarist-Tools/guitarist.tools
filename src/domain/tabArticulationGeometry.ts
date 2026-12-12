@@ -489,13 +489,13 @@ export function computeBarArticulationGeometry(
     const legatoNotes = col.notes.filter((n) => n.technique === 'h' || n.technique === 'p');
     for (const note of legatoNotes) {
       const target = findNextNoteOnString(bar.columns, step, note.stringIndex, nextBarFirstCol);
-      const x1 = colCenterX(step) + 1.5 * safeZoom;
-      const x2 = target
-        ? target.crossBar
-          ? staffInnerWidthPx - 1
-          : colCenterX(target.step) - 1.5 * safeZoom
-        : Math.min(staffInnerWidthPx - 2, x1 + colWidthAt(step) * 0.85);
-      const yBase = stringCenterY(note.stringIndex) - 5.2 * safeZoom;
+      // A slur belongs to its source. Never invent a destination beyond the score.
+      if (!target) continue;
+      const inset = rowHeightPx >= 20 ? Math.min(7, colWidthAt(step) * .23) : 1.5 * safeZoom;
+      const x1 = colCenterX(step) + inset;
+      const x2 = target.crossBar ? staffInnerWidthPx - 1 : colCenterX(target.step) - inset;
+      const clearance = rowHeightPx >= 20 ? Math.max(5.2 * safeZoom, rowHeightPx * .43) : 5.2 * safeZoom;
+      const yBase = stringCenterY(note.stringIndex) - clearance;
       const midX = (x1 + x2) / 2;
       const lift = Math.min(9.5 * safeZoom, Math.max(5.5 * safeZoom, (x2 - x1) * 0.26));
       const slurPath = `M ${x1.toFixed(1)} ${yBase.toFixed(1)} Q ${midX.toFixed(1)} ${(yBase - lift).toFixed(1)} ${x2.toFixed(1)} ${yBase.toFixed(1)}`;

@@ -1766,4 +1766,12 @@ export const ru: TranslationDictionary = {
   'study.icon.graphic_eq': "Ритмический эквалайзер",
   'fretboard.guitarAria': "Интерактивный гитарный гриф",
   'fretboard.bassAria': "Интерактивный бас-гриф",
+  'rig.unsavedTitle': "Несохранённые изменения рига",
+  'rig.unsavedMessage': "У вас есть несохранённые изменения рига или записи. Сохранить или отменить перед выходом?",
+  'exercises.classicOnlyNotice': "«{name}» — упражнение классического режима, оно скрыто в продвинутом режиме.",
+  'exercises.advancedOnlyNotice': "«{name}» — этюд продвинутого режима. Переключитесь в продвинутый режим, чтобы открыть его.",
+  'workouts.wrongWorkspaceTitle': "Программа из другого режима",
+  'workouts.wrongWorkspaceBody': "«{name}» относится к области {workspace}. Переключите область, чтобы редактировать или запустить её.",
+  'session.classicSongTitle': "Песня классического режима",
+  'session.classicSongBody': "«{title}» — песня классического режима. Переключитесь в классический режим, чтобы заниматься по ней.",
 };

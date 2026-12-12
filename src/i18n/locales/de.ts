@@ -1766,4 +1766,12 @@ export const de: TranslationDictionary = {
   'study.icon.graphic_eq': "Rhythmus-Equalizer",
   'fretboard.guitarAria': "Interaktives Gitarrengriffbrett",
   'fretboard.bassAria': "Interaktives Bassgriffbrett",
+  'rig.unsavedTitle': "Ungespeicherte Rig-Änderungen",
+  'rig.unsavedMessage': "Du hast ungespeicherte Rig- oder Aufnahmeänderungen. Vor dem Verlassen speichern oder verwerfen?",
+  'exercises.classicOnlyNotice': "„{name}“ ist eine Classic-Modus-Übung und im Advanced-Modus ausgeblendet.",
+  'exercises.advancedOnlyNotice': "„{name}“ ist eine Advanced-Modus-Studie. Wechsle in den Advanced-Modus, um sie zu öffnen.",
+  'workouts.wrongWorkspaceTitle': "Routine gehört zu einem anderen Arbeitsbereich",
+  'workouts.wrongWorkspaceBody': "„{name}“ gehört zum Arbeitsbereich {workspace}. Wechsle dorthin, um sie zu bearbeiten oder zu starten.",
+  'session.classicSongTitle': "Song-Chart im Classic-Modus",
+  'session.classicSongBody': "„{title}“ ist ein Song-Chart im Classic-Modus. Wechsle in den Classic-Modus, um ihn zu üben.",
 };

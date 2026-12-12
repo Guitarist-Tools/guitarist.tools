@@ -31,10 +31,12 @@ import {
   getDocumentTracks,
   removeTrackFromDocument,
   resolveTrackInstrument,
+  resolveWorkingTabDraft,
   selectActiveTrack,
   updateActiveTrackBars,
   updateActiveTrackTuning,
   updateTrackProps,
+  type TabDraftStateSnapshot,
 } from '../domain/tabTracks';
 import {
   downloadTextFile,
@@ -123,7 +125,7 @@ export default function TabBuilderPage() {
   const { t } = useI18n();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data } = usePractice();
-  const { library: allTabs, commit, upsertTab, deleteTab, upsertFolder } = useTabLibrary();
+  const { library: allTabs, isLoaded, commit, upsertTab, deleteTab, upsertFolder } = useTabLibrary();
   const profile = data.workspaceMode?.profile ?? 'classic';
   const library = useMemo(() => visibleTabLibrary(allTabs, profile), [allTabs, profile]);
   const { setGuard, guardAction } = useNavigationGuard();
@@ -131,25 +133,44 @@ export default function TabBuilderPage() {
   const editingTabId = searchParams.get('tab');
   const activeTab = editingTabId ? library.tabs.find((t) => t.id === editingTabId) ?? null : null;
 
-  // Explicit local draft state so edits show "Unsaved changes" and prompt before leaving or closing
-  const [draftState, setDraftState] = useState<{
-    tabId: string;
-    doc: CustomTabDocument;
-    dirty: boolean;
-  } | null>(null);
+  useEffect(() => {
+    if (!isLoaded || !editingTabId || activeTab) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('tab');
+    next.delete('view');
+    setSearchParams(next, { replace: true });
+  }, [activeTab, editingTabId, isLoaded, searchParams, setSearchParams]);
 
-  const workingTab = activeTab && draftState?.tabId === activeTab.id ? draftState.doc : activeTab;
-  const isDirty = Boolean(activeTab && draftState?.tabId === activeTab.id && draftState.dirty);
+  // Explicit local draft state so edits show "Unsaved changes" and prompt before leaving or closing
+  const [draftState, setDraftState] = useState<TabDraftStateSnapshot | null>(null);
+  const [viewedTrack, setViewedTrack] = useState<{ tabId: string; trackId: string } | null>(null);
+
+  const { workingTab, isDirty } = useMemo(
+    () => resolveWorkingTabDraft(activeTab, draftState, viewedTrack),
+    [activeTab, draftState, viewedTrack],
+  );
+
+  const selectDraftTrack = useCallback(
+    (trackId: string) => {
+      if (!activeTab) return;
+      setViewedTrack({ tabId: activeTab.id, trackId });
+    },
+    [activeTab],
+  );
 
   const updateDraftTab = useCallback(
     (updater: (current: CustomTabDocument) => CustomTabDocument) => {
       if (!activeTab) return;
       setDraftState((prev) => {
         const base = prev && prev.tabId === activeTab.id ? prev.doc : activeTab;
-        return { tabId: activeTab.id, doc: updater(base), dirty: true };
+        const current =
+          viewedTrack?.tabId === activeTab.id
+            ? selectActiveTrack(base, viewedTrack.trackId)
+            : base;
+        return { tabId: activeTab.id, doc: updater(current), dirty: true };
       });
     },
-    [activeTab],
+    [activeTab, viewedTrack],
   );
 
   const handleSaveDraft = useCallback(() => {
@@ -164,6 +185,7 @@ export default function TabBuilderPage() {
 
   const handleDiscardDraft = useCallback(() => {
     setDraftState(null);
+    setViewedTrack(null);
   }, []);
 
   // Register global navigation & window-close guard whenever unsaved tab edits exist
@@ -257,8 +279,19 @@ export default function TabBuilderPage() {
     return library.tabs.filter((t) => t.folderId === currentFolderId);
   }, [activeView.kind, currentFolderId, library.tabs, normalizedQuery]);
 
-  const openTabInEditor = (tabId: string) => setSearchParams({ tab: tabId }, { replace: false });
-  const closeEditor = () => setSearchParams({}, { replace: false });
+  const openTabInEditor = (
+    tabId: string,
+    options?: { readonly preserveViewedTrack?: boolean },
+  ) => {
+    if (!options?.preserveViewedTrack && activeTab?.id !== tabId) {
+      setViewedTrack(null);
+    }
+    setSearchParams({ tab: tabId }, { replace: false });
+  };
+  const closeEditor = () => {
+    setViewedTrack(null);
+    setSearchParams({}, { replace: false });
+  };
 
   const handleCreateTab = () => {
     const fresh = createBlankTabDocument(profile === 'advanced' ? t('tabs.newTab') : 'Untitled Riff', currentFolderId, 120, data.guitarTuning);
@@ -396,14 +429,22 @@ export default function TabBuilderPage() {
     setDropZoneKey(key);
   };
 
+  if (!isLoaded && editingTabId && !activeTab) {
+    return (
+      <div aria-busy="true" style={{ padding: 'var(--space-6)' }}>
+        {t('common.loading')}
+      </div>
+    );
+  }
+
   const openReader = (tab: string) => setSearchParams({ tab, view: 'read' });
   if (workingTab && searchParams.get('view') === 'read') {
     return <TabReader key={workingTab.id} doc={workingTab} onBack={() => guardAction(closeEditor)}
       onEdit={trackId => {
         if (trackId !== getActiveDocumentTrack(workingTab).id) {
-          updateDraftTab(cur => selectActiveTrack(cur, trackId));
+          selectDraftTrack(trackId);
         }
-        openTabInEditor(workingTab.id);
+        openTabInEditor(workingTab.id, { preserveViewedTrack: true });
       }} />;
   }
 
@@ -458,12 +499,14 @@ export default function TabBuilderPage() {
       }
     };
 
-    const handleAddTrack = () =>
+    const handleAddTrack = () => {
+      setViewedTrack(null);
       updateDraftTab((cur) =>
         addTrackToDocument(cur, '', activeTrackInstrument === 'bass' ? 'bass' : 'lead', {
           instrument: activeTrackInstrument,
         }),
       );
+    };
 
     const starLabel = workingTab.starred ? t('tabs.unstar') : t('tabs.star');
     const editorSheetActions: MobileSheetAction[] = [
@@ -704,7 +747,7 @@ export default function TabBuilderPage() {
           <TrackStrip
             tracks={docTracks}
             activeTrackId={activeTrack.id}
-            onSelectTrack={(trackId) => updateDraftTab((cur) => selectActiveTrack(cur, trackId))}
+            onSelectTrack={selectDraftTrack}
             onAddTrack={handleAddTrack}
             onRenameTrack={(trackId, name) =>
               updateDraftTab((cur) => updateTrackProps(cur, trackId, { name }))
@@ -721,9 +764,10 @@ export default function TabBuilderPage() {
                 return updateTrackProps(cur, trackId, { solo: !t?.solo });
               })
             }
-            onDeleteTrack={(trackId) =>
-              updateDraftTab((cur) => removeTrackFromDocument(cur, trackId))
-            }
+            onDeleteTrack={(trackId) => {
+              setViewedTrack(null);
+              updateDraftTab((cur) => removeTrackFromDocument(cur, trackId));
+            }}
           />
         )}
 

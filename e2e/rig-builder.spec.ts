@@ -76,11 +76,11 @@ test.describe('P0: Rig Builder — Functional & Visual Regression Suite', () => 
     const emptyHeight = Math.round((await catalogDialog.boundingBox())?.height ?? 0);
     expect(Math.abs(fullHeight - emptyHeight)).toBeLessThanOrEqual(2);
     await catalogSearch.fill('British');
-    await expect(catalogDialog.getByText(/British Crunch/i)).toBeVisible();
+    await expect(catalogDialog.getByText(/British Crunch/i).first()).toBeVisible();
     const singleHeight = Math.round((await catalogDialog.boundingBox())?.height ?? 0);
     expect(Math.abs(fullHeight - singleHeight)).toBeLessThanOrEqual(2);
     await catalogDialog.getByRole('button', { name: /Preview British Crunch/i }).click();
-    await catalogDialog.getByRole('button', { name: /Load British Crunch/i }).click();
+    await catalogDialog.getByRole('button', { name: /Load.*British Crunch/i }).click();
     await expect(catalogDialog).toBeHidden();
     await expect(page.locator('main input[type="text"]').first()).toHaveValue(/British Crunch/i);
 

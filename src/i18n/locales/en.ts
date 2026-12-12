@@ -1787,6 +1787,14 @@ export const en = {
   'study.icon.graphic_eq': "Rhythm equalizer",
   'fretboard.guitarAria': "Interactive guitar fretboard",
   'fretboard.bassAria': "Interactive bass fretboard",
+  'rig.unsavedTitle': "Unsaved rig changes",
+  'rig.unsavedMessage': "You have unsaved rig or recording changes. Save or discard them before leaving?",
+  'exercises.classicOnlyNotice': "“{name}” is a Classic mode exercise and is hidden in Advanced mode.",
+  'exercises.advancedOnlyNotice': "“{name}” is an Advanced mode study. Switch to Advanced mode to open it.",
+  'workouts.wrongWorkspaceTitle': "Routine belongs to another workspace",
+  'workouts.wrongWorkspaceBody': "“{name}” belongs to the {workspace} workspace. Switch workspaces to edit or run it.",
+  'session.classicSongTitle': "Classic mode song chart",
+  'session.classicSongBody': "“{title}” is a Classic mode song chart. Switch to Classic mode to practice it.",
 } as const;
 
 export type TranslationKey = keyof typeof en;

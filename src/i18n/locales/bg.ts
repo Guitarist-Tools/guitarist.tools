@@ -1782,4 +1782,12 @@ export const bg: TranslationDictionary = {
   'study.icon.graphic_eq': "Ритмичен еквалайзер",
   'fretboard.guitarAria': "Интерактивен китарен гриф",
   'fretboard.bassAria': "Интерактивен бас гриф",
+  'rig.unsavedTitle': "Незапазени промени по рига",
+  'rig.unsavedMessage': "Имате незапазени промени по рига или записа. Запазете или отхвърлете преди напускане?",
+  'exercises.classicOnlyNotice': "„{name}“ е упражнение за Класически режим и е скрито в Разширен режим.",
+  'exercises.advancedOnlyNotice': "„{name}“ е етюд за Разширен режим. Превключете към Разширен режим, за да го отворите.",
+  'workouts.wrongWorkspaceTitle': "Програмата е в друго работно пространство",
+  'workouts.wrongWorkspaceBody': "„{name}“ принадлежи към работно пространство {workspace}. Превключете, за да я редактирате или стартирате.",
+  'session.classicSongTitle': "Песен за Класически режим",
+  'session.classicSongBody': "„{title}“ е партитура за Класически режим. Превключете към Класически режим, за да я упражнявате.",
 };

@@ -77,6 +77,13 @@ const MOBILE_PRIMARY_TABS: readonly NavItem[] = [
   { to: '/tabs', labelKey: 'nav.tabs', icon: 'queue_music' },
 ];
 
+const MOBILE_PRIMARY_TABS_WEB: readonly NavItem[] = [
+  { to: '/', labelKey: 'nav.today', icon: 'play_circle', end: true },
+  { to: '/exercises', labelKey: 'nav.exercises', icon: 'graphic_eq' },
+  { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
+  { to: '/tabs', labelKey: 'nav.tabs', icon: 'queue_music' },
+];
+
 const MOBILE_MORE_LINKS: readonly NavItem[] = [
   { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
   { to: SCALE_EXPLORER_NAV_TO, labelKey: 'nav.scaleExplorer', icon: 'piano' },
@@ -85,6 +92,11 @@ const MOBILE_MORE_LINKS: readonly NavItem[] = [
   { to: '/workouts', labelKey: 'nav.builder', icon: 'tune' },
   { to: '/statistics', labelKey: 'nav.statistics', icon: 'bar_chart' },
   { to: '/settings', labelKey: 'nav.settings', icon: 'settings' },
+];
+
+const MOBILE_MORE_LINKS_WEB: readonly NavItem[] = [
+  { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album', desktopOnly: true },
+  ...MOBILE_MORE_LINKS.slice(1),
 ];
 
 const MOBILE_AI_JAM_LINK: NavItem = {
@@ -180,6 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const experimentalAiJam = data.experimentalAiJam === true;
   const showAiJamNav = !isMobileNativeApp && experimentalAiJam;
+  const isWebOnlyMode = !isDesktopApp && !isMobileNativeApp;
 
   const immersiveContextValue = useMemo(
     () => ({ setImmersive: setMobileImmersive }),
@@ -194,13 +207,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     [showAiJamNav],
   );
 
-  const mobileMoreLinks = useMemo<readonly NavItem[]>(
-    () =>
-      showAiJamNav
-        ? [...MOBILE_MORE_LINKS.slice(0, 4), MOBILE_AI_JAM_LINK, ...MOBILE_MORE_LINKS.slice(4)]
-        : MOBILE_MORE_LINKS,
-    [showAiJamNav],
-  );
+  const mobilePrimaryTabs = isWebOnlyMode ? MOBILE_PRIMARY_TABS_WEB : MOBILE_PRIMARY_TABS;
+  const mobileMoreLinks = useMemo<readonly NavItem[]>(() => {
+    const base = isWebOnlyMode ? MOBILE_MORE_LINKS_WEB : MOBILE_MORE_LINKS;
+    return showAiJamNav
+      ? [...base.slice(0, 4), MOBILE_AI_JAM_LINK, ...base.slice(4)]
+      : base;
+  }, [isWebOnlyMode, showAiJamNav]);
 
   const sidebarToggleLabel = t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar');
   const isFretboardScreen = location.pathname === '/tools' || location.pathname === SCALE_EXPLORER_NAV_TO;
@@ -291,6 +304,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       return {
         id: item.to,
         label: t(item.labelKey),
+        badge: item.desktopOnly && isWebOnlyMode ? t('common.desktop') : undefined,
         icon: item.icon,
         active: isActive,
         ariaCurrent: isActive ? ('page' as const) : undefined,
@@ -510,7 +524,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <nav className={styles.mobileBar} aria-label="Mobile">
-        {MOBILE_PRIMARY_TABS.map((item) => (
+        {mobilePrimaryTabs.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

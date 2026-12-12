@@ -1766,4 +1766,12 @@ export const hi: TranslationDictionary = {
   'study.icon.graphic_eq': "लय इक्वलाइज़र",
   'fretboard.guitarAria': "इंटरैक्टिव गिटार फ़्रेटबोर्ड",
   'fretboard.bassAria': "इंटरैक्टिव बास फ़्रेटबोर्ड",
+  'rig.unsavedTitle': "असहेजे गए रिग बदलाव",
+  'rig.unsavedMessage': "आपके पास सहेजे न गए रिग या रिकॉर्डिंग बदलाव हैं। छोड़ने से पहले सहेजें या हटाएं?",
+  'exercises.classicOnlyNotice': "“{name}” क्लासिक मोड का अभ्यास है और एडवांस्ड मोड में छिपा है।",
+  'exercises.advancedOnlyNotice': "“{name}” एडवांस्ड मोड अध्ययन है। इसे खोलने के लिए एडवांस्ड मोड पर स्विच करें।",
+  'workouts.wrongWorkspaceTitle': "रूटीन दूसरे कार्यक्षेत्र में है",
+  'workouts.wrongWorkspaceBody': "“{name}” {workspace} कार्यक्षेत्र का है। इसे संपादित करने या चलाने के लिए कार्यक्षेत्र बदलें।",
+  'session.classicSongTitle': "क्लासिक मोड गीत चार्ट",
+  'session.classicSongBody': "“{title}” क्लासिक मोड का गीत चार्ट है। अभ्यास के लिए क्लासिक मोड पर स्विच करें।",
 };

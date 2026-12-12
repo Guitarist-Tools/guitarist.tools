@@ -65,6 +65,7 @@ export function MobileSongsStudio({
     recordingEnabled && searchParams.get('view') === 'recordings' ? 'recordings' : 'songs';
   const selectStudioTab = (next: 'songs' | 'recordings') => {
     const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('song');
     if (next === 'recordings') {
       nextParams.set('view', 'recordings');
     } else {
@@ -92,7 +93,20 @@ export function MobileSongsStudio({
   const [recordings, setRecordings] = useState<RecordingTake[]>([]);
   const [syncStatus, setSyncStatus] = useState<DeviceSyncStatus | null>(null);
   const [jobs, setJobs] = useState<TrackJobRecord[]>(() => (previewJobs ? [...previewJobs] : []));
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(() => searchParams.get('song'));
+  const selectedJobId = searchParams.get('song');
+  const selectSongId = useCallback(
+    (jobId: string | null) => {
+      const nextParams = new URLSearchParams(searchParams);
+      if (jobId) {
+        nextParams.set('song', jobId);
+        nextParams.delete('view');
+      } else {
+        nextParams.delete('song');
+      }
+      setSearchParams(nextParams, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
   const [rigPickerOpen, setRigPickerOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<TrackJobRecord | null>(null);
@@ -110,6 +124,14 @@ export function MobileSongsStudio({
   const apiBaseUrl = previewApiBaseUrl ?? syncStatus?.syncedTracksApiUrl ?? null;
   const selectedJob = jobs.find((j) => j.id === selectedJobId) ?? null;
   const takesBySongId = useMemo(() => countTakesBySongId(recordings), [recordings]);
+
+  useEffect(() => {
+    if (loading || !selectedJobId) return;
+    if (selectedJob && apiBaseUrl) return;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('song');
+    setSearchParams(nextParams, { replace: true });
+  }, [apiBaseUrl, loading, searchParams, selectedJob, selectedJobId, setSearchParams]);
 
   useEffect(() => {
     if (!recordingEnabled) return;
@@ -190,7 +212,7 @@ export function MobileSongsStudio({
     const target = pendingDelete;
     const meta = getTrackDisplayMetadata(target);
     setPendingDelete(null);
-    if (selectedJobId === target.id) setSelectedJobId(null);
+    if (selectedJobId === target.id) selectSongId(null);
     try {
       if (!previewJobs) {
         await deleteSyncedSong(target.id);
@@ -229,6 +251,17 @@ export function MobileSongsStudio({
     </ModalDialog>
   );
 
+  if (selectedJobId && loading && !selectedJob) {
+    return (
+      <div className={styles.page}>
+        <PageHeader title={t('nav.songs')} subtitle={t('songs.mobileSubtitle')} />
+        <p role="status" aria-busy="true" className={styles.emptyHint}>
+          {t('common.loading')}
+        </p>
+      </div>
+    );
+  }
+
   if (selectedJob && apiBaseUrl) {
     return (
       <>
@@ -236,9 +269,8 @@ export function MobileSongsStudio({
           key={selectedJob.id}
           apiBaseUrl={apiBaseUrl}
           job={selectedJob}
-          onBackToLibrary={() => setSelectedJobId(null)}
+          onBackToLibrary={() => selectSongId(null)}
           onOpenRecordings={(_songId, songTitle) => {
-            setSelectedJobId(null);
             const next = new URLSearchParams(searchParams);
             next.delete('song');
             next.set('view', 'recordings');
@@ -382,7 +414,7 @@ export function MobileSongsStudio({
                 <button
                   type="button"
                   className={styles.songOpenBtn}
-                  onClick={() => setSelectedJobId(job.id)}
+                  onClick={() => selectSongId(job.id)}
                 >
                   <TrackArtwork
                     apiBaseUrl={apiBaseUrl}

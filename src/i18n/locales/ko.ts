@@ -1766,4 +1766,12 @@ export const ko: TranslationDictionary = {
   'study.icon.graphic_eq': "리듬 이퀄라이저",
   'fretboard.guitarAria': "인터랙티브 기타 지판",
   'fretboard.bassAria': "인터랙티브 베이스 지판",
+  'rig.unsavedTitle': "저장되지 않은 릭 변경 사항",
+  'rig.unsavedMessage': "저장되지 않은 릭 또는 녹음 변경 사항이 있습니다. 나가기 전에 저장하거나 버릴까요?",
+  'exercises.classicOnlyNotice': "“{name}”은(는) 클래식 모드 연습이며 고급 모드에서는 숨겨집니다.",
+  'exercises.advancedOnlyNotice': "“{name}”은(는) 고급 모드 스터디입니다. 열려면 고급 모드로 전환하세요.",
+  'workouts.wrongWorkspaceTitle': "다른 작업 공간의 루틴",
+  'workouts.wrongWorkspaceBody': "“{name}”은(는) {workspace} 작업 공간에 있습니다. 편집하거나 실행하려면 작업 공간을 전환하세요.",
+  'session.classicSongTitle': "클래식 모드 곡 차트",
+  'session.classicSongBody': "“{title}”은(는) 클래식 모드 곡 차트입니다. 연습하려면 클래식 모드로 전환하세요.",
 };

@@ -14,6 +14,7 @@ import { generateHorizontalDrill } from '../../domain/bassHorizontal';
 import { NOTES, SCALE_DEFINITIONS } from '../../domain/music';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
 import { useI18n } from '../../i18n/useI18n';
+import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { BassExerciseControls } from '../exercises/BassExerciseFields';
 import { useBassExerciseOptions } from './useBassExerciseOptions';
@@ -28,6 +29,7 @@ export interface BassDrillPanelProps {
   readonly settings?: BassExerciseSettings;
   readonly bpm?: number;
   readonly workoutContext?: WorkoutContext;
+  readonly leftHanded?: boolean;
 }
 
 interface BassSessionCounters {
@@ -89,8 +91,16 @@ function buildCueWindowIndices(total: number, focusIndex: number): number[] {
  * Features live 20 Hz-capable pitch tracking, Karplus-Strong bass pluck previews, focused
  * position overlays, a compact teleprompter cue strip for long neck drills, and full Statistics telemetry.
  */
-export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDrillPanelProps) {
+export function BassDrillPanel({
+  mode,
+  settings,
+  bpm,
+  workoutContext,
+  leftHanded: leftHandedProp,
+}: BassDrillPanelProps) {
   const { t } = useI18n();
+  const { data } = usePractice();
+  const leftHanded = leftHandedProp ?? data.leftHandedMode === true;
   const exerciseType = resolveBassExerciseType(mode);
   const [value, setValue] = useState(() => settings ?? defaultBassExerciseSettings(exerciseType));
   const [take, setTake] = useState(0);
@@ -453,19 +463,25 @@ export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDril
 
   const visibleFrets = Math.max(1, endFret - startFret);
   const stringCount = bassTuning.stringCount;
-  const padLeft = 56;
-  const padRight = 24;
+  const padLabel = 56;
+  const padEdge = 24;
+  const padLeft = leftHanded ? padEdge : padLabel;
+  const padRight = leftHanded ? padLabel : padEdge;
   const padTop = mode === 'berklee' ? 34 : 28;
   const padBottom = 26;
   const fretWidth = visibleFrets > 16 ? 42 : 54;
   const stringGap = stringCount >= 6 ? 26 : 32;
   const svgWidth = padLeft + visibleFrets * fretWidth + padRight;
   const svgHeight = padTop + (stringCount - 1) * stringGap + padBottom;
+  const boardLeft = padLeft;
+  const boardRight = svgWidth - padRight;
+  const nutX = leftHanded ? boardRight : boardLeft;
+  const stringLabelX = leftHanded ? svgWidth - 16 : 16;
 
   const fretToX = (fret: number) => {
-    if (fret === 0 && startFret === 0) return padLeft - 18;
+    if (fret === 0 && startFret === 0) return leftHanded ? boardRight + 18 : boardLeft - 18;
     const rel = fret - startFret;
-    return padLeft + (rel - 0.5) * fretWidth;
+    return leftHanded ? boardRight - (rel - 0.5) * fretWidth : boardLeft + (rel - 0.5) * fretWidth;
   };
   const stringToY = (sIdx: number) => padTop + sIdx * stringGap;
 
@@ -613,13 +629,18 @@ export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDril
             className={styles.fretboardSvg}
             viewBox={`0 0 ${svgWidth} ${svgHeight}`}
             role="group"
+            data-left-handed={leftHanded || undefined}
             aria-label={`${rootName} ${isScaleNeckMode ? modeTitle : activeSpec.name} ${bassTuning.stringCount}-string bass fretboard`}
           >
             {/* Active Berklee 4-fret hand-position highlight box */}
             {activeBerkleeWindow && (
               <g aria-hidden="true">
                 <rect
-                  x={padLeft + (activeBerkleeWindow.anchorFret - startFret - 1) * fretWidth + 3}
+                  x={
+                    (leftHanded
+                      ? boardRight - (activeBerkleeWindow.endFret - startFret) * fretWidth
+                      : boardLeft + (activeBerkleeWindow.anchorFret - startFret - 1) * fretWidth) + 3
+                  }
                   y={padTop - 12}
                   width={
                     (activeBerkleeWindow.endFret - activeBerkleeWindow.anchorFret + 1) * fretWidth - 6
@@ -632,11 +653,17 @@ export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDril
                 />
                 <text
                   x={
-                    padLeft +
-                    ((activeBerkleeWindow.anchorFret + activeBerkleeWindow.endFret) / 2 -
-                      startFret -
-                      0.5) *
-                      fretWidth
+                    leftHanded
+                      ? boardRight -
+                        ((activeBerkleeWindow.anchorFret + activeBerkleeWindow.endFret) / 2 -
+                          startFret -
+                          0.5) *
+                          fretWidth
+                      : boardLeft +
+                        ((activeBerkleeWindow.anchorFret + activeBerkleeWindow.endFret) / 2 -
+                          startFret -
+                          0.5) *
+                          fretWidth
                   }
                   y={14}
                   textAnchor="middle"
@@ -651,21 +678,22 @@ export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDril
               </g>
             )}
 
-            {/* Nut or left fret boundary */}
+            {/* Nut or fret boundary (left in standard mode, right in left-handed mode) */}
             <line
-              x1={padLeft}
+              x1={nutX}
               y1={padTop - 8}
-              x2={padLeft}
+              x2={nutX}
               y2={svgHeight - padBottom + 8}
               stroke={startFret === 0 ? 'var(--fretboard-nut)' : 'var(--fretboard-wire)'}
               strokeWidth={startFret === 0 ? 4 : 1.5}
+              data-fretboard-nut={startFret === 0 ? 'true' : undefined}
             />
 
             {/* Fret wires and fret numbers */}
             {Array.from({ length: visibleFrets }, (_, i) => {
               const fretNum = startFret + i + 1;
-              const x = padLeft + (i + 1) * fretWidth;
-              const centerX = x - fretWidth / 2;
+              const x = leftHanded ? boardRight - (i + 1) * fretWidth : boardLeft + (i + 1) * fretWidth;
+              const centerX = leftHanded ? x + fretWidth / 2 : x - fretWidth / 2;
               const midY = (padTop + (svgHeight - padBottom)) / 2;
               return (
                 <g key={fretNum}>
@@ -693,6 +721,7 @@ export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDril
                     fontSize={11}
                     fill="var(--text-secondary)"
                     className="mono-tabular"
+                    data-fret-num={fretNum}
                   >
                     {fretNum}
                   </text>
@@ -708,7 +737,7 @@ export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDril
               return (
                 <g key={`${sIdx}-${label}`}>
                   <text
-                    x={16}
+                    x={stringLabelX}
                     y={y + 4}
                     textAnchor="middle"
                     fontSize={12}
@@ -719,9 +748,9 @@ export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDril
                     {label}
                   </text>
                   <line
-                    x1={padLeft}
+                    x1={boardLeft}
                     y1={y}
-                    x2={svgWidth - padRight}
+                    x2={boardRight}
                     y2={y}
                     stroke={isHorizontalActive ? 'var(--accent-primary)' : 'var(--fretboard-string)'}
                     strokeWidth={isHorizontalActive ? gauge + 0.8 : gauge}

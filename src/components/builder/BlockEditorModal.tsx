@@ -1,8 +1,9 @@
 import { visibleTabLibrary } from '../../domain/studyTab';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { exerciseTab } from '../../domain/exerciseLibrary';
 import { EXERCISE_LABEL_KEYS } from '../../domain/exercisesCatalog';
 import { formatBlockSummary } from '../../domain/linkedWorkouts';
+import type { InstrumentFamily } from '../../domain/modes/types';
 import type { Subdivision, WorkoutBlock } from '../../domain/types';
 import {
   createDefaultWidgetConfig,
@@ -15,9 +16,9 @@ import {
 } from '../../domain/routineWidgets';
 import { parseAsciiTabToBars, recomputeBarsMidiForTuning, type TabBar } from '../../domain/tabModel';
 import {
-  DEFAULT_GUITAR_TUNING_CONFIG,
   formatTuningSummary,
   normalizeGuitarTuning,
+  resolveBlockTabTuning,
   type GuitarTuningConfig,
 } from '../../domain/tuning';
 import { exportTabDocumentToPdf } from '../../domain/pdf/exportTabPdf';
@@ -37,12 +38,15 @@ import { Button, ModalDialog } from '../ui/Primitives';
 import { showAppToast } from '../ui/AppToast';
 import { TabTuningControl } from '../tabs/TabTuningControl';
 import { TabBuilderEditor } from '../tabBuilder/TabBuilderEditor';
+import { NumericDraftInput } from './NumericDraftInput';
+import { commitNumericDraft } from './numericDraftUtils';
 import { WidgetConfigFields } from './WidgetConfigFields';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './BlockEditorModal.module.css';
 
 export interface BlockEditorModalProps {
   block: WorkoutBlock | null;
+  instrument?: InstrumentFamily;
   onClose: () => void;
   onSave: (updated: WorkoutBlock) => void;
 }
@@ -56,17 +60,6 @@ function initializeBlockBars(block: WorkoutBlock | null, tuning: GuitarTuningCon
   return [createEmptyBar(0, 4, 16), createEmptyBar(1, 4, 16)];
 }
 
-function resolveInitialBlockTuning(
-  block: WorkoutBlock | null,
-  globalTuning: GuitarTuningConfig,
-): GuitarTuningConfig {
-  if (block?.tabTuning) return normalizeGuitarTuning(block.tabTuning);
-  if ((block?.tabBars && block.tabBars.length > 0) || (block?.tab && block.tab.trim().length > 0)) {
-    return DEFAULT_GUITAR_TUNING_CONFIG;
-  }
-  return normalizeGuitarTuning(globalTuning);
-}
-
 function hasAnyNotes(bars: readonly TabBar[]): boolean {
   return bars.some((b) => b.columns.some((c) => c.notes.length > 0));
 }
@@ -75,10 +68,16 @@ function hasAnyNotes(bars: readonly TabBar[]): boolean {
  * Full configuration modal for an individual workout block — widget type & options,
  * duration, BPM, coaching cues, and optional Tab Builder tablature.
  */
-export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalProps) {
+export function BlockEditorModal({
+  block,
+  instrument,
+  onClose,
+  onSave,
+}: BlockEditorModalProps) {
   const { t } = useI18n();
   const { data } = usePractice();
   const mode = useWorkspaceMode();
+  const effectiveInstrument = instrument ?? mode.instrument.id;
   const [linked, setLinked] = useState(Boolean(block?.libraryExerciseId));
   const { library: allTabs, upsertTab } = useTabLibrary();
   const library = useMemo(() => visibleTabLibrary(allTabs, mode.profile.id), [allTabs, mode.profile.id]);
@@ -91,6 +90,8 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
   const [title, setTitle] = useState(block?.title ?? '');
   const [durationMin, setDurationMin] = useState(block?.durationMin ?? 10);
   const [defaultBpm, setDefaultBpm] = useState(block?.defaultBpm ?? 120);
+  const durationDraftRef = useRef<string | null>(null);
+  const bpmDraftRef = useRef<string | null>(null);
   const [subdivision, setSubdivision] = useState<Subdivision>(block?.subdivision ?? 2);
   const [widget, setWidget] = useState<ExerciseWidgetConfig>(() =>
     block ? resolveBlockWidget(block) : { type: 'timer' },
@@ -98,10 +99,13 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
   const [cuesText, setCuesText] = useState((block?.cues ?? []).join('\n'));
 
   const [tabTuning, setTabTuning] = useState<GuitarTuningConfig>(() =>
-    resolveInitialBlockTuning(block, data.guitarTuning),
+    resolveBlockTabTuning(block, data.guitarTuning, effectiveInstrument),
   );
   const [tabBars, setTabBars] = useState<TabBar[]>(() =>
-    initializeBlockBars(block, resolveInitialBlockTuning(block, data.guitarTuning)),
+    initializeBlockBars(
+      block,
+      resolveBlockTabTuning(block, data.guitarTuning, effectiveInstrument),
+    ),
   );
   const [linkedTabId, setLinkedTabId] = useState<string>(block?.tabId ?? '');
   const [tabSourceBpm, setTabSourceBpm] = useState(block?.tabSourceBpm);
@@ -136,7 +140,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
     if (!tabId) return;
     const found = library.tabs.find((t) => t.id === tabId);
     if (!found) return;
-    setTabTuning(normalizeGuitarTuning(found.tuning));
+    setTabTuning(normalizeGuitarTuning(found.tuning, effectiveInstrument));
     setTabBars(found.bars);
     setTabCapo(found.capo);
     setDefaultBpm(found.bpm);
@@ -175,7 +179,19 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       .map((line) => line.trim())
       .filter(Boolean);
     const hasTab = hasAnyNotes(tabBars) || (tabSourceBpm !== undefined && tabBars.length > 0);
-    const clampedBpm = Math.max(minBpm, Math.min(maxBpm, defaultBpm));
+    const clampedBpm = commitNumericDraft(
+      bpmDraftRef.current ?? String(defaultBpm),
+      120,
+      minBpm,
+      maxBpm,
+    );
+    const clampedDuration = commitNumericDraft(
+      durationDraftRef.current ?? String(durationMin),
+      10,
+      1,
+      90,
+      true,
+    );
     const savedTitle = title.trim() || block.title;
     let normalizedWidget = widget;
     if (widget.type === 'gallop') normalizedWidget = { ...widget, bpm: clampedBpm };
@@ -197,7 +213,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       title: savedTitle,
       subtitle: normalizedWidget.type === 'exercise' || normalizedWidget.type === 'study' ? cues.join('\n') : block.subtitle,
       category: WIDGET_META_MAP[normalizedWidget.type].defaultCategory,
-      durationMin: Math.max(1, Math.min(90, durationMin)),
+      durationMin: clampedDuration,
       defaultBpm: clampedBpm,
       subdivision,
       mode: normalizedWidget.type === 'caged' ? 'caged-stepper' : 'timer',
@@ -293,25 +309,32 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       <div className={linked || widget.type === 'study' ? styles.gridTwo : styles.gridThree}>
         <label className={styles.field}>
           <span>{t('builder.duration')}</span>
-          <input
-            type="number"
+          <NumericDraftInput
+            value={durationMin}
             min={1}
             max={90}
-            step="any"
-            value={durationMin}
-            onChange={(e) => setDurationMin(Number(e.target.value) || 10)}
+            fallback={10}
+            allowDecimal
+            ariaLabel={t('builder.duration')}
+            onCommit={setDurationMin}
+            onDraftChange={(next) => {
+              durationDraftRef.current = next;
+            }}
           />
         </label>
 
         <label className={styles.field}>
           <span>{t('builder.tempo')}</span>
-          <input
-            type="number"
+          <NumericDraftInput
+            value={defaultBpm}
             min={minBpm}
             max={maxBpm}
-            step="any"
-            value={defaultBpm}
-            onChange={(e) => setDefaultBpm(Number(e.target.value) || 120)}
+            fallback={120}
+            ariaLabel={t('builder.tempo')}
+            onCommit={setDefaultBpm}
+            onDraftChange={(next) => {
+              bpmDraftRef.current = next;
+            }}
           />
         </label>
 

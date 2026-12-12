@@ -1,6 +1,9 @@
 import type { TranslationDictionary } from './en';
 
 export const ru: TranslationDictionary = {
+  'tabs.mixed': "Смешанные",
+  'tabs.meterTooDense': "Для этих ритмов нужна более мелкая сетка, чем поддерживает редактор. Изменений нет.",
+  'tabs.meterConflict': "Перед сменой размера проверьте совместимость ритмов и длину дорожек. Изменений нет.",
   'study.new': "Новое упражнение",
   'study.template': "Шаблон",
   'study.blank': "С нуля",

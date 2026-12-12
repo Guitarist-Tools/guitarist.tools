@@ -1,6 +1,9 @@
 import type { TranslationDictionary } from './en';
 
 export const zh: TranslationDictionary = {
+  'tabs.mixed': "混合",
+  'tabs.meterTooDense': "这些节奏需要更精细的网格，超出了编辑器支持的范围。未做更改。",
+  'tabs.meterConflict': "更改拍号前，请检查节奏或音轨长度是否冲突。未做更改。",
   'study.new': "新建练习",
   'study.template': "模板",
   'study.blank': "空白",

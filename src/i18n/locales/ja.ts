@@ -1,6 +1,9 @@
 import type { TranslationDictionary } from './en';
 
 export const ja: TranslationDictionary = {
+  'tabs.mixed': "混在",
+  'tabs.meterTooDense': "このリズムにはエディターで扱える範囲より細かいグリッドが必要です。変更はありません。",
+  'tabs.meterConflict': "拍子を変える前に、リズムやトラックの長さに矛盾がないか確認してください。変更はありません。",
   'study.new': "新しい練習",
   'study.template': "テンプレート",
   'study.blank': "空白",

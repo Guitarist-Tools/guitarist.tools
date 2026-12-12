@@ -1,6 +1,9 @@
 import type { TranslationDictionary } from './en';
 
 export const hi: TranslationDictionary = {
+  'tabs.mixed': "मिश्रित",
+  'tabs.meterTooDense': "इन लयों के लिए संपादक की सीमा से अधिक बारीक ग्रिड चाहिए। कोई बदलाव नहीं हुआ।",
+  'tabs.meterConflict': "ताल चिह्न बदलने से पहले लय और ट्रैक की लंबाई में अंतर जाँचें। कोई बदलाव नहीं हुआ।",
   'study.new': "नया अभ्यास",
   'study.template': "टेम्पलेट",
   'study.blank': "खाली",

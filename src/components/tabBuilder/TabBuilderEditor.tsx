@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   getEffectiveBpmAtBar,
   type BendStyle,
@@ -11,6 +11,7 @@ import {
   type RoadmapMarker,
   type SlideKind,
   type TabBar,
+  type TabBeatType,
   type TremoloPickSpeed,
   type TripletFeel,
   type TupletDivision,
@@ -26,7 +27,6 @@ import {
 } from '../../domain/speedRamp';
 import { TabMatchSession, type NoteMatchStatus } from '../../domain/tabMatcher';
 import {
-  arrangeBarsToTimeSignature,
   autoFixArticulations,
   completeAndReduceBars,
   fixAllSafeIssues,
@@ -68,6 +68,7 @@ import {
   updateMeasureMeta,
   type NoteDurationId,
   type TabCursor,
+  type TabEditorTrack,
   type TabSelectionRange,
   type TabStepPos,
   type TabTechniqueId,
@@ -127,7 +128,9 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
-import { showAppToast } from '../ui/AppToast';
+import { dismissAppToast, showAppToast } from '../ui/AppToast';
+import { rebarScore, selectionMeter } from '../../domain/tabMeter';
+import { useI18n } from '../../i18n/useI18n';
 import { PedalboardModal } from '../tabs/PedalboardModal';
 import { BarContextMenu, type BarContextMenuState } from './BarContextMenu';
 import { TabBuilderToolbar, type TabSectionAnchor } from './TabBuilderToolbar';
@@ -164,7 +167,7 @@ export interface TabBuilderEditorProps {
   };
   bars: TabBar[];
   backingTracks?: BackingTabTrack[];
-  allTracks?: readonly { readonly name: string; readonly bars: readonly TabBar[] }[];
+  allTracks?: readonly TabEditorTrack[];
   activeTrackInstrument?: InstrumentFamily;
   activeTrackMuted?: boolean;
   capo?: number;
@@ -172,7 +175,7 @@ export interface TabBuilderEditorProps {
   bpm: number;
   tuning?: GuitarTuningConfig;
   compact?: boolean | 'study';
-  onChangeBars: (nextBars: TabBar[]) => void;
+  onChangeBars: (nextBars: TabBar[], score?: ReadonlyMap<string, TabBar[]>) => void;
   onChangeBpm: (nextBpm: number) => void;
   onChangeCapo?: (capo: number) => void;
   onChangeAutoLetRing?: (enabled: boolean) => void;
@@ -186,7 +189,29 @@ const DIGIT_BUFFER_MS = 480;
  * composition, zero-lag drag range selection for batch edits (durations, palm mute, techniques),
  * custom bar labels, undo/redo, and real 48 kHz dry DI + dual-mono stereo NAM playback.
  */
-export function TabBuilderEditor({
+export function TabBuilderEditor(props: TabBuilderEditorProps) {
+  // Switching parts resets the instrument, cursor and audio, but keeps the score history.
+  const history = useScoreHistory();
+  return <TrackEditor key={props.tabMeta?.trackId} {...props} history={history} />;
+}
+
+interface ScoreSnapshot {
+  bars: TabBar[];
+  score?: ReadonlyMap<string, TabBar[]>;
+  trackId?: string;
+  cursor: TabCursor;
+  selection: TabSelectionRange | null;
+}
+
+function useScoreHistory() {
+  return {
+    undo: useState<ScoreSnapshot[]>([]),
+    redo: useState<ScoreSnapshot[]>([]),
+  };
+}
+
+function TrackEditor({
+  history,
   compact,
   tabMeta,
   bars,
@@ -202,7 +227,8 @@ export function TabBuilderEditor({
   onChangeBpm,
   onChangeCapo,
   onChangeAutoLetRing,
-}: TabBuilderEditorProps) {
+}: TabBuilderEditorProps & { history: ReturnType<typeof useScoreHistory> }) {
+  const { t } = useI18n();
   const [localCapo, setLocalCapo] = useState(0);
   const [localAutoLetRing, setLocalAutoLetRing] = useState(false);
   const effectiveCapo = capoProp ?? localCapo;
@@ -328,8 +354,9 @@ export function TabBuilderEditor({
   }>({ state: 'idle' });
   const [statusMessage, setStatusMessage] = useState('');
 
-  const [undoStack, setUndoStack] = useState<TabBar[][]>([]);
-  const [redoStack, setRedoStack] = useState<TabBar[][]>([]);
+  const [undoStack, setUndoStack] = history.undo;
+  const [redoStack, setRedoStack] = history.redo;
+  const deletion = useRef<{ bars: TabBar[]; index: number } | null>(null);
   const digitBufRef = useRef<{ digit: number; atMs: number; key: string } | null>(null);
 
   const safeBarIdx = Math.max(0, Math.min(bars.length - 1, cursor.barIndex));
@@ -549,33 +576,61 @@ export function TabBuilderEditor({
     }
   }, [activeLoopRange, isPlaying, loopEnabled]);
 
+  const snapshot = useCallback((): ScoreSnapshot => ({
+    bars,
+    score: allTracks && new Map(allTracks.map(track => [track.id, track.bars])),
+    trackId: tabMeta?.trackId,
+    cursor: safeCursor,
+    selection: safeSelection,
+  }), [allTracks, bars, safeCursor, safeSelection, tabMeta?.trackId]);
+
   const commitBars = useCallback(
-    (nextBars: TabBar[], announcement?: string) => {
-      setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), bars]);
+    (nextBars: TabBar[], announcement?: string, score?: ReadonlyMap<string, TabBar[]>) => {
+      setUndoStack(prev => [...prev.slice(-(MAX_HISTORY - 1)), snapshot()]);
       setRedoStack([]);
-      onChangeBars(nextBars);
+      onChangeBars(nextBars, score);
       if (announcement) setStatusMessage(announcement);
     },
-    [bars, onChangeBars],
+    [onChangeBars, setRedoStack, setUndoStack, snapshot],
   );
 
-  const handleUndo = useCallback(() => {
-    if (undoStack.length === 0) return;
-    const prev = undoStack[undoStack.length - 1]!;
-    setUndoStack((s) => s.slice(0, -1));
-    setRedoStack((r) => [...r.slice(-(MAX_HISTORY - 1)), bars]);
-    onChangeBars(prev);
-    setStatusMessage('Undid last change');
-  }, [bars, onChangeBars, undoStack]);
+  const moveInHistory = useCallback((redo: boolean) => {
+    const [source, setSource] = redo ? history.redo : history.undo;
+    const [, setTarget] = redo ? history.undo : history.redo;
+    const target = source.at(-1);
+    if (!target) return;
+    setSource(prev => prev.slice(0, -1));
+    setTarget(prev => [...prev.slice(-(MAX_HISTORY - 1)), snapshot()]);
+    const sameTrack = target.trackId === tabMeta?.trackId;
+    const next = target.score?.get(tabMeta?.trackId ?? '') ?? target.bars;
+    if (isPlaying) {
+      engineRef.current?.stop();
+      setIsPlaying(false);
+      setCountInStatus(null);
+    }
+    onChangeBars(next, target.score);
+    if (sameTrack) setCursor(target.cursor);
+    setSelection(sameTrack ? target.selection : null);
+    shiftAnchorRef.current = null;
+    setStatusMessage(redo ? 'Redid change' : 'Undid last change');
+  }, [history, isPlaying, onChangeBars, snapshot, tabMeta?.trackId]);
 
-  const handleRedo = useCallback(() => {
-    if (redoStack.length === 0) return;
-    const next = redoStack[redoStack.length - 1]!;
-    setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((s) => [...s.slice(-(MAX_HISTORY - 1)), bars]);
-    onChangeBars(next);
-    setStatusMessage('Redid change');
-  }, [bars, onChangeBars, redoStack]);
+  const handleUndo = useCallback(() => moveInHistory(false), [moveInHistory]);
+  const handleRedo = useCallback(() => moveInHistory(true), [moveInHistory]);
+
+  // Expire the action when its revision is superseded, including a meter change.
+  const undoDeletion = useEffectEvent(handleUndo);
+  useEffect(() => {
+    const pending = deletion.current;
+    if (!pending || pending.bars !== bars) return;
+    deletion.current = null;
+    const id = showAppToast({
+      tone: 'info',
+      message: `Deleted bar ${pending.index + 1}`,
+      action: { label: 'Undo', onClick: () => undoDeletion() },
+    });
+    return () => dismissAppToast(id);
+  }, [bars]);
 
   const handleTogglePlay = useCallback(() => {
     const engine = engineRef.current;
@@ -636,8 +691,8 @@ export function TabBuilderEditor({
 
   const handleDeleteBarAt = useCallback(
     (barIndex: number) => {
-      const previousBars = bars;
       const next = deleteMeasure(bars, barIndex);
+      deletion.current = { bars: next, index: barIndex };
       commitBars(next, `Deleted bar ${barIndex + 1}`);
       setSelection(null);
       setCursor((c) => ({
@@ -645,19 +700,8 @@ export function TabBuilderEditor({
         barIndex: Math.max(0, Math.min(next.length - 1, barIndex >= next.length ? next.length - 1 : barIndex)),
         stepInBar: 0,
       }));
-      showAppToast({
-        tone: 'info',
-        message: `Deleted bar ${barIndex + 1}`,
-        action: {
-          label: 'Undo',
-          onClick: () => {
-            onChangeBars(previousBars);
-            setStatusMessage('Restored deleted bar');
-          },
-        },
-      });
     },
-    [bars, commitBars, onChangeBars],
+    [bars, commitBars],
   );
 
   const handleCopyBarAt = useCallback(
@@ -1275,10 +1319,44 @@ export function TabBuilderEditor({
     [bars, commitBars, safeCursor.barIndex],
   );
 
+  const wholeScore = useMemo(() => ({
+    startBar: 0,
+    endBar: Math.max(bars.length, ...(allTracks?.map(track => track.bars.length) ?? [])) - 1,
+  }), [allTracks, bars.length]);
+  const meterRange = useMemo(() =>
+    safeSelection?.startBar === 0 && safeSelection.startStep === 0 &&
+      safeSelection.endBar === bars.length - 1 && safeSelection.endStep === bars.at(-1)!.stepsPerBar - 1
+      ? wholeScore
+      : safeSelection ?? { startBar: safeBarIdx, endBar: safeBarIdx },
+  [bars, safeBarIdx, safeSelection, wholeScore]);
+  const activeMeter = selectionMeter(bars, meterRange);
+  const mixed = allTracks?.some(track => selectionMeter(track.bars, meterRange) !== activeMeter);
+
+  const changeMeter = useCallback((beats: number, beatType: TabBeatType, repair = false) => {
+    const range = repair && !safeSelection ? wholeScore : meterRange;
+    const result = rebarScore(allTracks?.map(track => track.bars) ?? [bars], range, { beats, beatType }, repair);
+    if (!result.ok) {
+      showAppToast({ tone: 'danger', message: t(result.reason) });
+      return;
+    }
+    const score = allTracks && new Map(allTracks.map((track, index) => [track.id, result.tracks[index]!]));
+    const next = score?.get(tabMeta?.trackId ?? '') ?? result.tracks[0]!;
+    const { startBar } = range;
+    const endBar = result.endBar;
+    if (isPlaying) handleStop();
+    commitBars(next, `Set time signature ${beats}/${beatType}`, score);
+    setSelection(safeSelection ? { startBar, startStep: 0, endBar, endStep: next[endBar]!.stepsPerBar - 1 } : null);
+    setCursor(current => ({ ...current, barIndex: startBar, stepInBar: 0 }));
+    setPlayCursor({ bar: startBar, step: 0 });
+    shiftAnchorRef.current = null;
+    digitBufRef.current = null;
+    if (autoAdvanceTimerRef.current !== null) window.clearTimeout(autoAdvanceTimerRef.current);
+  }, [allTracks, bars, commitBars, handleStop, isPlaying, meterRange, safeSelection, t, tabMeta?.trackId, wholeScore]);
+
   const handleBarArranger = useCallback(() => {
-    commitBars(arrangeBarsToTimeSignature(bars, safeSelection), 'Arranged bars to time signature');
-    showAppToast({ tone: 'success', message: 'Reflowed notes across barlines cleanly' });
-  }, [bars, commitBars, safeSelection]);
+    const first = bars[safeSelection?.startBar ?? 0];
+    if (first) changeMeter(first.beats ?? 4, first.beatType ?? 4, true);
+  }, [bars, changeMeter, safeSelection]);
 
   const handleCompleteReduceBars = useCallback(() => {
     commitBars(completeAndReduceBars(bars), 'Completed & reduced bars');
@@ -2021,12 +2099,8 @@ export function TabBuilderEditor({
         onResetSpeedRamp={handleResetSpeedRamp}
         onChangeVolume={setVolume}
         onJumpToSection={handleJumpToSection}
-        onChangeTimeSig={(beats, beatType) =>
-          commitBars(
-            updateMeasureMeta(bars, safeCursor.barIndex, { beats, beatType }),
-            `Set time signature ${beats}/${beatType}`,
-          )
-        }
+        timeSignature={mixed ? '' : activeMeter}
+        onChangeTimeSig={changeMeter}
         onOpenPedalboard={() => setPedalboardOpen(true)}
         onSelectDuration={handleSelectDuration}
         onToggleDotted={handleToggleDotted}

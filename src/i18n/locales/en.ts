@@ -5,6 +5,9 @@
  */
 export const en = {
   // Common actions & labels
+  'tabs.mixed': "Mixed",
+  'tabs.meterTooDense': "These rhythms need a finer grid than the editor supports. Nothing changed.",
+  'tabs.meterConflict': "Check for conflicting rhythms or track lengths before changing the time signature. Nothing changed.",
   'study.new': "New exercise",
   'study.template': "Template",
   'study.blank': "Blank",

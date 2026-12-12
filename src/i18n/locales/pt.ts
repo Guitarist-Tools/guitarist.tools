@@ -1,6 +1,9 @@
 import type { TranslationDictionary } from './en';
 
 export const pt: TranslationDictionary = {
+  'tabs.mixed': "Mistos",
+  'tabs.meterTooDense': "Estes ritmos exigem uma grade mais fina do que o editor permite. Nada mudou.",
+  'tabs.meterConflict': "Verifique se há conflitos nos ritmos ou na duração das faixas antes de alterar o compasso. Nada mudou.",
   'study.new': "Novo exercício",
   'study.template': "Modelo",
   'study.blank': "Em branco",

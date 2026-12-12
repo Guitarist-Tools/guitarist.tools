@@ -2,6 +2,9 @@ import type { TranslationDictionary } from './en';
 
 export const bg: TranslationDictionary = {
   // Common actions & labels
+  'tabs.mixed': "Смесени",
+  'tabs.meterTooDense': "Тези ритми изискват по-фина мрежа от поддържаната. Няма промени.",
+  'tabs.meterConflict': "Проверете за несъвместими ритми или дължини на пистите, преди да смените размера. Няма промени.",
   'study.new': "Ново упражнение",
   'study.template': "Шаблон",
   'study.blank': "Празно",

@@ -1,6 +1,9 @@
 import type { TranslationDictionary } from './en';
 
 export const de: TranslationDictionary = {
+  'tabs.mixed': "Gemischt",
+  'tabs.meterTooDense': "Diese Rhythmen benötigen ein feineres Raster als der Editor unterstützt. Keine Änderungen.",
+  'tabs.meterConflict': "Prüfe vor dem Taktwechsel die Rhythmen und Spurlängen auf Konflikte. Keine Änderungen.",
   'study.new': "Neue Übung",
   'study.template': "Vorlage",
   'study.blank': "Leer",

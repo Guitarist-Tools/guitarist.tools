@@ -722,7 +722,7 @@ export default function TabBuilderPage() {
         )}
 
         <TabBuilderEditor
-          key={activeTrack.id}
+          key={JSON.stringify([workingTab.id, docTracks.map(track => [track.id, track.tuning])])}
           tabMeta={{
             tabId: workingTab.id,
             title: workingTab.title,
@@ -739,7 +739,7 @@ export default function TabBuilderPage() {
           autoLetRing={Boolean(activeTrack.autoLetRing ?? workingTab.autoLetRing)}
           bpm={workingTab.bpm}
           tuning={activeTabTuning}
-          onChangeBars={(bars) => updateDraftTab((cur) => updateActiveTrackBars(cur, bars))}
+          onChangeBars={(bars, score) => updateDraftTab((cur) => updateActiveTrackBars(cur, bars, score))}
           onChangeBpm={(bpm) => updateDraftTab((cur) => ({ ...cur, bpm }))}
           onChangeCapo={(capo) =>
             updateDraftTab((cur) => updateTrackProps(cur, activeTrack.id, { capo }))

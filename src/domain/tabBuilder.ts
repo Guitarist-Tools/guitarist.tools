@@ -1,3 +1,5 @@
+import { createEmptyBar, reindexBars, splitRestSteps } from './tabBars';
+import { rebarScore } from './tabMeter';
 import type { InstrumentFamily } from './modes/types';
 import {
   barsToAsciiTab,
@@ -12,6 +14,8 @@ import {
   normalizeGuitarTuning,
   type GuitarTuningConfig,
 } from './tuning';
+
+export { createEmptyBar, reindexBars } from './tabBars';
 
 export const SONGS_FOLDER_ID = 'folder-songs';
 export type NoteDurationId = '1/32' | '1/16' | '1/8' | '1/4' | '1/2' | '1/1';
@@ -150,52 +154,6 @@ export function stepsToDurationId(
   return best.id;
 }
 
-/** Creates an empty playable guitar measure with cleanly indexed columns. */
-export function createEmptyBar(
-  barIndex: number,
-  beats = 4,
-  stepsPerBar = 16,
-  opts?: { section?: string; bpm?: number },
-): TabBar {
-  const safeBeats = Math.max(2, Math.min(7, Math.round(beats)));
-  const safeSteps = Math.max(4, Math.min(2048, Math.round(stepsPerBar)));
-  const columns: TabColumn[] = [];
-  for (let s = 0; s < safeSteps; s++) {
-    columns.push({
-      id: `b${barIndex}-s${s}`,
-      barIndex,
-      stepInBar: s,
-      notes: [],
-      isPalmMuted: false,
-    });
-  }
-  return {
-    index: barIndex,
-    barNumber: barIndex + 1,
-    beats: safeBeats,
-    stepsPerBar: safeSteps,
-    columns,
-    ...(opts?.section ? { section: opts.section } : {}),
-    ...(opts?.bpm ? { bpm: opts.bpm } : {}),
-  };
-}
-
-/** Re-indexes bars and column IDs immutably after insertions, deletions, or duplicates. */
-export function reindexBars(bars: readonly TabBar[]): TabBar[] {
-  return bars.map((bar, barIndex) => ({
-    ...bar,
-    index: barIndex,
-    barNumber: barIndex + 1,
-    columns: bar.columns.map((col, stepInBar) => ({
-      ...col,
-      id: `b${barIndex}-s${stepInBar}`,
-      barIndex,
-      stepInBar,
-      isPalmMuted: col.notes.some((n) => n.technique === 'pm') || col.isPalmMuted,
-    })),
-  }));
-}
-
 /** Sets or updates a fret note at `cursor`, preserving polyphonic notes on other strings. */
 export function setFretAtCursor(
   bars: readonly TabBar[],
@@ -230,18 +188,24 @@ export function setFretAtCursor(
     nextNote,
   ].sort((a, b) => a.stringIndex - b.stringIndex);
 
-  return bars.map((b, bIdx) =>
-    bIdx !== cursor.barIndex
-      ? b
-      : {
-          ...b,
-          columns: b.columns.map((c, sIdx) =>
-            sIdx !== cursor.stepInBar
-              ? c
-              : { ...c, notes: nextNotes, restDurationSteps: undefined, isPalmMuted: nextNotes.some((n) => n.technique === 'pm') },
-          ),
-        },
-  );
+  // A meter change can leave a long rest around the cursor. Keep the
+  // unplayed portions on either side when writing into it.
+  const columns = [...bar.columns];
+  const start = cursor.stepInBar;
+  const end = start + durationSteps;
+  for (const c of bar.columns) {
+    if (!c.restDurationSteps || c.stepInBar >= end) continue;
+    const restEnd = c.stepInBar + c.restDurationSteps;
+    if (restEnd <= start) continue;
+    columns[c.stepInBar] = { ...c, restDurationSteps: undefined };
+    for (const rest of [...splitRestSteps(c.stepInBar, start, bar), ...splitRestSteps(end, Math.min(restEnd, bar.stepsPerBar), bar)]) {
+      columns[rest.step] = { ...columns[rest.step]!, restDurationSteps: rest.durationSteps };
+    }
+  }
+  columns[start] = { ...col, notes: nextNotes, restDurationSteps: undefined, isPalmMuted: nextNotes.some(n => n.technique === 'pm') };
+  const next = [...bars];
+  next[cursor.barIndex] = { ...bar, columns };
+  return next;
 }
 
 /** Records silence on the grid without moving or shortening surrounding notes. */
@@ -463,7 +427,7 @@ export function setDurationAtCursor(
 export function insertMeasureAfter(bars: readonly TabBar[], afterIndex?: number): TabBar[] {
   const refIdx = afterIndex !== undefined ? Math.max(0, Math.min(bars.length - 1, afterIndex)) : bars.length - 1;
   const ref = bars[refIdx];
-  const fresh = createEmptyBar(refIdx + 1, ref?.beats ?? 4, ref?.stepsPerBar ?? 16);
+  const fresh = createEmptyBar(refIdx + 1, ref?.beats ?? 4, ref?.stepsPerBar ?? 16, { beatType: ref?.beatType });
   const next = [...bars];
   next.splice(refIdx + 1, 0, fresh);
   return reindexBars(next);
@@ -520,7 +484,7 @@ export function replaceMeasureWithCopy(
 
 /** Deletes a measure (always preserving at least 1 measure). */
 export function deleteMeasure(bars: readonly TabBar[], barIndex: number): TabBar[] {
-  if (bars.length <= 1) return [createEmptyBar(0, bars[0]?.beats ?? 4, bars[0]?.stepsPerBar ?? 16)];
+  if (bars.length <= 1) return [createEmptyBar(0, bars[0]?.beats ?? 4, bars[0]?.stepsPerBar ?? 16, { beatType: bars[0]?.beatType })];
   return reindexBars(bars.filter((_, idx) => idx !== barIndex));
 }
 
@@ -550,14 +514,18 @@ export function updateMeasureMeta(
   const target = bars[barIndex];
   if (!target) return [...bars];
 
-  const nextBeats = patch.beats ?? target.beats ?? 4;
-  const nextBeatType = patch.beatType ?? target.beatType ?? 4;
-  const defaultStepsPerBeat = Math.max(1, 16 / nextBeatType);
-  const curStepsPerBeat = target.stepsPerBar / (target.beats ?? 4);
-  const nextStepsPerBeat = patch.stepsPerBeat ?? (patch.beatType !== undefined ? defaultStepsPerBeat : curStepsPerBeat);
+  if (patch.beats !== undefined || patch.beatType !== undefined) {
+    const { beats = target.beats ?? 4, beatType = target.beatType ?? 4, stepsPerBeat, ...metadata } = patch;
+    const result = rebarScore([bars], { startBar: barIndex, endBar: barIndex }, { beats, beatType, stepsPerBeat });
+    if (!result.ok) return [...bars];
+    const next = result.tracks[0]!;
+    return Object.keys(metadata).length ? updateMeasureMeta(next, barIndex, metadata) : next;
+  }
+  const nextBeats = target.beats ?? 4;
+  const nextBeatType = target.beatType ?? 4;
   // Changing a marker, key or tempo must never resample a custom grid.
-  const nextStepsPerBar = patch.stepsPerBeat === undefined && patch.beats === undefined && patch.beatType === undefined
-    ? target.stepsPerBar : Math.max(4, Math.min(4096, Math.round(nextBeats * nextStepsPerBeat)));
+  const nextStepsPerBar = patch.stepsPerBeat === undefined
+    ? target.stepsPerBar : Math.max(4, Math.min(4096, Math.round(nextBeats * patch.stepsPerBeat)));
 
   let nextColumns = target.columns;
   if (nextStepsPerBar !== target.stepsPerBar) {

@@ -226,6 +226,40 @@ function fadeOutGainSmoothly(param: AudioParam, now: number, fadeSec: number): v
   param.linearRampToValueAtTime(0, now + Math.max(0.003, fadeSec));
 }
 
+/** Each continuation uses its own bar's clock. A missing time marks the end
+ * of the selected study range or a jump in the score's playback order. */
+export function tiedDurationSec(
+  bars: readonly TabBar[], position: TabPos, note: TabNote,
+  stepSeconds: (bar: TabBar) => number | undefined,
+  loopEnd?: TabPos,
+): number {
+  let { bar: index, step } = position;
+  let duration = Math.max(1, note.durationSteps ?? 1);
+  let seconds = 0;
+  while (index < bars.length) {
+    const bar = bars[index]!;
+    const rate = stepSeconds(bar);
+    if (rate === undefined || bar.stepsPerBar < 1) break;
+    const end = loopEnd?.bar === index ? loopEnd.step + 1 : Infinity;
+    seconds += Math.max(0, Math.min(duration, end - step)) * rate;
+    step += duration;
+    if (step >= end || step > bar.stepsPerBar) break;
+    if (step === bar.stepsPerBar) { step = 0; index++; }
+    const next = bars[index];
+    const col = next?.columns[step];
+    if (!next || !col) break;
+    // Imported scores can use blank sustain-only measures. Explicit rests stop the voice.
+    if (step === 0 && next.columns.every(c => !c.notes.length && !c.restDurationSteps)) {
+      duration = next.stepsPerBar;
+      continue;
+    }
+    const tie = col.notes.find(n => n.tied && n.stringIndex === note.stringIndex && n.fret === note.fret);
+    if (!tie) break;
+    duration = Math.max(1, tie.durationSteps ?? 1);
+  }
+  return seconds;
+}
+
 /**
  * Lookahead Web Audio Guitar Tab Playback Engine powered by real CC0-1.0 48 kHz dry DI electric
  * guitar multi-samples (with Karplus-Strong fallback), dual-mono stereo double-tracking,
@@ -265,6 +299,8 @@ export class TabPlaybackEngine {
 
   private isPlaying = false;
   private studyGateOpen = false;
+  private studyBarSeconds?: ReadonlyMap<number, number>;
+  private attackAtStart = false;
   private studyBaseBpm: number | null = null;
   private studyTempoScale: number | null = null;
   private startSessionId = 0;
@@ -330,6 +366,7 @@ export class TabPlaybackEngine {
     }
     this.loopEnabled = opts.loopEnabled;
     this.loopRange = opts.loopRange ? this.clampLoopRange(opts.loopRange) : null;
+    this.studyBarSeconds = undefined;
     this.studyBaseBpm = null;
     this.studyTempoScale = null;
     this.syncPedalboardAudio();
@@ -397,6 +434,7 @@ export class TabPlaybackEngine {
         this.curOrderIdx = foundOrderIdx >= 0 ? foundOrderIdx : 0;
         this.curBar = clampedBar;
         this.curStep = Math.max(0, Math.min(maxStep, startPos.step));
+        this.attackAtStart = true;
         this.loopIteration = 0;
         this.isPlaying = true;
         this.chain?.setOutputGate(true, 0.008);
@@ -527,6 +565,7 @@ export class TabPlaybackEngine {
   public dispose(): void {
     this.stop();
     this.studyGateOpen = false;
+    this.studyBarSeconds = undefined;
     this.studyBaseBpm = null;
     this.studyTempoScale = null;
     this.chain?.dispose();
@@ -988,6 +1027,7 @@ export class TabPlaybackEngine {
         const foundIdx = this.playbackOrder.indexOf(this.curBar);
         if (foundIdx >= 0) this.curOrderIdx = foundIdx;
         this.loopIteration++;
+        this.attackAtStart = true;
         continue;
       }
 
@@ -997,6 +1037,7 @@ export class TabPlaybackEngine {
         if (!activeLoop && this.playbackOrder.length > 0) {
           this.curOrderIdx += 1;
           if (this.curOrderIdx < this.playbackOrder.length) {
+            this.attackAtStart = this.playbackOrder[this.curOrderIdx] !== this.curBar + 1;
             this.curBar = this.playbackOrder[this.curOrderIdx]!;
             continue;
           }
@@ -1004,6 +1045,7 @@ export class TabPlaybackEngine {
             this.curOrderIdx = 0;
             this.curBar = this.playbackOrder[0] ?? 0;
             this.loopIteration++;
+            this.attackAtStart = true;
             continue;
           }
           const remainingMs = Math.max(20, (this.nextStepTime - this.ctx.currentTime) * 1000);
@@ -1022,6 +1064,7 @@ export class TabPlaybackEngine {
             this.curOrderIdx = 0;
             this.curStep = 0;
             this.loopIteration++;
+            this.attackAtStart = true;
             continue;
           }
           const remainingMs = Math.max(20, (this.nextStepTime - this.ctx.currentTime) * 1000);
@@ -1039,71 +1082,38 @@ export class TabPlaybackEngine {
     this.timerId = window.setTimeout(() => this.scheduleLoop(), 25);
   }
 
-  /**
-   * Computes exact musical sustain in seconds for an attacked note, including any
-   * chained `tied: true` continuations on the same string (within the bar or across barlines).
-   */
   private computeNoteSustainSec(
-    bar: TabBar,
-    stepInBar: number,
-    note: TabNote,
-    stepSec: number,
+    bar: TabBar, step: number, note: TabNote, stepSec: number, backing?: BackingTabTrack,
   ): number {
-    const baseSteps = Math.max(1, note.durationSteps ?? 1);
-    let totalSec = baseSteps * stepSec;
-
-    // Walk forward across subsequent steps & bars to sum chained tied continuations
-    let scanBarIdx = bar.index;
-    let scanStep = stepInBar + baseSteps;
-    let safetyHops = 0;
-
-    while (safetyHops < 8) {
-      safetyHops++;
-      let curBar = this.bars[scanBarIdx];
-      if (!curBar) break;
-
-      while (scanStep >= curBar.stepsPerBar) {
-        scanStep -= curBar.stepsPerBar;
-        scanBarIdx++;
-        curBar = this.bars[scanBarIdx];
-        if (!curBar) break;
+    const loop = this.loopEnabled ? this.loopRange : null;
+    const bars = backing?.bars ?? this.bars;
+    const end = loop && bars[loop.endBar] && this.bars[loop.endBar] ? {
+      bar: loop.endBar,
+      step: (loop.endStep + 1) * bars[loop.endBar]!.stepsPerBar / this.bars[loop.endBar]!.stepsPerBar - 1,
+    } : undefined;
+    const seconds = tiedDurationSec(bars, { bar: bar.index, step }, note, next => {
+      if (next.index === bar.index) return stepSec;
+      if (this.studyBarSeconds) {
+        const seconds = this.studyBarSeconds.get(next.index);
+        return seconds === undefined ? undefined : seconds / next.stepsPerBar;
       }
-      if (!curBar) break;
-
-      const nextCol = curBar.columns[scanStep];
-      if (!nextCol) break;
-
-      const curBarBpm = this.getEffectiveBpmAtBar(curBar.index);
-      const curBarBeatType = curBar.beatType ?? 4;
-      const curBarStepSec =
-        ((60 / curBarBpm) * ((curBar.beats ?? 4) * (4 / curBarBeatType))) /
-        Math.max(1, curBar.stepsPerBar);
-
-      // Entire sustain-only empty bar (e.g. tied chord holding across bar 41 in Run To The Hills);
-      // explicit rest bars terminate sustain cleanly.
-      if (curBar.columns.every((c) => c.notes.length === 0 && !c.restDurationSteps) && scanStep === 0) {
-        totalSec += curBar.stepsPerBar * curBarStepSec;
-        scanStep = curBar.stepsPerBar;
-        continue;
+      if (!loop && !this.studyGateOpen && this.playbackOrder[this.curOrderIdx + next.index - bar.index] !== next.index) {
+        return undefined;
       }
-
-      const tiedMatch = nextCol.notes.find(
-        (n) => n.tied && n.stringIndex === note.stringIndex && n.fret === note.fret,
-      );
-      if (!tiedMatch) break;
-
-      const tiedSteps = Math.max(1, tiedMatch.durationSteps ?? 1);
-      totalSec += tiedSteps * curBarStepSec;
-      scanStep += tiedSteps;
-    }
-
-    const letRingMultiplier = note.letRing || this.autoLetRing ? 2.4 : 1.0;
-    const staccatoMultiplier = note.staccato ? 0.42 : 1.0;
-    return Math.min(4.1, Math.max(0.06, totalSec * letRingMultiplier * staccatoMultiplier));
+      const clock = this.bars[next.index];
+      if (!clock) return undefined;
+      const beats = (clock.beats ?? 4) * 4 / (clock.beatType ?? 4);
+      return 60 * beats * (clock.fermata ? 1.4 : 1) / this.getEffectiveBpmAtBar(clock.index) / next.stepsPerBar;
+    }, end);
+    const ring = note.letRing || (backing ? backing.autoLetRing : this.autoLetRing);
+    return Math.max(0.06, seconds * (ring ? 2.4 : 1) * (note.staccato ? 0.42 : 1));
   }
 
   /** Prepares the audio graph and opens the pedalboard output gate for external study playback. */
-  public startStudyPlayback(bars: TabBar[], studyBpm: number, tabSourceBpm: number): void {
+  public startStudyPlayback(
+    bars: TabBar[], studyBpm: number, tabSourceBpm: number, barSeconds?: ReadonlyMap<number, number>,
+  ): void {
+    this.studyBarSeconds = barSeconds;
     this.bars = bars;
     this.studyBaseBpm = Math.max(5, studyBpm);
     this.studyTempoScale = tabSourceBpm > 0 ? studyBpm / tabSourceBpm : 1;
@@ -1124,6 +1134,7 @@ export class TabPlaybackEngine {
       this.chain?.setOutputGate(true, 0.008);
       this.studyGateOpen = true;
     }
+    this.attackAtStart = column.stepInBar === 0 && bar.index === (this.studyBarSeconds?.keys().next().value ?? 0);
     this.scheduleColumn(bar, column, time, stepSec, 0);
   }
 
@@ -1144,8 +1155,10 @@ export class TabPlaybackEngine {
       }
     }
 
-    // Only pluck newly attacked notes (skip `tied: true` sustain continuations so they ring cleanly!)
-    const rawAttackNotes = col.notes.filter((n) => !n.tied);
+    // A passage may start on a continuation whose original attack was outside playback.
+    const attackAtStart = this.attackAtStart;
+    this.attackAtStart = false;
+    const rawAttackNotes = attackAtStart ? col.notes : col.notes.filter(n => !n.tied);
     if (!this.activeTrackMuted && rawAttackNotes.length > 0) {
       const strokeAccent =
         col.pickStroke === 'down'
@@ -1251,17 +1264,14 @@ export class TabPlaybackEngine {
         if (Math.abs(btStepExact - btStep) > 0.01) continue;
         const btCol = btBar.columns[btStep];
         if (!btCol) continue;
-        const btAttacks = btCol.notes.filter((n) => !n.tied);
+        const btAttacks = attackAtStart ? btCol.notes : btCol.notes.filter(n => !n.tied);
         const btCapo = Math.max(0, Math.min(12, Math.round(bt.capo ?? 0)));
         const btInstrument: InstrumentFamily = bt.instrument ?? 'guitar';
         const btStepSec =
           (stepSec * Math.max(1, bar.stepsPerBar)) / Math.max(1, btBar.stepsPerBar);
         btAttacks.forEach((note, idx) => {
           const effectiveTech = note.technique ?? (btCol.isPalmMuted ? 'pm' : undefined);
-          const durSec = Math.max(
-            0.12,
-            (note.durationSteps ?? 1) * btStepSec * (bt.autoLetRing ? 2.2 : 1.0),
-          );
+          const durSec = this.computeNoteSustainSec(btBar, btStep, note, btStepSec, bt);
           this.pluckMidi(
             note.midiNote + btCapo,
             time + idx * 0.004,
@@ -1288,7 +1298,7 @@ export class TabPlaybackEngine {
       }
     }
 
-    const attackNotes = rawAttackNotes;
+    const attackNotes = attackAtStart ? rawAttackNotes.filter(n => !n.tied) : rawAttackNotes;
 
     // Notify low-latency tab matcher only for newly attacked notes (never penalize holding a tie!)
     if (this.onColumnScheduled && attackNotes.length > 0) {

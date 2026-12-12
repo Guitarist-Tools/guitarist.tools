@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { createEmptyBar } from '../domain/tabBars';
 import { isAudioContextInterrupted } from './audioContext';
 import {
   getMetronomeClicksForStep,
+  tiedDurationSec,
   resolvePlayStartPos,
   resolveSeekWithLoop,
   resolveTrackSynthInstrument,
@@ -151,5 +153,33 @@ describe('isAudioContextInterrupted', () => {
     expect(isAudioContextInterrupted('interrupted')).toBe(true);
     expect(isAudioContextInterrupted('running')).toBe(false);
     expect(isAudioContextInterrupted('closed')).toBe(false);
+  });
+});
+
+describe('tiedDurationSec', () => {
+  it('follows long ties across different clocks, stopping at a study range or loop end', () => {
+    const note = { fret: 5, midiNote: 69, stringIndex: 0, durationSteps: 2 };
+    const bars = Array.from({ length: 10 }, (_, index) => {
+      const bar = createEmptyBar(index, 2, 2);
+      bar.columns[0]!.notes = [{ ...note, tied: index > 0 }];
+      return bar;
+    });
+    const start = { bar: 0, step: 0 };
+    expect(tiedDurationSec(bars, start, note, b => b.index ? .1 : .2)).toBeCloseTo(2.2);
+    expect(tiedDurationSec(bars, start, note, b => b.index < 3 ? .1 : undefined)).toBeCloseTo(.6);
+    expect(tiedDurationSec(bars, start, note, () => .1, { bar: 1, step: 0 })).toBeCloseTo(.3);
+  });
+
+  it('ends a tie at an explicit rest or an attack on another string', () => {
+    const bar = createEmptyBar(0, 4, 4);
+    const note = { fret: 5, midiNote: 69, stringIndex: 0, durationSteps: 1 };
+    bar.columns[0]!.notes = [note];
+    bar.columns[1]!.notes = [{ ...note, tied: true }];
+    bar.columns[2]!.notes = [{ ...note, stringIndex: 1, tied: true }];
+    const start = { bar: 0, step: 0 };
+    expect(tiedDurationSec([bar], start, note, () => .2)).toBeCloseTo(.4);
+    bar.columns[1]!.notes = [];
+    bar.columns[1]!.restDurationSteps = 1;
+    expect(tiedDurationSec([bar], start, note, () => .2)).toBeCloseTo(.2);
   });
 });

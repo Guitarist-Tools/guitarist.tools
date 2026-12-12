@@ -1,6 +1,9 @@
 import type { TranslationDictionary } from './en';
 
 export const ko: TranslationDictionary = {
+  'tabs.mixed': "혼합",
+  'tabs.meterTooDense': "이 리듬에는 편집기에서 지원하는 것보다 더 촘촘한 격자가 필요합니다. 변경 사항이 없습니다.",
+  'tabs.meterConflict': "박자표를 변경하기 전에 리듬이나 트랙 길이가 충돌하는지 확인하세요. 변경 사항이 없습니다.",
   'study.new': "새 연습",
   'study.template': "템플릿",
   'study.blank': "빈 설정",

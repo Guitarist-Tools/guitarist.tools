@@ -3,7 +3,6 @@ import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import type { TabMaterial } from '../domain/studyTypes';
 import { validateMaterial } from '../domain/studyValidation';
 import type { TabBar, TabColumn } from '../domain/tabModel';
-import { fixBarOverlapsAndOverflows } from '../domain/tabValidation';
 import { getTracksEngineStatus, startTracksEngine } from './tracksApi';
 
 export const MAX_SUGGESTION_SECONDS = 60;
@@ -31,6 +30,28 @@ function selectionWav(buffer: AudioBuffer, start: number, end: number): Blob {
   return encodeInt16PcmToWavBlob([pcm], BASIC_PITCH_RATE);
 }
 
+/** The decoder counts slots across measures. Split each sustain at the barline
+ * and let the next attack on the same string end it, even on the downbeat. */
+function splitSustains(bars: TabBar[]) {
+  for (const bar of bars) {
+    const downbeat = bars[bar.index + 1]?.columns[0]?.notes;
+    const nextAttack = new Map<number, number>();
+    for (let step = bar.stepsPerBar - 1; step >= 0; step--) {
+      for (const note of bar.columns[step]!.notes) {
+        const { stringIndex, fret, midiNote } = note;
+        const end = Math.min(step + (note.durationSteps ?? 1), nextAttack.get(stringIndex) ?? Infinity);
+        if (end <= step) throw new Error('Duplicate transcription string');
+        note.durationSteps = Math.min(end, bar.stepsPerBar) - step;
+        if (end > bar.stepsPerBar && downbeat && !downbeat.some(n => n.stringIndex === stringIndex)) {
+          downbeat.push({ stringIndex, fret, midiNote, tied: true, durationSteps: end - bar.stepsPerBar });
+        }
+        nextAttack.set(stringIndex, step);
+      }
+    }
+    downbeat?.sort((a, b) => a.stringIndex - b.stringIndex);
+  }
+}
+
 /** The extractor returns sparse attacks at sounding pitch. TAB stores written fret pitches. */
 function suggestedBars(tab: TabMaterial, raw: TabBar[]): TabBar[] {
   if (!Array.isArray(raw) || raw.length !== tab.bars.length) throw new Error('Unexpected bar count');
@@ -45,28 +66,31 @@ function suggestedBars(tab: TabMaterial, raw: TabBar[]): TabBar[] {
     for (const { stepInBar, notes, isPalmMuted } of result.columns) {
       const column = columns[stepInBar];
       if (!column || column.notes.length) throw new Error('Invalid transcription step');
-      column.notes = notes.map(({ stringIndex, fret, midiNote, durationSteps, technique }) => {
+      column.notes = notes.map(({ stringIndex, fret, midiNote, durationSteps, technique, tied }) => {
         if (midiNote !== tab.tuning.midiNotes[stringIndex]! + fret + tab.capo) {
           throw new Error('Unexpected transcription pitch');
         }
-        return { stringIndex, fret, midiNote: midiNote - tab.capo, durationSteps, technique };
+        return {
+          stringIndex, fret, midiNote: midiNote - tab.capo, durationSteps, technique,
+          ...(tied === true ? { tied } : {}),
+        };
       });
       if (isPalmMuted) column.isPalmMuted = true;
     }
     return { ...bar, index, columns };
   });
   if (!validateMaterial({ ...tab, bars })) throw new Error('Invalid suggested TAB');
-  const trimmed = fixBarOverlapsAndOverflows(bars);
-  for (const bar of trimmed) {
+  splitSustains(bars);
+  for (const bar of bars) {
     let cursor = 0;
     for (const { stepInBar, notes } of bar.columns) {
       if (!notes.length) continue;
       if (stepInBar > cursor) bar.columns[cursor]!.restDurationSteps = stepInBar - cursor;
-      cursor = stepInBar + Math.max(...notes.map(n => n.durationSteps ?? 1));
+      cursor = Math.max(cursor, ...notes.map(n => stepInBar + (n.durationSteps ?? 1)));
     }
     if (cursor < bar.stepsPerBar) bar.columns[cursor]!.restDurationSteps = bar.stepsPerBar - cursor;
   }
-  return trimmed;
+  return bars;
 }
 
 /** Only the selected audio and musical grid go to the local desktop engine. */

@@ -1,7 +1,7 @@
 import { materialHeader, newId, newStudy, type Study, type TabMaterial } from './studies';
 import { validateMaterial } from './studyValidation';
 import { createEmptyBar, type CustomTabDocument } from './tabBuilder';
-import type { TabBar } from './tabModel';
+import type { TabBar, TabColumn, TabNote } from './tabModel';
 import type { GuitarTuningConfig } from './tuning';
 import type { InstrumentFamily } from './modes/types';
 import type { TranscriptionSource } from '../tracks/transcriptionAudio';
@@ -199,36 +199,70 @@ export function audition(tab: TabMaterial, bars: TabBar[], times: number[]): Tab
   }))};
 }
 
+function occupiedSteps(column: TabColumn) {
+  return Math.max(column.restDurationSteps ?? 0, ...column.notes.map(n => n.durationSteps ?? 1));
+}
+
+/** The review editor can lengthen notes over the rests inferred during extraction.
+ * Fit those rests to the silence left after merging all attacks and sustains. */
+function fitSuggestedRests(columns: TabColumn[], draft: TabColumn[]) {
+  let freeAt = 0, restEnd = 0;
+  for (let step = 0; step < columns.length; step++) {
+    const col = columns[step]!;
+    const rest = draft[step]?.restDurationSteps;
+    if (rest) restEnd = Math.min(columns.length, step + rest);
+    freeAt = Math.max(freeAt, step + occupiedSteps(col));
+    if (step < freeAt || step >= restEnd) continue;
+    freeAt = step + 1;
+    while (freeAt < restEnd && !occupiedSteps(columns[freeAt]!) && !draft[freeAt]?.restDurationSteps) freeAt++;
+    columns[step] = { ...draft[step], ...col, restDurationSteps: freeAt - step };
+  }
+}
+
 /** Add attacks only in free slots. Protect sustained notes, explicit rests and authored markings. */
 export function fillGaps(tab: TabMaterial, proposed: TabBar[]): TabMaterial {
+  const accepted = new Map<number, { note: TabNote; at: number; end: number }>();
+  let offset = 0;
   const bars = tab.bars.map((bar, i) => {
+    const start = offset;
+    offset += bar.stepsPerBar;
     const suggestion = proposed[i];
     if (!suggestion || bar.stepsPerBar !== suggestion.stepsPerBar) return bar;
-    let busyUntil = 0;
-    const free = bar.columns.map((column, step) => {
-      busyUntil = Math.max(busyUntil, step + (column.restDurationSteps ?? 0),
-        ...column.notes.map(note => step + (note.durationSteps ?? 1)));
-      return step >= busyUntil;
-    });
     const columns = [...bar.columns];
     let changed = false;
-    let limit = free.length;
-    for (let step = free.length - 1; step >= 0; step--) {
-      if (!free[step]) limit = step;
-      const proposed = suggestion.columns[step];
-      if (step === limit || !proposed || (!proposed.notes.length && !proposed.restDurationSteps)) continue;
+    let busyUntil = 0, limit = 0;
+    for (let step = 0; step < bar.stepsPerBar; step++) {
       const col = bar.columns[step]!;
-      changed ||= proposed.notes.length > 0;
+      const draft = suggestion.columns[step];
+      busyUntil = Math.max(busyUntil, step + occupiedSteps(col));
+      if (step < busyUntil || !draft?.notes.length) continue;
+      if (limit <= step) {
+        limit = step + 1;
+        while (limit < columns.length && !occupiedSteps(bar.columns[limit]!)) limit++;
+      }
+      const notes: TabNote[] = [];
+      const at = start + step;
+      for (const n of draft.notes) {
+        const prev = accepted.get(n.stringIndex);
+        if (prev?.at === at) continue;
+        // A blocked or shortened attack must not leave an orphan tie in the next bar.
+        if (n.tied && (prev?.end !== at || prev.note.fret !== n.fret)) continue;
+        if (prev && prev.end > at) prev.note.durationSteps = at - prev.at;
+        const durationSteps = Math.min(n.durationSteps ?? 1, limit - step);
+        const note = { ...n, durationSteps };
+        notes.push(note);
+        accepted.set(n.stringIndex, { note, at, end: at + durationSteps });
+      }
+      if (!notes.length) continue;
+      changed = true;
       columns[step] = {
-        ...proposed, ...col,
-        isPalmMuted: col.isPalmMuted || proposed.isPalmMuted,
-        restDurationSteps: !proposed.notes.length && proposed.restDurationSteps
-          ? Math.min(proposed.restDurationSteps, limit - step) : undefined,
-        notes: proposed.notes.map(n => ({...n, durationSteps: Math.min(n.durationSteps ?? 1, limit - step)})),
+        ...draft, ...col, notes, restDurationSteps: undefined,
+        isPalmMuted: col.isPalmMuted || draft.isPalmMuted,
       };
-      limit = step;
     }
-    return changed ? {...bar, columns} : bar;
+    if (!changed) return bar;
+    fitSuggestedRests(columns, suggestion.columns);
+    return {...bar, columns};
   });
   return {...tab, bars};
 }

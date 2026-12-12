@@ -1,5 +1,6 @@
 import { memo, startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import type { PlaybackTimeListener } from '../../tracks/useMultiTrackAudio';
+import { readTimelinePalette, stemWaveformColor } from './timelineCanvasRenderer';
 import styles from '../../pages/TrackExtractionPage.module.css';
 
 interface WaveformCanvasProps {
@@ -45,6 +46,7 @@ function paintStaticStemWaveform(
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
+  const palette = readTimelinePalette(canvas);
   const viewSpan = Math.max(0.001, viewEndRatio - viewStartRatio);
   const ratioToX = (songRatio: number) => ((songRatio - viewStartRatio) / viewSpan) * width;
 
@@ -58,11 +60,10 @@ function paintStaticStemWaveform(
     if (visibleEnd > visibleStart) {
       const startX = ratioToX(visibleStart);
       const spanW = Math.max(2, ratioToX(visibleEnd) - startX);
-      const rawAccent = getComputedStyle(canvas).getPropertyValue('--accent-primary').trim();
-      ctx.fillStyle = rawAccent && !rawAccent.includes('light-dark(') ? rawAccent : '#7a85ff';
+      ctx.fillStyle = palette.accent;
       ctx.globalAlpha = isInactive ? 0.08 : 0.16;
       ctx.fillRect(startX, 0, spanW, height);
-      ctx.globalAlpha = isInactive ? 0.25 : 0.65;
+      ctx.globalAlpha = isInactive ? 0.25 : 1;
       if (startRatio >= viewStartRatio && startRatio <= viewEndRatio) {
         ctx.fillRect(ratioToX(startRatio), 0, 1.5, height);
       }
@@ -73,8 +74,8 @@ function paintStaticStemWaveform(
   }
 
   if (downbeatRatios && downbeatRatios.length > 0) {
-    ctx.fillStyle = '#9ca3af';
-    ctx.globalAlpha = isInactive ? 0.08 : 0.18;
+    ctx.fillStyle = palette.textSecondary;
+    ctx.globalAlpha = isInactive ? 0.18 : 0.8;
     for (const ratio of downbeatRatios) {
       if (ratio < viewStartRatio || ratio > viewEndRatio) continue;
       ctx.fillRect(ratioToX(ratio), 0, 1, height);
@@ -89,8 +90,8 @@ function paintStaticStemWaveform(
   const barWidth = Math.max(1.25, barSlot - 1.2);
   const midY = height / 2;
 
-  ctx.fillStyle = color;
-  ctx.globalAlpha = isInactive ? 0.2 : 0.68;
+  ctx.fillStyle = stemWaveformColor(color, palette);
+  ctx.globalAlpha = isInactive ? 0.2 : 1;
 
   for (let i = 0; i < drawBars; i++) {
     const r0 = viewStartRatio + (i / drawBars) * viewSpan;
@@ -244,25 +245,30 @@ export const WaveformCanvas = memo(function WaveformCanvas({
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const width = canvas.clientWidth || measuredWidth || 360;
-    const height = canvas.clientHeight || 42;
-    widthRef.current = width;
+    const draw = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const width = canvas.clientWidth || measuredWidth || 360;
+      const height = canvas.clientHeight || 42;
+      widthRef.current = width;
 
-    paintStaticStemWaveform(
-      canvas,
-      width,
-      height,
-      dpr,
-      peaks,
-      downbeatRatios,
-      loopRatios,
-      viewStartRatio,
-      viewEndRatio,
-      color,
-      isInactive,
-    );
-    updatePlayhead(getCurrentTime());
+      paintStaticStemWaveform(
+        canvas,
+        width,
+        height,
+        dpr,
+        peaks,
+        downbeatRatios,
+        loopRatios,
+        viewStartRatio,
+        viewEndRatio,
+        color,
+        isInactive,
+      );
+      updatePlayhead(getCurrentTime());
+    };
+    draw();
+    window.addEventListener('gt:theme-changed', draw);
+    return () => window.removeEventListener('gt:theme-changed', draw);
   }, [
     peaks,
     downbeatRatios,

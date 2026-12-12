@@ -94,7 +94,6 @@
     position: absolute;
     inset-inline: 0;
     background: var(--fretboard-string);
-    opacity: 0.65;
     pointer-events: none;
   }
 
@@ -122,7 +121,7 @@
   .openLabel {
     font-family: var(--font-mono);
     font-size: 0.7rem;
-    color: var(--text-muted);
+    color: var(--text-secondary);
     background: var(--fretboard-wood);
     padding-inline: 0.25rem;
   }
@@ -146,13 +145,11 @@
   /* Hover & focus highlight without scaling so notes never jump or shift */
   .noteInteractive:hover .noteDot {
     box-shadow: 0 0 0 2px var(--text-primary);
-    filter: brightness(1.12);
   }
 
   .noteInteractive:focus-visible .noteDot {
     outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
-    filter: brightness(1.12);
   }
 
   /* Shared Top-Layer popover="hint" tooltip — escapes overflow-x: auto & per-row stacking contexts */
@@ -194,15 +191,14 @@
     font-size: 0.66rem;
     font-weight: var(--weight-bold);
     transition: background-color 120ms ease,
-      box-shadow 120ms ease,
-      filter 120ms ease;
+      box-shadow 120ms ease;
   }
 
   /* Scale Heatmap — In-Scale Density Ramp (0 unplayed -> 5 peak frequency) */
   .heatIn_0 {
     background: color-mix(in oklab, var(--fretboard-scale-bg) 45%, var(--fretboard-wood));
-    color: var(--text-muted);
-    border: 1px dashed color-mix(in oklab, var(--border-strong) 80%, transparent);
+    color: var(--text-secondary);
+    border: 1px dashed var(--fretboard-wire);
     opacity: 1;
   }
 
@@ -210,14 +206,12 @@
     background: #0ea5e9;
     color: #031522;
     border: 1px solid #38bdf8;
-    opacity: 0.78;
   }
 
   .heatIn_2 {
     background: #10b981;
     color: #022016;
     border: 1px solid #34d399;
-    opacity: 0.88;
   }
 
   .heatIn_3 {
@@ -247,14 +241,14 @@
 
   /* Scale Heatmap — Outside-Scale Density Ramp (crimson alert scale) */
   .heatOut_1 {
-    background: rgb(244 63 94 / 0.45);
-    color: light-dark(#881337, #ffffff);
+    background: #fda4af;
+    color: #58112b;
     border: 1px dashed #fb7185;
   }
 
   .heatOut_2 {
-    background: rgb(225 29 72 / 0.68);
-    color: #ffffff;
+    background: #fb7185;
+    color: #39051c;
     border: 1px solid #fb7185;
   }
 
@@ -279,6 +273,13 @@
     box-shadow: 0 0 15px rgb(239 68 68 / 0.8);
   }
 
+  .swatch {
+    display: inline-block;
+    inline-size: 0.85rem;
+    block-size: 0.85rem;
+    border-radius: var(--radius-full);
+  }
+
   .var_root {
     background: var(--fretboard-root-bg);
     color: var(--fretboard-root-text);
@@ -288,32 +289,27 @@
   .var_scale {
     background: var(--fretboard-scale-bg);
     color: var(--text-primary);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--fretboard-wire);
   }
 
-  .var_blue {
+  .var_blue,
+  .tier_accent {
+    border-radius: 28%;
     background: var(--fretboard-blue-bg);
     color: var(--fretboard-blue-text);
   }
 
   /* Semantic tiers for unified Scale Explorer & Bass Pattern overlays */
   .tier_highlight {
-    background: var(--accent-primary);
-    color: var(--accent-contrast);
-    border: 1.5px solid var(--fretboard-chord-ring);
-    box-shadow: 0 0 0 2px var(--accent-soft);
-  }
-
-  .tier_accent {
-    background: var(--fretboard-blue-bg);
-    color: var(--fretboard-blue-text);
-    border: 1px solid var(--border-strong);
+    background: var(--fretboard-wood);
+    color: var(--text-primary);
+    border: 2px solid var(--accent-primary);
   }
 
   .tier_dimmed {
     background: var(--surface-sunken);
     color: var(--text-secondary);
-    border: 1px dashed var(--border-strong);
+    border: 1px dashed var(--fretboard-wire);
   }
 
   .pentatonic {
@@ -328,13 +324,13 @@
   .noteHit {
     background: var(--status-success);
     color: var(--accent-contrast);
-    border-color: var(--status-success);
+    border: 2px solid var(--text-primary);
   }
 
   .noteWrong {
     background: var(--status-danger);
-    color: var(--accent-contrast);
-    border-color: var(--status-danger);
+    color: var(--status-danger-contrast);
+    border: 2px dashed var(--text-primary);
   }
 
   .liveHalo {
@@ -350,7 +346,7 @@
   .fretNumbers {
     display: flex;
     font-size: 0.7rem;
-    color: var(--text-muted);
+    color: var(--text-secondary);
   }
 
   .fretNum {
@@ -386,13 +382,6 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-  }
-
-  .swatch {
-    display: inline-block;
-    inline-size: 0.85rem;
-    block-size: 0.85rem;
-    border-radius: var(--radius-full);
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {

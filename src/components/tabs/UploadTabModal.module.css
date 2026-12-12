@@ -28,6 +28,14 @@
     color: var(--text-muted);
   }
 
+  .settingsLink {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    min-block-size: var(--target-size);
+    color: var(--accent-primary);
+  }
+
   .optionalTag {
     font-weight: var(--weight-regular);
     color: var(--text-muted);
@@ -46,6 +54,11 @@
     min-block-size: var(--target-size);
     transition: border-color var(--duration-fast) var(--ease-standard),
       background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .field textarea {
+    background-color: var(--tab-paper);
+    color: var(--tab-ink);
   }
 
   .field input:focus-visible,

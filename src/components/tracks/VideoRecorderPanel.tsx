@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/useI18n';
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { formatStorageBytes } from '../../state/desktopStorage';
 import {
@@ -177,6 +178,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
   recorder,
   onClose,
 }: VideoRecorderPanelProps) {
+  const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isFloatingPip, setIsFloatingPip] = useState(false);
 
@@ -742,8 +744,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
                 onChange={(e) => recorder.setSyncCompensationMs(Number(e.target.value))}
               />
               <span className={styles.syncHint}>
-                Compensates interface capture delay in the recorded video (your live headphones stay
-                zero-delay).
+                {t('songs.monitorVideo')}
               </span>
               {recorder.calibration.message && (
                 <div
@@ -775,7 +776,7 @@ export const VideoRecorderPanel = memo(function VideoRecorderPanel({
 
               <label
                 className={styles.toggleRow}
-                title="Keep off if your amp modeler (e.g. AM4) already feeds your headphones"
+                title={t('songs.monitorHeadphones')}
               >
                 <input
                   type="checkbox"

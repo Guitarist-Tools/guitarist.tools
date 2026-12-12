@@ -158,26 +158,8 @@
   }
 
   /* ─── Mobile / Narrow Grouped Selector ─── */
-  .mobileBar {
-    display: none;
-  }
-
   .mobilePicker {
-    display: block;
-    width: 100%;
-  }
-
-  .mobilePicker select {
-    inline-size: 100%;
-    min-block-size: max(2.5rem, var(--target-size));
-    padding-block: 0.35rem;
-    padding-inline: 0.75rem 2.15rem;
-    border-radius: var(--control-radius);
-    border: 1px solid var(--border-strong);
-    background-color: var(--control-bg);
-    background-position: right 0.65rem center;
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
+    display: none;
   }
 
   /* ─── Active Exercise Workspace ─── */
@@ -186,39 +168,6 @@
     flex-direction: column;
     gap: var(--space-4);
     min-width: 0;
-  }
-
-  .header {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    padding-block-end: var(--space-3);
-    border-block-end: 1px solid var(--border-subtle);
-  }
-
-  .headerTop {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
-  .kicker {
-    display: inline-block;
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-medium);
-    color: var(--text-muted);
-  }
-
-  .title {
-    font-size: var(--text-2xl);
-    letter-spacing: -0.025em;
-  }
-
-  .subtitle {
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    max-inline-size: 64ch;
   }
 
   .outsideModeBanner {
@@ -253,8 +202,40 @@
       display: none;
     }
 
-    .mobileBar {
+    /* The drill name doubles as the visible face of the native picker. */
+    .mobilePicker {
       display: block;
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      inline-size: 100%;
+      block-size: 100%;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .mobilePicker ~ h1 {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      padding-inline-end: 0.12em;
+      min-block-size: var(--target-size);
+    }
+
+    .mobilePicker ~ h1::after {
+      content: '';
+      inline-size: 0.38em;
+      block-size: 0.38em;
+      flex: none;
+      border-inline-end: 2px solid currentColor;
+      border-block-end: 2px solid currentColor;
+      transform: translateY(-0.1em) rotate(45deg);
+    }
+
+    .mobilePicker:focus-visible ~ h1 {
+      outline: 2px solid var(--accent-primary);
+      outline-offset: 2px;
+      border-radius: var(--control-radius);
     }
   }
 
@@ -266,27 +247,9 @@
     .main {
       gap: var(--space-2);
     }
-
-    .header {
-      position: absolute;
-      inline-size: 1px;
-      block-size: 1px;
-      margin: -1px;
-      padding: 0;
-      border: 0;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
-    .mobilePicker select {
-      min-block-size: max(2.35rem, var(--target-size));
-      padding-block: 0.25rem;
-      font-size: var(--text-xs);
-    }
-
     .cagedStack {
       gap: var(--space-2);
     }

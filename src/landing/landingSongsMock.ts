@@ -3,6 +3,8 @@ import {
   buildMinimapStaticLayer,
   compositeMasterWaveformFrame,
   compositeMinimapFrame,
+  readTimelinePalette,
+  stemWaveformColor,
   type MasterWaveformCache,
   type MinimapCache,
 } from '../components/tracks/timelineCanvasRenderer';
@@ -119,7 +121,7 @@ function paintStemCanvas(
   const midY = height / 2;
 
   ctx.fillStyle = color;
-  ctx.globalAlpha = 0.72;
+  ctx.globalAlpha = 1;
 
   for (let i = 0; i < drawBars; i++) {
     const idx0 = Math.max(0, Math.min(totalLen - 1, Math.floor((i / drawBars) * totalLen)));
@@ -505,6 +507,7 @@ export function mountSongsStudioMock(
   const rebuildCanvases = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
+    const palette = readTimelinePalette(masterCanvas);
     const mmW = minimapCanvas.clientWidth;
     const mmH = minimapCanvas.clientHeight;
     if (mmW > 0 && mmH > 0) {
@@ -515,6 +518,8 @@ export function mountSongsStudioMock(
         DEMO_SONG_MASTER_PEAKS,
         [],
         FULL_VIEW_WINDOW,
+        undefined,
+        palette,
       );
     }
 
@@ -530,13 +535,19 @@ export function mountSongsStudioMock(
         FULL_VIEW_WINDOW,
         DEMO_SONG_BEATS,
         DEMO_SONG_DOWNBEAT_RATIOS,
+        palette,
       );
     }
 
     for (const stem of STEM_DEFS) {
       const c = host.querySelector<HTMLCanvasElement>(`[data-stem-canvas="${stem.id}"]`);
       if (!c) continue;
-      paintStemCanvas(c, DEMO_SONG_STEM_PEAKS[stem.id], DEMO_SONG_DOWNBEAT_RATIOS, stem.color);
+      paintStemCanvas(
+        c,
+        DEMO_SONG_STEM_PEAKS[stem.id],
+        DEMO_SONG_DOWNBEAT_RATIOS,
+        stemWaveformColor(stem.color, palette),
+      );
     }
     renderPlayhead(latestState.currentSec, latestState.durationSec);
   };
@@ -594,6 +605,7 @@ export function mountSongsStudioMock(
       ? new ResizeObserver(() => requestAnimationFrame(rebuildCanvases))
       : null;
   ro?.observe(masterCanvas);
+  window.addEventListener('gt:theme-changed', rebuildCanvases);
   requestAnimationFrame(rebuildCanvases);
   syncState(initialState);
 

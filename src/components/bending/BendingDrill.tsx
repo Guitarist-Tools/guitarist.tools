@@ -787,7 +787,9 @@ export function BendingDrill({
       : hasConnectionError
         ? pitch.error ?? 'Could not connect guitar input'
         : evalSnap.zone === 'locked'
-          ? `Nailed! (${(evalSnap.lockedErrorCents ?? 0) >= 0 ? '+' : ''}${(evalSnap.lockedErrorCents ?? 0).toFixed(1)}¢)`
+          ? t('bend.lockedPitch', {
+              error: `${(evalSnap.lockedErrorCents ?? 0) >= 0 ? '+' : ''}${(evalSnap.lockedErrorCents ?? 0).toFixed(1)}`,
+            })
           : evalSnap.zone === 'in-tune'
             ? `Hold steady… (${Math.round(evalSnap.holdProgress * 100)}%)`
             : evalSnap.zone === 'sharp'
@@ -876,7 +878,7 @@ export function BendingDrill({
               <button
                 type="button"
                 className={styles.helpTipBtn}
-                aria-label="What is Target Drone?"
+                aria-label={t('bend.droneHelpLabel')}
                 aria-expanded={droneHelpOpen}
                 popoverTarget={droneHelpId}
                 {...({ interestfor: droneHelpId } as Record<string, string>)}
@@ -890,9 +892,7 @@ export function BendingDrill({
                 className={styles.helpTipPopover}
                 {...({ popover: 'hint' } as Record<string, string>)}
               >
-                <strong>Target Pitch Drone</strong> plays a continuous reference note at your exact
-                bend target ({prompt.targetNoteName}). Bend your string up until your guitar note
-                blends smoothly with the tone and the out-of-tune wobble disappears.
+                {t('bend.droneHelp', { note: prompt.targetNoteName })}
               </div>
             </div>
 

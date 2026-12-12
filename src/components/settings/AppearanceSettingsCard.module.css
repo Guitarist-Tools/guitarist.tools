@@ -1,0 +1,170 @@
+@layer components {
+  .card {
+    container: appearance / inline-size;
+    display: grid;
+    gap: var(--space-4);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .title {
+    font-size: var(--text-lg);
+  }
+
+  .themes {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--control-gap);
+  }
+
+  .choice {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--control-radius);
+    background: var(--surface-elevated);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+
+  .choice input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .choice:hover {
+    background: var(--surface-raised);
+  }
+
+  .choice:has(:checked) {
+    border-color: var(--accent-primary);
+    box-shadow: inset 0 0 0 1px var(--accent-primary);
+    background: var(--accent-soft);
+  }
+
+  .choice:has(:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .themes .choice {
+    flex-direction: column;
+    padding: 3px;
+    text-align: center;
+  }
+
+  .sample {
+    position: relative;
+    inline-size: 100%;
+    block-size: 3rem;
+    border-radius: var(--radius-xs);
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  /* Four strings, three frets and the same fingering in each palette. */
+  .neck {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--fretboard-string) 0 calc(50% + 0.5px), transparent 0) 0 0 / 100% 25%,
+      linear-gradient(to right, var(--fretboard-wire) 1px, transparent 1px) 0 0 / 33.3333% 100%,
+      var(--fretboard-wood);
+  }
+
+  .neck + .neck {
+    clip-path: polygon(56% 0, 100% 0, 100% 100%, 44% 100%);
+  }
+
+  .neck::before,
+  .neck::after,
+  .root {
+    content: '';
+    position: absolute;
+    top: 62.5%;
+    left: 16.667%;
+    transform: translate(-50%, -50%);
+    inline-size: 0.55rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--fretboard-string);
+    outline: 1px solid var(--fretboard-wood);
+  }
+
+  .neck::after {
+    top: 37.5%;
+    left: 50%;
+  }
+
+  .root {
+    left: 83.333%;
+    inline-size: 0.65rem;
+  }
+
+  .name {
+    display: grid;
+    align-items: center;
+    flex: 1;
+    min-block-size: 1.75rem;
+    padding-block-start: 3px;
+    max-inline-size: 100%;
+  }
+
+  .accentRow,
+  .accents {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--control-gap);
+    font-size: var(--text-sm);
+  }
+
+  .accentRow {
+    justify-content: space-between;
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
+  }
+
+  .accents .choice {
+    gap: var(--space-2);
+    padding: var(--space-1) var(--control-padding-inline);
+    min-block-size: var(--control-height-md);
+    max-inline-size: 100%;
+  }
+
+  .swatch {
+    flex: none;
+    inline-size: 0.75rem;
+    aspect-ratio: 1;
+    border-radius: 50%;
+  }
+
+  .choice:has(:checked) .swatch {
+    box-shadow: inset 0 0 0 2px var(--surface-panel);
+    outline: 1px solid var(--text-primary);
+  }
+
+  @container appearance (width < 42rem) {
+    .themes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .accents .choice { flex: 1 0 auto; }
+  }
+
+  @container appearance (width < 18rem) {
+    .themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  @container appearance (width < 12rem) {
+    .themes { grid-template-columns: minmax(0, 1fr); }
+    .themes .choice { flex-direction: row; gap: var(--space-2); }
+    .sample { inline-size: 25%; block-size: 2rem; }
+  }
+}

@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/useI18n';
 import {
   DEFAULT_SONG_PLAYBACK_RATE,
   MAX_SONG_PLAYBACK_RATE,
@@ -177,6 +178,7 @@ export function MobileMixerOverflowSheet({
   onRequestDelete,
   onClose,
 }: OverflowSheetProps) {
+  const { t } = useI18n();
   const actions: MobileSheetAction[] = [
     {
       id: 'play-through-rig',
@@ -194,9 +196,9 @@ export function MobileMixerOverflowSheet({
         : 'Auto-Balance Song & Guitar',
       subtitle: autoBalanceEnabled
         ? isAutoAdjusting
-          ? 'Actively trimming song mix so your guitar cuts through'
-          : 'Listening — keeps song balanced below your guitar & remembers level'
-        : 'Gently adjusts song volume while you play so your guitar stays clear',
+          ? t('songs.adjustingLevel')
+          : t('songs.listeningLevel')
+        : t('songs.autoBalance'),
       icon: 'auto_fix_high',
       tone: autoBalanceEnabled ? 'accent' : 'default',
       active: autoBalanceEnabled,

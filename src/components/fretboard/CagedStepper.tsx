@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
@@ -63,6 +64,7 @@ export function CagedStepper({
   onAllShapesCompleted,
   workoutContext,
 }: CagedStepperProps) {
+  const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
   const isPhone = useIsPhone();
   const savedCaged = data.exercisePrefs.caged;
@@ -522,7 +524,7 @@ export function CagedStepper({
               stablePitchRef.current = { midi: null, streak: 0 };
             }}
           >
-            {pitch.isConnecting ? 'Connecting…' : listenEnabled ? 'Listening (Live Notes)' : 'Recognize My Notes'}
+            {pitch.isConnecting ? 'Connecting…' : listenEnabled ? t('ui.listen') : t('ui.detectNotes')}
           </Button>
 
           {listenEnabled ? (
@@ -566,8 +568,8 @@ export function CagedStepper({
           ) : (
             <Badge tone="neutral">
               {drillMode === 'shapes'
-                ? `Click Recognize My Notes and play ${activeShape} Shape (Frets ${primaryWindow[0]}–${primaryWindow[1]})`
-                : 'Click Recognize My Notes and improvise freely to build your scale heatmap'}
+                ? t('ui.playShape', { shape: activeShape, first: primaryWindow[0], last: primaryWindow[1] })
+                : t('ui.playHeatmap')}
             </Badge>
           )}
         </div>

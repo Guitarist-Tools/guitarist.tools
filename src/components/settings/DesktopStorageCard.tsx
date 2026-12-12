@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import {
   formatStorageBytes,
   getDesktopStorageInfo,
@@ -15,6 +16,7 @@ import styles from '../../pages/SettingsPage.module.css';
  * human-readable folder that can be backed up directly or pointed to iCloud / Dropbox / Documents.
  */
 export function DesktopStorageCard() {
+  const { t } = useI18n();
   const [info, setInfo] = useState<DesktopStorageInfo | null>(null);
   const [customPath, setCustomPath] = useState('');
   const [migrateExisting, setMigrateExisting] = useState(true);
@@ -54,8 +56,8 @@ export function DesktopStorageCard() {
       setNotice({
         tone: 'success',
         text: migrateExisting
-          ? `Data folder updated and files copied to ${updated.dataDir}.`
-          : `Data folder switched to ${updated.dataDir}.`,
+          ? t('settings.storage.copied', { path: updated.dataDir })
+          : t('settings.storage.changed', { path: updated.dataDir }),
       });
     } catch (err) {
       setNotice({ tone: 'danger', text: err instanceof Error ? err.message : String(err) });
@@ -71,7 +73,7 @@ export function DesktopStorageCard() {
       const updated = await setDesktopDataDir(null, false);
       setInfo(updated);
       setCustomPath(updated.dataDir);
-      setNotice({ tone: 'success', text: `Switched back to default folder: ${updated.dataDir}.` });
+      setNotice({ tone: 'success', text: t('settings.storage.changed', { path: updated.dataDir }) });
     } catch (err) {
       setNotice({ tone: 'danger', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -91,25 +93,23 @@ export function DesktopStorageCard() {
     <Card className={styles.section}>
       <div className={styles.rowBetween}>
         <div>
-          <h2 className={styles.sectionTitle}>Desktop Data Folder &amp; Portable Storage</h2>
-          <p className={styles.sectionSub}>
-            Practice progress (<code>practice.json</code>), Tabs &amp; folders (<code>tab-library.json</code>), audio
-            preferences, and extracted stems (<code>tracks/</code>) are stored directly on disk in one folder so you can
-            back up, sync via iCloud/Dropbox, or drag stems straight into your DAW.
-          </p>
+          <h3 className={styles.sectionTitle}>{t('settings.storage.title')}</h3>
+          <p className={styles.sectionSub}>{t('settings.storage.sub')}</p>
         </div>
         <div className={styles.btnGroup}>
           <Badge tone={info?.isCustomDir ? 'accent' : 'success'}>
-            {info?.isCustomDir ? 'Custom Folder' : info?.isPortable ? 'Portable Mode' : 'Default OS Folder'}
+            {info?.isCustomDir
+              ? t('settings.storage.custom')
+              : info?.isPortable ? t('settings.storage.portable') : t('settings.storage.default')}
           </Badge>
           <Button variant="primary" size="sm" icon="folder_open" onClick={() => void handleReveal()}>
-            Open Data Folder
+            {t('settings.storage.open')}
           </Button>
           <Button variant="secondary" size="sm" icon="audio_file" onClick={() => void handleReveal('tracks')}>
-            Open Stems
+            {t('settings.storage.stems')}
           </Button>
           <Button variant="ghost" size="sm" icon="refresh" onClick={() => void refresh()}>
-            Refresh
+            {t('settings.refresh')}
           </Button>
         </div>
       </div>
@@ -117,29 +117,29 @@ export function DesktopStorageCard() {
       {info && (
         <div className={styles.storageStats}>
           <div className={styles.storageStat}>
-            <span className={styles.storageStatLabel}>Practice &amp; Tabs JSON</span>
+            <span className={styles.storageStatLabel}>{t('settings.storage.json')}</span>
             <strong className="mono-tabular">
               {formatStorageBytes(info.practiceBytes + info.tabLibraryBytes)}
             </strong>
           </div>
           <div className={styles.storageStat}>
-            <span className={styles.storageStatLabel}>Extracted Tracks ({info.tracksJobCount})</span>
+            <span className={styles.storageStatLabel}>{t('nav.songs')} ({info.tracksJobCount})</span>
             <strong className="mono-tabular">{formatStorageBytes(info.tracksBytes)}</strong>
           </div>
           <div className={styles.storageStat}>
-            <span className={styles.storageStatLabel}>AI Models Cache</span>
+            <span className={styles.storageStatLabel}>{t('settings.storage.models')}</span>
             <strong className="mono-tabular">{formatStorageBytes(info.modelsBytes)}</strong>
           </div>
           <div className={styles.storageStat}>
-            <span className={styles.storageStatLabel}>Total Folder Size</span>
+            <span className={styles.storageStatLabel}>{t('settings.storage.total')}</span>
             <strong className="mono-tabular">{formatStorageBytes(info.totalBytes)}</strong>
           </div>
         </div>
       )}
 
       <div className={styles.storagePathRow}>
-        <label className={styles.audioField} style={{ flex: 1 }}>
-          <span>Portable Data Folder Path (supports ~/Documents/GuitaristTools, iCloud, Dropbox, or external drive)</span>
+        <label className={styles.audioField} style={{ flex: '1 1 18rem' }}>
+          <span>{t('settings.storage.path')}</span>
           <input
             type="text"
             value={customPath}
@@ -149,11 +149,11 @@ export function DesktopStorageCard() {
         </label>
         <div className={styles.btnGroup} style={{ alignSelf: 'flex-end' }}>
           <Button variant="secondary" size="sm" disabled={busy || !customPath.trim()} onClick={() => void handleApplyFolder()}>
-            {busy ? 'Applying…' : 'Set Folder'}
+            {busy ? t('settings.storage.applying') : t('settings.storage.apply')}
           </Button>
           {info?.isCustomDir && (
             <Button variant="ghost" size="sm" disabled={busy} onClick={() => void handleResetDefault()}>
-              Use Default
+              {t('settings.storage.reset')}
             </Button>
           )}
         </div>
@@ -165,7 +165,7 @@ export function DesktopStorageCard() {
           checked={migrateExisting}
           onChange={(e) => setMigrateExisting(e.target.checked)}
         />
-        <span>Copy existing JSON data and extracted stems into the new folder when changing paths</span>
+        <span>{t('settings.storage.copy')}</span>
       </label>
 
       {notice && (

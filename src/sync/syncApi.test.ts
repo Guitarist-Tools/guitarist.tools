@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Workout } from '../domain/types';
+import { translateFromDict } from '../i18n/loader';
+import { de } from '../i18n/locales/de';
 import { createInitialPracticeData } from '../state/storage';
 import type { TrackJobRecord } from '../tracks/types';
 import { generateQrMatrix } from './qrCodeSvg';
@@ -37,7 +39,7 @@ describe('device sync utilities', () => {
         addedRigs: 0,
         addedChordSequences: 2,
       }),
-    ).toBe('+1 routine · +5 stats · +2 BPM logs · +3 tabs · +2 chords');
+    ).toBe('Received (Routines +1 · Statistics +5 · BPM logs +2 · Tabs +3 · Chords +2)');
 
     expect(
       formatSyncSummary({
@@ -54,7 +56,7 @@ describe('device sync utilities', () => {
         addedRigs: 0,
         addedChordSequences: 0,
       }),
-    ).toBe('1 routine updated · +2 sessions · +3 BPM logs');
+    ).toBe('Received (Edited routines ×1 · Sessions +2 · BPM logs +3)');
 
     // Pushing routine edits from iPhone to Mac (local received 0, host merged 1 updated routine)
     expect(
@@ -88,7 +90,7 @@ describe('device sync utilities', () => {
           addedChordSequences: 0,
         },
       ),
-    ).toBe('Sent 1 routine updated');
+    ).toBe('Sent (Edited routines ×1)');
 
     expect(
       formatSyncSummary({
@@ -103,7 +105,7 @@ describe('device sync utilities', () => {
         addedRigAssets: 3,
         addedChordSequences: 0,
       }),
-    ).toBe('+2 rigs · +3 models/IRs');
+    ).toBe('Received (Rigs +2 · Models/IRs +3)');
 
     expect(
       formatSyncSummary({
@@ -120,7 +122,7 @@ describe('device sync utilities', () => {
         addedRigs: 0,
         addedChordSequences: 0,
       }),
-    ).toBe('All up to date — 2 routines (9 exercises) in sync');
+    ).toBe('Up to date · Routines (2) · Exercises (9)');
 
     expect(
       formatSyncSummary({
@@ -134,7 +136,17 @@ describe('device sync utilities', () => {
         addedRigs: 0,
         addedChordSequences: 0,
       }),
-    ).toBe('Everything already up to date');
+    ).toBe('Up to date');
+  });
+
+  it('localizes changes received and sent during the same sync', () => {
+    const summary = {
+      addedActivities: 0, totalActivities: 0, addedBpmLogs: 0, addedSessions: 0,
+      addedWorkouts: 2, addedTabs: 0, addedFolders: 0, addedRigs: 0, addedChordSequences: 0,
+    };
+    const sent = { ...summary, addedWorkouts: 0, addedRigs: 1 };
+    expect(formatSyncSummary(summary, sent, (key, vars) => translateFromDict(de, key, vars)))
+      .toBe('Empfangen (Routinen +2) · Gesendet (Rigs +1)');
   });
 
   it('computes local sync snapshot and collects song IDs embedded inside routines', () => {

@@ -123,7 +123,7 @@ export function DeviceSyncTrigger({
         onSyncedRef.current?.();
         showAppToast({
           tone: 'success',
-          message: `Synced (${formatSyncSummary(result.summary, result.pushedSummary)})`,
+          message: formatSyncSummary(result.summary, result.pushedSummary, t),
           action: {
             label: t('sync.manageAction'),
             onClick: () => setOpen(true),

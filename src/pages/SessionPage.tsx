@@ -301,12 +301,12 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
                   icon="picture_as_pdf"
                   onClick={() => void handleExportBlockPdf()}
                 >
-                  Export PDF
+                  {t('ui.exportPdf')}
                 </Button>
               )}
               {block.songId && (
                 <Button variant="secondary" size="sm" icon="edit_note" onClick={() => setIsEditingTab((v) => !v)}>
-                  {isEditingTab ? t('common.cancel') : block.tab ? 'Edit My Tab' : 'Paste UG Tab'}
+                  {isEditingTab ? t('common.cancel') : t(block.tab ? 'ui.editTab' : 'ui.pasteTab')}
                 </Button>
               )}
             </div>
@@ -328,14 +328,14 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
               <textarea
                 rows={9}
                 className={styles.tabTextarea}
-                aria-label="Personal ASCII guitar tab"
+                aria-label={t('ui.personalTab')}
                 value={tabDraft}
                 onChange={(e) => setTabDraft(e.target.value)}
-                placeholder="Paste your ASCII guitar tab from Ultimate Guitar here (stored privately in your browser)..."
+                placeholder={t('ui.pasteOffline')}
               />
               <div className={styles.tabEditorActions}>
                 <Button variant="primary" size="sm" icon="save" onClick={handleSavePersonalTab}>
-                  Save Personal Tab
+                  {t('common.save')}
                 </Button>
               </div>
             </div>
@@ -357,8 +357,7 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
             </pre>
           ) : block.songId ? (
             <div className={styles.emptyTabHint}>
-              No personal tab saved yet. Open Ultimate Guitar or Songsterr below, or paste your ASCII tab here for
-              offline practice.
+              {t('ui.emptyTab')}
             </div>
           ) : null}
 

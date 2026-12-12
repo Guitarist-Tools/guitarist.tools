@@ -5,30 +5,6 @@
     gap: var(--space-5);
   }
 
-  .header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding-block-end: var(--space-4);
-    border-block-end: 1px solid var(--border-subtle);
-  }
-
-  .kicker {
-    display: inline-block;
-    font-family: var(--font-mono);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-medium);
-    color: var(--text-muted);
-    margin-block-end: 0.2rem;
-  }
-
-  .title {
-    font-size: var(--text-2xl);
-    letter-spacing: -0.025em;
-  }
-
   .subtitle {
     font-size: var(--text-sm);
     color: var(--text-secondary);
@@ -43,19 +19,9 @@
     gap: var(--space-2);
   }
 
-  .namStatusBadge {
-    display: inline-flex;
-    justify-content: center;
-    min-inline-size: 8.4rem;
-    max-inline-size: 12rem;
-    text-align: center;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   /* Saved Rig Preset Bar */
   .presetBar {
+    --control-height: var(--control-height-lg);
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -73,7 +39,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
-    gap: var(--space-2);
+    gap: var(--control-gap);
     min-inline-size: 0;
   }
 
@@ -114,26 +80,16 @@
 
   .selectWrap select {
     inline-size: 100%;
-    block-size: 2.125rem;
-    min-block-size: 2.125rem;
-    padding-block: 0;
-    padding-inline: 0.65rem 1.95rem;
     font-size: var(--text-xs);
-    box-sizing: border-box;
   }
 
   .fieldCol input[type='text'] {
     inline-size: 100%;
-    block-size: 2.125rem;
-    min-block-size: 2.125rem;
-    padding-block: 0;
-    padding-inline: 0.65rem;
     font-size: var(--text-xs);
     line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    box-sizing: border-box;
   }
 
   .presetSelectRow {
@@ -147,23 +103,15 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1);
-  }
-
-  .presetBar :global(button),
-  .presetActions :global(button) {
-    block-size: 2.125rem;
-    min-block-size: 2.125rem;
-    box-sizing: border-box;
+    gap: var(--control-gap);
   }
 
   .globalToggleBtn {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    block-size: 2.125rem;
-    min-block-size: 2.125rem;
-    padding-inline: 0.65rem;
+    gap: var(--control-gap);
+    min-block-size: var(--control-height);
+    padding-inline: var(--control-padding-inline);
     border-radius: var(--control-radius);
     border: 1px solid var(--border-subtle);
     background: var(--surface-elevated);
@@ -229,7 +177,7 @@
     block-size: 0.78rem;
     border-radius: 999px;
     border: 1px solid transparent;
-    background: #ffffff;
+    background: var(--accent-contrast);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
     transform: translateX(0.08rem);
     transition: transform var(--duration-fast) ease;
@@ -246,8 +194,6 @@
 
   .globalToggleBtnFull {
     inline-size: 100%;
-    min-block-size: max(2.75rem, var(--target-size));
-    block-size: auto;
     padding-block: 0.45rem;
     padding-inline: 0.75rem;
     justify-content: space-between;
@@ -331,14 +277,16 @@
   .chainStrip > span:last-child {
     flex-shrink: 1;
     min-inline-size: 0;
-    max-inline-size: 52%;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-inline-size: 60%;
+    text-align: end;
+    overflow-wrap: anywhere;
   }
 
   /* Dark Anodized Dual-Rail Studio Rack */
   .boardCase {
+    /* The rails stay dark even on paper themes. */
+    --accent-primary: var(--accent-on-dark);
+    --focus-ring: var(--accent-primary);
     position: relative;
     display: flex;
     flex-direction: column;
@@ -741,7 +689,6 @@
   }
 
   .rigPickerSelect {
-    min-block-size: 1.75rem;
     max-inline-size: 13.5rem;
     font-size: var(--text-xs);
     padding-inline: 0.55rem 1.85rem;
@@ -750,15 +697,8 @@
     text-overflow: ellipsis;
   }
 
-  .headerTitleGroup {
-    min-inline-size: 0;
-  }
-
-  .titleRow {
-    display: block;
-  }
-
   .phonePresetBar {
+    --control-height: var(--touch-target);
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
@@ -771,10 +711,7 @@
   }
 
   .phonePresetRow :global(button) {
-    min-block-size: 2.75rem;
-    min-inline-size: 2.75rem;
-    block-size: 2.75rem;
-    box-sizing: border-box;
+    min-inline-size: var(--touch-target);
   }
 
   .phonePresetSelectWrap {
@@ -785,8 +722,6 @@
   .phonePresetSelectWrap select {
     inline-size: 100%;
     max-inline-size: 100%;
-    block-size: 2.75rem;
-    min-block-size: 2.75rem;
     padding-block: 0;
     padding-inline: 0.7rem 2.05rem;
     line-height: 1.2;
@@ -807,49 +742,18 @@
   .phoneRenameRow input {
     flex: 1;
     min-inline-size: 0;
-    min-block-size: 2.75rem;
+    min-block-size: var(--touch-target);
     font-size: var(--text-sm);
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
-    .headerTitleGroup {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .titleRow {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-2);
-    }
 
     .page {
       gap: var(--space-3);
     }
 
-    .header {
-      flex-direction: column;
-      align-items: stretch;
-      gap: var(--space-2);
-      padding-block-end: var(--space-3);
-    }
-
-    .header .kicker,
-    .header .subtitle {
-      display: none;
-    }
-
-    .title {
-      font-size: var(--text-xl);
-    }
-
-    .namStatusBadge {
-      min-inline-size: auto;
-      max-inline-size: 10rem;
-    }
-
     .headerActions {
+      inline-size: 100%;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--space-2);
@@ -901,25 +805,10 @@
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
-    .header {
-      flex-direction: row;
-      align-items: center;
-      justify-content: space-between;
-      padding-block-end: var(--space-2);
-    }
-
-    .titleRow {
-      justify-content: flex-start;
-    }
-
-    .title {
-      font-size: var(--text-lg);
-    }
 
     .headerActions {
       display: inline-flex;
-      flex-wrap: nowrap;
-      flex-shrink: 0;
+      inline-size: auto;
     }
 
     .phonePresetBar {
@@ -943,23 +832,10 @@
   }
 
   @media (pointer: coarse) {
-    .presetBar :global(button),
-    .presetActions :global(button),
-    .globalToggleBtn,
-    .selectWrap select,
-    .fieldCol input[type='text'] {
-      min-block-size: var(--target-size);
-      block-size: auto;
-    }
-
     .knobRange {
       --slider-thumb-size: 1.35rem;
       min-block-size: var(--target-size);
       block-size: var(--target-size);
-    }
-
-    .rigPickerSelect {
-      min-block-size: var(--target-size);
     }
   }
 }

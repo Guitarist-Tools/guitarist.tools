@@ -48,6 +48,7 @@ import { MetronomePopoverControl } from './MetronomePopoverControl';
 import { PedalboardModal } from './PedalboardModal';
 import { TabSheetView } from './TabSheetView';
 import { TabTuningControl } from './TabTuningControl';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './TabPlayer.module.css';
 
 const SPEED_PRESETS = [0.5, 0.75, 0.9, 1.0, 1.15] as const;
@@ -72,6 +73,7 @@ export function TabPlayer({
   disableActivityTracking = false,
   onUpdateTrack,
 }: TabPlayerProps) {
+  const { t } = useI18n();
   useScreenShortcuts('player');
   const { data, setPedalboard, setCountInEnabled, updateTrackStudioPrefs, updateExercisePrefs } = usePractice();
   const tabPrefs = data.exercisePrefs.tabPlayer;
@@ -630,19 +632,16 @@ export function TabPlayer({
             </div>
             <p
               className={`${styles.loopHint} ${loopEnabled ? styles.loopHintActive : ''}`}
-              title={
-                loopEnabled
-                  ? loopRange
-                    ? `Looping Bar ${loopRange.startBar + 1}.${loopRange.startStep + 1} → Bar ${loopRange.endBar + 1}.${loopRange.endStep + 1} · Click to move cursor (before for lead-in), or drag to change.`
-                    : 'Loop active — drag across notes to set loop, or click anywhere to move cursor.'
-                  : 'Click any beat to seek, or enable Loop to drag-select a bar range.'
-              }
+              title={loopEnabled && loopRange ? t('ui.loopLeadIn') : undefined}
             >
               {loopEnabled
                 ? loopRange
-                  ? `Looping Bar ${loopRange.startBar + 1}.${loopRange.startStep + 1} → Bar ${loopRange.endBar + 1}.${loopRange.endStep + 1} · Drag to adjust.`
-                  : 'Loop active — drag across notes to set loop range.'
-                : 'Click any beat to seek, or enable Loop to drag-select a range.'}
+                  ? t('ui.loopRange', {
+                      from: `${loopRange.startBar + 1}.${loopRange.startStep + 1}`,
+                      to: `${loopRange.endBar + 1}.${loopRange.endStep + 1}`,
+                    })
+                  : t('ui.dragLoop')
+                : t('ui.seek')}
             </p>
           </div>
         </div>
@@ -668,22 +667,22 @@ export function TabPlayer({
       <ModalDialog
         open={isEditingAscii}
         size="xl"
-        title={`Edit ASCII Tab — ${track.name}`}
+        title={`${t('ui.editTab')} · ${track.name}`}
         onClose={() => setIsEditingAscii(false)}
         footer={
           <>
             <Button variant="ghost" onClick={() => setIsEditingAscii(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="primary" icon="save" onClick={handleSaveAscii}>
-              Apply &amp; Re-Parse
+              {t('ui.reparse')}
             </Button>
           </>
         }
       >
         <div className={styles.editorHead}>
           <span className={styles.emptyMsg}>
-            Edit raw ASCII tablature directly or adjust tuning before re-parsing.
+            {t('ui.tabReparse')}
           </span>
           <TabTuningControl value={trackTuning} onChange={handleChangeTuning} showLabel />
         </div>
@@ -692,7 +691,7 @@ export function TabPlayer({
           className={`${styles.asciiTextarea} mono-tabular`}
           value={asciiDraft}
           onChange={(e) => setAsciiDraft(e.target.value)}
-          aria-label={`ASCII tablature for ${track.name}`}
+          aria-label={`${t('ui.personalTab')} · ${track.name}`}
         />
       </ModalDialog>
       <PedalboardModal

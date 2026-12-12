@@ -17,6 +17,7 @@
   .heading,
   .resultHeading,
   .controlRow {
+    --control-height: var(--control-height-md);
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
@@ -246,7 +247,7 @@
   }
 
   .voicingControls select {
-    min-block-size: var(--target-size);
+    min-block-size: var(--control-height-md);
     min-inline-size: min(100%, 11rem);
     max-inline-size: 100%;
   }

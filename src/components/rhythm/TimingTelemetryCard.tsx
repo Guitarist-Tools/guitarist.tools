@@ -19,7 +19,7 @@ export function TimingTelemetryCard({ stats, lastJudgment, onReset }: TimingTele
       <div className={styles.telemetryHeader}>
         <div style={{ minInlineSize: 0, flex: 1 }}>
           <h3 className={styles.cardHeading}>{t('rhythm.telemetryTitle')}</h3>
-          <p className={`${styles.cardHint} mono-tabular`} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <p className={`${styles.cardHint} mono-tabular`}>
             {lastJudgment
               ? `${lastJudgment.deltaMs > 0 ? '+' : ''}${lastJudgment.deltaMs}ms (${
                   lastJudgment.direction === 'on'

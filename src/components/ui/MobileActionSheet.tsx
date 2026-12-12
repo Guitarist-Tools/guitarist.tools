@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './MobileActionSheet.module.css';
 
 export interface MobileSheetAction {
@@ -32,6 +33,7 @@ export function MobileActionSheet({
   actions,
   children,
 }: MobileActionSheetProps) {
+  const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closedByPointerRef = useRef(false);
   const pressedBackdropRef = useRef(false);
@@ -101,7 +103,7 @@ export function MobileActionSheet({
               type="button"
               className={styles.closeBtn}
               onClick={closeFromPointer}
-              aria-label="Close"
+              aria-label={t('common.close')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 close

@@ -221,6 +221,7 @@ export function splitElapsedWindowForLoop(
 export function formatLoopBarRange(
   loopRange: TrackLoopRange,
   effectiveBeats: readonly EffectiveBeat[],
+  formatRange?: (from: number, to: number) => string,
 ): string | null {
   if (effectiveBeats.length === 0) return null;
 
@@ -230,6 +231,7 @@ export function formatLoopBarRange(
 
   const startBar = startBeat.barIndex + 1;
   const endBar = Math.max(startBar, endBeat.barIndex + 1);
+  if (formatRange) return formatRange(startBar, endBar);
   return startBar === endBar ? `Bar ${startBar}` : `Bars ${startBar}–${endBar}`;
 }
 

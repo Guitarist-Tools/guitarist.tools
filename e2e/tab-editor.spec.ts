@@ -173,7 +173,7 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
 
     const popovers = page.locator('[popover]');
     const folder = page.getByRole('region', { name: 'Folders' }).getByRole('button', { name: /^Songs\b/ });
-    const folderMenu = popovers.getByLabel('Actions for Songs', { exact: true });
+    const folderMenu = popovers.getByLabel('Folder actions · Songs', { exact: true });
     await openContextMenuOnRelease(page, folder, folderMenu);
     await page.keyboard.press('Escape');
     await expect(folderMenu).toBeHidden();
@@ -181,7 +181,7 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     await page.getByRole('button', { name: /New Tab/i }).first().click();
     await page.getByRole('button', { name: 'My Tabs', exact: true }).click();
     const tab = page.getByRole('heading', { name: 'Untitled Riff' });
-    const tabMenu = popovers.getByLabel('Actions for Untitled Riff', { exact: true });
+    const tabMenu = popovers.getByLabel('Tab actions · Untitled Riff', { exact: true });
     await openContextMenuOnRelease(page, tab, tabMenu);
     await tabMenu.getByText('Rename', { exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Rename Tab' })).toBeVisible();
@@ -200,12 +200,12 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     await expect(page.getByRole('button', { name: 'Bar 1, step 3, string E, rest', exact: true })).toBeVisible();
     await expect(page.locator('[data-rest-duration="1/8"]')).toHaveCount(1);
 
-    const checkScore = page.getByTitle(/^Check Score \/ Bar Durations/);
+    const checkScore = page.getByTitle(/^Check score \(F4\)/);
     await checkScore.click();
     await expect(page.getByText(/^Bar 1 is incomplete/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Fill with rests' })).toBeVisible();
-    await page.getByRole('button', { name: 'Fix All Safe (1)' }).click();
-    await expect(page.getByText(/Score passed all/)).toBeVisible();
+    await page.getByRole('button', { name: 'Apply safe fixes (1)' }).click();
+    await expect(page.getByText('No notation or rhythm issues found.')).toBeVisible();
 
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -213,7 +213,7 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     await expect(page.getByRole('button', { name: 'Bar 1, step 1, string E, fret 4' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Bar 1, step 3, string E, rest', exact: true })).toBeVisible();
     await checkScore.click();
-    await expect(page.getByText(/Score passed all/)).toBeVisible();
+    await expect(page.getByText('No notation or rhythm issues found.')).toBeVisible();
   });
 
   test('shortcut help follows the editor and preserves typing and focus', async ({ page }) => {

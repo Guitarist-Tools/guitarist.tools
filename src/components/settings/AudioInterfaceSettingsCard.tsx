@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import {
   findRecommendedDeviceLabel,
   hasAdvancedAudioDevices,
@@ -23,6 +24,7 @@ import styles from '../../pages/SettingsPage.module.css';
  * Works with any USB audio interface or guitar amp modeler (Fractal, Helix, Quad Cortex, Focusrite, etc.).
  */
 export function AudioInterfaceSettingsCard() {
+  const { t } = useI18n();
   const [devices, setDevices] = useState<NativeAudioDeviceList | null>(null);
   const [prefs, setPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
@@ -87,16 +89,13 @@ export function AudioInterfaceSettingsCard() {
     <Card className={styles.section}>
       <div className={styles.rowBetween}>
         <div>
-          <h2 className={styles.sectionTitle}>Audio Interface &amp; Amp Modeler</h2>
-          <p className={styles.sectionSub}>
-            Choose your preferred guitar interface or amp modeler ({devices?.driverBackend ?? 'Native Rust'} driver) and
-            input channel for Rhythm Sync, Bending, Legato, CAGED, and Tab Matching.
-          </p>
+          <h3 className={styles.sectionTitle}>{t('settings.audio.title')}</h3>
+          <p className={styles.sectionSub}>{t('settings.audio.sub')}</p>
         </div>
         <div className={styles.btnGroup}>
           {devices?.driverBackend && <Badge tone="success">{devices.driverBackend}</Badge>}
           <Button variant="secondary" size="sm" icon="refresh" disabled={loading} onClick={() => void scanDevices()}>
-            {loading ? 'Scanning…' : 'Rescan Devices'}
+            {loading ? t('settings.audio.scanning') : t('jam.rescanDevices')}
           </Button>
         </div>
       </div>
@@ -109,13 +108,13 @@ export function AudioInterfaceSettingsCard() {
 
       <div className={styles.audioGrid}>
         <label className={styles.audioField}>
-          <span>Input Device</span>
+          <span>{t('jam.inputDevice')}</span>
           <select
             value={resolveMatchingDeviceValue(devices?.inputs, prefs.inputDevice) ?? ''}
             onChange={(e) => updatePref({ inputDevice: e.target.value || null })}
           >
             <option value="">
-              Auto-Detect
+              {t('settings.audio.auto')}
               {devices?.recommendedInput
                 ? ` (${findRecommendedDeviceLabel(devices.inputs, devices.recommendedInput)})`
                 : ''}
@@ -131,13 +130,13 @@ export function AudioInterfaceSettingsCard() {
         </label>
 
         <label className={styles.audioField}>
-          <span>Output Device</span>
+          <span>{t('jam.outputDevice')}</span>
           <select
             value={resolveMatchingDeviceValue(devices?.outputs, prefs.outputDevice) ?? ''}
             onChange={(e) => updatePref({ outputDevice: e.target.value || null })}
           >
             <option value="">
-              Auto-Detect
+              {t('settings.audio.auto')}
               {devices?.recommendedOutput
                 ? ` (${findRecommendedDeviceLabel(devices.outputs, devices.recommendedOutput)})`
                 : ''}
@@ -153,20 +152,20 @@ export function AudioInterfaceSettingsCard() {
         </label>
 
         <label className={styles.audioField}>
-          <span>Input Channel</span>
+          <span>{t('jam.inputChannel')}</span>
           <select
             value={prefs.channelMode}
             onChange={(e) => updatePref({ channelMode: e.target.value })}
           >
-            <option value="auto">Auto (Strongest Active Channel)</option>
-            <option value="ch1-2">Ch 1–2 (Main / Hi-Z)</option>
-            <option value="ch3-4">Ch 3–4 (Dry DI / Aux)</option>
-            <option value="ch5-6">Ch 5–6 (Multi-Ch DI)</option>
-            <option value="ch7-8">Ch 7–8 (8ch Dry DI)</option>
-            <option value="ch1">Ch 1 Only</option>
-            <option value="ch2">Ch 2 Only</option>
-            <option value="ch3">Ch 3 Only</option>
-            <option value="ch4">Ch 4 Only</option>
+            <option value="auto">{t('settings.audio.strongest')}</option>
+            <option value="ch1-2">1–2 · {t('settings.audio.main')} / Hi-Z</option>
+            <option value="ch3-4">3–4 · DI / Aux</option>
+            <option value="ch5-6">5–6 · {t('settings.audio.multi')}</option>
+            <option value="ch7-8">7–8 · 8ch DI</option>
+            <option value="ch1">{t('settings.audio.channel', { count: 1 })}</option>
+            <option value="ch2">{t('settings.audio.channel', { count: 2 })}</option>
+            <option value="ch3">{t('settings.audio.channel', { count: 3 })}</option>
+            <option value="ch4">{t('settings.audio.channel', { count: 4 })}</option>
           </select>
         </label>
       </div>
@@ -174,38 +173,34 @@ export function AudioInterfaceSettingsCard() {
       <div className={styles.monitorBox}>
         <div className={styles.rowBetween}>
           <div>
-            <h3 className={styles.monitorTitle}>Guitar Headphone Monitor (Exercises)</h3>
-            <p className={styles.sectionSub}>
-              Sends low-latency dry guitar audio to your headphones during exercises. Enable for USB
-              interfaces without hardware headphone monitoring (e.g. iRig USB); leave off with amp
-              modelers (Fractal, Helix) or speakers to prevent doubling or feedback.
-            </p>
+            <h4 className={styles.monitorTitle}>{t('settings.audio.monitor')}</h4>
+            <p className={styles.sectionSub}>{t('settings.audio.monitorSub')}</p>
           </div>
           <label className={styles.toggleControl}>
             <button
               type="button"
               role="switch"
               aria-checked={prefs.monitorEnabled}
-              aria-label="Enable guitar headphone monitor during exercises"
+              aria-label={t('settings.audio.monitor')}
               className={`${styles.switchBtn} ${prefs.monitorEnabled ? styles.switchBtnOn : ''}`}
               onClick={() => updatePref({ monitorEnabled: !prefs.monitorEnabled })}
             >
               <span className={styles.switchThumb} aria-hidden="true" />
             </button>
-            <span>{prefs.monitorEnabled ? 'On' : 'Off'}</span>
+            <span>{prefs.monitorEnabled ? t('common.on') : t('common.off')}</span>
           </label>
         </div>
 
         {prefs.monitorEnabled && (
           <label className={styles.monitorGainRow}>
-            <span>Monitor Gain</span>
+            <span>{t('settings.audio.gain')}</span>
             <input
               type="range"
               min={0}
               max={2}
               step={0.05}
               value={prefs.monitorGain}
-              aria-label="Guitar headphone monitor gain"
+              aria-label={t('settings.audio.gain')}
               aria-valuetext={`${Math.round(prefs.monitorGain * 100)}%`}
               onChange={(e) => updatePref({ monitorGain: clampMonitorGain(Number(e.target.value)) })}
             />
@@ -221,7 +216,7 @@ export function AudioInterfaceSettingsCard() {
             checked={showAdvancedEndpoints}
             onChange={(e) => setShowAdvancedEndpoints(e.target.checked)}
           />
-          <span>Show all audio endpoints &amp; ALSA PCM aliases (advanced)</span>
+          <span>{t('settings.audio.showAll')}</span>
         </label>
       )}
     </Card>

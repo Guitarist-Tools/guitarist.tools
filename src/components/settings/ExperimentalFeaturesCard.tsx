@@ -65,9 +65,9 @@ export function ExperimentalFeaturesCard() {
       <div className={settingsStyles.rowBetween}>
         <div>
           <div className={settingsStyles.inlineTitleRow}>
-            <h2 id={titleId} className={settingsStyles.sectionTitle}>
+            <h3 id={titleId} className={settingsStyles.sectionTitle}>
               {t('settings.experimental.aiJamTitle')}
-            </h2>
+            </h3>
             <Badge tone="info">{t('settings.experimental.badge')}</Badge>
           </div>
           <p id={subId} className={settingsStyles.sectionSub}>

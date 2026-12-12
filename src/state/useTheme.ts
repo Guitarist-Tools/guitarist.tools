@@ -1,81 +1,57 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { ThemePreference } from '../domain/types';
+import { useSyncExternalStore } from 'react';
+import type { AccentPreference, ThemePreference } from '../domain/types';
 
-const THEME_KEY = 'color-scheme';
-const THEME_EVENT = 'gt:theme-changed';
+type AppearanceApi = Window['gtAppearance'];
 
-function readStoredTheme(): ThemePreference {
-  try {
-    const val = window.localStorage.getItem(THEME_KEY);
-    if (val === 'light' || val === 'dark') return val;
-  } catch {
-    // Ignore storage failures.
-  }
-  return 'system';
-}
+const FALLBACK_PRESETS = {
+  light: { scheme: 'light', accent: 'indigo' },
+  dark: { scheme: 'dark', accent: 'indigo' },
+  studio: { scheme: 'dark', accent: 'teal' },
+  walnut: { scheme: 'dark', accent: 'copper' },
+  manuscript: { scheme: 'light', accent: 'blue' },
+} as const;
 
-function syncMetaColorScheme(pref: ThemePreference): void {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-  if (meta) {
-    meta.content = pref === 'system' ? 'light dark' : pref;
-  }
-}
+let fallbackSnapshot: ReturnType<AppearanceApi['getSnapshot']> = {
+  preference: 'system',
+  accent: 'default',
+  resolvedScheme: 'dark',
+  systemPrefersDark: true,
+};
 
-/** Tri-state theme hook synced directly with `<meta name="color-scheme">` and cross-tab storage. */
-export function useTheme() {
-  const [preference, setPreferenceState] = useState<ThemePreference>(() => readStoredTheme());
-  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
-    window.matchMedia('(prefers-color-scheme: dark)').matches,
-  );
-
-  useEffect(() => {
-    syncMetaColorScheme(preference);
-  }, [preference]);
-
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
-    mq.addEventListener('change', onChange);
-
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === THEME_KEY) {
-        const next = readStoredTheme();
-        setPreferenceState(next);
-        syncMetaColorScheme(next);
-      }
-    };
-    const onThemeEvent = (e: Event) => {
-      const next = (e as CustomEvent<ThemePreference>).detail ?? readStoredTheme();
-      setPreferenceState(next);
-      syncMetaColorScheme(next);
-    };
-    window.addEventListener('storage', onStorage);
-    window.addEventListener(THEME_EVENT, onThemeEvent);
-
-    return () => {
-      mq.removeEventListener('change', onChange);
-      window.removeEventListener('storage', onStorage);
-      window.removeEventListener(THEME_EVENT, onThemeEvent);
-    };
-  }, []);
-
-  const setPreference = useCallback((next: ThemePreference) => {
-    setPreferenceState(next);
-    syncMetaColorScheme(next);
-    try {
-      if (next === 'system') {
-        window.localStorage.removeItem(THEME_KEY);
-      } else {
-        window.localStorage.setItem(THEME_KEY, next);
-      }
-    } catch {
-      // Theme still applies to current session even if storage is blocked.
+const fallbackAppearance: AppearanceApi = {
+  getPreset(value: ThemePreference) {
+    return FALLBACK_PRESETS[value === 'system' ? 'dark' : value];
+  },
+  getSnapshot: () => fallbackSnapshot,
+  setPreference(preference: ThemePreference) {
+    const preset = fallbackAppearance.getPreset(preference);
+    fallbackSnapshot = { ...fallbackSnapshot, preference, resolvedScheme: preset.scheme };
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gt:theme-changed', { detail: preference }));
     }
-    window.dispatchEvent(new CustomEvent<ThemePreference>(THEME_EVENT, { detail: next }));
-  }, []);
+  },
+  setAccent(accent: AccentPreference) {
+    fallbackSnapshot = { ...fallbackSnapshot, accent };
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('gt:theme-changed', { detail: fallbackSnapshot.preference }));
+    }
+  },
+};
 
-  const resolvedScheme: 'light' | 'dark' =
-    preference === 'system' ? (systemPrefersDark ? 'dark' : 'light') : preference;
+export function getAppearance(): AppearanceApi {
+  return typeof window !== 'undefined' && window.gtAppearance
+    ? window.gtAppearance
+    : fallbackAppearance;
+}
 
-  return { preference, resolvedScheme, systemPrefersDark, setPreference };
+function subscribe(notify: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('gt:theme-changed', notify);
+  return () => window.removeEventListener('gt:theme-changed', notify);
+}
+
+export function useTheme() {
+  const { getSnapshot, setPreference, setAccent } = getAppearance();
+  const appearance = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return { ...appearance, setPreference, setAccent };
 }

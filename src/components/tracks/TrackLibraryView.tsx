@@ -55,7 +55,7 @@ export function TrackLibraryView({
   onContextMenuTrack,
   onRequestDeleteJob,
 }: TrackLibraryViewProps) {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   const isPhone = useIsPhone();
   if (jobs.length === 0 && isLoading) {
     return (
@@ -64,10 +64,7 @@ export function TrackLibraryView({
           <span className="material-symbols-outlined">album</span>
         </div>
         <div className={styles.emptyCopy}>
-          <h2 className={styles.emptyTitle}>Connecting to local Songs library…</h2>
-          <p className={styles.emptyDesc}>
-            Reading your extracted songs from local Desktop storage.
-          </p>
+          <h2 className={styles.emptyTitle}>{t('songs.loadingLibrary')}</h2>
         </div>
       </Card>
     );
@@ -80,10 +77,9 @@ export function TrackLibraryView({
           <span className="material-symbols-outlined">album</span>
         </div>
         <div className={styles.emptyCopy}>
-          <h2 className={styles.emptyTitle}>No songs yet</h2>
+          <h2 className={styles.emptyTitle}>{t('songs.emptyLibrary')}</h2>
           <p className={styles.emptyDesc}>
-            Add a song to separate vocals, drums, bass, lead &amp; rhythm guitar, piano, and other stems locally on your
-            computer.
+            {t('songs.emptyLibraryHint')}
           </p>
         </div>
         <Button
@@ -93,7 +89,7 @@ export function TrackLibraryView({
           disabled={!isEngineReady}
           onClick={onAddNewTrack}
         >
-          Add a New Song
+          {t('songs.addSong')}
         </Button>
       </Card>
     );
@@ -103,25 +99,23 @@ export function TrackLibraryView({
     <Card className={styles.libraryCard}>
       <div className={styles.listToolbar}>
         <div className={styles.listSummary}>
-          <h2 className={styles.listHeading}>Songs Library</h2>
-          <Badge tone="neutral">{jobs.length} {jobs.length === 1 ? 'song' : 'songs'}</Badge>
+          <h2 className={styles.listHeading}>{t('songs.library')}</h2>
+          <Badge tone="neutral">{jobs.length}</Badge>
         </div>
         <span className={styles.listHint}>
-          {isPhone
-            ? 'Tap any song to open the multi-stem mixer'
-            : 'Click any song to open full-screen · Right-click to edit song & artist metadata'}
+          {isPhone ? t('songs.openMixerHint') : t('songs.contextHint')}
         </span>
       </div>
 
       <div className={styles.columnHeader} aria-hidden="true">
-        <span>Song</span>
-        <span>Pipeline &amp; Stems</span>
-        <span>Tempo &amp; Length</span>
-        <span>Added</span>
-        <span className={styles.actionsColHead}>Actions</span>
+        <span>{t('songs.songColumn')}</span>
+        <span>{t('songs.stemsColumn')}</span>
+        <span>{t('songs.tempoColumn')}</span>
+        <span>{t('songs.addedColumn')}</span>
+        <span className={styles.actionsColHead}>{t('songs.actionsColumn')}</span>
       </div>
 
-      <ul className={styles.trackList} role="list" aria-label="Extracted tracks library">
+      <ul className={styles.trackList} role="list" aria-label={t('songs.library')}>
         {jobs.map((job) => {
           const isCompleted = job.status === 'completed';
           const isFailed = job.status === 'failed';
@@ -134,7 +128,7 @@ export function TrackLibraryView({
                   job.dominant_beats_per_bar ? ` · ${job.dominant_beats_per_bar}/4` : ''
                 }`
               : job.beat_map_status === 'analyzing'
-                ? 'Analyzing BPM…'
+                ? t('songs.analyzingTempo')
                 : '—';
 
           return (
@@ -173,14 +167,14 @@ export function TrackLibraryView({
                     {artistAlbum && <span className={styles.trackArtist}>{artistAlbum}</span>}
                     <div className={styles.trackSubRow}>
                       {isCompleted ? (
-                        <Badge tone="success">Ready</Badge>
+                        <Badge tone="success">{t('jam.statusReady')}</Badge>
                       ) : isFailed ? (
-                        <Badge tone="danger">Failed</Badge>
+                        <Badge tone="danger">{t('songs.failed')}</Badge>
                       ) : (
-                        <Badge tone="accent">Processing</Badge>
+                        <Badge tone="accent">{t('songs.processing')}</Badge>
                       )}
-                      {job.split_guitar && <Badge tone="neutral">Lead / Rhythm Split</Badge>}
-                      {job.is_variable_tempo && <Badge tone="neutral">Variable Tempo</Badge>}
+                      {job.split_guitar && <Badge tone="neutral">{t('songs.guitarSplit')}</Badge>}
+                      {job.is_variable_tempo && <Badge tone="neutral">{t('songs.variableTempo')}</Badge>}
                     </div>
                   </div>
                 </div>
@@ -189,7 +183,7 @@ export function TrackLibraryView({
                   <span className={styles.metaPrimary}>{pipelineLabel(job.mode)}</span>
                   <span className={`${styles.metaSecondary} mono-tabular`}>
                     {isCompleted
-                      ? `${job.stems.length} stems · ${job.output_format.toUpperCase()}${
+                      ? `${t('songs.stemCount', { count: job.stems.length })} · ${job.output_format.toUpperCase()}${
                           totalBytes > 0 ? ` · ${formatTrackFileSize(totalBytes)}` : ''
                         }`
                       : job.output_format.toUpperCase()}
@@ -219,14 +213,14 @@ export function TrackLibraryView({
                   icon="open_in_full"
                   onClick={() => onOpenTrack(job.id)}
                 >
-                  Open
+                  {t('songs.open')}
                 </Button>
                 {onEditMetadata && (
                   <button
                     type="button"
                     className={styles.editBtn}
-                    aria-label={`Edit metadata for ${meta.title}`}
-                    title="Edit Song Metadata & Artwork"
+                    aria-label={t('songs.editNamed', { name: meta.title })}
+                    title={t('songs.editNamed', { name: meta.title })}
                     onClick={() => onEditMetadata(job)}
                   >
                     <span className="material-symbols-outlined" aria-hidden="true">
@@ -237,8 +231,8 @@ export function TrackLibraryView({
                 <button
                   type="button"
                   className={styles.deleteBtn}
-                  aria-label={`Delete ${job.original_filename}`}
-                  title={`Delete ${job.original_filename}`}
+                  aria-label={t('songs.deleteNamed', { name: job.original_filename })}
+                  title={t('songs.deleteNamed', { name: job.original_filename })}
                   onClick={() => onRequestDeleteJob(job)}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">

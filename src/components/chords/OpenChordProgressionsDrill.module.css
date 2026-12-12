@@ -285,7 +285,7 @@
   .fretboardShell {
     border-radius: var(--radius-lg);
     border: 1.5px solid var(--border-subtle);
-    background: var(--surface-sunken);
+    background: var(--fretboard-wood);
     padding: var(--space-4) var(--space-4) var(--space-3);
     transition: border-color 160ms ease, box-shadow 160ms ease;
   }
@@ -337,7 +337,7 @@
     text-align: center;
     font-size: 0.7rem;
     font-weight: var(--weight-semibold);
-    color: var(--text-muted);
+    color: var(--text-secondary);
     letter-spacing: 0.04em;
     text-transform: uppercase;
   }
@@ -349,7 +349,7 @@
   .stringName {
     font-size: 0.78rem;
     font-weight: var(--weight-semibold);
-    color: var(--text-muted);
+    color: var(--text-secondary);
     text-align: center;
   }
 
@@ -358,14 +358,13 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    border-inline-end: 4px solid var(--text-secondary);
+    border-inline-end: 4px solid var(--fretboard-nut);
   }
 
   .mutedMark {
     font-size: 1rem;
     font-weight: var(--weight-bold);
-    color: var(--text-muted);
-    opacity: 0.65;
+    color: var(--text-secondary);
   }
 
   .nutSpacer {
@@ -379,15 +378,14 @@
     align-items: center;
     justify-content: center;
     height: 100%;
-    border-inline-end: 2px solid color-mix(in oklch, var(--border-strong) 85%, transparent);
-    background: color-mix(in oklch, var(--surface-elevated) 45%, transparent);
+    border-inline-end: 2px solid var(--fretboard-wire);
   }
 
   .stringWire {
     position: absolute;
     inset-inline: 0;
     height: var(--string-thickness, 1.5px);
-    background: color-mix(in oklch, var(--text-secondary) 42%, transparent);
+    background: var(--fretboard-string);
     pointer-events: none;
   }
 
@@ -396,7 +394,7 @@
     width: 0.55rem;
     height: 0.55rem;
     border-radius: 999px;
-    background: color-mix(in oklch, var(--text-muted) 26%, transparent);
+    background: var(--fretboard-inlay);
     pointer-events: none;
   }
 
@@ -448,7 +446,7 @@
   }
 
   .nutCellMovable {
-    border-inline-end: 2px dashed color-mix(in oklch, var(--border-strong) 80%, transparent);
+    border-inline-end: 2px dashed var(--fretboard-wire);
   }
 
   .barreStrip {
@@ -456,7 +454,7 @@
     inset-block: 0;
     width: 1.55rem;
     background: color-mix(in oklch, var(--accent-primary) 26%, transparent);
-    border-inline: 1.5px solid color-mix(in oklch, var(--accent-primary) 55%, transparent);
+    border-inline: 1.5px solid var(--accent-primary);
     z-index: 1;
     pointer-events: none;
     transition: background-color 110ms ease, border-color 110ms ease;
@@ -464,14 +462,14 @@
 
   .barreStripTop {
     inset-block-start: 0.35rem;
-    border-top: 1.5px solid color-mix(in oklch, var(--accent-primary) 55%, transparent);
+    border-top: 1.5px solid var(--accent-primary);
     border-start-start-radius: 999px;
     border-start-end-radius: 999px;
   }
 
   .barreStripBottom {
     inset-block-end: 0.35rem;
-    border-bottom: 1.5px solid color-mix(in oklch, var(--accent-primary) 55%, transparent);
+    border-bottom: 1.5px solid var(--accent-primary);
     border-end-start-radius: 999px;
     border-end-end-radius: 999px;
   }

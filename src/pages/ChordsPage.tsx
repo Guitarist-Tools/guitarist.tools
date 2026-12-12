@@ -19,6 +19,7 @@ import { DEFAULT_CHORD_SPEC, type ChordShape } from '../domain/chordVoicings';
 import { useI18n } from '../i18n/useI18n';
 import { useNavigationGuard } from '../state/navigationGuard';
 import { usePractice } from '../state/store';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './ChordsPage.module.css';
 
 export default function ChordsPage() {
@@ -147,38 +148,41 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <h1>{t('nav.chords')}</h1>
-        <div className={styles.actions}>
-          <select aria-label={t('chords.open')} value="" onChange={(event) => open(event.target.value)}>
-            <option value="" disabled>{t('chords.open')}…</option>
-            <option value="blank">{t('chords.new')}</option>
-            {!!data.chordSequences.length && (
-              <optgroup label={t('chords.library')}>
-                {data.chordSequences.map((item) => (
-                  <option key={item.id} value={`saved:${item.id}`}>{item.name}</option>
-                ))}
+      <PageHeader
+        title={t('nav.chords')}
+        subtitle={t('chords.subtitle')}
+        actions={
+          <div className={styles.actions}>
+            <select aria-label={t('chords.open')} value="" onChange={(event) => open(event.target.value)}>
+              <option value="" disabled>{t('chords.open')}…</option>
+              <option value="blank">{t('chords.new')}</option>
+              {!!data.chordSequences.length && (
+                <optgroup label={t('chords.library')}>
+                  {data.chordSequences.map((item) => (
+                    <option key={item.id} value={`saved:${item.id}`}>{item.name}</option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label={t('chords.examples')}>
+                <option value="dm-f">Dm/F</option>
+                <option value="minor-ii-v">F♯m · iiø–V</option>
               </optgroup>
+            </select>
+            <Button size="sm" variant="primary" icon="save" onClick={save} disabled={saved && !edits}>
+              {saved && !edits ? t('common.saved') : t('common.save')}
+            </Button>
+            {saved && (
+              <Button
+                size="sm"
+                variant="danger"
+                icon="delete"
+                aria-label={t('chords.delete')}
+                onClick={() => setConfirmDelete(true)}
+              />
             )}
-            <optgroup label={t('chords.examples')}>
-              <option value="dm-f">Dm/F</option>
-              <option value="minor-ii-v">F♯m · iiø–V</option>
-            </optgroup>
-          </select>
-          <Button size="sm" variant="primary" icon="save" onClick={save} disabled={saved && !edits}>
-            {saved && !edits ? t('common.saved') : t('common.save')}
-          </Button>
-          {saved && (
-            <Button
-              size="sm"
-              variant="danger"
-              icon="delete"
-              aria-label={t('chords.delete')}
-              onClick={() => setConfirmDelete(true)}
-            />
-          )}
-        </div>
-      </header>
+          </div>
+        }
+      />
 
       <ChordSequenceBar
         sequence={sequence}
@@ -249,7 +253,7 @@ function SequenceWorkspace({ source, saved, begin, select }: WorkspaceProps) {
         }
       >
         <p className={styles.modalText}>
-          Permanently remove <strong>{sequence.name}</strong> from your chord library?
+          {t('ui.deleteItem', { name: sequence.name })} {t('ui.deleteWarning')}
         </p>
       </ModalDialog>
     </div>

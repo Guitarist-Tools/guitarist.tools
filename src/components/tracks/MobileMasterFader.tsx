@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/useI18n';
 import { memo, useRef, type ChangeEvent, type CSSProperties } from 'react';
 import styles from './MobileVerticalFader.module.css';
 
@@ -24,6 +25,7 @@ export const MobileMasterFader = memo(function MobileMasterFader({
   onToggleMute,
   onToggleAutoBalance,
 }: MobileMasterFaderProps) {
+  const { t } = useI18n();
   const channelRef = useRef<HTMLDivElement | null>(null);
   const isMuted = volume <= 0.001;
   const pct = Math.round(volume * 100);
@@ -115,7 +117,7 @@ export const MobileMasterFader = memo(function MobileMasterFader({
         } ${isAutoAdjusting ? styles.autoBtnPulse : ''}`}
         aria-label="Auto-Balance song and guitar"
         aria-pressed={autoBalanceEnabled}
-        title="Auto-Balance song volume to your guitar"
+        title={t('songs.autoBalance')}
         onClick={onToggleAutoBalance}
       >
         Auto

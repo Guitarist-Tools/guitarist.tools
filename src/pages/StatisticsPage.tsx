@@ -63,6 +63,7 @@ import {
 import { WorkoutsStatsTab } from '../components/statistics/WorkoutsStatsTab';
 import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
 import { Button, Card, SegmentedControl } from '../components/ui/Primitives';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './StatisticsPage.module.css';
 
 type DashboardTabId = 'overview' | 'exercises' | 'repertoire' | 'workouts' | 'log';
@@ -408,51 +409,51 @@ export default function StatisticsPage() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('stats.kicker')}</span>
-          <h1 className={styles.title}>{t('stats.title')}</h1>
-          <p className={styles.subtitle}>{t('stats.subtitle')}</p>
-        </div>
-        <div className={styles.headerActions}>
-          {showInstrumentFilter && (
-            <SegmentedControl<StatsInstrumentFilter>
-              ariaLabel={t('stats.instrument.label')}
-              value={effectiveInstrumentFilter}
+      <PageHeader
+        title={t('stats.title')}
+        subtitle={t('stats.subtitle')}
+        stackActionsOnPhone
+        actions={
+          <>
+            {showInstrumentFilter && (
+              <SegmentedControl<StatsInstrumentFilter>
+                ariaLabel={t('stats.instrument.label')}
+                value={effectiveInstrumentFilter}
+                onChange={(next) => {
+                  setInstrumentFilter(next);
+                  setCategoryFilter('all');
+                  setSelectedItemId(null);
+                }}
+                options={[
+                  { value: 'guitar', label: t('settings.workspace.guitar') },
+                  { value: 'bass', label: t('settings.workspace.bass') },
+                  { value: 'all', label: t('stats.instrument.all') },
+                ]}
+              />
+            )}
+            <SegmentedControl<StatsTimeRange>
+              ariaLabel={t('stats.rangeLabel')}
+              value={timeRange}
               onChange={(next) => {
-                setInstrumentFilter(next);
-                setCategoryFilter('all');
-                setSelectedItemId(null);
+                setTimeRange(next);
+                setDayFilterKey(null);
               }}
               options={[
-                { value: 'guitar', label: t('settings.workspace.guitar') },
-                { value: 'bass', label: t('settings.workspace.bass') },
-                { value: 'all', label: t('stats.instrument.all') },
+                { value: '7d', label: t('stats.range.7d') },
+                { value: '30d', label: t('stats.range.30d') },
+                { value: '90d', label: t('stats.range.90d') },
+                { value: 'all', label: t('stats.range.all') },
               ]}
             />
-          )}
-          <SegmentedControl<StatsTimeRange>
-            ariaLabel={t('stats.rangeLabel')}
-            value={timeRange}
-            onChange={(next) => {
-              setTimeRange(next);
-              setDayFilterKey(null);
-            }}
-            options={[
-              { value: '7d', label: t('stats.range.7d') },
-              { value: '30d', label: t('stats.range.30d') },
-              { value: '90d', label: t('stats.range.90d') },
-              { value: 'all', label: t('stats.range.all') },
-            ]}
-          />
-          <DeviceSyncTrigger size="md" />
-          {!isPhone && (
-            <Button variant="secondary" icon="tune" onClick={() => navigate('/workouts')}>
-              {t('stats.openBuilder')}
-            </Button>
-          )}
-        </div>
-      </header>
+            <DeviceSyncTrigger size="md" />
+            {!isPhone && (
+              <Button variant="secondary" icon="tune" onClick={() => navigate('/workouts')}>
+                {t('stats.openBuilder')}
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {isPhone ? (
         <>

@@ -229,7 +229,6 @@
     font-size: 0.65rem;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: var(--accent-primary);
     font-weight: var(--weight-bold);
   }
 
@@ -242,7 +241,7 @@
     gap: var(--space-5);
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-md);
-    background: var(--surface-sunken);
+    background: var(--tab-paper);
     border: 1px solid var(--border-subtle);
     overflow-x: auto;
   }
@@ -252,6 +251,13 @@
     align-items: stretch;
     inline-size: 100%;
     min-inline-size: 32rem;
+  }
+
+  @media (forced-colors: active) {
+    /* The notation tokens supply system colors for the strings and playhead. */
+    .tabSheetWrap {
+      forced-color-adjust: none;
+    }
   }
 
   .tabClefCol {
@@ -283,7 +289,7 @@
     inset-inline-start: 0;
     inset-block: var(--legato-inset);
     inline-size: 1.5px;
-    background: var(--border-strong);
+    background: var(--tab-line);
   }
 
   .clefLinesBackdrop {
@@ -307,8 +313,7 @@
     inset-inline: 0;
     inset-block-start: 50%;
     block-size: 1px;
-    background: var(--border-strong);
-    opacity: 0.62;
+    background: var(--tab-line);
   }
 
   .clefInner {
@@ -327,11 +332,11 @@
     align-items: center;
     justify-content: center;
     padding-inline: 0.16rem;
-    background: var(--surface-sunken);
+    background: var(--tab-paper);
     font-weight: var(--weight-bold);
     font-size: 0.9rem;
     line-height: 1.4;
-    color: var(--text-primary);
+    color: var(--tab-ink);
   }
 
   .clefStringStack {
@@ -347,8 +352,8 @@
     block-size: var(--legato-row);
     font-size: 0.66rem;
     font-weight: var(--weight-medium);
-    color: var(--text-muted);
-    background: color-mix(in oklab, var(--surface-sunken) 90%, transparent);
+    color: var(--tab-label);
+    background: var(--tab-paper);
     padding-inline: 0.16rem;
   }
 
@@ -361,7 +366,7 @@
     padding-inline-end: 0.35rem;
     block-size: 1.55rem;
     font-size: 0.62rem;
-    color: var(--text-muted);
+    color: var(--tab-label);
   }
 
   .tabMeasureArea {
@@ -393,11 +398,11 @@
   }
 
   .slurArc {
-    color: var(--text-secondary);
+    color: var(--tab-label);
   }
 
   .slurArcActive {
-    color: var(--accent-primary);
+    color: var(--tab-accent);
   }
 
   .slurArcDone {
@@ -419,7 +424,7 @@
   }
 
   .pickSymbolActive {
-    color: var(--accent-primary);
+    color: var(--tab-accent);
   }
 
   .slurLabelHtml,
@@ -436,11 +441,11 @@
   }
 
   .slurLabelHtml {
-    color: var(--text-secondary);
+    color: var(--tab-label);
   }
 
   .slurLabelActive {
-    color: var(--accent-primary);
+    color: var(--tab-accent);
   }
 
   .slurLabelDone {
@@ -468,8 +473,8 @@
     inset-inline-end: 0;
     inset-block: var(--legato-inset);
     inline-size: 4px;
-    border-inline-start: 1px solid var(--border-strong);
-    border-inline-end: 2.5px solid var(--text-primary);
+    border-inline-start: 1px solid var(--tab-line);
+    border-inline-end: 2.5px solid var(--tab-ink);
     pointer-events: none;
     z-index: 2;
   }
@@ -480,7 +485,8 @@
     inset-inline: 0.35rem;
     display: grid;
     pointer-events: none;
-    z-index: 2;
+    /* Keep markers and string lines above the opaque feedback lanes. */
+    z-index: 0;
   }
 
   .tabColLane {
@@ -490,20 +496,20 @@
   }
 
   .tabGroupDivider {
-    border-inline-start: 1px solid color-mix(in oklab, var(--border-strong) 70%, transparent);
+    border-inline-start: 1px solid var(--tab-line);
   }
 
   .tabColCurrent {
-    background: color-mix(in oklab, var(--accent-primary) 16%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent-primary);
+    background: var(--tab-selection);
+    box-shadow: var(--tab-playhead);
   }
 
   .tabColDone {
-    background: color-mix(in oklab, var(--status-success) 10%, transparent);
+    background: var(--tab-hit);
   }
 
   .tabColRepicked {
-    background: color-mix(in oklab, var(--status-danger) 14%, transparent);
+    background: var(--tab-miss);
   }
 
   .stringLineRow {
@@ -521,8 +527,7 @@
     inset-inline: -0.35rem;
     inset-block-start: 50%;
     block-size: 1px;
-    background: var(--border-strong);
-    opacity: 0.62;
+    background: var(--tab-line);
     pointer-events: none;
     z-index: 1;
   }
@@ -546,36 +551,33 @@
     min-block-size: auto;
     padding: 0.08rem 0.28rem;
     border-radius: 3px;
-    background: var(--surface-sunken);
+    background: var(--tab-paper);
     font-size: 0.9rem;
     font-weight: var(--weight-bold);
-    color: var(--text-primary);
+    color: var(--tab-ink);
     line-height: 1.1;
     transition: transform 80ms ease, background-color 80ms ease, color 80ms ease;
   }
 
   .tabFretBtn:hover {
-    color: var(--accent-primary);
+    color: var(--tab-accent);
     transform: scale(1.16);
   }
 
   .tabFretCurrent {
-    background: var(--accent-primary);
-    color: var(--accent-contrast);
+    background: var(--tab-accent);
   }
 
-  .tabFretCurrent:hover {
+  .tabFretBtn:is(.tabFretCurrent, .tabFretDone, .tabFretRepicked) {
     color: var(--accent-contrast);
   }
 
   .tabFretDone {
     background: var(--status-success);
-    color: var(--accent-contrast);
   }
 
   .tabFretRepicked {
     background: var(--status-danger);
-    color: var(--accent-contrast);
   }
 
   .fingerRow {
@@ -590,11 +592,11 @@
   .fingerNum {
     text-align: center;
     font-size: 0.68rem;
-    color: var(--text-muted);
+    color: var(--tab-label);
   }
 
   .fingerNumCurrent {
-    color: var(--accent-primary);
+    color: var(--tab-accent);
     font-weight: var(--weight-bold);
   }
 
@@ -606,11 +608,11 @@
     padding-block-start: var(--space-2);
     border-block-start: 1px solid var(--border-subtle);
     font-size: var(--text-2xs);
-    color: var(--text-muted);
+    color: var(--tab-label);
   }
 
   .tabLegend strong {
-    color: var(--text-secondary);
+    color: var(--tab-ink);
     margin-inline-end: 0.2rem;
   }
 
@@ -682,6 +684,40 @@
     .chipBtn,
     .compactSelect {
       min-block-size: var(--target-size);
+    }
+
+    /* One note per column. Its target can extend above and below the string
+       without increasing the distance between strings or masking other notes. */
+    .tabMeasureArea {
+      --note-size: max(var(--touch-target), 1.75rem);
+      overflow-x: auto;
+    }
+
+    .slurHeaderRow,
+    .tabStaff,
+    .fingerRow {
+      min-inline-size: calc(var(--legato-columns) * var(--note-size) + 0.7rem);
+    }
+
+    .stringCellsGrid {
+      grid-template-rows: minmax(0, 1fr);
+      pointer-events: none;
+    }
+
+    .tabFretBtn {
+      pointer-events: auto;
+      flex: none;
+      inline-size: var(--note-size);
+      block-size: max(var(--touch-target), var(--legato-row));
+      padding: 0;
+      border: solid transparent;
+      border-inline-width: calc((var(--note-size) - 1.65rem) / 2);
+      border-block-width: max(0px, (var(--touch-target) - 1.2rem) / 2);
+      background-clip: padding-box;
+    }
+
+    .tabFretBtn:hover {
+      transform: none;
     }
   }
 }

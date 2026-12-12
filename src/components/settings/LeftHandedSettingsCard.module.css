@@ -6,7 +6,7 @@
     min-block-size: max(2rem, var(--target-size));
     cursor: pointer;
     user-select: none;
-    flex-shrink: 0;
+    max-inline-size: 100%;
   }
 
   /* Accessible pill switch styling across Chromium, Firefox, and Safari/WebKit */
@@ -61,7 +61,7 @@
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
     color: var(--text-primary);
-    min-inline-size: 4.5rem;
+    overflow-wrap: anywhere;
   }
 
   @media (forced-colors: active) {

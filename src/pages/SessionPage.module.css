@@ -275,14 +275,14 @@
   }
 
   .tabBlock {
-    background: var(--surface-sunken);
+    background: var(--tab-paper);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     padding: var(--space-4);
     font-size: 0.78rem;
     line-height: 1.5;
     overflow-x: auto;
-    color: var(--text-primary);
+    color: var(--tab-ink);
   }
 
   .tabEditor {
@@ -296,7 +296,8 @@
     padding: var(--space-3);
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-strong);
-    background: var(--surface-sunken);
+    background: var(--tab-paper);
+    color: var(--tab-ink);
     font-family: var(--font-mono);
     font-size: 0.8rem;
     resize: vertical;

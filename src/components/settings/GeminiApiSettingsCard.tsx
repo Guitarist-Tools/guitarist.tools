@@ -17,7 +17,6 @@ export function GeminiApiSettingsCard() {
 
   const inputId = useId();
   const helpId = useId();
-  const headingId = useId();
 
   const savedKey = data.geminiApiKey?.trim() ?? '';
   const isConfigured = savedKey.length > 0;
@@ -44,9 +43,9 @@ export function GeminiApiSettingsCard() {
     <Card className={styles.section}>
       <div className={styles.rowBetween}>
         <div>
-          <h2 id={headingId} className={styles.sectionTitle}>
+          <h3 id="gemini" tabIndex={-1} className={styles.sectionTitle}>
             {t('settings.gemini.title')}
-          </h2>
+          </h3>
           <p id={helpId} className={styles.sectionSub}>
             {t('settings.gemini.sub')}
           </p>
@@ -56,7 +55,7 @@ export function GeminiApiSettingsCard() {
         </Badge>
       </div>
 
-      <form className={styles.apiKeyForm} aria-labelledby={headingId} onSubmit={handleSubmit}>
+      <form className={styles.apiKeyForm} aria-labelledby="gemini" onSubmit={handleSubmit}>
         <div className={styles.apiKeyField}>
           <label htmlFor={inputId} className={styles.apiKeyLabel}>
             {t('settings.gemini.apiKey')}

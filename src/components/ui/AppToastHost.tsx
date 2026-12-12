@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import {
   dismissAppToast,
   getAppToastsSnapshot,
@@ -15,6 +16,7 @@ const TONE_ICONS: Record<AppToastTone, string> = {
 
 /** Fixed-position toast stack that delivers non-blocking status feedback with zero layout shift. */
 export function AppToastHost() {
+  const { t } = useI18n();
   const items = useSyncExternalStore(subscribeAppToasts, getAppToastsSnapshot, getAppToastsSnapshot);
 
   return (
@@ -44,7 +46,7 @@ export function AppToastHost() {
           <button
             type="button"
             className={styles.closeBtn}
-            aria-label="Dismiss notification"
+            aria-label={t('ui.dismiss')}
             onClick={() => dismissAppToast(item.id)}
           >
             <span className="material-symbols-outlined" aria-hidden="true">

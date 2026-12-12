@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLiveSongRig } from '../audio/liveSongRigController';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
-import { formatRigButtonLabel } from '../domain/rigSearch';
 import { useI18n } from '../i18n/useI18n';
 import { revealDesktopDataDir } from '../state/desktopStorage';
 import { usePractice } from '../state/store';
@@ -50,6 +49,7 @@ import { TrackJobProgress } from '../components/tracks/TrackJobProgress';
 import { TrackLibraryView } from '../components/tracks/TrackLibraryView';
 import { TrackUploadDropzone } from '../components/tracks/TrackUploadDropzone';
 import { Badge, Button, ModalDialog } from '../components/ui/Primitives';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './TrackExtractionPage.module.css';
 
 type TrackStudioView = 'library' | 'upload' | 'song';
@@ -368,71 +368,70 @@ function DesktopTrackExtractionStudio() {
   const hasAudioDecoder = Boolean(engineStatus?.nativeDecoderReady || engineStatus?.ffmpegReady);
   const isEngineReady = Boolean(apiBaseUrl) && hasAudioDecoder && !engineError;
 
+  const deletingActiveJob = pendingDelete && pendingDelete.status !== 'completed' && pendingDelete.status !== 'failed';
+  const rigName = liveRig.activeRig?.name ?? t('songs.bypass');
+  const engineBadges = (
+    <>
+      {health?.accelerator && <Badge tone="success">{health.accelerator}</Badge>}
+      {health?.beat_tracker === 'beat_this' && (
+        <Badge tone="accent">Beat This! {health.beat_model ?? 'final0'}</Badge>
+      )}
+    </>
+  );
+
   return (
     <div className={styles.page}>
       {activeView === 'library' && (
-        <header className={styles.header}>
-          <div>
-            <span className={styles.kicker}>{t('songs.kicker')}</span>
-            <h1 className={styles.title}>{t('songs.title')}</h1>
-            <p className={styles.subtitle}>{t('songs.subtitle')}</p>
-          </div>
-
-          <div className={styles.headerActions}>
-            {health?.accelerator && <Badge tone="success">{health.accelerator}</Badge>}
-            {health?.beat_tracker === 'beat_this' && (
-              <Badge tone="accent">Beat This! {health.beat_model ?? 'final0'}</Badge>
-            )}
-            <Button
-              variant={liveRig.activeRig ? 'primary' : 'secondary'}
-              size="sm"
-              icon="speaker"
-              aria-haspopup="dialog"
-              title={liveRig.activeRig ? `Play-through rig: ${liveRig.activeRig.name}` : 'Play-through rig: Bypass'}
-              onClick={() => setRigPickerOpen(true)}
-            >
-              {formatRigButtonLabel(liveRig.activeRig?.name)}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="folder_open"
-              onClick={() => void revealDesktopDataDir('tracks')}
-            >
-              {t('tabs.folders')}
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              icon="add"
-              disabled={!isEngineReady}
-              onClick={handleOpenUpload}
-            >
-              {t('songs.addSong')}
-            </Button>
-          </div>
-        </header>
+        <PageHeader
+          title={t('songs.title')}
+          stackActionsOnPhone
+          subtitle={t('songs.subtitle')}
+          badges={engineBadges}
+          actions={
+            <>
+              <Button
+                variant={liveRig.activeRig ? 'primary' : 'secondary'}
+                size="sm"
+                icon="speaker"
+                aria-haspopup="dialog"
+                title={t('songs.playRig', { name: rigName })}
+                onClick={() => setRigPickerOpen(true)}
+              >
+                <span className={styles.rigButtonName}>{t('songs.rigSelection', { rig: t('tabs.rig'), name: rigName })}</span>
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="folder_open"
+                onClick={() => void revealDesktopDataDir('tracks')}
+              >
+                {t('tabs.folders')}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon="add"
+                disabled={!isEngineReady}
+                onClick={handleOpenUpload}
+              >
+                {t('songs.addSong')}
+              </Button>
+            </>
+          }
+        />
       )}
 
       {activeView === 'upload' && (
-        <header className={styles.header}>
-          <div className={styles.uploadHeaderLeft}>
+        <PageHeader
+          title={t('songs.addSong')}
+          subtitle={t('songs.addSubtitle')}
+          badges={engineBadges}
+          leading={
             <Button variant="secondary" size="sm" icon="arrow_back" onClick={handleBackToLibrary}>
               {t('songs.backToLibrary')}
             </Button>
-            <div>
-              <span className={styles.kicker}>{t('songs.kicker')}</span>
-              <h1 className={styles.title}>{t('songs.addSong')}</h1>
-            </div>
-          </div>
-
-          <div className={styles.headerActions}>
-            {health?.accelerator && <Badge tone="success">{health.accelerator}</Badge>}
-            {health?.beat_tracker === 'beat_this' && (
-              <Badge tone="accent">Beat This! {health.beat_model ?? 'final0'}</Badge>
-            )}
-          </div>
-        </header>
+          }
+        />
       )}
 
       {apiBaseUrl && health?.beat_tracker === 'dsp_fallback' && (
@@ -440,11 +439,10 @@ function DesktopTrackExtractionStudio() {
           <div className={styles.engineBannerInfo}>
             <div className={styles.engineBannerTitle}>
               <span className={`${styles.statusDot} ${styles.statusDotLive}`} aria-hidden="true" />
-              <span>Upgrade Engine for AI Beat Tracking (Beat This! final0)</span>
+              <span>{t('songs.beatFallback')}</span>
             </div>
             <p className={styles.engineBannerSub}>
-              Your local Python environment is running the basic DSP beat fallback. Install Beat This! (78 MB) for
-              accurate variable-tempo and downbeat detection.
+              {t('songs.beatUpgrade')}
             </p>
           </div>
 
@@ -455,13 +453,13 @@ function DesktopTrackExtractionStudio() {
             disabled={booting}
             onClick={() => void handleUpgradeBeatTracker()}
           >
-            {booting ? 'Installing…' : 'Install Beat This!'}
+            {booting ? t('jam.installing') : 'Install Beat This!'}
           </Button>
         </div>
       )}
 
       {(engineError || (!booting && (!apiBaseUrl || !hasAudioDecoder))) && (
-        <section className={styles.engineBanner} aria-label="Track extraction engine status">
+        <section className={styles.engineBanner} aria-label={t('songs.engineStatus')}>
           <div className={styles.engineBannerInfo}>
             <div className={styles.engineBannerTitle}>
               <span
@@ -476,25 +474,25 @@ function DesktopTrackExtractionStudio() {
               />
               <span>
                 {booting
-                  ? 'Starting Local Track Extraction Engine…'
+                  ? t('songs.engineStarting')
                   : !engineStatus?.pythonReady
                     ? engineError
-                      ? 'Local AI Extraction Runtime Needs Repair'
-                      : 'Local AI Extraction Runtime Not Installed Yet'
+                      ? t('songs.engineRepairNeeded')
+                      : t('songs.engineNotInstalled')
                     : !hasAudioDecoder
-                      ? 'Audio Decoder Required for Song Imports'
+                      ? t('songs.decoderNeeded')
                       : engineError
-                        ? 'Local Track Extraction Engine Error'
-                        : 'Local Track Extraction Engine Offline'}
+                        ? t('songs.engineError')
+                        : t('songs.engineOffline')}
               </span>
             </div>
             <p className={styles.engineBannerSub}>
               {engineError ??
                 (!engineStatus?.pythonReady
-                  ? 'Automatically downloads a self-contained Python 3.12 runtime and open-source stem models into your Desktop data folder (no pre-installed Python or FFmpeg required).'
+                  ? t('songs.runtimeHint')
                   : !hasAudioDecoder
-                    ? 'Install FFmpeg or restart the Desktop app so audio files can be decoded natively.'
-                    : 'Start the local FastAPI + HT-Demucs / BS-RoFormer worker to extract stems.')}
+                    ? t('songs.decoderHint')
+                    : t('songs.startHint'))}
             </p>
           </div>
 
@@ -507,7 +505,7 @@ function DesktopTrackExtractionStudio() {
                 disabled={booting}
                 onClick={() => void handleReinstallEngine()}
               >
-                Reinstall Engine
+                {t('songs.reinstallEngine')}
               </Button>
             )}
             <Button
@@ -518,12 +516,12 @@ function DesktopTrackExtractionStudio() {
               onClick={() => void handleStartOrSetup()}
             >
               {booting
-                ? 'Working…'
+                ? t('common.loading')
                 : engineStatus?.pythonReady
-                  ? 'Start Engine'
+                  ? t('songs.startEngine')
                   : engineError
-                    ? 'Repair Extraction Engine'
-                    : 'Install Extraction Engine'}
+                    ? t('songs.repairEngine')
+                    : t('songs.installEngine')}
             </Button>
           </div>
         </section>
@@ -608,38 +606,23 @@ function DesktopTrackExtractionStudio() {
 
       <ModalDialog
         open={pendingDelete !== null}
-        title={
-          pendingDelete && pendingDelete.status !== 'completed' && pendingDelete.status !== 'failed'
-            ? 'Cancel processing and delete track?'
-            : 'Delete extracted track?'
-        }
+        title={t(deletingActiveJob ? 'songs.stopDeleteTitle' : 'songs.deleteTitle')}
         onClose={() => setPendingDelete(null)}
         footer={
           <>
             <Button variant="secondary" autoFocus onClick={() => setPendingDelete(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="danger" onClick={() => void handleConfirmDelete()}>
-              {pendingDelete && pendingDelete.status !== 'completed' && pendingDelete.status !== 'failed'
-                ? 'Stop & Delete Track'
-                : 'Delete Track & Stems'}
+              {t(deletingActiveJob ? 'songs.stopDelete' : 'songs.deleteStems')}
             </Button>
           </>
         }
       >
-        <p className={styles.subtitle}>
-          {pendingDelete && pendingDelete.status !== 'completed' && pendingDelete.status !== 'failed' ? (
-            <>
-              This immediately stops stem separation for{' '}
-              <strong>{getTrackDisplayMetadata(pendingDelete).title}</strong> and removes its temporary files from your
-              Desktop data folder.
-            </>
-          ) : (
-            <>
-              This permanently removes{' '}
-              <strong>{pendingDelete ? getTrackDisplayMetadata(pendingDelete).title : ''}</strong> and its extracted
-              audio stems from your Desktop data folder.
-            </>
+        <p className={styles.dialogDescription}>
+          {pendingDelete && t(
+            deletingActiveJob ? 'songs.stopDeleteDetail' : 'songs.deleteDetail',
+            { title: getTrackDisplayMetadata(pendingDelete).title },
           )}
         </p>
       </ModalDialog>

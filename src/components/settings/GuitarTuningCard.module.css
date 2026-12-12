@@ -13,6 +13,11 @@
     gap: var(--space-4);
   }
 
+  .headerRow > div:first-child {
+    flex: 1 1 20rem;
+    min-inline-size: 0;
+  }
+
   .title {
     font-size: var(--text-lg);
   }
@@ -20,7 +25,7 @@
   .subtitle {
     font-size: var(--text-sm);
     color: var(--text-secondary);
-    max-inline-size: 40rem;
+    overflow-wrap: anywhere;
     margin-block-start: var(--space-1);
   }
 
@@ -29,7 +34,13 @@
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: space-between;
-    gap: var(--space-3);
+    gap: var(--control-gap);
+  }
+
+  .controlsRow button {
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .presetField {
@@ -54,7 +65,8 @@
     align-items: center;
     gap: var(--space-2);
     min-inline-size: 0;
-    padding: var(--space-2) var(--space-3);
+    min-block-size: var(--control-height-md);
+    padding: var(--space-1) var(--control-padding-inline);
     border-radius: var(--radius-sm);
     background: var(--surface-sunken);
     border: 1px solid var(--border-subtle);
@@ -67,14 +79,17 @@
   }
 
   .stringsGrid {
+    --step-size: var(--control-height-sm);
+    /* Two step buttons, tile padding, a 2px gap and two borders. */
+    --tile-min: calc(2 * var(--step-size) + 2 * var(--space-2) + 4px);
     display: grid;
-    grid-template-columns: repeat(var(--string-count, 6), minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--tile-min)), 1fr));
     gap: var(--space-2);
   }
 
   @media (max-width: 640px) {
     .stringsGrid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--tile-min), 45%)), 1fr));
     }
   }
 
@@ -111,10 +126,10 @@
     align-items: center;
     justify-content: center;
     padding: 0;
-    inline-size: max(1.625rem, var(--target-size));
-    block-size: max(1.625rem, var(--target-size));
-    min-inline-size: max(1.625rem, var(--target-size));
-    min-block-size: max(1.625rem, var(--target-size));
+    inline-size: var(--step-size);
+    block-size: var(--step-size);
+    min-inline-size: var(--step-size);
+    min-block-size: var(--step-size);
     border-radius: var(--radius-xs);
     border: 1px solid var(--border-subtle);
     background: var(--surface-sunken);

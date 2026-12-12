@@ -217,6 +217,9 @@ describe('FretboardExplorer helpers & rendering', () => {
     };
     const html = renderWithPracticeData(data, createElement(WorkspaceModeCard));
     expect(html).toContain('Auto (24)');
-    expect(html).not.toContain('Instrument');
+    expect(html).not.toContain('aria-label="Instrument"');
+
+    const withSelector = renderWithPracticeData(data, createElement(WorkspaceModeCard, { showInstrumentSelector: true }));
+    expect(withSelector).toContain('aria-label="Instrument"');
   });
 });

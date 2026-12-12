@@ -72,7 +72,7 @@
     inset-inline-start: 0;
     inline-size: 2px;
     background: var(--text-primary);
-    box-shadow: 0 0 8px rgb(0 0 0 / 0.55);
+    box-shadow: 0 0 0 1px var(--surface-sunken), 0 0 8px var(--accent-soft);
     transform: translate3d(0, 0, 0);
     will-change: transform;
     pointer-events: none;

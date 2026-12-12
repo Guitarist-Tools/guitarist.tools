@@ -1,4 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { I18nContext, type I18nContextValue } from '../../i18n/useI18n';
+import { en, type TranslationKey } from '../../i18n/locales/en';
 import { Button, Card } from '../ui/Primitives';
 import styles from './RouteErrorBoundary.module.css';
 
@@ -17,6 +19,8 @@ interface RouteErrorBoundaryState {
  * unmounts the sidebar shell or leaves the user staring at a blank screen.
  */
 export class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, RouteErrorBoundaryState> {
+  static contextType = I18nContext;
+  declare context: I18nContextValue | null;
   state: RouteErrorBoundaryState = { error: null };
 
   static getDerivedStateFromError(error: Error): RouteErrorBoundaryState {
@@ -46,6 +50,7 @@ export class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, Route
       return this.props.children;
     }
 
+    const t = this.context?.t ?? ((key: TranslationKey) => en[key]);
     return (
       <div className={styles.wrap} role="alert">
         <Card className={styles.card}>
@@ -54,22 +59,19 @@ export class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, Route
               warning
             </span>
             <div>
-              <h2 className={styles.title}>This view ran into a problem</h2>
-              <p className={styles.subtitle}>
-                Your practice data is safe. You can retry loading this tab, switch tabs from the sidebar, or reload the
-                app.
-              </p>
+              <h2 className={styles.title}>{t('ui.loadFailed')}</h2>
+              <p className={styles.subtitle}>{t('ui.retryHelp')}</p>
             </div>
           </div>
 
-          <pre className={`${styles.detail} mono-tabular`}>{this.state.error.message || 'Unknown error'}</pre>
+          <pre className={`${styles.detail} mono-tabular`}>{this.state.error.message || t('ui.error')}</pre>
 
           <div className={styles.actions}>
             <Button variant="primary" icon="refresh" onClick={this.handleRetry}>
-              Retry View
+              {t('common.retry')}
             </Button>
             <Button variant="secondary" icon="restart_alt" onClick={this.handleReload}>
-              Reload App
+              {t('ui.reload')}
             </Button>
           </div>
         </Card>

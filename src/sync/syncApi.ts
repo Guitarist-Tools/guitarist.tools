@@ -1,5 +1,8 @@
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import type { PracticeData, Workout } from '../domain/types';
+import { translateFromDict } from '../i18n/loader';
+import { en, type TranslationKey } from '../i18n/locales/en';
+import type { TranslateFn } from '../i18n/useI18n';
 import type { TrackJobRecord } from '../tracks/types';
 import { hydrateDiskRigAssetsToIndexedDb } from './rigAssetSync';
 import {
@@ -245,73 +248,46 @@ export async function subscribeSongSyncProgress(
   };
 }
 
-function pluralize(count: number, singular: string, plural: string): string {
-  return count === 1 ? singular : plural;
-}
-
-function formatSummaryDeltaParts(summary: SyncMergeSummary): string[] {
+function formatSummaryDeltaParts(summary: SyncMergeSummary, t: TranslateFn): string[] {
   const parts: string[] = [];
-  const updatedWorkouts = summary.updatedWorkouts ?? 0;
-  if (summary.addedWorkouts > 0 && updatedWorkouts > 0) {
-    parts.push(`+${summary.addedWorkouts} new · ${updatedWorkouts} updated routines`);
-  } else if (summary.addedWorkouts > 0) {
-    parts.push(`+${summary.addedWorkouts} ${pluralize(summary.addedWorkouts, 'routine', 'routines')}`);
-  } else if (updatedWorkouts > 0) {
-    parts.push(`${updatedWorkouts} ${pluralize(updatedWorkouts, 'routine', 'routines')} updated`);
+  const added = (key: TranslationKey, count = 0) => {
+    if (count > 0) parts.push(`${t(key)} +${count}`);
+  };
+
+  added('sync.summary.routines', summary.addedWorkouts);
+  if (summary.updatedWorkouts) {
+    parts.push(t('sync.summary.updated', { count: summary.updatedWorkouts }));
   }
-  if (summary.addedActivities > 0) parts.push(`+${summary.addedActivities} stats`);
-  if (summary.addedSessions > 0 && summary.addedActivities === 0) {
-    parts.push(`+${summary.addedSessions} ${pluralize(summary.addedSessions, 'session', 'sessions')}`);
-  }
-  if (summary.addedBpmLogs > 0) {
-    parts.push(`+${summary.addedBpmLogs} ${pluralize(summary.addedBpmLogs, 'BPM log', 'BPM logs')}`);
-  }
-  if (summary.addedTabs > 0) {
-    parts.push(`+${summary.addedTabs} ${pluralize(summary.addedTabs, 'tab', 'tabs')}`);
-  }
-  if (summary.addedFolders > 0) {
-    parts.push(`+${summary.addedFolders} ${pluralize(summary.addedFolders, 'folder', 'folders')}`);
-  }
-  if (summary.addedRigs > 0) {
-    parts.push(`+${summary.addedRigs} ${pluralize(summary.addedRigs, 'rig', 'rigs')}`);
-  }
-  if ((summary.addedRigAssets ?? 0) > 0) {
-    const assets = summary.addedRigAssets ?? 0;
-    parts.push(`+${assets} ${pluralize(assets, 'model/IR', 'models/IRs')}`);
-  }
-  if (summary.addedChordSequences > 0) {
-    parts.push(
-      `+${summary.addedChordSequences} ${pluralize(summary.addedChordSequences, 'chord', 'chords')}`,
-    );
-  }
+  added('nav.statistics', summary.addedActivities);
+  if (summary.addedActivities === 0) added('sync.summary.sessions', summary.addedSessions);
+  added('sync.summary.bpm', summary.addedBpmLogs);
+  added('nav.tabs', summary.addedTabs);
+  added('tabs.folders', summary.addedFolders);
+  added('sync.summary.rigs', summary.addedRigs);
+  added('sync.summary.assets', summary.addedRigAssets);
+  added('nav.chords', summary.addedChordSequences);
   return parts;
 }
 
-/**
- * Formats a human-readable summary of newly merged records from a two-way sync.
- * Combines received (`summary`) and pushed (`pushedSummary`) counts so pushing local
- * routine/exercise edits from iPhone never falsely displays "Everything already up to date".
- */
+/** Report changes in both directions, including edits sent from the phone. */
 export function formatSyncSummary(
   summary: SyncMergeSummary,
   pushedSummary?: SyncMergeSummary | null,
+  t: TranslateFn = (key, vars) => translateFromDict(en, key, vars),
 ): string {
-  const receivedParts = formatSummaryDeltaParts(summary);
-  const pushedParts = pushedSummary ? formatSummaryDeltaParts(pushedSummary) : [];
+  const received = formatSummaryDeltaParts(summary, t).join(' · ');
+  const sent = pushedSummary ? formatSummaryDeltaParts(pushedSummary, t).join(' · ') : '';
+  if (received || sent) {
+    return [
+      received && t('sync.summary.received', { items: received }),
+      sent && t('sync.summary.sent', { items: sent }),
+    ].filter(Boolean).join(' · ');
+  }
 
-  if (receivedParts.length > 0 && pushedParts.length > 0) {
-    return `Received ${receivedParts.join(' · ')} · Sent ${pushedParts.join(' · ')}`;
-  }
-  if (receivedParts.length > 0) {
-    return receivedParts.join(' · ');
-  }
-  if (pushedParts.length > 0) {
-    return `Sent ${pushedParts.join(' · ')}`;
-  }
-  const totalW = summary.totalWorkouts ?? pushedSummary?.totalWorkouts ?? 0;
-  const totalEx = summary.totalRoutineExercises ?? pushedSummary?.totalRoutineExercises ?? 0;
-  if (totalW > 0) {
-    return `All up to date — ${totalW} ${pluralize(totalW, 'routine', 'routines')} (${totalEx} ${pluralize(totalEx, 'exercise', 'exercises')}) in sync`;
-  }
-  return 'Everything already up to date';
+  const routines = summary.totalWorkouts ?? pushedSummary?.totalWorkouts ?? 0;
+  const exercises = summary.totalRoutineExercises ?? pushedSummary?.totalRoutineExercises ?? 0;
+  const status = t('sync.summary.upToDate');
+  return routines > 0
+    ? `${status} · ${t('sync.summary.routines')} (${routines}) · ${t('nav.exercises')} (${exercises})`
+    : status;
 }

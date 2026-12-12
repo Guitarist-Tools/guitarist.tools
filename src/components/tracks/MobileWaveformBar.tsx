@@ -149,7 +149,7 @@ export function MobileWaveformBar({
       const midY = rect.height / 2;
       const resolvedBarColor = getComputedStyle(canvas).color || '#94a3b8';
       ctx.fillStyle = resolvedBarColor;
-      ctx.globalAlpha = 0.72;
+      ctx.globalAlpha = 0.9;
 
       for (let i = 0; i < barCount; i++) {
         const amp = getBarHeight(peaks, i, barCount);
@@ -164,7 +164,11 @@ export function MobileWaveformBar({
     draw();
     const ro = new ResizeObserver(draw);
     ro.observe(canvas);
-    return () => ro.disconnect();
+    window.addEventListener('gt:theme-changed', draw);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('gt:theme-changed', draw);
+    };
   }, [peaks]);
 
   const applySeekFromX = (clientX: number) => {

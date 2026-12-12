@@ -9,6 +9,25 @@ import {
 } from './helpers';
 
 test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', () => {
+  test('paired devices remain visible after the PIN expires and the server stops', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    await gotoAppRoute(page, '#/settings');
+    const sync = page.locator('#settings-sync-cards');
+    await sync.getByRole('button', { name: 'Start pairing' }).click();
+    const pin = sync.getByText('6-digit PIN');
+    await expect(pin).toBeVisible();
+    await emitTauriEvent(page, 'sync:status-updated', { event: 'paired', clientName: 'Studio phone' });
+    await expect(pin).toBeHidden();
+    await expect(sync.getByText('Studio phone', { exact: true })).toBeVisible();
+    await expect(sync.getByText('Ready to sync at studio.local:49500')).toBeVisible();
+    await sync.getByRole('button', { name: 'Stop server' }).click();
+    await expect(sync.getByText('Sync server paused')).toBeVisible();
+    await sync.getByRole('button', { name: 'Unpair all devices' }).click();
+    await expect(sync.getByText('Studio phone', { exact: true })).toBeHidden();
+    expect((await getTauriInvocations(page)).some((call) => call.cmd === 'forget_paired_clients')).toBe(true);
+  });
+
   test('Desktop Settings: Audio Interface, Portable Storage, and Local AI Models hydrate via Tauri IPC', async ({
     page,
   }) => {
@@ -21,7 +40,7 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     await page.waitForTimeout(250);
 
     // Verify Desktop-only cards rendered with data from Rust IPC commands
-    await expect(page.getByText('Desktop Data Folder & Portable Storage')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Data folder', exact: true })).toBeVisible();
     await expect(page.locator('input[value="/Users/test/GuitaristTools"]').first()).toBeVisible();
     await expect(page.getByText('HT-Demucs 6-Stem').first()).toBeVisible();
 
@@ -161,7 +180,7 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     await page.waitForTimeout(200);
 
     // Enable AI Jam Mode (Experimental)
-    const jamSwitch = page.getByRole('switch', { name: /AI Jam Mode \(Experimental\)/i });
+    const jamSwitch = page.getByRole('switch', { name: 'AI Jam', exact: true });
     await expect(jamSwitch).toBeVisible();
     await expect(jamSwitch).not.toBeChecked();
     await jamSwitch.click();
@@ -171,7 +190,7 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     const advancedSummary = page.locator('summary', { hasText: /Advanced Config/i });
     await expect(advancedSummary).toBeVisible();
     await advancedSummary.click();
-    const modelSelect = page.getByLabel(/AI Jam Model Variant/i);
+    const modelSelect = page.getByLabel(/^AI Jam model$/i);
     await expect(modelSelect).toBeVisible();
     await expect(modelSelect.locator('option')).toHaveCount(5);
     await expect(page.getByText('Magenta RealTime 3 — 8-bit Compact (8 Codebooks)').first()).toBeVisible();
@@ -187,9 +206,9 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     // Wait for debounced practice persistence then reload and confirm persistence
     await page.waitForTimeout(350);
     await page.reload();
-    await expect(page.getByRole('switch', { name: /AI Jam Mode \(Experimental\)/i })).toBeChecked();
+    await expect(page.getByRole('switch', { name: 'AI Jam', exact: true })).toBeChecked();
     await page.locator('summary', { hasText: /Advanced Config/i }).click();
-    await expect(page.getByLabel(/AI Jam Model Variant/i)).toHaveValue('magenta_mrt3_q4');
+    await expect(page.getByLabel(/^AI Jam model$/i)).toHaveValue('magenta_mrt3_q4');
 
     // Navigate to AI Jam Studio and verify selected 4-bit model carries over cleanly inside Advanced expander
     await gotoAppRoute(page, '#/jam');

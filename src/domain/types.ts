@@ -49,7 +49,9 @@ export type SongTrack = 'metal' | 'blues';
 
 export type RoutineLength = 'quick' | 'full';
 
-export type ThemePreference = 'system' | 'light' | 'dark';
+export const THEME_PREFERENCES = ['system', 'light', 'dark', 'studio', 'walnut', 'manuscript'] as const;
+export type ThemePreference = (typeof THEME_PREFERENCES)[number];
+export type AccentPreference = 'default' | 'indigo' | 'teal' | 'copper' | 'blue';
 
 export interface CagedConfig {
   keyIndex: number; // 0 = C ... 11 = B

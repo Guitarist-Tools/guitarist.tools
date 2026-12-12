@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import {
   deleteLocalModel,
   downloadLocalModel,
@@ -11,6 +12,7 @@ import {
 } from '../../audio/localModelsApi';
 import { getJamEngineStatus, setupJamEngine, subscribeJamSetupLogs } from '../../jam/jamApi';
 import type { JamEngineStatus } from '../../jam/types';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { usePractice } from '../../state/store';
 import { getTracksEngineStatus, setupTracksEngine } from '../../tracks/tracksApi';
 import type { TracksEngineStatus } from '../../tracks/types';
@@ -19,10 +21,10 @@ import { Badge, Button, Card } from '../ui/Primitives';
 import settingsStyles from '../../pages/SettingsPage.module.css';
 import styles from './ModelManagerCard.module.css';
 
-const CATEGORY_ORDER: readonly { readonly id: LocalModelCategory; readonly title: string }[] = [
-  { id: 'core-separation', title: 'Core Stem Separation & Beat Tracking' },
-  { id: 'ultra-separation', title: 'Ultra Precision (Optional)' },
-  { id: 'ai-jam', title: 'Live AI Jam Accompaniment (Magenta MRT3)' },
+const CATEGORY_ORDER: readonly { readonly id: LocalModelCategory; readonly title: TranslationKey }[] = [
+  { id: 'core-separation', title: 'settings.models.separation' },
+  { id: 'ultra-separation', title: 'settings.models.ultra' },
+  { id: 'ai-jam', title: 'settings.models.jam' },
 ];
 
 function formatBytesMb(bytes: number, fallbackMb: number): string {
@@ -47,6 +49,7 @@ function ModelRow({
   readonly onDownload: (id: string) => void;
   readonly onDelete: (id: string) => void;
 }) {
+  const { t } = useI18n();
   const isDownloading = busyModelId === model.id;
   const activeProgress = isDownloading && progress?.id === model.id ? progress : null;
   const sizeText = formatBytesMb(model.installedBytes, model.approxSizeMb);
@@ -57,10 +60,10 @@ function ModelRow({
         <div className={styles.modelTitleRow}>
           <span className={styles.modelName}>{model.name}</span>
           <Badge tone={model.installed ? 'success' : 'neutral'}>
-            {model.installed ? `Installed · ${sizeText}` : sizeText}
+            {model.installed ? t('settings.models.installed', { size: sizeText }) : sizeText}
           </Badge>
-          {model.recommended && !model.installed && <Badge tone="accent">Recommended</Badge>}
-          {model.supported === false && <Badge tone="info">Apple Silicon Only</Badge>}
+          {model.recommended && !model.installed && <Badge tone="accent">{t('jam.modelRecommendedTag')}</Badge>}
+          {model.supported === false && <Badge tone="info">{t('settings.models.silicon')}</Badge>}
         </div>
         <span className={styles.modelDesc}>
           {model.description}
@@ -77,7 +80,7 @@ function ModelRow({
             disabled={busyModelId !== null}
             onClick={() => onDelete(model.id)}
           >
-            Remove
+            {t('settings.models.remove')}
           </Button>
         ) : (
           <Button
@@ -88,7 +91,7 @@ function ModelRow({
             title={model.supported === false ? (model.platformNote ?? undefined) : undefined}
             onClick={() => onDownload(model.id)}
           >
-            {isDownloading ? 'Downloading…' : 'Download'}
+            {isDownloading ? t('jam.downloading') : t('sync.downloadSong')}
           </Button>
         )}
       </div>
@@ -96,13 +99,13 @@ function ModelRow({
       {isDownloading && (
         <div className={styles.progressWrap} role="status" aria-live="polite">
           <div className={styles.progressRow}>
-            <span>{activeProgress?.status ?? `Downloading ${model.name}…`}</span>
+            <span>{activeProgress?.status ?? t('settings.models.download', { name: model.name })}</span>
             <span className="mono-tabular">
-              {activeProgress?.percent != null ? `${activeProgress.percent}%` : 'Connecting…'}
+              {activeProgress?.percent != null ? `${activeProgress.percent}%` : t('settings.models.connecting')}
             </span>
           </div>
           <progress
-            aria-label={`Downloading ${model.name}`}
+            aria-label={t('settings.models.download', { name: model.name })}
             className={styles.nativeProgress}
             max={100}
             value={activeProgress?.percent ?? undefined}
@@ -119,6 +122,7 @@ function ModelRow({
  * download or remove offline stem-separation, beat-tracking, and Magenta MRT3 Jam models.
  */
 export function ModelManagerCard() {
+  const { t } = useI18n();
   const { data } = usePractice();
   const experimentalAiJam = data.experimentalAiJam === true;
   const [summary, setSummary] = useState<StandaloneEnvironmentSummary | null>(null);
@@ -183,11 +187,11 @@ export function ModelManagerCard() {
     try {
       const next = await setupTracksEngine();
       setEngineStatus(next);
-      showAppToast({ tone: 'success', message: 'Standalone AI runtime pack is installed and ready.' });
+      showAppToast({ tone: 'success', message: t('settings.models.ready') });
     } catch (err) {
       showAppToast({
         tone: 'danger',
-        message: err instanceof Error ? err.message : 'Failed to install AI runtime pack.',
+        message: err instanceof Error ? err.message : t('settings.models.failed'),
       });
     } finally {
       setBusyId(null);
@@ -197,15 +201,15 @@ export function ModelManagerCard() {
 
   const handleInstallJamRuntime = async () => {
     setBusyId('jam-runtime');
-    setJamSetupLog('Starting Magenta MRT3 runtime setup…');
+    setJamSetupLog(t('settings.models.installingJam'));
     try {
       const next = await setupJamEngine();
       setJamStatus(next);
-      showAppToast({ tone: 'success', message: 'AI Jam runtime (magenta-rt[mlx]) is installed and ready.' });
+      showAppToast({ tone: 'success', message: t('jam.runtimeInstalledToast') });
     } catch (err) {
       showAppToast({
         tone: 'danger',
-        message: err instanceof Error ? err.message : 'Failed to install AI Jam runtime.',
+        message: err instanceof Error ? err.message : t('settings.models.jamFailed'),
       });
     } finally {
       setBusyId(null);
@@ -227,11 +231,11 @@ export function ModelManagerCard() {
           : prev,
       );
       await refresh();
-      showAppToast({ tone: 'success', message: `${updated.name} downloaded and ready offline.` });
+      showAppToast({ tone: 'success', message: t('settings.models.downloaded', { name: updated.name }) });
     } catch (err) {
       showAppToast({
         tone: 'danger',
-        message: err instanceof Error ? err.message : 'Model download failed.',
+        message: err instanceof Error ? err.message : t('settings.models.downloadFailed'),
       });
     } finally {
       setBusyId(null);
@@ -244,11 +248,11 @@ export function ModelManagerCard() {
     try {
       const updated = await deleteLocalModel(modelId);
       await refresh();
-      showAppToast({ tone: 'info', message: `Removed ${updated.name} from local cache.` });
+      showAppToast({ tone: 'info', message: t('settings.models.removed', { name: updated.name }) });
     } catch (err) {
       showAppToast({
         tone: 'danger',
-        message: err instanceof Error ? err.message : 'Failed to remove model.',
+        message: err instanceof Error ? err.message : t('settings.models.removeFailed'),
       });
     } finally {
       setBusyId(null);
@@ -267,11 +271,8 @@ export function ModelManagerCard() {
     <Card className={settingsStyles.section}>
       <div className={settingsStyles.rowBetween}>
         <div>
-          <h2 className={settingsStyles.sectionTitle}>Standalone Runtime &amp; Local Models</h2>
-          <p className={settingsStyles.sectionSub}>
-            Zero host prerequisites required. Manage bundled audio/AI runtimes and download or remove
-            offline stem-separation and Magenta MRT3 AI Jam models stored inside your Desktop data folder.
-          </p>
+          <h3 className={settingsStyles.sectionTitle}>{t('settings.models.title')}</h3>
+          <p className={settingsStyles.sectionSub}>{t('settings.models.sub')}</p>
         </div>
 
         <div className={settingsStyles.btnGroup}>
@@ -283,10 +284,10 @@ export function ModelManagerCard() {
             onClick={() => void handleInstallRuntimePack()}
           >
             {isInstallingRuntime
-              ? 'Installing Runtime…'
+              ? t('jam.installing')
               : engineStatus?.pythonReady
-                ? 'Reinstall Separation Runtime'
-                : 'Install Studio Runtime Pack'}
+                ? t('settings.models.reinstall')
+                : t('settings.models.install')}
           </Button>
           {experimentalAiJam && jamStatus?.supported && (
             <Button
@@ -297,50 +298,49 @@ export function ModelManagerCard() {
               onClick={() => void handleInstallJamRuntime()}
             >
               {isInstallingJam
-                ? 'Installing AI Jam…'
+                ? t('settings.models.installingJam')
                 : jamStatus.pythonReady
-                  ? 'Reinstall AI Jam Runtime'
-                  : 'Install AI Jam Runtime'}
+                  ? t('settings.models.reinstallJam')
+                  : t('settings.models.installJam')}
             </Button>
           )}
           <Button variant="ghost" size="sm" icon="refresh" onClick={() => void refresh()}>
-            Refresh
+            {t('settings.refresh')}
           </Button>
         </div>
       </div>
 
       <div className={styles.badgeStrip}>
         <Badge tone={summary.ffmpegBundled || engineStatus?.ffmpegReady ? 'success' : 'neutral'}>
-          FFmpeg: {summary.ffmpegBundled ? 'Bundled' : engineStatus?.ffmpegReady ? 'System' : 'Not Bundled'}
+          FFmpeg · {summary.ffmpegBundled
+            ? t('settings.models.bundled')
+            : engineStatus?.ffmpegReady ? t('settings.models.system') : t('settings.models.notBundled')}
         </Badge>
         <Badge tone={engineStatus?.pythonReady ? 'success' : 'neutral'}>
-          AI Separation Runtime: {engineStatus?.pythonReady ? 'Ready' : 'Not Installed'}
+          {t('settings.models.separation')} · {engineStatus?.pythonReady ? t('jam.statusReady') : t('jam.statusNotInstalled')}
         </Badge>
         {showJamSection && jamStatus && (
           <Badge tone={jamStatus.pythonReady ? 'success' : 'neutral'}>
-            AI Jam Runtime:{' '}
-            {!jamStatus.supported
-              ? 'Apple Silicon Only'
-              : jamStatus.pythonReady
-                ? 'Ready'
-                : 'Not Installed'}
+            {t('jam.title')} · {!jamStatus.supported
+              ? t('settings.models.silicon')
+              : jamStatus.pythonReady ? t('jam.statusReady') : t('jam.statusNotInstalled')}
           </Badge>
         )}
         <Badge tone="neutral">
-          Cached Models: {formatBytesMb(summary.totalInstalledBytes, 0)}
+          {t('settings.storage.models')} · {formatBytesMb(summary.totalInstalledBytes, 0)}
         </Badge>
       </div>
 
       {isInstallingRuntime && (
         <div className={styles.progressWrap} role="status" aria-live="polite">
           <div className={styles.progressRow}>
-            <span>{runtimeProgress?.status ?? 'Installing verified Studio AI Runtime Pack…'}</span>
+            <span>{runtimeProgress?.status ?? t('jam.installing')}</span>
             <span className="mono-tabular">
-              {runtimeProgress?.percent != null ? `${runtimeProgress.percent}%` : 'Working…'}
+              {runtimeProgress?.percent != null ? `${runtimeProgress.percent}%` : t('common.loading')}
             </span>
           </div>
           <progress
-            aria-label="Studio Runtime Pack download progress"
+            aria-label={t('settings.models.install')}
             className={styles.nativeProgress}
             max={100}
             value={runtimeProgress?.percent ?? undefined}
@@ -351,11 +351,11 @@ export function ModelManagerCard() {
       {isInstallingJam && (
         <div className={styles.progressWrap} role="status" aria-live="polite">
           <div className={styles.progressRow}>
-            <span>{jamSetupLog ?? 'Provisioning isolated Magenta MRT3 (MLX) environment…'}</span>
-            <span className="mono-tabular">Working…</span>
+            <span>{jamSetupLog ?? t('settings.models.installingJam')}</span>
+            <span className="mono-tabular">{t('common.loading')}</span>
           </div>
           <progress
-            aria-label="AI Jam Runtime setup progress"
+            aria-label={t('settings.models.installingJam')}
             className={styles.nativeProgress}
             max={100}
           />
@@ -368,7 +368,7 @@ export function ModelManagerCard() {
         if (groupModels.length === 0) return null;
         return (
           <div key={group.id} className={styles.modelGroup}>
-            <span className={styles.groupTitle}>{group.title}</span>
+            <h4 className={styles.groupTitle}>{t(group.title)}</h4>
             <div className={styles.modelList}>
               {groupModels.map((model) => (
                 <ModelRow

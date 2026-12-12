@@ -117,11 +117,14 @@ export function BendCurveCard({
     ? t('bend.curve.clickStart')
     : snapshot.status === 'complete'
       ? snapshot.passed
-        ? `Curve Nailed — ${snapshot.accuracyPct}% in corridor`
-        : `Keep practicing — ${snapshot.accuracyPct}% (need ${CURVE_PASS_ACCURACY_PCT}%)`
+        ? t('bend.curve.passed', { accuracy: snapshot.accuracyPct })
+        : t('bend.curve.belowThreshold', {
+            accuracy: snapshot.accuracyPct,
+            required: CURVE_PASS_ACCURACY_PCT,
+          })
       : snapshot.status === 'tracking'
         ? snapshot.inCorridor
-          ? `On target · ${snapshot.accuracyPct}%`
+          ? t('bend.curve.onTarget', { accuracy: snapshot.accuracyPct })
           : (snapshot.errorCents ?? 0) > 0
             ? `Sharp +${Math.round(snapshot.errorCents ?? 0)}¢ — ease back`
             : `Flat ${Math.round(snapshot.errorCents ?? 0)}¢ — push higher`

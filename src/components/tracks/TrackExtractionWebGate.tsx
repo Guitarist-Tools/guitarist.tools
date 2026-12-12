@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useI18n } from '../../i18n/useI18n';
 import { Badge, Card } from '../ui/Primitives';
+import { PageHeader } from '../ui/PageHeader';
 import styles from '../../pages/TrackExtractionPage.module.css';
 
 const RELEASES_URL = 'https://github.com/Guitarist-Tools/guitarist.tools/releases/latest';
@@ -13,14 +14,11 @@ export function TrackExtractionWebGate() {
   const { t } = useI18n();
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('songs.kickerWeb')}</span>
-          <h1 className={styles.title}>{t('songs.title')}</h1>
-          <p className={styles.subtitle}>{t('songs.subtitle')}</p>
-        </div>
-        <Badge tone="info">{t('songs.desktopOnly')}</Badge>
-      </header>
+      <PageHeader
+        title={t('songs.title')}
+        subtitle={t('songs.webSubtitle')}
+        badges={<Badge tone="info">{t('songs.desktopOnly')}</Badge>}
+      />
 
       <Card className={styles.webGateCard}>
         <div className={styles.webGateHeader}>
@@ -33,31 +31,12 @@ export function TrackExtractionWebGate() {
           </div>
         </div>
 
-        <div className={styles.webGateReasons}>
-          <div className={styles.webGateReason}>
-            <strong>Local Neural Inference (MPS / CoreML / CUDA / CPU)</strong>
-            <p>
-              Separating a full track with UVR MDX-Net HQ4, BS-RoFormer, HT-Demucs 6-Stem, and Lead/Rhythm guitar
-              splitting exceeds browser memory and WebAssembly compute limits.
-            </p>
-          </div>
-
-          <div className={styles.webGateReason}>
-            <strong>Portable Local Filesystem Storage</strong>
-            <p>
-              Each separated song produces 6–8 stereo WAV or 320 kbps MP3 stems (often 250–600 MB per song), saved into
-              your Desktop data folder for instant DAW reuse and easy backups.
-            </p>
-          </div>
-
-          <div className={styles.webGateReason}>
-            <strong>Zero-Latency Native Audio Integration</strong>
-            <p>
-              The Desktop app pairs Track Extraction with low-latency CoreAudio / WASAPI / ALSA interface support and
-              offline JSON + audio folder backups.
-            </p>
-          </div>
-        </div>
+        <details className={styles.webDetails}>
+          <summary>{t('songs.technicalDetails')}</summary>
+          <p>{t('songs.stemModels')}</p>
+          <p>{t('songs.storageDetail')}</p>
+          <p>{t('songs.technicalAudio')}</p>
+        </details>
 
         <div className={styles.webGateActions}>
           <a

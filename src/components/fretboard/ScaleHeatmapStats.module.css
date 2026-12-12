@@ -97,10 +97,10 @@
   .dotIn_2 { background: #10b981; }
   .dotIn_3 { background: #eab308; }
   .dotIn_4 { background: #f97316; }
-  .dotIn_5 { background: #ea580c; box-shadow: 0 0 6px rgb(249 115 22 / 0.7); }
+  .dotIn_5 { background: #c2410c; box-shadow: 0 0 6px rgb(249 115 22 / 0.7); }
 
-  .dotOut_1 { background: #fb7185; }
-  .dotOut_2 { background: #e11d48; }
+  .dotOut_1 { background: #fda4af; }
+  .dotOut_2 { background: #fb7185; }
   .dotOut_3 { background: #dc2626; }
   .dotOut_4 { background: #b91c1c; }
   .dotOut_5 { background: #991b1b; }

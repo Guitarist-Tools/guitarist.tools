@@ -1,0 +1,43 @@
+@layer tokens {
+  /* The editor and both playback views engrave the same score. Use an opaque
+     paper color behind numerals so a string cannot run through the digit. */
+  :root {
+    --tab-paper: #fafafa;
+    --tab-line: #777780;
+    --tab-ink: var(--text-primary);
+    --tab-label: color-mix(in srgb, var(--text-secondary) 85%, var(--tab-ink));
+    --tab-accent: var(--accent-primary);
+    --tab-selection: color-mix(in srgb, var(--tab-accent) 12%, var(--tab-paper));
+    --tab-hit: color-mix(in srgb, var(--status-success) 12%, var(--tab-paper));
+    --tab-miss: color-mix(in srgb, var(--status-danger) 12%, var(--tab-paper));
+    --tab-range-edges: inset 0 2px var(--tab-accent), inset 0 -2px var(--tab-accent);
+    --tab-playhead: inset 2px 0 var(--tab-accent);
+
+    &[data-theme='dark'] {
+      --tab-paper: #16161a;
+      --tab-line: #81818b;
+    }
+
+    &[data-preset='studio'] {
+      --tab-paper: var(--surface-panel);
+      --tab-line: #92999e;
+    }
+
+    &[data-preset='walnut'] {
+      --tab-paper: var(--surface-panel);
+      --tab-line: #9e9287;
+    }
+
+    &[data-preset='manuscript'] {
+      --tab-paper: var(--surface-panel);
+      --tab-line: #766f60;
+    }
+  }
+
+  @media (forced-colors: active) {
+    :root[data-theme] {
+      --tab-paper: Canvas;
+      --tab-line: CanvasText;
+    }
+  }
+}

@@ -14,6 +14,13 @@
     container-name: tab-builder-toolbar;
   }
 
+  /* Wrapped touch controls otherwise cover most of the score in landscape. */
+  @media (pointer: coarse) and (max-height: 800px) and (max-width: 1100px) {
+    .toolbarStickyHost {
+      position: relative;
+    }
+  }
+
   .toolbarStack {
     display: flex;
     flex-direction: column;
@@ -51,14 +58,15 @@
   .toolbarBands {
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: var(--control-gap);
   }
 
   .toolbarBand {
+    --toolbar-h: var(--control-height-sm);
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.35rem 0.45rem;
+    gap: var(--control-gap);
   }
 
   .toolbarBandNotation {
@@ -88,8 +96,6 @@
   }
 
   .paletteCluster .tbBtn {
-    min-inline-size: 1.55rem;
-    min-block-size: 1.65rem;
     padding: 0.14rem 0.38rem;
   }
 
@@ -178,8 +184,8 @@
     align-items: center;
     justify-content: center;
     gap: 0.26rem;
-    min-inline-size: 1.75rem;
-    min-block-size: 1.75rem;
+    min-inline-size: var(--control-height-sm);
+    min-block-size: var(--control-height-sm);
     padding: 0.18rem 0.5rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
@@ -494,7 +500,6 @@
 
   .inlineField input {
     inline-size: 3.2rem;
-    min-block-size: 1.75rem;
     padding: 0.14rem 0.3rem;
     text-align: center;
     font-family: var(--font-mono);
@@ -517,7 +522,6 @@
   }
 
   .inlineSelect select {
-    min-block-size: max(1.75rem, var(--target-size));
     max-inline-size: min(11rem, 100%);
     min-inline-size: 0;
     padding-block: 0.14rem;
@@ -539,7 +543,7 @@
     gap: 0.4rem;
     padding: 0.65rem 0.75rem;
     border-radius: var(--radius-md);
-    background: var(--surface-sunken);
+    background: var(--tab-paper);
     border: 1px solid var(--border-subtle);
     overflow-x: auto;
     user-select: none;
@@ -550,7 +554,7 @@
   }
 
   .canvasSurface:focus-visible {
-    outline: 2px solid var(--accent-primary);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
 
@@ -610,7 +614,7 @@
     inset-inline-start: 0;
     inset-block: var(--ed-inset);
     inline-size: 1.5px;
-    background: var(--border-strong);
+    background: var(--tab-line);
   }
 
   .clefLinesBackdrop {
@@ -634,8 +638,7 @@
     inset-inline: 0;
     inset-block-start: 50%;
     block-size: 1px;
-    background: var(--border-strong);
-    opacity: 0.62;
+    background: var(--tab-line);
   }
 
   .clefSignatureInner {
@@ -653,11 +656,11 @@
     flex-direction: column;
     align-items: center;
     padding-inline: 0.06rem;
-    background: var(--surface-sunken);
+    background: var(--tab-paper);
     font-weight: var(--weight-bold);
     font-size: 0.62rem;
     line-height: 1.02;
-    color: var(--text-primary);
+    color: var(--tab-ink);
   }
 
   .timeSigStack {
@@ -665,12 +668,12 @@
     flex-direction: column;
     align-items: center;
     padding-inline: 0.06rem;
-    background: var(--surface-sunken);
+    background: var(--tab-paper);
     font-family: Georgia, 'Times New Roman', serif;
     font-weight: 700;
     font-size: 0.78rem;
     line-height: 0.92;
-    color: var(--text-primary);
+    color: var(--tab-ink);
   }
 
   .clefTuningStack {
@@ -687,8 +690,8 @@
     justify-content: center;
     block-size: var(--ed-row);
     font-size: 0.52rem;
-    color: var(--text-muted);
-    background: color-mix(in oklab, var(--surface-sunken) 90%, transparent);
+    color: var(--tab-label);
+    background: var(--tab-paper);
     inline-size: fit-content;
     margin-inline: auto;
     padding-inline: 0.06rem;
@@ -712,7 +715,7 @@
   }
 
   .measureSelected .measureNum {
-    color: var(--accent-primary);
+    color: var(--tab-accent);
   }
 
   .measureInvalid .measureNum {
@@ -720,9 +723,9 @@
   }
 
   .measureInvalid .measureStaff {
-    background: color-mix(in oklab, var(--status-danger) 10%, transparent);
-    box-shadow: inset 0 1px 0 color-mix(in oklab, var(--status-danger) 42%, transparent),
-      inset 0 -1px 0 color-mix(in oklab, var(--status-danger) 42%, transparent);
+    background: var(--tab-miss);
+    box-shadow: inset 0 1px 0 var(--status-danger),
+      inset 0 -1px 0 var(--status-danger);
   }
 
   .measureInvalid .measureStaff::after {
@@ -733,7 +736,7 @@
     min-block-size: auto;
     padding: 0.06rem 0.3rem;
     border-radius: 3px;
-    background: color-mix(in oklab, var(--status-warning) 14%, transparent);
+    background: color-mix(in srgb, var(--status-warning) 8%, var(--tab-paper));
     color: var(--status-warning);
     font-size: 0.62rem;
     font-weight: var(--weight-semibold);
@@ -744,7 +747,7 @@
 
   @media (hover: hover) {
     .measureTempoBtn:hover {
-      background: color-mix(in oklab, var(--status-warning) 24%, transparent);
+      background: color-mix(in srgb, var(--status-warning) 12%, var(--tab-paper));
     }
   }
 
@@ -832,7 +835,7 @@
     font-size: 0.62rem;
     font-style: italic;
     font-weight: var(--weight-semibold);
-    color: var(--text-muted);
+    color: var(--tab-label);
     flex-shrink: 0;
   }
 
@@ -843,7 +846,7 @@
     block-size: 1rem;
     padding: 0 0.28rem;
     border-radius: 3px;
-    border: 1px solid var(--accent-primary);
+    border: 1px solid var(--tab-accent);
     background: var(--surface-elevated);
     color: var(--text-primary);
     font-size: 0.64rem;
@@ -859,10 +862,10 @@
     max-inline-size: 100%;
     padding: 0.08rem 0.36rem;
     border-radius: 3px;
-    background: color-mix(in oklab, var(--accent-primary) 13%, transparent);
+    background: color-mix(in srgb, var(--tab-accent) 8%, var(--tab-paper));
     font-size: 0.66rem;
     font-weight: var(--weight-semibold);
-    color: var(--accent-primary);
+    color: var(--tab-accent);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -871,7 +874,7 @@
 
   @media (hover: hover) {
     .measureSectionBtn:hover {
-      background: color-mix(in oklab, var(--accent-primary) 22%, transparent);
+      background: var(--tab-selection);
     }
   }
 
@@ -882,7 +885,7 @@
     border: 1px dashed var(--border-subtle);
     font-size: 0.62rem;
     font-weight: var(--weight-medium);
-    color: var(--text-muted);
+    color: var(--tab-label);
     white-space: nowrap;
     flex-shrink: 0;
     opacity: 0;
@@ -893,10 +896,39 @@
     opacity: 1;
   }
 
+  @media (pointer: coarse) {
+    /* Give every bar the same header height so strings stay aligned with the clef. */
+    .clefTopSpacer,
+    .measureMetaRow {
+      block-size: var(--touch-target);
+    }
+
+    .measureMetaRow {
+      align-items: center;
+      padding-block-end: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .measureSectionBtn,
+    .addBarLabelBtn,
+    .inlineLabelInput,
+    .measureTempoBtn,
+    .inlineTempoInput {
+      min-block-size: var(--touch-target);
+      min-inline-size: var(--touch-target);
+      flex-shrink: 1;
+    }
+
+    .addBarLabelBtn:not(.addBarLabelVisible) {
+      visibility: hidden;
+    }
+  }
+
   @media (hover: hover) {
     .addBarLabelBtn:hover {
-      border-color: var(--accent-primary);
-      color: var(--accent-primary);
+      border-color: var(--tab-accent);
+      color: var(--tab-accent);
     }
   }
 
@@ -963,7 +995,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.45rem;
+    gap: var(--control-gap);
     padding: 0.32rem var(--space-3);
     border-radius: var(--radius-md);
     background: var(--surface-panel);
@@ -1066,7 +1098,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.18rem;
-    min-block-size: 1.7rem;
+    min-block-size: var(--control-height-sm);
     padding: 0.1rem 0.45rem;
     border-radius: var(--radius-sm);
     border: 1px dashed var(--border-strong);
@@ -1100,7 +1132,7 @@
     inset-inline-end: 0;
     inset-block: var(--ed-inset);
     inline-size: 1.25px;
-    background: var(--border-strong);
+    background: var(--tab-line);
     pointer-events: none;
     z-index: 2;
   }
@@ -1108,8 +1140,8 @@
   .measureFinal .measureStaff::after {
     inline-size: 4px;
     background: transparent;
-    border-inline-start: 1.25px solid var(--border-strong);
-    border-inline-end: 2.5px solid var(--text-primary);
+    border-inline-start: 1.25px solid var(--tab-line);
+    border-inline-end: 2.5px solid var(--tab-ink);
   }
 
   .measureRepeatStart .measureStaff::before {
@@ -1119,8 +1151,8 @@
     inset-block: var(--ed-inset);
     inline-size: 5px;
     background: transparent;
-    border-inline-start: 2.5px solid var(--text-primary);
-    border-inline-end: 1.25px solid var(--border-strong);
+    border-inline-start: 2.5px solid var(--tab-ink);
+    border-inline-end: 1.25px solid var(--tab-line);
     box-shadow: 4px 0 0 -1px transparent;
     pointer-events: none;
     z-index: 3;
@@ -1129,16 +1161,16 @@
   .measureRepeatEnd .measureStaff::after {
     inline-size: 5px;
     background: transparent;
-    border-inline-start: 1.25px solid var(--border-strong);
-    border-inline-end: 2.5px solid var(--text-primary);
+    border-inline-start: 1.25px solid var(--tab-line);
+    border-inline-end: 2.5px solid var(--tab-ink);
   }
 
   .measureRepeatBadge {
     margin-inline-start: auto;
     padding: 0.05rem 0.26rem;
     border-radius: 3px;
-    background: color-mix(in oklab, var(--text-primary) 12%, transparent);
-    color: var(--text-primary);
+    background: color-mix(in oklab, var(--tab-ink) 12%, transparent);
+    color: var(--tab-ink);
     font-size: 0.6rem;
     font-weight: var(--weight-bold);
     line-height: 1;
@@ -1159,19 +1191,22 @@
   }
 
   .colBeatGuide {
-    border-inline-start: 1px dashed color-mix(in oklab, var(--border-strong) 26%, transparent);
+    border-inline-start: 1px dotted var(--tab-line);
   }
 
   .colSelected {
-    background: color-mix(in oklab, var(--status-info) 17%, transparent);
-    box-shadow: inset 0 1.5px 0 color-mix(in oklab, var(--status-info) 65%, transparent),
-      inset 0 -1.5px 0 color-mix(in oklab, var(--status-info) 65%, transparent);
+    background: var(--tab-selection);
+    box-shadow: var(--tab-range-edges);
   }
 
   .colPlaying {
     position: relative;
-    background: color-mix(in oklab, var(--accent-primary) 16%, transparent);
-    box-shadow: inset 2px 0 0 var(--accent-primary);
+    background: var(--tab-selection);
+    box-shadow: var(--tab-playhead);
+  }
+
+  .colPlaying.colSelected {
+    box-shadow: var(--tab-playhead), var(--tab-range-edges);
   }
 
   .colPlaying::before {
@@ -1182,16 +1217,16 @@
     inline-size: 0;
     block-size: 0;
     border-inline: 4px solid transparent;
-    border-block-start: 5px solid var(--accent-primary);
+    border-block-start: 5px solid var(--tab-accent);
     pointer-events: none;
   }
 
   .colHit {
-    background: color-mix(in oklab, var(--status-success) 16%, transparent);
+    background: var(--tab-hit);
   }
 
   .colMiss {
-    background: color-mix(in oklab, var(--status-danger) 15%, transparent);
+    background: var(--tab-miss);
   }
 
   .stringRow {
@@ -1209,8 +1244,7 @@
     inset-inline: -0.12rem;
     inset-block-start: 50%;
     block-size: 1px;
-    background: var(--border-strong);
-    opacity: 0.58;
+    background: var(--tab-line);
     pointer-events: none;
     z-index: 1;
   }
@@ -1233,7 +1267,7 @@
     padding: 0;
     border-radius: 2px;
     border: 1px solid transparent;
-    color: var(--text-primary);
+    color: var(--tab-ink);
     font-size: 0.7rem;
     font-weight: var(--weight-bold);
     line-height: 1;
@@ -1241,15 +1275,15 @@
   }
 
   @media (hover: hover) {
-    .cellBtn:hover {
-      background: color-mix(in oklab, var(--accent-primary) 12%, transparent);
+    .cellBtn:not(.cellCursor):hover {
+      background: color-mix(in srgb, var(--tab-accent) 5%, transparent);
     }
   }
 
   .cellCursor {
-    border-color: var(--accent-primary);
-    background: color-mix(in oklab, var(--accent-primary) 24%, var(--surface-sunken));
-    box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent-primary) 45%, transparent);
+    border-color: var(--tab-accent);
+    background: var(--tab-selection);
+    box-shadow: 0 0 0 1px color-mix(in oklab, var(--tab-accent) 45%, transparent);
   }
 
   .fretGlyph {
@@ -1258,24 +1292,20 @@
     justify-content: center;
     padding: 0 0.06rem;
     border-radius: 2px;
-    background: var(--surface-sunken);
+    background: var(--tab-paper);
   }
 
   .cellTied .fretGlyph,
   .cellGhost .fretGlyph {
-    color: var(--text-muted);
+    color: var(--tab-label);
     font-weight: var(--weight-medium);
     font-size: 0.61rem;
     letter-spacing: -0.05em;
     padding: 0 0.02rem;
   }
 
-  .cellGhost .fretGlyph {
-    opacity: 0.78;
-  }
-
   .cellAccent .fretGlyph {
-    color: var(--accent-primary);
+    color: var(--tab-accent);
     text-decoration: underline;
     text-underline-offset: 1px;
   }
@@ -1283,29 +1313,27 @@
   /* State overrides placed after note-style modifiers so tied/ghost/accented notes stay high-contrast */
   .cellCursor .fretGlyph {
     background: transparent;
-    color: var(--text-primary);
-    opacity: 1;
+    color: var(--tab-ink);
   }
 
   .cellPlaying .fretGlyph {
-    background: var(--accent-primary);
+    background: var(--tab-accent);
     color: var(--accent-contrast);
-    opacity: 1;
   }
 
   .cellHit .fretGlyph {
     background: var(--status-success);
     color: var(--accent-contrast);
-    opacity: 1;
   }
 
   .cellMiss .fretGlyph {
+    background: var(--tab-paper);
     color: var(--status-danger);
-    opacity: 1;
+    outline: 1px solid currentColor;
   }
 
   .cursorDot {
-    color: var(--accent-primary);
+    color: var(--tab-accent);
     font-weight: var(--weight-bold);
   }
 
@@ -1320,8 +1348,7 @@
   .rhythmSvg {
     inline-size: 100%;
     block-size: 1.05rem;
-    color: var(--text-secondary);
-    opacity: 0.88;
+    color: var(--tab-label);
     display: block;
     overflow: visible;
   }
@@ -1339,7 +1366,7 @@
     gap: 0.14rem;
     font-size: 0.52rem;
     font-weight: var(--weight-bold);
-    color: var(--text-secondary);
+    color: var(--tab-label);
     line-height: 1;
     white-space: nowrap;
   }
@@ -1347,8 +1374,8 @@
   .pmDashLine {
     flex: 1;
     min-inline-size: 0.2rem;
-    border-block-end: 1px dashed var(--text-muted);
-    border-inline-end: 1px solid var(--text-muted);
+    border-block-end: 1px dashed var(--tab-label);
+    border-inline-end: 1px solid var(--tab-label);
     block-size: 0.28rem;
   }
 
@@ -1462,9 +1489,9 @@
     align-items: center;
     padding: 0 0.28rem;
     margin-inline-start: 0.2rem;
-    border-inline-start: 1.5px solid var(--accent-primary);
-    border-block-start: 1.5px solid var(--accent-primary);
-    color: var(--accent-primary);
+    border-inline-start: 1.5px solid var(--tab-accent);
+    border-block-start: 1.5px solid var(--tab-accent);
+    color: var(--tab-accent);
     font-size: 0.6rem;
     font-weight: var(--weight-bold);
     line-height: 1.1;
@@ -1477,20 +1504,28 @@
     font-size: 0.5rem;
     font-style: italic;
     font-weight: var(--weight-semibold);
-    color: var(--accent-primary);
+    color: var(--tab-accent);
     line-height: 1;
     white-space: nowrap;
     min-inline-size: 0;
   }
 
   @media (pointer: coarse) {
-    .tbBtn {
-      min-inline-size: 2.5rem;
-      min-block-size: 2.5rem;
+    .volumeMuteBtn,
+    .speedIconBtn,
+    .speedPctBtn,
+    .bendPitchBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
     }
   }
 
   @media (forced-colors: active) {
+    /* Use system colors without drawing a button border around every string cell. */
+    .measureStaff {
+      forced-color-adjust: none;
+    }
+
     .tbBtn[aria-pressed='true'] {
       border-color: Highlight;
       outline: 2px solid Highlight;
@@ -1499,7 +1534,7 @@
 
   /* ─── GP8 Measure Badges, Grace Notes, Double Barline & Lyrics ─── */
   .measureDoubleBarline {
-    border-inline-end: 3px double var(--text-primary);
+    border-inline-end: 3px double var(--tab-ink);
   }
 
   .measureGpBadge {
@@ -1507,8 +1542,8 @@
     font-weight: var(--weight-semibold);
     padding: 0.04rem 0.3rem;
     border-radius: var(--radius-xs);
-    background: color-mix(in oklch, var(--accent-primary) 13%, transparent);
-    color: var(--text-secondary);
+    background: var(--tab-selection);
+    color: var(--tab-label);
     line-height: 1.25;
     white-space: nowrap;
   }
@@ -1522,8 +1557,8 @@
     font-weight: var(--weight-bold);
     padding: 0.04rem 0.32rem;
     border-radius: var(--radius-xs);
-    background: color-mix(in oklch, var(--accent-primary) 22%, transparent);
-    color: var(--accent-primary);
+    background: var(--tab-selection);
+    color: var(--tab-accent);
     line-height: 1.25;
     white-space: nowrap;
   }
@@ -1535,7 +1570,6 @@
 
   .fingerSub {
     font-size: 0.56em;
-    opacity: 0.72;
     margin-inline-start: 1px;
   }
 
@@ -1544,7 +1578,7 @@
     margin-top: 0.15rem;
     padding-inline: 0.12rem;
     font-size: 0.66rem;
-    color: var(--text-secondary);
+    color: var(--tab-label);
     font-style: italic;
     line-height: 1.2;
   }
@@ -2052,7 +2086,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.3rem;
-    min-block-size: 2.2rem;
+    min-block-size: var(--control-height-lg);
     padding-inline: 0.45rem;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
@@ -2203,7 +2237,7 @@
     flex: 1 1 auto;
     inline-size: 0;
     min-inline-size: 3.75rem;
-    min-block-size: 1.95rem;
+    min-block-size: var(--control-height-lg);
     padding: 0.15rem 0.4rem;
     text-align: center;
     font-family: var(--font-mono);
@@ -2219,7 +2253,7 @@
     flex: 1 1 auto;
     min-inline-size: 0;
     max-inline-size: 100%;
-    min-block-size: max(2.25rem, var(--target-size));
+    min-block-size: var(--control-height-lg);
     padding-block: 0.15rem;
     padding-inline: 0.55rem 1.85rem;
     font-size: var(--text-xs);
@@ -2398,19 +2432,6 @@
       position: relative;
       padding: 0.32rem 0.45rem;
       gap: 0.35rem;
-    }
-
-    .mobileToolbarHost .tbBtn {
-      min-block-size: 2rem;
-    }
-
-    .mobileIconBtn {
-      inline-size: 2.15rem;
-      min-inline-size: 2.15rem;
-    }
-
-    .mobileDrawerTab {
-      min-block-size: 1.9rem;
     }
 
     .mobileDrawerBody {

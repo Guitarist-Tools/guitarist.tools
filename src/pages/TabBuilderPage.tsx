@@ -69,12 +69,13 @@ import { TabBuilderEditor } from '../components/tabBuilder/TabBuilderEditor';
 import { TabExportMenu } from '../components/tabBuilder/TabExportMenu';
 import { TrackStrip } from '../components/tabBuilder/TrackStrip';
 import { handleTabContextMenu } from '../components/tabBuilder/tabContextMenu';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './TabBuilderPage.module.css';
 
-function formatFolderPath(folders: readonly TabFolder[], folderId: string | null): string {
-  if (!folderId) return 'My Tabs';
+function formatFolderPath(folders: readonly TabFolder[], folderId: string | null, root: string): string {
+  if (!folderId) return root;
   const trail = getFolderBreadcrumbs(folders, folderId);
-  return ['My Tabs', ...trail.map((f) => f.name)].join(' / ');
+  return [root, ...trail.map((f) => f.name)].join(' / ');
 }
 
 export default function TabBuilderPage() {
@@ -115,8 +116,8 @@ export default function TabBuilderPage() {
       normalizedTitle === workingTab.title ? workingTab : { ...workingTab, title: normalizedTitle };
     upsertTab(normalizedDoc);
     setDraftState({ tabId: normalizedDoc.id, doc: normalizedDoc, dirty: false });
-    showAppToast({ tone: 'info', message: `Saved "${normalizedTitle}".` });
-  }, [isDirty, upsertTab, workingTab]);
+    showAppToast({ tone: 'info', message: t('tabs.saved', { name: normalizedTitle }) });
+  }, [isDirty, t, upsertTab, workingTab]);
 
   const handleDiscardDraft = useCallback(() => {
     setDraftState(null);
@@ -130,13 +131,13 @@ export default function TabBuilderPage() {
     }
     setGuard({
       isDirty: true,
-      title: 'Unsaved tab changes',
-      message: `You modified "${workingTab?.title || activeTab.title}" and haven't saved your changes yet. Would you like to save before leaving?`,
+      title: t('tabs.unsavedTitle'),
+      message: t('tabs.saveBeforeLeaving', { name: workingTab?.title || activeTab.title }),
       onSave: handleSaveDraft,
       onDiscard: handleDiscardDraft,
     });
     return () => setGuard(null);
-  }, [activeTab, handleDiscardDraft, handleSaveDraft, isDirty, setGuard, workingTab?.title]);
+  }, [activeTab, handleDiscardDraft, handleSaveDraft, isDirty, setGuard, t, workingTab?.title]);
 
   // Support Cmd/Ctrl+S keyboard shortcut to save edits immediately
   useEffect(() => {
@@ -224,7 +225,7 @@ export default function TabBuilderPage() {
     upsertTab(doc);
     setActiveView({ kind: 'folder', folderId: doc.folderId });
     openTabInEditor(doc.id);
-    showAppToast({ tone: 'info', message: `Imported "${doc.title}" (${doc.bars.length} bars).` });
+    showAppToast({ tone: 'info', message: t('tabs.imported', { name: doc.title, bars: doc.bars.length }) });
   };
 
   const openCreateFolderModal = (parentId: string | null) => {
@@ -367,18 +368,18 @@ export default function TabBuilderPage() {
       const xml = exportTabDocumentToMusicXml(workingTab);
       const slug = (workingTab.title || 'guitar-tab').replace(/[^a-z0-9_-]+/gi, '-');
       downloadTextFile(`${slug}.musicxml`, xml, 'application/vnd.recordare.musicxml+xml');
-      showAppToast({ tone: 'info', message: `Exported ${slug}.musicxml (Guitar Pro compatible)` });
+      showAppToast({ tone: 'info', message: t('ui.exportedFile', { file: `${slug}.musicxml` }) });
     };
 
     const handleCopyAscii = async () => {
       const ascii = exportTabDocumentToAscii(workingTab);
       try {
         await navigator.clipboard.writeText(ascii);
-        showAppToast({ tone: 'info', message: 'Copied ASCII tablature to clipboard' });
+        showAppToast({ tone: 'info', message: t('tabs.copied') });
       } catch {
         const slug = (workingTab.title || 'guitar-tab').replace(/[^a-z0-9_-]+/gi, '-');
         downloadTextFile(`${slug}.txt`, ascii, 'text/plain;charset=utf-8');
-        showAppToast({ tone: 'info', message: `Downloaded ${slug}.txt` });
+        showAppToast({ tone: 'info', message: t('ui.exportedFile', { file: `${slug}.txt` }) });
       }
     };
 
@@ -389,40 +390,41 @@ export default function TabBuilderPage() {
         }),
       );
 
+    const starLabel = workingTab.starred ? t('tabs.unstar') : t('tabs.star');
     const editorSheetActions: MobileSheetAction[] = [
       {
         id: 'details-tuning',
-        label: `Details & Tuning · ${formatTuningShortName(activeTabTuning)}`,
+        label: `${t('tabs.details')} · ${formatTuningShortName(activeTabTuning)}`,
         icon: 'tune',
         onSelect: () => setDetailsSheetOpen(true),
       },
       {
         id: 'add-track',
-        label: 'Add Instrument Track',
+        label: t('tabs.addTrack'),
         icon: 'queue_music',
         onSelect: handleAddTrack,
       },
       {
         id: 'star',
-        label: workingTab.starred ? 'Remove from Starred' : 'Star Tab',
+        label: starLabel,
         icon: workingTab.starred ? 'star' : 'star_outline',
         onSelect: () => updateDraftTab((cur) => ({ ...cur, starred: !cur.starred })),
       },
       {
         id: 'pdf',
-        label: 'Export PDF',
+        label: t('ui.exportPdf'),
         icon: 'picture_as_pdf',
         onSelect: () => void handleExportPdf(workingTab),
       },
       {
         id: 'musicxml',
-        label: 'Export MusicXML',
+        label: `${t('common.export')} MusicXML`,
         icon: 'music_note',
         onSelect: handleExportMusicXml,
       },
       {
         id: 'ascii',
-        label: 'Copy ASCII Tab',
+        label: t('tabs.copyAscii'),
         icon: 'content_copy',
         onSelect: () => void handleCopyAscii(),
       },
@@ -430,7 +432,7 @@ export default function TabBuilderPage() {
         ? [
             {
               id: 'discard',
-              label: 'Discard Unsaved Changes',
+              label: t('tabs.discard'),
               icon: 'undo',
               tone: 'danger' as const,
               onSelect: handleDiscardDraft,
@@ -444,7 +446,7 @@ export default function TabBuilderPage() {
         <header className={styles.editorHeader}>
           <div className={styles.editorHeaderTop}>
             <div className={styles.editorHeaderLeft}>
-              <h1 className="sr-only">{workingTab.title.trim() || 'Untitled Riff'} — Tab Editor</h1>
+              <h1 className="sr-only">{workingTab.title.trim() || t('tabs.newTab')} · {t('ui.editTab')}</h1>
               <Button
                 variant="secondary"
                 size="sm"
@@ -459,7 +461,7 @@ export default function TabBuilderPage() {
                 className={styles.docTitleInput}
                 value={workingTab.title}
                 onChange={(e) => updateDraftTab((cur) => ({ ...cur, title: e.target.value }))}
-                aria-label="Tab title"
+                aria-label={t('tabs.titleInput')}
               />
               {!isPhone && (
                 <>
@@ -476,8 +478,8 @@ export default function TabBuilderPage() {
                     size="sm"
                     icon={workingTab.starred ? 'star' : 'star_outline'}
                     onClick={() => updateDraftTab((cur) => ({ ...cur, starred: !cur.starred }))}
-                    aria-label={workingTab.starred ? 'Remove star' : 'Star tab'}
-                    title={workingTab.starred ? 'Remove from Starred' : 'Star tab'}
+                    aria-label={starLabel}
+                    title={starLabel}
                   />
                 </>
               )}
@@ -501,7 +503,7 @@ export default function TabBuilderPage() {
                     variant="secondary"
                     size="sm"
                     icon="more_horiz"
-                    aria-label="More tab actions"
+                    aria-label={t('tabs.actions')}
                     onClick={() => setEditorSheetOpen(true)}
                   />
                 </>
@@ -524,7 +526,7 @@ export default function TabBuilderPage() {
                         size="sm"
                         icon="save"
                         onClick={handleSaveDraft}
-                        title="Save changes (Cmd/Ctrl+S)"
+                        title={`${t('common.save')} (Cmd/Ctrl+S)`}
                       >
                         {t('common.save')}
                       </Button>
@@ -546,16 +548,16 @@ export default function TabBuilderPage() {
               />
 
               <label className={styles.folderPickerLabel}>
-                <span>Folder</span>
+                <span>{t('ui.folderPath')}</span>
                 <select
                   value={workingTab.folderId ?? ''}
                   onChange={(e) => updateDraftTab((cur) => ({ ...cur, folderId: e.target.value || null }))}
-                  aria-label="Assign tab to folder"
+                  aria-label={t('ui.folderPath')}
                 >
-                  <option value="">My Tabs (Root)</option>
+                  <option value="">{t('tabs.myTabs')}</option>
                   {library.folders.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {formatFolderPath(library.folders, f.id)}
+                      {formatFolderPath(library.folders, f.id, t('tabs.myTabs'))}
                     </option>
                   ))}
                 </select>
@@ -566,7 +568,7 @@ export default function TabBuilderPage() {
 
         <MobileActionSheet
           open={editorSheetOpen}
-          title={workingTab.title.trim() || 'Tab Actions'}
+          title={workingTab.title.trim() || t('tabs.actions')}
           actions={editorSheetActions}
           onClose={() => setEditorSheetOpen(false)}
         />
@@ -574,7 +576,7 @@ export default function TabBuilderPage() {
         {isPhone && (
           <MobileActionSheet
             open={detailsSheetOpen}
-            title="Details & Tuning"
+            title={t('tabs.details')}
             onClose={() => setDetailsSheetOpen(false)}
           >
             <div className={styles.editorHeaderMeta}>
@@ -592,16 +594,16 @@ export default function TabBuilderPage() {
                 onChange={handleChangeActiveTabTuning}
               />
               <label className={styles.folderPickerLabel}>
-                <span>Folder</span>
+                <span>{t('ui.folderPath')}</span>
                 <select
                   value={workingTab.folderId ?? ''}
                   onChange={(e) => updateDraftTab((cur) => ({ ...cur, folderId: e.target.value || null }))}
-                  aria-label="Assign tab to folder"
+                  aria-label={t('ui.folderPath')}
                 >
-                  <option value="">My Tabs (Root)</option>
+                  <option value="">{t('tabs.myTabs')}</option>
                   {library.folders.map((f) => (
                     <option key={f.id} value={f.id}>
-                      {formatFolderPath(library.folders, f.id)}
+                      {formatFolderPath(library.folders, f.id, t('tabs.myTabs'))}
                     </option>
                   ))}
                 </select>
@@ -705,15 +707,11 @@ export default function TabBuilderPage() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('tabs.kicker')}</span>
-          <h1 className={styles.title}>{t('tabs.title')}</h1>
-          <p className={styles.subtitle}>{t('tabs.subtitle')}</p>
-        </div>
-
-        <div className={styles.headerActions}>
-          {isPhone ? (
+      <PageHeader
+        title={t('tabs.title')}
+        subtitle={t('tabs.subtitle')}
+        actions={
+          isPhone ? (
             <>
               <Button variant="primary" size="sm" icon="add" onClick={handleCreateTab}>
                 {t('tabs.newTab')}
@@ -722,7 +720,7 @@ export default function TabBuilderPage() {
                 variant="secondary"
                 size="sm"
                 icon="more_horiz"
-                aria-label="More tab library actions"
+                aria-label={t('tabs.libraryActions')}
                 onClick={() => setDriveSheetOpen(true)}
               />
             </>
@@ -738,9 +736,9 @@ export default function TabBuilderPage() {
                 {t('tabs.newTab')}
               </Button>
             </>
-          )}
-        </div>
-      </header>
+          )
+        }
+      />
 
       <div className={styles.driveLayout}>
         <MobileDisclosure
@@ -769,7 +767,7 @@ export default function TabBuilderPage() {
 
         <div className={styles.driveMain}>
           <div className={styles.driveTopBar}>
-            <nav className={styles.breadcrumbs} aria-label="Folder path">
+            <nav className={styles.breadcrumbs} aria-label={t('ui.folderPath')}>
               <button
                 type="button"
                 className={[
@@ -886,7 +884,7 @@ export default function TabBuilderPage() {
                       <button
                         type="button"
                         className={styles.iconBtn}
-                        aria-label={`Actions for folder ${folder.name}`}
+                        aria-label={`${t('tabs.folderActions')} · ${folder.name}`}
                         aria-haspopup="menu"
                         onClick={(e) => {
                           e.stopPropagation();
@@ -917,7 +915,7 @@ export default function TabBuilderPage() {
                 <p>
                   {normalizedQuery
                     ? t('tabs.noSearchMatch')
-                    : t('tabs.emptyFolder')}
+                    : t(activeView.kind === 'starred' ? 'tabs.emptyStarred' : 'tabs.emptyFolder')}
                 </p>
                 {!normalizedQuery && (
                   <div className={styles.emptyActions}>
@@ -955,7 +953,9 @@ export default function TabBuilderPage() {
                       <Card className={styles.tabCard}>
                         <div className={styles.tabCardTop}>
                           <div className={styles.tabCardBadges}>
-                            <Badge tone="neutral">{doc.bars.length} bars</Badge>
+                            <Badge tone="neutral">
+                              {doc.bars.length} {t(doc.bars.length === 1 ? 'ramp.bar' : 'ramp.bars')}
+                            </Badge>
                             <Badge tone="neutral">{doc.bpm} BPM</Badge>
                             {doc.role && doc.role !== 'custom' && (
                               <Badge tone="accent">{doc.role}</Badge>
@@ -968,7 +968,7 @@ export default function TabBuilderPage() {
                             <button
                               type="button"
                               className={`${styles.iconBtn} ${doc.starred ? styles.starredIcon : ''}`}
-                              aria-label={doc.starred ? `Unstar ${doc.title}` : `Star ${doc.title}`}
+                              aria-label={`${t(doc.starred ? 'tabs.unstar' : 'tabs.star')} · ${doc.title}`}
                               onClick={() => upsertTab({ ...doc, starred: !doc.starred })}
                             >
                               <span className="material-symbols-outlined" aria-hidden="true">
@@ -978,7 +978,7 @@ export default function TabBuilderPage() {
                             <button
                               type="button"
                               className={styles.iconBtn}
-                              aria-label={`Actions for ${doc.title}`}
+                              aria-label={`${t('tabs.actions')} · ${doc.title}`}
                               aria-haspopup="menu"
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -998,7 +998,7 @@ export default function TabBuilderPage() {
                           <p className={styles.tabCardSub}>
                             {doc.artist || 'Original'}
                             {normalizedQuery || activeView.kind === 'starred'
-                              ? ` · ${formatFolderPath(library.folders, doc.folderId)}`
+                              ? ` · ${formatFolderPath(library.folders, doc.folderId, t('tabs.myTabs'))}`
                               : ''}
                           </p>
                         </div>
@@ -1012,7 +1012,7 @@ export default function TabBuilderPage() {
                               variant="secondary"
                               size="sm"
                               icon="picture_as_pdf"
-                              aria-label={`Export ${doc.title} as PDF`}
+                              aria-label={`${t('ui.exportPdf')} · ${doc.title}`}
                               onClick={() => void handleExportPdf(doc)}
                             >
                               PDF

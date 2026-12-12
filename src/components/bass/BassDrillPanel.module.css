@@ -224,7 +224,7 @@
     overflow-x: auto;
     border-radius: var(--radius-md);
     border: 1px solid var(--border-subtle);
-    background: var(--surface-sunken);
+    background: var(--fretboard-wood);
     padding: var(--space-2);
   }
 

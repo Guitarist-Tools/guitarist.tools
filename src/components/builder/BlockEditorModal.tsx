@@ -32,6 +32,7 @@ import { showAppToast } from '../ui/AppToast';
 import { TabTuningControl } from '../tabs/TabTuningControl';
 import { TabBuilderEditor } from '../tabBuilder/TabBuilderEditor';
 import { WidgetConfigFields } from './WidgetConfigFields';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './BlockEditorModal.module.css';
 
 export interface BlockEditorModalProps {
@@ -69,6 +70,7 @@ function hasAnyNotes(bars: readonly TabBar[]): boolean {
  * duration, BPM, coaching cues, and optional Tab Builder tablature.
  */
 export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalProps) {
+  const { t } = useI18n();
   const { data } = usePractice();
   const { library, upsertTab } = useTabLibrary();
   const { extractedJobs } = useAvailableSongs(Boolean(block));
@@ -139,7 +141,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       updatedAt: now,
     });
     setLinkedTabId(docId);
-    showAppToast({ tone: 'success', message: 'Saved to My Tabs library' });
+    showAppToast({ tone: 'success', message: t('common.saved') });
   };
 
   const handleSubmit = () => {
@@ -173,47 +175,55 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
     });
   };
 
-  const formatTabOptionLabel = (tabId: string) => {
-    const t = library.tabs.find((item) => item.id === tabId);
-    if (!t) return '';
-    const crumbs = getFolderBreadcrumbs(library.folders, t.folderId);
+  const widgetLabels: Record<ExerciseWidgetType, string> = {
+    caged: `CAGED · ${t('exercises.tab.scaleHeatmap')}`,
+    'scale-heatmap': t('exercises.tab.scaleHeatmap'),
+    gallop: t('exercises.tab.gallopSync'),
+    bending: t('exercises.tab.bending'),
+    legato: t('exercises.tab.legato'),
+    song: t('builder.songPlayer'),
+    timer: t('builder.timer'),
+  };
+
+  const formatTabOptionLabel = (tab: (typeof library.tabs)[number]) => {
+    const crumbs = getFolderBreadcrumbs(library.folders, tab.folderId);
     const prefix = crumbs.length > 0 ? `${crumbs.map((f) => f.name).join(' / ')} / ` : '';
-    const barLabel = t.bars.length === 1 ? 'bar' : 'bars';
-    return `${prefix}${t.title} (${t.bars.length} ${barLabel} · ${t.bpm} BPM)`;
+    const barLabel = t(tab.bars.length === 1 ? 'ramp.bar' : 'ramp.bars');
+    return `${prefix}${tab.title} (${tab.bars.length} ${barLabel} · ${tab.bpm} BPM)`;
   };
 
   return (
     <ModalDialog
       open={Boolean(block)}
       size="xl"
-      title={`Configure: ${block.title}`}
+      title={`${t('builder.configure')} · ${block.title}`}
       onClose={onClose}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button variant="primary" icon="save" onClick={handleSubmit}>
-            Apply Changes
+            {t('common.save')}
           </Button>
         </>
       }
     >
       <div className={styles.gridTwo}>
         <label className={styles.field}>
-          <span>Exercise Title</span>
+          <span>{t('builder.exerciseTitle')}</span>
           <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} />
         </label>
 
         <label className={styles.field}>
-          <span>Exercise Widget</span>
+          <span>{t('builder.exerciseType')}</span>
           <select
             value={widget.type}
             onChange={(e) => handleWidgetTypeChange(e.target.value as ExerciseWidgetType)}
           >
             {WIDGET_TYPE_LIST.map((item) => (
               <option key={item.type} value={item.type}>
-                {item.label}
+                {widgetLabels[item.type]}
               </option>
             ))}
           </select>
@@ -222,7 +232,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
 
       <div className={styles.gridThree}>
         <label className={styles.field}>
-          <span>Duration (min)</span>
+          <span>{t('builder.duration')}</span>
           <input
             type="number"
             min={1}
@@ -233,7 +243,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
         </label>
 
         <label className={styles.field}>
-          <span>Default BPM</span>
+          <span>{t('builder.tempo')}</span>
           <input
             type="number"
             min={30}
@@ -244,17 +254,18 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
         </label>
 
         <label className={styles.field}>
-          <span>Subdivision</span>
+          <span>{t('builder.subdivision')}</span>
           <select value={subdivision} onChange={(e) => setSubdivision(Number(e.target.value) as Subdivision)}>
-            <option value={1}>Quarter (1/4)</option>
-            <option value={2}>Eighth (1/8)</option>
-            <option value={3}>Triplet (1/8T)</option>
-            <option value={4}>Sixteenth (1/16)</option>
+            <option value={1}>{t('metronome.quarter')}</option>
+            <option value={2}>{t('metronome.eighth')}</option>
+            <option value={3}>{t('metronome.triplet')}</option>
+            <option value={4}>{t('metronome.sixteenth')}</option>
           </select>
         </label>
       </div>
 
       <WidgetConfigFields
+        legend={widgetLabels[widget.type]}
         widget={widget}
         extractedSongs={extractedJobs}
         tabCandidates={tabCandidates}
@@ -262,7 +273,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       />
 
       <label className={styles.field}>
-        <span>Coaching Cues (one per line)</span>
+        <span>{t('builder.cues')}</span>
         <textarea
           className={styles.cuesTextarea}
           rows={Math.max(3, Math.min(6, cuesText.split('\n').length))}
@@ -272,12 +283,12 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
       </label>
 
       {widget.type === 'timer' && (
-        <section className={styles.tabBuilderSection} aria-label="Exercise Tab Builder">
+        <section className={styles.tabBuilderSection} aria-label={t('nav.tabs')}>
           <div className={styles.tabBuilderHeader}>
             <div>
-              <span className={styles.sectionHeading}>Exercise Tablature (Tab Builder)</span>
+              <span className={styles.sectionHeading}>{t('nav.tabs')}</span>
               <p className={styles.sectionSub}>
-                Click any string line to place frets, or load a saved tab from your folders.
+                {t('ui.tabEntry')}
               </p>
             </div>
 
@@ -288,12 +299,12 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                 className={styles.librarySelect}
                 value={linkedTabId}
                 onChange={(e) => handleLoadFromLibrary(e.target.value)}
-                aria-label="Load saved tab from My Tabs library"
+                aria-label={t('ui.loadTab')}
               >
-                <option value="">Load from My Tabs…</option>
-                {library.tabs.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {formatTabOptionLabel(t.id)}
+                <option value="">{t('ui.loadTab')}…</option>
+                {library.tabs.map((tab) => (
+                  <option key={tab.id} value={tab.id}>
+                    {formatTabOptionLabel(tab)}
                   </option>
                 ))}
               </select>
@@ -305,7 +316,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                 disabled={!hasAnyNotes(tabBars)}
                 onClick={handleSaveToLibrary}
               >
-                Save to My Tabs
+                {t('ui.saveLibrary')}
               </Button>
 
               <Button
@@ -336,7 +347,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                   });
                 }}
               >
-                Export PDF
+                {t('ui.exportPdf')}
               </Button>
 
               {hasAnyNotes(tabBars) && (
@@ -349,7 +360,7 @@ export function BlockEditorModal({ block, onClose, onSave }: BlockEditorModalPro
                     setLinkedTabId('');
                   }}
                 >
-                  Clear
+                  {t('common.clear')}
                 </Button>
               )}
             </div>

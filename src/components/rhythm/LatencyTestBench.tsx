@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
 import type { HalLatencyReport, LoopbackTestResult } from '../../audio/nativeRhythmBridge';
+import { useI18n } from '../../i18n/useI18n';
 import { Badge, Button, Card } from '../ui/Primitives';
 import styles from './LatencyTestBench.module.css';
 
@@ -40,6 +41,7 @@ export function LatencyTestBench({
   onRunLoopback,
   onToggleClickVerify,
 }: LatencyTestBenchProps) {
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [testingLoopback, setTestingLoopback] = useState(false);
   const [loopbackResult, setLoopbackResult] = useState<LoopbackTestResult | null>(null);
@@ -76,14 +78,14 @@ export function LatencyTestBench({
       >
         <span className={styles.disclosureLead}>
           <span className="material-symbols-outlined" aria-hidden="true">tune</span>
-          <span className={styles.disclosureTitle}>Audio Latency &amp; Calibration</span>
+          <span className={styles.disclosureTitle}>{t('rhythm.timingSetup')}</span>
         </span>
         <span className={styles.disclosureMeta}>
           <Badge tone="success">
-            {hal ? `Auto-synced · ${hal.roundTripHardwareMs.toFixed(1)} ms RTT` : 'Auto-synced'}
+            {t('rhythm.synced')}{hal && ` · ${hal.roundTripHardwareMs.toFixed(1)} ms RTT`}
           </Badge>
           {Math.abs(fineTrimMs) >= 0.1 && (
-            <Badge tone="accent">Trim {trimText}</Badge>
+            <Badge tone="accent">{t('rig.live.trim')} {trimText}</Badge>
           )}
           <span
             className={`material-symbols-outlined ${styles.disclosureChevron} ${isOpen ? styles.disclosureChevronOpen : ''}`}
@@ -100,7 +102,7 @@ export function LatencyTestBench({
         <div>
           <div className={styles.badges}>
             <Badge tone="success">
-              {hal?.driverBackend ?? 'Native'} Hardware Clock
+              {t('rhythm.hardwareClock', { driver: hal?.driverBackend ?? t('rhythm.native') })}
             </Badge>
             {hal && (
               <Badge tone="neutral">
@@ -108,17 +110,14 @@ export function LatencyTestBench({
               </Badge>
             )}
             <Badge tone={Math.abs(fineTrimMs) < 0.5 ? 'success' : 'accent'}>
-              Fine Trim: {trimText}
+              {t('rig.live.trim')} {trimText}
             </Badge>
           </div>
-          <h3 className={styles.title}>Latency Test Bench &amp; Zero-Offset Verification</h3>
-          <p className={styles.sub}>
-            Hardware latency is auto-compensated on a monotonic clock. Expand only if you connect a wet amp modeler or
-            speakers with acoustic air delay and want to measure residual fine trim.
-          </p>
+          <h3 className={styles.title}>{t('rhythm.testLatency')}</h3>
+          <p className={styles.sub}>{t('rhythm.latencySetup')}</p>
         </div>
 
-        <div className={styles.bufferPicker} role="radiogroup" aria-label="Native audio buffer size">
+        <div className={styles.bufferPicker} role="radiogroup" aria-label={t('rhythm.bufferSize')}>
           {BUFFER_OPTIONS.map((size) => {
             const ms = ((size / (hal?.sampleRate ?? 48000)) * 1000).toFixed(2);
             return (
@@ -131,7 +130,7 @@ export function LatencyTestBench({
                 onClick={() => onChangeBufferFrames(size)}
               >
                 <span className="mono-tabular">{size} smp</span>
-                <span className={styles.bufSub}>{ms}ms</span>
+                <span className={styles.bufSub}>{ms} ms</span>
               </button>
             );
           })}
@@ -141,7 +140,7 @@ export function LatencyTestBench({
       {hal && (
         <div className={styles.halGrid}>
           <div className={styles.halStat}>
-            <span className={styles.halLabel}>Input HAL ({hal.inputDeviceName})</span>
+            <span className={styles.halLabel}>{t('rig.live.input')} HAL ({hal.inputDeviceName})</span>
             <span className={`${styles.halVal} mono-tabular`}>{hal.inputTotalMs.toFixed(2)} ms</span>
             <span className={`${styles.halDetail} mono-tabular`}>
               buf {hal.bufferFrames} + dev {hal.inputDeviceLatencyFrames} + str {hal.inputStreamLatencyFrames} + safe{' '}
@@ -150,7 +149,7 @@ export function LatencyTestBench({
           </div>
 
           <div className={styles.halStat}>
-            <span className={styles.halLabel}>Output HAL ({hal.outputDeviceName})</span>
+            <span className={styles.halLabel}>{t('rig.live.output')} HAL ({hal.outputDeviceName})</span>
             <span className={`${styles.halVal} mono-tabular`}>{hal.outputTotalMs.toFixed(2)} ms</span>
             <span className={`${styles.halDetail} mono-tabular`}>
               buf {hal.bufferFrames} + dev {hal.outputDeviceLatencyFrames} + str {hal.outputStreamLatencyFrames} + safe{' '}
@@ -159,11 +158,11 @@ export function LatencyTestBench({
           </div>
 
           <div className={styles.halStat}>
-            <span className={styles.halLabel}>Total Hardware RTT (Auto-Canceled)</span>
+            <span className={styles.halLabel}>RTT</span>
             <span className={`${styles.halVal} ${styles.halAccent} mono-tabular`}>
               {hal.roundTripHardwareMs.toFixed(2)} ms
             </span>
-            <span className={styles.halDetail}>Compensated automatically via Mach host timestamps</span>
+            <span className={styles.halDetail}>{t('rhythm.autoCompensation')}</span>
           </div>
         </div>
       )}
@@ -172,11 +171,8 @@ export function LatencyTestBench({
         <div className={styles.testBox}>
           <div className={styles.testHead}>
             <div>
-              <h4 className={styles.testTitle}>1. Physical Impulse Loopback Ping Test</h4>
-              <p className={styles.testDesc}>
-                Fires 5 sharp 3 ms impulse pings to measure exact physical round-trip latency and jitter. Hold your
-                guitar pickup near your monitor/headphones or patch a loopback on your audio interface.
-              </p>
+              <h4 className={styles.testTitle}>1. {t('rhythm.loopback')}</h4>
+              <p className={styles.testDesc}>{t('rhythm.loopbackHelp')}</p>
             </div>
             <Button
               variant="primary"
@@ -185,7 +181,7 @@ export function LatencyTestBench({
               disabled={!isEngineRunning || testingLoopback}
               onClick={() => void handleRunLoopback()}
             >
-              {testingLoopback ? 'Pinging (5×)…' : 'Run 5-Ping Test'}
+              {t(testingLoopback ? 'rhythm.pinging' : 'rhythm.runPings')}
             </Button>
           </div>
 
@@ -200,13 +196,13 @@ export function LatencyTestBench({
                     {loopbackResult.pingsMs.map((p, idx) => (
                       <span key={idx} className={styles.pingChip}>
                         #{idx + 1}: {p > 0 ? '+' : ''}
-                        {p.toFixed(2)}ms
+                        {p.toFixed(2)} ms
                       </span>
                     ))}
                   </div>
                   <div className={styles.resActions}>
                     <span className="mono-tabular">
-                      Measured RTT: <strong>{loopbackResult.medianRttMs.toFixed(2)} ms</strong> · Jitter:{' '}
+                      {t('rhythm.measuredRtt')} <strong>{loopbackResult.medianRttMs.toFixed(2)} ms</strong> · {t('rhythm.jitter')}{' '}
                       <strong>±{loopbackResult.jitterMs.toFixed(2)} ms</strong>
                     </span>
                     <Button
@@ -215,8 +211,8 @@ export function LatencyTestBench({
                       icon="check"
                       onClick={() => onChangeFineTrimMs(loopbackResult.residualTrimMs)}
                     >
-                      Apply {loopbackResult.residualTrimMs > 0 ? '+' : ''}
-                      {loopbackResult.residualTrimMs.toFixed(2)}ms Trim → 0.0ms
+                      {t('rhythm.applyTrim')} {loopbackResult.residualTrimMs > 0 ? '+' : ''}
+                      {loopbackResult.residualTrimMs.toFixed(2)} ms → 0.0 ms
                     </Button>
                   </div>
                 </>
@@ -228,11 +224,8 @@ export function LatencyTestBench({
         <div className={styles.testBox}>
           <div className={styles.testHead}>
             <div>
-              <h4 className={styles.testTitle}>2. Live 8-Beat Click-Lock Verification</h4>
-              <p className={styles.testDesc}>
-                Pluck 8 muted open-E quarter notes right on the click to verify real-world alignment (accounts for any
-                amp modeler DSP delay on Wet channels or speaker air distance).
-              </p>
+              <h4 className={styles.testTitle}>2. {t('rhythm.beatTest')}</h4>
+              <p className={styles.testDesc}>{t('rhythm.beatHelp')}</p>
             </div>
             <div className={styles.btnPair}>
               <Button
@@ -244,11 +237,11 @@ export function LatencyTestBench({
                 disabled={!isEngineRunning}
                 onClick={onToggleClickVerify}
               >
-                {isClickVerifying ? `Listening (${clickSamplesMs.length}/8)…` : 'Verify 8 Beats'}
+                {isClickVerifying ? `${t('ui.listen')} (${clickSamplesMs.length}/8)` : t('rhythm.verifyBeats')}
               </Button>
               {fineTrimMs !== 0 && (
                 <Button variant="ghost" size="sm" onClick={() => onChangeFineTrimMs(0)}>
-                  Reset 0ms
+                  {t('common.reset')} (0 ms)
                 </Button>
               )}
             </div>
@@ -260,13 +253,13 @@ export function LatencyTestBench({
                 {clickSamplesMs.map((ms, i) => (
                   <span key={i} className={styles.pingChip}>
                     #{i + 1}: {ms > 0 ? '+' : ''}
-                    {ms.toFixed(1)}ms
+                    {ms.toFixed(1)} ms
                   </span>
                 ))}
               </div>
               <div className={styles.resActions}>
                 <span className="mono-tabular">
-                  Median residual: <strong>{clickMedian > 0 ? '+' : ''}{clickMedian.toFixed(1)} ms</strong>
+                  {t('rhythm.residual')} <strong>{clickMedian > 0 ? '+' : ''}{clickMedian.toFixed(1)} ms</strong>
                 </span>
                 {clickSamplesMs.length >= 4 && (
                   <Button
@@ -274,8 +267,8 @@ export function LatencyTestBench({
                     size="sm"
                     onClick={() => onChangeFineTrimMs(Math.round((fineTrimMs + clickMedian) * 10) / 10)}
                   >
-                    Trim by {clickMedian > 0 ? '+' : ''}
-                    {clickMedian.toFixed(1)}ms
+                    {t('rhythm.applyTrim')} {clickMedian > 0 ? '+' : ''}
+                    {clickMedian.toFixed(1)} ms
                   </Button>
                 )}
               </div>

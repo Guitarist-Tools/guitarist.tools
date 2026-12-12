@@ -22,6 +22,7 @@ import { Button, ModalDialog } from '../ui/Primitives';
 import { LiveRigPicker } from './LiveRigPicker';
 import { MobileStemMixer } from './MobileStemMixer';
 import { TrackArtwork } from './TrackArtwork';
+import { PageHeader } from '../ui/PageHeader';
 import styles from './MobileSongsStudio.module.css';
 
 interface MobileSongsStudioProps {
@@ -120,7 +121,7 @@ export function MobileSongsStudio({
         await deleteSyncedSong(target.id);
       }
       setJobs((prev) => prev.filter((j) => j.id !== target.id));
-      showAppToast({ tone: 'info', message: `Removed "${meta.title}" from device.` });
+      showAppToast({ tone: 'info', message: t('songs.removed', { title: meta.title }) });
     } catch (err) {
       showAppToast({
         tone: 'danger',
@@ -134,7 +135,7 @@ export function MobileSongsStudio({
   const deleteConfirmModal = (
     <ModalDialog
       open={Boolean(pendingDelete)}
-      title="Remove Song from Phone?"
+      title={t('songs.removePhone')}
       onClose={() => setPendingDelete(null)}
       footer={
         <>
@@ -142,14 +143,13 @@ export function MobileSongsStudio({
             {t('common.cancel')}
           </Button>
           <Button variant="danger" onClick={() => void handleConfirmDelete()}>
-            Remove Song
+            {t('common.delete')}
           </Button>
         </>
       }
     >
       <p className={styles.modalText}>
-        Remove synced stems for <strong>{pendingDeleteTitle}</strong> from this phone? The copy on
-        your computer stays intact.
+        {t('songs.removeLocal', { title: pendingDeleteTitle })}
       </p>
     </ModalDialog>
   );
@@ -171,48 +171,49 @@ export function MobileSongsStudio({
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.headerTitleRow}>
-          <h1 className={styles.title}>{t('nav.songs')}</h1>
-          <span className={`${styles.countPill} mono-tabular`}>{jobs.length}</span>
-        </div>
-        <div className={styles.headerActions}>
-          <button
-            type="button"
-            className={`${styles.rigBtn} ${liveRig.activeRig ? styles.rigBtnActive : ''}`}
-            aria-label={
-              liveRig.activeRig
-                ? `Play-through rig: ${liveRig.activeRig.name}`
-                : 'Play-through rig: Bypass'
-            }
-            aria-haspopup="dialog"
-            onClick={() => setRigPickerOpen(true)}
-          >
-            {liveRig.isLive && <span className={styles.liveDot} aria-hidden="true" />}
-            <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
-            <span className={styles.rigBtnLabel}>
-              {liveRig.activeRig ? liveRig.activeRig.name : 'Rig'}
-            </span>
-          </button>
-          <button
-            type="button"
-            className={styles.syncIconBtn}
-            onClick={() => setSyncSheetOpen(true)}
-          >
-            <span className="material-symbols-outlined" aria-hidden="true">sync</span>
-            <span>Sync</span>
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        title={t('nav.songs')}
+        subtitle={t('songs.mobileSubtitle')}
+        badges={<span className={`${styles.countPill} mono-tabular`}>{jobs.length}</span>}
+        actions={
+          <>
+            <button
+              type="button"
+              className={`${styles.rigBtn} ${liveRig.activeRig ? styles.rigBtnActive : ''}`}
+              aria-label={
+                liveRig.activeRig
+                  ? t('songs.playRig', { name: liveRig.activeRig.name })
+                  : `${t('tabs.rig')}: ${t('songs.bypass')}`
+              }
+              aria-haspopup="dialog"
+              onClick={() => setRigPickerOpen(true)}
+            >
+              {liveRig.isLive && <span className={styles.liveDot} aria-hidden="true" />}
+              <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
+              <span className={styles.rigBtnLabel}>
+                {liveRig.activeRig?.name ?? t('tabs.rig')}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={styles.syncIconBtn}
+              onClick={() => setSyncSheetOpen(true)}
+            >
+              <span className="material-symbols-outlined" aria-hidden="true">sync</span>
+              <span>{t('songs.sync')}</span>
+            </button>
+          </>
+        }
+      />
 
       {!loading && jobs.length === 0 ? (
         <div className={styles.emptyState}>
           <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
             album
           </span>
-          <p className={styles.emptyTitle}>No songs on this phone</p>
+          <p className={styles.emptyTitle}>{t('songs.emptyMobile')}</p>
           <p className={styles.emptyHint}>
-            Separate songs on your computer, then sync them over Wi-Fi for offline stem playback.
+            {t('songs.syncHint')}
           </p>
           <Button variant="primary" icon="sync" onClick={() => setSyncSheetOpen(true)}>
             {t('sync.syncSongsBtn')}
@@ -249,7 +250,7 @@ export function MobileSongsStudio({
                 <button
                   type="button"
                   className={styles.songDeleteBtn}
-                  aria-label={`Remove ${meta.title} from phone`}
+                  aria-label={t('songs.removeNamed', { title: meta.title })}
                   onClick={() => setPendingDelete(job)}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">

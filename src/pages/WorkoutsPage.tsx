@@ -17,6 +17,7 @@ import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { useI18n } from '../i18n/useI18n';
+import { songSectionLabel } from '../i18n/songSectionLabels';
 import { useTabLibrary } from '../state/tabLibraryDb';
 import { STANDARD_SONG_SECTION_OPTIONS } from '../tracks/songSectionMath';
 import {
@@ -35,6 +36,7 @@ import { BlockEditorModal } from '../components/builder/BlockEditorModal';
 import { ExerciseLibraryPalette } from '../components/builder/ExerciseLibraryPalette';
 import { useBuilderPointerDrag } from '../components/builder/useBuilderPointerDrag';
 import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './WorkoutsPage.module.css';
 
 const DEFAULT_NEW_ROUTINE_NAME = 'New Practice Routine';
@@ -130,8 +132,8 @@ export default function WorkoutsPage() {
     upsertCustomWorkout(fresh);
     setSelectedId(fresh.id);
     clearIdParamIfPresent();
-    setLiveAnnouncement('Created new practice routine.');
-  }, [activeInstrument, clearIdParamIfPresent, upsertCustomWorkout]);
+    setLiveAnnouncement(t('builder.created'));
+  }, [activeInstrument, clearIdParamIfPresent, t, upsertCustomWorkout]);
 
   // Honor /workouts?new=1 from Today by immediately creating a fresh routine on canvas
   useEffect(() => {
@@ -282,23 +284,22 @@ export default function WorkoutsPage() {
         {liveAnnouncement}
       </span>
 
-      <header className={styles.header}>
-        <div>
-          <span className={styles.kicker}>{t('builder.kicker')}</span>
-          <h1 className={styles.title}>{t('builder.title')}</h1>
-          <p className={styles.subtitle}>{t('builder.emptyCanvas')}</p>
-        </div>
-        <div className={styles.headerActions}>
-          <DeviceSyncTrigger
-            modalOpen={syncModalOpen}
-            onModalOpenChange={setSyncModalOpen}
-            onSynced={handleRoutineSynced}
-          />
-          <Button variant="primary" icon="add" onClick={handleCreateNewRoutine}>
-            {t('builder.newRoutine')}
-          </Button>
-        </div>
-      </header>
+      <PageHeader
+        title={t('builder.title')}
+        subtitle={t('builder.subtitle')}
+        actions={
+          <>
+            <DeviceSyncTrigger
+              modalOpen={syncModalOpen}
+              onModalOpenChange={setSyncModalOpen}
+              onSynced={handleRoutineSynced}
+            />
+            <Button variant="primary" icon="add" onClick={handleCreateNewRoutine}>
+              {t('builder.newRoutine')}
+            </Button>
+          </>
+        }
+      />
 
       <div className={styles.savedStrip} role="tablist" aria-label={t('today.savedRoutines')}>
         {visibleWorkouts.map((w) => {
@@ -382,7 +383,7 @@ export default function WorkoutsPage() {
                         variant="secondary"
                         size="sm"
                         icon="more_horiz"
-                        aria-label="Routine actions"
+                        aria-label={t('builder.actions')}
                         onClick={() => setRoutineSheetOpen(true)}
                       />
                     ) : (
@@ -435,8 +436,8 @@ export default function WorkoutsPage() {
                     </span>
                     <p className={activeDrag?.isOverCanvas ? styles.emptyDropActiveText : undefined}>
                       {activeDrag?.isOverCanvas
-                        ? `Drop to add “${activeDrag.payload.label}”`
-                        : 'Drag exercises or songs from the Exercise Library on the right, or click + Add.'}
+                        ? t('builder.drop', { name: activeDrag.payload.label })
+                        : t('ui.addToRoutine')}
                     </p>
                   </div>
                 ) : (
@@ -465,7 +466,7 @@ export default function WorkoutsPage() {
                         >
                           <span
                             className={styles.dragHandle}
-                            title="Drag to reorder"
+                            title={t('builder.reorder')}
                             aria-hidden="true"
                             onPointerDown={(e) =>
                               startPointerDrag(
@@ -487,7 +488,7 @@ export default function WorkoutsPage() {
                             </div>
                             <div className={styles.blkQuickRow}>
                               <label className={styles.miniInput}>
-                                <span>Min</span>
+                                <span>{t('common.min')}</span>
                                 <input
                                   type="number"
                                   min={1}
@@ -543,16 +544,16 @@ export default function WorkoutsPage() {
                                   return (
                                     <>
                                       <label className={styles.miniSelect}>
-                                        <span>Song</span>
+                                        <span>{t('stats.source.song')}</span>
                                         <select
-                                          aria-label={`Select song for ${blk.title}`}
+                                          aria-label={`${t('stats.source.song')} · ${blk.title}`}
                                           value={songSelectValue}
                                           onChange={(e) => {
                                             const rawVal = e.target.value;
                                             if (!rawVal) {
                                               updateBlock({
                                                 ...blk,
-                                                title: 'Song Practice',
+                                                title: t('builder.songPlayer'),
                                                 widget: {
                                                   ...songWidget,
                                                   trackJobId: undefined,
@@ -609,9 +610,9 @@ export default function WorkoutsPage() {
                                             });
                                           }}
                                         >
-                                          <option value="">Choose song…</option>
+                                          <option value="">{t('builder.chooseSong')}</option>
                                           {extractedJobs.length > 0 && (
-                                            <optgroup label="Extracted Songs">
+                                            <optgroup label={t('builder.stems')}>
                                               {extractedJobs.map((job) => {
                                                 const meta = getTrackDisplayMetadata(job);
                                                 return (
@@ -623,7 +624,7 @@ export default function WorkoutsPage() {
                                             </optgroup>
                                           )}
                                           {tabOnlySongs.length > 0 && (
-                                            <optgroup label="Tabs Library">
+                                            <optgroup label={t('tabs.myTabs')}>
                                               {tabOnlySongs.map((song) => (
                                                 <option key={song.key} value={song.key}>
                                                   {song.title}
@@ -635,9 +636,9 @@ export default function WorkoutsPage() {
                                       </label>
 
                                       <label className={styles.miniSelect}>
-                                        <span>Part</span>
+                                        <span>{t('markers.section')}</span>
                                         <select
-                                          aria-label={`Select song part for ${blk.title}`}
+                                          aria-label={`${t('markers.section')} · ${blk.title}`}
                                           value={matchedPartValue}
                                           disabled={!hasSong}
                                           onChange={(e) => {
@@ -656,21 +657,21 @@ export default function WorkoutsPage() {
                                           }}
                                         >
                                           <option value="">
-                                            {hasSong ? 'Full Song' : 'Select song first…'}
+                                            {t(hasSong ? 'builder.fullSong' : 'builder.chooseSong')}
                                           </option>
                                           {tabSections.length > 0 ? (
-                                            <optgroup label="Loaded from Song Tab">
+                                            <optgroup label={t('builder.tabSections')}>
                                               {tabSections.map((opt) => (
                                                 <option key={opt.value} value={opt.value}>
-                                                  {opt.label}
+                                                  {songSectionLabel(t, opt)}
                                                 </option>
                                               ))}
                                             </optgroup>
                                           ) : hasSong ? (
-                                            <optgroup label="Estimated Song Parts">
+                                            <optgroup label={t('builder.estimatedSections')}>
                                               {STANDARD_SONG_SECTION_OPTIONS.map((opt) => (
                                                 <option key={opt.value} value={opt.value}>
-                                                  {opt.label}
+                                                  {songSectionLabel(t, opt)}
                                                 </option>
                                               ))}
                                             </optgroup>
@@ -717,7 +718,7 @@ export default function WorkoutsPage() {
                               className={styles.iconAction}
                               disabled={idx === 0}
                               onClick={() => moveBlock(idx, idx - 1)}
-                              aria-label={`Move ${blk.title} up`}
+                              aria-label={`${t('chords.transpose.up')} · ${blk.title}`}
                             >
                               <span className="material-symbols-outlined" aria-hidden="true">
                                 arrow_upward
@@ -728,7 +729,7 @@ export default function WorkoutsPage() {
                               className={styles.iconAction}
                               disabled={idx === blockCount - 1}
                               onClick={() => moveBlock(idx, idx + 1)}
-                              aria-label={`Move ${blk.title} down`}
+                              aria-label={`${t('chords.transpose.down')} · ${blk.title}`}
                             >
                               <span className="material-symbols-outlined" aria-hidden="true">
                                 arrow_downward
@@ -741,7 +742,7 @@ export default function WorkoutsPage() {
                               type="button"
                               className={styles.iconAction}
                               onClick={() => removeBlock(blk.id)}
-                              aria-label={`Remove ${blk.title}`}
+                              aria-label={`${t('settings.models.remove')} · ${blk.title}`}
                             >
                               <span className="material-symbols-outlined" aria-hidden="true">
                                 close
@@ -770,8 +771,7 @@ export default function WorkoutsPage() {
         </Card>
 
         <MobileDisclosure
-          label="Add Exercises & Songs"
-          summaryHint="Library"
+          label={t('builder.addItems')}
           icon="add_circle"
         >
           <ExerciseLibraryPalette
@@ -864,8 +864,7 @@ export default function WorkoutsPage() {
         }
       >
         <p className={styles.subtitle}>
-          Remove <strong>{selectedWorkout?.name}</strong> and its {blockCount} exercise blocks? Past session
-          statistics will remain in Statistics.
+          {t('builder.deleteBody', { name: selectedWorkout?.name ?? '', count: blockCount })}
         </p>
       </ModalDialog>
     </div>

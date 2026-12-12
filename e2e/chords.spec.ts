@@ -160,7 +160,7 @@ test('shape mode moves a grip across the nut and position mode returns to the or
 test('mirrors the sequence diagram in left-handed mode and keeps the tab in reading order', async ({ page }) => {
   await stubExternalNetwork(page);
   await gotoAppRoute(page, '#/settings');
-  await page.getByRole('switch', { name: 'Left-Handed Mode' }).check();
+  await page.getByRole('switch', { name: 'Left-handed fretboard' }).check();
   await page.getByRole('link', { name: 'Chords', exact: true }).click();
   const step = sequenceSteps(page).first();
   await expect(step).toContainText('1 x x 2 3 x');

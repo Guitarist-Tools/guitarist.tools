@@ -18,7 +18,6 @@ import {
 import type { LandingInstrument } from './landingMockShell';
 import { initJamShowcase, initMobileAmpPreview } from './landingJamShowcase';
 
-const THEME_KEY = 'color-scheme';
 const YOUTUBE_ID = 'UYn9fmuRc7U';
 
 interface ShowcaseMeta {
@@ -65,16 +64,8 @@ function resolveLandingText(key: LandingTranslationKey, fallback: string): strin
   return activeLandingDict?.[key] ?? fallback;
 }
 
-function getResolvedTheme(): 'light' | 'dark' {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-  const content = meta?.content;
-  if (content === 'light' || content === 'dark') return content;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function syncThemeUI(theme: 'light' | 'dark'): void {
-  document.documentElement.dataset.theme = theme;
-
+function syncThemeUI(): void {
+  const theme = window.gtAppearance.getSnapshot().resolvedScheme;
   const toggle = document.getElementById('theme-toggle');
   const icon = document.getElementById('theme-toggle-icon');
   const label = document.getElementById('theme-toggle-label');
@@ -142,7 +133,7 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
       langSelect.setAttribute('aria-label', 'Select language');
     }
     syncMockDynamicTranslations('en', resolveLandingText);
-    syncThemeUI(getResolvedTheme());
+    syncThemeUI();
     syncActiveShowcaseHeader();
     return;
   }
@@ -165,7 +156,7 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
       }
     });
     syncMockDynamicTranslations(locale, resolveLandingText);
-    syncThemeUI(getResolvedTheme());
+    syncThemeUI();
     syncActiveShowcaseHeader();
   } catch {
     // Keep English fallback intact if offline or chunk failed
@@ -192,24 +183,11 @@ function initLanguageSwitcher(): void {
 }
 
 function initThemeToggle(): void {
-  syncThemeUI(getResolvedTheme());
-
-  const toggle = document.getElementById('theme-toggle');
-  toggle?.addEventListener('click', () => {
-    const next: 'light' | 'dark' = getResolvedTheme() === 'dark' ? 'light' : 'dark';
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-    if (meta) meta.content = next;
-    try {
-      window.localStorage.setItem(THEME_KEY, next);
-    } catch {
-      // Ignore storage errors in restricted contexts.
-    }
-    syncThemeUI(next);
-  });
-
-  const mq = window.matchMedia('(prefers-color-scheme: dark)');
-  mq.addEventListener('change', () => {
-    syncThemeUI(getResolvedTheme());
+  syncThemeUI();
+  window.addEventListener('gt:theme-changed', syncThemeUI);
+  document.getElementById('theme-toggle')?.addEventListener('click', () => {
+    const { resolvedScheme } = window.gtAppearance.getSnapshot();
+    window.gtAppearance.setPreference(resolvedScheme === 'dark' ? 'light' : 'dark');
   });
 }
 

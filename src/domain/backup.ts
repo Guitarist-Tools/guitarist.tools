@@ -14,7 +14,7 @@ export interface BackupEnvelope {
 
 export type BackupParseResult =
   | { ok: true; data: PracticeData; tabLibrary?: TabLibraryState }
-  | { ok: false; error: string };
+  | { ok: false; error: 'invalidJson' | 'invalidFormat' | 'unsupportedVersion' };
 
 /** Wraps practice state and Tab Builder library in a versioned, portable JSON envelope (v3). */
 export function serializeBackup(data: PracticeData, tabLibrary?: TabLibraryState): string {
@@ -34,11 +34,11 @@ export function parseBackup(raw: string, fallback: PracticeData): BackupParseRes
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { ok: false, error: 'Invalid JSON file. Could not parse backup.' };
+    return { ok: false, error: 'invalidJson' };
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, error: 'Backup file format is unrecognized.' };
+    return { ok: false, error: 'invalidFormat' };
   }
 
   const record = parsed as Record<string, unknown>;
@@ -54,7 +54,7 @@ export function parseBackup(raw: string, fallback: PracticeData): BackupParseRes
     typeof record.data !== 'object' ||
     Array.isArray(record.data)
   ) {
-    return { ok: false, error: 'Unsupported backup format or schema version.' };
+    return { ok: false, error: 'unsupportedVersion' };
   }
 
   const payload = record.data as Partial<PracticeData>;

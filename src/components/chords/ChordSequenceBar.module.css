@@ -35,6 +35,7 @@
   }
 
   .settings {
+    --control-height: var(--control-height-md);
     box-sizing: border-box;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
@@ -54,8 +55,7 @@
     font-weight: var(--weight-medium);
   }
 
-  .name input { width: 100%; min-block-size: max(var(--target-size), 1.85rem); }
-  .settings select { block-size: max(1.7rem, var(--target-size)); }
+  .name input { width: 100%; }
   .field > select { padding-block: 0; }
 
   .transpose {
@@ -64,6 +64,7 @@
   }
 
   .transposeControls {
+    --control-height: var(--control-height-md);
     align-items: flex-end;
     gap: var(--space-2) var(--space-3);
   }
@@ -218,13 +219,6 @@
   .stepHeading > span, .stepCaption { font-size: var(--text-xs); color: var(--text-secondary); }
   .stepHeading > span { font-family: var(--font-mono); }
   .scaleName { max-inline-size: 8.5rem; text-wrap: balance; }
-
-  @media (pointer: coarse) {
-    .transposeControls [role='radio'] {
-      min-block-size: var(--target-size);
-      min-inline-size: min(var(--target-size), calc((100cqi - 1rem) / 6));
-    }
-  }
 
   @container (max-width: 36rem) {
     .settings { grid-template-columns: minmax(0, 18rem) auto; }

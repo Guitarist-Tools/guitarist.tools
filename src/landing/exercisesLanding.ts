@@ -21,16 +21,8 @@ import {
   type FretDot,
 } from './exercisesFretboard';
 
-const THEME_KEY = 'color-scheme';
-
-function getResolvedTheme(): 'light' | 'dark' {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-  if (meta?.content === 'light' || meta?.content === 'dark') return meta.content;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function syncThemeUi(theme: 'light' | 'dark'): void {
-  document.documentElement.dataset.theme = theme;
+function syncThemeUi(): void {
+  const theme = window.gtAppearance.getSnapshot().resolvedScheme;
   const icon = document.getElementById('theme-toggle-icon');
   const label = document.getElementById('theme-toggle-label');
   if (icon) icon.textContent = theme === 'dark' ? 'light_mode' : 'dark_mode';
@@ -38,17 +30,11 @@ function syncThemeUi(theme: 'light' | 'dark'): void {
 }
 
 function initThemeAndLocale(): void {
-  syncThemeUi(getResolvedTheme());
+  syncThemeUi();
+  window.addEventListener('gt:theme-changed', syncThemeUi);
   document.getElementById('theme-toggle')?.addEventListener('click', () => {
-    const next: 'light' | 'dark' = getResolvedTheme() === 'dark' ? 'light' : 'dark';
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
-    if (meta) meta.content = next;
-    try {
-      window.localStorage.setItem(THEME_KEY, next);
-    } catch {
-      // Ignore restricted storage
-    }
-    syncThemeUi(next);
+    const { resolvedScheme } = window.gtAppearance.getSnapshot();
+    window.gtAppearance.setPreference(resolvedScheme === 'dark' ? 'light' : 'dark');
   });
 
   const select = document.getElementById('lang-select') as HTMLSelectElement | null;

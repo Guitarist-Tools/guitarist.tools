@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/useI18n';
 import { memo, useCallback, useId, useMemo, useRef, type CSSProperties } from 'react';
 import type { TabLoopRange, TabPos } from '../../audio/guitarSynth';
 import {
@@ -211,6 +212,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
   onCommitLoopRange,
   onClose,
 }: SyncedTabPreviewProps) {
+  const { t } = useI18n();
   const selectId = useId();
 
   const selectedTab = useMemo(
@@ -508,8 +510,8 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
           </span>
           <span>
             {candidates.length === 0
-              ? 'Upload a tab in Tabs or create one in Tab Builder, then open this preview to synchronize it with your song.'
-              : 'No exact title match was found automatically — pick any tab from the dropdown above to synchronize it with this track.'}
+              ? t('songs.tabNeeded')
+              : t('songs.tabUnmatched')}
           </span>
         </div>
       )}

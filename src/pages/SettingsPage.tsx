@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import type { PracticeData, ThemePreference } from '../domain/types';
+import type { PracticeData } from '../domain/types';
 import type { TabLibraryState } from '../domain/tabBuilder';
 import { createDefaultTabLibrary } from '../domain/tabBuilder';
 import { parseBackup, serializeBackup } from '../domain/backup';
@@ -14,9 +14,9 @@ import { useI18n } from '../i18n/useI18n';
 import { createInitialPracticeData } from '../state/storage';
 import { loadTabLibrary, saveTabLibrary } from '../state/tabLibraryDb';
 import { usePractice } from '../state/store';
-import { useTheme } from '../state/useTheme';
-import { Button, Card, ModalDialog, SegmentedControl } from '../components/ui/Primitives';
-import { MobileDisclosure } from '../components/ui/MobileDisclosure';
+import { Button, Card, ModalDialog } from '../components/ui/Primitives';
+import { AppearanceSettingsCard } from '../components/settings/AppearanceSettingsCard';
+import { SettingsSections } from '../components/settings/SettingsSections';
 import { showAppToast } from '../components/ui/AppToast';
 import { AppUpdatesSettingsCard } from '../components/settings/AppUpdatesSettingsCard';
 import { AudioInterfaceSettingsCard } from '../components/settings/AudioInterfaceSettingsCard';
@@ -28,11 +28,11 @@ import { GuitarTuningCard } from '../components/settings/GuitarTuningCard';
 import { LeftHandedSettingsCard } from '../components/settings/LeftHandedSettingsCard';
 import { ModelManagerCard } from '../components/settings/ModelManagerCard';
 import { WorkspaceModeCard } from '../components/settings/WorkspaceModeCard';
+import { PageHeader } from '../components/ui/PageHeader';
 import styles from './SettingsPage.module.css';
 
 export default function SettingsPage() {
   const { data, replaceAllData, resetStatisticsOnly, resetAllData } = usePractice();
-  const { preference, systemPrefersDark, setPreference } = useTheme();
   const { locale, isLoadingLocale, setLocale, t } = useI18n();
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
   const languageSelectId = useId();
@@ -81,7 +81,7 @@ export default function SettingsPage() {
       const text = await file.text();
       const result = parseBackup(text, createInitialPracticeData());
       if (!result.ok) {
-        showAppToast({ tone: 'danger', message: result.error });
+        showAppToast({ tone: 'danger', message: t(`settings.backup.${result.error}`) });
         return;
       }
       setPendingImport({
@@ -90,7 +90,7 @@ export default function SettingsPage() {
         tabLibrary: result.tabLibrary,
       });
     } catch {
-      showAppToast({ tone: 'danger', message: 'Failed to read backup file.' });
+      showAppToast({ tone: 'danger', message: t('settings.backup.readFailed') });
     }
   };
 
@@ -110,159 +110,130 @@ export default function SettingsPage() {
           : t('settings.backup.importToast'),
       });
     } catch {
-      showAppToast({ tone: 'danger', message: 'Failed to restore backup.' });
+      showAppToast({ tone: 'danger', message: t('settings.backup.restoreFailed') });
     }
   };
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <span className={styles.kicker}>{t('settings.kicker')}</span>
-        <h1 className={styles.title}>{t('settings.title')}</h1>
-      </header>
+      <PageHeader title={t('settings.title')} subtitle={t('settings.subtitle')} />
 
-      <Card className={styles.section}>
-        <div className={styles.rowBetween}>
-          <div>
-            <h2 className={styles.sectionTitle}>{t('settings.appearance.title')}</h2>
-            <p className={styles.sectionSub}>{t('settings.appearance.sub')}</p>
-          </div>
+      <SettingsSections
+        general={
+          <>
+            <AppearanceSettingsCard />
 
-          <SegmentedControl<ThemePreference>
-            ariaLabel={t('settings.appearance.title')}
-            value={preference}
-            onChange={setPreference}
-            options={[
-              {
-                value: 'system',
-                label: t('settings.appearance.system', {
-                  mode: systemPrefersDark
-                    ? t('settings.appearance.dark')
-                    : t('settings.appearance.light'),
-                }),
-              },
-              { value: 'dark', label: t('settings.appearance.dark') },
-              { value: 'light', label: t('settings.appearance.light') },
-            ]}
-          />
-        </div>
-      </Card>
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <h3 className={styles.sectionTitle}>{t('settings.language.title')}</h3>
 
-      <Card className={styles.section}>
-        <div className={styles.rowBetween}>
-          <div>
-            <h2 className={styles.sectionTitle}>{t('settings.language.title')}</h2>
-            <p className={styles.sectionSub}>{t('settings.language.sub')}</p>
-          </div>
-
-          <div className={styles.languageControl}>
-            <label htmlFor={languageSelectId} className="sr-only">
-              {t('settings.language.label')}
-            </label>
-            <span className={`material-symbols-outlined ${styles.languageIcon}`} aria-hidden="true">
-              translate
-            </span>
-            <select
-              id={languageSelectId}
-              className={styles.languageSelect}
-              value={locale}
-              aria-busy={isLoadingLocale}
-              onChange={(e) => handleLanguageChange(e.target.value as LocaleCode)}
-            >
-              {SUPPORTED_LANGUAGES.map((lang) => (
-                <option key={lang.code} value={lang.code}>
-                  {lang.code === 'en'
-                    ? lang.nativeName
-                    : `${lang.nativeName} (${lang.englishName})`}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-      </Card>
-
-      {isDesktopApp && <DeviceSyncCard />}
-
-      <WorkspaceModeCard showInstrumentSelector />
-
-      <GuitarTuningCard />
-
-      <LeftHandedSettingsCard />
-
-      {isDesktopApp && <AudioInterfaceSettingsCard />}
-
-      <MobileDisclosure
-        label="AI, Backup & Data"
-        summaryHint="Advanced"
-        icon="tune"
-      >
-        <div className={styles.advancedStack}>
-          {!isMobileNativeApp && <AppUpdatesSettingsCard />}
-
-          {!isMobileNativeApp && <ExperimentalFeaturesCard />}
-
-          {isDesktopApp && !isMobileNativeApp && <ModelManagerCard />}
-
-          <GeminiApiSettingsCard />
-
-          {isDesktopApp && !isMobileNativeApp && <DesktopStorageCard />}
-
-          <Card className={styles.section}>
-            <div className={styles.rowBetween}>
-              <div>
-                <h2 className={styles.sectionTitle}>{t('settings.backup.title')}</h2>
-                <p className={styles.sectionSub}>{t('settings.backup.sub')}</p>
+                <div className={styles.languageControl}>
+                  <label htmlFor={languageSelectId} className="sr-only">
+                    {t('settings.language.label')}
+                  </label>
+                  <span className={`material-symbols-outlined ${styles.languageIcon}`} aria-hidden="true">
+                    translate
+                  </span>
+                  <select
+                    id={languageSelectId}
+                    className={styles.languageSelect}
+                    value={locale}
+                    aria-busy={isLoadingLocale}
+                    onChange={(e) => handleLanguageChange(e.target.value as LocaleCode)}
+                  >
+                    {SUPPORTED_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.code === 'en'
+                          ? lang.nativeName
+                          : `${lang.nativeName} (${lang.englishName})`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+            </Card>
+            {!isMobileNativeApp && <AppUpdatesSettingsCard />}
+          </>
+        }
+        instrument={
+          <>
+            <WorkspaceModeCard showInstrumentSelector />
+            <GuitarTuningCard />
+            <LeftHandedSettingsCard />
+          </>
+        }
+        audio={isDesktopApp && <AudioInterfaceSettingsCard />}
+        sync={isDesktopApp && <DeviceSyncCard />}
+        ai={
+          <>
+            {!isMobileNativeApp && <ExperimentalFeaturesCard />}
+            {isDesktopApp && !isMobileNativeApp && <ModelManagerCard />}
+            <GeminiApiSettingsCard />
+          </>
+        }
+        data={
+          <>
+            {isDesktopApp && !isMobileNativeApp && <DesktopStorageCard />}
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <div>
+                  <h3 className={styles.sectionTitle}>{t('settings.backup.title')}</h3>
+                  <p className={styles.sectionSub}>{t('settings.backup.sub')}</p>
+                  {data.geminiApiKey && (
+                    <p className={styles.sectionSub}>{t('settings.backup.includesKey')}</p>
+                  )}
+                </div>
 
-              <div className={styles.btnGroup}>
-                <Button variant="primary" icon="download" onClick={() => void handleExport()}>
-                  {t('settings.backup.exportBtn')}
-                </Button>
-                <Button variant="secondary" icon="upload" onClick={() => fileInputRef.current?.click()}>
-                  {t('settings.backup.importBtn')}
-                </Button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="application/json"
-                  className="sr-only"
-                  tabIndex={-1}
-                  aria-label={t('settings.backup.importBtn')}
-                  onChange={(e) => {
-                    void handleImportFile(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
+                <div className={styles.btnGroup}>
+                  <Button variant="primary" icon="download" onClick={() => void handleExport()}>
+                    {t('settings.backup.exportBtn')}
+                  </Button>
+                  <Button variant="secondary" icon="upload" onClick={() => fileInputRef.current?.click()}>
+                    {t('settings.backup.importBtn')}
+                  </Button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="application/json"
+                    className="sr-only"
+                    tabIndex={-1}
+                    aria-label={t('settings.backup.importBtn')}
+                    onChange={(e) => {
+                      void handleImportFile(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                </div>
               </div>
-            </div>
-          </Card>
+            </Card>
 
-          <Card className={styles.section}>
-            <div className={styles.rowBetween}>
-              <div>
-                <h2 className={styles.sectionTitle}>{t('settings.reset.title')}</h2>
-                <p className={styles.sectionSub}>{t('settings.reset.sub')}</p>
+            <Card className={styles.section}>
+              <div className={styles.rowBetween}>
+                <div>
+                  <h3 className={styles.sectionTitle}>{t('settings.reset.title')}</h3>
+                  <p className={styles.sectionSub}>{t('settings.reset.sub')}</p>
+                </div>
+                <div className={styles.btnGroup}>
+                  <Button
+                    variant="secondary"
+                    icon="bar_chart"
+                    onClick={() => setConfirmResetStatsOpen(true)}
+                  >
+                    {t('settings.reset.statsOnlyBtn')}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    icon="restart_alt"
+                    onClick={() => setConfirmResetAllOpen(true)}
+                  >
+                    {t('settings.reset.allBtn')}
+                  </Button>
+                </div>
               </div>
-              <div className={styles.btnGroup}>
-                <Button
-                  variant="secondary"
-                  icon="bar_chart"
-                  onClick={() => setConfirmResetStatsOpen(true)}
-                >
-                  {t('settings.reset.statsOnlyBtn')}
-                </Button>
-                <Button
-                  variant="danger"
-                  icon="restart_alt"
-                  onClick={() => setConfirmResetAllOpen(true)}
-                >
-                  {t('settings.reset.allBtn')}
-                </Button>
-              </div>
-            </div>
-          </Card>
-        </div>
-      </MobileDisclosure>
+            </Card>
+          </>
+        }
+      />
 
       <ModalDialog
         open={confirmResetStatsOpen}
@@ -320,7 +291,7 @@ export default function SettingsPage() {
 
       <ModalDialog
         open={pendingImport !== null}
-        title={t('settings.backup.importBtn')}
+        title={t('settings.backup.confirmTitle')}
         onClose={() => setPendingImport(null)}
         footer={
           <>
@@ -336,19 +307,19 @@ export default function SettingsPage() {
         {pendingImport && (
           <div className={styles.section}>
             <p className={styles.sectionSub}>
-              Importing this backup replaces your current routines, practice logs, and saved tabs on
-              this device.
+              {t('settings.backup.confirm')}
+              {pendingImport.tabLibrary && ` ${t('settings.backup.confirmTabs')}`}
             </p>
             <p className={styles.sectionSub}>
               <strong>{pendingImport.fileName}</strong>
             </p>
             <p className={styles.sectionSub}>
-              {pendingImport.data.customWorkouts.length} {t('nav.builder')} ·{' '}
-              {pendingImport.data.practiceActivities.length + pendingImport.data.sessions.length}{' '}
-              {t('stats.practiceRuns')}
-              {pendingImport.tabLibrary
-                ? ` · ${pendingImport.tabLibrary.tabs.length} ${t('nav.tabs')}`
-                : ''}
+              {t('settings.backup.contents', {
+                routines: pendingImport.data.customWorkouts.length,
+                sequences: pendingImport.data.chordSequences.length,
+                sessions: pendingImport.data.practiceActivities.length + pendingImport.data.sessions.length,
+              })}
+              {pendingImport.tabLibrary && ` · ${t('nav.tabs')} (${pendingImport.tabLibrary.tabs.length})`}
             </p>
           </div>
         )}

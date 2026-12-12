@@ -211,54 +211,56 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       }
 
       if (!active) return;
-      try {
-        const { listDesktopUserPresets } = await import('../audio/rigPresetsBridge');
-        const diskPresets = await listDesktopUserPresets();
-        if (!active) return;
-        setData((prev) => {
-          const normPath = (p?: string | null) =>
-            p ? p.replace(/\\/g, '/').toLowerCase() : '';
-          const byPath = new Map(diskPresets.map((p) => [normPath(p.externalPresetPath), p]));
-          const seenPaths = new Set<string>();
-          const merged: SavedRigPreset[] = [];
-          let changed = false;
+      if (!getRuntimeCapabilities().isMobileNativeApp) {
+        try {
+          const { listDesktopUserPresets } = await import('../audio/rigPresetsBridge');
+          const diskPresets = await listDesktopUserPresets();
+          if (!active) return;
+          setData((prev) => {
+            const normPath = (p?: string | null) =>
+              p ? p.replace(/\\/g, '/').toLowerCase() : '';
+            const byPath = new Map(diskPresets.map((p) => [normPath(p.externalPresetPath), p]));
+            const seenPaths = new Set<string>();
+            const merged: SavedRigPreset[] = [];
+            let changed = false;
 
-          for (const existing of prev.savedRigs) {
-            const key = normPath(existing.externalPresetPath);
-            if (!key) {
-              merged.push(existing);
-              continue;
+            for (const existing of prev.savedRigs) {
+              const key = normPath(existing.externalPresetPath);
+              if (!key) {
+                merged.push(existing);
+                continue;
+              }
+              const fresh = byPath.get(key);
+              if (fresh) {
+                merged.push({ ...fresh, id: existing.id });
+                seenPaths.add(key);
+                changed = true;
+              } else {
+                // Preset was deleted on disk (e.g. from standalone `rig`) — drop ghost entry.
+                changed = true;
+              }
             }
-            const fresh = byPath.get(key);
-            if (fresh) {
-              merged.push({ ...fresh, id: existing.id });
-              seenPaths.add(key);
-              changed = true;
-            } else {
-              // Preset was deleted on disk (e.g. from standalone `rig`) — drop ghost entry.
-              changed = true;
-            }
-          }
 
-          const added = diskPresets.filter((p) => !seenPaths.has(normPath(p.externalPresetPath)));
-          if (added.length === 0 && !changed) return prev;
+            const added = diskPresets.filter((p) => !seenPaths.has(normPath(p.externalPresetPath)));
+            if (added.length === 0 && !changed) return prev;
 
-          const nextSavedRigs = [...added, ...merged];
-          const activeStillPresent = nextSavedRigs.some((r) => r.id === prev.activeRigId);
-          const fallbackActive = activeStillPresent ? null : (nextSavedRigs[0] ?? null);
-          return {
-            ...prev,
-            savedRigs: nextSavedRigs,
-            ...(fallbackActive
-              ? {
-                  activeRigId: fallbackActive.id,
-                  pedalboard: clonePedalboardConfig(fallbackActive.board),
-                }
-              : {}),
-          };
-        });
-      } catch {
-        // Non-fatal: keep hydrated presets if disk preset scan fails
+            const nextSavedRigs = [...added, ...merged];
+            const activeStillPresent = nextSavedRigs.some((r) => r.id === prev.activeRigId);
+            const fallbackActive = activeStillPresent ? null : (nextSavedRigs[0] ?? null);
+            return {
+              ...prev,
+              savedRigs: nextSavedRigs,
+              ...(fallbackActive
+                ? {
+                    activeRigId: fallbackActive.id,
+                    pedalboard: clonePedalboardConfig(fallbackActive.board),
+                  }
+                : {}),
+            };
+          });
+        } catch {
+          // Non-fatal: keep hydrated presets if disk preset scan fails
+        }
       }
 
       if (!active) return;

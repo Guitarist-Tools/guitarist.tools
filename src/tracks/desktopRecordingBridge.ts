@@ -1,4 +1,5 @@
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
+import { downloadBlobFile } from '../utils/blobDownload';
 
 export type RecordingMediaKind = 'video' | 'audio';
 
@@ -75,18 +76,6 @@ function extractBasename(fullPath: string, fallback: string): string {
   return parts[parts.length - 1] ?? fallback;
 }
 
-function triggerBrowserDownload(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = fileName;
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
 /**
  * Opens a streaming recording sink:
  * - On Tauri Desktop: streams raw binary chunks directly into the user's Movies (video) or Music (audio) folder.
@@ -151,7 +140,7 @@ export async function openRecordingSink(
         view.setUint32(40, bytes.byteLength - 44, true);
         fullBlob = new Blob([bytes], { type: 'audio/wav' });
       }
-      triggerBrowserDownload(fullBlob, fileName);
+      downloadBlobFile(fullBlob, fileName, 10_000);
       return {
         path: fileName,
         fileName,

@@ -1717,10 +1717,10 @@
     padding: var(--space-3);
     inline-size: min(
       26rem,
-      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
     max-block-size: min(
-      calc(76dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      calc(76dvb - var(--safe-top) - var(--safe-bottom)),
       36rem
     );
     overflow-y: auto;
@@ -1736,14 +1736,14 @@
   .gpPopoverPanelWide {
     inline-size: min(
       30rem,
-      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
   }
 
   .gpValidationPanel {
     inline-size: min(
       29rem,
-      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
   }
 

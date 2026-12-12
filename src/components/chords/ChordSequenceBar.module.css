@@ -101,11 +101,11 @@
     box-sizing: border-box;
     inline-size: fit-content;
     max-inline-size: min(
-      calc(100vi - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
+      calc(100vi - 2rem - var(--safe-left) - var(--safe-right)),
       22rem
     );
     max-block-size: min(
-      calc(65dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      calc(65dvb - var(--safe-top) - var(--safe-bottom)),
       22rem
     );
     overflow: auto;

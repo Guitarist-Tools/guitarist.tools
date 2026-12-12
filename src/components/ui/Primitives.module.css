@@ -231,10 +231,10 @@
   .modalWide {
     max-inline-size: min(
       68rem,
-      calc(100vi - var(--space-6) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - var(--space-6) - var(--safe-left) - var(--safe-right))
     );
     max-block-size: min(
-      calc(90dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      calc(90dvb - var(--safe-top) - var(--safe-bottom)),
       56rem
     );
   }
@@ -340,9 +340,9 @@
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .modal,
     .modalWide {
-      max-block-size: calc(94dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      max-block-size: calc(94dvb - var(--safe-top) - var(--safe-bottom));
       max-inline-size: calc(
-        100vi - var(--space-4) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+        100vi - var(--space-4) - var(--safe-left) - var(--safe-right)
       );
     }
 

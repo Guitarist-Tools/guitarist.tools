@@ -95,6 +95,10 @@ impl DesktopStorage {
         &self.config_dir
     }
 
+    pub const fn is_portable(&self) -> bool {
+        self.is_portable
+    }
+
     pub fn data_dir(&self) -> PathBuf {
         self.active_data_dir
             .read()

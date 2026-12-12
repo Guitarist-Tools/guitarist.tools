@@ -39,6 +39,7 @@ import { isMobileRecordingEnabled } from '../recordings/mobileRecordingMath';
 import { getDeviceSyncStatus } from '../sync/syncApi';
 import { usePlayAlongRecorder } from '../tracks/usePlayAlongRecorder';
 import { PageHeader } from '../components/ui/PageHeader';
+import { downloadBlobFile } from '../utils/blobDownload';
 import styles from '../components/rig/RigBuilder.module.css';
 
 export default function RigBuilderPage() {
@@ -395,12 +396,7 @@ export default function RigBuilderPage() {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'guitarist-rig';
     const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${slug}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlobFile(blob, `${slug}.json`);
     showAppToast({
       tone: 'success',
       message: t('ui.exportedFile', { file: `${slug}.json` }),

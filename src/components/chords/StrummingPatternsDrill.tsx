@@ -37,7 +37,9 @@ import {
 } from '../../domain/speedRamp';
 import {
   computeStrumBarAccuracy,
+  evaluateMissedStrumSlot,
   formatStrumPatternArrows,
+  getCompletedStrumSlotIndex,
   getStrummingPattern,
   matchOnsetToStrumSlot,
   MUTED_FRETBOARD_VOICING,
@@ -291,8 +293,35 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
     resetBarGrading();
   }, [clearTimers, resetBarGrading]);
 
+  const recordMissedSlotIfNeeded = useCallback((prevSlot: number | null) => {
+    const missed = evaluateMissedStrumSlot(
+      patternRef.current.slots,
+      hitSlotsRef.current,
+      prevSlot,
+    );
+    if (!missed) return;
+    const nextMissed = new Set(missedSlotsRef.current);
+    nextMissed.add(missed.slotIndex);
+    missedSlotsRef.current = nextMissed;
+    setMissedSlots(nextMissed);
+    telemetryRef.current.recordHit({
+      grade: 'off',
+      slotLabel: missed.slotLabel,
+    });
+    if (practiceModeRef.current === 'muted') {
+      setChordStatus('wrong');
+    }
+  }, []);
+
   const handleSlotEnter = useCallback(
     (slotIdx: number, barStartPerfMs: number, eighthMs: number) => {
+      const prevSlot = getCompletedStrumSlotIndex(
+        slotIdx,
+        patternRef.current.slots.length,
+        hasStartedFirstBarRef.current,
+      );
+      recordMissedSlotIfNeeded(prevSlot);
+
       // On wrapping back to slot 0 after bar 1, grade the finished bar and advance to next chord
       if (slotIdx === 0) {
         if (hasStartedFirstBarRef.current) {
@@ -347,30 +376,11 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
           { length: 8 },
           (_, k) => barStartPerfMs + k * eighthMs,
         );
-      } else {
-        // Check if the previous slot required a strum and was missed
-        const prevSlot = slotIdx - 1;
-        if (
-          patternRef.current.slots[prevSlot] !== '-' &&
-          !hitSlotsRef.current.has(prevSlot)
-        ) {
-          const nextMissed = new Set(missedSlotsRef.current);
-          nextMissed.add(prevSlot);
-          missedSlotsRef.current = nextMissed;
-          setMissedSlots(nextMissed);
-          telemetryRef.current.recordHit({
-            grade: 'off',
-            slotLabel: `Strum ${formatEighthSlotLabel(prevSlot)}`,
-          });
-          if (practiceModeRef.current === 'muted') {
-            setChordStatus('wrong');
-          }
-        }
       }
 
       setActiveSlot(slotIdx);
     },
-    [resetBarGrading, updateBpm],
+    [recordMissedSlotIfNeeded, resetBarGrading, updateBpm],
   );
 
   // Lookahead Web Audio eighth-note scheduler (quarter-note metronome click on slots 0, 2, 4, 6)

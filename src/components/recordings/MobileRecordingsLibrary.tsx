@@ -23,6 +23,7 @@ import type {
 import { setAutoSyncRecordings, type DeviceSyncStatus } from '../../sync/syncApi';
 import { showAppToast } from '../ui/AppToast';
 import { MobileTakesSheet } from './MobileTakesSheet';
+import { pauseAudioAndSelectTake } from './takeReviewHelpers';
 import styles from './MobileRecordingsLibrary.module.css';
 
 interface MobileRecordingsLibraryProps {
@@ -110,9 +111,7 @@ export function MobileRecordingsLibrary({
   const syncCounts = useMemo(() => computeRecordingsSyncCounts(takes), [takes]);
 
   const openTakeReview = (take: RecordingTake) => {
-    audioRef.current?.pause();
-    setPlayingId(null);
-    setSelectedTake(take);
+    pauseAudioAndSelectTake(audioRef.current, () => setPlayingId(null), setSelectedTake, take);
   };
 
   const handleTogglePlay = (take: RecordingTake) => {
@@ -360,7 +359,7 @@ export function MobileRecordingsLibrary({
                   type="button"
                   className={styles.miniWaveBtn}
                   aria-label={`Inspect ${take.title}`}
-                  onClick={() => setSelectedTake(take)}
+                  onClick={() => openTakeReview(take)}
                 >
                   {(peaks.length > 0 ? peaks.slice(0, 48) : Array.from({ length: 32 }, () => 0.35)).map(
                     (p, idx) => (
@@ -384,7 +383,7 @@ export function MobileRecordingsLibrary({
         apiBaseUrl={apiBaseUrl}
         onClose={() => setSelectedTake(null)}
         onTakeUpdated={(updated) => {
-          setSelectedTake(updated);
+          setSelectedTake((cur) => (cur?.id === updated.id ? updated : cur));
           setTakes((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
         }}
         onTakeDeleted={(id) => {

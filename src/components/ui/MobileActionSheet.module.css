@@ -39,8 +39,8 @@
     border-start-start-radius: var(--radius-lg);
     border-start-end-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
-    padding-inline: max(var(--space-3), env(safe-area-inset-left, 0px))
-      max(var(--space-3), env(safe-area-inset-right, 0px));
+    padding-inline: max(var(--space-3), var(--safe-left))
+      max(var(--space-3), var(--safe-right));
     overflow: hidden;
   }
 
@@ -74,7 +74,7 @@
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
-    padding-block-end: max(var(--space-6), calc(env(safe-area-inset-bottom, 0px) + var(--space-4)));
+    padding-block-end: max(var(--space-6), calc(var(--safe-bottom) + var(--space-4)));
   }
 
   .title {
@@ -219,7 +219,7 @@
     }
 
     .scrollBody {
-      padding-block-end: max(var(--space-4), calc(env(safe-area-inset-bottom, 0px) + var(--space-2)));
+      padding-block-end: max(var(--space-4), calc(var(--safe-bottom) + var(--space-2)));
     }
 
     .actionList {

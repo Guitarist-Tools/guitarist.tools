@@ -341,7 +341,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       replaceWebStudies.current = false;
       persistedStudies.current = studies;
       void saveWebStudies(studies, previous, replace).catch((error) => {
-        replaceWebStudies.current = true;
+        persistedStudies.current = previous;
+        if (replace) replaceWebStudies.current = true;
         console.warn('[PracticeProvider] Failed to persist studies:', error);
       });
     } else if (diskReadable.current) {

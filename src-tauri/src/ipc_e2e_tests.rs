@@ -19,6 +19,7 @@ use crate::jam::JamEngineManager;
 use crate::portable;
 use crate::storage::{DesktopStorage, DesktopStorageInfo};
 use crate::tracks::TracksEngineManager;
+use crate::ui_scale;
 use crate::{
     get_audio_status, get_desktop_storage_info, get_jam_engine_status, list_audio_devices,
     open_release_url, read_desktop_document, read_dropped_file, reveal_desktop_data_dir,
@@ -86,6 +87,8 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
             read_desktop_document,
             write_desktop_document,
             set_desktop_data_dir,
+            ui_scale::get_ui_scale_prefs,
+            ui_scale::set_ui_scale_prefs,
             open_release_url,
             reveal_desktop_data_dir,
             stop_tracks_engine,
@@ -491,4 +494,29 @@ fn jam_engine_ipc_reports_idle_status_and_handles_stop() {
 
     invoke_ipc(&webview, "stop_jam_session", json!({ "unloadModel": true }))
         .expect("stop_jam_session should succeed even when idle");
+}
+
+#[test]
+fn ui_scale_ipc_persists_clamped_preferences() {
+    let temp = TempTestDir::new("ui-scale-ipc");
+    let (_app, webview) = build_test_app(&temp);
+
+    let initial = invoke_ipc(&webview, "get_ui_scale_prefs", json!({}))
+        .expect("get_ui_scale_prefs should return defaults");
+    assert_eq!(initial["uiScale"], 1.0);
+    assert_eq!(initial["wheelZoomEnabled"], true);
+
+    let updated = invoke_ipc(
+        &webview,
+        "set_ui_scale_prefs",
+        json!({ "uiScale": 1.16, "wheelZoomEnabled": false }),
+    )
+    .expect("set_ui_scale_prefs should succeed");
+    assert_eq!(updated["uiScale"], 1.15);
+    assert_eq!(updated["wheelZoomEnabled"], false);
+
+    let reloaded = invoke_ipc(&webview, "get_ui_scale_prefs", json!({}))
+        .expect("get_ui_scale_prefs should reload persisted prefs");
+    assert_eq!(reloaded["uiScale"], 1.15);
+    assert_eq!(reloaded["wheelZoomEnabled"], false);
 }

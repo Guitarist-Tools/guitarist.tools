@@ -23,6 +23,7 @@ import styles from './AppShell.module.css';
 
 const GlobalRigBridge = lazy(() => import('./GlobalRigBridge'));
 const CommandPalette = lazyWithRetry(() => import('./CommandPalette'), 'quick-jump');
+const DesktopUiScaleBridge = lazy(() => import('./DesktopUiScaleBridge'));
 
 interface NavItem {
   to: string;
@@ -547,6 +548,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         </Suspense>
       )}
       <AppToastHost />
+      {isDesktopApp && !isMobileNativeApp && (
+        <Suspense fallback={null}>
+          <DesktopUiScaleBridge />
+        </Suspense>
+      )}
       </div>
     </MobileImmersiveContext.Provider>
   );

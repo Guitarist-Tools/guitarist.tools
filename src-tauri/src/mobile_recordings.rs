@@ -876,6 +876,55 @@ pub async fn mobile_rec_delete(
         .map_err(|e| format!("Failed deleting recording: {e}"))?
 }
 
+fn prepare_wav_copy(
+    storage: &DesktopStorage,
+    mgr: &MobileRecordingsManager,
+    dest_dir: &Path,
+    id: &str,
+    track: &str,
+) -> Result<(PathBuf, String), String> {
+    if !is_safe_segment(id) {
+        return Err("Invalid recording identifier.".to_string());
+    }
+    let src_name = match track {
+        "mix" => "mix.wav",
+        "dry_di" => "dry_di.wav",
+        _ => "wet.wav",
+    };
+    let take = mgr
+        .list(storage)
+        .into_iter()
+        .find(|item| item.id == id)
+        .ok_or_else(|| "Recording not found.".to_string())?;
+    let src_path = storage.recordings_dir().join(id).join(src_name);
+    if !src_path.is_file() {
+        return Err(format!(
+            "Track '{track}' is not available for this recording."
+        ));
+    }
+    fs::create_dir_all(dest_dir).map_err(|e| format!("Failed creating export folder: {e}"))?;
+    let stem = sanitize_export_stem(&take.title);
+    let suffix = match track {
+        "mix" => "Mix",
+        "dry_di" => "DI",
+        _ => "Guitar",
+    };
+    let file_name = format!("{stem}_{suffix}.wav");
+    let dest = dest_dir.join(&file_name);
+    fs::copy(&src_path, &dest).map_err(|e| format!("Failed exporting WAV: {e}"))?;
+    Ok((dest, file_name))
+}
+
+fn resolve_export_documents_dir(app: &AppHandle, storage: &DesktopStorage) -> PathBuf {
+    if let Some(ios_docs) = crate::ios_share::ios_documents_dir() {
+        return ios_docs.join("Recordings");
+    }
+    app.path()
+        .document_dir()
+        .unwrap_or_else(|_| storage.recordings_dir())
+        .join("Recordings")
+}
+
 #[tauri::command]
 pub async fn mobile_rec_export(
     app: AppHandle,
@@ -884,51 +933,52 @@ pub async fn mobile_rec_export(
     id: String,
     track: String,
 ) -> Result<ExportRecordingResult, String> {
-    if !is_safe_segment(&id) {
-        return Err("Invalid recording identifier.".to_string());
-    }
-    let src_name = match track.as_str() {
-        "mix" => "mix.wav",
-        "dry_di" => "dry_di.wav",
-        _ => "wet.wav",
-    };
     let storage = Arc::clone(storage.inner());
     let mgr = Arc::clone(mgr.inner());
-    let docs_dir = app
-        .path()
-        .document_dir()
-        .unwrap_or_else(|_| storage.recordings_dir())
-        .join("Recordings");
+    let docs_dir = resolve_export_documents_dir(&app, &storage);
 
-    tauri::async_runtime::spawn_blocking(move || {
-        let take = mgr
-            .list(&storage)
-            .into_iter()
-            .find(|item| item.id == id)
-            .ok_or_else(|| "Recording not found.".to_string())?;
-        let src_path = storage.recordings_dir().join(&id).join(src_name);
-        if !src_path.is_file() {
-            return Err(format!(
-                "Track '{track}' is not available for this recording."
-            ));
-        }
-        fs::create_dir_all(&docs_dir).map_err(|e| format!("Failed creating export folder: {e}"))?;
-        let stem = sanitize_export_stem(&take.title);
-        let suffix = match track.as_str() {
-            "mix" => "Mix",
-            "dry_di" => "DI",
-            _ => "Guitar",
-        };
-        let file_name = format!("{stem}_{suffix}.wav");
-        let dest = docs_dir.join(&file_name);
-        fs::copy(&src_path, &dest).map_err(|e| format!("Failed exporting WAV: {e}"))?;
-        Ok(ExportRecordingResult {
-            saved_path: dest.to_string_lossy().to_string(),
-            file_name,
-        })
+    let (dest, file_name) = tauri::async_runtime::spawn_blocking(move || {
+        let (dest, file_name) = prepare_wav_copy(&storage, &mgr, &docs_dir, &id, &track)?;
+        crate::ios_share::present_export_picker(&dest)?;
+        Ok::<_, String>((dest, file_name))
     })
     .await
-    .map_err(|e| format!("Recording export failed: {e}"))?
+    .map_err(|e| format!("Recording export failed: {e}"))??;
+
+    Ok(ExportRecordingResult {
+        saved_path: dest.to_string_lossy().to_string(),
+        file_name,
+    })
+}
+
+#[tauri::command]
+pub async fn mobile_rec_share(
+    app: AppHandle,
+    storage: State<'_, Arc<DesktopStorage>>,
+    mgr: State<'_, Arc<MobileRecordingsManager>>,
+    id: String,
+    track: String,
+) -> Result<ExportRecordingResult, String> {
+    let storage = Arc::clone(storage.inner());
+    let mgr = Arc::clone(mgr.inner());
+    let share_dir = app
+        .path()
+        .temp_dir()
+        .unwrap_or_else(|_| resolve_export_documents_dir(&app, &storage))
+        .join("gt-share");
+
+    let (dest, file_name) = tauri::async_runtime::spawn_blocking(move || {
+        let (dest, file_name) = prepare_wav_copy(&storage, &mgr, &share_dir, &id, &track)?;
+        crate::ios_share::present_share_sheet(&dest)?;
+        Ok::<_, String>((dest, file_name))
+    })
+    .await
+    .map_err(|e| format!("Recording share failed: {e}"))??;
+
+    Ok(ExportRecordingResult {
+        saved_path: dest.to_string_lossy().to_string(),
+        file_name,
+    })
 }
 
 #[tauri::command]

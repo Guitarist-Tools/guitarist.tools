@@ -290,3 +290,5 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
     addRiffMarker,
   };
 }
+
+export type UseMobileRecorderReturn = ReturnType<typeof useMobileRecorder>;

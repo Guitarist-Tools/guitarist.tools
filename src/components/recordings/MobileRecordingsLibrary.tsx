@@ -102,6 +102,12 @@ export function MobileRecordingsLibrary({
   );
   const syncCounts = useMemo(() => computeRecordingsSyncCounts(takes), [takes]);
 
+  const openTakeReview = (take: RecordingTake) => {
+    audioRef.current?.pause();
+    setPlayingId(null);
+    setSelectedTake(take);
+  };
+
   const handleTogglePlay = (take: RecordingTake) => {
     const el = audioRef.current;
     if (!el) return;
@@ -113,7 +119,7 @@ export function MobileRecordingsLibrary({
     const track = resolveDefaultAuditionTrack(take);
     const url = buildRecordingAudioUrl(apiBaseUrl, take.id, track);
     if (!url) {
-      setSelectedTake(take);
+      openTakeReview(take);
       return;
     }
     el.src = url;
@@ -122,7 +128,7 @@ export function MobileRecordingsLibrary({
       .then(() => setPlayingId(take.id))
       .catch(() => {
         setPlayingId(null);
-        setSelectedTake(take);
+        openTakeReview(take);
       });
   };
 
@@ -215,18 +221,21 @@ export function MobileRecordingsLibrary({
         </div>
 
         {syncStatus?.isPaired && (
-          <div className={styles.autoSyncRow}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(syncStatus.autoSyncRecordings)}
+            className={styles.autoSyncRow}
+            onClick={() => void handleToggleAutoSync()}
+          >
             <span className={styles.autoSyncLabel}>Auto-sync new takes on Wi-Fi</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={Boolean(syncStatus.autoSyncRecordings)}
-              className={`${styles.switchBtn} ${syncStatus.autoSyncRecordings ? styles.switchBtnOn : ''}`}
-              onClick={() => void handleToggleAutoSync()}
+            <span
+              className={`${styles.switchTrack} ${syncStatus.autoSyncRecordings ? styles.switchTrackOn : ''}`}
+              aria-hidden="true"
             >
               <span className={styles.switchThumb} />
-            </button>
-          </div>
+            </span>
+          </button>
         )}
       </div>
 
@@ -305,7 +314,7 @@ export function MobileRecordingsLibrary({
                   <button
                     type="button"
                     className={styles.takeMainBtn}
-                    onClick={() => setSelectedTake(take)}
+                    onClick={() => openTakeReview(take)}
                   >
                     <div className={styles.takeTitleRow}>
                       <span className={styles.takeTitle}>{take.title}</span>

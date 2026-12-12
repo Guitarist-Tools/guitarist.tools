@@ -1,0 +1,207 @@
+.wrap {
+  position: relative;
+  padding-top: 6px;
+}
+
+.dragReadout {
+  position: absolute;
+  top: -18px;
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-primary);
+  color: var(--accent-contrast);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.track {
+  position: relative;
+  height: 78px;
+  width: 100%;
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+  overflow: visible;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.scrubSurface {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  touch-action: none;
+  cursor: pointer;
+  z-index: 1;
+}
+
+.barsRow {
+  position: absolute;
+  inset: 10px 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.bar {
+  flex: 1;
+  min-height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-secondary) 46%, transparent);
+}
+
+.barPlayed {
+  background: var(--accent-primary);
+}
+
+.barDim {
+  opacity: 0.25;
+}
+
+.dimScrim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--surface-canvas, #000000) 62%, transparent);
+  pointer-events: none;
+}
+
+.dimLeft {
+  left: 0;
+  border-radius: 13px 0 0 13px;
+}
+
+.dimRight {
+  right: 0;
+  border-radius: 0 13px 13px 0;
+}
+
+.cropWindow {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-top: 2.5px solid var(--accent-primary);
+  border-bottom: 2.5px solid var(--accent-primary);
+  background: color-mix(in srgb, var(--accent-primary) 9%, transparent);
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.playhead {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  transform: translateX(-1px);
+  background: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--surface-panel), 0 0 6px color-mix(in srgb, var(--text-primary) 45%, transparent);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.playhead::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--text-primary);
+  box-shadow: 0 0 0 1.5px var(--surface-panel);
+}
+
+.playheadActive {
+  width: 3px;
+  transform: translateX(-1.5px);
+}
+
+.cropHandle {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 44px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: ew-resize;
+  z-index: 4;
+}
+
+.cropHandleStart {
+  justify-content: flex-end;
+  padding-right: 17px;
+}
+
+.cropHandleEnd {
+  justify-content: flex-start;
+  padding-left: 17px;
+}
+
+.handlePill {
+  width: 12px;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--accent-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  transition: transform 110ms ease, filter 110ms ease;
+}
+
+.cropHandleActive .handlePill {
+  transform: scaleX(1.16);
+  filter: brightness(1.14);
+}
+
+.handleGrip {
+  width: 2px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--accent-contrast);
+}
+
+.markerPin {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-block-size: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  z-index: 2;
+  cursor: pointer;
+}
+
+.markerTag {
+  margin-top: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f59e0b;
+  color: #111827;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.markerLine {
+  width: 1.5px;
+  flex: 1;
+  background: color-mix(in srgb, #f59e0b 82%, transparent);
+}

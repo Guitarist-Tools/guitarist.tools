@@ -235,6 +235,20 @@ export async function exportMobileRecording(
   return invoke<ExportRecordingResult>('mobile_rec_export', { id, track });
 }
 
+export async function shareMobileRecording(
+  id: string,
+  track: 'mix' | 'wet' | 'dry_di',
+): Promise<ExportRecordingResult> {
+  if (!isTauriRuntime()) {
+    return {
+      savedPath: `Share/${id}_${track}.wav`,
+      fileName: `${id}_${track}.wav`,
+    };
+  }
+  const invoke = await getInvoke();
+  return invoke<ExportRecordingResult>('mobile_rec_share', { id, track });
+}
+
 export async function syncMobileRecordingToComputer(id: string): Promise<RecordingTake> {
   if (!isTauriRuntime()) {
     let updated: RecordingTake | null = null;

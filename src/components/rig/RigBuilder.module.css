@@ -19,6 +19,10 @@
     gap: var(--space-2);
   }
 
+  .recordHeaderBtn :global(.material-symbols-outlined) {
+    color: var(--status-danger);
+  }
+
   /* Saved Rig Preset Bar */
   .presetBar {
     --control-height: var(--control-height-lg);

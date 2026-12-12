@@ -740,6 +740,10 @@ export async function installDesktopHarness(page: Page): Promise<void> {
         case 'mobile_rec_list':
           return [];
 
+        case 'mobile_rec_export':
+        case 'mobile_rec_share':
+          return { savedPath: `${dataDir}/Recordings/export.wav`, fileName: 'export.wav' };
+
         default:
           return null;
       }

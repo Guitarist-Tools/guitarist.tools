@@ -67,6 +67,26 @@ test('desktop app includes Audio and Sync in the section order', async ({ page }
   await expect(page.getByRole('heading', { name: 'Audio interface', exact: true })).toBeInViewport();
 });
 
+test('backup errors and destructive actions explain what happens to saved chord sequences', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gt_language', 'de'));
+  await openSettings(page);
+  const file = page.locator('#settings-data-cards input[type="file"]');
+  await expect(file).toHaveAttribute('aria-label', de['settings.backup.importBtn']);
+  const upload = (text: string) => file.setInputFiles({
+    name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(text),
+  });
+  await upload('{');
+  await expect(page.getByRole('alert')).toContainText(de['settings.backup.invalidJson']);
+  await upload(JSON.stringify({ app: 'guitarist.tools', schemaVersion: 2, data: {} }));
+  const modal = page.getByRole('dialog');
+  await expect(modal).toContainText(de['settings.backup.confirm']);
+  await expect(modal).toContainText('Akkordfolgen (0)');
+  await expect(modal).not.toContainText(de['settings.backup.confirmTabs']);
+  await modal.getByRole('button', { name: de['common.cancel'] }).click();
+  await page.getByRole('button', { name: de['settings.reset.allBtn'] }).click();
+  await expect(modal).toContainText(de['settings.reset.allModalBody']);
+});
+
 test.describe('Compact Settings picker', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
 

@@ -81,7 +81,7 @@ export default function SettingsPage() {
       const text = await file.text();
       const result = parseBackup(text, createInitialPracticeData());
       if (!result.ok) {
-        showAppToast({ tone: 'danger', message: result.error });
+        showAppToast({ tone: 'danger', message: t(`settings.backup.${result.error}`) });
         return;
       }
       setPendingImport({
@@ -316,6 +316,7 @@ export default function SettingsPage() {
             <p className={styles.sectionSub}>
               {t('settings.backup.contents', {
                 routines: pendingImport.data.customWorkouts.length,
+                sequences: pendingImport.data.chordSequences.length,
                 sessions: pendingImport.data.practiceActivities.length + pendingImport.data.sessions.length,
               })}
               {pendingImport.tabLibrary && ` · ${t('nav.tabs')} (${pendingImport.tabLibrary.tabs.length})`}

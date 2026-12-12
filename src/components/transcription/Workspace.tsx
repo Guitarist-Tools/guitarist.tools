@@ -20,7 +20,7 @@ const Notation = lazy(() => import('./Notation').then(m => ({default: m.Notation
 interface Props {
   project: Transcription;
   buffer: AudioBuffer | null;
-  write: (next: Transcription, immediate?: boolean) => void;
+  write: (next: Transcription) => void;
   close: () => void;
   missing: ReactNode;
 }
@@ -113,7 +113,7 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
   useLayoutEffect(() => {
     checkpoint.current = () => {
       const seconds = Math.min(duration, position);
-      if (Math.abs(seconds - project.position) > 0.0005) write({...project, position:seconds}, true);
+      if (Math.abs(seconds - project.position) > 0.0005) write({...project, position:seconds});
     };
   }, [duration, position, project, write]);
   useEffect(() => {

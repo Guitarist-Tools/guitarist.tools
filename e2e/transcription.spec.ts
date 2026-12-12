@@ -196,6 +196,9 @@ test('desktop stem suggestions can be auditioned, discarded or accepted without 
     await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
     await expect(page.locator('[data-fret="5"]')).toHaveCount(action === 'Discard changes' ? 0 : 1);
   }
+  await page.reload();
+  await expect(page.locator('[data-fret="5"]')).toHaveCount(1);
+  await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
   errors.assertClean();
 });
 

@@ -31,7 +31,9 @@ export default function Transcription({id}: {id: string}) {
     .sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)) : [], [records, instrument.id]);
   const project = projects.find(item => item.id === id);
 
-  const write = useCallback((entry: TranscriptionRecord, immediate = false) => {
+  // Edits and transport checkpoints are discrete. Start the serialized write
+  // immediately so a desktop reload can't race the tab library's debounce.
+  const write = useCallback((entry: TranscriptionRecord) => {
     let committed = false;
     commit(prev => {
       const rows = Array.isArray(prev.transcriptions) ? prev.transcriptions : [];
@@ -45,7 +47,7 @@ export default function Transcription({id}: {id: string}) {
         {...entry, updatedAt, editedAt: listening ? entry.editedAt : updatedAt};
       committed = true;
       return {...prev, transcriptions: [record, ...rows.filter(row => row?.id !== entry.id)]};
-    }, immediate);
+    }, true);
     return committed;
   }, [commit]);
 
@@ -61,7 +63,7 @@ export default function Transcription({id}: {id: string}) {
     <Card className={styles.stack}>
       <SourcePicker onLoad={audio => {
         const next = newTranscription(audio.source, audio.buffer.duration, instrument.id, data.guitarTuning, audio.bpm);
-        write(next, true);
+        write(next);
         setLoaded({id: next.id, audio});
         navigate(route + '=' + next.id);
       }}/>
@@ -87,7 +89,7 @@ export default function Transcription({id}: {id: string}) {
         <Button autoFocus onClick={() => setRemove(undefined)}>{t('common.cancel')}</Button>
         <Button variant="danger" onClick={() => {
           const {source} = remove;
-          const deleted = write({id: remove.id, updatedAt: remove.updatedAt, deleted: true}, true);
+          const deleted = write({id: remove.id, updatedAt: remove.updatedAt, deleted: true});
           const shared = source.kind === 'wav' && records?.some(row => row && row.id !== remove.id
             && !('deleted' in row) && row.source?.kind === 'wav' && row.source.id === source.id);
           if (deleted && !shared) void deleteTranscriptionAudio(source).catch(() =>
@@ -104,7 +106,7 @@ export default function Transcription({id}: {id: string}) {
 function OpenProject({project, initialAudio, write, close}: {
   project: Project;
   initialAudio?: TranscriptionAudio;
-  write: (project: Project, immediate?: boolean) => void;
+  write: (project: Project) => void;
   close: () => void;
 }) {
   const [audio, setAudio] = useState<TranscriptionAudio | null | undefined>(initialAudio);
@@ -129,7 +131,7 @@ function OpenProject({project, initialAudio, write, close}: {
     missing={!available && <Card className={styles.stack}>
       <p>{t('transcription.missing', {name: source.name})}</p>
       <SourcePicker relink={{source, duration: project.duration}} onLoad={next => {
-        if (next.source !== source) write({...project, source: next.source}, true);
+        if (next.source !== source) write({...project, source: next.source});
         setAudio(next);
       }}/>
     </Card>}/>;

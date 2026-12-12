@@ -173,11 +173,12 @@ async function verifyDesktopRoutes(session, expectPortable) {
     {
       hash: '#/settings',
       name: expectPortable ? 'Settings (Portable Mode)' : 'Settings (Desktop Storage Card)',
-      check: expectPortable
-        ? () =>
-            document.body.textContent.includes('Desktop Data Folder') &&
-            document.body.textContent.includes('Portable Mode')
-        : () => document.body.textContent.includes('Desktop Data Folder'),
+      check: (portable) => {
+        const folder = document.querySelector('#settings-data-cards input[type="text"]');
+        const card = folder?.closest('section');
+        if (!folder?.value || card?.querySelector('h3')?.textContent !== 'Data folder') return false;
+        return !portable || Array.from(card.querySelectorAll('span')).some((el) => el.textContent === 'Portable');
+      },
     },
   ];
 
@@ -186,7 +187,7 @@ async function verifyDesktopRoutes(session, expectPortable) {
       window.location.hash = targetHash;
       return true;
     }, route.hash);
-    await waitUntil(() => session.evaluate(route.check), `route ${route.name} (${route.hash})`);
+    await waitUntil(() => session.evaluate(route.check, expectPortable), `route ${route.name} (${route.hash})`);
 
     const geom = await session.evaluate(() => {
       const badSelects = [];

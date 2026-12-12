@@ -756,7 +756,7 @@ export const ru: TranslationDictionary = {
   'settings.tuning.down': 'Понизить струну {string} на полтона',
   'settings.tuning.up': 'Повысить струну {string} на полтона',
   'settings.gemini.title': 'API-ключ Gemini',
-  'settings.gemini.sub': 'Необязательный ключ для импорта сканов табулатур. Приложение сохраняет ключ на устройстве и в резервных копиях JSON.',
+  'settings.gemini.sub': 'Нужен для изображений табулатур и отсканированных PDF. Ключ сохраняется на устройстве и в резервных копиях JSON.',
   'settings.gemini.apiKey': 'API-ключ',
   'settings.gemini.placeholder': 'Ключ Google AI Studio (AIza…)',
   'settings.gemini.saveKey': 'Сохранить ключ',

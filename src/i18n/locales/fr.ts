@@ -756,7 +756,7 @@ export const fr: TranslationDictionary = {
   'settings.tuning.down': 'Baisser la corde {string} d’un demi-ton',
   'settings.tuning.up': 'Monter la corde {string} d’un demi-ton',
   'settings.gemini.title': 'Clé API Gemini',
-  'settings.gemini.sub': 'Facultatif pour importer des tablatures numérisées. La clé est enregistrée sur l’appareil et dans les sauvegardes JSON.',
+  'settings.gemini.sub': 'Requise pour les images de tablatures et les PDF numérisés. La clé est enregistrée sur cet appareil et dans les sauvegardes JSON.',
   'settings.gemini.apiKey': 'Clé API',
   'settings.gemini.placeholder': 'Clé Google AI Studio (AIza…)',
   'settings.gemini.saveKey': 'Enregistrer la clé',

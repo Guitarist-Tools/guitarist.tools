@@ -756,7 +756,7 @@ export const de: TranslationDictionary = {
   'settings.tuning.down': 'Saite {string} einen Halbton tiefer stimmen',
   'settings.tuning.up': 'Saite {string} einen Halbton höher stimmen',
   'settings.gemini.title': 'Gemini API-Schlüssel',
-  'settings.gemini.sub': 'Optional für gescannte Tabs. Die App speichert den Schlüssel lokal und in JSON-Sicherungen.',
+  'settings.gemini.sub': 'Für Tab-Bilder und gescannte PDFs erforderlich. Die App speichert den Schlüssel auf diesem Gerät und in JSON-Sicherungen.',
   'settings.gemini.apiKey': 'API-Schlüssel',
   'settings.gemini.placeholder': 'Google AI Studio-Schlüssel (AIza…)',
   'settings.gemini.saveKey': 'Schlüssel speichern',

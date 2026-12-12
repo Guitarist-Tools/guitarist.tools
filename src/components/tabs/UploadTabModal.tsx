@@ -22,6 +22,7 @@ import {
 } from '../../domain/tuning';
 import {
   GEMINI_TAB_MODEL,
+  GeminiKeyRequiredError,
   resolveImportedBpm,
   type PdfImportProgress,
 } from '../../audio/pdfTabImporter';
@@ -319,7 +320,12 @@ export function UploadTabModal({
       onImported(freshDoc);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof GeminiKeyRequiredError) {
+        setProgress(null);
+        setError(t('ui.geminiRequired'));
+      } else {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setIsParsing(false);
     }
@@ -525,7 +531,7 @@ export function UploadTabModal({
                 ? t('ui.geminiImport', { model: GEMINI_TAB_MODEL })
                 : t('ui.geminiRequired')}
             </span>
-            <Link to="/settings" onClick={onClose} style={{ fontSize: 'var(--text-xs)', color: 'var(--accent-primary)' }}>
+            <Link to="/settings#gemini" onClick={onClose} className={styles.settingsLink}>
               {t('nav.settings')} · {t('settings.gemini.title')}
             </Link>
           </div>

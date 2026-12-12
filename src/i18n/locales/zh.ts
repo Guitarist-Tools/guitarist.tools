@@ -756,7 +756,7 @@ export const zh: TranslationDictionary = {
   'settings.tuning.down': '将 第 {string} 弦 降低半音',
   'settings.tuning.up': '将 第 {string} 弦 升高半音',
   'settings.gemini.title': 'Gemini API 密钥',
-  'settings.gemini.sub': '导入扫描的谱子时可选用。密钥保存在本机，也包含在 JSON 备份中。',
+  'settings.gemini.sub': '导入六线谱图片和扫描版 PDF 时需要此密钥。密钥会保存在本机和 JSON 备份中。',
   'settings.gemini.apiKey': 'API 密钥',
   'settings.gemini.placeholder': 'Google AI Studio 密钥 (AIza…)',
   'settings.gemini.saveKey': '保存密钥',

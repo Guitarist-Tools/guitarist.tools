@@ -756,7 +756,7 @@ export const ko: TranslationDictionary = {
   'settings.tuning.down': '{string}번 줄 반음 낮추기',
   'settings.tuning.up': '{string}번 줄 반음 높이기',
   'settings.gemini.title': 'Gemini API 키',
-  'settings.gemini.sub': '스캔한 타브 악보를 가져올 때 선택적으로 사용합니다. 키는 기기와 JSON 백업에 저장됩니다.',
+  'settings.gemini.sub': '타브 악보 이미지와 스캔한 PDF를 가져올 때 필요합니다. 키는 이 기기와 JSON 백업에 저장됩니다.',
   'settings.gemini.apiKey': 'API 키',
   'settings.gemini.placeholder': 'Google AI Studio 키 (AIza…)',
   'settings.gemini.saveKey': '키 저장',

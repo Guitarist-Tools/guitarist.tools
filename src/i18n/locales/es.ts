@@ -756,7 +756,7 @@ export const es: TranslationDictionary = {
   'settings.tuning.down': 'Bajar la cuerda {string} un semitono',
   'settings.tuning.up': 'Subir la cuerda {string} un semitono',
   'settings.gemini.title': 'Clave API de Gemini',
-  'settings.gemini.sub': 'Opcional para importar tablaturas escaneadas. La aplicación guarda la clave localmente y en las copias JSON.',
+  'settings.gemini.sub': 'Se necesita para imágenes de tablaturas y PDF escaneados. La clave se guarda en este dispositivo y en las copias JSON.',
   'settings.gemini.apiKey': 'Clave API',
   'settings.gemini.placeholder': 'Clave de Google AI Studio (AIza…)',
   'settings.gemini.saveKey': 'Guardar clave',

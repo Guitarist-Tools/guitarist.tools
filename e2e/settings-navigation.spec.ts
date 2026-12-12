@@ -67,6 +67,16 @@ test('desktop app includes Audio and Sync in the section order', async ({ page }
   await expect(page.getByRole('heading', { name: 'Audio interface', exact: true })).toBeInViewport();
 });
 
+test('the Gemini link stays on AI when desktop model details load', async ({ page }) => {
+  await installDesktopHarness(page);
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/settings#gemini');
+  await expect(page.getByText('HT-Demucs 6-Stem', { exact: true })).toBeVisible();
+  await expect(page.locator('main nav [aria-current]')).toHaveAccessibleName('AI');
+  await expect(page.getByRole('heading', { name: 'Gemini API key' })).toBeFocused();
+  await expect(page.locator('input[name=geminiApiKey]')).toBeInViewport({ ratio: 1 });
+});
+
 test('backup errors and destructive actions explain what happens to saved chord sequences', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gt_language', 'de'));
   await openSettings(page);
@@ -89,6 +99,43 @@ test('backup errors and destructive actions explain what happens to saved chord 
 
 test.describe('Compact Settings picker', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  for (const section of ['AI', 'Data']) {
+    test(`tapping the ${section} heading reveals its controls and updates the picker`, async ({ page }) => {
+      const nav = await openSettings(page);
+      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+      const toggle = page.getByRole('heading', { level: 2, name: section, exact: true }).getByRole('button');
+      await toggle.tap();
+      await expectJump(page, section);
+      await expect(nav.locator('button[aria-expanded]')).toHaveAccessibleName(new RegExp(section));
+      const control = section === 'Data'
+        ? page.getByRole('button', { name: 'Export JSON' })
+        : page.getByRole('heading', { name: 'Gemini API key' });
+      await expect(control).toBeInViewport();
+      await toggle.tap();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    });
+  }
+
+  test('image import links to the visible key field in the expanded AI section', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, '#/tabs');
+    await page.getByRole('button', { name: 'Tab library actions' }).tap();
+    await page.getByText('Import Tab', { exact: true }).first().tap();
+    const modal = page.getByRole('dialog');
+    await modal.locator('input[type=file]').setInputFiles({
+      name: 'scan.png', mimeType: 'image/png', buffer: Buffer.from('scan'),
+    });
+    await modal.getByRole('button', { name: 'Import and edit' }).tap();
+    await expect(modal.getByRole('alert')).toContainText('require a Gemini API key');
+    const link = modal.getByRole('link', { name: /Gemini API key/ });
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await link.tap();
+    await expect(page.locator('#settings-ai button')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('heading', { name: 'Gemini API key' })).toBeFocused();
+    await expect(page.locator('input[name=geminiApiKey]')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('main nav button[aria-expanded]')).toHaveAccessibleName(/AI/);
+  });
 
   test('Escape returns focus and a touch jump reveals backup actions', async ({ page }) => {
     const nav = await openSettings(page);

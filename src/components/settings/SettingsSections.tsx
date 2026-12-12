@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
+import { useLocation } from 'react-router-dom';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './SettingsSections.module.css';
@@ -7,16 +8,18 @@ import styles from './SettingsSections.module.css';
 const sectionIds = ['general', 'instrument', 'audio', 'sync', 'ai', 'data'] as const;
 type SectionId = (typeof sectionIds)[number];
 
-function sectionTargets(nav: HTMLElement, trigger: HTMLButtonElement) {
+function sectionTargets(nav: HTMLElement, trigger: HTMLButtonElement, subheading?: HTMLElement | null) {
   const headings = sectionIds.flatMap((id) => {
-    const heading = document.getElementById(`settings-${id}`);
-    return heading ? [{ id, heading }] : [];
+    const title = document.getElementById(`settings-${id}`);
+    if (!title) return [];
+    const heading = subheading && title.parentElement?.contains(subheading) ? subheading : title;
+    return [{ id, heading }];
   });
   const inset = trigger.offsetHeight ? nav.offsetHeight + 8 : 20;
   const end = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   // Reserve separate stops for short groups near the end of the page. Otherwise
   // both AI and Data can land at the scroll limit and AI never becomes current.
-  const spacing = Math.min(96, end / headings.length);
+  const spacing = Math.min(96, window.innerHeight / 8, end / headings.length);
   return headings.map(({ id, heading }, i) => {
     const natural = window.scrollY + heading.getBoundingClientRect().top - inset;
     const latest = end - (headings.length - i - 1) * spacing;
@@ -29,13 +32,43 @@ function sectionTargets(nav: HTMLElement, trigger: HTMLButtonElement) {
 export function SettingsSections(content: Record<SectionId, ReactNode>) {
   const { t } = useI18n();
   const isPhone = useIsPhone();
+  const openGemini = useLocation().hash === '#gemini';
   const sections = sectionIds.filter((id) => content[id]);
   const [active, setActive] = useState<SectionId>('general');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [expanded, setExpanded] = useState({ ai: false, data: false });
+  const [expanded, setExpanded] = useState({ ai: openGemini, data: false });
   const nav = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const groups = useRef<HTMLDivElement>(null);
+
+  function focusSection(id: SectionId, subheading?: HTMLElement | null) {
+    const target = sectionTargets(nav.current!, trigger.current!, subheading).find((item) => item.id === id);
+    if (target) {
+      target.heading.focus({ preventScroll: true });
+      window.scrollTo({ top: target.top, behavior: 'instant' });
+    }
+  }
+
+  // Tab import links directly to the key, below the desktop model manager.
+  useLayoutEffect(() => {
+    if (!openGemini) return;
+    const heading = document.getElementById('gemini');
+    if (!heading) return;
+    focusSection('ai', heading);
+    // Native audio and model details can load after the initial jump. Keep the
+    // link on target until the user scrolls or moves focus.
+    let position = window.scrollY;
+    const observer = new ResizeObserver(() => {
+      if (document.activeElement !== heading || Math.abs(window.scrollY - position) > 1) {
+        observer.disconnect();
+        return;
+      }
+      focusSection('ai', heading);
+      position = window.scrollY;
+    });
+    observer.observe(groups.current!);
+    return () => observer.disconnect();
+  }, [openGemini]);
 
   useLayoutEffect(() => {
     const groupList = groups.current!;
@@ -84,11 +117,7 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
       setMenuOpen(false);
       setActive(id);
     });
-    const target = sectionTargets(nav.current!, trigger.current!).find((item) => item.id === id);
-    if (target) {
-      target.heading.focus({ preventScroll: true });
-      window.scrollTo({ top: target.top, behavior: 'instant' });
-    }
+    focusSection(id);
   }
 
   return (
@@ -146,7 +175,10 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
                     type="button"
                     aria-expanded={open}
                     aria-controls={`settings-${id}-cards`}
-                    onClick={() => setExpanded((prev) => ({ ...prev, [id]: !open }))}
+                    onClick={() => {
+                      if (open) setExpanded((prev) => ({ ...prev, [id]: false }));
+                      else jump(id);
+                    }}
                   >
                     {label}
                     <span className="material-symbols-outlined" aria-hidden="true">

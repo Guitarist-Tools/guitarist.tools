@@ -20,6 +20,12 @@ import {
 /** Primary Gemini model ID for multimodal PDF tab transcription. */
 export const GEMINI_TAB_MODEL = 'gemini-4-hydrogen';
 
+export class GeminiKeyRequiredError extends Error {
+  constructor() {
+    super('Add a Gemini API key in Settings to import images and scanned tabs.');
+  }
+}
+
 /** Ordered fallback models tried automatically when the primary model returns 503/429/5xx. */
 export const GEMINI_FALLBACK_MODELS = [
   'gemini-4-hydrogen',
@@ -1078,9 +1084,7 @@ async function parseLocallyFromPdfText(
   const extracted = allLines.join('\n');
   const bars = parseAsciiTabToBars(extracted);
   if (bars.length === 0) {
-    throw new Error(
-      'This PDF uses graphical staves/notation rather than selectable ASCII text. Paste your Gemini API key above to transcribe visual/scanned guitar tab PDFs.',
-    );
+    throw new GeminiKeyRequiredError();
   }
 
   onProgress?.({
@@ -1188,9 +1192,7 @@ export async function importTabImage(
   }
   const key = geminiApiKey?.trim();
   if (!key) {
-    throw new Error(
-      'Importing tab screenshots/photos requires a Gemini API key in Settings. (.gp/.gpx, MusicXML, and native Vector PDFs work offline.)',
-    );
+    throw new GeminiKeyRequiredError();
   }
 
   const logs: string[] = [];

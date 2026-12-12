@@ -756,7 +756,7 @@ export const hi: TranslationDictionary = {
   'settings.tuning.down': 'तार {string} को आधा सुर नीचे करें',
   'settings.tuning.up': 'तार {string} को आधा सुर ऊपर करें',
   'settings.gemini.title': 'Gemini API कुंजी',
-  'settings.gemini.sub': 'स्कैन किए हुए टैब आयात करने के लिए वैकल्पिक। ऐप कुंजी को डिवाइस और JSON बैकअप में सहेजता है।',
+  'settings.gemini.sub': 'टैब की इमेज और स्कैन की गई PDF के लिए ज़रूरी है। कुंजी इस डिवाइस और JSON बैकअप में सेव होती है।',
   'settings.gemini.apiKey': 'API कुंजी',
   'settings.gemini.placeholder': 'Google AI Studio कुंजी (AIza…)',
   'settings.gemini.saveKey': 'कुंजी सहेजें',

@@ -775,7 +775,7 @@ export const en = {
   'settings.tuning.down': 'Lower string {string} by a semitone',
   'settings.tuning.up': 'Raise string {string} by a semitone',
   'settings.gemini.title': 'Gemini API key',
-  'settings.gemini.sub': 'Optional for importing scanned tabs. The app saves the key locally and includes it in JSON backups.',
+  'settings.gemini.sub': 'Required for tab images and scanned PDFs. The app saves the key on this device and includes it in JSON backups.',
   'settings.gemini.apiKey': 'API key',
   'settings.gemini.placeholder': 'Google AI Studio key (AIza…)',
   'settings.gemini.saveKey': 'Save key',

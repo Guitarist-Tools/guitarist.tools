@@ -756,7 +756,7 @@ export const ja: TranslationDictionary = {
   'settings.tuning.down': '{string}弦を半音下げる',
   'settings.tuning.up': '{string}弦を半音上げる',
   'settings.gemini.title': 'Gemini API キー',
-  'settings.gemini.sub': 'スキャンしたタブ譜の読み込みに使えます。キーは端末とJSONバックアップに保存されます。',
+  'settings.gemini.sub': 'タブ譜の画像やスキャンしたPDFの読み込みに必要です。キーはこの端末とJSONバックアップに保存されます。',
   'settings.gemini.apiKey': 'API キー',
   'settings.gemini.placeholder': 'Google AI Studio キー (AIza…)',
   'settings.gemini.saveKey': 'キーを保存',

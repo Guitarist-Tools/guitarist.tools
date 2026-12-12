@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import type { SongWidgetConfig } from '../../domain/routineWidgets';
 import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
+import { matchSongWidgetJob } from '../../tracks/songWidgetMatch';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import { useAvailableSongs } from '../../tracks/useAvailableSongs';
 import { StemMixer } from '../tracks/StemMixer';
@@ -12,79 +14,35 @@ interface SessionSongWidgetProps {
   readonly workoutContext?: WorkoutContext;
 }
 
-function normalizeTitle(val: string): string {
-  return val
-    .replace(/\[[^\]]*\]/g, ' ')
-    .replace(/\([^)]*remaster[^)]*\)/gi, ' ')
-    .replace(/&/g, ' and ')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-const TITLE_STOP_WORDS = new Set(['the', 'and', 'of', 'a', 'an', 'in', 'to', 'on', 'for', 'by']);
-
-function scoreJobTitleMatch(targetNorm: string, jobTitle: string, jobArtist?: string): number {
-  const titleNorm = normalizeTitle(jobTitle);
-  if (!titleNorm || !targetNorm) return 0;
-  if (titleNorm === targetNorm) return 100;
-  if (titleNorm.includes(targetNorm) || targetNorm.includes(titleNorm)) return 75;
-  const targetTokens = targetNorm.split(' ').filter((w) => w.length >= 2 && !TITLE_STOP_WORDS.has(w));
-  if (targetTokens.length === 0) return 0;
-  const hayTokens = new Set(
-    `${titleNorm} ${normalizeTitle(jobArtist ?? '')}`
-      .split(' ')
-      .filter((w) => w.length >= 2 && !TITLE_STOP_WORDS.has(w)),
-  );
-  let hits = 0;
-  for (const tok of targetTokens) {
-    if (hayTokens.has(tok)) hits += 1;
-  }
-  return hits > 0 ? Math.round((hits / targetTokens.length) * 65) : 0;
-}
-
 /**
  * Reusable Song Player widget embedded directly inside a practice session.
  * Mounts the exact same `StemMixer` used by the Songs studio (no duplication).
  */
 export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetProps) {
+  const { isMobileNativeApp } = getRuntimeCapabilities();
   const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(
     true,
     widget.trackJobId,
   );
   const [overrideJobId, setOverrideJobId] = useState<string>('');
 
-  const matchedJob = useMemo(() => {
-    if (overrideJobId) {
-      return extractedJobs.find((j) => j.id === overrideJobId) ?? null;
-    }
-    if (widget.trackJobId) {
-      const byId = extractedJobs.find((j) => j.id === widget.trackJobId);
-      if (byId) return byId;
-      if (widget.strictTrackJobId) return null;
-    }
-    if (widget.songTitle) {
-      const target = normalizeTitle(widget.songTitle);
-      let bestJob: (typeof extractedJobs)[number] | null = null;
-      let bestScore = 0;
-      for (const j of extractedJobs) {
-        const meta = getTrackDisplayMetadata(j);
-        const score = scoreJobTitleMatch(target, meta.title, meta.artist ?? undefined);
-        if (score > bestScore) {
-          bestScore = score;
-          bestJob = j;
-        }
-      }
-      if (bestJob && bestScore >= 40) return bestJob;
-    }
-    return extractedJobs[0] ?? null;
-  }, [extractedJobs, overrideJobId, widget.songTitle, widget.strictTrackJobId, widget.trackJobId]);
+  const matchedJob = useMemo(
+    () => matchSongWidgetJob(extractedJobs, widget, overrideJobId),
+    [extractedJobs, overrideJobId, widget],
+  );
 
-  if (isLoading && (!matchedJob || (widget.trackJobId && matchedJob.id !== widget.trackJobId && !overrideJobId))) {
+  if (
+    isLoading &&
+    (!apiBaseUrl ||
+      !matchedJob ||
+      (widget.trackJobId && matchedJob.id !== widget.trackJobId && !overrideJobId))
+  ) {
     return (
       <Card>
         <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
-          Starting Songs studio engine and loading multi-track stems…
+          {isMobileNativeApp
+            ? 'Loading synced multi-track stems…'
+            : 'Starting Songs studio engine and loading multi-track stems…'}
         </p>
       </Card>
     );
@@ -102,7 +60,9 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
               ? `Local Songs engine error: ${engineError}`
               : widget.strictTrackJobId
                 ? 'The selected arrangement is unavailable in Songs Studio.'
-                : 'Extract a track in the Songs studio first so this Song widget can load its multi-track stem mixer.'}
+                : isMobileNativeApp
+                  ? 'Sync this song from your computer in the Songs studio first so this Song widget can load its multi-track stem mixer.'
+                  : 'Extract a track in the Songs studio first so this Song widget can load its multi-track stem mixer.'}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
             <Button variant="secondary" size="sm" icon="refresh" onClick={() => void refresh(true)}>

@@ -35,7 +35,7 @@ import { mirrorAllIndexedDbRigAssetsToDisk } from '../../sync/rigAssetSync';
 import type { TrackJobRecord } from '../../tracks/types';
 import { showAppToast } from '../ui/AppToast';
 import { MobileDisclosure } from '../ui/MobileDisclosure';
-import { Badge, Button, Card, ProgressBar } from '../ui/Primitives';
+import { Badge, Button, Card, ModalDialog, ProgressBar } from '../ui/Primitives';
 import { QrPairScannerSheet } from './QrPairScannerSheet';
 import { RemoteRigsSection } from './RemoteRigsSection';
 import styles from './DeviceSyncCard.module.css';
@@ -113,6 +113,7 @@ export function DeviceSyncCard({
   const [error, setError] = useState<string | null>(null);
   const [remoteSongs, setRemoteSongs] = useState<RemoteSongSummary[]>([]);
   const [remoteRigs, setRemoteRigs] = useState<RemoteRigSummary[]>([]);
+  const [pendingDeleteSong, setPendingDeleteSong] = useState<RemoteSongSummary | null>(null);
   const [songProgress, setSongProgress] = useState<SongSyncProgressEvent | null>(null);
   const [lastSyncResult, setLastSyncResult] = useState<{
     readonly summary: SyncMergeSummary;
@@ -374,6 +375,13 @@ export function DeviceSyncCard({
     } finally {
       setBusyAction(null);
     }
+  };
+
+  const handleConfirmRemoveSyncedSong = async () => {
+    if (!pendingDeleteSong) return;
+    const target = pendingDeleteSong;
+    setPendingDeleteSong(null);
+    await handleRemoveSyncedSong(target);
   };
 
   const handleSyncAllSongs = async () => {
@@ -704,7 +712,7 @@ export function DeviceSyncCard({
                                 icon="delete_outline"
                                 disabled={busyAction !== null}
                                 aria-label={t('sync.removeSong', { name: song.title })}
-                                onClick={() => void handleRemoveSyncedSong(song)}
+                                onClick={() => setPendingDeleteSong(song)}
                               />
                             </div>
                           ) : (
@@ -814,6 +822,30 @@ export function DeviceSyncCard({
           {error}
         </p>
       )}
+
+      <ModalDialog
+        open={Boolean(pendingDeleteSong)}
+        title={t('songs.removePhone')}
+        onClose={() => setPendingDeleteSong(null)}
+        footer={
+          <>
+            <Button variant="secondary" autoFocus onClick={() => setPendingDeleteSong(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={busyAction !== null}
+              onClick={() => void handleConfirmRemoveSyncedSong()}
+            >
+              {t('common.delete')}
+            </Button>
+          </>
+        }
+      >
+        <p className={styles.subtitle}>
+          {t('songs.removeLocal', { title: pendingDeleteSong?.title ?? '' })}
+        </p>
+      </ModalDialog>
     </>
   );
 

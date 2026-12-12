@@ -123,6 +123,7 @@ export function RhythmSyncMonitor({
   const [judgments, setJudgments] = useState<HitJudgment[]>([]);
   const [lastJudgment, setLastJudgment] = useState<HitJudgment | null>(null);
   const [justLogged, setJustLogged] = useState(false);
+  const justLoggedTimerRef = useRef<number | null>(null);
   const [calibrating, setCalibrating] = useState(false);
   const [calibrationCount, setCalibrationCount] = useState(0);
   const calibrationOffsetsRef = useRef<number[]>([]);
@@ -187,6 +188,13 @@ export function RhythmSyncMonitor({
 
   // Mount persistent MetronomeEngine & audio-clock scheduler
   useEffect(() => {
+    const slotTimers = new Set<number>();
+    const clearSlotTimers = () => {
+      for (const tid of slotTimers) {
+        window.clearTimeout(tid);
+      }
+      slotTimers.clear();
+    };
     const engine = new MetronomeEngine({
       tempo: bpm,
       beatsPerBar: 4,
@@ -244,18 +252,22 @@ export function RhythmSyncMonitor({
       }
 
       const delayMs = Math.max(0, (step.audioTime - engine.getCurrentAudioTime()) * 1000);
-      window.setTimeout(() => {
+      const tid = window.setTimeout(() => {
+        slotTimers.delete(tid);
         if (!engine.isPlaying) return;
         setActiveSlot(slotInBar);
         if (slotInBar === 0) {
           setSlotGrades({});
         }
       }, delayMs);
+      slotTimers.add(tid);
     };
+    engine.onStop = clearSlotTimers;
 
     metronomeRef.current = engine;
     return () => {
       engine.stop();
+      clearSlotTimers();
       metronomeRef.current = null;
       rhythmInput.disconnect();
     };
@@ -462,12 +474,27 @@ export function RhythmSyncMonitor({
     updateBpm(fresh.currentValue);
   }, [updateBpm]);
 
+  useEffect(() => {
+    return () => {
+      if (justLoggedTimerRef.current !== null) {
+        window.clearTimeout(justLoggedTimerRef.current);
+        justLoggedTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleLogBpm = () => {
     const note = `${pattern.title} sync (${stats.onGridPercent}% on-grid)`;
     logBpm(bpmId, bpm, pattern.subdivision,
       bpmId === pattern.linkedExerciseId ? note : `${definition?.title} · ${note}`);
     setJustLogged(true);
-    window.setTimeout(() => setJustLogged(false), 1600);
+    if (justLoggedTimerRef.current !== null) {
+      window.clearTimeout(justLoggedTimerRef.current);
+    }
+    justLoggedTimerRef.current = window.setTimeout(() => {
+      justLoggedTimerRef.current = null;
+      setJustLogged(false);
+    }, 1600);
   };
 
   const stats = computeTimingStats(judgments);

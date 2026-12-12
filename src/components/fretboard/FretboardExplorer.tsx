@@ -372,7 +372,7 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
         leftHanded={leftHanded}
       />
 
-      <div className={styles.tierLegend} aria-label={t('explorer.chordTones')}>
+      <div className={styles.tierLegend} role="group" aria-label={t('explorer.chordTones')}>
         <span className={styles.legendItem}>
           <span className={`${styles.legendDot} ${styles.legendRoot}`} aria-hidden="true" />
           <span>1</span>

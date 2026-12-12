@@ -50,6 +50,7 @@ export function MobileLoopSheet({
           <div className={styles.countInGroup}>
             <button
               type="button"
+              aria-pressed={loopEnabled}
               className={`${styles.sheetPill} ${loopEnabled ? styles.sheetPillActive : ''}`}
               onClick={onToggleEnabled}
             >

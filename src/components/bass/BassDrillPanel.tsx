@@ -815,7 +815,7 @@ export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDril
 
         {/* Short drills (<= 12 steps): compact single row; long neck drills: focused 5-cue teleprompter */}
         {useTeleprompter ? (
-          <div className={styles.teleprompter} aria-label="Target note sequence">
+          <div className={styles.teleprompter} role="group" aria-label="Target note sequence">
             <div className={styles.teleprompterMeta}>
               <span className="mono-tabular">
                 {t('bass.drill.stepCounter', {
@@ -897,7 +897,7 @@ export function BassDrillPanel({ mode, settings, bpm, workoutContext }: BassDril
             </div>
           </div>
         ) : (
-          <div className={styles.sequenceRow} aria-label="Target note sequence">
+          <div className={styles.sequenceRow} role="group" aria-label="Target note sequence">
             {targets.map((target, idx) => {
               const isCurrent = idx === cursor || idx === previewIndex;
               const isDone = completedIndices.includes(idx);

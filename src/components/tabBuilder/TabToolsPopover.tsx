@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import type { RoadmapMarker, TabBar, TabColumn, TripletFeel } from '../../domain/tabModel';
 import { KEY_SIGNATURES } from '../../domain/tabGp8Ops';
 import { positionFloatingPopoverFallback } from './positionPopoverFallback';
@@ -84,6 +85,7 @@ export function TabToolsPopover({
   const anchorName = `--${popId}-anchor`;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef: popRef, triggerRef, kind: 'dialog' });
 
   const [transposeMode, setTransposeMode] = useState<'chromatic' | 'diatonic'>('chromatic');
   const [chordDraft, setChordDraft] = useState<string | null>(null);
@@ -116,6 +118,7 @@ export function TabToolsPopover({
         style={{ anchorName } as React.CSSProperties}
         aria-haspopup="dialog"
         aria-controls={popId}
+        aria-expanded={isOpen}
         onClick={toggleOpen}
         title="Bar structure, roadmaps, chords, capo, Bar Arranger, and transposition tools"
       >
@@ -128,10 +131,11 @@ export function TabToolsPopover({
       <div
         ref={popRef}
         id={popId}
+        role={isOpen ? 'dialog' : undefined}
         popover="auto"
         className={`${styles.gpPopoverPanel} ${styles.gpPopoverPanelWide}`}
         style={{ positionAnchor: anchorName } as React.CSSProperties}
-        aria-label="Bar and score tools"
+        aria-label={isOpen ? 'Bar and score tools' : undefined}
       >
         {/* Bar Structure & Navigation */}
         <div className={styles.gpPopSection}>
@@ -292,6 +296,7 @@ export function TabToolsPopover({
             <input
               type="text"
               className={styles.gpTextInput}
+              aria-label="Chord symbol"
               placeholder="Chord (e.g. Em7)"
               value={displayedChord}
               onChange={(e) => setChordDraft(e.target.value)}
@@ -326,6 +331,7 @@ export function TabToolsPopover({
             <input
               type="text"
               className={styles.gpTextInput}
+              aria-label="Beat annotation"
               placeholder="Beat annotation (e.g. Clean, Solo)"
               value={displayedAnnotation}
               onChange={(e) => setAnnotationDraft(e.target.value)}
@@ -346,6 +352,7 @@ export function TabToolsPopover({
             <input
               type="text"
               className={styles.gpTextInput}
+              aria-label="Lyric syllable"
               placeholder="Lyric syllable"
               value={displayedLyric}
               onChange={(e) => setLyricDraft(e.target.value)}

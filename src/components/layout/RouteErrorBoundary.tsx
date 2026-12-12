@@ -7,6 +7,8 @@ import styles from './RouteErrorBoundary.module.css';
 interface RouteErrorBoundaryProps {
   /** Current route path; navigating to another tab automatically clears the error state. */
   resetKey: string;
+  /** Wraps the fallback in `<main>` when rendered outside `AppShell` (defaults to `true`). */
+  includeMainLandmark?: boolean;
   children: ReactNode;
 }
 
@@ -51,7 +53,8 @@ export class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, Route
     }
 
     const t = this.context?.t ?? ((key: TranslationKey) => en[key]);
-    return (
+    const useMain = this.props.includeMainLandmark !== false;
+    const content = (
       <div className={styles.wrap} role="alert">
         <Card className={styles.card}>
           <div className={styles.iconRow}>
@@ -59,7 +62,7 @@ export class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, Route
               warning
             </span>
             <div>
-              <h2 className={styles.title}>{t('ui.loadFailed')}</h2>
+              <h1 className={styles.title}>{t('ui.loadFailed')}</h1>
               <p className={styles.subtitle}>{t('ui.retryHelp')}</p>
             </div>
           </div>
@@ -77,5 +80,6 @@ export class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, Route
         </Card>
       </div>
     );
+    return useMain ? <main id="main-content">{content}</main> : content;
   }
 }

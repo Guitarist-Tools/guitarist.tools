@@ -2,6 +2,7 @@ import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
+import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { deriveAudioInputConfig } from '../../domain/dspConfig';
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
@@ -106,6 +107,8 @@ export function NativeCoreAudioSync({
   const isPhone = useIsPhone();
   const thresholdSliderId = useId();
   const thresholdHintId = useId();
+  const endpointsLabelId = useId();
+  const radioNav = useRadioGroupKeyboard();
   const activeInstrument = data.workspaceMode?.instrument ?? 'guitar';
   const dspConfig = useMemo(
     () => deriveAudioInputConfig(activeInstrument, data.guitarTuning),
@@ -873,7 +876,7 @@ export function NativeCoreAudioSync({
 
         <RhythmSyncCanvas pattern={pattern} stateRef={canvasStateRef} isActive={isPlaying} />
 
-        <div className={styles.stepGrid} aria-label={t('rhythm.meterStep')}>
+        <div className={styles.stepGrid} role="group" aria-label={t('rhythm.meterStep')}>
           {Array.from({ length: SLOTS_PER_BAR }, (_, slot) => {
             const isTarget = isTargetSlot(pattern, slot);
             const isCurrent = isPlaying && activeSlot === slot;
@@ -968,17 +971,18 @@ export function NativeCoreAudioSync({
                   </label>
 
                   {hasAdvancedAudioDevices(devices) && (
-                    <label className={styles.inlineField}>
-                      <span>{t('rhythm.endpoints')}</span>
+                    <div className={styles.inlineField}>
+                      <span id={endpointsLabelId}>{t('rhythm.endpoints')}</span>
                       <Button
                         variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
                         size="sm"
                         aria-pressed={showAdvancedEndpoints}
+                        aria-describedby={endpointsLabelId}
                         onClick={() => setShowAdvancedEndpoints((v) => !v)}
                       >
                         {t(showAdvancedEndpoints ? 'rhythm.allAlsa' : 'rhythm.filtered')}
                       </Button>
-                    </label>
+                    </div>
                   )}
                 </>
               )}
@@ -1023,7 +1027,7 @@ export function NativeCoreAudioSync({
                 />
               </div>
 
-              <div className={styles.channelMeters} aria-label={t('rhythm.levels')}>
+              <div className={styles.channelMeters} role="group" aria-label={t('rhythm.levels')}>
                 {[1, 2, 3, 4].map((n, idx) => (
                   <div key={n} className={styles.chMeterItem}>
                     <span className="mono-tabular">{t('rig.live.channel', { n })}</span>
@@ -1072,22 +1076,31 @@ export function NativeCoreAudioSync({
               <h3 className={styles.cardHeading}>{t('rhythm.hwMetronomeLock')}</h3>
               <p className={styles.cardHint}>{t('rhythm.clockHint')}</p>
             </div>
-            <div className={styles.soundChips} role="radiogroup" aria-label={t('tools.metronome')}>
-              {SOUNDS.map((s) => (
-                <button
-                  key={s.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={data.metronomeSound === s.value}
-                  className={`${styles.soundChip} ${data.metronomeSound === s.value ? styles.soundChipActive : ''}`}
-                  onClick={() => {
-                    setMetronomeSound(s.value);
-                    void updateNativeAudioParams({ soundType: s.value });
-                  }}
-                >
-                  {t(s.labelKey)}
-                </button>
-              ))}
+            <div
+              className={styles.soundChips}
+              role="radiogroup"
+              aria-label={t('tools.metronome')}
+              onKeyDown={radioNav.onKeyDown}
+            >
+              {SOUNDS.map((s, idx) => {
+                const checked = data.metronomeSound === s.value;
+                return (
+                  <button
+                    key={s.value}
+                    type="button"
+                    role="radio"
+                    tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === data.metronomeSound))}
+                    aria-checked={checked}
+                    className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
+                    onClick={() => {
+                      setMetronomeSound(s.value);
+                      void updateNativeAudioParams({ soundType: s.value });
+                    }}
+                  >
+                    {t(s.labelKey)}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1136,33 +1149,51 @@ export function NativeCoreAudioSync({
 
               <div className={styles.calibrateRow}>
                 <span className={styles.calHint}>{t('rhythm.clickSubdivision')}</span>
-                <div className={styles.soundChips} role="radiogroup" aria-label={t('rhythm.clickSubdivision')}>
-                  {CLICK_SUBDIVISIONS.map((sub) => (
-                    <button
-                      key={sub.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={clickSubdivision === sub.value}
-                      title={sub.title}
-                      className={`${styles.soundChip} ${clickSubdivision === sub.value ? styles.soundChipActive : ''}`}
-                      onClick={() => handleClickSubdivisionChange(sub.value)}
-                    >
-                      {sub.label}
-                    </button>
-                  ))}
+                <div
+                  className={styles.soundChips}
+                  role="radiogroup"
+                  aria-label={t('rhythm.clickSubdivision')}
+                  onKeyDown={radioNav.onKeyDown}
+                >
+                  {CLICK_SUBDIVISIONS.map((sub, idx) => {
+                    const checked = clickSubdivision === sub.value;
+                    return (
+                      <button
+                        key={sub.value}
+                        type="button"
+                        role="radio"
+                        tabIndex={radioNav.getTabIndex(checked, idx, CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
+                        aria-checked={checked}
+                        title={sub.title}
+                        className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
+                        onClick={() => handleClickSubdivisionChange(sub.value)}
+                      >
+                        {sub.label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               <div className={styles.calibrateRow}>
                 <span className={styles.calHint}>{t('rhythm.playCycle')}</span>
-                <div className={styles.soundChips} role="radiogroup" aria-label={t('rhythm.playCycle')}>
-                  {BAR_CYCLE_PRESETS.map((preset) => {
+                <div
+                  className={styles.soundChips}
+                  role="radiogroup"
+                  aria-label={t('rhythm.playCycle')}
+                  onKeyDown={radioNav.onKeyDown}
+                >
+                  {BAR_CYCLE_PRESETS.map((preset, idx) => {
                     const isSelected = playBars === preset.playBars && restBars === preset.restBars;
+                    const hasCycleChecked = BAR_CYCLE_PRESETS.some(
+                      (p) => playBars === p.playBars && restBars === p.restBars,
+                    );
                     return (
                       <button
                         key={preset.label}
                         type="button"
                         role="radio"
+                        tabIndex={radioNav.getTabIndex(isSelected, idx, hasCycleChecked)}
                         aria-checked={isSelected}
                         className={`${styles.soundChip} ${isSelected ? styles.soundChipActive : ''}`}
                         onClick={() => handleCycleChange(preset.playBars, preset.restBars)}

@@ -31,6 +31,7 @@ export function MobileSpeedSheet({ open, playbackRate, onChangeRate, onClose }: 
               <button
                 key={rate}
                 type="button"
+                aria-pressed={active}
                 className={`${styles.sheetPill} ${active ? styles.sheetPillActive : ''}`}
                 onClick={() => onChangeRate(rate)}
               >
@@ -102,6 +103,7 @@ export function MobileClickSheet({
           <button
             type="button"
             disabled={!hasBeatMap}
+            aria-pressed={metronome.enabled}
             className={`${styles.sheetPill} ${metronome.enabled ? styles.sheetPillActive : ''}`}
             onClick={onToggleClick}
           >

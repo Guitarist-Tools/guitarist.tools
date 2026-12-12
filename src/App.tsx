@@ -48,7 +48,7 @@ export function App() {
           )}
           <ShortcutHelpProvider>
             <AppShell>
-              <RouteErrorBoundary resetKey={location.pathname}>
+              <RouteErrorBoundary resetKey={location.pathname} includeMainLandmark={false}>
                 <Suspense fallback={<div aria-busy="true" style={{ padding: 'var(--space-6)' }}>Loading…</div>}>
                   <Routes>
                     <Route path="/" element={<TodayPage />} />

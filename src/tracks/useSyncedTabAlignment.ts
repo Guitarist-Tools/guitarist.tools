@@ -77,11 +77,14 @@ export function useSyncedTabAlignment({
           force: false,
         });
         if (cancelled) return;
-        setSyncResult(result);
+        const validResult = result && Array.isArray(result.bars) ? result : null;
+        setSyncResult(validResult);
         setSyncedForSignature(targetSignature);
         setSyncError(null);
         setErrorForSignature(null);
-        onSyncCompleteRef.current?.(result, selectedTab);
+        if (validResult) {
+          onSyncCompleteRef.current?.(validResult, selectedTab);
+        }
       } catch (err: unknown) {
         if (cancelled) return;
         if (isUnsupportedSyncEndpointError(err)) {
@@ -121,9 +124,12 @@ export function useSyncedTabAlignment({
         force: true,
       });
       if (latestSignatureRef.current !== requestedSignature) return;
-      setSyncResult(result);
+      const validResult = result && Array.isArray(result.bars) ? result : null;
+      setSyncResult(validResult);
       setSyncedForSignature(requestedSignature);
-      onSyncCompleteRef.current?.(result, selectedTab);
+      if (validResult) {
+        onSyncCompleteRef.current?.(validResult, selectedTab);
+      }
     } catch (err: unknown) {
       if (latestSignatureRef.current !== requestedSignature) return;
       if (isUnsupportedSyncEndpointError(err)) {

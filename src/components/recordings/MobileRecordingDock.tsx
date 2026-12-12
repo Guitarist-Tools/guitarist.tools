@@ -39,7 +39,7 @@ export function MobileRecordingBanner({
         </span>
       </div>
 
-      <div className={styles.metersCol} aria-label="Guitar and mix headroom meters">
+      <div className={styles.metersCol} role="group" aria-label="Guitar and mix headroom meters">
         <div className={styles.miniMeter}>
           <span className={styles.miniLabel}>GTR</span>
           <div className={styles.miniTrack}>
@@ -58,8 +58,9 @@ export function MobileRecordingBanner({
       </div>
 
       {markerCount > 0 && (
-        <span className={`${styles.markerBadge} mono-tabular`} aria-label={`${markerCount} riff markers`}>
-          ⚑ {markerCount}
+        <span className={`${styles.markerBadge} mono-tabular`}>
+          <span aria-hidden="true">⚑ {markerCount}</span>
+          <span className="sr-only">{markerCount} riff markers</span>
         </span>
       )}
 
@@ -118,13 +119,13 @@ export function MobileRecordingDock({
         type="button"
         className={`${styles.sideBtn} ${armDiscardConfirm ? styles.sideBtnDangerArmed : ''}`}
         disabled={isStopping}
-        aria-label={armDiscardConfirm ? 'Confirm discard take' : 'Discard take'}
         onClick={handleDiscardClick}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           {armDiscardConfirm ? 'delete_forever' : 'close'}
         </span>
         <span>{armDiscardConfirm ? 'Confirm?' : 'Discard'}</span>
+        <span className="sr-only">{armDiscardConfirm ? ' Discard take' : ' take'}</span>
       </button>
 
       <div className={styles.centerCluster}>
@@ -132,24 +133,24 @@ export function MobileRecordingDock({
           type="button"
           className={styles.markBtn}
           disabled={isStopping}
-          aria-label="Mark riff timestamp"
           onClick={onMarkRiff}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             flag
           </span>
           <span className={styles.markLabel}>Mark</span>
+          <span className="sr-only"> riff timestamp</span>
         </button>
 
         <button
           type="button"
           className={styles.stopSaveBtn}
           disabled={isStopping}
-          aria-label="Stop and save recording"
           onClick={onStopAndSave}
         >
           <span className={styles.stopSquare} aria-hidden="true" />
           <span className={styles.stopText}>{isStopping ? 'Saving…' : 'Stop'}</span>
+          <span className="sr-only">{isStopping ? ' recording' : ' and save recording'}</span>
         </button>
       </div>
 
@@ -157,13 +158,13 @@ export function MobileRecordingDock({
         type="button"
         className={styles.sideBtn}
         disabled={isStopping}
-        aria-label="Retry take from start"
         onClick={onRetry}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           replay
         </span>
         <span>Retry</span>
+        <span className="sr-only"> take from start</span>
       </button>
     </div>
   );

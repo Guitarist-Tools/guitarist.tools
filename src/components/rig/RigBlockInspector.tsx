@@ -164,6 +164,7 @@ export function RigBlockInspector({
             variant={pedal.enabled ? 'primary' : 'secondary'}
             size="sm"
             icon="power_settings_new"
+            aria-pressed={pedal.enabled}
             className={styles.inspectorPowerBtn}
             onClick={() => onChangeBoard(togglePedalBypass(board, pedal.id))}
           >

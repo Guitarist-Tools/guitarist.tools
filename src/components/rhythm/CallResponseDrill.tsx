@@ -801,7 +801,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
             <h2 className={styles.stageTitle}>{pattern.name}</h2>
           </div>
 
-          <div className={styles.phaseStepper} aria-label={t('exercises.tab.callResponse')}>
+          <div className={styles.phaseStepper} role="group" aria-label={t('exercises.tab.callResponse')}>
             <span className={`${styles.phasePill} ${phase === 'count-in' ? styles.phasePillActive : ''}`}>
               {phase === 'count-in' ? `${countInBeat}/4` : t('callResp.phase.countIn')}
             </span>

@@ -1,4 +1,5 @@
 import { useId, useRef, type CSSProperties } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import { Button } from '../ui/Primitives';
 import styles from './TabBuilder.module.css';
 
@@ -22,7 +23,9 @@ export function TabExportMenu({
   const popoverId = `tab-export-${safeId}`;
   const anchorName = `--tab-export-anchor-${safeId}`;
   const btnWrapRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef, triggerRef, kind: 'menu' });
 
   const toggleMenu = () => {
     const pop = popoverRef.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
@@ -54,11 +57,13 @@ export function TabExportMenu({
       style={{ anchorName } as CSSProperties}
     >
       <Button
+        ref={triggerRef}
         variant="secondary"
         size="sm"
         icon="ios_share"
         aria-haspopup="menu"
         aria-controls={popoverId}
+        aria-expanded={isOpen}
         onClick={toggleMenu}
         title="Export tab as PDF, Guitar Pro / MusicXML, or ASCII"
       >

@@ -132,6 +132,7 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
         key={`${matchedJob.id}:${widget.sectionQuery ?? ''}:${widget.sectionRange ? `${widget.sectionRange.startTime}-${widget.sectionRange.endTime}` : ''}`}
         apiBaseUrl={apiBaseUrl}
         job={matchedJob}
+        headingLevel="h2"
         initialPlaybackRate={widget.playbackRate}
         initialSectionQuery={useSavedSection ? widget.sectionQuery : undefined}
         initialSectionRange={useSavedSection ? widget.sectionRange : undefined}

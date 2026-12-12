@@ -28,6 +28,7 @@ import {
 } from '../domain/routineWidgets';
 import { visibleTabLibrary } from '../domain/studyTab';
 import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
+import { getPreferredScrollBehavior } from '../utils/scrollBehavior';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
 import { useI18n } from '../i18n/useI18n';
@@ -389,7 +390,7 @@ export default function WorkoutsPage() {
     const details = libraryWrapRef.current?.querySelector('details');
     if (!details) return;
     details.open = true;
-    details.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    details.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
   };
 
   const activeTabIdx = visibleWorkouts.findIndex((w) => w.id === selectedWorkout?.id);

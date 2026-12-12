@@ -27,11 +27,24 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
   const tabsBaseId = useId();
   const speedSliderId = useId();
   const tabRefs = useRef<Partial<Record<MobileDrawerTab, HTMLButtonElement | null>>>({});
+  const speedBtnRef = useRef<HTMLButtonElement | null>(null);
+  const controlsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const openedFromSpeedRef = useRef(false);
   const speedPct = Math.max(25, Math.min(150, Math.round(props.speedRatio * 100)));
   const isSpeedModified = Math.abs(props.speedRatio - 1) > 0.005;
 
   const toggleTab = (tab: MobileDrawerTab) => {
+    openedFromSpeedRef.current = tab === 'playback';
     setOpenTab((prev) => (prev === tab ? null : tab));
+  };
+
+  const handleDrawerKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    setOpenTab(null);
+    const restoreBtn = openedFromSpeedRef.current ? speedBtnRef.current : controlsBtnRef.current;
+    restoreBtn?.focus({ preventScroll: true });
   };
 
   const handleTabListKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -65,7 +78,6 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
           type="button"
           className={`${styles.tbBtn} ${styles.tbBtnPrimary} ${styles.mobilePlayBtn}`}
           onClick={props.onTogglePlay}
-          aria-label={props.isPlaying ? t('common.pause') : t('common.play')}
         >
           <span
             className={`material-symbols-outlined ${styles.mobileIconFill}`}
@@ -104,6 +116,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
         </button>
 
         <button
+          ref={speedBtnRef}
           type="button"
           className={`${styles.tbBtn} ${styles.tbMono} ${styles.mobileCompactPill}`}
           aria-expanded={openTab === 'playback'}
@@ -115,11 +128,15 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
         </button>
 
         <button
+          ref={controlsBtnRef}
           type="button"
           className={`${styles.tbBtn} ${styles.mobileExpandBtn}`}
           aria-expanded={openTab !== null}
           aria-pressed={openTab !== null}
-          onClick={() => setOpenTab((prev) => (prev === null ? 'edit' : null))}
+          onClick={() => {
+            openedFromSpeedRef.current = false;
+            setOpenTab((prev) => (prev === null ? 'edit' : null));
+          }}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             {openTab !== null ? 'expand_less' : 'tune'}
@@ -129,7 +146,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
       </div>
 
       {openTab !== null && (
-        <div className={styles.mobileDrawer}>
+        <div className={styles.mobileDrawer} onKeyDown={handleDrawerKeyDown}>
           <div
             className={styles.mobileDrawerTabs}
             role="tablist"

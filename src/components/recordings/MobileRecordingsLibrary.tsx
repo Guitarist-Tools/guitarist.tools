@@ -260,15 +260,14 @@ export function MobileRecordingsLibrary({
         />
       </div>
 
-      <div className={styles.filterRow} role="tablist" aria-label="Filter recordings">
+      <div className={styles.filterRow} role="group" aria-label="Filter recordings">
         {FILTER_OPTIONS.map((opt) => {
           const active = filter === opt.id;
           return (
             <button
               key={opt.id}
               type="button"
-              role="tab"
-              aria-selected={active}
+              aria-pressed={active}
               className={`${styles.filterPill} ${active ? styles.filterPillActive : ''}`}
               onClick={() => setFilter(opt.id)}
             >
@@ -326,8 +325,9 @@ export function MobileRecordingsLibrary({
                     <div className={styles.takeTitleRow}>
                       <span className={styles.takeTitle}>{take.title}</span>
                       {take.starred && (
-                        <span className={styles.starMark} aria-label="Starred">
-                          ★
+                        <span className={styles.starMark}>
+                          <span aria-hidden="true">★</span>
+                          <span className="sr-only">Starred</span>
                         </span>
                       )}
                     </div>

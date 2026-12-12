@@ -129,6 +129,7 @@ interface StemMixerProps {
   readonly onContextMenuTrack?: (job: TrackJobRecord, x: number, y: number) => void;
   readonly onBeatMapDetected?: (jobId: string, beatMap: BeatMap) => void;
   readonly workoutContext?: WorkoutContext;
+  readonly headingLevel?: 'h1' | 'h2';
 }
 
 const FULL_VIEW_WINDOW: TimelineViewportWindow = { startRatio: 0, endRatio: 1, spanRatio: 1 };
@@ -162,6 +163,7 @@ export function StemMixer({
   onContextMenuTrack,
   onBeatMapDetected,
   workoutContext,
+  headingLevel = 'h1',
 }: StemMixerProps) {
   const { t } = useI18n();
   const isPhone = useIsPhone();
@@ -372,7 +374,7 @@ export function StemMixer({
 
   const songChapters = useMemo(() => {
     if (!selectedTab || durationHint <= 0) return [];
-    if (tabAlignment.activeSync && tabAlignment.activeSync.bars.length > 0) {
+    if (tabAlignment.activeSync && Array.isArray(tabAlignment.activeSync.bars) && tabAlignment.activeSync.bars.length > 0) {
       return extractSongChaptersFromTab(
         selectedTab.bars,
         tabAlignment.activeSync.bars,
@@ -2089,7 +2091,6 @@ export function StemMixer({
           autoBalanceEnabled ? styles.autoBalanceBtnActive : ''
         } ${autoBalance.isAdjusting ? styles.autoBalanceBtnAdjusting : ''}`}
         aria-pressed={autoBalanceEnabled}
-        aria-label="Auto-Balance song and guitar"
         title={
           autoBalance.isAdjusting
             ? t('songs.adjustingLevel')
@@ -2101,6 +2102,7 @@ export function StemMixer({
           auto_fix_high
         </span>
         <span>Auto</span>
+        <span className="sr-only">-Balance song and guitar</span>
       </button>
     </div>
   );
@@ -2682,7 +2684,11 @@ export function StemMixer({
             size={isPhone ? 'sm' : 'lg'}
           />
           <div className={styles.mixerTitleBlock}>
-            <h1 className={styles.mixerTitle}>{displayMeta.title}</h1>
+            {headingLevel === 'h2' ? (
+              <h2 className={styles.mixerTitle}>{displayMeta.title}</h2>
+            ) : (
+              <h1 className={styles.mixerTitle}>{displayMeta.title}</h1>
+            )}
             {artistAlbumLine && <p className={styles.mixerArtist}>{artistAlbumLine}</p>}
             <div className={styles.mixerMeta}>
               {!isPhone && (

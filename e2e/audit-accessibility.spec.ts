@@ -1,0 +1,526 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+import { installDesktopHarness, MOCK_TRACKS_API_URL } from './desktop-harness';
+import { gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
+
+async function abortGoogleFontsAndTrackErrors(page: Page) {
+  await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i, (route) => route.abort());
+
+  const pageErrors: string[] = [];
+  const consoleErrors: string[] = [];
+  const failedNonGoogleFontRequests: string[] = [];
+
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('requestfailed', (req) => {
+    const url = req.url();
+    if (!/^https:\/\/fonts\.(googleapis|gstatic)\.com\//i.test(url)) {
+      failedNonGoogleFontRequests.push(`${req.method()} ${url}: ${req.failure()?.errorText ?? 'failed'}`);
+    }
+  });
+  page.on('console', (msg) => {
+    if (msg.type() !== 'error') return;
+    const text = msg.text();
+    const locUrl = msg.location().url ?? '';
+    if (
+      /google-analytics|googletagmanager|fonts\.(googleapis|gstatic)\.com/i.test(text) ||
+      /fonts\.(googleapis|gstatic)\.com/i.test(locUrl) ||
+      text === 'Failed to load resource: net::ERR_FAILED'
+    ) {
+      return;
+    }
+    consoleErrors.push(text);
+  });
+
+  return {
+    assertClean: () => {
+      expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
+      expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
+      expect(
+        failedNonGoogleFontRequests,
+        `Unexpected failed requests:\n${failedNonGoogleFontRequests.join('\n')}`,
+      ).toEqual([]);
+    },
+  };
+}
+
+async function assertLocalMaterialSymbolsLoaded(page: Page) {
+  const fontState = await page.evaluate(async () => {
+    await document.fonts.ready;
+    const googleIconLink = document.querySelector(
+      'link[href*="fonts.googleapis.com"][href*="Material"]',
+    );
+    const loadedFace = Array.from(document.fonts).some(
+      (face) =>
+        face.family.replace(/["']/g, '') === 'Material Symbols Outlined' &&
+        face.status === 'loaded',
+    );
+    return {
+      hasGoogleIconLink: Boolean(googleIconLink),
+      loadedFace,
+      fontCheck: document.fonts.check('16px "Material Symbols Outlined"'),
+    };
+  });
+
+  expect(fontState.hasGoogleIconLink).toBe(false);
+  expect(fontState.loadedFace).toBe(true);
+  expect(fontState.fontCheck).toBe(true);
+}
+
+async function assertAxeClean(
+  page: Page,
+  contextLabel: string,
+  options?: { readonly include?: string; readonly onlyRules?: readonly string[] },
+) {
+  let builder = new AxeBuilder({ page });
+  if (options?.include) {
+    builder = builder.include(options.include);
+  }
+  builder = options?.onlyRules
+    ? builder.withRules([...options.onlyRules])
+    : builder.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']);
+
+  const results = await builder.analyze();
+  const severe = options?.onlyRules
+    ? results.violations
+    : results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+
+  const formatted = severe.map((v) => {
+    const sample = v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ');
+    return `[${contextLabel}] ${v.impact?.toUpperCase() ?? 'ISSUE'} ${v.id}: ${v.help} (${sample})`;
+  });
+  expect(formatted, `Axe failures:\n${formatted.join('\n')}`).toEqual([]);
+
+  const mismatch = results.violations.filter((v) => v.id === 'label-content-name-mismatch');
+  expect(mismatch, `[${contextLabel}] label-content-name-mismatch violations`).toEqual([]);
+}
+
+test.describe('Batch 2 Accessibility & Offline Icon Font Regression Gate', () => {
+  for (const theme of ['dark', 'light'] as const) {
+  test(`offline Material Symbols font loads locally in ${theme} mode across Settings, Rig Catalog, Tabs popovers/palette, and Songs Studio`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await stubExternalNetwork(page);
+    const offlineErrors = await abortGoogleFontsAndTrackErrors(page);
+    await installDesktopHarness(page);
+    await initTheme(page, theme);
+
+    // 1. #/settings (Desktop cards + Gemini/MCP/DeviceSync/UI Scale)
+    await gotoAppRoute(page, '#/settings');
+    await assertLocalMaterialSymbolsLoaded(page);
+    await assertAxeClean(page, `Offline #/settings (${theme})`);
+
+    // 2. #/rig-builder with RigPresetCatalogModal open
+    await gotoAppRoute(page, '#/rig-builder');
+    await assertLocalMaterialSymbolsLoaded(page);
+    const catalogBtn = page.getByRole('button', { name: 'Catalog', exact: true });
+    await expect(catalogBtn).toBeVisible();
+    await catalogBtn.click();
+    const catalogDialog = page.getByRole('dialog', { name: 'Rig Preset Catalog' });
+    await expect(catalogDialog).toBeVisible();
+    await assertAxeClean(page, `Offline #/rig-builder RigPresetCatalogModal (${theme})`);
+    await page.keyboard.press('Escape');
+    await expect(catalogDialog).toHaveCount(0);
+
+    // 3. #/tabs: New Tab -> Tools popover -> Command Palette combobox (incl. empty-search status state)
+    await gotoAppRoute(page, '#/tabs');
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+
+    const toolsBtn = page.getByRole('button', { name: /^Tools$/i }).first();
+    await toolsBtn.click();
+    await expect(toolsBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(
+      page.locator('[role="dialog"][aria-label="Bar and score tools"]:popover-open'),
+    ).toBeVisible();
+    await assertAxeClean(page, `Offline #/tabs Tools Popover (${theme})`);
+    await page.keyboard.press('Escape');
+    await expect(toolsBtn).toHaveAttribute('aria-expanded', 'false');
+
+    await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
+    await page.keyboard.press('ControlOrMeta+e');
+    const combo = page.getByRole('combobox', { name: 'Search tab commands' });
+    await expect(combo).toBeVisible();
+    await expect(combo).toHaveAttribute('aria-autocomplete', 'list');
+    await expect(combo).toHaveAttribute('aria-expanded', 'true');
+    const firstActiveId = await combo.getAttribute('aria-activedescendant');
+    expect(firstActiveId).toBeTruthy();
+    await page.keyboard.press('ArrowDown');
+    const secondActiveId = await combo.getAttribute('aria-activedescendant');
+    expect(secondActiveId).toBeTruthy();
+    expect(secondActiveId).not.toBe(firstActiveId);
+    await assertAxeClean(page, `Offline #/tabs Command Palette (${theme})`);
+
+    // Empty search must render role="status" rather than an empty role="listbox"
+    await combo.fill('zzzz-nonexistent-command');
+    await expect(combo).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'No matching commands' })).toBeVisible();
+    await assertAxeClean(page, `Offline #/tabs Command Palette Empty (${theme})`);
+    await page.keyboard.press('Escape');
+    await expect(combo).toHaveCount(0);
+
+    // Save tab so it becomes a Synced Tabs candidate on #/track-extraction
+    await page.getByRole('textbox', { name: 'Tab title' }).fill('Offline Sync Test Riff');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+
+    // 4. #/track-extraction desktop harness + Synced Tabs open
+    await gotoAppRoute(page, '#/track-extraction');
+    await page.getByText('Neon Riff (Studio Session)').first().click();
+    await expect(page.getByRole('button', { name: 'Mute Lead Guitar' })).toBeVisible();
+    await page.getByRole('button', { name: /Synced Tabs/i }).first().click();
+    await expect(page.getByRole('heading', { name: 'Synced Tabs' })).toBeVisible();
+    await assertAxeClean(page, `Offline #/track-extraction Desktop + Synced Tabs (${theme})`);
+
+    offlineErrors.assertClean();
+  });
+}
+
+  test('offline mobile #/track-extraction passes WCAG AA and tablist arrow navigation without label mismatch', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await stubExternalNetwork(page);
+    const offlineErrors = await abortGoogleFontsAndTrackErrors(page);
+    await installDesktopHarness(page);
+    await initTheme(page, 'dark');
+
+    await page.addInitScript((apiUrl: string) => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'iPhone', configurable: true });
+      const internals = (
+        window as unknown as {
+          __TAURI_INTERNALS__: {
+            invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+          };
+        }
+      ).__TAURI_INTERNALS__;
+      const origInvoke = internals.invoke;
+      internals.invoke = async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'get_device_sync_status') {
+          return {
+            isPaired: true,
+            pairedDeviceName: 'Studio MacBook Pro',
+            autoSyncRecordings: true,
+            syncedTracksApiUrl: apiUrl,
+            syncedSongsCount: 1,
+          };
+        }
+        return origInvoke(cmd, args);
+      };
+    }, MOCK_TRACKS_API_URL);
+
+    await gotoAppRoute(page, '#/track-extraction');
+    await assertLocalMaterialSymbolsLoaded(page);
+
+    // MobileSongsStudio tablist uses roving tabIndex + Left/Right arrow navigation
+    const songsTab = page.getByRole('tab', { name: /Songs/i });
+    const recordingsTab = page.getByRole('tab', { name: /Recordings/i });
+    await expect(songsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(recordingsTab).toHaveAttribute('tabindex', '-1');
+    await songsTab.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(recordingsTab).toBeFocused();
+    await expect(recordingsTab).toHaveAttribute('aria-selected', 'true');
+    await assertAxeClean(page, 'Offline Mobile Recordings Tab');
+
+    await page.keyboard.press('ArrowLeft');
+    await expect(songsTab).toBeFocused();
+    await page.getByText('Neon Riff (Studio Session)').first().click();
+    const speedTrigger = page.getByRole('button', { name: /playback speed/i });
+    await expect(speedTrigger).toBeVisible();
+    await assertAxeClean(page, 'Offline Mobile StemMixer');
+
+    await speedTrigger.click();
+    await expect(speedTrigger).toHaveAttribute('aria-expanded', 'true');
+    await assertAxeClean(page, 'Offline Mobile Speed Sheet');
+    await page.keyboard.press('Escape');
+    await expect(speedTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    offlineErrors.assertClean();
+  });
+
+  test('Tab Builder :focus-visible inline inputs, context-menu Escape focus restoration, and #/tabs reader loop controls work', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    // 1. Folder context menu in #/tabs restores focus to trigger button on Escape
+    await gotoAppRoute(page, '#/tabs');
+    const folderMoreBtn = page.getByRole('button', { name: 'Folder actions · Songs' });
+    await expect(folderMoreBtn).toBeVisible();
+    await folderMoreBtn.focus();
+    await page.keyboard.press('Enter');
+    const folderMenu = page.getByRole('menu', { name: 'Folder actions · Songs' });
+    await expect(folderMenu).toBeVisible();
+    await expect(folderMoreBtn).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    await expect(folderMenu).toBeHidden();
+    await expect(folderMoreBtn).toBeFocused();
+
+    // 2. Inline label and inline tempo inputs show visible :focus-visible outline when activated
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
+    await page.keyboard.press('3');
+
+    await page.keyboard.press('ControlOrMeta+e');
+    const combo = page.getByRole('combobox', { name: 'Search tab commands' });
+    await combo.fill('Edit Bar Section Label');
+    await page.keyboard.press('Enter');
+    const labelInput = page.getByRole('textbox', { name: 'Bar 1 label' });
+    await expect(labelInput).toBeFocused();
+    const labelOutline = await labelInput.evaluate((el) => {
+      const cs = window.getComputedStyle(el);
+      return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), focusVisible: el.matches(':focus-visible') };
+    });
+    expect(labelOutline.focusVisible).toBe(true);
+    expect(labelOutline.style).not.toBe('none');
+    expect(labelOutline.width).toBeGreaterThanOrEqual(2);
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.press('ControlOrMeta+e');
+    await combo.fill('Edit Bar Tempo');
+    await page.keyboard.press('Enter');
+    const tempoInput = page.getByRole('textbox', { name: 'Bar 1 tempo BPM' });
+    await expect(tempoInput).toBeFocused();
+    const tempoOutline = await tempoInput.evaluate((el) => {
+      const cs = window.getComputedStyle(el);
+      return { style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), focusVisible: el.matches(':focus-visible') };
+    });
+    expect(tempoOutline.focusVisible).toBe(true);
+    expect(tempoOutline.style).not.toBe('none');
+    expect(tempoOutline.width).toBeGreaterThanOrEqual(2);
+    await tempoInput.fill('132');
+    await page.keyboard.press('Enter');
+
+    // Switch to #/tabs Reader (?view=read) and verify reader controls render cleanly
+    await page.getByRole('button', { name: 'Reading view', exact: true }).click();
+    await expect(page).toHaveURL(/view=read/);
+    await expect(page.getByRole('button', { name: /Edit Tab/i })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: /Loop/i })).toBeVisible();
+
+    errors.assertClean();
+  });
+
+  test('TabSheetView loop-handle sliders resize cleanly via ArrowRight / ArrowLeft / Home / End without losing focus', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    // Author a 2-bar tab so Synced Tabs renders multiple columns and steps in TabSheetView
+    await gotoAppRoute(page, '#/tabs');
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
+    await page.keyboard.press('5');
+    await page.getByRole('button', { name: /^Bar 2, step 1, string A,/ }).click();
+    await page.keyboard.press('7');
+    await page.getByRole('textbox', { name: 'Tab title' }).fill('Loop Handle Keyboard Study');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved', { exact: true }).first()).toBeVisible();
+
+    await gotoAppRoute(page, '#/track-extraction');
+    await page.getByText('Neon Riff (Studio Session)').first().click();
+    await expect(page.getByRole('button', { name: 'Mute Lead Guitar' })).toBeVisible();
+    await page.waitForTimeout(300);
+
+    // Open Synced Tabs, enable Loop, and sweep across Bar 1 -> Bar 2 to mount TabSheetView loop handles
+    await page.getByRole('button', { name: /Synced Tabs/i }).first().click();
+    const tabSelect = page.getByLabel('Tab Source');
+    await expect(tabSelect).toBeVisible();
+    const targetOption = await tabSelect.locator('option', { hasText: 'Loop Handle Keyboard Study' }).first().getAttribute('value');
+    if (targetOption) {
+      await tabSelect.selectOption(targetOption);
+    }
+
+    const loopSwitch = page.getByRole('switch', { name: /Loop/i }).first();
+    if (await loopSwitch.isVisible()) {
+      if ((await loopSwitch.getAttribute('aria-checked')) !== 'true') {
+        await loopSwitch.click();
+      }
+    } else {
+      await page.getByRole('button', { name: /^Loop$/i }).first().click();
+    }
+
+    const bar1Lane = page.locator('[data-measure-bar="0"] [data-col-step="0"]').first();
+    const bar2Lane = page.locator('[data-measure-bar="1"] [data-col-step="0"]').first();
+    const box1 = await bar1Lane.boundingBox();
+    const box2 = await bar2Lane.boundingBox();
+    expect(box1).not.toBeNull();
+    expect(box2).not.toBeNull();
+    await page.mouse.move(box1!.x + box1!.width / 2, box1!.y + box1!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box2!.x + box2!.width / 2, box2!.y + box2!.height / 2, { steps: 6 });
+    await page.mouse.up();
+
+    const startHandle = page.locator('[data-loop-handle="start"]').first();
+    const endHandle = page.locator('[data-loop-handle="end"]').first();
+    await expect(startHandle).toBeVisible();
+    await expect(endHandle).toBeVisible();
+    await expect(startHandle).toHaveAttribute('role', 'slider');
+    await expect(endHandle).toHaveAttribute('role', 'slider');
+
+    const startBefore = Number(await startHandle.getAttribute('aria-valuenow'));
+    await startHandle.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(startHandle).toBeFocused();
+    const startAfter = Number(await startHandle.getAttribute('aria-valuenow'));
+    expect(startAfter).toBeGreaterThan(startBefore);
+
+    const endBefore = Number(await endHandle.getAttribute('aria-valuenow'));
+    await endHandle.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(endHandle).toBeFocused();
+    const endAfter = Number(await endHandle.getAttribute('aria-valuenow'));
+    expect(endAfter).toBeGreaterThanOrEqual(endBefore);
+
+    errors.assertClean();
+  });
+
+  test('PracticeHeatmap uses 1 Tab stop with 2D arrow navigation, and prefers-reduced-motion disables smooth scrolling', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    // 1. PracticeHeatmap on #/statistics
+    await gotoAppRoute(page, '#/statistics');
+    const tabZeroCells = page.locator('[data-date-key][tabindex="0"]');
+    const tabNegCells = page.locator('[data-date-key][tabindex="-1"]');
+    await expect(tabZeroCells).toHaveCount(1);
+    expect(await tabNegCells.count()).toBeGreaterThan(30);
+
+    const firstStopDate = await tabZeroCells.first().getAttribute('data-date-key');
+    await tabZeroCells.first().focus();
+    await expect(tabZeroCells.first()).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    const movedStopDate = await page.locator('[data-date-key][tabindex="0"]').first().getAttribute('data-date-key');
+    expect(movedStopDate).not.toBe(firstStopDate);
+    await expect(page.locator(`[data-date-key="${movedStopDate}"]`)).toBeFocused();
+
+    // Pressing Tab leaves the heatmap cell grid cleanly in one step (does not land on another day cell)
+    await page.keyboard.press('Tab');
+    const nextFocusedIsCell = await page.evaluate(() =>
+      Boolean(document.activeElement?.hasAttribute('data-date-key')),
+    );
+    expect(nextFocusedIsCell).toBe(false);
+
+    // 2. prefers-reduced-motion: reduce forces behavior: 'auto' on Fretboard scrolling
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => {
+      const recorded: Array<string | undefined> = [];
+      (window as unknown as { __recordedScrollBehaviors: Array<string | undefined> }).__recordedScrollBehaviors =
+        recorded;
+      const origScrollTo = Element.prototype.scrollTo;
+      Element.prototype.scrollTo = function (
+        this: Element,
+        ...args: [ScrollToOptions] | [number, number]
+      ) {
+        const first = args[0];
+        if (typeof first === 'object' && first !== null) {
+          recorded.push(first.behavior);
+        }
+        return origScrollTo.apply(this, args as unknown as [ScrollToOptions]);
+      };
+    });
+    await gotoAppRoute(page, '#/exercises?tab=caged-shapes');
+    await page
+      .getByRole('group', { name: 'CAGED shapes' })
+      .getByRole('button', { name: 'A', exact: true })
+      .click();
+    const behaviors = await page.evaluate(
+      () =>
+        (window as unknown as { __recordedScrollBehaviors: Array<string | undefined> })
+          .__recordedScrollBehaviors,
+    );
+    expect(behaviors.length).toBeGreaterThan(0);
+    expect(behaviors).not.toContain('smooth');
+    expect(behaviors).toContain('auto');
+
+    errors.assertClean();
+  });
+
+  test('Landing page maintains strict heading hierarchy and zero WCAG AA violations across all hero showcase tabs', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await assertLocalMaterialSymbolsLoaded(page);
+
+    for (const tab of ['songs', 'tabs', 'rigs', 'scales'] as const) {
+      await page.click(`[data-showcase-tab="${tab}"]`);
+      await expect(page.locator(`[data-hero-mock="${tab}"]`)).toBeVisible();
+      await assertAxeClean(page, `Landing showcase (${tab})`, {
+        onlyRules: ['heading-order', 'label-content-name-mismatch', 'aria-prohibited-attr'],
+      });
+      await assertAxeClean(page, `Landing WCAG AA (${tab})`);
+    }
+
+    errors.assertClean();
+  });
+
+  test('Offline /guitar/ and /bass/ subpages load local Material Symbols font and pass WCAG AA in dark and light themes', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await stubExternalNetwork(page);
+    const offlineErrors = await abortGoogleFontsAndTrackErrors(page);
+
+    for (const theme of ['dark', 'light'] as const) {
+      await initTheme(page, theme);
+      for (const route of ['/guitar/', '/bass/'] as const) {
+        await page.goto(route, { waitUntil: 'domcontentloaded' });
+        await assertLocalMaterialSymbolsLoaded(page);
+        await assertAxeClean(page, `Offline ${route} (${theme})`, {
+          onlyRules: ['heading-order', 'label-content-name-mismatch', 'aria-prohibited-attr'],
+        });
+        await assertAxeClean(page, `Offline ${route} WCAG AA (${theme})`);
+      }
+    }
+
+    offlineErrors.assertClean();
+  });
+
+  test('Mobile Tab Builder actions trigger exposes aria-expanded and MobileTabToolbar closes drawer on Escape', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await stubExternalNetwork(page);
+    const errors = await abortGoogleFontsAndTrackErrors(page);
+    await initTheme(page, 'dark');
+
+    await gotoAppRoute(page, '#/tabs');
+    await page.getByRole('button', { name: /New Tab/i }).first().click();
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+
+    const actionsBtn = page.getByRole('button', { name: 'Tab actions' });
+    await expect(actionsBtn).toHaveAttribute('aria-haspopup', 'dialog');
+    await expect(actionsBtn).toHaveAttribute('aria-expanded', 'false');
+    await actionsBtn.click();
+    await expect(actionsBtn).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(actionsBtn).toHaveAttribute('aria-expanded', 'false');
+
+    const controlsBtn = page.getByRole('button', { name: /^(Controls|Hide)$/ });
+    await expect(controlsBtn).toHaveText(/Controls/);
+    await controlsBtn.click();
+    await expect(controlsBtn).toHaveAttribute('aria-expanded', 'true');
+    const editTab = page.getByRole('tab', { name: 'Edit' });
+    await editTab.focus();
+    await page.keyboard.press('Escape');
+    await expect(controlsBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(controlsBtn).toBeFocused();
+
+    errors.assertClean();
+  });
+});

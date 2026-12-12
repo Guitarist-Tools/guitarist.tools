@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { formatLoggedDuration } from '../../domain/routineStats';
 import type { HeatmapDayCell } from '../../domain/statisticsAnalytics';
 import { Button, Card } from '../ui/Primitives';
@@ -35,6 +35,7 @@ export function PracticeHeatmap({
 }: PracticeHeatmapProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const cellRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -76,6 +77,61 @@ export function PracticeHeatmap({
     return cells[cells.length - 1] ?? null;
   }, [cells, selectedKey, todayStartMs]);
 
+  const pastCells = useMemo(
+    () => cells.filter((cell) => cell.dateMs <= todayStartMs),
+    [cells, todayStartMs],
+  );
+  const fallbackKey =
+    activeCell && activeCell.dateMs <= todayStartMs
+      ? activeCell.dateKey
+      : (pastCells[pastCells.length - 1]?.dateKey ?? null);
+
+  const handleGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (
+      !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) ||
+      pastCells.length === 0
+    ) {
+      return;
+    }
+    const targetBtn = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('button');
+    const curKey = targetBtn?.dataset.dateKey ?? fallbackKey;
+    const currentIdx = pastCells.findIndex((c) => c.dateKey === curKey);
+    if (currentIdx < 0) return;
+
+    const last = pastCells.length - 1;
+    let nextIdx: number;
+    switch (event.key) {
+      case 'ArrowLeft':
+        nextIdx = Math.max(0, currentIdx - 7);
+        break;
+      case 'ArrowRight':
+        nextIdx = Math.min(last, currentIdx + 7);
+        break;
+      case 'ArrowUp':
+        nextIdx = Math.max(0, currentIdx - 1);
+        break;
+      case 'ArrowDown':
+        nextIdx = Math.min(last, currentIdx + 1);
+        break;
+      case 'Home':
+        nextIdx = 0;
+        break;
+      case 'End':
+        nextIdx = last;
+        break;
+      default:
+        return;
+    }
+
+    const nextCell = pastCells[nextIdx];
+    if (!nextCell) return;
+    event.preventDefault();
+    setSelectedKey(nextCell.dateKey);
+    const nextBtn = cellRefs.current.get(nextCell.dateKey);
+    nextBtn?.focus({ preventScroll: true });
+    nextBtn?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
+
   return (
     <Card className={styles.card}>
       <div className={styles.header}>
@@ -96,9 +152,15 @@ export function PracticeHeatmap({
             <span key={idx}>{lbl}</span>
           ))}
         </div>
-        <div ref={scrollerRef} className={styles.gridScroller} tabIndex={0} role="region" aria-label={title}>
+        <div
+          ref={scrollerRef}
+          className={styles.gridScroller}
+          tabIndex={pastCells.length === 0 ? 0 : undefined}
+          role="region"
+          aria-label={title}
+        >
           <div className={styles.gridWrap}>
-            <div className={styles.weeksGrid}>
+            <div className={styles.weeksGrid} onKeyDown={handleGridKeyDown}>
               {cells.map((cell) => {
                 if (cell.dateMs > todayStartMs) {
                   return (
@@ -113,10 +175,17 @@ export function PracticeHeatmap({
                 const durText =
                   cell.durationSec > 0 ? formatLoggedDuration(cell.durationSec) : noPracticeLabel;
                 const isSelected = activeCell?.dateKey === cell.dateKey;
+                const isTabStop = cell.dateKey === fallbackKey;
                 return (
                   <button
                     key={cell.dateKey}
+                    ref={(el) => {
+                      if (el) cellRefs.current.set(cell.dateKey, el);
+                      else cellRefs.current.delete(cell.dateKey);
+                    }}
+                    data-date-key={cell.dateKey}
                     type="button"
+                    tabIndex={isTabStop ? 0 : -1}
                     className={`${styles.cell} ${LEVEL_CLASSES[cell.level]} ${isSelected ? styles.cellSelected : ''}`}
                     title={`${formattedDate}: ${durText}${cell.runCount > 0 ? ` (${cell.runCount})` : ''}`}
                     aria-label={`${formattedDate}: ${durText}`}

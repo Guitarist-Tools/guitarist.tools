@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RHYTHM_BUFFER_OPTIONS } from '../../audio/nativeBufferDefaults';
 import type { HalLatencyReport, LoopbackTestResult } from '../../audio/nativeRhythmBridge';
+import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { useI18n } from '../../i18n/useI18n';
 import { Badge, Button, Card } from '../ui/Primitives';
 import styles from './LatencyTestBench.module.css';
@@ -47,6 +48,8 @@ export function LatencyTestBench({
   const [loopbackResult, setLoopbackResult] = useState<LoopbackTestResult | null>(null);
   const [loopbackError, setLoopbackError] = useState<string | null>(null);
 
+  const { getTabIndex: getRadioTabIndex, onKeyDown: onRadioGroupKeyDown } = useRadioGroupKeyboard();
+  const hasCheckedBuffer = BUFFER_OPTIONS.some((size) => size === bufferFrames);
   const isOpen = expanded || isClickVerifying || testingLoopback;
 
   const handleRunLoopback = async () => {
@@ -117,16 +120,23 @@ export function LatencyTestBench({
           <p className={styles.sub}>{t('rhythm.latencySetup')}</p>
         </div>
 
-        <div className={styles.bufferPicker} role="radiogroup" aria-label={t('rhythm.bufferSize')}>
-          {BUFFER_OPTIONS.map((size) => {
+        <div
+          className={styles.bufferPicker}
+          role="radiogroup"
+          aria-label={t('rhythm.bufferSize')}
+          onKeyDown={onRadioGroupKeyDown}
+        >
+          {BUFFER_OPTIONS.map((size, idx) => {
             const ms = ((size / (hal?.sampleRate ?? 48000)) * 1000).toFixed(2);
+            const isChecked = bufferFrames === size;
             return (
               <button
                 key={size}
                 type="button"
                 role="radio"
-                aria-checked={bufferFrames === size}
-                className={`${styles.bufBtn} ${bufferFrames === size ? styles.bufActive : ''}`}
+                aria-checked={isChecked}
+                tabIndex={getRadioTabIndex(isChecked, idx, hasCheckedBuffer)}
+                className={`${styles.bufBtn} ${isChecked ? styles.bufActive : ''}`}
                 onClick={() => onChangeBufferFrames(size)}
               >
                 <span className="mono-tabular">{size} smp</span>

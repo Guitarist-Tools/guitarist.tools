@@ -25,11 +25,6 @@ export function ExerciseMonitorControl({
         type="button"
         className={`${styles.toggleBtn} ${enabled ? styles.toggleBtnOn : ''}`}
         aria-pressed={enabled}
-        aria-label={
-          enabled
-            ? `Guitar headphone monitor on (${gainPct}%)`
-            : 'Enable guitar headphone monitor'
-        }
         title="Direct low-latency guitar passthrough to headphones (for interfaces like iRig USB without hardware monitoring)"
         onClick={() => onToggle(!enabled)}
       >
@@ -37,6 +32,9 @@ export function ExerciseMonitorControl({
           headphones
         </span>
         <span>{enabled ? 'Monitor On' : 'Monitor'}</span>
+        <span className="sr-only">
+          {enabled ? ` (${gainPct}% guitar headphone passthrough)` : ' guitar headphone passthrough'}
+        </span>
       </button>
 
       {enabled && (

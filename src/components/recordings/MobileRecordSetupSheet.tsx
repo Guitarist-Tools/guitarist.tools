@@ -1,3 +1,4 @@
+import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { MobileActionSheet } from '../ui/MobileActionSheet';
 import type { CaptureMode } from '../../recordings/mobileRecordingTypes';
 import styles from './MobileRecordSetupSheet.module.css';
@@ -53,6 +54,9 @@ export function MobileRecordSetupSheet({
   onOpenRigPicker,
   onStartRecording,
 }: MobileRecordSetupSheetProps) {
+  const radioNav = useRadioGroupKeyboard();
+  const hasCaptureChecked = CAPTURE_OPTIONS.some((opt) => opt.id === captureMode);
+  const hasCountInChecked = COUNT_IN_OPTIONS.some((opt) => opt.bars === countInBars);
   const peakPct = Math.round(Math.min(1, Math.max(0, inputPeak)) * 100);
   const balanceText =
     guitarGainDb > 0
@@ -66,14 +70,20 @@ export function MobileRecordSetupSheet({
       <div className={styles.sheetStack}>
         <div className={styles.fieldGroup}>
           <span className={styles.fieldLabel}>Capture Source</span>
-          <div className={styles.modeGrid} role="radiogroup" aria-label="Capture source">
-            {CAPTURE_OPTIONS.map((opt) => {
+          <div
+            className={styles.modeGrid}
+            role="radiogroup"
+            aria-label="Capture source"
+            onKeyDown={radioNav.onKeyDown}
+          >
+            {CAPTURE_OPTIONS.map((opt, idx) => {
               const active = captureMode === opt.id;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   role="radio"
+                  tabIndex={radioNav.getTabIndex(active, idx, hasCaptureChecked)}
                   aria-checked={active}
                   className={`${styles.modeCard} ${active ? styles.modeCardActive : ''}`}
                   onClick={() => onChangeCaptureMode(opt.id)}
@@ -102,7 +112,15 @@ export function MobileRecordSetupSheet({
               Change Rig
             </button>
           </div>
-          <div className={styles.meterRow} aria-label="Live input level">
+          <div
+            className={styles.meterRow}
+            role="meter"
+            aria-valuenow={peakPct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuetext={`${peakPct}%`}
+            aria-label="Live input level"
+          >
             <span className={styles.meterTag}>IN</span>
             <div className={styles.meterTrack}>
               <div
@@ -134,14 +152,20 @@ export function MobileRecordSetupSheet({
 
         <div className={styles.fieldGroup}>
           <span className={styles.fieldLabel}>Count-In</span>
-          <div className={styles.countInRow} role="radiogroup" aria-label="Count-in bars">
-            {COUNT_IN_OPTIONS.map((opt) => {
+          <div
+            className={styles.countInRow}
+            role="radiogroup"
+            aria-label="Count-in bars"
+            onKeyDown={radioNav.onKeyDown}
+          >
+            {COUNT_IN_OPTIONS.map((opt, idx) => {
               const active = countInBars === opt.bars;
               return (
                 <button
                   key={opt.bars}
                   type="button"
                   role="radio"
+                  tabIndex={radioNav.getTabIndex(active, idx, hasCountInChecked)}
                   aria-checked={active}
                   className={`${styles.countInPill} ${active ? styles.countInPillActive : ''}`}
                   onClick={() => onChangeCountInBars(opt.bars)}

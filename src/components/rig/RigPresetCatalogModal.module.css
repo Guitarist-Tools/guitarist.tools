@@ -117,12 +117,12 @@
   .filterChipActive {
     border-color: var(--accent-primary);
     background: var(--accent-soft);
-    color: var(--accent-primary);
+    color: var(--text-primary);
   }
 
   .filterCount {
     font-size: 0.68rem;
-    opacity: 0.8;
+    opacity: 1;
   }
 
   .resultsViewport {

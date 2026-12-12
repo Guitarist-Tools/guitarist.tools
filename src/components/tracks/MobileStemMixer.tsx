@@ -631,6 +631,7 @@ export function MobileStemMixer({
                   : 'Play-through rig: Bypass'
               }
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'rig'}
               onClick={() => setActiveSheet('rig')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
@@ -642,6 +643,7 @@ export function MobileStemMixer({
               className={styles.iconBtn}
               aria-label="Mix options"
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'more'}
               onClick={() => setActiveSheet('more')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
@@ -695,6 +697,7 @@ export function MobileStemMixer({
                   : 'Play-through rig: Bypass'
               }
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'rig'}
               onClick={() => setActiveSheet('rig')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
@@ -705,6 +708,7 @@ export function MobileStemMixer({
               className={`${styles.iconBtn} ${styles.landscapeActionBtn}`}
               aria-label="Mix options"
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'more'}
               onClick={() => setActiveSheet('more')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
@@ -771,6 +775,7 @@ export function MobileStemMixer({
             className={`${styles.loopTuneBtn} ${loop.loopRange && loop.loopEnabled ? styles.pinBtnSet : ''}`}
             aria-label="Adjust A-B loop"
             aria-haspopup="dialog"
+            aria-expanded={activeSheet === 'loop'}
             onClick={() => {
               loop.ensureLoopCreated();
               setActiveSheet('loop');
@@ -817,10 +822,12 @@ export function MobileStemMixer({
               type="button"
               className={`${styles.dockPill} ${audio.playbackRate !== 1 ? styles.dockPillActive : ''}`}
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'speed'}
               onClick={() => setActiveSheet('speed')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">speed</span>
               <span className="mono-tabular">{Math.round(audio.playbackRate * 100)}%</span>
+              <span className="sr-only"> playback speed</span>
             </button>
 
             <div className={styles.transportCenter}>
@@ -854,6 +861,7 @@ export function MobileStemMixer({
                   className={styles.recTriggerBtn}
                   aria-label="Record take"
                   aria-haspopup="dialog"
+                  aria-expanded={activeSheet === 'record-setup'}
                   disabled={audio.isLoading}
                   onClick={() => {
                     if (audio.isPlaying) audio.stop();
@@ -879,10 +887,14 @@ export function MobileStemMixer({
               type="button"
               className={`${styles.dockPill} ${metronome.enabled || countInBars > 0 ? styles.dockPillActive : ''}`}
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'click'}
               onClick={() => setActiveSheet('click')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">timer</span>
               <span>{metronome.enabled ? 'On' : 'Click'}</span>
+              <span className="sr-only">
+                {metronome.enabled ? ' metronome click' : ' metronome'}
+              </span>
             </button>
           </>
         )}

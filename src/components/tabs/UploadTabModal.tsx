@@ -482,8 +482,8 @@ export function UploadTabModal({
             type="file"
             name="tabPdf"
             accept={SUPPORTED_TAB_FILE_ACCEPT}
-            className="sr-only"
-            tabIndex={-1}
+            hidden
+            aria-label={t('tabs.uploadTab')}
             onChange={(e) => {
               acceptTabFile(e.target.files?.[0] ?? null);
               e.target.value = '';

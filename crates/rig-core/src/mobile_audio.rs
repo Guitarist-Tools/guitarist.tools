@@ -148,6 +148,45 @@ fn map_ios_ports(
     devices
 }
 
+/// Classifies whether an iOS input port represents a dedicated external USB/pro audio interface
+/// or known guitar amp modeler.
+pub fn is_ios_guitar_interface_port(port_type: &str, port_name: &str) -> bool {
+    is_ios_external_interface_port(port_type) || is_guitar_interface_or_modeler(port_name)
+}
+
+/// Chooses the best iOS `availableInputs` port index for `setPreferredInput`.
+///
+/// Priority:
+/// 1. Explicit `requested` match by `port_name` or `uid`.
+/// 2. Connected USB-C / Lightning audio interface or guitar amp modeler (even if `requested`
+///    pointed at a stale/unplugged device).
+/// 3. External wired headset input (e.g. analog 3.5 mm TRRS guitar adapter) over built-in mic.
+pub fn choose_ios_preferred_input_index(
+    ports: &[IosRoutePort],
+    requested: Option<&str>,
+) -> Option<usize> {
+    let requested_trimmed = requested.map(str::trim).filter(|s| !s.is_empty());
+
+    if let Some(req) = requested_trimmed
+        && let Some(idx) = ports
+            .iter()
+            .position(|p| p.port_name == req || p.uid == req)
+    {
+        return Some(idx);
+    }
+
+    if let Some(idx) = ports
+        .iter()
+        .position(|p| is_ios_guitar_interface_port(&p.port_type, &p.port_name))
+    {
+        return Some(idx);
+    }
+
+    ports
+        .iter()
+        .position(|p| p.port_type.to_ascii_lowercase().contains("headset"))
+}
+
 fn pick_ios_recommended(devices: &[CatalogAudioDevice]) -> Option<String> {
     devices
         .iter()
@@ -161,14 +200,14 @@ fn pick_ios_recommended(devices: &[CatalogAudioDevice]) -> Option<String> {
 mod ios_session {
     use objc2_avf_audio::{
         AVAudioSession, AVAudioSessionCategoryOptions, AVAudioSessionCategoryPlayAndRecord,
-        AVAudioSessionCategoryPlayback, AVAudioSessionModeDefault, AVAudioSessionModeMeasurement,
+        AVAudioSessionCategoryRecord, AVAudioSessionModeDefault, AVAudioSessionModeMeasurement,
         AVAudioSessionPortDescription,
     };
 
     use super::{
         AudioDeviceCatalog, IosRoutePort, MobileAudioSessionConfig, MobileSessionTelemetry,
-        build_ios_port_catalog, is_ios_external_interface_port, is_ios_headphones_output_port,
-        preferred_io_buffer_duration_secs, secs_to_frames,
+        build_ios_port_catalog, choose_ios_preferred_input_index, is_ios_guitar_interface_port,
+        is_ios_headphones_output_port, preferred_io_buffer_duration_secs, secs_to_frames,
     };
 
     fn port_to_descriptor(port: &AVAudioSessionPortDescription, is_active: bool) -> IosRoutePort {
@@ -190,21 +229,66 @@ mod ios_session {
         }
     }
 
-    pub fn configure_playback() -> Result<(), String> {
-        // SAFETY: `AVAudioSession::sharedInstance` and category setters are thread-safe AVFAudio APIs.
+    fn play_and_record_options() -> AVAudioSessionCategoryOptions {
+        // Include `DefaultToSpeaker` so speaker playback stays full-volume when no USB/headphones
+        // are attached, `AllowBluetoothA2DP` for wireless headphones, and `MixWithOthers` so
+        // native `cpal` streams and WKWebView Web Audio play simultaneously without interrupting
+        // each other's AudioContext.
+        AVAudioSessionCategoryOptions::DefaultToSpeaker
+            | AVAudioSessionCategoryOptions::AllowBluetoothA2DP
+            | AVAudioSessionCategoryOptions::MixWithOthers
+    }
+
+    /// Ensures the iOS audio session is in a record-capable category (`PlayAndRecord`) and active
+    /// without downgrading an already-running `PlayAndRecord` + `Measurement` session.
+    unsafe fn ensure_record_capable_session(session: &AVAudioSession) -> Result<(), String> {
+        // SAFETY: Reading `AVAudioSession.category` and setting category/active are thread-safe
+        // AVFAudio APIs.
         unsafe {
-            let session = AVAudioSession::sharedInstance();
-            let category = AVAudioSessionCategoryPlayback
-                .ok_or_else(|| "AVAudioSessionCategoryPlayback unavailable".to_string())?;
-            let mode = AVAudioSessionModeDefault
-                .ok_or_else(|| "AVAudioSessionModeDefault unavailable".to_string())?;
-            let options = AVAudioSessionCategoryOptions::MixWithOthers;
-            session
-                .setCategory_mode_options_error(category, mode, options)
-                .map_err(|e| format!("Failed to set iOS playback AVAudioSession: {e}"))?;
+            let current_category = session.category().to_string();
+            let play_and_record = AVAudioSessionCategoryPlayAndRecord
+                .ok_or_else(|| "AVAudioSessionCategoryPlayAndRecord unavailable".to_string())?;
+            let record_name = AVAudioSessionCategoryRecord.map(|c| c.to_string());
+            let already_record_capable = current_category == play_and_record.to_string()
+                || record_name.as_deref() == Some(current_category.as_str());
+
+            if !already_record_capable {
+                let mode = AVAudioSessionModeDefault
+                    .ok_or_else(|| "AVAudioSessionModeDefault unavailable".to_string())?;
+                if let Err(first_err) = session.setCategory_mode_options_error(
+                    play_and_record,
+                    mode,
+                    play_and_record_options(),
+                ) {
+                    let fallback_opts = AVAudioSessionCategoryOptions::DefaultToSpeaker
+                        | AVAudioSessionCategoryOptions::MixWithOthers;
+                    session
+                        .setCategory_mode_options_error(play_and_record, mode, fallback_opts)
+                        .map_err(|e| {
+                            format!(
+                                "Failed to set iOS PlayAndRecord AVAudioSession ({first_err}; fallback: {e})"
+                            )
+                        })?;
+                }
+            }
+
             session
                 .setActive_error(true)
-                .map_err(|e| format!("Failed to activate iOS playback AVAudioSession: {e}"))?;
+                .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
+            Ok(())
+        }
+    }
+
+    pub fn configure_playback() -> Result<(), String> {
+        // SAFETY: `AVAudioSession::sharedInstance` and category setters are thread-safe AVFAudio APIs.
+        // We configure `PlayAndRecord` (in `Default` mode, with `DefaultToSpeaker` + `MixWithOthers`)
+        // instead of output-only `Playback` so iOS enumerates plugged-in USB audio interfaces (like
+        // iRig USB / amp modelers) in `availableInputs()` immediately at launch while still playing
+        // Web Audio through the bottom speaker even when the mute switch is on.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            ensure_record_capable_session(&session)?;
+            select_preferred_input(&session, None);
             Ok(())
         }
     }
@@ -218,16 +302,27 @@ mod ios_session {
                 .ok_or_else(|| "AVAudioSessionCategoryPlayAndRecord unavailable".to_string())?;
             let mode = AVAudioSessionModeMeasurement
                 .ok_or_else(|| "AVAudioSessionModeMeasurement unavailable".to_string())?;
-            // Include `MixWithOthers` so native `cpal` streams (Live NAM Rig / Exercises) and
-            // WKWebView Web Audio (Song Stem Playback / Audition Riff) play simultaneously without
-            // interrupting each other's AudioContext.
-            let options = AVAudioSessionCategoryOptions::DefaultToSpeaker
-                | AVAudioSessionCategoryOptions::AllowBluetoothA2DP
-                | AVAudioSessionCategoryOptions::MixWithOthers;
 
+            if session
+                .setCategory_mode_options_error(category, mode, play_and_record_options())
+                .is_err()
+            {
+                let fallback_mode = AVAudioSessionModeDefault.unwrap_or(mode);
+                let fallback_opts = AVAudioSessionCategoryOptions::DefaultToSpeaker
+                    | AVAudioSessionCategoryOptions::MixWithOthers;
+                session
+                    .setCategory_mode_options_error(category, fallback_mode, fallback_opts)
+                    .map_err(|e| format!("Failed to set iOS AVAudioSession category/mode: {e}"))?;
+            }
+
+            // Activate BEFORE querying `availableInputs()` / calling `setPreferredInput:` — iOS
+            // only guarantees USB class-compliant audio inputs are populated once active in a
+            // record-capable category.
             session
-                .setCategory_mode_options_error(category, mode, options)
-                .map_err(|e| format!("Failed to set iOS AVAudioSession category/mode: {e}"))?;
+                .setActive_error(true)
+                .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
+
+            select_preferred_input(&session, cfg.preferred_input_name);
 
             let target_sr = f64::from(cfg.sample_rate.clamp(44_100, 96_000));
             let _ = session.setPreferredSampleRate_error(target_sr);
@@ -236,51 +331,24 @@ mod ios_session {
                 preferred_io_buffer_duration_secs(cfg.buffer_frames, cfg.sample_rate);
             let _ = session.setPreferredIOBufferDuration_error(target_duration);
 
-            select_preferred_input(&session, cfg.preferred_input_name);
-
-            session
-                .setActive_error(true)
-                .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
-
             Ok(read_telemetry(&session))
         }
     }
 
     unsafe fn select_preferred_input(session: &AVAudioSession, requested: Option<&str>) {
-        // SAFETY: Caller guarantees valid `AVAudioSession` reference.
+        // SAFETY: Caller guarantees valid, active, record-capable `AVAudioSession` reference.
         let Some(inputs) = (unsafe { session.availableInputs() }) else {
             return;
         };
-        let requested_trimmed = requested.map(str::trim).filter(|s| !s.is_empty());
-
-        let mut usb_candidate = None;
-        for port in inputs.iter() {
-            // SAFETY: Valid `AVAudioSessionPortDescription` element in `NSArray`.
-            let (name, uid, ptype) = unsafe {
-                (
-                    port.portName().to_string(),
-                    port.UID().to_string(),
-                    port.portType().to_string(),
-                )
-            };
-            if let Some(req) = requested_trimmed
-                && (name == req || uid == req)
-            {
-                // SAFETY: Setting preferred input to an element from `availableInputs()`.
-                let _ = unsafe { session.setPreferredInput_error(Some(&port)) };
-                return;
-            }
-            if usb_candidate.is_none() && is_ios_external_interface_port(&ptype) {
-                usb_candidate = Some(port);
-            }
-        }
-
-        // Auto-prioritize a connected USB-C / Lightning amp modeler or audio interface.
-        if requested_trimmed.is_none()
-            && let Some(usb_port) = usb_candidate
+        let descriptors: Vec<IosRoutePort> = inputs
+            .iter()
+            .map(|port| port_to_descriptor(&port, false))
+            .collect();
+        if let Some(target_idx) = choose_ios_preferred_input_index(&descriptors, requested)
+            && let Some(port) = inputs.iter().nth(target_idx)
         {
-            // SAFETY: Setting preferred input to a discovered USB audio port.
-            let _ = unsafe { session.setPreferredInput_error(Some(&usb_port)) };
+            // SAFETY: Setting preferred input to an element returned by `availableInputs()`.
+            let _ = unsafe { session.setPreferredInput_error(Some(&port)) };
         }
     }
 
@@ -288,6 +356,21 @@ mod ios_session {
         // SAFETY: Reading `AVAudioSession` available inputs and current route is thread-safe.
         unsafe {
             let session = AVAudioSession::sharedInstance();
+            // Ensure the session is in `PlayAndRecord` and active so `availableInputs()` includes
+            // USB-C / Lightning audio interfaces (in `Playback` category iOS hides USB inputs).
+            let _ = ensure_record_capable_session(&session);
+
+            // If a USB audio interface is plugged in and no external input is active yet (and the
+            // user hasn't explicitly pinned another input), route preferredInput to the USB device
+            // so the active route immediately reflects the connected interface.
+            let initial_route = session.currentRoute();
+            let already_on_interface = initial_route.inputs().iter().any(|p| {
+                is_ios_guitar_interface_port(&p.portType().to_string(), &p.portName().to_string())
+            });
+            if !already_on_interface && session.preferredInput().is_none() {
+                select_preferred_input(&session, None);
+            }
+
             let route = session.currentRoute();
             let active_inputs = route.inputs();
             let active_outputs = route.outputs();
@@ -346,11 +429,10 @@ mod ios_session {
             let (active_input_name, is_usb_audio) = first_in.map_or_else(
                 || ("iOS Audio Input".to_string(), false),
                 |p| {
+                    let pname = p.portName().to_string();
                     let ptype = p.portType().to_string();
-                    (
-                        p.portName().to_string(),
-                        is_ios_external_interface_port(&ptype),
-                    )
+                    let is_ext = is_ios_guitar_interface_port(&ptype, &pname);
+                    (pname, is_ext)
                 },
             );
             let (active_output_name, output_is_headphones) = first_out.map_or_else(
@@ -497,5 +579,66 @@ mod tests {
         assert!(is_ios_headphones_output_port("BluetoothA2DPOutput"));
         assert!(is_ios_headphones_output_port("USBAudio"));
         assert!(!is_ios_headphones_output_port("Speaker"));
+    }
+
+    #[test]
+    fn chooses_irig_usb_over_iphone_mic_even_when_requested_device_is_stale() {
+        let ports = vec![
+            IosRoutePort {
+                uid: "Built-In Microphone".to_string(),
+                port_name: "iPhone Microphone".to_string(),
+                port_type: "MicrophoneBuiltIn".to_string(),
+                channels: 1,
+                is_active: true,
+            },
+            IosRoutePort {
+                uid: "USB-IRIG-01".to_string(),
+                port_name: "iRig USB".to_string(),
+                port_type: "USBAudio".to_string(),
+                channels: 1,
+                is_active: false,
+            },
+        ];
+
+        // Auto-detect picks iRig USB over built-in iPhone Microphone.
+        assert_eq!(choose_ios_preferred_input_index(&ports, None), Some(1));
+        // Stale desktop device name still falls back to iRig USB instead of leaving iPhone Mic active.
+        assert_eq!(
+            choose_ios_preferred_input_index(&ports, Some("MacBook Pro Microphone")),
+            Some(1)
+        );
+        // Explicit user selection of iPhone Microphone is honored.
+        assert_eq!(
+            choose_ios_preferred_input_index(&ports, Some("iPhone Microphone")),
+            Some(0)
+        );
+        assert!(is_ios_guitar_interface_port("USBAudio", "iRig USB"));
+        assert!(is_ios_guitar_interface_port("UnknownPort", "iRig USB"));
+        assert!(!is_ios_guitar_interface_port(
+            "MicrophoneBuiltIn",
+            "iPhone Microphone"
+        ));
+    }
+
+    #[test]
+    fn prefers_wired_headset_adapter_when_no_usb_interface_present() {
+        let ports = vec![
+            IosRoutePort {
+                uid: "Built-In Microphone".to_string(),
+                port_name: "iPhone Microphone".to_string(),
+                port_type: "MicrophoneBuiltIn".to_string(),
+                channels: 1,
+                is_active: false,
+            },
+            IosRoutePort {
+                uid: "Headset-Mic".to_string(),
+                port_name: "Headset Microphone".to_string(),
+                port_type: "MicrophoneHeadset".to_string(),
+                channels: 1,
+                is_active: true,
+            },
+        ];
+
+        assert_eq!(choose_ios_preferred_input_index(&ports, None), Some(1));
     }
 }

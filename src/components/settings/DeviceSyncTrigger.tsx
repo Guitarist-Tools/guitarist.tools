@@ -8,6 +8,7 @@ import {
   formatSyncSummary,
   getDeviceSyncStatus,
   subscribeSyncDataUpdated,
+  subscribeSyncStatusUpdated,
   syncProgressTwoWay,
   type DeviceSyncStatus,
 } from '../../sync/syncApi';
@@ -81,6 +82,7 @@ export function DeviceSyncTrigger({
     if (!isNative) return;
     let active = true;
     let unsub: (() => void) | null = null;
+    let unsubStatus: (() => void) | null = null;
     void getDeviceSyncStatus()
       .then((next) => {
         if (active && next) setStatus(next);
@@ -94,9 +96,17 @@ export function DeviceSyncTrigger({
       if (active) unsub = fn;
       else fn();
     });
+    void subscribeSyncStatusUpdated(() => {
+      if (!active) return;
+      void refreshStatus();
+    }).then((fn) => {
+      if (active) unsubStatus = fn;
+      else fn();
+    });
     return () => {
       active = false;
       unsub?.();
+      unsubStatus?.();
     };
   }, [isNative, refreshStatus]);
 
@@ -135,7 +145,9 @@ export function DeviceSyncTrigger({
 
   if (!isNative) return null;
 
-  const isPaired = Boolean(status?.isPaired);
+  const isPaired = isMobileRole
+    ? Boolean(status?.isPaired)
+    : (status?.pairedClients.length ?? 0) > 0;
   const isListening = Boolean(status?.serverRunning);
   const dotTone = isPaired ? styles.dotSuccess : isListening ? styles.dotAccent : null;
   const statusSrLabel = isPaired

@@ -25,6 +25,11 @@ export function broadcastLocalSyncReload(): void {
   window.dispatchEvent(new CustomEvent(SYNC_RELOAD_EVENT));
 }
 
+export interface SyncStatusUpdatedEvent {
+  readonly event?: string;
+  readonly clientName?: string;
+}
+
 export async function subscribeSyncDataUpdated(
   onUpdated: (summary: SyncMergeSummary) => void,
 ): Promise<() => void> {
@@ -32,6 +37,19 @@ export async function subscribeSyncDataUpdated(
   const { listen } = await import('@tauri-apps/api/event');
   const unlisten = await listen<SyncMergeSummary>('sync:data-updated', (ev) => {
     onUpdated(ev.payload);
+  });
+  return () => {
+    void Promise.resolve(unlisten()).catch(() => {});
+  };
+}
+
+export async function subscribeSyncStatusUpdated(
+  onUpdated: (detail: SyncStatusUpdatedEvent) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  const { listen } = await import('@tauri-apps/api/event');
+  const unlisten = await listen<SyncStatusUpdatedEvent>('sync:status-updated', (ev) => {
+    onUpdated(ev.payload ?? {});
   });
   return () => {
     void Promise.resolve(unlisten()).catch(() => {});

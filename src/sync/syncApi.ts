@@ -8,17 +8,21 @@ import { hydrateDiskRigAssetsToIndexedDb } from './rigAssetSync';
 import {
   broadcastLocalSyncReload,
   subscribeSyncDataUpdated,
+  subscribeSyncStatusUpdated,
   SYNC_RELOAD_EVENT,
   SYNC_SONGS_UPDATED_EVENT,
   type SyncMergeSummary,
+  type SyncStatusUpdatedEvent,
 } from './syncEvents';
 
 export {
   broadcastLocalSyncReload,
   subscribeSyncDataUpdated,
+  subscribeSyncStatusUpdated,
   SYNC_RELOAD_EVENT,
   SYNC_SONGS_UPDATED_EVENT,
   type SyncMergeSummary,
+  type SyncStatusUpdatedEvent,
 };
 
 export interface DeviceSyncStatus {
@@ -182,6 +186,11 @@ export async function pairWithDesktop(hostPort: string, pin: string): Promise<De
 export async function unpairDesktop(): Promise<DeviceSyncStatus> {
   const invoke = await getInvoke();
   return invoke<DeviceSyncStatus>('unpair_desktop');
+}
+
+export async function forgetPairedClients(): Promise<DeviceSyncStatus> {
+  const invoke = await getInvoke();
+  return invoke<DeviceSyncStatus>('forget_paired_clients');
 }
 
 export async function syncProgressTwoWay(): Promise<TwoWaySyncResult> {

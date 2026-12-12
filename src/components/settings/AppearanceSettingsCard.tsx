@@ -1,14 +1,14 @@
 import { useId } from 'react';
 import { THEME_PREFERENCES, type AccentPreference, type ThemePreference } from '../../domain/types';
 import { useI18n } from '../../i18n/useI18n';
-import { useTheme } from '../../state/useTheme';
+import { useTheme, getAppearance } from '../../state/useTheme';
 import { Card } from '../ui/Primitives';
 import styles from './AppearanceSettingsCard.module.css';
 
 const accents = ['default', 'indigo', 'teal', 'copper', 'blue'] as const;
 
 function FretboardSample({ theme, accent }: { theme: ThemePreference; accent: AccentPreference }) {
-  const preset = window.gtAppearance.getPreset(theme);
+  const preset = getAppearance().getPreset(theme);
   const color = accent === 'default' ? preset.accent : accent;
   return (
     <span data-sample={theme} data-scheme={preset.scheme} className={styles.neck}>
@@ -22,7 +22,7 @@ export function AppearanceSettingsCard() {
   const { t } = useI18n();
   const themeId = useId();
   const accentId = useId();
-  const defaultAccent = window.gtAppearance.getPreset(preference).accent;
+  const defaultAccent = getAppearance().getPreset(preference).accent;
 
   return (
     <Card className={styles.card}>

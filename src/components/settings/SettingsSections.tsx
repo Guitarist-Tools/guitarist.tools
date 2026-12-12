@@ -37,6 +37,13 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
   const [active, setActive] = useState<SectionId>('general');
   const [menuOpen, setMenuOpen] = useState(false);
   const [expanded, setExpanded] = useState({ ai: openGemini, data: false });
+  const [prevOpenGemini, setPrevOpenGemini] = useState(openGemini);
+  if (openGemini !== prevOpenGemini) {
+    setPrevOpenGemini(openGemini);
+    if (openGemini && !expanded.ai) {
+      setExpanded((prev) => ({ ...prev, ai: true }));
+    }
+  }
   const nav = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const groups = useRef<HTMLDivElement>(null);
@@ -55,6 +62,7 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
     const heading = document.getElementById('gemini');
     if (!heading) return;
     focusSection('ai', heading);
+    if (typeof ResizeObserver === 'undefined' || !groups.current) return;
     // Native audio and model details can load after the initial jump. Keep the
     // link on target until the user scrolls or moves focus.
     let position = window.scrollY;
@@ -66,12 +74,13 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
       focusSection('ai', heading);
       position = window.scrollY;
     });
-    observer.observe(groups.current!);
+    observer.observe(groups.current);
     return () => observer.disconnect();
   }, [openGemini]);
 
   useLayoutEffect(() => {
-    const groupList = groups.current!;
+    const groupList = groups.current;
+    if (!groupList) return;
 
     function update() {
       if (document.documentElement.scrollHeight <= window.innerHeight) return;
@@ -83,13 +92,15 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
       setActive(current);
     }
 
-    const observer = new ResizeObserver(update);
-    for (const section of groupList.children) observer.observe(section);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    if (observer) {
+      for (const section of groupList.children) observer.observe(section);
+    }
     window.addEventListener('scroll', update, { passive: true });
     window.addEventListener('resize', update);
     update();
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
     };

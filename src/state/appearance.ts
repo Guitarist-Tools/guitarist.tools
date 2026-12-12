@@ -53,8 +53,10 @@
     root.dataset.accent = accent === 'default' ? preset.accent : accent;
     root.style.colorScheme = preset.scheme;
     root.style.setProperty('--theme-canvas', preset.canvas);
-    document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')!.content = preset.scheme;
-    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = preset.canvas;
+    const schemeMeta = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+    if (schemeMeta) schemeMeta.content = preset.scheme;
+    const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColorMeta) themeColorMeta.content = preset.canvas;
     return { preference, accent, resolvedScheme: preset.scheme, systemPrefersDark: system.matches };
   }
 
@@ -86,8 +88,12 @@
 
   system.addEventListener('change', () => update(snapshot.preference, snapshot.accent));
   window.addEventListener('storage', ({ key, storageArea }) => {
-    if ((key === null || key === themeKey || key === accentKey) && storageArea === localStorage) {
-      update(readTheme(), readAccent());
+    try {
+      if ((key === null || key === themeKey || key === accentKey) && storageArea === localStorage) {
+        update(readTheme(), readAccent());
+      }
+    } catch {
+      // Ignore storage events when localStorage access is blocked.
     }
   });
 })();

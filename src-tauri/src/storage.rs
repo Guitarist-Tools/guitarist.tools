@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, RwLock};
@@ -266,31 +266,40 @@ pub fn reveal_path_in_os(path: &Path) -> Result<(), String> {
         not(target_os = "ios"),
         not(target_os = "android")
     ))]
-    let status = {
+    {
         let target = if path.is_file() {
             path.parent().unwrap_or(path)
         } else {
             path
         };
-        Command::new("xdg-open").arg(target).status()
-    };
+        crate::host_env::open_linux_target(target.as_os_str(), false)
+            .map_err(|e| format!("Could not open file manager: {e}"))
+    }
 
-    #[cfg(any(target_os = "ios", target_os = "android"))]
-    let status: std::io::Result<std::process::ExitStatus> = {
-        let _ = path;
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "Opening local folders is not supported on mobile",
-        ))
-    };
+    #[cfg(not(all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    )))]
+    {
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let status: std::io::Result<std::process::ExitStatus> = {
+            let _ = path;
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "Opening local folders is not supported on mobile",
+            ))
+        };
 
-    match status {
-        Ok(exit) if exit.success() => Ok(()),
-        // Windows explorer.exe routinely exits with code 1 even after successfully opening a window
-        #[cfg(target_os = "windows")]
-        Ok(exit) if exit.code() == Some(1) => Ok(()),
-        Ok(exit) => Err(format!("File manager exited with status {exit}")),
-        Err(err) => Err(format!("Could not open file manager: {err}")),
+        match status {
+            Ok(exit) if exit.success() => Ok(()),
+            // Windows explorer.exe routinely exits with code 1 even after successfully opening a window
+            #[cfg(target_os = "windows")]
+            Ok(exit) if exit.code() == Some(1) => Ok(()),
+            Ok(exit) => Err(format!("File manager exited with status {exit}")),
+            Err(err) => Err(format!("Could not open file manager: {err}")),
+        }
     }
 }
 

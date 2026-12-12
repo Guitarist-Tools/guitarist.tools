@@ -8,10 +8,16 @@ import {
   type Tone3000AssetRef,
 } from '../domain/namBuiltins';
 import {
+  base64ToBytes,
+  base64ToUtf8,
+  listLocalDiskRigAssets,
   mirrorIrAssetToDisk,
   mirrorNamAssetToDisk,
+  readLocalDiskRigAsset,
   removeMirroredRigAsset,
+  type LocalRigAssetEntry,
 } from '../sync/rigAssetDiskBridge';
+import { isTauriRuntime } from './nativeRhythmBridge';
 
 const DB_NAME = 'guitarist_tools_nam_library';
 const DB_VERSION = 1;
@@ -46,6 +52,34 @@ const bundledModelJsonCache = new Map<string, string>();
 const bundledIrBytesCache = new Map<string, ArrayBuffer>();
 const auditionModelCache = new Map<string, { meta: NamProfileMetadata; json: string }>();
 const auditionIrCache = new Map<string, ArrayBuffer>();
+const diskNamMetaCache = new Map<string, NamProfileMetadata>();
+
+function buildFallbackNamMetaFromDiskEntry(entry: LocalRigAssetEntry): NamProfileMetadata {
+  const cleanName = entry.name.trim() || entry.id;
+  return {
+    id: entry.id,
+    name: cleanName,
+    shortName: cleanName.length > 16 ? `${cleanName.slice(0, 15)}…` : cleanName,
+    brand: 'Custom',
+    fileName: entry.filename || `${entry.id}.nam`,
+    architecture: 'WaveNet',
+    isArch2: false,
+    isBuiltIn: false,
+    ...(entry.tone3000 ? { tone3000: entry.tone3000 } : {}),
+  };
+}
+
+function buildIrMetaFromDiskEntry(entry: LocalRigAssetEntry): StoredIrMeta {
+  const cleanName = entry.name.trim() || entry.id;
+  return {
+    id: entry.id,
+    name: cleanName,
+    shortName: cleanName.length > 16 ? `${cleanName.slice(0, 15)}…` : cleanName,
+    byteLength: entry.byteLength,
+    isBuiltIn: false,
+    ...(entry.tone3000 ? { tone3000: entry.tone3000 } : {}),
+  };
+}
 
 /** Registers an in-memory `.nam` capture for live audition without persisting to IndexedDB. */
 export function registerAuditionNamJson(
@@ -131,7 +165,7 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-/** Saves raw `.nam` JSON into IndexedDB (used by file upload and TONE3000 Save Locally). */
+/** Saves raw `.nam` JSON (native disk authoritative under Tauri, IndexedDB on Web). */
 export async function saveNamJson(
   json: string,
   fileName: string,
@@ -142,23 +176,39 @@ export async function saveNamJson(
   const id = explicitId ?? makeId('nam');
   const parsed = parseNamProfileMetadata(json, fileName, id);
   const meta: NamProfileMetadata = tone3000 ? { ...parsed, tone3000 } : parsed;
-  await withNamDb(
-    (db) =>
-      new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_MODELS, 'readwrite');
-        tx.objectStore(STORE_MODELS).put({ id, meta, json } satisfies StoredNamRecord);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('Failed to save .nam profile.'));
-        tx.onabort = () => reject(tx.error ?? new Error('Saving .nam profile was aborted.'));
-      }),
-  );
+
+  const putInIdb = () =>
+    withNamDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_MODELS, 'readwrite');
+          tx.objectStore(STORE_MODELS).put({ id, meta, json } satisfies StoredNamRecord);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('Failed to save .nam profile.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Saving .nam profile was aborted.'));
+        }),
+    );
+
+  if (isTauriRuntime() && !options?.skipMirror) {
+    // Persist authoritatively to native disk first so Linux WebKitGTK IndexedDB failures never block saves.
+    await mirrorNamAssetToDisk(id, meta.name, json, tone3000);
+    diskNamMetaCache.set(id, meta);
+    try {
+      await putInIdb();
+    } catch {
+      // IndexedDB is best-effort under Tauri; native disk holds the authoritative capture.
+    }
+    return meta;
+  }
+
+  await putInIdb();
   if (!options?.skipMirror) {
     void mirrorNamAssetToDisk(id, meta.name, json, tone3000).catch(() => {});
   }
   return meta;
 }
 
-/** Saves an uploaded `.nam` capture file into IndexedDB and returns its parsed metadata. */
+/** Saves an uploaded `.nam` capture file and returns its parsed metadata. */
 export async function saveUploadedNamFile(file: File): Promise<NamProfileMetadata> {
   const json = await file.text();
   return saveNamJson(json, file.name);
@@ -167,6 +217,8 @@ export async function saveUploadedNamFile(file: File): Promise<NamProfileMetadat
 /** Lists all available NAM profiles (user-uploaded captures + bundled MIT TONE3000 captures). */
 export async function listNamProfiles(): Promise<NamProfileMetadata[]> {
   const builtIns = [...getBundledNamProfiles()];
+  const byId = new Map<string, NamProfileMetadata>();
+
   try {
     const custom = await withNamDb(
       (db) =>
@@ -181,13 +233,29 @@ export async function listNamProfiles(): Promise<NamProfileMetadata[]> {
           tx.onabort = () => reject(tx.error ?? new Error('Listing .nam profiles was aborted.'));
         }),
     );
-    return [...custom, ...builtIns];
+    for (const meta of custom) {
+      byId.set(meta.id, meta);
+    }
   } catch {
-    return builtIns;
+    // IndexedDB unavailable; fall through to native disk entries under Tauri.
   }
+
+  if (isTauriRuntime()) {
+    try {
+      const diskAssets = await listLocalDiskRigAssets();
+      for (const entry of diskAssets) {
+        if (entry.kind !== 'nam' || byId.has(entry.id)) continue;
+        byId.set(entry.id, diskNamMetaCache.get(entry.id) ?? buildFallbackNamMetaFromDiskEntry(entry));
+      }
+    } catch {
+      // Ignore disk enumeration errors
+    }
+  }
+
+  return [...byId.values(), ...builtIns];
 }
 
-/** Retrieves the raw `.nam` JSON string for an audition, bundled, or IndexedDB capture. */
+/** Retrieves the raw `.nam` JSON string for an audition, bundled, IndexedDB, or native disk capture. */
 export async function loadNamModelJson(id: string): Promise<{ meta: NamProfileMetadata; json: string } | null> {
   const audition = auditionModelCache.get(id);
   if (audition) return audition;
@@ -215,10 +283,29 @@ export async function loadNamModelJson(id: string): Promise<{ meta: NamProfileMe
           tx.onabort = () => reject(tx.error ?? new Error('Loading .nam profile was aborted.'));
         }),
     );
-    return record ? { meta: record.meta, json: record.json } : null;
+    if (record) return { meta: record.meta, json: record.json };
   } catch {
-    return null;
+    // Fall through to native disk under Tauri
   }
+
+  if (isTauriRuntime()) {
+    try {
+      const payload = await readLocalDiskRigAsset(id, 'nam');
+      if (payload) {
+        const json = base64ToUtf8(payload.dataBase64);
+        const parsed = parseNamProfileMetadata(json, payload.entry.name, payload.entry.id);
+        const meta: NamProfileMetadata = payload.entry.tone3000
+          ? { ...parsed, tone3000: payload.entry.tone3000 }
+          : parsed;
+        diskNamMetaCache.set(id, meta);
+        return { meta, json };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 /** Lists all raw custom/TONE3000 `.nam` records stored in IndexedDB (for LAN disk mirroring). */
@@ -239,22 +326,36 @@ export async function listRawCustomNamRecords(): Promise<StoredNamRecord[]> {
   }
 }
 
-/** Deletes a user-uploaded `.nam` capture from IndexedDB. */
+/** Deletes a user-uploaded `.nam` capture from native disk and/or IndexedDB. */
 export async function deleteUploadedNamProfile(id: string): Promise<void> {
-  await withNamDb(
-    (db) =>
-      new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_MODELS, 'readwrite');
-        tx.objectStore(STORE_MODELS).delete(id);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('Failed to delete .nam profile.'));
-        tx.onabort = () => reject(tx.error ?? new Error('Deleting .nam profile was aborted.'));
-      }),
-  );
+  diskNamMetaCache.delete(id);
+  const deleteFromIdb = () =>
+    withNamDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_MODELS, 'readwrite');
+          tx.objectStore(STORE_MODELS).delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('Failed to delete .nam profile.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Deleting .nam profile was aborted.'));
+        }),
+    );
+
+  if (isTauriRuntime()) {
+    await removeMirroredRigAsset(id, 'nam');
+    try {
+      await deleteFromIdb();
+    } catch {
+      // Best-effort IDB cleanup under Tauri
+    }
+    return;
+  }
+
+  await deleteFromIdb();
   void removeMirroredRigAsset(id, 'nam').catch(() => {});
 }
 
-/** Saves raw `.wav` IR bytes into IndexedDB (used by file upload and TONE3000 Save Locally). */
+/** Saves raw `.wav` IR bytes (native disk authoritative under Tauri, IndexedDB on Web). */
 export async function saveCabinetIrBytes(
   data: ArrayBuffer,
   fileName: string,
@@ -272,19 +373,33 @@ export async function saveCabinetIrBytes(
     data: data.slice(0),
     ...(tone3000 ? { tone3000 } : {}),
   };
-  await withNamDb(
-    (db) =>
-      new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_IRS, 'readwrite');
-        tx.objectStore(STORE_IRS).put(record);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('Failed to save cabinet IR.'));
-        tx.onabort = () => reject(tx.error ?? new Error('Saving cabinet IR was aborted.'));
-      }),
-  );
-  if (!options?.skipMirror) {
-    void mirrorIrAssetToDisk(id, cleanName, record.data, tone3000).catch(() => {});
+
+  const putInIdb = () =>
+    withNamDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_IRS, 'readwrite');
+          tx.objectStore(STORE_IRS).put(record);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('Failed to save cabinet IR.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Saving cabinet IR was aborted.'));
+        }),
+    );
+
+  if (isTauriRuntime() && !options?.skipMirror) {
+    await mirrorIrAssetToDisk(id, cleanName, record.data, tone3000);
+    try {
+      await putInIdb();
+    } catch {
+      // IndexedDB is best-effort under Tauri; native disk holds the authoritative IR.
+    }
+  } else {
+    await putInIdb();
+    if (!options?.skipMirror) {
+      void mirrorIrAssetToDisk(id, cleanName, record.data, tone3000).catch(() => {});
+    }
   }
+
   return {
     id: record.id,
     name: record.name,
@@ -295,7 +410,7 @@ export async function saveCabinetIrBytes(
   };
 }
 
-/** Saves an uploaded `.wav` speaker cabinet Impulse Response (IR) into IndexedDB. */
+/** Saves an uploaded `.wav` speaker cabinet Impulse Response (IR). */
 export async function saveUploadedCabinetIr(file: File): Promise<StoredIrMeta> {
   const data = await file.arrayBuffer();
   return saveCabinetIrBytes(data, file.name);
@@ -310,6 +425,7 @@ export async function listCabinetIrs(): Promise<StoredIrMeta[]> {
     character: ir.character,
     isBuiltIn: true,
   }));
+  const byId = new Map<string, StoredIrMeta>();
 
   try {
     const custom = await withNamDb(
@@ -334,13 +450,29 @@ export async function listCabinetIrs(): Promise<StoredIrMeta[]> {
           tx.onabort = () => reject(tx.error ?? new Error('Listing cabinet IRs was aborted.'));
         }),
     );
-    return [...custom, ...builtIns];
+    for (const meta of custom) {
+      byId.set(meta.id, meta);
+    }
   } catch {
-    return builtIns;
+    // IndexedDB unavailable; fall through to native disk entries under Tauri.
   }
+
+  if (isTauriRuntime()) {
+    try {
+      const diskAssets = await listLocalDiskRigAssets();
+      for (const entry of diskAssets) {
+        if (entry.kind !== 'ir' || byId.has(entry.id)) continue;
+        byId.set(entry.id, buildIrMetaFromDiskEntry(entry));
+      }
+    } catch {
+      // Ignore disk enumeration errors
+    }
+  }
+
+  return [...byId.values(), ...builtIns];
 }
 
-/** Loads raw `.wav` bytes for an audition, bundled, or uploaded cabinet IR. */
+/** Loads raw `.wav` bytes for an audition, bundled, IndexedDB, or native disk cabinet IR. */
 export async function loadCabinetIrBytes(id: string): Promise<ArrayBuffer | null> {
   const audition = auditionIrCache.get(id);
   if (audition) return audition.slice(0);
@@ -368,10 +500,24 @@ export async function loadCabinetIrBytes(id: string): Promise<ArrayBuffer | null
           tx.onabort = () => reject(tx.error ?? new Error('Loading cabinet IR was aborted.'));
         }),
     );
-    return rec ? rec.data.slice(0) : null;
+    if (rec) return rec.data.slice(0);
   } catch {
-    return null;
+    // Fall through to native disk under Tauri
   }
+
+  if (isTauriRuntime()) {
+    try {
+      const payload = await readLocalDiskRigAsset(id, 'ir');
+      if (payload) {
+        const bytes = base64ToBytes(payload.dataBase64);
+        return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 /** Lists all raw custom/TONE3000 `.wav` IR records stored in IndexedDB (for LAN disk mirroring). */
@@ -393,15 +539,28 @@ export async function listRawCustomIrRecords(): Promise<StoredIrRecord[]> {
 }
 
 export async function deleteCabinetIr(id: string): Promise<void> {
-  await withNamDb(
-    (db) =>
-      new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_IRS, 'readwrite');
-        tx.objectStore(STORE_IRS).delete(id);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error ?? new Error('Failed to delete cabinet IR.'));
-        tx.onabort = () => reject(tx.error ?? new Error('Deleting cabinet IR was aborted.'));
-      }),
-  );
+  const deleteFromIdb = () =>
+    withNamDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_IRS, 'readwrite');
+          tx.objectStore(STORE_IRS).delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error ?? new Error('Failed to delete cabinet IR.'));
+          tx.onabort = () => reject(tx.error ?? new Error('Deleting cabinet IR was aborted.'));
+        }),
+    );
+
+  if (isTauriRuntime()) {
+    await removeMirroredRigAsset(id, 'ir');
+    try {
+      await deleteFromIdb();
+    } catch {
+      // Best-effort IDB cleanup under Tauri
+    }
+    return;
+  }
+
+  await deleteFromIdb();
   void removeMirroredRigAsset(id, 'ir').catch(() => {});
 }

@@ -149,8 +149,8 @@ export function DeviceSyncCard({
           listRemoteSongs().catch(() => []),
           listRemoteRigs().catch(() => []),
         ]);
-        setRemoteSongs(songs);
-        setRemoteRigs(rigs);
+        setRemoteSongs(Array.isArray(songs) ? songs : []);
+        setRemoteRigs(Array.isArray(rigs) ? rigs : []);
       } else {
         setRemoteSongs([]);
         setRemoteRigs([]);
@@ -173,8 +173,8 @@ export function DeviceSyncCard({
             listRemoteRigs().catch(() => []),
           ]);
           if (active) {
-            setRemoteSongs(songs);
-            setRemoteRigs(rigs);
+            setRemoteSongs(Array.isArray(songs) ? songs : []);
+            setRemoteRigs(Array.isArray(rigs) ? rigs : []);
           }
         } else {
           setRemoteSongs([]);
@@ -195,7 +195,7 @@ export function DeviceSyncCard({
     const loadDesktopTakes = () => {
       void listMobileRecordings()
         .then((list) => {
-          if (active) setSyncedRecordings(list);
+          if (active) setSyncedRecordings(Array.isArray(list) ? list : []);
         })
         .catch(() => {});
     };
@@ -320,8 +320,8 @@ export function DeviceSyncCard({
         listRemoteSongs().catch(() => []),
         listRemoteRigs().catch(() => []),
       ]);
-      setRemoteSongs(songs);
-      setRemoteRigs(rigs);
+      setRemoteSongs(Array.isArray(songs) ? songs : []);
+      setRemoteRigs(Array.isArray(rigs) ? rigs : []);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -529,7 +529,8 @@ export function DeviceSyncCard({
     </div>
   ) : null;
 
-  const hasPairedPhones = !isMobileRole && (status?.pairedClients.length ?? 0) > 0;
+  const pairedClients = Array.isArray(status?.pairedClients) ? status.pairedClients : [];
+  const hasPairedPhones = !isMobileRole && pairedClients.length > 0;
   const isHostOrClientPaired = isMobileRole ? Boolean(status?.isPaired) : hasPairedPhones;
 
   const statusBadge = isHostOrClientPaired ? (
@@ -563,7 +564,7 @@ export function DeviceSyncCard({
             <div className={styles.pairedBanner}>
               <div className={styles.pairedMeta}>
                 <span className={styles.pairedName}>
-                  {status?.pairedClients.join(', ')}
+                  {pairedClients.join(', ')}
                 </span>
                 <span className={styles.pairedSub}>
                   {status?.serverRunning && status.serverHost
@@ -641,7 +642,7 @@ export function DeviceSyncCard({
             <div className={styles.songsSection}>
               <div className={styles.songsHeader}>
                 <Subheading className={styles.songsTitle}>
-                  Synced Mobile Recordings ({syncedRecordings.length})
+                  {t('sync.syncedRecordings')} ({syncedRecordings.length})
                 </Subheading>
                 <Button
                   variant="secondary"
@@ -649,7 +650,7 @@ export function DeviceSyncCard({
                   icon="folder_open"
                   onClick={() => void revealDesktopRecording()}
                 >
-                  Open Folder
+                  {t('settings.storage.open')}
                 </Button>
               </div>
               <div className={styles.songList}>
@@ -662,8 +663,8 @@ export function DeviceSyncCard({
                       </span>
                       <span className={styles.songMeta}>
                         {take.source === 'song_take'
-                          ? (take.songTitle ?? 'Song Take')
-                          : (take.rigName ?? 'Rig Jam')}{' '}
+                          ? (take.songTitle ?? t('sync.songTake'))
+                          : (take.rigName ?? t('sync.rigJam'))}{' '}
                         · {formatTakeDuration(take.durationSec)} ·{' '}
                         {formatRecordingSize(take.totalBytes)}
                       </span>
@@ -672,10 +673,10 @@ export function DeviceSyncCard({
                       variant="ghost"
                       size="sm"
                       icon="folder_open"
-                      aria-label={`Reveal ${take.title}`}
+                      aria-label={t('sync.revealAria', { title: take.title })}
                       onClick={() => void revealDesktopRecording(take.id)}
                     >
-                      Reveal
+                      {t('sync.reveal')}
                     </Button>
                   </div>
                 ))}

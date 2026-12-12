@@ -13,6 +13,7 @@
 
   /* ─── Minimalistic Top Control Bar ─── */
   .controlBar {
+    --toolbar-h: 2.2rem;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -47,7 +48,6 @@
   }
 
   .transportGroup {
-    --toolbar-h: 2.2rem;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -93,8 +93,8 @@
   .beatsGroup {
     display: inline-flex;
     align-items: center;
-    block-size: var(--toolbar-h);
-    min-block-size: var(--toolbar-h);
+    block-size: var(--toolbar-h, 2.2rem);
+    min-block-size: var(--toolbar-h, 2.2rem);
     gap: 2px;
     padding: 2px;
     border-radius: var(--radius-md);
@@ -104,7 +104,6 @@
 
   .beatPill {
     block-size: 100%;
-    min-block-size: 0;
     padding: 0 0.5rem;
     border-radius: calc(var(--radius-md) - 2px);
     border: none;
@@ -684,16 +683,13 @@
     }
 
     .controlBar {
+      --toolbar-h: max(2.35rem, var(--target-size));
       padding-bottom: var(--space-2);
       gap: var(--space-2);
     }
 
     .autoRampToggle {
       display: none;
-    }
-
-    .transportGroup {
-      --toolbar-h: max(2.35rem, var(--target-size));
     }
 
     .transportGroup > button {
@@ -708,7 +704,7 @@
       gap: 0.35rem;
     }
 
-    .transportGroup {
+    .controlBar {
       --toolbar-h: max(2rem, var(--target-size));
     }
 
@@ -747,6 +743,10 @@
   }
 
   @media (pointer: coarse) {
+    .beatsGroup {
+      block-size: auto;
+    }
+
     .progressionPicker select,
     .patternPicker select,
     .progressionPickerCompact select,

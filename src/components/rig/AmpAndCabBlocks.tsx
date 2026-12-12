@@ -5,6 +5,7 @@ import {
   getSpeakerCabHardwareSpec,
   valueToKnobDegrees,
 } from './pedalVisuals';
+import { useBlockContextTrigger } from './useBlockContextTrigger';
 import hw from './PedalHardware.module.css';
 
 interface AmpHeadBlockProps {
@@ -46,6 +47,8 @@ export function AmpHeadBlock({
         ? hw['cap_fender-skirt']
         : hw['cap_silver-cap'];
 
+  const ctx = useBlockContextTrigger({ onOpen: onContextMenuOpen });
+
   return (
     <div
       className={[
@@ -57,21 +60,21 @@ export function AmpHeadBlock({
         .filter(Boolean)
         .join(' ')}
       style={{ background: spec.tolexBg }}
-      onContextMenu={(e) => e.preventDefault()}
-      onPointerUp={(e) => {
-        if (e.button === 2 || e.ctrlKey) {
-          e.preventDefault();
-          e.stopPropagation();
-          onContextMenuOpen(e.clientX, e.clientY);
-        }
-      }}
+      onContextMenu={ctx.onContextMenu}
+      onPointerDown={ctx.onPointerDown}
+      onPointerMove={ctx.onPointerMove}
+      onPointerUp={ctx.onPointerUp}
+      onPointerCancel={ctx.onPointerCancel}
+      onKeyDown={ctx.onKeyDown}
     >
       <button
         type="button"
         className={hw.blockSelectOverlay}
         aria-pressed={selected}
         aria-label={`${spec.brand} ${spec.model} NAM Amplifier (${nam.enabled ? 'active' : 'bypassed'}) — select to configure`}
-        onClick={onSelect}
+        onClick={() => {
+          if (!ctx.consumeLongPressClick()) onSelect();
+        }}
       />
       <span className={hw.ampHandle} aria-hidden="true" />
 
@@ -110,6 +113,7 @@ export function AmpHeadBlock({
           />
           <button
             type="button"
+            data-block-switch="true"
             className={hw.ampPowerSwitch}
             aria-pressed={nam.enabled}
             aria-label={nam.enabled ? 'ON — Bypass NAM amp' : 'STBY — Engage NAM amp'}
@@ -148,6 +152,7 @@ export function SpeakerCabBlock({
   const spec = getSpeakerCabHardwareSpec(nam.activeIrId, nam.activeIrName);
   const clothClass = hw[`cloth_${spec.clothStyle}` as keyof typeof hw] ?? hw['cloth_mesa-jute'];
   const isActive = nam.enabled && nam.cabEnabled;
+  const ctx = useBlockContextTrigger({ onOpen: onContextMenuOpen });
 
   return (
     <div
@@ -159,21 +164,21 @@ export function SpeakerCabBlock({
       ]
         .filter(Boolean)
         .join(' ')}
-      onContextMenu={(e) => e.preventDefault()}
-      onPointerUp={(e) => {
-        if (e.button === 2 || e.ctrlKey) {
-          e.preventDefault();
-          e.stopPropagation();
-          onContextMenuOpen(e.clientX, e.clientY);
-        }
-      }}
+      onContextMenu={ctx.onContextMenu}
+      onPointerDown={ctx.onPointerDown}
+      onPointerMove={ctx.onPointerMove}
+      onPointerUp={ctx.onPointerUp}
+      onPointerCancel={ctx.onPointerCancel}
+      onKeyDown={ctx.onKeyDown}
     >
       <button
         type="button"
         className={hw.blockSelectOverlay}
         aria-pressed={selected}
         aria-label={`${spec.brand} ${spec.model} Speaker Cabinet (${isActive ? 'active' : 'bypassed'}) — select to configure`}
-        onClick={onSelect}
+        onClick={() => {
+          if (!ctx.consumeLongPressClick()) onSelect();
+        }}
       />
       <div
         className={`${hw.cabClothFrame} ${clothClass}`}
@@ -203,6 +208,7 @@ export function SpeakerCabBlock({
         <span>{spec.model}</span>
         <button
           type="button"
+          data-block-switch="true"
           className={hw.cabBypassBtn}
           aria-pressed={isActive}
           aria-label={isActive ? 'IR ON — Bypass Speaker Cabinet IR' : 'OFF — Engage Speaker Cabinet IR'}

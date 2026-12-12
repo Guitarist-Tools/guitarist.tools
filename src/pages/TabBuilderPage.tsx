@@ -168,6 +168,8 @@ export default function TabBuilderPage() {
   const [contextMenu, setContextMenu] = useState<DriveContextMenuState | null>(null);
   const [nameModal, setNameModal] = useState<DriveNameModalState | null>(null);
   const [nameDraft, setNameDraft] = useState('');
+  const [moveTarget, setMoveTarget] = useState<DriveContextTarget | null>(null);
+  const [moveFolderId, setMoveFolderId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DriveContextTarget | null>(null);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
 
@@ -249,6 +251,21 @@ export default function TabBuilderPage() {
     }
     setNameDraft(target.item.title);
     setNameModal({ mode: 'rename-tab', tabId: target.item.id, currentName: target.item.title });
+  };
+
+  const handleOpenMoveModal = (target: DriveContextTarget) => {
+    setMoveTarget(target);
+    setMoveFolderId(target.kind === 'folder' ? target.item.parentId : target.item.folderId);
+  };
+
+  const handleConfirmMove = () => {
+    if (!moveTarget) return;
+    if (moveTarget.kind === 'folder') {
+      commit((prev) => moveFolderInLibrary(prev, moveTarget.item.id, moveFolderId));
+    } else {
+      commit((prev) => moveTabInLibrary(prev, moveTarget.item.id, moveFolderId));
+    }
+    setMoveTarget(null);
   };
 
   const handleSaveNameModal = () => {
@@ -519,7 +536,7 @@ export default function TabBuilderPage() {
                     <>
                       <Badge tone="accent">{t('common.unsaved')}</Badge>
                       <Button variant="ghost" size="sm" onClick={handleDiscardDraft}>
-                        Discard
+                        {t('tabs.discard')}
                       </Button>
                       <Button
                         variant="primary"
@@ -579,21 +596,24 @@ export default function TabBuilderPage() {
             title={t('tabs.details')}
             onClose={() => setDetailsSheetOpen(false)}
           >
-            <div className={styles.editorHeaderMeta}>
-              <input
-                type="text"
-                className={styles.docArtistInput}
-                value={workingTab.artist}
-                onChange={(e) => updateDraftTab((cur) => ({ ...cur, artist: e.target.value }))}
-                placeholder={t('tabs.artistNotes')}
-                aria-label={t('tabs.artistNotes')}
-              />
+            <div className={styles.mobileDetailsFields}>
+              <label className={styles.mobileDetailsField}>
+                <span>{t('tabs.artistNotes')}</span>
+                <input
+                  type="text"
+                  className={styles.docArtistInput}
+                  value={workingTab.artist}
+                  onChange={(e) => updateDraftTab((cur) => ({ ...cur, artist: e.target.value }))}
+                  placeholder={t('tabs.artistNotes')}
+                />
+              </label>
               <TabTuningControl
                 value={activeTabTuning}
                 instrument={activeTrackInstrument}
+                showLabel
                 onChange={handleChangeActiveTabTuning}
               />
-              <label className={styles.folderPickerLabel}>
+              <label className={styles.mobileDetailsField}>
                 <span>{t('ui.folderPath')}</span>
                 <select
                   value={workingTab.folderId ?? ''}
@@ -770,6 +790,7 @@ export default function TabBuilderPage() {
             <nav className={styles.breadcrumbs} aria-label={t('ui.folderPath')}>
               <button
                 type="button"
+                aria-current={activeView.kind === 'folder' && currentFolderId === null ? 'location' : undefined}
                 className={[
                   styles.crumbBtn,
                   activeView.kind === 'folder' && currentFolderId === null ? styles.crumbCurrent : '',
@@ -787,19 +808,23 @@ export default function TabBuilderPage() {
               {activeView.kind === 'starred' ? (
                 <>
                   <span className={styles.crumbSep} aria-hidden="true">/</span>
-                  <span className={`${styles.crumbBtn} ${styles.crumbCurrent}`}>{t('tabs.starred')}</span>
+                  <span className={`${styles.crumbBtn} ${styles.crumbCurrent}`} aria-current="location">
+                    {t('tabs.starred')}
+                  </span>
                 </>
               ) : (
                 breadcrumbs.map((crumb, idx) => {
                   const key = `crumb-${crumb.id}`;
+                  const isCurrentCrumb = idx === breadcrumbs.length - 1;
                   return (
                     <span key={crumb.id} className={styles.crumbPair}>
                       <span className={styles.crumbSep} aria-hidden="true">/</span>
                       <button
                         type="button"
+                        aria-current={isCurrentCrumb ? 'location' : undefined}
                         className={[
                           styles.crumbBtn,
-                          idx === breadcrumbs.length - 1 ? styles.crumbCurrent : '',
+                          isCurrentCrumb ? styles.crumbCurrent : '',
                           dropZoneKey === key ? styles.dropTargetActive : '',
                         ]
                           .filter(Boolean)
@@ -1035,6 +1060,7 @@ export default function TabBuilderPage() {
         onClose={() => setContextMenu(null)}
         onExportPdf={(doc) => void handleExportPdf(doc)}
         onRename={handleContextRename}
+        onMove={handleOpenMoveModal}
         onDelete={(target) => setDeleteTarget(target)}
       />
 
@@ -1045,6 +1071,11 @@ export default function TabBuilderPage() {
         onChangeNameDraft={setNameDraft}
         onCloseNameModal={() => setNameModal(null)}
         onSaveNameModal={handleSaveNameModal}
+        moveTarget={moveTarget}
+        moveFolderId={moveFolderId}
+        onChangeMoveFolderId={setMoveFolderId}
+        onCancelMove={() => setMoveTarget(null)}
+        onConfirmMove={handleConfirmMove}
         deleteTarget={deleteTarget}
         onCancelDelete={() => setDeleteTarget(null)}
         onConfirmDelete={handleConfirmDelete}

@@ -83,12 +83,20 @@
     transition: r 0.12s ease;
   }
 
-  .vertexActive,
-  .vertex:focus-visible {
+  .vertexActive {
     fill: var(--accent-primary);
     stroke: var(--surface-panel);
     stroke-width: 2;
-    outline: none;
+    cursor: pointer;
+  }
+
+  .vertex:focus-visible,
+  .vertexActive:focus-visible {
+    fill: var(--accent-primary);
+    stroke: var(--surface-panel);
+    stroke-width: 2;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
     cursor: pointer;
   }
 

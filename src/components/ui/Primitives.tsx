@@ -161,6 +161,68 @@ export function SegmentedControl<T extends string>({
   );
 }
 
+export function Switch({
+  checked,
+  onChange,
+  disabled = false,
+  id,
+  ariaLabel,
+  ariaLabelledBy,
+  ariaDescribedBy,
+  onLabel,
+  offLabel,
+  showStatusLabel = true,
+  className = '',
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+  ariaLabel?: string;
+  ariaLabelledBy?: string;
+  ariaDescribedBy?: string;
+  onLabel?: string;
+  offLabel?: string;
+  showStatusLabel?: boolean;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  const generatedId = useId();
+  const switchId = id ?? generatedId;
+  const statusText = checked ? (onLabel ?? t('common.on')) : (offLabel ?? t('common.off'));
+
+  return (
+    <label
+      htmlFor={switchId}
+      className={`${styles.switchLabel} ${disabled ? styles.switchDisabled : ''}${className ? ` ${className}` : ''}`}
+    >
+      <span className={styles.switchHitArea}>
+        <input
+          id={switchId}
+          type="checkbox"
+          role="switch"
+          className={styles.switchInput}
+          checked={checked}
+          disabled={disabled}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          aria-describedby={ariaDescribedBy}
+          onChange={(e) => onChange(e.target.checked)}
+          {...({ switch: '' } as Record<string, string>)}
+        />
+        <span className={styles.switchTrack} aria-hidden="true">
+          <span className={styles.switchThumb} />
+        </span>
+      </span>
+      {showStatusLabel && (
+        <span className={styles.switchText} aria-hidden="true">
+          {statusText}
+        </span>
+      )}
+    </label>
+  );
+}
+
 /**
  * Accessible native modal `<dialog>` using `showModal()`, `closedby="any"` with
  * pointer-bounds light-dismiss fallback and focus restoration on close.
@@ -289,7 +351,12 @@ export function ModalDialog({
               </span>
             </button>
           </div>
-          <div className={scrollMode === 'inner' ? styles.modalBodyInner : styles.modalBody}>
+          <div
+            className={scrollMode === 'inner' ? styles.modalBodyInner : styles.modalBody}
+            tabIndex={scrollMode === 'body' ? 0 : undefined}
+            role={scrollMode === 'body' ? 'region' : undefined}
+            aria-labelledby={scrollMode === 'body' ? titleId : undefined}
+          >
             {children}
           </div>
           {footer && <div className={styles.modalFooter}>{footer}</div>}

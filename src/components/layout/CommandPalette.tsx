@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { THEME_PREFERENCES } from '../../domain/types';
@@ -15,8 +15,28 @@ import {
   zoomOutUiScale,
 } from '../../state/uiScale';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
+import { isMacKeyboard } from '../../utils/keyboardShortcuts';
 import { ModalDialog } from '../ui/Primitives';
 import styles from './CommandPalette.module.css';
+
+const COARSE_POINTER_QUERY = '(pointer: coarse)';
+const PALETTE_SHORTCUT_LABEL = isMacKeyboard ? '⌘K' : 'Ctrl+K';
+
+function subscribeCoarsePointer(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return () => {};
+  }
+  const mql = window.matchMedia(COARSE_POINTER_QUERY);
+  mql.addEventListener('change', onChange);
+  return () => mql.removeEventListener('change', onChange);
+}
+
+function getCoarsePointerSnapshot(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia(COARSE_POINTER_QUERY).matches;
+}
 
 interface PaletteCommand {
   id: string;
@@ -50,6 +70,14 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const optionRefs = useRef<Map<string, HTMLLIElement>>(new Map());
+  const shouldScrollActiveRef = useRef(false);
+  const listboxId = useId();
+  const isCoarsePointer = useSyncExternalStore(
+    subscribeCoarsePointer,
+    getCoarsePointerSnapshot,
+    () => false,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -210,6 +238,13 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
   }, [commands, query]);
 
   const safeIdx = filtered.length > 0 ? Math.min(activeIndex, filtered.length - 1) : 0;
+  const activeCommand = filtered[safeIdx] ?? null;
+
+  useEffect(() => {
+    if (!shouldScrollActiveRef.current || !activeCommand) return;
+    shouldScrollActiveRef.current = false;
+    optionRefs.current.get(activeCommand.id)?.scrollIntoView({ block: 'nearest' });
+  }, [activeCommand, safeIdx]);
 
   const handleClose = () => {
     setQuery('');
@@ -217,20 +252,29 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
     onClose();
   };
 
+  const runCommand = (cmd: PaletteCommand) => {
+    setQuery('');
+    setActiveIndex(0);
+    cmd.run();
+  };
+
   const handleInputKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (filtered.length > 0) setActiveIndex((i) => (i + 1) % filtered.length);
+      if (filtered.length > 0) {
+        shouldScrollActiveRef.current = true;
+        setActiveIndex((i) => (i + 1) % filtered.length);
+      }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (filtered.length > 0) setActiveIndex((i) => (i - 1 + filtered.length) % filtered.length);
+      if (filtered.length > 0) {
+        shouldScrollActiveRef.current = true;
+        setActiveIndex((i) => (i - 1 + filtered.length) % filtered.length);
+      }
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const target = filtered[safeIdx];
-      if (target) {
-        setQuery('');
-        setActiveIndex(0);
-        target.run();
+      if (activeCommand) {
+        runCommand(activeCommand);
       }
     }
   };
@@ -242,14 +286,16 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
       scrollMode="inner"
       onClose={handleClose}
       footer={
-        <div className={styles.hintRow}>
-          <span>
-            <kbd>↑</kbd> <kbd>↓</kbd> {t('palette.hintNavigate')} · <kbd>Enter</kbd> {t('palette.hintSelect')} · <kbd>Esc</kbd> {t('palette.hintClose')}
-          </span>
-          <span>
-            <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd>
-          </span>
-        </div>
+        isCoarsePointer ? undefined : (
+          <div className={styles.hintRow}>
+            <span>
+              <kbd>↑</kbd> <kbd>↓</kbd> {t('palette.hintNavigate')} · <kbd>Enter</kbd> {t('palette.hintSelect')} · <kbd>Esc</kbd> {t('palette.hintClose')}
+            </span>
+            <span>
+              <kbd>{PALETTE_SHORTCUT_LABEL}</kbd>
+            </span>
+          </div>
+        )
       }
     >
       <div className={styles.searchWrap}>
@@ -259,6 +305,11 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
         <input
           ref={inputRef}
           type="search"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={filtered.length > 0}
+          aria-controls={filtered.length > 0 ? listboxId : undefined}
+          aria-activedescendant={activeCommand ? `${listboxId}-opt-${activeCommand.id}` : undefined}
           className={styles.searchInput}
           placeholder={t('palette.placeholder')}
           aria-label={t('palette.placeholder')}
@@ -272,29 +323,36 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
       </div>
 
       {filtered.length === 0 ? (
-        <div className={styles.empty}>{t('palette.noResults')}</div>
+        <div className={styles.empty} role="status" aria-live="polite">
+          {t('palette.noResults')}
+        </div>
       ) : (
-        <ul className={styles.list} role="listbox" aria-label="Quick commands">
+        <ul id={listboxId} className={styles.list} role="listbox" aria-label={t('palette.title')}>
           {filtered.map((cmd, idx) => (
-            <li key={cmd.id} role="option" aria-selected={idx === safeIdx}>
-              <button
-                type="button"
-                className={`${styles.itemBtn} ${idx === safeIdx ? styles.itemActive : ''}`}
-                onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => {
-                  setQuery('');
-                  setActiveIndex(0);
-                  cmd.run();
-                }}
-              >
-                <span className={styles.itemLeft}>
-                  <span className="material-symbols-outlined" aria-hidden="true">
-                    {cmd.icon}
-                  </span>
-                  <span>{cmd.label}</span>
+            <li
+              key={cmd.id}
+              id={`${listboxId}-opt-${cmd.id}`}
+              ref={(el) => {
+                if (el) {
+                  optionRefs.current.set(cmd.id, el);
+                } else {
+                  optionRefs.current.delete(cmd.id);
+                }
+              }}
+              role="option"
+              aria-selected={idx === safeIdx}
+              className={`${styles.itemBtn} ${idx === safeIdx ? styles.itemActive : ''}`}
+              onMouseEnter={() => setActiveIndex(idx)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => runCommand(cmd)}
+            >
+              <span className={styles.itemLeft}>
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  {cmd.icon}
                 </span>
-                <span className={styles.itemGroup}>{cmd.group}</span>
-              </button>
+                <span>{cmd.label}</span>
+              </span>
+              <span className={styles.itemGroup}>{cmd.group}</span>
             </li>
           ))}
         </ul>

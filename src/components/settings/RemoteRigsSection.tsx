@@ -63,8 +63,8 @@ export function RemoteRigsSection({
             return (
               <div key={rig.id} className={styles.songRow}>
                 <div className={styles.songInfo}>
-                  <span className={styles.songTitle}>
-                    {rig.name}{' '}
+                  <span className={styles.songTitleRow}>
+                    <span className={styles.songTitle}>{rig.name}</span>
                     {isTone3000Available && rig.isTone3000 && <Badge tone="accent">TONE3000</Badge>}
                   </span>
                   {subtitle && <span className={styles.songMeta}>{subtitle}</span>}

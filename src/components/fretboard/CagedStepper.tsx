@@ -50,6 +50,11 @@ const MODE_OPTIONS: readonly { value: CagedDrillMode; label: string }[] = [
   { value: 'heatmap', label: 'Scale Heatmap' },
 ];
 
+const LABEL_MODE_OPTIONS: readonly { value: 'notes' | 'intervals'; label: string }[] = [
+  { value: 'notes', label: 'Notes' },
+  { value: 'intervals', label: 'Intervals' },
+];
+
 /**
  * Interactive C -> A -> G -> E -> D stepper (single unambiguous fret box per shape with reliable
  * D-shape completion) plus a Free Play Scale Heatmap mode tracking play counts, out-of-scale hits,
@@ -95,6 +100,7 @@ export function CagedStepper({
   const [playedCanonical, setPlayedCanonical] = useState<Set<number>>(() => new Set());
 
   const heatmapSessionRef = useRef<ScaleHeatmapSession>(new ScaleHeatmapSession());
+  const heatmapScopeRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [heatmapCounts, setHeatmapCounts] = useState<Readonly<Record<number, number>>>({});
 
   const activeShape = shapes[shapeIdx] ?? shapes[0] ?? 'C';
@@ -466,7 +472,7 @@ export function CagedStepper({
           )}
 
           {drillMode === 'shapes' ? (
-            <div className={styles.shapePills} role="tablist" aria-label="CAGED shapes">
+            <div className={styles.shapePills} role="group" aria-label="CAGED shapes">
               {shapes.map((shape, idx) => {
                 const isCurrent = idx === shapeIdx;
                 const isDone = completed.has(shape);
@@ -474,12 +480,12 @@ export function CagedStepper({
                   <button
                     key={shape}
                     type="button"
-                    role="tab"
-                    aria-selected={isCurrent}
+                    aria-pressed={isCurrent}
                     className={`${styles.shapeBtn} ${isCurrent ? styles.shapeCurrent : ''} ${isDone ? styles.shapeDone : ''}`}
                     onClick={() => switchShape(idx)}
                   >
                     <span>{shape}</span>
+                    {isDone && <span className="sr-only">, completed</span>}
                     <span
                       className={`material-symbols-outlined ${styles.shapeDoneIcon} ${isDone ? styles.shapeDoneIconVisible : ''}`}
                       aria-hidden="true"
@@ -492,20 +498,46 @@ export function CagedStepper({
             </div>
           ) : (
             <div className={styles.shapePills} role="radiogroup" aria-label="Heatmap fretboard scope">
-              {(['ALL', ...shapes] as const).map((scope) => (
-                <button
-                  key={scope}
-                  type="button"
-                  role="radio"
-                  aria-checked={heatmapScope === scope}
-                  className={`${styles.shapeBtn} ${heatmapScope === scope ? styles.shapeCurrent : ''}`}
-                  onClick={() => {
-                    updateExercisePrefs('caged', { heatmapScope: scope });
-                  }}
-                >
-                  {scope === 'ALL' ? 'All' : scope}
-                </button>
-              ))}
+              {(['ALL', ...shapes] as const).map((scope, idx, allScopes) => {
+                const isSelected = heatmapScope === scope;
+                const activeIdx = Math.max(0, allScopes.indexOf(heatmapScope));
+                return (
+                  <button
+                    key={scope}
+                    ref={(el) => {
+                      heatmapScopeRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    tabIndex={idx === activeIdx ? 0 : -1}
+                    className={`${styles.shapeBtn} ${isSelected ? styles.shapeCurrent : ''}`}
+                    onClick={() => {
+                      updateExercisePrefs('caged', { heatmapScope: scope });
+                    }}
+                    onKeyDown={(e) => {
+                      let nextIdx: number | null = null;
+                      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                        nextIdx = (idx + 1) % allScopes.length;
+                      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                        nextIdx = (idx - 1 + allScopes.length) % allScopes.length;
+                      } else if (e.key === 'Home') {
+                        nextIdx = 0;
+                      } else if (e.key === 'End') {
+                        nextIdx = allScopes.length - 1;
+                      }
+                      if (nextIdx === null) return;
+                      const nextScope = allScopes[nextIdx];
+                      if (!nextScope) return;
+                      e.preventDefault();
+                      updateExercisePrefs('caged', { heatmapScope: nextScope });
+                      heatmapScopeRefs.current[nextIdx]?.focus();
+                    }}
+                  >
+                    {scope === 'ALL' ? 'All' : scope}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -671,22 +703,20 @@ export function CagedStepper({
             </select>
           </label>
 
-          <button
-            type="button"
-            className={`${styles.toggleChip} ${labelMode === 'intervals' ? styles.chipOn : ''}`}
-            style={{ minInlineSize: '4.9rem', justifyContent: 'center' }}
-            onClick={() => {
-              const next = labelMode === 'notes' ? 'intervals' : 'notes';
+          <SegmentedControl<'notes' | 'intervals'>
+            ariaLabel="Fretboard labels"
+            value={labelMode}
+            onChange={(next) => {
               updateExercisePrefs('caged', { labelMode: next });
             }}
-          >
-            {labelMode === 'notes' ? 'Notes' : 'Intervals'}
-          </button>
+            options={LABEL_MODE_OPTIONS}
+          />
 
           {drillMode === 'shapes' && (
             <>
               <button
                 type="button"
+                aria-pressed={showPentatonic}
                 className={`${styles.toggleChip} ${showPentatonic ? styles.chipOn : ''}`}
                 onClick={() => {
                   const next = !showPentatonic;
@@ -702,6 +732,7 @@ export function CagedStepper({
 
               <button
                 type="button"
+                aria-pressed={showChord}
                 className={`${styles.toggleChip} ${showChord ? styles.chipOn : ''}`}
                 onClick={() => {
                   const next = !showChord;
@@ -719,6 +750,7 @@ export function CagedStepper({
 
           <button
             type="button"
+            aria-pressed={showBluesNote}
             className={`${styles.toggleChip} ${showBluesNote ? styles.chipOn : ''}`}
             onClick={() => {
               const next = !showBluesNote;

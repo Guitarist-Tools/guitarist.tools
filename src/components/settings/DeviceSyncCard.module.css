@@ -23,15 +23,16 @@
 
   .title {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);
+    overflow-wrap: anywhere;
   }
 
   .subtitle {
     overflow-wrap: anywhere;
     margin: 0;
-    font-size: var(--text-xs);
+    font-size: var(--text-sm);
     color: var(--text-secondary);
     line-height: 1.5;
   }
@@ -234,8 +235,12 @@
   }
 
   .field input:focus {
-    outline: none;
     border-color: var(--accent-primary);
+  }
+
+  .field input:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .actionsRow {
@@ -416,18 +421,32 @@
 
     .actionsRow > * {
       flex: 1 1 auto;
-      min-block-size: 2.75rem;
+      min-block-size: var(--control-height, var(--control-height-md));
       white-space: normal;
       text-align: center;
     }
 
     .songRow {
       flex-direction: row;
+      flex-wrap: wrap;
       align-items: center;
+      row-gap: var(--space-2);
+    }
+
+    .songInfo {
+      flex: 1 1 11rem;
+    }
+
+    .songTitle,
+    .songMeta {
+      white-space: normal;
+      overflow: visible;
+      text-overflow: clip;
+      overflow-wrap: anywhere;
     }
 
     .songRow button {
-      min-block-size: 2.75rem;
+      min-block-size: var(--control-height, var(--control-height-md));
     }
   }
 }

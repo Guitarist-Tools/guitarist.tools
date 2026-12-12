@@ -142,9 +142,17 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
   );
 
   const unifiedFocusFret = useMemo(() => {
-    if (!unifiedFretWindow) return 5;
+    if (!unifiedFretWindow) return undefined;
     return Math.round((unifiedFretWindow[0] + unifiedFretWindow[1]) / 2);
   }, [unifiedFretWindow]);
+
+  const labelModeOptions = useMemo<readonly RadioOption<'notes' | 'intervals'>[]>(
+    () => [
+      { value: 'notes', label: t('tools.notes') },
+      { value: 'intervals', label: t('tools.intervals') },
+    ],
+    [t],
+  );
 
   const maskOptions = useMemo<readonly RadioOption<PositionMaskKind>[]>(
     () =>
@@ -219,7 +227,7 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
         </div>
 
         {isAdvanced && (
-          <div className={styles.desktopCategoryWrap}>
+          <div className={styles.categoryWrap}>
             <SegmentedControl<ScaleExplorerCategoryId>
               ariaLabel={t('tools.scaleExplorer')}
               value={explorer.category}
@@ -236,27 +244,11 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
       </div>
 
       <MobileDisclosure
-        label="Scale & Position"
+        label={t('explorer.scalePosition')}
         summaryHint={disclosureHint}
         icon="tune"
       >
         <div className={styles.mobileControlsStack}>
-          {isAdvanced && (
-            <div className={styles.mobileCategoryWrap}>
-              <SegmentedControl<ScaleExplorerCategoryId>
-                ariaLabel={t('tools.scaleExplorer')}
-                value={explorer.category}
-                onChange={(category) => updateExercisePrefs('scaleExplorer', { category })}
-                options={[
-                  { value: 'families', label: t('explorer.cat.families') },
-                  { value: 'symmetric', label: t('explorer.cat.symmetric') },
-                  { value: 'pentatonic', label: t('explorer.cat.pentatonic') },
-                  { value: 'bebop-blues', label: t('explorer.cat.bebopBlues') },
-                ]}
-              />
-            </div>
-          )}
-
           <div className={styles.controlBar}>
             {isAdvanced ? (
               <AdvancedHarmonicControls
@@ -297,18 +289,12 @@ export function FretboardExplorer({ profile }: { profile?: PracticeProfileId }) 
                   </select>
                 </label>
 
-                <button
-                  type="button"
-                  aria-pressed={bassPrefs.labelMode === 'intervals'}
-                  className={`${styles.chip} ${bassPrefs.labelMode === 'intervals' ? styles.chipOn : ''}`}
-                  onClick={() =>
-                    updateExercisePrefs('bassPatterns', {
-                      labelMode: bassPrefs.labelMode === 'notes' ? 'intervals' : 'notes',
-                    })
-                  }
-                >
-                  {bassPrefs.labelMode === 'notes' ? t('tools.notes') : t('tools.intervals')}
-                </button>
+                <ExplorerRadioGroup<'notes' | 'intervals'>
+                  ariaLabel={t('bass.drill.dotDisplayLabel')}
+                  options={labelModeOptions}
+                  value={bassPrefs.labelMode}
+                  onChange={(labelMode) => updateExercisePrefs('bassPatterns', { labelMode })}
+                />
 
                 <button
                   type="button"

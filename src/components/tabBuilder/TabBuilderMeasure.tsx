@@ -143,6 +143,7 @@ function InlineBarTempoInput({
 }
 
 export interface TabBuilderMeasureProps {
+  canvasId: string;
   bar: TabBar;
   nextBarFirstCol: TabColumn | undefined;
   baseBpm: number;
@@ -174,6 +175,7 @@ export interface TabBuilderMeasureProps {
   onCommitBarTempo: (barIndex: number, bpm: number | undefined) => void;
   onCancelBarTempo: () => void;
   onBarContextMenu: (barIndex: number, x: number, y: number) => void;
+  onInspectBarValidation?: (barIndex: number) => void;
 }
 
 /**
@@ -181,6 +183,7 @@ export interface TabBuilderMeasureProps {
  * Receives bar-local primitive state so keystrokes and playhead steps only re-render 1–2 affected bars.
  */
 export const TabBuilderMeasure = memo(function TabBuilderMeasure({
+  canvasId,
   bar,
   nextBarFirstCol,
   baseBpm,
@@ -212,6 +215,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   onCommitBarTempo,
   onCancelBarTempo,
   onBarContextMenu,
+  onInspectBarValidation,
 }: TabBuilderMeasureProps) {
   const colGrid = useMemo(
     () => ({
@@ -314,8 +318,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         ) : bar.section ? (
           <button
             type="button"
-            tabIndex={-1}
             className={styles.measureSectionBtn}
+            onKeyDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onEditBarLabel(bar.index);
@@ -327,8 +331,9 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         ) : (
           <button
             type="button"
-            tabIndex={-1}
+            tabIndex={isSelectedBar ? 0 : -1}
             className={`${styles.addBarLabelBtn} ${isSelectedBar ? styles.addBarLabelVisible : ''}`}
+            onKeyDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onEditBarLabel(bar.index);
@@ -350,8 +355,8 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         ) : bar.bpm ? (
           <button
             type="button"
-            tabIndex={-1}
             className={`${styles.measureTempoBtn} mono-tabular`}
+            onKeyDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
               onEditBarTempo(bar.index);
@@ -423,18 +428,22 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
         )}
 
         {isInvalidBar && (validationBadge || validationMessage) && (
-          <span
+          <button
+            type="button"
             className={styles.measureErrorIcon}
-            role="img"
             aria-label={validationMessage ?? 'Measure exceeds beat capacity'}
             data-tooltip={validationMessage ?? 'Measure exceeds beat capacity'}
             title={validationMessage ?? 'Measure exceeds beat capacity'}
-            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onInspectBarValidation?.(bar.index);
+            }}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               warning
             </span>
-          </span>
+          </button>
         )}
       </div>
 
@@ -501,6 +510,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                 return (
                   <button
                     key={`${col.id}-${sIdx}`}
+                    id={`${canvasId}-cell-${bar.index}-${col.stepInBar}-${sIdx}`}
                     type="button"
                     tabIndex={-1}
                     className={[

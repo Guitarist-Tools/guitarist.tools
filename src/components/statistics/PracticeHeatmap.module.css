@@ -102,9 +102,15 @@
     transition: filter 0.12s ease, border-color 0.12s ease;
   }
 
-  .cell:hover {
+  button.cell:hover {
     filter: brightness(1.18);
     border-color: var(--accent-primary);
+  }
+
+  .cellFuture {
+    opacity: 0.28;
+    cursor: default;
+    pointer-events: none;
   }
 
   .cell:focus-visible {

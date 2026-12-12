@@ -6,6 +6,15 @@
     min-inline-size: 0;
   }
 
+  .pulseRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    min-inline-size: 0;
+  }
+
   .grid,
   .group {
     display: flex;
@@ -63,9 +72,18 @@
     --pulse-scale: 1.25;
   }
 
+  .pulse[data-state='accent'] .dot {
+    outline: 1.5px solid var(--pulse-edge);
+    outline-offset: 2px;
+  }
+
   .pulse[data-state='off'] {
-    --pulse-color: var(--led-idle);
+    --pulse-color: transparent;
     --pulse-edge: var(--text-muted);
+  }
+
+  .pulse[data-state='off'] .dot {
+    border-style: dashed;
   }
 
   .pulse[data-main='false'][data-state='normal'][data-lit='true'] {

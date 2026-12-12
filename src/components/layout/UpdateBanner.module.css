@@ -84,7 +84,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.3rem;
-    min-block-size: 1.8rem;
+    min-block-size: max(1.8rem, var(--target-size));
     padding-inline: 0.65rem;
     border-radius: var(--radius-sm);
     font-size: var(--text-xs);
@@ -129,8 +129,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 1.8rem;
-    block-size: 1.8rem;
+    min-inline-size: max(1.8rem, var(--target-size));
+    min-block-size: max(1.8rem, var(--target-size));
+    padding: 0;
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
     background: transparent;
@@ -207,14 +208,14 @@
 
     .primaryBtn,
     .secondaryBtn {
-      min-block-size: 2.2rem;
+      min-block-size: max(2.2rem, var(--target-size));
       padding-inline: 0.65rem;
       border-radius: var(--radius-md);
     }
 
     .dismissBtn {
-      inline-size: 2.2rem;
-      block-size: 2.2rem;
+      min-inline-size: max(2.2rem, var(--target-size));
+      min-block-size: max(2.2rem, var(--target-size));
       border-radius: var(--radius-md);
     }
   }
@@ -235,6 +236,7 @@
     }
 
     .secondaryBtn {
+      min-inline-size: max(2.2rem, var(--target-size));
       padding-inline: 0.45rem;
     }
 
@@ -245,7 +247,7 @@
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .banner {
-      padding-block: max(0.32rem, env(safe-area-inset-top, 0px)) 0.32rem;
+      padding-block: max(0.32rem, var(--landscape-safe-top, min(env(safe-area-inset-top, 0px), 1.25rem))) 0.32rem;
       padding-inline: var(--space-3);
     }
 
@@ -262,13 +264,13 @@
 
     .primaryBtn,
     .secondaryBtn {
-      min-block-size: 2rem;
+      min-block-size: max(2rem, var(--target-size));
       padding-inline: 0.65rem;
     }
 
     .dismissBtn {
-      inline-size: 2rem;
-      block-size: 2rem;
+      min-inline-size: max(2rem, var(--target-size));
+      min-block-size: max(2rem, var(--target-size));
     }
   }
 }

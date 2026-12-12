@@ -390,12 +390,12 @@
   .systemClef {
     display: flex;
     flex-direction: column;
-    inline-size: calc(2.25rem * var(--tab-zoom, 1));
+    inline-size: calc(2.875rem * var(--tab-zoom, 1));
     flex-shrink: 0;
   }
 
   .systemClefFirst {
-    inline-size: calc(2.25rem * var(--tab-zoom, 1));
+    inline-size: calc(2.875rem * var(--tab-zoom, 1));
   }
 
   .clefHeaderSpacer {
@@ -460,9 +460,10 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    justify-content: space-evenly;
+    justify-content: space-between;
+    gap: 0.2rem;
     inline-size: 100%;
-    padding-inline: 0.25rem;
+    padding-inline: 0.3rem 0.42rem;
   }
 
   .tabWordClef {

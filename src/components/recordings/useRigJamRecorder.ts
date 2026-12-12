@@ -19,6 +19,7 @@ export interface UseRigJamRecorderOptions {
 export interface UseRigJamRecorderReturn {
   readonly recorder: UseMobileRecorderReturn;
   readonly captureMode: CaptureMode;
+  readonly setCaptureMode: (mode: CaptureMode) => void;
   readonly toggleCaptureMode: () => void;
   readonly jamTakesCount: number;
   readonly reviewTake: RecordingTake | null;
@@ -103,6 +104,7 @@ export function useRigJamRecorder({
   return {
     recorder,
     captureMode,
+    setCaptureMode,
     toggleCaptureMode,
     jamTakesCount,
     reviewTake,

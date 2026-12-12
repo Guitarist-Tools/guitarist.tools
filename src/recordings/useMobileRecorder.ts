@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getDeviceSyncStatus } from '../sync/syncApi';
 import {
   discardMobileRecording,
+  EMPTY_LIVE_STATUS,
   getMobileRecordingStatus,
+  normalizeLiveRecordingStatus,
   startMobileRecording,
   stopMobileRecording,
   syncMobileRecordingToComputer,
@@ -23,18 +25,6 @@ export interface UseMobileRecorderOptions {
   readonly onRecordingDiscarded?: () => void;
   readonly onError?: (message: string) => void;
 }
-
-const EMPTY_LIVE_STATUS: RigRecordingLiveStatus = {
-  active: false,
-  elapsedSec: 0,
-  sampleRate: 48_000,
-  framesCaptured: 0,
-  droppedFrames: 0,
-  wetPeak: 0,
-  dryPeak: 0,
-  clipped: false,
-  recentPeaks: [],
-};
 
 const STATUS_POLL_MS = 66; // ~15 Hz smooth meter + scrolling waveform updates
 
@@ -90,7 +80,9 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
       pollInFlightRef.current = true;
       void getMobileRecordingStatus()
         .then((st) => {
-          if (phaseRef.current === 'recording') setLiveStatus(st);
+          if (st && phaseRef.current === 'recording') {
+            setLiveStatus(normalizeLiveRecordingStatus(st));
+          }
         })
         .catch(() => {})
         .finally(() => {
@@ -248,18 +240,20 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
     }
   }, [discardRecording, startRecording]);
 
+  const elapsedSec = liveStatus?.elapsedSec ?? 0;
+
   const addRiffMarker = useCallback((customLabel?: string) => {
     if (phaseRef.current !== 'recording') return;
     const idx = markersRef.current.length + 1;
     const next: RiffMarker = {
       id: `m-${Date.now().toString(36)}-${idx}`,
-      timeSec: Number(liveStatus.elapsedSec.toFixed(2)),
+      timeSec: Number(elapsedSec.toFixed(2)),
       label: customLabel?.trim() || `Riff ${idx}`,
     };
     const updated = [...markersRef.current, next];
     markersRef.current = updated;
     setMarkers(updated);
-  }, [liveStatus.elapsedSec]);
+  }, [elapsedSec]);
 
   useEffect(() => {
     mountedRef.current = true;

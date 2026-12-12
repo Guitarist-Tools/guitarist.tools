@@ -25,6 +25,7 @@
   .instruments > section {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     inline-size: min(100%, 42rem);
     min-inline-size: 0;
     margin-inline: auto;
@@ -47,8 +48,11 @@
 
     .phoneSegmented button {
       justify-content: center;
+      text-align: center;
+      white-space: normal;
       min-inline-size: 0;
       min-block-size: max(2.35rem, var(--target-size));
+      padding-block: var(--space-1);
       padding-inline: 0.35rem;
       overflow-wrap: anywhere;
     }

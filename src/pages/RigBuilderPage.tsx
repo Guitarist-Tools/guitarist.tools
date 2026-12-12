@@ -102,6 +102,7 @@ export default function RigBuilderPage() {
   const [t3kModalOpen, setT3kModalOpen] = useState(false);
   const [presetSheetOpen, setPresetSheetOpen] = useState(false);
   const [phoneRenameOpen, setPhoneRenameOpen] = useState(false);
+  const [recordSetupOpen, setRecordSetupOpen] = useState(false);
   const [isPresetBusy, setIsPresetBusy] = useState(false);
   const presetBusyRef = useRef(false);
 
@@ -357,45 +358,12 @@ export default function RigBuilderPage() {
 
   const presetSheetActions: MobileSheetAction[] = [
     {
-      id: 'global-rig',
-      label: globalRigEnabled ? t('rig.globalOff') : t('rig.global'),
-      subtitle: globalRigEnabled ? activeSavedRig?.name : t('rig.globalHint'),
-      icon: globalRigEnabled ? 'speaker' : 'public',
-      tone: globalRigEnabled ? 'accent' : 'default',
-      active: globalRigEnabled,
-      onSelect: handleToggleGlobalRig,
-    },
-    {
       id: 'catalog',
-      label: t('rig.catalogHint'),
+      label: t('rig.catalog'),
+      subtitle: t('rig.catalogHint'),
       icon: 'library_music',
       onSelect: () => setPresetCatalogOpen(true),
     },
-    ...(mobileRecordingEnabled
-      ? [
-          {
-            id: 'rig-recordings',
-            label: `Rig Recordings (${rigJam.jamTakesCount})`,
-            subtitle: 'Review, trim, share, or sync jam takes',
-            icon: 'graphic_eq',
-            onSelect: () => navigate('/track-extraction?view=recordings&filter=rig_jam'),
-          },
-          {
-            id: 'rig-capture-mode',
-            label:
-              rigJam.captureMode === 'rig_di'
-                ? 'Capture: Wet + Dry DI'
-                : 'Capture: Wet Only',
-            subtitle:
-              rigJam.captureMode === 'rig_di'
-                ? 'Tap to record processed rig only'
-                : 'Tap to also capture clean Dry DI for re-amping',
-            icon: 'settings_input_component',
-            active: rigJam.captureMode === 'rig_di',
-            onSelect: rigJam.toggleCaptureMode,
-          },
-        ]
-      : []),
     ...(isTone3000Available
       ? [
           {
@@ -428,7 +396,8 @@ export default function RigBuilderPage() {
     },
     {
       id: 'rename',
-      label: t('rig.rigName'),
+      label: t('ui.rename'),
+      subtitle: canOverwriteActiveRig ? activeSavedRig?.name : t('rig.saveAsNew'),
       icon: 'edit',
       onSelect: () => setPhoneRenameOpen((prev) => !prev),
     },
@@ -527,7 +496,7 @@ export default function RigBuilderPage() {
                   if (rigJam.recorder.isRecording) {
                     void rigJam.recorder.stopRecording();
                   } else {
-                    rigJam.startJam();
+                    setRecordSetupOpen(true);
                   }
                 }}
               >
@@ -611,43 +580,48 @@ export default function RigBuilderPage() {
             </div>
 
             {phoneRenameOpen && (
-              <div className={styles.phoneRenameRow}>
-                <input
-                  type="text"
-                  value={rigNameDraft}
-                  data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig') || undefined}
-                  aria-label={t('rig.rigName')}
-                  placeholder={t('rig.rigName')}
-                  onChange={(e) => setRigNameDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
+              <>
+                <div className={styles.phoneRenameRow}>
+                  <input
+                    type="text"
+                    value={rigNameDraft}
+                    data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig') || undefined}
+                    aria-label={t('rig.rigName')}
+                    placeholder={t('rig.rigName')}
+                    onChange={(e) => setRigNameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (canOverwriteActiveRig) {
+                          void handleSaveCurrent();
+                        } else {
+                          void handleSaveAsNew();
+                        }
+                        setPhoneRenameOpen(false);
+                      }
+                    }}
+                  />
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    icon={canOverwriteActiveRig ? 'save' : 'content_copy'}
+                    disabled={isPresetBusy}
+                    onClick={() => {
                       if (canOverwriteActiveRig) {
                         void handleSaveCurrent();
                       } else {
                         void handleSaveAsNew();
                       }
                       setPhoneRenameOpen(false);
-                    }
-                  }}
-                />
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon="check"
-                  disabled={isPresetBusy}
-                  onClick={() => {
-                    if (canOverwriteActiveRig) {
-                      void handleSaveCurrent();
-                    } else {
-                      void handleSaveAsNew();
-                    }
-                    setPhoneRenameOpen(false);
-                  }}
-                >
-                  {t('common.save')}
-                </Button>
-              </div>
+                    }}
+                  >
+                    {canOverwriteActiveRig ? t('rig.saveRig') : t('rig.saveAsNew')}
+                  </Button>
+                </div>
+                {!canOverwriteActiveRig && (
+                  <p className={styles.phoneRenameHint}>{t('rig.factoryReadOnly')}</p>
+                )}
+              </>
             )}
           </div>
         ) : (
@@ -700,11 +674,10 @@ export default function RigBuilderPage() {
                     variant="secondary"
                     size="sm"
                     icon="cloud_download"
-                    aria-label={t('rig.browseTone')}
                     title={t('rig.browseTone')}
                     onClick={() => setT3kModalOpen(true)}
                   >
-                    TONE3000…
+                    {t('rig.browseTone')}
                   </Button>
                 )}
 
@@ -873,7 +846,14 @@ export default function RigBuilderPage() {
       {mobileRecordingEnabled && (
         <MobileRigJamDock
           recorder={rigJam.recorder}
+          rigName={activeSavedRig?.name ?? rigNameDraft}
           captureMode={rigJam.captureMode}
+          onChangeCaptureMode={rigJam.setCaptureMode}
+          setupOpen={recordSetupOpen}
+          onCloseSetup={() => setRecordSetupOpen(false)}
+          onStartRecording={rigJam.startJam}
+          jamTakesCount={rigJam.jamTakesCount}
+          onOpenRecordings={() => navigate('/track-extraction?view=recordings&filter=rig_jam')}
           reviewTake={rigJam.reviewTake}
           onReviewTakeChange={rigJam.setReviewTake}
           apiBaseUrl={recordingsApiUrl}

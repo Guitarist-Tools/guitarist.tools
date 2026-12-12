@@ -236,11 +236,13 @@
 
   .soundChips {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: var(--space-1);
   }
 
   .soundChip {
     min-inline-size: var(--target-size);
+    padding-block: var(--space-1);
     padding-inline: var(--space-2);
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
@@ -249,6 +251,7 @@
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
     color: var(--text-secondary);
+    white-space: nowrap;
   }
 
   .soundChipActive {
@@ -305,9 +308,23 @@
     margin-block-start: var(--space-1);
   }
 
+  .transportStack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
   .transportRow {
     display: flex;
     flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .diagActionRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
     gap: var(--space-2);
   }
 

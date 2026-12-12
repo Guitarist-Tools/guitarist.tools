@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type AriaAttributes, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useI18n } from '../../i18n/useI18n';
 import styles from './MobileActionSheet.module.css';
 
@@ -9,6 +9,7 @@ export interface MobileSheetAction {
   icon: string;
   tone?: 'default' | 'accent' | 'danger';
   active?: boolean;
+  ariaCurrent?: AriaAttributes['aria-current'];
   disabled?: boolean;
   onSelect: () => void;
 }
@@ -23,8 +24,8 @@ export interface MobileActionSheetProps {
 
 /**
  * Accessible mobile bottom sheet built on native `<dialog>` with backdrop light-dismiss,
- * `Esc` / hardware-back dismissal, safe-area inset padding, and pointer-aware focus cleanup
- * so touch dismissals never leave sticky `:focus-visible` outlines on tab-bar triggers.
+ * `Esc` / hardware-back dismissal, safe-area inset padding, and pointer-aware focus handling
+ * that restores focus on keyboard close while avoiding sticky outlines after touch dismissal.
  */
 export function MobileActionSheet({
   open,
@@ -35,7 +36,9 @@ export function MobileActionSheet({
 }: MobileActionSheetProps) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const closedByPointerRef = useRef(false);
+  const pointerActivatedRef = useRef(false);
   const pressedBackdropRef = useRef(false);
   const titleId = useId();
 
@@ -43,30 +46,51 @@ export function MobileActionSheet({
     const el = dialogRef.current;
     if (!el) return;
     if (open && !el.open) {
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
       closedByPointerRef.current = false;
+      pointerActivatedRef.current = false;
       el.showModal();
     } else if (!open && el.open) {
       el.close();
-      const isCoarsePointer =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(pointer: coarse)').matches;
-      if (closedByPointerRef.current || isCoarsePointer) {
-        closedByPointerRef.current = false;
-        window.requestAnimationFrame(() => {
-          // Do not steal focus if a follow-up confirmation modal opened after closing this sheet.
-          if (document.querySelector('dialog[open]')) return;
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      const closedByPointer = closedByPointerRef.current;
+      closedByPointerRef.current = false;
+      window.requestAnimationFrame(() => {
+        // Do not steal or blur focus if a follow-up modal opened after closing this sheet.
+        if (document.querySelector('dialog[open]')) return;
+        if (closedByPointer) {
           const active = document.activeElement;
           if (active instanceof HTMLElement) {
             active.blur();
           }
-        });
-      }
+        } else if (prev && prev.isConnected) {
+          prev.focus();
+        }
+      });
     }
   }, [open]);
 
+  useEffect(() => {
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (!closedByPointerRef.current && prev && prev.isConnected && !document.querySelector('dialog[open]')) {
+        prev.focus();
+      }
+    };
+  }, []);
+
   const closeFromPointer = () => {
     closedByPointerRef.current = true;
+    onClose();
+  };
+
+  const closeFromButtonClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const isPointerClick = event.detail > 0 || pointerActivatedRef.current;
+    pointerActivatedRef.current = false;
+    closedByPointerRef.current = isPointerClick;
     onClose();
   };
 
@@ -102,7 +126,13 @@ export function MobileActionSheet({
             <button
               type="button"
               className={styles.closeBtn}
-              onClick={closeFromPointer}
+              onPointerDown={() => {
+                pointerActivatedRef.current = true;
+              }}
+              onKeyDown={() => {
+                pointerActivatedRef.current = false;
+              }}
+              onClick={closeFromButtonClick}
               aria-label={t('common.close')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
@@ -119,6 +149,7 @@ export function MobileActionSheet({
                     key={action.id}
                     type="button"
                     disabled={action.disabled}
+                    aria-current={action.ariaCurrent}
                     className={`${styles.actionRow} ${action.active ? styles.actionActive : ''} ${
                       action.tone === 'danger'
                         ? styles.actionDanger
@@ -126,8 +157,14 @@ export function MobileActionSheet({
                           ? styles.actionAccent
                           : ''
                     }`}
-                    onClick={() => {
-                      closeFromPointer();
+                    onPointerDown={() => {
+                      pointerActivatedRef.current = true;
+                    }}
+                    onKeyDown={() => {
+                      pointerActivatedRef.current = false;
+                    }}
+                    onClick={(event) => {
+                      closeFromButtonClick(event);
                       action.onSelect();
                     }}
                   >
@@ -135,7 +172,12 @@ export function MobileActionSheet({
                       {action.icon}
                     </span>
                     <span className={styles.actionCopy}>
-                      <span className={styles.actionLabel}>{action.label}</span>
+                      <span className={styles.actionLabel}>
+                        {action.label}
+                        {action.active && !action.ariaCurrent && (
+                          <span className="sr-only"> ({t('common.active')})</span>
+                        )}
+                      </span>
                       {action.subtitle && <span className={styles.actionSub}>{action.subtitle}</span>}
                     </span>
                     {action.active && (

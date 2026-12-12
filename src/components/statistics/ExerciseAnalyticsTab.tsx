@@ -79,6 +79,7 @@ export function ExerciseAnalyticsTab({
         exercises={exercises}
         categoryFilter={effectiveCategory}
         labels={masteryLabels}
+        onClearCategoryFilter={onClearCategoryFilter}
         onInspectItem={onInspectItem}
         onStartExercise={onNavigateRoute}
       />

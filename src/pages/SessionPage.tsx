@@ -17,12 +17,12 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../hooks/usePra
 import type { PracticeCategoryKey } from '../domain/practiceActivity';
 import { useWakeLock } from '../state/useWakeLock';
 import { Badge, Button, Card, ModalDialog, ProgressBar } from '../components/ui/Primitives';
-import { BpmSparkline } from '../components/ui/BpmSparkline';
 import { MetronomeDeck } from '../components/metronome/MetronomeDeck';
+import { SessionBpmTrendCard } from '../components/session/SessionBpmTrendCard';
+import { SessionReferenceCard } from '../components/session/SessionReferenceCard';
 import { SessionWidgetHost } from '../components/session/SessionWidgetHost';
-import { TabPlayer } from '../components/tabs/TabPlayer';
 import { parseAsciiTabToBars, type TabTrack } from '../domain/tabModel';
-import { formatTuningSummary, normalizeGuitarTuning } from '../domain/tuning';
+import { normalizeGuitarTuning } from '../domain/tuning';
 import styles from './SessionPage.module.css';
 
 function formatClock(totalSeconds: number): string {
@@ -92,7 +92,7 @@ function SessionBlockTimer({
 
         <div className={styles.timerBtns}>
           <Button
-            variant={timerRunning ? 'secondary' : 'primary'}
+            variant="secondary"
             size="md"
             icon={timerRunning ? 'pause' : 'timer'}
             onClick={() => onToggleRunning(!timerRunning)}
@@ -103,7 +103,7 @@ function SessionBlockTimer({
             +1m
           </Button>
           <Button
-            variant="ghost"
+            variant="secondary"
             size="md"
             icon="replay"
             onClick={() => {
@@ -142,7 +142,6 @@ interface BlockRunnerProps {
 }
 
 function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: BlockRunnerProps) {
-  const { t } = useI18n();
   const {
     data,
     logBpm,
@@ -158,8 +157,6 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
     () => data.lastSubdivisionByExercise[block.exerciseId] ?? data.metronomeSubdivision ?? block.subdivision,
   );
   const [timerRunning, setTimerRunning] = useState(true);
-  const [isEditingTab, setIsEditingTab] = useState(false);
-  const [tabDraft, setTabDraft] = useState(block.tab ?? '');
 
   const resolvedTuning = useMemo(() => normalizeGuitarTuning(block.tabTuning), [block.tabTuning]);
   const parsedBlockBars = useMemo(() => {
@@ -196,27 +193,13 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
     }
   };
 
-  const handleExportBlockPdf = useCallback(async () => {
-    const { exportTabDocumentToPdf } = await import('../domain/pdf/exportTabPdf');
-    await exportTabDocumentToPdf({
-      title: block.title,
-      subtitle: block.subtitle,
-      tuning: formatTuningSummary(normalizeGuitarTuning(block.tabTuning ?? data.guitarTuning)),
-      guitarTuning: normalizeGuitarTuning(block.tabTuning ?? data.guitarTuning),
-      bpm,
-      notes: block.cues,
-      tracks: [{ name: block.title, bpm, bars: [], rawAscii: block.tab }],
-    });
-  }, [block.cues, block.subtitle, block.tab, block.tabTuning, block.title, bpm, data.guitarTuning]);
-
-  const handleSavePersonalTab = () => {
+  const handleSavePersonalTab = (tabDraft: string) => {
     if (block.songId && block.songPart) {
       updateSongProgress(
         block.songId,
         block.songPart === 'rhythm' ? { rhythmTab: tabDraft } : { soloTab: tabDraft },
       );
     }
-    setIsEditingTab(false);
   };
 
   const usesWidget = hasDedicatedSessionWidget(block);
@@ -248,6 +231,18 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
     }),
   });
 
+  const referenceCard = (
+    <SessionReferenceCard
+      block={block}
+      bpm={bpm}
+      defaultGuitarTuning={data.guitarTuning}
+      playableBlockTrack={playableBlockTrack}
+      preferStaticTab={usesWidget}
+      onBpmChange={handleBpmChange}
+      onSavePersonalTab={handleSavePersonalTab}
+    />
+  );
+
   return (
     <>
       <SessionBlockTimer
@@ -260,151 +255,33 @@ function ActiveBlockRunner({ block, workoutContext, isLastStep, onComplete }: Bl
 
       {usesWidget ? (
         <>
-          {block.cues.length > 0 && (
-            <Card className={styles.refCard}>
-              <h2 className={styles.refTitle}>{t('session.cuesTitle')}</h2>
-              <ul className={styles.cueList}>
-                {block.cues.map((cue, idx) => <li className={styles.cueItem} key={idx}>{cue}</li>)}
-              </ul>
-            </Card>
-          )}
+          {referenceCard}
           <SessionWidgetHost block={block} workoutContext={workoutContext} />
         </>
       ) : (
         <div className={styles.cockpitGrid}>
-        <div className={styles.leftCol}>
-          <MetronomeDeck
-            key={block.id}
-            bpm={bpm}
-            subdivision={subdivision}
-            beatsPerBar={block.beatsPerBar}
-            soundType={data.metronomeSound}
-            enableSpaceShortcut={!playableBlockTrack}
-            onBpmChange={handleBpmChange}
-            onSubdivisionChange={(nextSub) => {
-              setSubdivision(nextSub);
-              rememberExerciseSubdivision(block.exerciseId, nextSub);
-            }}
-            onSoundChange={setMetronomeSound}
-            onLogBpm={(loggedBpm, sub) => logBpm(block.exerciseId, loggedBpm, sub)}
-            personalBestBpm={stats.bestBpm}
-            graduationBpm={block.graduationBpm}
-          />
-
-          {stats.history.length >= 2 && (
-            <Card className={styles.trendCard}>
-              <div>
-                <div className={styles.trendLabel}>
-                  BPM Progression ({stats.logCount} {stats.logCount === 1 ? 'log' : 'logs'})
-                </div>
-                <div className={`${styles.trendSub} mono-tabular`}>
-                  Best: {stats.bestBpm} BPM · Latest: {stats.latestBpm} BPM
-                </div>
-              </div>
-              <BpmSparkline entries={stats.history} targetBpm={block.graduationBpm} />
-            </Card>
-          )}
-        </div>
-
-        <Card className={styles.refCard}>
-          <div className={styles.refHead}>
-            <div>
-              <h2 className={styles.refTitle}>{t('session.cuesTitle')}</h2>
-              {block.subtitle && <p className={styles.refSub}>{block.subtitle}</p>}
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-              {!playableBlockTrack && block.tab && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="picture_as_pdf"
-                  onClick={() => void handleExportBlockPdf()}
-                >
-                  {t('ui.exportPdf')}
-                </Button>
-              )}
-              {block.songId && (
-                <Button variant="secondary" size="sm" icon="edit_note" onClick={() => setIsEditingTab((v) => !v)}>
-                  {isEditingTab ? t('common.cancel') : t(block.tab ? 'ui.editTab' : 'ui.pasteTab')}
-                </Button>
-              )}
-            </div>
+          <div className={styles.leftCol}>
+            <MetronomeDeck
+              key={block.id}
+              bpm={bpm}
+              subdivision={subdivision}
+              beatsPerBar={block.beatsPerBar}
+              soundType={data.metronomeSound}
+              enableSpaceShortcut={!playableBlockTrack}
+              onBpmChange={handleBpmChange}
+              onSubdivisionChange={(nextSub) => {
+                setSubdivision(nextSub);
+                rememberExerciseSubdivision(block.exerciseId, nextSub);
+              }}
+              onSoundChange={setMetronomeSound}
+              onLogBpm={(loggedBpm, sub) => logBpm(block.exerciseId, loggedBpm, sub)}
+              personalBestBpm={stats.bestBpm}
+              graduationBpm={block.graduationBpm}
+            />
+            <SessionBpmTrendCard stats={stats} targetBpm={block.graduationBpm} />
           </div>
 
-          <ul className={styles.cueList}>
-            {block.cues.map((cue, idx) => (
-              <li key={idx} className={styles.cueItem}>
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  check_small
-                </span>
-                <span>{cue}</span>
-              </li>
-            ))}
-          </ul>
-
-          {isEditingTab ? (
-            <div className={styles.tabEditor}>
-              <textarea
-                rows={9}
-                className={styles.tabTextarea}
-                aria-label={t('ui.personalTab')}
-                value={tabDraft}
-                onChange={(e) => setTabDraft(e.target.value)}
-                placeholder={t('ui.pasteOffline')}
-              />
-              <div className={styles.tabEditorActions}>
-                <Button variant="primary" size="sm" icon="save" onClick={handleSavePersonalTab}>
-                  {t('common.save')}
-                </Button>
-              </div>
-            </div>
-          ) : playableBlockTrack ? (
-            <TabPlayer
-              key={playableBlockTrack.id}
-              track={playableBlockTrack}
-              songTitle={block.title}
-              songSubtitle={block.subtitle}
-              notes={block.cues}
-              disableActivityTracking
-              capo={block.tabCapo}
-              practiceSpeed={block.tabSourceBpm ? {
-                ratio: bpm / block.tabSourceBpm,
-                onChange: (ratio) => handleBpmChange(ratio * playableBlockTrack.bpm),
-              } : undefined}
-              onUpdateTrack={() => {
-                // Read-only inside active session runner; edit via Routine Builder or Tab Builder
-              }}
-            />
-          ) : block.tab ? (
-            <pre className={`${styles.tabBlock} mono-tabular`} tabIndex={0}>
-              {block.tab}
-            </pre>
-          ) : block.songId ? (
-            <div className={styles.emptyTabHint}>
-              {t('ui.emptyTab')}
-            </div>
-          ) : null}
-
-          {block.links && block.links.length > 0 && (
-            <div className={styles.linksRow}>
-              {block.links.map((link) => (
-                <a
-                  key={link.url}
-                  href={link.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={styles.extLink}
-                >
-                  <span className="material-symbols-outlined" aria-hidden="true">
-                    open_in_new
-                  </span>
-                  {link.label}
-                </a>
-              ))}
-            </div>
-          )}
-        </Card>
+          {referenceCard}
         </div>
       )}
     </>
@@ -541,6 +418,14 @@ function SessionRunner({
           <span className={styles.badgeDesktop}>
             <Badge tone="accent">{getWidgetBadgeLabel(resolveBlockWidget(activeBlock), activeBlock)}</Badge>
           </span>
+          {hasMultipleSteps && (
+            <span
+              className={`${styles.stepCounterMobile} mono-tabular`}
+              aria-label={t('session.stepOf', { current: safeStepIndex + 1, total: workout.blocks.length })}
+            >
+              {safeStepIndex + 1} / {workout.blocks.length}
+            </span>
+          )}
           {wakeLock.isSupported && (
             <Button
               variant={wakeLock.isActive ? 'primary' : 'secondary'}
@@ -549,12 +434,11 @@ function SessionRunner({
               className={styles.wakeLockBtn}
               data-testid="session-wake-lock"
               onClick={wakeLock.toggle}
-              aria-label={wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
+              aria-label={t('session.wakeLock')}
+              aria-pressed={wakeLock.isActive}
               title={t('session.wakeLock')}
             >
-              <span className={styles.wakeLabel}>
-                {wakeLock.isActive ? t('session.screenAwake') : t('session.wakeLock')}
-              </span>
+              <span className={styles.wakeLabel}>{t('session.wakeLock')}</span>
             </Button>
           )}
         </div>
@@ -591,7 +475,7 @@ function SessionRunner({
 
       <ModalDialog
         open={confirmExitOpen}
-        title={t('session.exit')}
+        title={t('session.exitConfirmTitle')}
         onClose={() => setConfirmExitOpen(false)}
         footer={
           <>
@@ -610,9 +494,10 @@ function SessionRunner({
           </>
         }
       >
-        <p className={styles.refSub}>
+        <p className={styles.exitSummary}>
           {completedIds.size} / {workout.blocks.length} {t('common.exercises')} — {workout.name}
         </p>
+        <p className={styles.exitNote}>{t('session.exitConfirmBody')}</p>
       </ModalDialog>
     </div>
   );

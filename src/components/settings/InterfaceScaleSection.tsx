@@ -9,7 +9,7 @@ import {
   useUiScale,
 } from '../../state/uiScale';
 import { isMacKeyboard } from '../../utils/keyboardShortcuts';
-import switchStyles from './LeftHandedSettingsCard.module.css';
+import { Switch } from '../ui/Primitives';
 import styles from './AppearanceSettingsCard.module.css';
 
 const WHEEL_MODIFIER_LABEL = isMacKeyboard ? 'Ctrl / ⌘' : 'Ctrl';
@@ -33,7 +33,6 @@ export function InterfaceScaleSection() {
   } = useUiScale();
 
   const scaleHeadingId = useId();
-  const wheelSwitchId = useId();
   const wheelTitleId = useId();
   const wheelSubId = useId();
 
@@ -118,22 +117,12 @@ export function InterfaceScaleSection() {
           </p>
         </div>
 
-        <label htmlFor={wheelSwitchId} className={switchStyles.switchLabel}>
-          <input
-            id={wheelSwitchId}
-            type="checkbox"
-            role="switch"
-            className={switchStyles.switchInput}
-            checked={wheelZoomEnabled}
-            aria-labelledby={wheelTitleId}
-            aria-describedby={wheelSubId}
-            onChange={(e) => setWheelZoomEnabled(e.target.checked)}
-            {...({ switch: '' } as Record<string, string>)}
-          />
-          <span className={switchStyles.switchText} aria-hidden="true">
-            {wheelZoomEnabled ? t('settings.leftHanded.enabled') : t('settings.leftHanded.disabled')}
-          </span>
-        </label>
+        <Switch
+          checked={wheelZoomEnabled}
+          ariaLabelledBy={wheelTitleId}
+          ariaDescribedBy={wheelSubId}
+          onChange={setWheelZoomEnabled}
+        />
       </div>
     </div>
   );

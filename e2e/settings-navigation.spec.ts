@@ -104,10 +104,16 @@ test.describe('Compact Settings picker', () => {
     test(`tapping the ${section} heading reveals its controls and updates the picker`, async ({ page }) => {
       const nav = await openSettings(page);
       await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
-      const toggle = page.getByRole('heading', { level: 2, name: section, exact: true }).getByRole('button');
+      const heading = page.getByRole('heading', { level: 2, name: section, exact: true });
+      const toggle = heading.getByRole('button');
       await toggle.tap();
-      await expectJump(page, section);
-      await expect(nav.locator('button[aria-expanded]')).toHaveAccessibleName(new RegExp(section));
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(heading).not.toBeFocused();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      const picker = nav.locator('button[aria-expanded]');
+      const pickerBounds = await picker.boundingBox();
+      expect((await heading.boundingBox())!.y).toBeGreaterThanOrEqual(pickerBounds!.y + pickerBounds!.height);
+      await expect(picker).toHaveAccessibleName(new RegExp(section));
       const control = section === 'Data'
         ? page.getByRole('button', { name: 'Export JSON' })
         : page.getByRole('heading', { name: 'Gemini API key' });

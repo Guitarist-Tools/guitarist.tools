@@ -1,0 +1,126 @@
+@layer components {
+  .refCard {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-inline-size: 0;
+  }
+
+  .refCardCompact {
+    gap: var(--space-2);
+  }
+
+  .refHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .refActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .refTitle {
+    font-size: var(--text-md);
+  }
+
+  .refSub {
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+    margin-block-start: var(--space-1);
+  }
+
+  .cueList {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .cueItem {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+  }
+
+  .cueItem :global(.material-symbols-outlined) {
+    color: var(--accent-primary);
+    margin-block-start: 0.1rem;
+  }
+
+  .tabBlock {
+    background: var(--tab-paper);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: var(--space-4);
+    font-size: 0.78rem;
+    line-height: 1.5;
+    overflow-x: auto;
+    color: var(--tab-ink);
+  }
+
+  .tabEditor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .tabTextarea {
+    inline-size: 100%;
+    padding: var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-strong);
+    background: var(--tab-paper);
+    color: var(--tab-ink);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    resize: vertical;
+  }
+
+  .tabEditorActions {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .emptyTabHint {
+    padding: var(--space-4);
+    border-radius: var(--radius-sm);
+    border: 1px dashed var(--border-strong);
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+  }
+
+  .linksRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .extLink {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-elevated);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
+  }
+
+  .extLink:hover {
+    border-color: var(--accent-primary);
+    color: var(--accent-primary);
+  }
+
+  @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .extLink {
+      min-block-size: var(--target-size);
+    }
+  }
+}

@@ -70,6 +70,14 @@ export function ClassicCagedExplorer({
     [t],
   );
 
+  const labelModeOptions = useMemo<readonly RadioOption<'notes' | 'intervals'>[]>(
+    () => [
+      { value: 'notes', label: t('tools.notes') },
+      { value: 'intervals', label: t('tools.intervals') },
+    ],
+    [t],
+  );
+
   return (
     <Card className={styles.explorerCard}>
       <div className={styles.explorerTop}>
@@ -96,7 +104,7 @@ export function ClassicCagedExplorer({
       </div>
 
       <MobileDisclosure
-        label="Key, Scale & Overlays"
+        label={t('explorer.cagedOptions')}
         summaryHint={formatScaleTitle(tools.cagedKeyIndex, tools.cagedScaleType)}
         icon="tune"
       >
@@ -129,18 +137,12 @@ export function ClassicCagedExplorer({
             </select>
           </label>
 
-          <button
-            type="button"
-            aria-pressed={tools.cagedLabelMode === 'intervals'}
-            className={`${styles.chip} ${tools.cagedLabelMode === 'intervals' ? styles.chipOn : ''}`}
-            onClick={() =>
-              onUpdateTools({
-                cagedLabelMode: tools.cagedLabelMode === 'notes' ? 'intervals' : 'notes',
-              })
-            }
-          >
-            {tools.cagedLabelMode === 'notes' ? t('tools.notes') : t('tools.intervals')}
-          </button>
+          <ExplorerRadioGroup<'notes' | 'intervals'>
+            ariaLabel={t('bass.drill.dotDisplayLabel')}
+            options={labelModeOptions}
+            value={tools.cagedLabelMode}
+            onChange={(cagedLabelMode) => onUpdateTools({ cagedLabelMode })}
+          />
           <button
             type="button"
             aria-pressed={tools.cagedShowPentatonic}

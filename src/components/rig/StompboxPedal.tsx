@@ -1,6 +1,7 @@
 import type { CSSProperties, DragEvent } from 'react';
 import { getPedalCatalogItem, type PedalInstance } from '../../domain/pedalboard';
 import { PEDAL_HARDWARE, valueToKnobDegrees, type PedalHardwareSpec } from './pedalVisuals';
+import { useBlockContextTrigger } from './useBlockContextTrigger';
 import hw from './PedalHardware.module.css';
 
 interface StompboxPedalProps {
@@ -177,11 +178,10 @@ export function StompboxPedal({
     '--p-accent': spec.accentInk,
   } as CSSProperties;
 
+  const ctx = useBlockContextTrigger({ disabled: preview, onOpen: onContextMenuOpen });
   const chassisClass = hw[`chassis_${spec.chassis}` as keyof typeof hw] ?? '';
   const body = (
     <div
-      role={preview ? undefined : 'group'}
-      tabIndex={preview ? undefined : 0}
       draggable={!preview}
       className={[
         hw.pedalShell,
@@ -199,46 +199,28 @@ export function StompboxPedal({
         .filter(Boolean)
         .join(' ')}
       style={vars}
-      aria-label={
-        preview
-          ? undefined
-          : `${spec.brand} ${spec.title} (${pedal.enabled ? 'engaged' : 'bypassed'}) — click to configure, drag to reorder, right-click for menu`
-      }
-      onClick={preview ? undefined : onSelect}
       onDragStart={preview ? undefined : onDragStart}
       onDragEnd={preview ? undefined : onDragEnd}
       onDragOver={preview ? undefined : onDragOver}
       onDrop={preview ? undefined : onDrop}
-      onKeyDown={
-        preview
-          ? undefined
-          : (e) => {
-              if (e.target !== e.currentTarget) return;
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onSelect?.();
-              }
-            }
-      }
-      onContextMenu={
-        preview
-          ? undefined
-          : (e) => {
-              e.preventDefault();
-            }
-      }
-      onPointerUp={
-        preview
-          ? undefined
-          : (e) => {
-              if (e.button === 2 || e.ctrlKey) {
-                e.preventDefault();
-                e.stopPropagation();
-                onContextMenuOpen?.(e.clientX, e.clientY);
-              }
-            }
-      }
+      onContextMenu={preview ? undefined : ctx.onContextMenu}
+      onPointerDown={preview ? undefined : ctx.onPointerDown}
+      onPointerMove={preview ? undefined : ctx.onPointerMove}
+      onPointerUp={preview ? undefined : ctx.onPointerUp}
+      onPointerCancel={preview ? undefined : ctx.onPointerCancel}
+      onKeyDown={preview ? undefined : ctx.onKeyDown}
     >
+      {!preview && (
+        <button
+          type="button"
+          className={hw.blockSelectOverlay}
+          aria-pressed={selected}
+          aria-label={`${spec.brand} ${spec.title} (${pedal.enabled ? 'engaged' : 'bypassed'}) — click to configure`}
+          onClick={() => {
+            if (!ctx.consumeLongPressClick()) onSelect?.();
+          }}
+        />
+      )}
       {spec.chassis === 'boss' ? (
         <div className={hw.bossTopBay}>
           <div className={hw.ledIndicatorRow}>
@@ -277,6 +259,7 @@ export function StompboxPedal({
       ) : spec.chassis === 'boss' ? (
         <button
           type="button"
+          data-block-switch="true"
           className={hw.bossTread}
           aria-pressed={pedal.enabled}
           aria-label={`${pedal.enabled ? 'ON — Bypass' : 'BYPASS — Engage'} ${spec.title}`}
@@ -290,6 +273,7 @@ export function StompboxPedal({
       ) : spec.chassis === 'ibanez' ? (
         <button
           type="button"
+          data-block-switch="true"
           className={hw.stompSwitchArea}
           aria-pressed={pedal.enabled}
           aria-label={`${pedal.enabled ? 'ON — Bypass' : 'BYPASS — Engage'} ${spec.title}`}
@@ -303,6 +287,7 @@ export function StompboxPedal({
       ) : (
         <button
           type="button"
+          data-block-switch="true"
           className={hw.stompSwitchArea}
           aria-pressed={pedal.enabled}
           aria-label={`${pedal.enabled ? 'ON — Bypass' : 'BYPASS — Engage'} ${spec.title}`}

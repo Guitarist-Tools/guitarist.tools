@@ -25,7 +25,7 @@
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-4) var(--card-padding);
     border-inline-end: 1px solid var(--border-subtle);
   }
 
@@ -114,8 +114,56 @@
     background: color-mix(in oklab, var(--text-primary) 2.5%, transparent);
   }
 
-  .blockRow:not(:last-child) {
+  .blockRow:not(:last-child),
+  .blockRowInteractive:not(:last-child) {
     border-block-end: 1px solid var(--border-subtle);
+  }
+
+  .blockRowAction {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    inline-size: 100%;
+    min-block-size: var(--touch-target);
+    padding-block: var(--space-2);
+    padding-inline: var(--card-padding);
+    text-align: start;
+    color: inherit;
+    font: inherit;
+    touch-action: manipulation;
+    transition: background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .blockRowAction:hover {
+    background: color-mix(in oklab, var(--text-primary) 4%, transparent);
+  }
+
+  .blockRowAction:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  .blockChevron {
+    font-size: 1.15rem;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .emptyBlocks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px dashed var(--border-strong);
+    background: var(--surface-elevated);
+  }
+
+  .emptyBlocksText {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
   }
 
   .stepIndex {
@@ -134,11 +182,13 @@
   }
 
   .blockInfo {
+    display: block;
     flex: 1;
     min-inline-size: 0;
   }
 
   .blockTitle {
+    display: block;
     font-weight: var(--weight-medium);
     font-size: var(--text-sm);
     color: var(--text-primary);
@@ -146,15 +196,10 @@
   }
 
   .blockMeta {
+    display: block;
     font-size: var(--text-xs);
     color: var(--text-muted);
     margin-block-start: 0.1rem;
-  }
-
-  .twoCol {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-    gap: var(--space-4);
   }
 
   .sectionCard {
@@ -182,41 +227,6 @@
     margin-block-start: 0.2rem;
   }
 
-  .techList {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
-  .techItem {
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-  }
-
-  .techHead {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: var(--space-2);
-  }
-
-  .techName {
-    font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
-  }
-
-  .techBpm {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    white-space: nowrap;
-  }
-
-  .cardFooter {
-    margin-block-start: auto;
-    padding-block-start: var(--space-2);
-  }
-
   .inlineLink {
     display: inline-flex;
     align-items: center;
@@ -231,28 +241,12 @@
     text-decoration: underline;
   }
 
-  .activeSongBox {
+  .historyHeaderLinks,
+  .historyRowActions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-md);
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-subtle);
-  }
-
-  .songName {
-    font-weight: var(--weight-semibold);
-    font-size: var(--text-sm);
-    margin-block-start: var(--space-2);
-  }
-
-  .songMeta {
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    margin-block-start: 0.1rem;
+    gap: var(--control-gap);
   }
 
   .pinnedList {
@@ -300,6 +294,7 @@
 
   @media (max-width: 640px) {
     .page {
+      --card-padding: var(--space-3);
       gap: var(--space-3);
     }
 
@@ -308,7 +303,7 @@
     }
 
     .statCell {
-      padding: var(--space-2) var(--space-3);
+      padding: var(--space-2) var(--card-padding);
     }
 
     .statValue {
@@ -339,6 +334,11 @@
       justify-content: center;
     }
 
+    .emptyBlocks {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
     .blockRow {
       gap: var(--space-2);
       padding-block: var(--space-2);
@@ -347,6 +347,7 @@
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .page {
+      --card-padding: var(--space-3);
       gap: var(--space-2);
     }
 
@@ -358,7 +359,7 @@
       flex-direction: row;
       align-items: baseline;
       justify-content: space-between;
-      padding: var(--space-2) var(--space-3);
+      padding: var(--space-2) var(--card-padding);
     }
 
     .statValue {

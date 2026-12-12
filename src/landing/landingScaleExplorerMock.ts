@@ -168,7 +168,13 @@ export function mountScaleExplorerMock(
         </div>
       </div>
 
-      <div class="gmsc-board${compact ? ' gmsc-board-compact' : ''}" data-sc-board></div>
+      <div
+        class="gmsc-board${compact ? ' gmsc-board-compact' : ''}"
+        tabindex="0"
+        role="region"
+        aria-label="Interactive scale fretboard"
+        data-sc-board
+      ></div>
 
       <div class="gmsc-legend" aria-hidden="true">
         <span class="gmsc-legend-item"><span class="gmsc-dot gmsc-dot-root"></span><span data-i18n="mock.scales.root">Root (1)</span></span>

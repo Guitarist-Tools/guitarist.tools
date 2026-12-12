@@ -20,11 +20,16 @@ import type { InstrumentFamily } from '../../domain/modes/types';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
-import { Badge, Card } from '../ui/Primitives';
+import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
 import { LegatoTabSheet } from './LegatoTabSheet';
 import styles from './LegatoDrill.module.css';
 
 const FRET_POSITIONS = [5, 7, 9, 12] as const;
+
+const LEGATO_DRILL_OPTIONS = LEGATO_DRILLS.map((d) => ({
+  value: d.id,
+  label: d.shortName,
+}));
 
 const INITIAL_PROGRESS: LegatoProgressSnapshot = {
   cursor: 0,
@@ -338,59 +343,49 @@ export function LegatoDrill({
     <div className={styles.drill}>
       <Card className={styles.toolbarCard}>
         <div className={styles.topRow}>
-          <div className={styles.chipCluster} role="group" aria-label="Select legato drill">
-            {LEGATO_DRILLS.map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                className={`${styles.chipBtn} ${drillId === d.id ? styles.chipBtnActive : ''}`}
-                aria-pressed={drillId === d.id}
-                onClick={() => handleSelectDrill(d.id)}
-              >
-                {d.shortName}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl<LegatoDrillId>
+            ariaLabel="Select legato drill"
+            value={drillId}
+            onChange={handleSelectDrill}
+            options={LEGATO_DRILL_OPTIONS}
+          />
 
           <div className={styles.actionGroup}>
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${styles.listenBtn} ${!listenEnabled ? styles.toolBtnPrimary : styles.toolBtnActive}`}
+            <Button
+              variant={listenEnabled ? 'secondary' : 'primary'}
+              size="sm"
+              icon={listenEnabled ? 'graphic_eq' : 'mic'}
+              className={`${styles.listenBtn} ${listenEnabled ? styles.activeToggleBtn : ''}`}
               aria-pressed={listenEnabled}
               onClick={() => {
                 primeLivePitchAudioContext();
                 setListenEnabled((v) => !v);
               }}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                {listenEnabled ? 'graphic_eq' : 'mic'}
-              </span>
-              <span>
-                {pitch.isConnecting
-                  ? `Connecting ${inputShortLabel}…`
-                  : listenEnabled
-                    ? `Listening (${inputShortLabel})`
-                    : 'Start Listening'}
-              </span>
-            </button>
+              {pitch.isConnecting
+                ? `Connecting ${inputShortLabel}…`
+                : listenEnabled
+                  ? `Listening (${inputShortLabel})`
+                  : 'Start Listening'}
+            </Button>
 
-            <button
-              type="button"
-              className={styles.toolBtn}
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="volume_up"
               onClick={() => void playLegatoPreview(steps, previewBpm ?? spec.defaultBpm, activeInstrument)}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                volume_up
-              </span>
-              <span>Hear Pattern</span>
-            </button>
+              Hear Pattern
+            </Button>
 
-            <button type="button" className={styles.toolBtn} onClick={handleReset}>
-              <span className="material-symbols-outlined" aria-hidden="true">
-                replay
-              </span>
-              <span>Reset</span>
-            </button>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="replay"
+              onClick={handleReset}
+            >
+              Reset
+            </Button>
           </div>
         </div>
 

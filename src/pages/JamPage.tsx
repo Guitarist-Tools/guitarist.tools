@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type Ref } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
   downloadLocalModel,
@@ -49,16 +49,35 @@ import styles from './JamPage.module.css';
 export default function JamPage() {
   const { data, setExperimentalAiJam } = usePractice();
   const { isTrackExtractionAvailable, isMobileNativeApp } = getRuntimeCapabilities();
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const focusAfterEnableRef = useRef(false);
+
+  useEffect(() => {
+    if (!focusAfterEnableRef.current || data.experimentalAiJam !== true) return;
+    focusAfterEnableRef.current = false;
+    const heading = pageRef.current?.querySelector<HTMLHeadingElement>('h1');
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus();
+  }, [data.experimentalAiJam]);
+
   if (isMobileNativeApp) {
     return <Navigate to="/" replace />;
   }
   if (data.experimentalAiJam !== true) {
-    return <JamExperimentalGate onEnable={() => setExperimentalAiJam(true)} />;
+    return (
+      <JamExperimentalGate
+        onEnable={() => {
+          focusAfterEnableRef.current = true;
+          setExperimentalAiJam(true);
+        }}
+      />
+    );
   }
   if (!isTrackExtractionAvailable) {
-    return <JamModeWebGate />;
+    return <JamModeWebGate pageRef={pageRef} />;
   }
-  return <DesktopJamStudio />;
+  return <DesktopJamStudio pageRef={pageRef} />;
 }
 
 function JamExperimentalGate({ onEnable }: { readonly onEnable: () => void }) {
@@ -88,7 +107,7 @@ function JamExperimentalGate({ onEnable }: { readonly onEnable: () => void }) {
   );
 }
 
-function DesktopJamStudio() {
+function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> }) {
   const { t } = useI18n();
   const { data, setExperimentalAiJamModel } = usePractice();
   const [status, setStatus] = useState<JamEngineStatus | null>(null);
@@ -362,7 +381,7 @@ function DesktopJamStudio() {
   );
 
   return (
-    <div className={styles.page}>
+    <div ref={pageRef} className={styles.page}>
       <PageHeader
         title={t('jam.title')}
         subtitle={t('jam.subtitle')}

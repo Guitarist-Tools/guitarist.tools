@@ -1,6 +1,6 @@
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { deriveAudioInputConfig } from '../../domain/dspConfig';
@@ -103,6 +103,8 @@ export function NativeCoreAudioSync({
   } = usePractice();
   const savedGallop = data.exercisePrefs.gallop;
   const isPhone = useIsPhone();
+  const thresholdSliderId = useId();
+  const thresholdHintId = useId();
   const activeInstrument = data.workspaceMode?.instrument ?? 'guitar';
   const dspConfig = useMemo(
     () => deriveAudioInputConfig(activeInstrument, data.guitarTuning),
@@ -974,18 +976,20 @@ export function NativeCoreAudioSync({
                 ))}
               </div>
 
-              <label className={styles.sliderField}>
+              <div className={styles.sliderField}>
                 <div className={styles.sliderTop}>
-                  <span>{t('rhythm.pickSensitivity')}</span>
+                  <label htmlFor={thresholdSliderId}>{t('rhythm.pickSensitivity')}</label>
                   <span className="mono-tabular">{Math.round(threshold * 1000)}</span>
                 </div>
-                <span className={styles.calHint}>{t('rhythm.lowerGate')}</span>
+                <span id={thresholdHintId} className={styles.calHint}>{t('rhythm.lowerGate')}</span>
                 <input
+                  id={thresholdSliderId}
                   type="range"
                   min={0.003}
                   max={0.15}
                   step={0.002}
                   value={threshold}
+                  aria-describedby={thresholdHintId}
                   onChange={(e) => {
                     const v = Number(e.target.value);
                     setThreshold(v);
@@ -994,7 +998,7 @@ export function NativeCoreAudioSync({
                     void updateNativeAudioParams({ threshold: v });
                   }}
                 />
-              </label>
+              </div>
             </div>
           </MobileDisclosure>
         </Card>
@@ -1138,44 +1142,47 @@ export function NativeCoreAudioSync({
             </div>
           </MobileDisclosure>
 
-          <div className={styles.transportRow}>
-            <Button
-              variant="primary"
-              size="md"
-              icon={isPlaying ? 'stop' : 'play_arrow'}
-              className={styles.startBtn}
-              disabled={isConnecting || !engineRunning}
-              onClick={togglePlay}
-            >
-              {t(isPlaying ? 'common.stop' : 'common.start')}
-            </Button>
-            {!isPhone && (
+          <div className={styles.transportStack}>
+            <div className={styles.transportRow}>
               <Button
-                variant={diagRecording ? 'danger' : 'secondary'}
+                variant="primary"
                 size="md"
-                icon={diagRecording ? 'stop_circle' : 'bug_report'}
-                className="mono-tabular"
-                style={{ minInlineSize: '10.6rem' }}
+                icon={isPlaying ? 'stop' : 'play_arrow'}
+                className={styles.startBtn}
                 disabled={isConnecting || !engineRunning}
-                onClick={() => void handleToggleDiagnostics()}
+                onClick={togglePlay}
               >
-                {diagRecording ? `${t('common.stop')} (${diagCountdown} s)` : t('rhythm.captureDebug')}
+                {t(isPlaying ? 'common.stop' : 'common.start')}
               </Button>
+              <Button
+                variant={justLogged ? 'primary' : 'secondary'}
+                size="md"
+                icon={justLogged ? 'check' : 'bookmark_add'}
+                className="mono-tabular"
+                style={{ minInlineSize: '7.4rem' }}
+                onClick={() => {
+                  logBpm(pattern.linkedExerciseId, bpm, pattern.subdivision, `CoreAudio ${pattern.title} (${stats.onGridPercent}% on-grid)`);
+                  setJustLogged(true);
+                  window.setTimeout(() => setJustLogged(false), 1600);
+                }}
+              >
+                {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}
+              </Button>
+            </div>
+            {!isPhone && (
+              <div className={styles.diagActionRow}>
+                <Button
+                  variant={diagRecording ? 'danger' : 'ghost'}
+                  size="sm"
+                  icon={diagRecording ? 'stop_circle' : 'bug_report'}
+                  className="mono-tabular"
+                  disabled={isConnecting || !engineRunning}
+                  onClick={() => void handleToggleDiagnostics()}
+                >
+                  {diagRecording ? `${t('common.stop')} (${diagCountdown} s)` : t('rhythm.captureDebug')}
+                </Button>
+              </div>
             )}
-            <Button
-              variant={justLogged ? 'primary' : 'secondary'}
-              size="md"
-              icon={justLogged ? 'check' : 'bookmark_add'}
-              className="mono-tabular"
-              style={{ minInlineSize: '6.6rem' }}
-              onClick={() => {
-                logBpm(pattern.linkedExerciseId, bpm, pattern.subdivision, `CoreAudio ${pattern.title} (${stats.onGridPercent}% on-grid)`);
-                setJustLogged(true);
-                window.setTimeout(() => setJustLogged(false), 1600);
-              }}
-            >
-              {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}
-            </Button>
           </div>
           {diagError && (
             <div role="alert" className={styles.errorBox}>
@@ -1207,7 +1214,13 @@ export function NativeCoreAudioSync({
                 className="mono-tabular"
                 tone={!isPlaying ? 'neutral' : barPhase.mode === 'rest' ? 'info' : 'success'}
               >
-                <span style={{ display: 'inline-block', minInlineSize: '13.5rem', textAlign: 'center', whiteSpace: 'nowrap' }}>
+                <span
+                  style={
+                    isPlaying && !isPhone
+                      ? { display: 'inline-block', minInlineSize: '13.5rem', textAlign: 'center', whiteSpace: 'nowrap' }
+                      : { whiteSpace: 'nowrap' }
+                  }
+                >
                   {!isPlaying
                     ? 'IDLE'
                     : barPhase.mode === 'rest'

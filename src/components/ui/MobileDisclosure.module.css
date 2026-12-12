@@ -30,6 +30,10 @@
     background: var(--surface-elevated);
   }
 
+  .summary:focus-visible {
+    outline-offset: -2px;
+  }
+
   .chevron {
     font-size: 1.15rem;
     color: var(--text-muted);
@@ -67,7 +71,7 @@
   }
 
   .label {
-    flex: 1;
+    flex: 1 1 auto;
     min-inline-size: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -75,8 +79,9 @@
   }
 
   .hint {
-    flex-shrink: 0;
-    max-inline-size: 40%;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 62%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -202,10 +202,15 @@
 
   .segmentActive {
     background-color: var(--surface-raised);
-    background-color: light-dark(var(--surface-panel), var(--surface-raised));
+    background-color: light-dark(
+      var(--surface-panel),
+      color-mix(in oklab, var(--surface-raised) 84%, var(--text-primary) 16%)
+    );
     color: var(--text-primary);
-    font-weight: var(--weight-medium);
-    box-shadow: var(--surface-highlight);
+    font-weight: var(--weight-semibold);
+    box-shadow:
+      inset 0 0 0 1px var(--border-strong),
+      var(--surface-highlight);
   }
 
   @media (max-width: 640px) {
@@ -301,6 +306,11 @@
     flex-shrink: 0;
   }
 
+  .modalBody:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
   .modalBodyInner {
     flex: 1 1 auto;
     min-block-size: 0;
@@ -365,6 +375,140 @@
   @media (pointer: coarse) {
     .closeBtn {
       --icon-size: 1.25rem;
+    }
+  }
+
+  /* Unified accessible switch control with 44px touch target and high-contrast light/dark tokens */
+  .switchLabel {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-block-size: max(2rem, var(--target-size));
+    cursor: pointer;
+    user-select: none;
+    max-inline-size: 100%;
+    flex-shrink: 0;
+  }
+
+  .switchDisabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .switchHitArea {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 2.75rem;
+    min-block-size: max(2rem, var(--target-size));
+    flex-shrink: 0;
+  }
+
+  .switchInput {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 1;
+    touch-action: manipulation;
+  }
+
+  .switchInput:disabled {
+    cursor: not-allowed;
+  }
+
+  .switchTrack {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    inline-size: 2.75rem;
+    block-size: 1.5rem;
+    padding: 0.175rem;
+    border-radius: var(--radius-full);
+    border: 1px solid
+      light-dark(
+        color-mix(in oklab, var(--text-muted) 72%, var(--surface-raised)),
+        color-mix(in oklab, var(--text-muted) 55%, var(--surface-panel))
+      );
+    background: light-dark(
+      color-mix(in oklab, var(--text-muted) 60%, var(--surface-raised)),
+      var(--surface-sunken)
+    );
+    box-sizing: border-box;
+    transition: background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .switchThumb {
+    display: block;
+    inline-size: 1.05rem;
+    block-size: 1.05rem;
+    border-radius: var(--radius-full);
+    background: light-dark(#ffffff, #e4e4e7);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    transform: translateX(0);
+    transition: transform var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .switchInput:checked + .switchTrack {
+    background: light-dark(
+      var(--accent-primary),
+      color-mix(in oklab, var(--accent-primary) 55%, #09090b)
+    );
+    border-color: light-dark(
+      var(--accent-primary),
+      color-mix(in oklab, var(--accent-primary) 78%, transparent)
+    );
+  }
+
+  .switchInput:checked + .switchTrack .switchThumb {
+    background: #ffffff;
+    transform: translateX(1.22rem);
+  }
+
+  .switchInput:focus-visible + .switchTrack {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .switchText {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+
+  @media (forced-colors: active) {
+    .switchTrack {
+      forced-color-adjust: none;
+      background: Canvas;
+      border-color: ButtonBorder;
+    }
+
+    .switchThumb {
+      background: CanvasText;
+      box-shadow: none;
+    }
+
+    .switchInput:checked + .switchTrack {
+      background: Highlight;
+      border-color: Highlight;
+    }
+
+    .switchInput:checked + .switchTrack .switchThumb {
+      background: HighlightText;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .switchTrack,
+    .switchThumb {
+      transition: none;
     }
   }
 }

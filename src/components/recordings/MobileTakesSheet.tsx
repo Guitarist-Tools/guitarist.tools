@@ -30,8 +30,11 @@ import styles from './MobileTakesSheet.module.css';
 interface MobileTakesSheetProps {
   readonly open: boolean;
   readonly take: RecordingTake | null;
+  readonly takes?: readonly RecordingTake[];
   readonly apiBaseUrl: string | null;
   readonly onClose: () => void;
+  readonly onSelectTake?: (take: RecordingTake) => void;
+  readonly onViewAllTakes?: () => void;
   readonly onTakeUpdated?: (take: RecordingTake) => void;
   readonly onTakeDeleted?: (id: string) => void;
 }
@@ -45,8 +48,11 @@ const TRACK_LABELS: Record<AuditionTrackKind, string> = {
 export function MobileTakesSheet({
   open,
   take,
+  takes,
   apiBaseUrl,
   onClose,
+  onSelectTake,
+  onViewAllTakes,
   onTakeUpdated,
   onTakeDeleted,
 }: MobileTakesSheetProps) {
@@ -354,9 +360,71 @@ export function MobileTakesSheet({
     .filter(Boolean)
     .join(' · ');
 
+  const hasTakeSwitcher = Boolean(takes && takes.length > 1 && onSelectTake);
+
   return (
     <MobileActionSheet open={open} onClose={onClose} title="Take Review & Export">
       <div className={styles.stack}>
+        {(hasTakeSwitcher || onViewAllTakes) && (
+          <div className={styles.switcherSection}>
+            <div className={styles.switcherHeader}>
+              <span className={`${styles.switcherCount} mono-tabular`}>
+                {takes && takes.length > 0
+                  ? `${takes.length} saved ${takes.length === 1 ? 'take' : 'takes'}`
+                  : 'Saved take'}
+              </span>
+              {onViewAllTakes && (
+                <button
+                  type="button"
+                  className={styles.viewAllBtn}
+                  onClick={onViewAllTakes}
+                >
+                  <span>View all takes</span>
+                  <span className="material-symbols-outlined" aria-hidden="true">
+                    chevron_right
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {hasTakeSwitcher && takes && onSelectTake && (
+              <div
+                className={styles.takeSwitcherRow}
+                role="group"
+                aria-label="Switch saved take"
+              >
+                {takes.map((item, idx) => {
+                  const selected = item.id === take.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={selected}
+                      className={`${styles.takeChip} ${selected ? styles.takeChipActive : ''}`}
+                      onClick={() => {
+                        if (selected) return;
+                        audioRef.current?.pause();
+                        scrubbingRef.current = false;
+                        pendingSeekRef.current = null;
+                        setIsPlaying(false);
+                        onSelectTake(item);
+                      }}
+                    >
+                      <span className={styles.takeChipTitle}>
+                        {item.starred ? '★ ' : ''}
+                        {item.title || `Take ${takes.length - idx}`}
+                      </span>
+                      <span className={`${styles.takeChipDur} mono-tabular`}>
+                        {formatTakeDuration(item.durationSec)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         <div className={styles.titleRow}>
           <input
             type="text"

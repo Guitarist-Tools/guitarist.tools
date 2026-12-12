@@ -46,6 +46,8 @@ export function PracticeVolumeChart({
   const slotW = buckets.length > 0 ? PLOT_W / buckets.length : PLOT_W;
   const barW = Math.max(4, Math.min(26, slotW * 0.66));
   const labelStride = Math.max(1, Math.ceil(buckets.length / 7));
+  const lastIdx = buckets.length - 1;
+  const minEndGap = labelStride > 1 ? Math.max(2, Math.ceil(labelStride * 0.6)) : 1;
 
   return (
     <Card className={styles.card}>
@@ -135,7 +137,7 @@ export function PracticeVolumeChart({
                     />
                   );
                 })}
-                {(idx % labelStride === 0 || idx === buckets.length - 1) && (
+                {(idx === lastIdx || (idx % labelStride === 0 && lastIdx - idx >= minEndGap)) && (
                   <text
                     x={xCenter}
                     y={CHART_H - 6}

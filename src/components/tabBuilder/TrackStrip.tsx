@@ -60,18 +60,34 @@ export function TrackStrip({
                   onBlur={() => commitRename(track.id)}
                 />
               ) : (
-                <button
-                  type="button"
-                  className={styles.trackSelectBtn}
-                  onClick={() => onSelectTrack(track.id)}
-                  onDoubleClick={() => {
-                    setEditingId(track.id);
-                    setNameDraft(track.name);
-                  }}
-                  title="Click to edit track · Double-click to rename"
-                >
-                  {track.name}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={styles.trackSelectBtn}
+                    onClick={() => onSelectTrack(track.id)}
+                    onDoubleClick={() => {
+                      setEditingId(track.id);
+                      setNameDraft(track.name);
+                    }}
+                    title="Click to edit track · Double-click to rename"
+                  >
+                    {track.name}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.trackRenameBtn}
+                    onClick={() => {
+                      setEditingId(track.id);
+                      setNameDraft(track.name);
+                    }}
+                    aria-label={`Rename ${track.name}`}
+                    title={`Rename ${track.name}`}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      edit
+                    </span>
+                  </button>
+                </>
               )}
 
               {tracks.length > 1 && (

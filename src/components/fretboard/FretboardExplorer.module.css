@@ -277,8 +277,9 @@
     gap: var(--space-3);
   }
 
-  .mobileCategoryWrap {
-    display: none;
+  .categoryWrap {
+    min-inline-size: 0;
+    max-inline-size: 100%;
   }
 
   @media (max-width: 640px), (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
@@ -288,14 +289,6 @@
 
     .explorerTitle {
       font-size: var(--text-lg);
-    }
-
-    .desktopCategoryWrap {
-      display: none;
-    }
-
-    .mobileCategoryWrap {
-      display: flex;
     }
   }
 

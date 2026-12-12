@@ -2231,7 +2231,15 @@ export function StemMixer({
             icon={audio.isLoading ? 'progress_activity' : audio.isPlaying ? 'pause' : 'play_arrow'}
             disabled={audio.isLoading || Boolean(audio.loadError)}
             onClick={audio.togglePlay}
-            aria-label={audio.isPlaying ? 'Pause all stems' : 'Play all stems'}
+            aria-label={
+              audio.isLoading
+                ? 'Loading… stems'
+                : audio.countInState
+                  ? `${audio.countInState.currentBeat}/${audio.countInState.beatsPerBar} count-in`
+                  : audio.isPlaying
+                    ? 'Pause all stems'
+                    : 'Play all stems'
+            }
           >
             {audio.isLoading
               ? 'Loading…'
@@ -2267,7 +2275,7 @@ export function StemMixer({
             icon="library_music"
             disabled={audio.isLoading || audio.duration <= 0}
             aria-pressed={isSyncedTabOpen}
-            aria-label="Toggle synced tablature"
+            aria-label="Tabs: toggle synced tablature"
             onClick={() => updateTrackStudioPrefs({ syncedTabsOpen: !isSyncedTabOpen })}
           >
             Tabs
@@ -2410,7 +2418,15 @@ export function StemMixer({
               icon={audio.isLoading ? 'progress_activity' : audio.isPlaying ? 'pause' : 'play_arrow'}
               disabled={audio.isLoading || Boolean(audio.loadError)}
               onClick={audio.togglePlay}
-              aria-label={audio.isPlaying ? 'Pause all stems' : 'Play all stems'}
+              aria-label={
+                audio.isLoading
+                  ? 'Decoding… stems'
+                  : audio.countInState
+                    ? `Count ${audio.countInState.currentBeat}/${audio.countInState.beatsPerBar} — cancel count-in`
+                    : audio.isPlaying
+                      ? 'Pause all stems'
+                      : 'Play all stems'
+              }
             >
               {audio.isLoading
                 ? 'Decoding…'
@@ -2714,7 +2730,7 @@ export function StemMixer({
                 <a
                   href={downloadAllStemsUrl(apiBaseUrl, job.id)}
                   download
-                  className={styles.releaseLink}
+                  className={styles.secondaryActionLink}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">
                     download

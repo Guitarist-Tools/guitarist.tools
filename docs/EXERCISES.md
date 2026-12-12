@@ -60,6 +60,12 @@ Open **Exercises → Transcription**. Import a WAV (at least 0.25 seconds, up to
 4. Choose **Mark complete**, then **Next passage** to continue, or **New at playhead** to start elsewhere. Overlapping sections count once. The project saves your score, position, loop, speed and progress automatically.
 5. **Save passage** copies the current passage to saved material, a new exercise or My Tabs. Choose **MusicXML** to download a score.
 
+### Passages and markers
+
+Use the pencil beside **Passage** to name the current loop. To keep a riff and a solo in the same project, name the riff, click the start of the solo, then choose **New at playhead** before adjusting its boundaries. Click either name above the waveform to recall its TAB and loop.
+
+Choose **Add marker** to bookmark a single instant. Click its flag to seek. **Passages and markers** lists both in time order. Use the pencil to rename a location or delete a marker.
+
 Backups and sync include the project. Imported WAVs stay on the device. Keep the original file to relink after a reset or on another device. You can edit and export the score without the recording.
 
 ### Desktop TAB suggestions

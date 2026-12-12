@@ -41,6 +41,7 @@
     inset-block: 0;
     border-left: 1px dashed var(--accent-hover);
   }
+  .flag { inset-block: 0; border-left: 2px solid var(--status-warning); }
 
   .cursor {
     inset-block: 0;
@@ -49,11 +50,12 @@
     background: var(--text-primary);
     box-shadow: 0 0 0 1px var(--surface-sunken);
   }
-  .done {
+  .region, .done {
     bottom: 0;
     height: 4px;
-    background: var(--status-success);
+    background: var(--accent-primary);
   }
+  .done { background: var(--status-success); }
 
   .track > [role='slider'] {
     pointer-events: auto;
@@ -88,4 +90,5 @@
   }
   .times { font-family: var(--font-mono); }
   .tools { flex-wrap: wrap; }
+  .tools > span { margin-inline-end: auto; }
 }

@@ -99,6 +99,8 @@ describe('transcription', () => {
     first.tab.capo = 1;
     first.anchors = {1:1.95};
     first.complete = true;
+    first.name = 'Opening riff';
+    p.markers = [{id:'marker-1', label:'Solo', time:7, color:'accent'}];
     p.position = 2.8;
     p.speed = .5;
     const practice = createInitialPracticeData();
@@ -119,7 +121,8 @@ describe('transcription', () => {
 
   it('rejects invalid anchors, source references and playback values on restore', () => {
     const p = project();
-    for (const patch of [{position:Infinity}, {speed:0}, {active:-1}, {source:{kind:'wav'}}, {duration:1}]) {
+    for (const patch of [{position:Infinity}, {speed:0}, {active:-1}, {source:{kind:'wav'}}, {duration:1},
+      {markers:[{id:'m', label:'Solo', time:13, color:'accent'}]}, {passages:[{...p.passages[0],name:42}]}]) {
       expect(validProject({...p,...patch}, isTranscriptionSource)).toBe(false);
     }
     for (const anchors of [{1:4}, {1:-1}, {0:2}, {2:3}, {1:NaN}]) {

@@ -1,0 +1,78 @@
+@layer components {
+  .strip {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: 1.85rem;
+    row-gap: 2px;
+    max-block-size: 6rem;
+    overflow: auto;
+    margin-block-end: var(--space-1);
+    scrollbar-width: thin;
+  }
+  .strip button {
+    grid-column: 1;
+    min-inline-size: min(100%, 24px);
+    max-inline-size: 100%;
+    border: none;
+    border-inline-start: 2px solid currentColor;
+    color: var(--text-secondary);
+    background: var(--surface-sunken);
+    font-weight: var(--weight-semibold);
+    text-overflow: ellipsis;
+    text-align: start;
+    cursor: pointer;
+    overflow: hidden;
+    white-space: nowrap;
+    padding-inline: var(--space-1);
+    outline-offset: -2px;
+  }
+  .strip button[data-complete=true] { border-color: var(--status-success); }
+  .strip button[aria-current], .strip button:hover, .list li[aria-current], .list li:hover {
+    color: var(--text-primary);
+    background: var(--accent-soft);
+  }
+  .strip button[aria-current] { border-color: var(--accent-primary); }
+  .strip .flag { border-color: var(--status-warning); }
+  .flag span { font-size: 1rem; vertical-align: middle; margin-right: 2px; }
+  .list {
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .list summary { cursor: pointer; padding-block: var(--space-1); }
+  .list ol {
+    list-style: none;
+    max-block-size: 14rem;
+    overflow-y: auto;
+    margin: var(--space-2) 0 0;
+    padding: 0;
+  }
+  .list li {
+    display: flex;
+    align-items: center;
+    border-top: 1px solid var(--border-subtle);
+    padding-inline: var(--space-1);
+  }
+  .select {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) max-content minmax(7rem, 16%);
+    gap: var(--space-2);
+    align-items: center;
+    flex: 1;
+    min-inline-size: 0;
+    padding: var(--space-2);
+    cursor: pointer;
+    color: inherit;
+    border: 0;
+    background: transparent;
+    text-align: start;
+  }
+  .select strong { color: var(--text-primary); overflow-wrap: anywhere; }
+  .select span:last-child { text-align: end; }
+  .field { display: grid; gap: var(--space-2); margin-bottom: var(--space-1); }
+  .field input { min-width: 0; width: 100%; }
+  @media (max-width: 42rem) {
+    .select { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-1) var(--space-2); }
+    .select span:not(:first-child) { grid-column: 2; text-align: start; font-size: var(--text-xs); }
+  }
+}

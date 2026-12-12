@@ -5,9 +5,11 @@ import type { TabBar } from './tabModel';
 import type { GuitarTuningConfig } from './tuning';
 import type { InstrumentFamily } from './modes/types';
 import type { TranscriptionSource } from '../tracks/transcriptionAudio';
+import { SONG_MARKER_COLORS, type SongMarker } from '../tracks/songMarkersMath';
 
 export interface Passage {
   id: string;
+  name?: string;
   start: number;
   end: number;
   complete: boolean;
@@ -28,6 +30,7 @@ export interface Transcription {
   loop: boolean;
   speed: number;
   passages: Passage[];
+  markers?: SongMarker[];
   active: number;
 }
 export type TranscriptionRecord = Transcription | {id: string; updatedAt: string; deleted: true};
@@ -116,11 +119,17 @@ export function validProject(raw: unknown, validSource: (source: unknown) => boo
     && validSource(p.source) && Number.isFinite(p.duration) && p.duration >= 0.25
     && Number.isFinite(p.position) && p.position >= 0 && p.position <= p.duration
     && Number.isFinite(p.speed) && p.speed >= 0.5 && p.speed <= 2 && typeof p.loop === 'boolean'
+    && (p.markers === undefined || (Array.isArray(p.markers) && p.markers.every(m =>
+      m && typeof m.id === 'string' && m.id && typeof m.label === 'string' && m.label.length <= 64
+      && SONG_MARKER_COLORS.includes(m.color) && Number.isFinite(m.time) && m.time >= 0 && m.time <= p.duration)
+      && new Set(p.markers.map(m => m.id)).size === p.markers.length))
     && Array.isArray(p.passages) && Number.isInteger(p.active) && !!p.passages[p.active]
     && p.passages.every(row => row && typeof row.id === 'string' && row.id && typeof row.complete === 'boolean'
+      && (row.name === undefined || (typeof row.name === 'string' && row.name.length <= 80))
       && Number.isFinite(row.start) && row.start >= 0 && Number.isFinite(row.end)
       && row.end <= p.duration && row.end - row.start >= 0.25 - 1e-8
-      && row.tab?.kind === 'tab' && !!row.tab.tuning && validateMaterial(row.tab) && validAnchors(row));
+      && row.tab?.kind === 'tab' && !!row.tab.tuning && validateMaterial(row.tab) && validAnchors(row))
+    && new Set(p.passages.map(row => row.id)).size === p.passages.length;
 }
 
 /** Interpolate by musical duration between consecutive anchors, including meter and tempo changes. */

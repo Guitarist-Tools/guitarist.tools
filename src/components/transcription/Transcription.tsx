@@ -40,7 +40,7 @@ export default function Transcription({id}: {id: string}) {
       if (old && old.updatedAt !== entry.updatedAt) return prev;
       const updatedAt = new Date(Math.max(Date.now(), Date.parse(entry.updatedAt) + 1)).toISOString();
       const listening = old && !('deleted' in old) && !('deleted' in entry)
-        && old.passages === entry.passages && old.source === entry.source;
+        && old.passages === entry.passages && old.markers === entry.markers && old.source === entry.source;
       const record = 'deleted' in entry ? {...entry, updatedAt} :
         {...entry, updatedAt, editedAt: listening ? entry.editedAt : updatedAt};
       committed = true;

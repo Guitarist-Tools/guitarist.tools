@@ -3,6 +3,8 @@ import { useI18n } from '../../i18n/useI18n';
 import { formatTrackTime } from '../../tracks/audioWaveforms';
 import { MIN_TRACK_LOOP_SEC, normalizeTrackLoopRange } from '../../tracks/trackLoopMath';
 import { Button } from '../ui/Primitives';
+import { LocationStrip } from './Locations';
+import { type Location } from './locationsModel';
 import styles from './Waveform.module.css';
 
 interface Range { start: number; end: number }
@@ -13,7 +15,9 @@ interface Props extends Range {
   onSeek: (time: number) => void;
   onRange: (start: number, end: number) => void;
   anchors?: readonly number[];
-  completed?: readonly Range[];
+  rows: Location[];
+  jump: (row: Location) => void;
+  addMarker: () => void;
 }
 type Target = 'start' | 'end' | 'seek';
 
@@ -42,15 +46,17 @@ function clock(seconds: number) {
   return formatTrackTime(ms / 1000) + '.' + String(ms % 1000).padStart(3, '0');
 }
 
-export function Waveform({ buffer, duration = buffer.duration, start, end, position, onSeek, onRange, anchors, completed }: Props) {
+export function Waveform({ buffer, duration = buffer.duration, start, end, position, onSeek, onRange, anchors, rows, jump, addMarker }: Props) {
   const { t } = useI18n();
   const id = useId();
   const drag = useRef<{ target: Target; x: number; origin: number } | null>(null);
   const [preview, setPreview] = useState<Range>();
   const [zoom, setZoom] = useState(false);
   const margin = (end - start) * 0.15;
-  const left = zoom ? Math.max(0, start - margin) : 0;
-  const right = zoom ? Math.min(duration, end + margin) : duration;
+  const zoomed = zoom && position >= start - margin && position <= end + margin;
+  const left = zoomed ? Math.max(0, start - margin) : 0;
+  const right = zoomed ? Math.min(duration, end + margin) : duration;
+  if (zoom && !zoomed) setZoom(false);
   const path = useMemo(() => drawWaveform(buffer, left, right), [buffer, left, right]);
   const percent = (time: number) => 100 * (time - left) / (right - left) + '%';
   const span = (a: number, b: number) => ({ left: percent(a), width: 100 * (b - a) / (right - left) + '%' });
@@ -104,6 +110,7 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
   const a = preview?.start ?? start;
   const b = preview?.end ?? end;
   return <div className={styles.waveform}>
+    {(rows.length > 1 || rows[0]?.name) && <LocationStrip rows={rows} jump={jump} left={left} right={right}/>}
     <div className={styles.track} dir="ltr"
       onPointerDown={e => {
         if (!e.isPrimary || e.button !== 0) return;
@@ -130,7 +137,9 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
         <use href={'#' + id} transform="scale(1 -1)" />
       </svg>
       {anchors?.map(time => <i key={time} className={styles.anchor} style={{ left: percent(time) }} />)}
-      {completed?.map((range, index) => <i key={index} className={styles.done} style={span(range.start, range.end)} />)}
+      {rows.map(row => row.end === undefined
+        ? <i key={row.id} className={styles.flag} style={{ left:percent(row.start) }}/>
+        : <i key={row.id} className={row.complete ? styles.done : styles.region} style={span(row.start, row.end)} />)}
       <i className={styles.cursor} style={{ left: percent(position) }} />
       <div {...slider('seek', t('transcription.waveform'), position, 0, duration)} className={styles.seek} />
       <div {...slider('start', t('markers.from'), a, 0, end - MIN_TRACK_LOOP_SEC)}
@@ -143,6 +152,8 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
     </div>
     <div className={styles.tools}>
       <span>{preview ? clock(a) + ' – ' + clock(b) : t('transcription.drag')}</span>
+      <Button size="sm" icon="add_location_alt" variant="ghost" title={t('shortcuts.markerAdd')}
+        onClick={addMarker}>{t('transcription.addMarker')}</Button>
       <Button size="sm" variant="ghost" icon={zoom ? 'zoom_out' : 'zoom_in'}
         disabled={!zoom && start <= margin && end + margin >= duration}
         onClick={() => setZoom(!zoom)}>{t(zoom ? 'shortcuts.zoomReset' : 'transcription.zoom')}</Button>

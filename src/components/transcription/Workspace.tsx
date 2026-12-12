@@ -10,6 +10,8 @@ import { Button, Card, ModalDialog } from '../ui/Primitives';
 import { Waveform } from './Waveform';
 import { ScoreEditor, Suggestions } from './ScoreEditor';
 import { SavePassage } from './SavePassage';
+import { LocationEditor, LocationList, type EditLocation } from './Locations';
+import { locations, time, type Location } from './locationsModel';
 import styles from './Transcription.module.css';
 
 const Notation = lazy(() => import('./Notation').then(m => ({default: m.Notation})));
@@ -20,11 +22,6 @@ interface Props {
   write: (next: Transcription, immediate?: boolean) => void;
   close: () => void;
   missing: ReactNode;
-}
-
-function time(seconds: number) {
-  const ms = Math.round(seconds * 1000);
-  return Math.floor(ms / 60000) + ':' + ((ms % 60000) / 1000).toFixed(3).padStart(6, '0');
 }
 
 function NumericField({label, value, min, max, change, decimals = 3}: {
@@ -91,6 +88,7 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
   const [view, setView] = useState<'tab'|'notation'|'edit'>('tab');
   const [saving, setSaving] = useState(false);
   const [remove, setRemove] = useState(false);
+  const [edit, setEdit] = useState<EditLocation>();
   const times = useMemo(() => barTimes(passage), [passage]);
   const minBars = useMemo(() => minimumBars(passage), [passage]);
   const progress = useMemo(() => completion(project), [project]);
@@ -98,7 +96,7 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
     buffer, duration, initialPosition: project.position, start, end, loop, speed,
   });
   const cursor = scoreCursor(tab, times, position);
-  const completed = useMemo(() => passages.filter(p => p.complete), [passages]);
+  const rows = useMemo(() => locations(project, t), [project, t]);
 
   usePracticeActivityTracker({
     isActive: playing,
@@ -154,7 +152,19 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
     pause();
     const target = items[index]!.start;
     seek(target);
-    patch({active:index, passages:items, position:target});
+    patch({active:index, passages:items, position:target, loop:true});
+  };
+  const seekTo = (seconds: number) => {
+    if (loop && (seconds < start || seconds >= end)) patch({loop:false, position:seconds});
+    seek(seconds);
+  };
+  const jumpToLocation = (row: Location) => {
+    if (row.index !== undefined) choose(row.index);
+    else seekTo(row.start);
+  };
+  const rename = (row: Location) => {
+    pause();
+    setEdit({kind:'edit',row});
   };
   const jump = (bar: number, step = 0) => {
     const fraction = step / tab.bars[bar]!.stepsPerBar;
@@ -193,19 +203,19 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
       </div>
       {error && <p role="alert">{t('transcription.playError')}</p>}
       {buffer && <Waveform buffer={buffer} duration={duration} position={position} start={start} end={end}
-        onRange={range} onSeek={seconds => {
-          if (loop && (seconds < start || seconds >= end)) patch({loop:false, position:seconds});
-          seek(seconds);
-        }} anchors={times.slice(1,-1)} completed={completed}/>}
+        onRange={range} onSeek={seekTo} anchors={times.slice(1,-1)} rows={rows} jump={jumpToLocation}
+        addMarker={() => { pause(); setEdit({kind:'add',start:position}); }}/>}
       <div className={styles.split}>
         <div className={styles.row}>
           <label>{t('transcription.passage')}
-            <select value={active} onChange={e => choose(+e.target.value)}>
+            <select className={styles.passage} value={active} onChange={e => choose(+e.target.value)}>
               {passages.map((p,i) => <option key={p.id} value={i}>
-                {p.complete ? '✓ ' : ''}{i+1} · {time(p.start)}–{time(p.end)}
+                {p.complete ? '✓ ' : ''}{p.name || i+1} · {time(p.start)}–{time(p.end)}
               </option>)}
             </select>
           </label>
+          <Button icon="edit" variant="ghost" size="sm" aria-label={t('ui.rename')} title={t('ui.rename')}
+            onClick={() => rename(rows.find(r => r.active)!)}/>
           <Button icon="add" size="sm" disabled={duration - position < 0.25}
             onClick={() => choose(passages.length, [...passages, nextPassage(passage, duration, position)])}>
             {t('transcription.add')}
@@ -225,6 +235,7 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
           }}>{t('transcription.next')}</Button>
         </div>
       </div>
+      <LocationList rows={rows} jump={jumpToLocation} edit={rename}/>
     </Card>
     <div className={styles.split}>
       <div className={styles.row}>
@@ -246,7 +257,8 @@ export function Workspace({project, buffer, write, close, missing}: Props) {
       {view === 'edit' && <ScoreEditor key={passage.id} tab={tab} update={tab => update({tab})}/>}
     </Suspense>
     <Anchors key={passage.id} passage={passage} times={times} position={position} update={update}/>
-    {saving && <SavePassage title={project.title + ' · ' + (active+1)} tab={tab} close={() => setSaving(false)}/>}
+    {edit && <LocationEditor project={project} edit={edit} close={() => setEdit(undefined)} update={patch}/>}
+    {saving && <SavePassage title={passage.name || project.title + ' · ' + (active+1)} tab={tab} close={() => setSaving(false)}/>}
     {remove && <ModalDialog open title={t('common.delete')} onClose={() => setRemove(false)}
       footer={<>
         <Button autoFocus onClick={() => setRemove(false)}>{t('common.cancel')}</Button>

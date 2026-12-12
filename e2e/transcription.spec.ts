@@ -91,6 +91,51 @@ test('WAV transcription resumes with anchored TAB, source-independent progress a
   errors.assertClean();
 });
 
+test('recall named loops and point markers independently on the same recording', async ({page}) => {
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, library);
+  await importWav(page);
+  const nameLocation = async (action: string, name: string) => {
+    await button(page, action).click();
+    const field = page.getByRole('dialog').getByRole('textbox');
+    await field.fill(name);
+    await field.press('Enter');
+    await expect(field).toHaveCount(0);
+  };
+  await nameLocation('Rename','Opening riff');
+  await writeNote(page);
+  await button(page,'Mark complete').click();
+  await button(page,'Next passage').click();
+  await nameLocation('Rename','Solo');
+  await waveform(page).press('Shift+ArrowRight');
+  await nameLocation('Add marker','Bend');
+  await page.reload();
+  await button(page,'Jump to Opening riff').click();
+  await expect(waveform(page)).toHaveAttribute('aria-valuenow','0');
+  await expect(page.locator('[data-fret="7"]')).toHaveCount(1);
+  await button(page,'Jump to Bend').click();
+  await expect(waveform(page)).toHaveAttribute('aria-valuenow','4.1');
+  const loop = page.getByRole('checkbox',{name:'Loop'});
+  await expect(loop).not.toBeChecked();
+  await button(page,'Jump to Solo').click();
+  await expect(loop).toBeChecked();
+  await expect(waveform(page)).toHaveAttribute('aria-valuenow','4');
+  await expect(page.locator('[data-fret]')).toHaveCount(0);
+  await page.getByText(/^Passages and markers/).click();
+  await nameLocation('Edit Bend','Harmonic');
+  await page.setViewportSize({width:390,height:844});
+  await assertLayoutAndControlGeometry(page,'named passages',{maxSelectHeightPx:50});
+  await button(page,'Edit Harmonic').click();
+  await page.getByRole('dialog').getByRole('button',{name:'Delete'}).click();
+  await page.reload();
+  await expect(button(page,'Jump to Solo')).toBeVisible();
+  await expect(button(page,'Jump to Harmonic')).toHaveCount(0);
+  await button(page,'Save passage').click();
+  await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue('Solo');
+  errors.assertClean();
+});
+
 test('set a 17-bar phrase and start another from the playhead without disturbing it', async ({page}) => {
   const errors = attachErrorWatchers(page);
   await stubExternalNetwork(page);

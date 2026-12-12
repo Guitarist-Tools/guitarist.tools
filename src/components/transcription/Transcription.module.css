@@ -39,6 +39,7 @@
     color: var(--text-primary);
   }
   .row input[type=number] { inline-size: 6.8rem; }
+  .passage { inline-size: min(21rem, 65vw); text-overflow: ellipsis; }
   .row label:has(input[type=checkbox]) { min-block-size: var(--target-size); cursor: pointer; }
   .split button[aria-pressed=true] {
     background: var(--accent-soft);

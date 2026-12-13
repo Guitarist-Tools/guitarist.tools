@@ -51,7 +51,7 @@ function EditName({ kind, item, close, created }: Edit & { close: () => void; cr
         </label>
         {duplicate && <p role="alert">{t('organize.duplicate')}</p>}
         {item && <div className={styles.row}>
-          {tag && choices.length > 1 && <Button icon="merge" onClick={() => setAction('merge')}>{t('organize.merge')}</Button>}
+          {tag && choices.length > 1 && <Button icon="layers" onClick={() => setAction('merge')}>{t('organize.merge')}</Button>}
           <Button variant="ghost" icon="delete" onClick={() => setAction('delete')}>{t('common.delete')}</Button>
         </div>}
       </>}

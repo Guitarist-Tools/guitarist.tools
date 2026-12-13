@@ -205,8 +205,8 @@
 
   dialog.picker {
     margin: 0 0 0 auto;
-    padding-block: env(safe-area-inset-top, 0px) env(safe-area-inset-bottom, 0px);
-    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+    padding-block: var(--safe-top) var(--safe-bottom);
+    padding-inline: var(--safe-left) var(--safe-right);
     max-inline-size: min(30rem, 100vi);
     block-size: 100dvb;
     max-block-size: 100dvb;
@@ -268,7 +268,7 @@
       position: sticky;
       inset-block-start: 0;
       z-index: 5;
-      padding-block-start: max(var(--space-1), env(safe-area-inset-top, 0px));
+      padding-block-start: max(var(--space-1), var(--safe-top));
       background: var(--surface-canvas);
     }
   }

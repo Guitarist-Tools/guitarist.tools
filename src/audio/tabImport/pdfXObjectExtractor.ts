@@ -97,18 +97,28 @@ function rgbLikeToGray(data: Uint8ClampedArray | Uint8Array, width: number, heig
 
 async function resolvePdfObj(page: PDFPageProxy, objName: string): Promise<unknown> {
   return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let settled = false;
+    const finish = (val: unknown) => {
+      if (settled) return;
+      settled = true;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      resolve(val);
+    };
     try {
       if (page.objs.has(objName)) {
-        resolve(page.objs.get(objName));
+        finish(page.objs.get(objName));
         return;
       }
-      const timer = setTimeout(() => resolve(null), 1500);
+      timer = setTimeout(() => finish(null), 1500);
       page.objs.get(objName, (val: unknown) => {
-        clearTimeout(timer);
-        resolve(val);
+        finish(val);
       });
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
 }
@@ -117,26 +127,30 @@ async function resolvePdfObj(page: PDFPageProxy, objName: string): Promise<unkno
 export async function extractPdfHeaderMeta(pdf: PDFDocumentProxy): Promise<PdfHeaderMeta> {
   try {
     const page = await pdf.getPage(1);
-    const content = await page.getTextContent();
-    const lines: string[] = [];
-    for (const item of content.items) {
-      if ('str' in item && item.str.trim()) lines.push(item.str.trim());
-    }
-    const joined = lines.join(' ');
-    const bpmMatch = /(?:=\s*|tempo[:\s]*|bpm[:\s]*)(\d{2,3})\b/i.exec(joined);
-    const bpmRaw = bpmMatch ? Number(bpmMatch[1]) : undefined;
-    const bpm = bpmRaw && bpmRaw >= 40 && bpmRaw <= 260 ? bpmRaw : undefined;
-    const tuning = parseTuningLineFromText(joined);
+    try {
+      const content = await page.getTextContent();
+      const lines: string[] = [];
+      for (const item of content.items) {
+        if ('str' in item && item.str.trim()) lines.push(item.str.trim());
+      }
+      const joined = lines.join(' ');
+      const bpmMatch = /(?:=\s*|tempo[:\s]*|bpm[:\s]*)(\d{2,3})\b/i.exec(joined);
+      const bpmRaw = bpmMatch ? Number(bpmMatch[1]) : undefined;
+      const bpm = bpmRaw && bpmRaw >= 40 && bpmRaw <= 260 ? bpmRaw : undefined;
+      const tuning = parseTuningLineFromText(joined);
 
-    const cleanLines = lines.filter(
-      (l) => !/^(page\s+\d|ultimate|official|tuning|tab|standard|copyright|\d+$)/i.test(l) && l.length >= 2,
-    );
-    return {
-      title: cleanLines[0],
-      artist: cleanLines[1],
-      bpm,
-      tuning,
-    };
+      const cleanLines = lines.filter(
+        (l) => !/^(page\s+\d|ultimate|official|tuning|tab|standard|copyright|\d+$)/i.test(l) && l.length >= 2,
+      );
+      return {
+        title: cleanLines[0],
+        artist: cleanLines[1],
+        bpm,
+        tuning,
+      };
+    } finally {
+      page.cleanup();
+    }
   } catch {
     return {};
   }
@@ -153,43 +167,51 @@ export async function extractEmbeddedPdfSystems(
   for (let p = 1; p <= pdf.numPages; p++) {
     onPage?.(p, pdf.numPages);
     const page = await pdf.getPage(p);
-    const opList = await page.getOperatorList();
-    const seen = new Set<string>();
+    try {
+      const opList = await page.getOperatorList();
+      const seen = new Set<string>();
 
-    for (let i = 0; i < opList.fnArray.length; i++) {
-      if (opList.fnArray[i] !== opsPaintImageXObject) continue;
-      const objName = String(opList.argsArray[i]?.[0] ?? '');
-      if (!objName || seen.has(objName)) continue;
-      seen.add(objName);
+      for (let i = 0; i < opList.fnArray.length; i++) {
+        if (opList.fnArray[i] !== opsPaintImageXObject) continue;
+        const objName = String(opList.argsArray[i]?.[0] ?? '');
+        if (!objName || seen.has(objName)) continue;
+        seen.add(objName);
 
-      const img = (await resolvePdfObj(page, objName)) as
-        | { width?: number; height?: number; data?: Uint8ClampedArray | Uint8Array; kind?: number; bitmap?: ImageBitmap }
-        | null;
-      if (!img || !img.width || !img.height) continue;
-      if (img.width < MIN_SYSTEM_WIDTH || img.height < MIN_SYSTEM_HEIGHT) continue;
-      if (img.width / img.height < MIN_SYSTEM_ASPECT) continue;
+        const img = (await resolvePdfObj(page, objName)) as
+          | { width?: number; height?: number; data?: Uint8ClampedArray | Uint8Array; kind?: number; bitmap?: ImageBitmap }
+          | null;
+        if (!img || !img.width || !img.height) continue;
+        if (img.width < MIN_SYSTEM_WIDTH || img.height < MIN_SYSTEM_HEIGHT) continue;
+        if (img.width / img.height < MIN_SYSTEM_ASPECT) continue;
 
-      if (img.data) {
-        const gray = rgbLikeToGray(img.data, img.width, img.height, img.kind ?? 2);
-        systems.push({ pageNumber: p, width: img.width, height: img.height, gray });
-      } else if (img.bitmap && typeof document !== 'undefined') {
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width;
-        canvas.height = img.height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img.bitmap, 0, 0);
-          const rgba = ctx.getImageData(0, 0, img.width, img.height).data;
-          systems.push({
-            pageNumber: p,
-            width: img.width,
-            height: img.height,
-            gray: rgbLikeToGray(rgba, img.width, img.height, 3),
-          });
+        if (img.data) {
+          const gray = rgbLikeToGray(img.data, img.width, img.height, img.kind ?? 2);
+          systems.push({ pageNumber: p, width: img.width, height: img.height, gray });
+        } else if (img.bitmap && typeof document !== 'undefined') {
+          const canvas = document.createElement('canvas');
+          try {
+            canvas.width = img.width;
+            canvas.height = img.height;
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(img.bitmap, 0, 0);
+              const rgba = ctx.getImageData(0, 0, img.width, img.height).data;
+              systems.push({
+                pageNumber: p,
+                width: img.width,
+                height: img.height,
+                gray: rgbLikeToGray(rgba, img.width, img.height, 3),
+              });
+            }
+          } finally {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
         }
       }
+    } finally {
+      page.cleanup();
     }
-    page.cleanup();
   }
 
   return systems;
@@ -206,36 +228,44 @@ export async function rasterizePdfPagesToSystems(
   for (let p = 1; p <= pdf.numPages; p++) {
     onPage?.(p, pdf.numPages);
     const page = await pdf.getPage(p);
-    const viewport = page.getViewport({ scale: 2.2 });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(viewport.width);
-    canvas.height = Math.round(viewport.height);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) continue;
+    try {
+      const viewport = page.getViewport({ scale: 2.2 });
+      const canvas = document.createElement('canvas');
+      try {
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) continue;
 
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-    const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-    const detected = detectTabSystemsInRgba(rgba, canvas.width, canvas.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+        const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const detected = detectTabSystemsInRgba(rgba, canvas.width, canvas.height);
 
-    for (const sys of detected) {
-      const gap = sys.lineSpacing;
-      const y0 = Math.max(0, Math.round(sys.lineYs[0] - gap * 1.4));
-      const y1 = Math.min(canvas.height, Math.round(sys.lineYs[5] + gap * 4.5));
-      const cropH = Math.max(1, y1 - y0);
-      const gray = new Uint8Array(canvas.width * cropH);
-      for (let y = 0; y < cropH; y++) {
-        const srcRow = (y0 + y) * canvas.width * 4;
-        const dstRow = y * canvas.width;
-        for (let x = 0; x < canvas.width; x++) {
-          const idx = srcRow + x * 4;
-          gray[dstRow + x] = Math.round((rgba[idx]! + rgba[idx + 1]! + rgba[idx + 2]!) / 3);
+        for (const sys of detected) {
+          const gap = sys.lineSpacing;
+          const y0 = Math.max(0, Math.round(sys.lineYs[0] - gap * 1.4));
+          const y1 = Math.min(canvas.height, Math.round(sys.lineYs[5] + gap * 4.5));
+          const cropH = Math.max(1, y1 - y0);
+          const gray = new Uint8Array(canvas.width * cropH);
+          for (let y = 0; y < cropH; y++) {
+            const srcRow = (y0 + y) * canvas.width * 4;
+            const dstRow = y * canvas.width;
+            for (let x = 0; x < canvas.width; x++) {
+              const idx = srcRow + x * 4;
+              gray[dstRow + x] = Math.round((rgba[idx]! + rgba[idx + 1]! + rgba[idx + 2]!) / 3);
+            }
+          }
+          systems.push({ pageNumber: p, width: canvas.width, height: cropH, gray });
         }
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
       }
-      systems.push({ pageNumber: p, width: canvas.width, height: cropH, gray });
+    } finally {
+      page.cleanup();
     }
-    page.cleanup();
   }
   return systems;
 }

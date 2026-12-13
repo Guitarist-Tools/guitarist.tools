@@ -227,6 +227,79 @@ pub fn configure_host_command(cmd: &mut std::process::Command) {
     }
 }
 
+#[cfg(any(
+    all(test, unix),
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    )
+))]
+fn spawn_child_reaper(mut child: std::process::Child) {
+    let _ = std::thread::Builder::new()
+        .name("linux-open-reaper".into())
+        .spawn(move || {
+            let _ = child.wait();
+        });
+}
+
+#[cfg(any(
+    all(test, unix),
+    all(
+        unix,
+        not(target_os = "macos"),
+        not(target_os = "ios"),
+        not(target_os = "android")
+    )
+))]
+fn wait_child_briefly(
+    mut child: std::process::Child,
+    program: &str,
+    poll_attempts: usize,
+    poll_interval: std::time::Duration,
+) -> Result<(), String> {
+    for _ in 0..poll_attempts {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => return Err(format!("{program} exited with status {status}")),
+            Ok(None) => std::thread::sleep(poll_interval),
+            Err(err) => {
+                spawn_child_reaper(child);
+                return Err(format!("Failed checking {program} status: {err}"));
+            }
+        }
+    }
+
+    // If the child is still running after the brief poll window (e.g. browser foregrounded),
+    // detach a reaper thread so the child PID is never left as an unreaped zombie.
+    match child.try_wait() {
+        Ok(Some(status)) if status.success() => Ok(()),
+        Ok(Some(status)) => Err(format!("{program} exited with status {status}")),
+        Ok(None) => {
+            spawn_child_reaper(child);
+            Ok(())
+        }
+        Err(err) => {
+            spawn_child_reaper(child);
+            Err(format!("Failed checking {program} status: {err}"))
+        }
+    }
+}
+
+#[cfg(all(
+    unix,
+    not(target_os = "macos"),
+    not(target_os = "ios"),
+    not(target_os = "android")
+))]
+fn spawn_and_wait_briefly(mut cmd: std::process::Command, program: &str) -> Result<(), String> {
+    let child = cmd
+        .spawn()
+        .map_err(|err| format!("Could not run {program}: {err}"))?;
+    wait_child_briefly(child, program, 5, std::time::Duration::from_millis(50))
+}
+
 /// Opens a URL or local path on Linux desktop using `xdg-open`, falling back to
 /// `gio open`, with AppImage environment sanitization applied.
 ///
@@ -249,33 +322,9 @@ pub fn open_linux_target(target: &std::ffi::OsStr, wait_briefly: bool) -> Result
         configure_host_command(&mut cmd);
 
         if wait_briefly {
-            match cmd.spawn() {
-                Ok(mut child) => {
-                    for _ in 0..5 {
-                        match child.try_wait() {
-                            Ok(Some(status)) if status.success() => return Ok(()),
-                            Ok(Some(status)) => {
-                                last_error = format!("{program} exited with status {status}");
-                                break;
-                            }
-                            Ok(None) => {
-                                std::thread::sleep(std::time::Duration::from_millis(50));
-                            }
-                            Err(err) => {
-                                last_error = format!("Failed checking {program} status: {err}");
-                                break;
-                            }
-                        }
-                    }
-                    // If the child is still running after 250ms (e.g. browser foregrounded)
-                    // or exited cleanly, treat as launched.
-                    if matches!(child.try_wait(), Ok(None)) {
-                        return Ok(());
-                    }
-                }
-                Err(err) => {
-                    last_error = format!("Could not run {program}: {err}");
-                }
+            match spawn_and_wait_briefly(cmd, program) {
+                Ok(()) => return Ok(()),
+                Err(err) => last_error = err,
             }
         } else {
             match cmd.status() {
@@ -402,5 +451,52 @@ mod tests {
             ))
         );
         assert_eq!(resolve_appimage_gst_registry_path(None, None), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_child_briefly_reaps_short_lived_child_without_zombie() {
+        let child = std::process::Command::new("sleep")
+            .arg("0.25")
+            .spawn()
+            .expect("spawn sleep child");
+        let pid = child.id().to_string();
+
+        // Poll briefly (<250ms) so the child is still running and gets handed off to the reaper thread.
+        wait_child_briefly(child, "sleep", 2, std::time::Duration::from_millis(25))
+            .expect("still-running child should return Ok(())");
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let mut last_stat = String::new();
+        let mut reaped = false;
+        while std::time::Instant::now() < deadline {
+            let output = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid])
+                .output()
+                .expect("run ps");
+            let stat = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if stat.is_empty() {
+                reaped = true;
+                break;
+            }
+            last_stat = stat;
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+
+        assert!(
+            reaped,
+            "child PID {pid} was not reaped cleanly (last ps stat: {last_stat:?})"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_child_briefly_reports_immediate_nonzero_exit() {
+        let child = std::process::Command::new("false")
+            .spawn()
+            .expect("spawn false");
+        let err = wait_child_briefly(child, "false", 5, std::time::Duration::from_millis(10))
+            .expect_err("nonzero child exit should return Err");
+        assert!(err.contains("exited with status"), "unexpected err: {err}");
     }
 }

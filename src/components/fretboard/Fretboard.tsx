@@ -17,6 +17,7 @@ import {
 } from '../../domain/tuning';
 import type { FretNote, FretNoteGetter } from '../../domain/caged';
 import { I18nContext, useI18n } from '../../i18n/useI18n';
+import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
 import styles from './Fretboard.module.css';
 
 const SINGLE_DOTS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
@@ -233,7 +234,7 @@ export const Fretboard = memo(function Fretboard({
     if (focusFret === undefined) {
       el.scrollLeft = targetPx;
     } else {
-      el.scrollTo({ left: targetPx, behavior: 'smooth' });
+      el.scrollTo({ left: targetPx, behavior: getPreferredScrollBehavior() });
     }
   }, [focusFret, leftHanded, numFrets]);
 

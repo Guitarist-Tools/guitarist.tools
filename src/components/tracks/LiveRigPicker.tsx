@@ -125,8 +125,8 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
         <input
           type="search"
           className={styles.searchInput}
-          placeholder="Search rigs by name or amp…"
-          aria-label="Search NAM rigs"
+          placeholder={t('songs.rigSearchPlaceholder')}
+          aria-label={t('songs.rigSearchAria')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -134,7 +134,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
           <button
             type="button"
             className={styles.clearBtn}
-            aria-label="Clear search"
+            aria-label={t('songs.clearSearchAria')}
             onClick={() => setQuery('')}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
@@ -147,10 +147,10 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
       {liveRig.awaitingHeadphones && (
         <div className={styles.statusBanner} role="alert">
           <p className={styles.statusCopy}>
-            Built-in mic detected. Put on headphones to avoid feedback before enabling output.
+            {t('songs.micFeedbackWarning')}
           </p>
           <Button variant="primary" size="sm" onClick={liveRig.confirmHeadphones}>
-            I&apos;m Wearing Headphones
+            {t('songs.wearingHeadphones')}
           </Button>
         </div>
       )}
@@ -166,19 +166,18 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
               void liveRig.selectBypass();
             }}
           >
-            Switch to Bypass
+            {t('songs.switchToBypass')}
           </Button>
         </div>
       )}
 
       {!liveRig.isNativeAvailable && (
         <p className={styles.webNote}>
-          Real-time NAM audio play-through runs in the native Desktop &amp; iOS apps. Tap the play
-          icon on any rig to preview its tone.
+          {t('songs.nativePlayThroughNote')}
         </p>
       )}
 
-      <div className={styles.list} role="list" aria-label="Play-through rigs">
+      <div className={styles.list} role="list" aria-label={t('songs.playThroughRigsAria')}>
         {showBypass && (
           <div
             role="listitem"
@@ -199,8 +198,8 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
               </span>
               <span className={styles.rowCopy}>
                 <span className={styles.rowTitleLine}>
-                  <span className={styles.rowTitle}>Bypass (Amp Modeler / Direct)</span>
-                  {liveRig.isBypass && <Badge tone="neutral">Active</Badge>}
+                  <span className={styles.rowTitle}>{t('songs.bypassLabel')}</span>
+                  {liveRig.isBypass && <Badge tone="neutral">{t('common.active')}</Badge>}
                 </span>
                 <span className={styles.rowSub}>
                   {t('songs.directInput')}
@@ -246,15 +245,17 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
                 <span className={styles.rowCopy}>
                   <span className={styles.rowTitleLine}>
                     <span className={styles.rowTitle}>{rig.name}</span>
-                    {!rig.isFactory && <Badge tone="accent">Custom</Badge>}
+                    {!rig.isFactory && <Badge tone="accent">{t('songs.customBadge')}</Badge>}
                     {isSelected && liveRig.isLive && (
                       <Badge tone="success" className="mono-tabular">
                         {liveRig.latencyMs !== null
-                          ? `Live · ${liveRig.latencyMs.toFixed(1)} ms`
-                          : 'Live'}
+                          ? t('songs.liveWithLatency', { ms: liveRig.latencyMs.toFixed(1) })
+                          : t('songs.liveBadge')}
                       </Badge>
                     )}
-                    {isSelected && liveRig.isConnecting && <Badge tone="info">Starting…</Badge>}
+                    {isSelected && liveRig.isConnecting && (
+                      <Badge tone="info">{t('ui.starting')}</Badge>
+                    )}
                   </span>
                   <span className={styles.rowSub}>{summarizeRigTone(rig)}</span>
                 </span>
@@ -271,8 +272,12 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
               <button
                 type="button"
                 className={`${styles.previewBtn} ${isPreviewing ? styles.previewBtnActive : ''}`}
-                aria-label={isPreviewing ? `Stop preview for ${rig.name}` : `Preview ${rig.name}`}
-                title="Audition this rig"
+                aria-label={
+                  isPreviewing
+                    ? t('songs.stopPreviewRig', { name: rig.name })
+                    : t('songs.previewRig', { name: rig.name })
+                }
+                title={t('songs.auditionRigTitle')}
                 onClick={() => handlePreviewRig(rig)}
               >
                 {isPreviewing ? (
@@ -291,8 +296,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
 
         {!showBypass && filteredRigs.length === 0 && (
           <p className={styles.emptySearch}>
-            No rigs match &ldquo;{query.trim()}&rdquo;. Clear search or create a new rig in Rig
-            Builder.
+            {t('songs.noMatchingRigs', { query: query.trim() })}
           </p>
         )}
       </div>
@@ -300,7 +304,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
       {isPhone && (
         <div className={styles.footerRow}>
           <Button variant="secondary" size="sm" icon="tune" onClick={handleOpenRigBuilder}>
-            Create or Edit Rigs in Rig Builder
+            {t('songs.createOrEditRigs')}
           </Button>
         </div>
       )}
@@ -309,7 +313,7 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
 
   if (isPhone) {
     return (
-      <MobileActionSheet open={open} onClose={handleClose} title="Play-Through Rig">
+      <MobileActionSheet open={open} onClose={handleClose} title={t('songs.playThroughRigTitle')}>
         {pickerBody}
       </MobileActionSheet>
     );
@@ -319,16 +323,16 @@ export function LiveRigPicker({ open, onClose }: LiveRigPickerProps) {
     <ModalDialog
       open={open}
       onClose={handleClose}
-      title="Play-Through Rig"
+      title={t('songs.playThroughRigTitle')}
       scrollMode="inner"
       dialogClassName={styles.pickerDialog}
       footer={
         <>
           <Button variant="secondary" icon="tune" onClick={handleOpenRigBuilder}>
-            Open Rig Builder
+            {t('songs.openRigBuilder')}
           </Button>
           <Button variant="primary" onClick={handleClose}>
-            Done
+            {t('songs.done')}
           </Button>
         </>
       }

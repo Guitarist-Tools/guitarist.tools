@@ -20,9 +20,14 @@ interface SpeedSheetProps {
 
 /** Slide-up bottom sheet for playback tempo/speed presets and fine slider. */
 export function MobileSpeedSheet({ open, playbackRate, onChangeRate, onClose }: SpeedSheetProps) {
+  const { t } = useI18n();
   const pct = Math.round(playbackRate * 100);
   return (
-    <MobileActionSheet open={open} onClose={onClose} title={`Playback Speed · ${pct}%`}>
+    <MobileActionSheet
+      open={open}
+      onClose={onClose}
+      title={t('songs.speedTitle', { pct })}
+    >
       <div className={styles.sheetSection}>
         <div className={styles.presetGrid}>
           {SPEED_PRESETS.map((rate) => {
@@ -31,6 +36,7 @@ export function MobileSpeedSheet({ open, playbackRate, onChangeRate, onClose }: 
               <button
                 key={rate}
                 type="button"
+                aria-pressed={active}
                 className={`${styles.sheetPill} ${active ? styles.sheetPillActive : ''}`}
                 onClick={() => onChangeRate(rate)}
               >
@@ -40,14 +46,14 @@ export function MobileSpeedSheet({ open, playbackRate, onChangeRate, onClose }: 
           })}
         </div>
         <div className={styles.sheetSliderRow}>
-          <span className={styles.sheetLabel}>Fine</span>
+          <span className={styles.sheetLabel}>{t('songs.fineSpeed')}</span>
           <input
             type="range"
             min={MIN_SONG_PLAYBACK_RATE}
             max={MAX_SONG_PLAYBACK_RATE}
             step={0.05}
             value={playbackRate}
-            aria-label="Playback speed"
+            aria-label={t('songs.playbackSpeedAria')}
             className={styles.sheetSlider}
             onChange={(e) => onChangeRate(Number(e.target.value))}
           />
@@ -56,7 +62,7 @@ export function MobileSpeedSheet({ open, playbackRate, onChangeRate, onClose }: 
             className={styles.sheetResetBtn}
             onClick={() => onChangeRate(DEFAULT_SONG_PLAYBACK_RATE)}
           >
-            Reset
+            {t('common.reset')}
           </button>
         </div>
       </div>
@@ -88,36 +94,42 @@ export function MobileClickSheet({
   onChangeCountIn,
   onClose,
 }: ClickSheetProps) {
+  const { t } = useI18n();
   return (
     <MobileActionSheet
       open={open}
       onClose={onClose}
-      title={bpmLabel ? `Smart Click · ${bpmLabel}` : 'Smart Click & Count-in'}
+      title={
+        bpmLabel
+          ? t('songs.smartClickTitle', { bpm: bpmLabel })
+          : t('songs.smartClickFallbackTitle')
+      }
     >
       <div className={styles.sheetSection}>
         <div className={styles.sheetToggleRow}>
           <span className={styles.sheetLabel}>
-            {hasBeatMap ? 'Smart Beat-Synced Click' : 'Beat Map Unavailable'}
+            {hasBeatMap ? t('songs.smartBeatSyncedClick') : t('songs.beatMapUnavailable')}
           </span>
           <button
             type="button"
             disabled={!hasBeatMap}
+            aria-pressed={metronome.enabled}
             className={`${styles.sheetPill} ${metronome.enabled ? styles.sheetPillActive : ''}`}
             onClick={onToggleClick}
           >
-            {metronome.enabled ? 'On' : 'Off'}
+            {metronome.enabled ? t('common.on') : t('common.off')}
           </button>
         </div>
 
         <div className={styles.sheetSliderRow}>
-          <span className={styles.sheetLabel}>Volume</span>
+          <span className={styles.sheetLabel}>{t('songs.volume')}</span>
           <input
             type="range"
             min={0.1}
             max={1}
             step={0.05}
             value={metronome.volume}
-            aria-label="Click volume"
+            aria-label={t('songs.clickVolume')}
             className={styles.sheetSlider}
             onChange={(e) => onChangeVolume(Number(e.target.value))}
           />
@@ -127,7 +139,7 @@ export function MobileClickSheet({
         </div>
 
         <div className={styles.sheetToggleRow}>
-          <span className={styles.sheetLabel}>Count-in</span>
+          <span className={styles.sheetLabel}>{t('songs.countInLabel')}</span>
           <div className={styles.countInGroup}>
             {COUNT_IN_OPTIONS.map((bars) => (
               <button
@@ -136,7 +148,9 @@ export function MobileClickSheet({
                 className={`${styles.sheetPill} ${countInBars === bars ? styles.sheetPillActive : ''}`}
                 onClick={() => onChangeCountIn(bars)}
               >
-                {bars === 0 ? 'Off' : `${bars} bar${bars > 1 ? 's' : ''}`}
+                {bars === 0
+                  ? t('common.off')
+                  : t(bars > 1 ? 'songs.countInPlural' : 'songs.countInSingular', { bars })}
               </button>
             ))}
           </div>
@@ -182,7 +196,7 @@ export function MobileMixerOverflowSheet({
   const actions: MobileSheetAction[] = [
     {
       id: 'play-through-rig',
-      label: 'Play-Through NAM Rig',
+      label: t('songs.playThroughNamRig'),
       subtitle: activeRigLabel,
       icon: 'speaker',
       tone: hasActiveRig ? 'accent' : 'default',
@@ -192,8 +206,8 @@ export function MobileMixerOverflowSheet({
     {
       id: 'auto-balance',
       label: autoBalanceEnabled
-        ? 'Auto-Balance Song & Guitar: On'
-        : 'Auto-Balance Song & Guitar',
+        ? t('songs.autoBalanceOn')
+        : t('songs.autoBalanceOff'),
       subtitle: autoBalanceEnabled
         ? isAutoAdjusting
           ? t('songs.adjustingLevel')
@@ -208,7 +222,10 @@ export function MobileMixerOverflowSheet({
       ? [
           {
             id: 'guitar-mode',
-            label: guitarMode === 'split' ? 'Combine Guitar Stems' : 'Split Lead & Rhythm Guitar',
+            label:
+              guitarMode === 'split'
+                ? t('songs.combineGuitarStems')
+                : t('songs.splitGuitarStems'),
             icon: 'call_split',
             onSelect: onToggleGuitarMode,
           },
@@ -216,7 +233,7 @@ export function MobileMixerOverflowSheet({
       : []),
     {
       id: 'reset-mix',
-      label: 'Reset Mix & Master to 100%',
+      label: t('songs.resetMixAndMaster'),
       icon: 'restart_alt',
       onSelect: onResetMix,
     },
@@ -224,7 +241,7 @@ export function MobileMixerOverflowSheet({
       ? [
           {
             id: 'delete-song',
-            label: 'Remove Song from Phone',
+            label: t('songs.removeSongFromPhone'),
             icon: 'delete',
             tone: 'danger' as const,
             onSelect: onRequestDelete,
@@ -233,5 +250,12 @@ export function MobileMixerOverflowSheet({
       : []),
   ];
 
-  return <MobileActionSheet open={open} onClose={onClose} title="Mix Options" actions={actions} />;
+  return (
+    <MobileActionSheet
+      open={open}
+      onClose={onClose}
+      title={t('songs.mixOptions')}
+      actions={actions}
+    />
+  );
 }

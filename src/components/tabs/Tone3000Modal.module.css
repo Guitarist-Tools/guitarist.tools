@@ -2,7 +2,7 @@
   .t3kDialog {
     block-size: min(
       46rem,
-      calc(86dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+      calc(86dvb - var(--safe-top) - var(--safe-bottom))
     );
   }
 

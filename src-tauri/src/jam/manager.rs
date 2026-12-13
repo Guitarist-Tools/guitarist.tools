@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Sender, bounded};
+use crossbeam_channel::{Sender, TrySendError, bounded};
 use serde::Deserialize;
 use serde_json::json;
 use tauri::{AppHandle, Emitter};
@@ -17,10 +17,12 @@ use tauri::{AppHandle, Emitter};
 use crate::models_manager::{JAM_MODEL_IDS, find_model_spec, inspect_model_status};
 use crate::storage::DesktopStorage;
 
-use super::audio_bridge::{JamAudioBridge, JamAudioParams};
+use super::audio_bridge::{
+    JamAudioBridge, JamAudioParams, JamSessionChannels, create_jam_frame_channels,
+};
 use super::protocol::{
     FrameRead, MSG_AUDIO_IN, MSG_AUDIO_OUT, MSG_CONFIG, MSG_ERROR, MSG_METRICS, MSG_READY,
-    MSG_RESET, MSG_SHUTDOWN, MSG_STATUS, decode_f32_pcm, encode_f32_pcm, read_frame,
+    MSG_RESET, MSG_SHUTDOWN, MSG_STATUS, decode_f32_pcm_into, encode_f32_pcm, read_frame,
     read_frame_or_timeout, write_frame, write_json_frame,
 };
 use super::setup::{
@@ -255,8 +257,7 @@ impl JamEngineManager {
             config.dry_monitor_level,
             config.accompaniment_level,
         ));
-        let (in_tx, in_rx) = bounded::<Vec<f32>>(2);
-        let (out_tx, out_rx) = bounded::<Vec<f32>>(4);
+        let (bridge_channels, session_channels) = create_jam_frame_channels();
         let (control_tx, control_rx) = bounded::<ControlCommand>(32);
 
         let audio_bridge = match JamAudioBridge::start(
@@ -264,8 +265,7 @@ impl JamEngineManager {
             config.output_device.clone(),
             config.channel_mode.clone(),
             Arc::clone(&audio_params),
-            in_tx,
-            out_rx,
+            bridge_channels,
         ) {
             Ok(bridge) => bridge,
             Err(err) => return Err(self.fail_startup(err, false)),
@@ -300,8 +300,7 @@ impl JamEngineManager {
             stream,
             stop_flag,
             audio_params,
-            in_rx,
-            out_tx,
+            session_channels,
             control_rx,
         );
         {
@@ -645,8 +644,7 @@ fn spawn_session_io_loop(
     mut stream: TcpStream,
     stop_flag: Arc<AtomicBool>,
     audio_params: Arc<JamAudioParams>,
-    in_rx: crossbeam_channel::Receiver<Vec<f32>>,
-    out_tx: Sender<Vec<f32>>,
+    channels: JamSessionChannels,
     control_rx: crossbeam_channel::Receiver<ControlCommand>,
 ) -> thread::JoinHandle<()> {
     thread::spawn(move || {
@@ -658,8 +656,7 @@ fn spawn_session_io_loop(
             &mut stream,
             &stop_flag,
             &audio_params,
-            &in_rx,
-            &out_tx,
+            &channels,
             &control_rx,
         );
 
@@ -676,8 +673,7 @@ fn run_session_io_frames(
     stream: &mut TcpStream,
     stop_flag: &AtomicBool,
     audio_params: &JamAudioParams,
-    in_rx: &crossbeam_channel::Receiver<Vec<f32>>,
-    out_tx: &Sender<Vec<f32>>,
+    channels: &JamSessionChannels,
     control_rx: &crossbeam_channel::Receiver<ControlCommand>,
 ) -> Result<(), String> {
     while !stop_flag.load(Ordering::Relaxed) {
@@ -710,16 +706,20 @@ fn run_session_io_frames(
             expect_status_ack(stream, "resetting musical context")?;
         }
 
-        let Ok(mut in_frame) = in_rx.recv_timeout(Duration::from_millis(50)) else {
+        let Ok(mut in_frame) = channels.in_frame_rx.recv_timeout(Duration::from_millis(50)) else {
             continue;
         };
-        // Freshness gate: drop any stale buffered input frames so MRT3 stays locked to live play.
-        while let Ok(newer) = in_rx.try_recv() {
+        // Freshness gate: return stale buffered input frames to the pool so MRT3 stays locked to live play.
+        while let Ok(newer) = channels.in_frame_rx.try_recv() {
+            in_frame.clear();
+            let _ = channels.in_recycle_tx.try_send(in_frame);
             in_frame = newer;
         }
         let pcm_bytes = encode_f32_pcm(&in_frame);
+        in_frame.clear();
+        let _ = channels.in_recycle_tx.try_send(in_frame);
         write_frame(stream, MSG_AUDIO_IN, &pcm_bytes)?;
-        consume_audio_reply(app, stream, audio_params, out_tx)?;
+        consume_audio_reply(app, stream, audio_params, channels)?;
     }
     Ok(())
 }
@@ -766,7 +766,7 @@ fn consume_audio_reply(
     app: &AppHandle,
     stream: &mut TcpStream,
     audio_params: &JamAudioParams,
-    out_tx: &Sender<Vec<f32>>,
+    channels: &JamSessionChannels,
 ) -> Result<(), String> {
     loop {
         let Some((msg_type, payload)) = read_frame(stream)? else {
@@ -797,7 +797,18 @@ fn consume_audio_reply(
                 }
             }
             MSG_AUDIO_OUT => {
-                let _ = out_tx.try_send(decode_f32_pcm(&payload));
+                let mut out_frame = channels
+                    .out_recycle_rx
+                    .try_recv()
+                    .unwrap_or_else(|_| Vec::with_capacity(super::MRT3_FRAME_FLOATS));
+                decode_f32_pcm_into(&payload, &mut out_frame);
+                if let Err(
+                    TrySendError::Full(mut returned) | TrySendError::Disconnected(mut returned),
+                ) = channels.out_frame_tx.try_send(out_frame)
+                {
+                    returned.clear();
+                    let _ = channels.out_recycle_tx.try_send(returned);
+                }
                 return Ok(());
             }
             MSG_ERROR => {

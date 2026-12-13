@@ -59,7 +59,7 @@ export const MobileMasterFader = memo(function MobileMasterFader({
         className={`${styles.pctReadout} ${isMuted ? styles.masterPctMuted : styles.masterPct} mono-tabular`}
         aria-hidden="true"
       >
-        {isMuted ? 'MUTE' : `${pct}%`}
+        {isMuted ? t('songs.muteBadge') : `${pct}%`}
       </span>
 
       <div className={styles.faderTrackWrap}>
@@ -84,9 +84,11 @@ export const MobileMasterFader = memo(function MobileMasterFader({
           max={MAX_GAIN}
           step={0.01}
           value={volume}
-          aria-label="Song master volume"
+          aria-label={t('songs.masterVolume')}
           aria-orientation="vertical"
-          aria-valuetext={isMuted ? 'Muted' : `${pct} percent`}
+          aria-valuetext={
+            isMuted ? t('songs.mutedState') : t('songs.percentValue', { pct })
+          }
           className={styles.verticalRange}
           onChange={handleChange}
         />
@@ -95,7 +97,7 @@ export const MobileMasterFader = memo(function MobileMasterFader({
       <button
         type="button"
         className={`${styles.muteIconBtn} ${isMuted ? styles.muteIconBtnMuted : ''}`}
-        aria-label="Mute song master volume"
+        aria-label={t('songs.muteMaster')}
         aria-pressed={isMuted}
         onClick={onToggleMute}
       >
@@ -107,7 +109,7 @@ export const MobileMasterFader = memo(function MobileMasterFader({
       <span
         className={`${styles.stemLabel} ${isMuted ? styles.masterLabelMuted : styles.masterLabel}`}
       >
-        Master
+        {t('songs.master')}
       </span>
 
       <button
@@ -115,12 +117,12 @@ export const MobileMasterFader = memo(function MobileMasterFader({
         className={`${styles.soloBtn} ${styles.autoBtn} ${
           autoBalanceEnabled ? styles.autoBtnActive : ''
         } ${isAutoAdjusting ? styles.autoBtnPulse : ''}`}
-        aria-label="Auto-Balance song and guitar"
+        aria-label={t('songs.autoBalanceBtn')}
         aria-pressed={autoBalanceEnabled}
         title={t('songs.autoBalance')}
         onClick={onToggleAutoBalance}
       >
-        Auto
+        {t('songs.autoBtn')}
       </button>
     </div>
   );

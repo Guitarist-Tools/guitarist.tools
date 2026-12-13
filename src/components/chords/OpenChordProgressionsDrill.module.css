@@ -426,7 +426,7 @@
     border-style: solid;
     border-color: var(--status-success);
     background: var(--status-success);
-    color: light-dark(#ffffff, #052e16);
+    color: var(--status-success-contrast);
     transform: scale(1.08);
     box-shadow: 0 0 12px color-mix(in oklch, var(--status-success) 45%, transparent);
   }

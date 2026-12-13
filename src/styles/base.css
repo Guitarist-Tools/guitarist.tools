@@ -29,14 +29,14 @@
 
   @media (max-width: 900px) {
     html {
-      scroll-padding-bottom: calc(var(--nav-mobile-height) + env(safe-area-inset-bottom, 0px) + var(--space-4));
+      scroll-padding-bottom: calc(var(--nav-mobile-height) + var(--safe-bottom) + var(--space-4));
     }
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     html {
       scroll-padding-block-start: 1rem;
-      scroll-padding-bottom: env(safe-area-inset-bottom, 0px);
+      scroll-padding-bottom: var(--safe-bottom);
     }
   }
 
@@ -147,7 +147,7 @@
       input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit'], [type='file']):hover,
       textarea:hover
     ) {
-    border-color: var(--border-strong);
+    border-color: var(--text-muted);
   }
 
   :where(input::placeholder, textarea::placeholder) {
@@ -166,7 +166,7 @@
   :where(input[type='range'])::-webkit-slider-runnable-track {
     block-size: 4px;
     border-radius: var(--radius-full);
-    background: var(--border-strong);
+    background: var(--control-border);
   }
 
   :where(input[type='range'])::-webkit-slider-thumb {
@@ -191,7 +191,7 @@
   :where(input[type='range'])::-moz-range-track {
     block-size: 4px;
     border-radius: var(--radius-full);
-    background: var(--border-strong);
+    background: var(--control-border);
   }
 
   :where(input[type='range'])::-moz-range-thumb {
@@ -246,10 +246,10 @@
     padding: 0;
     max-inline-size: min(
       38rem,
-      calc(100vi - var(--space-8) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - var(--space-8) - var(--safe-left) - var(--safe-right))
     );
     max-block-size: min(
-      calc(86dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      calc(86dvb - var(--safe-top) - var(--safe-bottom)),
       48rem
     );
     inline-size: 100%;
@@ -265,6 +265,16 @@
 
   /* Material Symbols font readiness — crisp desktop stroke & compact size */
   .material-symbols-outlined {
+    font-family: 'Material Symbols Outlined';
+    font-weight: normal;
+    font-style: normal;
+    letter-spacing: normal;
+    text-transform: none;
+    word-wrap: normal;
+    direction: ltr;
+    font-feature-settings: 'liga';
+    -webkit-font-feature-settings: 'liga';
+    -webkit-font-smoothing: antialiased;
     font-variation-settings: 'FILL' 0, 'wght' 350, 'GRAD' 0, 'opsz' 20;
     display: inline-flex;
     align-items: center;

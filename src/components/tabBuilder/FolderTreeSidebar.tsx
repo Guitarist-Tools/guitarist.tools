@@ -246,7 +246,6 @@ export function FolderTreeSidebar({
           <span className="material-symbols-outlined" aria-hidden="true">
             create_new_folder
           </span>
-          <span>+</span>
         </button>
       </div>
 

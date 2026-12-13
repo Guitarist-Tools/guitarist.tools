@@ -208,8 +208,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 1.85rem;
-    block-size: 1.85rem;
+    inline-size: max(1.85rem, var(--target-size));
+    block-size: max(1.85rem, var(--target-size));
+    min-inline-size: var(--target-size);
+    min-block-size: var(--target-size);
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
     color: var(--text-muted);
@@ -230,8 +232,10 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    inline-size: 1.85rem;
-    block-size: 1.85rem;
+    inline-size: max(1.85rem, var(--target-size));
+    block-size: max(1.85rem, var(--target-size));
+    min-inline-size: var(--target-size);
+    min-block-size: var(--target-size);
     border-radius: var(--radius-sm);
     border: 1px solid transparent;
     color: var(--text-muted);

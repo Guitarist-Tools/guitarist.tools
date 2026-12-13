@@ -17,6 +17,7 @@
 
   .syncCardTop {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
@@ -24,6 +25,7 @@
 
   .syncMeta {
     display: flex;
+    flex: 1 1 180px;
     flex-direction: column;
     gap: 3px;
     min-width: 0;
@@ -51,14 +53,15 @@
   .syncAllBtn {
     min-inline-size: max(2.75rem, var(--target-size));
     min-block-size: max(2.75rem, var(--target-size));
-    padding: 0 12px;
+    max-inline-size: 100%;
+    padding: 6px 12px;
     border-radius: 10px;
     border: none;
     background: var(--accent-primary);
     color: var(--accent-contrast);
     font-size: 12px;
     font-weight: 700;
-    white-space: nowrap;
+    text-align: center;
     cursor: pointer;
   }
 
@@ -94,16 +97,18 @@
     align-items: center;
     inline-size: 46px;
     block-size: 26px;
-    padding: 3px;
+    padding: 2px;
+    border: 1px solid var(--switch-track-border);
     border-radius: 999px;
-    background: color-mix(in srgb, var(--text-muted) 38%, transparent);
+    background: var(--switch-track-bg);
     flex-shrink: 0;
     box-sizing: border-box;
-    transition: background-color 140ms ease;
+    transition: background-color 140ms ease, border-color 140ms ease;
   }
 
   .switchTrackOn {
     background: var(--accent-primary);
+    border-color: var(--accent-primary);
   }
 
   .switchThumb {
@@ -111,9 +116,9 @@
     inline-size: 20px;
     block-size: 20px;
     border-radius: 999px;
-    background: #ffffff;
+    background: var(--switch-thumb-bg);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
-    transition: transform 140ms ease;
+    transition: transform 140ms ease, background-color 140ms ease;
   }
 
   .switchTrackOn .switchThumb {
@@ -287,7 +292,7 @@
   }
 
   .starMark {
-    color: #f59e0b;
+    color: var(--status-warning);
     font-size: 13px;
     flex-shrink: 0;
   }

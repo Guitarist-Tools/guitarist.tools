@@ -1,3 +1,4 @@
+import type { TranslationKey } from '../i18n/locales/en';
 import type { GuitarMixMode, StemMetadata, TrackMixState } from './types';
 
 export type MobileMixPresetId = 'full' | 'no-guitar' | 'guitar-only' | 'drums-bass';
@@ -5,33 +6,121 @@ export type MobileMixPresetId = 'full' | 'no-guitar' | 'guitar-only' | 'drums-ba
 export interface MobileMixPresetDef {
   readonly id: MobileMixPresetId;
   readonly label: string;
+  readonly labelKey: TranslationKey;
   readonly shortLabel: string;
+  readonly shortLabelKey: TranslationKey;
   readonly icon: string;
 }
 
 export const MOBILE_MIX_PRESETS: readonly MobileMixPresetDef[] = [
-  { id: 'full', label: 'Full Mix', shortLabel: 'Full', icon: 'equalizer' },
-  { id: 'no-guitar', label: 'No Guitar', shortLabel: 'No Gtr', icon: 'music_off' },
-  { id: 'guitar-only', label: 'Guitar Only', shortLabel: 'Gtr Only', icon: 'music_note' },
-  { id: 'drums-bass', label: 'Drums & Bass', shortLabel: 'D & B', icon: 'graphic_eq' },
+  {
+    id: 'full',
+    label: 'Full Mix',
+    labelKey: 'songs.preset.full',
+    shortLabel: 'Full',
+    shortLabelKey: 'songs.preset.fullShort',
+    icon: 'equalizer',
+  },
+  {
+    id: 'no-guitar',
+    label: 'No Guitar',
+    labelKey: 'songs.preset.noGuitar',
+    shortLabel: 'No Gtr',
+    shortLabelKey: 'songs.preset.noGuitarShort',
+    icon: 'music_off',
+  },
+  {
+    id: 'guitar-only',
+    label: 'Guitar Only',
+    labelKey: 'songs.preset.guitarOnly',
+    shortLabel: 'Gtr Only',
+    shortLabelKey: 'songs.preset.guitarOnlyShort',
+    icon: 'music_note',
+  },
+  {
+    id: 'drums-bass',
+    label: 'Drums & Bass',
+    labelKey: 'songs.preset.drumsBass',
+    shortLabel: 'D & B',
+    shortLabelKey: 'songs.preset.drumsBassShort',
+    icon: 'graphic_eq',
+  },
 ];
 
 export interface StemVisualMeta {
   readonly shortLabel: string;
+  readonly shortLabelKey?: TranslationKey;
+  readonly fullNameKey?: TranslationKey;
   readonly icon: string;
   readonly accent: string;
   readonly order: number;
 }
 
 const STEM_VISUAL_MAP: Readonly<Record<string, StemVisualMeta>> = {
-  lead_guitar: { shortLabel: 'Lead', icon: 'electric_bolt', accent: '#2dd4bf', order: 0 },
-  rhythm_guitar: { shortLabel: 'Rhythm', icon: 'music_note', accent: '#38bdf8', order: 1 },
-  guitar: { shortLabel: 'Guitar', icon: 'music_note', accent: '#34d399', order: 0 },
-  vocals: { shortLabel: 'Vocals', icon: 'mic', accent: '#f472b6', order: 2 },
-  drums: { shortLabel: 'Drums', icon: 'album', accent: '#fbbf24', order: 3 },
-  bass: { shortLabel: 'Bass', icon: 'graphic_eq', accent: '#a78bfa', order: 4 },
-  piano: { shortLabel: 'Keys', icon: 'piano', accent: '#818cf8', order: 5 },
-  other: { shortLabel: 'Other', icon: 'layers', accent: '#94a3b8', order: 6 },
+  lead_guitar: {
+    shortLabel: 'Lead',
+    shortLabelKey: 'songs.stem.lead',
+    fullNameKey: 'songs.stemName.lead_guitar',
+    icon: 'electric_bolt',
+    accent: '#2dd4bf',
+    order: 0,
+  },
+  rhythm_guitar: {
+    shortLabel: 'Rhythm',
+    shortLabelKey: 'songs.stem.rhythm',
+    fullNameKey: 'songs.stemName.rhythm_guitar',
+    icon: 'music_note',
+    accent: '#38bdf8',
+    order: 1,
+  },
+  guitar: {
+    shortLabel: 'Guitar',
+    shortLabelKey: 'songs.stem.guitar',
+    fullNameKey: 'songs.stemName.guitar',
+    icon: 'music_note',
+    accent: '#34d399',
+    order: 0,
+  },
+  vocals: {
+    shortLabel: 'Vocals',
+    shortLabelKey: 'songs.stem.vocals',
+    fullNameKey: 'songs.stemName.vocals',
+    icon: 'mic',
+    accent: '#f472b6',
+    order: 2,
+  },
+  drums: {
+    shortLabel: 'Drums',
+    shortLabelKey: 'songs.stem.drums',
+    fullNameKey: 'songs.stemName.drums',
+    icon: 'album',
+    accent: '#fbbf24',
+    order: 3,
+  },
+  bass: {
+    shortLabel: 'Bass',
+    shortLabelKey: 'songs.stem.bass',
+    fullNameKey: 'songs.stemName.bass',
+    icon: 'graphic_eq',
+    accent: '#a78bfa',
+    order: 4,
+  },
+  piano: {
+    shortLabel: 'Keys',
+    shortLabelKey: 'songs.stem.keys',
+    fullNameKey: 'songs.stemName.piano',
+    icon: 'piano',
+    accent: '#818cf8',
+    order: 5,
+  },
+  other: {
+    shortLabel: 'Other',
+    shortLabelKey: 'songs.stem.other',
+    fullNameKey: 'songs.stemName.other',
+    icon: 'layers',
+    accent: '#94a3b8',
+    order: 6,
+  },
 };
 
 const FALLBACK_VISUAL: StemVisualMeta = {

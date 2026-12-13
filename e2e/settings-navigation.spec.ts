@@ -58,6 +58,56 @@ test('web index follows scrolling without moving focus and supports keyboard jum
   await expect(current).toHaveAccessibleName('Data');
 });
 
+test('scrollspy keeps Data highlighted at bottom with ?previewUpdate=99.0.0 and dynamic banner arrival', async ({
+  page,
+}) => {
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/settings', 'previewUpdate=99.0.0');
+  const nav = page.getByRole('navigation', { name: 'Settings sections' });
+  const current = nav.locator('[aria-current="location"]');
+
+  await expect(page.locator('[data-update-banner="true"]')).toContainText('v99.0.0');
+  await expect(current).toHaveAccessibleName('General');
+
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await expect(current).toHaveAccessibleName('Data');
+
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(current).toHaveAccessibleName('General');
+
+  // Now simulate the update banner arriving dynamically while on Settings.
+  await page.unroute(/google-analytics\.com|googletagmanager\.com|api\.github\.com\/repos\/Guitarist-Tools/i);
+  await page.route(
+    /google-analytics\.com|googletagmanager\.com|api\.github\.com\/repos\/Guitarist-Tools/i,
+    async (route) => {
+      const url = route.request().url();
+      if (url.includes('api.github.com')) {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            tag_name: 'v99.0.0',
+            html_url: 'https://github.com/Guitarist-Tools/guitarist.tools/releases/tag/v99.0.0',
+            draft: false,
+            prerelease: false,
+          }),
+        });
+        return;
+      }
+      await route.fulfill({ status: 204, body: '' });
+    },
+  );
+
+  await gotoAppRoute(page, '#/settings');
+  await expect(page.locator('[data-update-banner="true"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check now', exact: true }).click();
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await expect(page.locator('[data-update-banner="true"]')).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await expect(current).toHaveAccessibleName('Data');
+});
+
 test('desktop app includes Audio, Sync and MCP in the section order', async ({ page }) => {
   await installDesktopHarness(page);
   const nav = await openSettings(page);

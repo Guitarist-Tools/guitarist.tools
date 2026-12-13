@@ -111,80 +111,80 @@ export function attachProportionalStage(
   let lastWidth = '';
   let lastTransform = '';
   let lastHostHeight = '';
+  let lastHeroMinH: string | null | undefined;
+  let lastScaled = '';
 
   const applySync = () => {
     rafId = 0;
+    // Batch all DOM layout reads before issuing any style/attribute writes to avoid forced reflows
     const hostW = host.clientWidth;
     if (hostW <= 0) return;
 
-    const isMobileViewport = window.innerWidth <= 768;
-    const heroViewport = host.dataset.heroMock === 'songs'
-      ? host.closest<HTMLElement>('.shot-viewport')
-      : null;
+    const viewportW = window.innerWidth;
+    const stageNaturalH = stage.offsetHeight;
+    const heroViewport =
+      host.dataset.heroMock === 'songs' ? host.closest<HTMLElement>('.shot-viewport') : null;
 
-    if (isMobileViewport) {
-      if (heroViewport) {
+    const setHeroMinH = (nextPx: string | null) => {
+      if (!heroViewport || lastHeroMinH === nextPx) return;
+      lastHeroMinH = nextPx;
+      if (nextPx === null) {
         heroViewport.style.removeProperty('--gm-shell-min-h');
+      } else {
+        heroViewport.style.setProperty('--gm-shell-min-h', nextPx);
       }
-      if (lastWidth !== '100%') {
-        stage.style.width = '100%';
-        lastWidth = '100%';
+    };
+
+    const setStageStyle = (nextWidth: string, nextTransform: string) => {
+      if (lastWidth !== nextWidth) {
+        stage.style.width = nextWidth;
+        lastWidth = nextWidth;
       }
-      if (lastTransform !== '') {
-        stage.style.transform = '';
-        lastTransform = '';
+      if (lastTransform !== nextTransform) {
+        stage.style.transform = nextTransform;
+        lastTransform = nextTransform;
       }
-      if (lastHostHeight !== '') {
-        host.style.height = '';
-        lastHostHeight = '';
+    };
+
+    const setHostHeight = (nextHeight: string) => {
+      if (lastHostHeight !== nextHeight) {
+        host.style.height = nextHeight;
+        lastHostHeight = nextHeight;
       }
-      host.dataset.scaled = 'false';
+    };
+
+    const setScaledAttr = (next: 'true' | 'false') => {
+      if (lastScaled !== next) {
+        host.dataset.scaled = next;
+        lastScaled = next;
+      }
+    };
+
+    if (viewportW <= 768) {
+      setHeroMinH(null);
+      setStageStyle('100%', '');
+      setHostHeight('');
+      setScaledAttr('false');
       return;
     }
 
     const scale = Math.min(1, hostW / designWidthPx);
     if (scale >= 0.995) {
-      if (lastWidth !== '100%') {
-        stage.style.width = '100%';
-        lastWidth = '100%';
+      setStageStyle('100%', '');
+      setHostHeight('');
+      if (stageNaturalH > 0) {
+        setHeroMinH(`${stageNaturalH}px`);
       }
-      if (lastTransform !== '') {
-        stage.style.transform = '';
-        lastTransform = '';
-      }
-      if (lastHostHeight !== '') {
-        host.style.height = '';
-        lastHostHeight = '';
-      }
-      if (heroViewport && stage.offsetHeight > 0) {
-        heroViewport.style.setProperty('--gm-shell-min-h', `${stage.offsetHeight}px`);
-      }
-      host.dataset.scaled = 'false';
+      setScaledAttr('false');
       return;
     }
 
-    const nextWidth = `${designWidthPx}px`;
-    const nextTransform = `scale(${scale.toFixed(5)})`;
-    if (lastWidth !== nextWidth) {
-      stage.style.width = nextWidth;
-      lastWidth = nextWidth;
+    setStageStyle(`${designWidthPx}px`, `scale(${scale.toFixed(5)})`);
+    if (stageNaturalH > 0) {
+      setHeroMinH(`${stageNaturalH}px`);
+      setHostHeight(`${Math.ceil(stageNaturalH * scale)}px`);
     }
-    if (lastTransform !== nextTransform) {
-      stage.style.transform = nextTransform;
-      lastTransform = nextTransform;
-    }
-    const naturalH = stage.offsetHeight;
-    if (naturalH > 0) {
-      if (heroViewport) {
-        heroViewport.style.setProperty('--gm-shell-min-h', `${naturalH}px`);
-      }
-      const nextHeight = `${Math.ceil(naturalH * scale)}px`;
-      if (lastHostHeight !== nextHeight) {
-        host.style.height = nextHeight;
-        lastHostHeight = nextHeight;
-      }
-    }
-    host.dataset.scaled = 'true';
+    setScaledAttr('true');
   };
 
   const scheduleSync = () => {

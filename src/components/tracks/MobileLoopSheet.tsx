@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/useI18n';
 import { formatLoopFineTime } from '../../tracks/mobileLoopHelpers';
 import type { TrackLoopRange } from '../../tracks/trackLoopMath';
 import { MobileActionSheet } from '../ui/MobileActionSheet';
@@ -37,11 +38,13 @@ export function MobileLoopSheet({
   onClearLoop,
   onClose,
 }: MobileLoopSheetProps) {
-  const title = loopRange
-    ? barRangeLabel
-      ? `A–B Loop · ${barRangeLabel}`
-      : `A–B Loop · ${formatLoopFineTime(loopRange.startTime)}–${formatLoopFineTime(loopRange.endTime)}`
-    : 'A–B Loop';
+  const { t } = useI18n();
+  const rangeLabel = loopRange
+    ? (barRangeLabel ?? `${formatLoopFineTime(loopRange.startTime)}–${formatLoopFineTime(loopRange.endTime)}`)
+    : null;
+  const title = rangeLabel
+    ? t('songs.abLoopWithRange', { range: rangeLabel })
+    : t('songs.abLoopTitle');
 
   return (
     <MobileActionSheet open={open} onClose={onClose} title={title}>
@@ -50,10 +53,11 @@ export function MobileLoopSheet({
           <div className={styles.countInGroup}>
             <button
               type="button"
+              aria-pressed={loopEnabled}
               className={`${styles.sheetPill} ${loopEnabled ? styles.sheetPillActive : ''}`}
               onClick={onToggleEnabled}
             >
-              {loopEnabled ? 'Loop On' : 'Loop Off'}
+              {loopEnabled ? t('songs.loopOn') : t('songs.loopOff')}
             </button>
             <button
               type="button"
@@ -61,7 +65,7 @@ export function MobileLoopSheet({
               disabled={!loopRange}
               onClick={onJumpToStart}
             >
-              From A
+              {t('songs.fromA')}
             </button>
           </div>
           <button
@@ -73,21 +77,23 @@ export function MobileLoopSheet({
               onClose();
             }}
           >
-            Clear
+            {t('common.clear')}
           </button>
         </div>
 
         {loopRange && (
           <>
             <LoopEdgeControlRow
-              label="Start (A)"
+              label={t('songs.startA')}
               timeLabel={formatLoopFineTime(loopRange.startTime)}
+              nowLabel={t('songs.now')}
               onSetNow={onSetStartNow}
               onNudge={(delta) => onNudgeEdge('start', delta)}
             />
             <LoopEdgeControlRow
-              label="End (B)"
+              label={t('songs.endB')}
               timeLabel={formatLoopFineTime(loopRange.endTime)}
+              nowLabel={t('songs.now')}
               onSetNow={onSetEndNow}
               onNudge={(delta) => onNudgeEdge('end', delta)}
             />
@@ -98,7 +104,7 @@ export function MobileLoopSheet({
                 className={styles.sheetPill}
                 onClick={() => onShiftWindow(-1)}
               >
-                ← Prev
+                {t('songs.prevShift')}
               </button>
               <button
                 type="button"
@@ -119,7 +125,7 @@ export function MobileLoopSheet({
                 className={styles.sheetPill}
                 onClick={() => onShiftWindow(1)}
               >
-                Next →
+                {t('songs.nextShift')}
               </button>
             </div>
           </>
@@ -132,6 +138,7 @@ export function MobileLoopSheet({
 interface LoopEdgeControlRowProps {
   readonly label: string;
   readonly timeLabel: string;
+  readonly nowLabel: string;
   readonly onSetNow: () => void;
   readonly onNudge: (deltaSec: number) => void;
 }
@@ -139,6 +146,7 @@ interface LoopEdgeControlRowProps {
 function LoopEdgeControlRow({
   label,
   timeLabel,
+  nowLabel,
   onSetNow,
   onNudge,
 }: LoopEdgeControlRowProps) {
@@ -164,7 +172,7 @@ function LoopEdgeControlRow({
           className={`${styles.sheetPill} ${styles.sheetPillActive}`}
           onClick={onSetNow}
         >
-          Now
+          {nowLabel}
         </button>
         {NUDGE_STEPS.slice(2).map((delta) => (
           <button

@@ -92,7 +92,7 @@ function renderGuitarHardwareHtml(): string {
         </button>
 
         <div class="gmr-add-slot gmr-static-hw gm-desktop-only">
-          <span class="material-symbols-outlined">add_circle_outline</span>
+          <span class="material-symbols-outlined" aria-hidden="true">add_circle_outline</span>
           <span data-i18n="mock.rig.addFx" data-i18n-dynamic="true">${addFx}</span>
         </div>
       </div>
@@ -125,7 +125,7 @@ function renderGuitarHardwareHtml(): string {
         <span class="gmr-arrow gm-mobile-only gmr-mob-arrow1">→</span>
 
         <div class="gmr-add-slot gmr-static-hw gm-desktop-only">
-          <span class="material-symbols-outlined">add_circle_outline</span>
+          <span class="material-symbols-outlined" aria-hidden="true">add_circle_outline</span>
           <span data-i18n="mock.rig.addPedal" data-i18n-dynamic="true">${addPedal}</span>
         </div>
       </div>
@@ -193,7 +193,7 @@ function renderBassHardwareHtml(): string {
         </div>
 
         <div class="gmr-add-slot gmr-static-hw gm-desktop-only">
-          <span class="material-symbols-outlined">add_circle_outline</span>
+          <span class="material-symbols-outlined" aria-hidden="true">add_circle_outline</span>
           <span data-i18n="mock.rig.addFx" data-i18n-dynamic="true">${addFx}</span>
         </div>
       </div>
@@ -248,7 +248,7 @@ function renderBassHardwareHtml(): string {
         </button>
 
         <div class="gmr-add-slot gmr-static-hw gm-desktop-only">
-          <span class="material-symbols-outlined">add_circle_outline</span>
+          <span class="material-symbols-outlined" aria-hidden="true">add_circle_outline</span>
           <span data-i18n="mock.rig.addPedal" data-i18n-dynamic="true">${addPedal}</span>
         </div>
       </div>
@@ -377,7 +377,7 @@ export function mountRigFacadeMock(
           <header class="gmr-header">
             <div>
               <span class="gmr-kicker gm-desktop-only" data-i18n="mock.rig.kicker">Studio · Signal Chain, Stompboxes &amp; NAM Amp Rig</span>
-              <h3 class="gmr-title" data-i18n="mock.rig.title">Rig Builder</h3>
+              <div class="gmr-title" data-i18n="mock.rig.title">Rig Builder</div>
               <p class="gmr-subtitle gm-desktop-only" data-i18n="mock.rig.subtitle">
                 Configure your iconic stompboxes, Neural Amp Modeler (NAM) captures, and Cabinet IRs.
               </p>
@@ -412,15 +412,15 @@ export function mountRigFacadeMock(
             </div>
             <div class="gmr-preset-actions" aria-hidden="true">
               <span class="gm-ui-btn gm-ui-btn-primary gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
-                <span class="material-symbols-outlined">save</span>
+                <span class="material-symbols-outlined" aria-hidden="true">save</span>
                 <span data-i18n="mock.rig.saveRig">Save Rig</span>
               </span>
               <span class="gm-ui-btn gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
-                <span class="material-symbols-outlined">content_copy</span>
+                <span class="material-symbols-outlined" aria-hidden="true">content_copy</span>
                 <span data-i18n="mock.rig.saveAsNew">Save as New</span>
               </span>
               <span class="gm-ui-btn gm-ui-btn-danger gm-ui-btn-static gm-ui-btn-disabled" aria-disabled="true">
-                <span class="material-symbols-outlined">delete</span>
+                <span class="material-symbols-outlined" aria-hidden="true">delete</span>
                 <span data-i18n="mock.rig.delete">Delete</span>
               </span>
             </div>

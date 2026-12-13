@@ -19,6 +19,7 @@ import {
 } from '../domain/pedalboard';
 import { tone3000SavedIrId, tone3000SavedNamId } from './tone3000Client';
 import { isTauriRuntime } from './nativeRhythmBridge';
+import { getRuntimeCapabilities } from './runtimeCapabilities';
 import type { NativeRigParams } from './nativeLiveRig';
 
 /** Mirrors `PedalSlot` in `crates/rig-session/src/catalog.rs`. */
@@ -353,10 +354,15 @@ export function parseRigPresetJson(raw: string): RigPresetFileJson {
   };
 }
 
+function shouldUseDesktopPresetFiles(): boolean {
+  return isTauriRuntime() && !getRuntimeCapabilities().isMobileNativeApp;
+}
+
 export async function listDesktopUserPresets(): Promise<SavedRigPreset[]> {
-  if (!isTauriRuntime()) return [];
+  if (!shouldUseDesktopPresetFiles()) return [];
   const invoke = await getInvoke();
-  const entries = await invoke<DesktopUserPresetEntry[]>('rig_list_user_presets');
+  const entries = await invoke<DesktopUserPresetEntry[] | null>('rig_list_user_presets');
+  if (!Array.isArray(entries)) return [];
   return entries.map((e) => rigPresetFileToSavedRig(e.preset, { path: e.path }));
 }
 
@@ -364,7 +370,7 @@ export async function saveNewDesktopUserPreset(
   name: string,
   board: PedalboardConfig,
 ): Promise<DesktopUserPresetEntry | null> {
-  if (!isTauriRuntime()) return null;
+  if (!shouldUseDesktopPresetFiles()) return null;
   const invoke = await getInvoke();
   const preset = pedalboardToRigPresetFile(name, board);
   return invoke<DesktopUserPresetEntry>('rig_save_new_user_preset', { preset });
@@ -375,14 +381,14 @@ export async function overwriteDesktopUserPreset(
   name: string,
   board: PedalboardConfig,
 ): Promise<DesktopUserPresetEntry | null> {
-  if (!isTauriRuntime()) return null;
+  if (!shouldUseDesktopPresetFiles()) return null;
   const invoke = await getInvoke();
   const preset = pedalboardToRigPresetFile(name, board);
   return invoke<DesktopUserPresetEntry>('rig_overwrite_user_preset', { path, preset });
 }
 
 export async function deleteDesktopUserPreset(path: string): Promise<void> {
-  if (!isTauriRuntime()) return;
+  if (!shouldUseDesktopPresetFiles()) return;
   const invoke = await getInvoke();
   await invoke('rig_delete_user_preset', { path });
 }

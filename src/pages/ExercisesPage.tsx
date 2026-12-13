@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { getStudies, studyAlias, type Study } from '../domain/studies';
+import { getStudies, studyAlias, studyCollection, type Study } from '../domain/studies';
 import { studyIcon } from '../domain/studyIcons';
 import { resolveAdvancedHeatmap } from '../domain/advancedHeatmap';
 import { formatChordSymbol } from '../domain/chordCatalog';
@@ -18,7 +18,7 @@ import {
   resolveExerciseDefinition,
   type ExerciseDefinition,
 } from '../domain/exerciseLibrary';
-import { Button, ModalDialog } from '../components/ui/Primitives';
+import { Button, Card, ModalDialog } from '../components/ui/Primitives';
 import {
   EXERCISE_LABEL_KEYS,
   type InteractiveExerciseSpec,
@@ -216,7 +216,7 @@ function ChangeExercise({ rows, activeId, onClose, onSelect }: {
 
 export default function ExercisesPage() {
   const { t } = useI18n();
-  const { data, setWorkspaceInstrument } = usePractice();
+  const { data, setPracticeProfile, setWorkspaceInstrument } = usePractice();
   const mode = useWorkspaceMode();
   const navigate = useNavigate();
   const location = useLocation();
@@ -279,6 +279,8 @@ export default function ExercisesPage() {
     mode, personal ? exerciseTab(personal.trainer) : rawTab, data.exercisePrefs.exercisesNav.lastTab,
   );
   const requested = advanced && rawTab ? studyAlias(knownExerciseTab(rawTab) ?? rawTab, mode.instrument.id) : rawTab;
+  const knownTab = rawTab ? knownExerciseTab(rawTab) : undefined;
+  const knownSpec = knownTab ? INTERACTIVE_EXERCISES.find((item) => item.id === knownTab) : undefined;
   const [playing, setPlaying] = useState<Study>();
   const pinned = playing && playing.id === requested && playing.instrument === mode.instrument.id
     && (advanced || playing.id.startsWith('custom-'));
@@ -289,6 +291,43 @@ export default function ExercisesPage() {
     ? null : personal?.id ?? activeTab);
   const definition = !study && activeId ? personal ?? rows.find((row) => row.id === activeId)?.definition ??
     resolveExerciseDefinition(data.exerciseLibrary, trainerForMode(activeTab, mode), t) : undefined;
+
+  const outOfModeNotice = useMemo(() => {
+    if (activeId || !rawTab) return null;
+    if (advanced && knownTab) {
+      return {
+        targetProfile: 'classic' as const,
+        targetInstrument:
+          knownSpec?.requirement?.instruments &&
+          !knownSpec.requirement.instruments.includes(mode.instrument.id)
+            ? knownSpec.requirement.instruments[0]
+            : undefined,
+        message: t('exercises.classicOnlyNotice', { name: t(EXERCISE_LABEL_KEYS[knownTab]) }),
+        actionLabel: t('palette.switchClassic'),
+      };
+    }
+    if (!advanced && rawTab.startsWith('study-')) {
+      const targetStudy = studyCollection(mode.instrument.id, t).find((s) => s.id === rawTab);
+      if (targetStudy) {
+        return {
+          targetProfile: 'advanced' as const,
+          targetInstrument: undefined,
+          message: t('exercises.advancedOnlyNotice', { name: targetStudy.title }),
+          actionLabel: t('palette.switchAdvanced'),
+        };
+      }
+    }
+    return null;
+  }, [activeId, advanced, knownSpec, knownTab, mode.instrument.id, rawTab, t]);
+
+  useEffect(() => {
+    if (activeId || !rawTab || outOfModeNotice) return;
+    if ((instrument === 'guitar' || instrument === 'bass') && instrument !== mode.instrument.id) return;
+    const next = new URLSearchParams(params);
+    next.delete('tab');
+    next.delete('pattern');
+    setParams(next, { replace: true });
+  }, [activeId, instrument, mode.instrument.id, outOfModeNotice, params, rawTab, setParams]);
 
   // The picker owns one history entry. Pop it before replacing the drill so Back
   // always returns to the original library, even after several quick switches.
@@ -351,6 +390,41 @@ export default function ExercisesPage() {
           }
           stackActionsOnPhone
         />
+        {outOfModeNotice && (
+          <Card>
+            <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
+                {outOfModeNotice.message}
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    if (outOfModeNotice.targetInstrument) {
+                      setWorkspaceInstrument(outOfModeNotice.targetInstrument);
+                    }
+                    setPracticeProfile(outOfModeNotice.targetProfile);
+                  }}
+                >
+                  {outOfModeNotice.actionLabel}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    const next = new URLSearchParams(params);
+                    next.delete('tab');
+                    next.delete('pattern');
+                    setParams(next, { replace: true });
+                  }}
+                >
+                  {t('common.close')}
+                </Button>
+              </div>
+            </div>
+          </Card>
+        )}
         <ExerciseList
           filter={filter}
           rows={rows}

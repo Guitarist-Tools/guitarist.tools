@@ -132,8 +132,10 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
         icon: 'tune',
         keywords: 'classic advanced scale explorer mode theory profile',
         run: () => {
-          setPracticeProfile(mode.state.profile === 'advanced' ? 'classic' : 'advanced');
           onClose();
+          guardAction(() =>
+            setPracticeProfile(mode.state.profile === 'advanced' ? 'classic' : 'advanced'),
+          );
         },
       },
       {
@@ -143,8 +145,10 @@ function CommandPaletteContent({ open, onClose }: CommandPaletteProps) {
         icon: 'music_note',
         keywords: 'guitar bass instrument mode switch workspace',
         run: () => {
-          setWorkspaceInstrument(mode.state.instrument === 'bass' ? 'guitar' : 'bass');
           onClose();
+          guardAction(() =>
+            setWorkspaceInstrument(mode.state.instrument === 'bass' ? 'guitar' : 'bass'),
+          );
         },
       },
       {

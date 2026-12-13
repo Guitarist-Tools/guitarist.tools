@@ -83,10 +83,10 @@ export function GeminiApiSettingsCard() {
               size="sm"
               icon={isVisible ? 'visibility_off' : 'visibility'}
               aria-pressed={isVisible}
-              aria-label={isVisible ? t('common.hide') : t('common.show')}
               onClick={() => setIsVisible((prev) => !prev)}
             >
               {isVisible ? t('common.hide') : t('common.show')}
+              <span className="sr-only"> {t('settings.gemini.apiKey')}</span>
             </Button>
             <Button type="submit" variant="primary" size="sm" icon="save" disabled={!hasChanges}>
               {t('settings.gemini.saveKey')}

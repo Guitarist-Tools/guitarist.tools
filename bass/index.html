@@ -18,12 +18,29 @@
     <meta name="theme-color" content="#fafafa" />
     <!-- appearance -->
     <style>
+      @font-face {
+        font-family: 'Material Symbols Outlined';
+        font-style: normal;
+        font-weight: 300 600;
+        font-display: block;
+        src: url('../fonts/material-symbols-outlined.woff2') format('woff2');
+      }
       html { background: var(--theme-canvas, #fafafa); }
       body {
         margin: 0;
         font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       }
       .material-symbols-outlined {
+        font-family: 'Material Symbols Outlined';
+        font-weight: normal;
+        font-style: normal;
+        letter-spacing: normal;
+        text-transform: none;
+        word-wrap: normal;
+        direction: ltr;
+        font-feature-settings: 'liga';
+        -webkit-font-feature-settings: 'liga';
+        -webkit-font-smoothing: antialiased;
         display: inline-block;
         inline-size: 1em;
         block-size: 1em;
@@ -47,13 +64,7 @@
     <link
       rel="preload"
       as="style"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
-      onload="this.onload=null;this.rel='stylesheet'"
-    />
-    <link
-      rel="preload"
-      as="style"
-      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,400..600,0..1,0&display=block"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=optional"
       onload="this.onload=null;this.rel='stylesheet'"
     />
     <title>Bass Exercises — guitarist.tools</title>
@@ -82,9 +93,9 @@
               </div>
               <span class="header-nav-divider" aria-hidden="true"></span>
               <div class="header-section-links">
-                <a href="#bass-fretboard" class="nav-link">Fretboard (6)</a>
-                <a href="#bass-rhythm" class="nav-link">Rhythm (2)</a>
-                <a href="#bass-lead" class="nav-link">Lead (1)</a>
+                <a href="#bass-fretboard" class="nav-link" data-i18n="bass.nav.fretboard">Fretboard (6)</a>
+                <a href="#bass-rhythm" class="nav-link" data-i18n="bass.nav.rhythm">Rhythm (2)</a>
+                <a href="#bass-lead" class="nav-link" data-i18n="bass.nav.lead">Lead (1)</a>
               </div>
             </nav>
 
@@ -109,7 +120,7 @@
               <button type="button" id="theme-toggle" class="theme-toggle" title="Toggle color theme">
                 <span id="theme-toggle-icon" class="material-symbols-outlined" aria-hidden="true">contrast</span>
                 <span id="theme-toggle-label" class="theme-toggle-label">Theme</span>
-                <span class="sr-only"> mode</span>
+                <span class="sr-only" data-i18n="nav.themeModeSr">mode</span>
               </button>
             </div>
           </div>
@@ -151,9 +162,9 @@
           <div class="landing-container">
             <div class="ex-hero-top">
               <div>
-                <span class="studio-badge studio-badge-bass">BASS STUDIO · 9 DRILLS · 4/5/6-STRING 20 HZ DSP</span>
-                <h1 class="ex-hero-title">Bass Exercises</h1>
-                <p class="ex-hero-lead">
+                <span class="studio-badge studio-badge-bass" data-i18n="bass.badge">BASS STUDIO · 9 DRILLS · 4/5/6-STRING 20 HZ DSP</span>
+                <h1 class="ex-hero-title" data-i18n="bass.hero.title">Bass Exercises</h1>
+                <p class="ex-hero-lead" data-i18n="bass.hero.lead">
                   Engineered from the ground up for 4-, 5-, and 6-string bassists down to Low B
                   (30.9 Hz). Shed Berklee 4-fret positions, 3-notes-per-string octave shifts,
                   horizontal single-string runs, walking arpeggios, and tight pocket rhythm drills.
@@ -162,10 +173,10 @@
               <div class="ex-hero-actions">
                 <a href="../app.html#/exercises?instrument=bass" class="btn-primary">
                   <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
-                  <span>Open Bass Drills</span>
+                  <span data-i18n="bass.hero.cta">Open Bass Drills</span>
                 </a>
                 <a href="../guitar/" class="btn-secondary">
-                  <span>View Guitar Exercises (9)</span>
+                  <span data-i18n="bass.hero.viewGuitar">View Guitar Exercises (9)</span>
                   <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                 </a>
               </div>
@@ -174,18 +185,18 @@
             <div class="ex-neck-card">
               <div class="ex-neck-toolbar">
                 <div>
-                  <span id="bass-tuning-readout" class="ex-neck-hint" aria-live="polite">
+                  <span id="bass-tuning-readout" class="ex-neck-hint" data-i18n-dynamic="true" aria-live="polite">
                     5-String · B E A D G (30.9 Hz Low B)
                   </span>
                   <span class="studio-meta"> · </span>
-                  <span id="bass-neck-readout" class="studio-meta" aria-live="polite">
+                  <span id="bass-neck-readout" class="studio-meta" data-i18n="bass.neckHint" aria-live="polite">
                     Click any fret to pluck · Switch string count to update every diagram below
                   </span>
                 </div>
                 <div class="jam-toggle-group" role="group" aria-label="Global bass string count">
-                  <button type="button" class="jam-toggle-btn" data-bass-strings="4" aria-pressed="false">4-String</button>
-                  <button type="button" class="jam-toggle-btn is-active" data-bass-strings="5" aria-pressed="true">5-String</button>
-                  <button type="button" class="jam-toggle-btn" data-bass-strings="6" aria-pressed="false">6-String</button>
+                  <button type="button" class="jam-toggle-btn" data-bass-strings="4" data-i18n="bass.str4" aria-pressed="false">4-String</button>
+                  <button type="button" class="jam-toggle-btn is-active" data-bass-strings="5" data-i18n="bass.str5" aria-pressed="true">5-String</button>
+                  <button type="button" class="jam-toggle-btn" data-bass-strings="6" data-i18n="bass.str6" aria-pressed="false">6-String</button>
                 </div>
               </div>
               <div id="bass-hero-neck"></div>
@@ -198,35 +209,35 @@
           <div class="landing-container">
             <div class="ex-pillar-head">
               <div>
-                <span class="section-kicker">01 · Fretboard &amp; Scales — 6 Dedicated Bass Neck Systems</span>
-                <h2 class="ex-pillar-title">Own every position across 4, 5, or 6 strings</h2>
+                <span class="section-kicker" data-i18n="bass.s1.kicker">01 · Fretboard &amp; Scales — 6 Dedicated Bass Neck Systems</span>
+                <h2 class="ex-pillar-title" data-i18n="bass.s1.title">Own every position across 4, 5, or 6 strings</h2>
               </div>
-              <span class="studio-meta">6 Interactive Drills</span>
+              <span class="studio-meta" data-i18n="bass.s1.meta">6 Interactive Drills</span>
             </div>
 
             <!-- 1: Flagship Spotlight — Bass Berklee Positions -->
             <article class="ex-spotlight-card ex-spotlight-card-stacked">
               <div class="ex-spotlight-head">
                 <div>
-                  <span class="studio-drill-chip studio-drill-chip-new">NEW · FLAGSHIP</span>
-                  <h3 class="ex-drill-title" style="margin-block-start: 0.35rem">Bass Berklee Positions</h3>
+                  <span class="studio-drill-chip studio-drill-chip-new" data-i18n="bass.chip.newFlagship">NEW · FLAGSHIP</span>
+                  <h3 class="ex-drill-title" style="margin-block-start: 0.35rem" data-i18n="bass.berklee.title">Bass Berklee Positions</h3>
                 </div>
                 <div class="ex-action-row">
                   <div class="jam-toggle-group" role="group" aria-label="Berklee fret label mode">
-                    <button type="button" class="jam-toggle-btn is-active" data-berklee-mode="fingering" aria-pressed="true">F1–F4 Fingering</button>
-                    <button type="button" class="jam-toggle-btn" data-berklee-mode="intervals" aria-pressed="false">Intervals</button>
+                    <button type="button" class="jam-toggle-btn is-active" data-berklee-mode="fingering" data-i18n="bass.berklee.fingering" aria-pressed="true">F1–F4 Fingering</button>
+                    <button type="button" class="jam-toggle-btn" data-berklee-mode="intervals" data-i18n="bass.berklee.intervals" aria-pressed="false">Intervals</button>
                   </div>
                   <button type="button" id="bass-next-cue-btn" class="btn-secondary">
-                    <span>Next Cue</span>
+                    <span data-i18n="bass.berklee.nextCue">Next Cue</span>
                     <span class="material-symbols-outlined" aria-hidden="true">skip_next</span>
                   </button>
                   <a href="../app.html#/exercises?instrument=bass&tab=bass-berklee" class="btn-primary">
-                    <span>Practice Berklee Positions</span>
+                    <span data-i18n="bass.berklee.cta">Practice Berklee Positions</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                 </div>
               </div>
-              <p class="ex-drill-desc" style="margin-block: 0">
+              <p class="ex-drill-desc" style="margin-block: 0" data-i18n="bass.berklee.desc">
                 Tile the entire neck in clean contiguous 4-fret hand positions with suggested
                 fingerings (F1–F4) and a clutter-free 5-cue sliding teleprompter — click any cue
                 below to hear it and step through the box.
@@ -239,17 +250,17 @@
             <div class="ex-featured-two-grid">
               <article class="ex-drill-card">
                 <div class="ex-drill-card-head">
-                  <span class="studio-drill-chip studio-drill-chip-new">NEW</span>
+                  <span class="studio-drill-chip studio-drill-chip-new" data-i18n="bass.chip.new">NEW</span>
                 </div>
-                <h3 class="ex-drill-title">Bass 3NPS &amp; Octave Shifts</h3>
-                <p class="ex-drill-desc" style="margin-block: 0">
+                <h3 class="ex-drill-title" data-i18n="bass.3nps.title">Bass 3NPS &amp; Octave Shifts</h3>
+                <p class="ex-drill-desc" style="margin-block: 0" data-i18n="bass.3nps.desc">
                   Play three notes per string across adjacent strings and bridge across octaves with
                   smooth diagonal shifts.
                 </p>
                 <div id="bass-3nps-diagram"></div>
                 <div class="ex-action-row" style="margin-block-start: auto">
                   <a href="../app.html#/exercises?instrument=bass&tab=bass-3nps" class="btn-secondary">
-                    <span>Practice 3NPS</span>
+                    <span data-i18n="bass.3nps.cta">Practice 3NPS</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                 </div>
@@ -257,17 +268,17 @@
 
               <article class="ex-drill-card">
                 <div class="ex-drill-card-head">
-                  <span class="studio-drill-chip studio-drill-chip-new">NEW</span>
+                  <span class="studio-drill-chip studio-drill-chip-new" data-i18n="bass.chip.new">NEW</span>
                 </div>
-                <h3 class="ex-drill-title">Bass Horizontal Runs</h3>
-                <p class="ex-drill-desc" style="margin-block: 0">
+                <h3 class="ex-drill-title" data-i18n="bass.horiz.title">Bass Horizontal Runs</h3>
+                <p class="ex-drill-desc" style="margin-block: 0" data-i18n="bass.horiz.desc">
                   Break out of box patterns with full single-string linear scale runs across any
                   string on your 4-, 5-, or 6-string bass.
                 </p>
                 <div id="bass-horiz-diagram"></div>
                 <div class="ex-action-row" style="margin-block-start: auto">
                   <a href="../app.html#/exercises?instrument=bass&tab=bass-horizontal" class="btn-secondary">
-                    <span>Practice Horizontal Runs</span>
+                    <span data-i18n="bass.horiz.cta">Practice Horizontal Runs</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                 </div>
@@ -277,39 +288,39 @@
             <!-- 3: Three-Up Compact Row (Zero Orphans!) -->
             <div class="ex-compact-three-grid">
               <article class="ex-drill-card">
-                <h3 class="ex-drill-title">Bass Arpeggios &amp; Walking</h3>
-                <p class="ex-drill-desc" style="margin-block: 0">
+                <h3 class="ex-drill-title" data-i18n="bass.arp.title">Bass Arpeggios &amp; Walking</h3>
+                <p class="ex-drill-desc" style="margin-block: 0" data-i18n="bass.arp.desc">
                   Target roots, 3rds, 5ths, and 7th guide tones through real walking bass outlines.
                 </p>
                 <div class="ex-action-row" style="margin-block-start: auto">
                   <a href="../app.html#/exercises?instrument=bass&tab=bass-arpeggios" class="btn-secondary">
-                    <span>Practice Arpeggios</span>
+                    <span data-i18n="bass.arp.cta">Practice Arpeggios</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                 </div>
               </article>
 
               <article class="ex-drill-card">
-                <h3 class="ex-drill-title">Bass Scale Patterns</h3>
-                <p class="ex-drill-desc" style="margin-block: 0">
+                <h3 class="ex-drill-title" data-i18n="bass.patterns.title">Bass Scale Patterns</h3>
+                <p class="ex-drill-desc" style="margin-block: 0" data-i18n="bass.patterns.desc">
                   Essential major, minor, pentatonic, and modal box patterns tracked live to 20 Hz.
                 </p>
                 <div class="ex-action-row" style="margin-block-start: auto">
                   <a href="../app.html#/exercises?instrument=bass&tab=bass-patterns" class="btn-secondary">
-                    <span>Practice Scale Patterns</span>
+                    <span data-i18n="bass.patterns.cta">Practice Scale Patterns</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                 </div>
               </article>
 
               <article class="ex-drill-card">
-                <h3 class="ex-drill-title">Scale Heatmap</h3>
-                <p class="ex-drill-desc" style="margin-block: 0">
+                <h3 class="ex-drill-title" data-i18n="bass.heatmap.title">Scale Heatmap</h3>
+                <p class="ex-drill-desc" style="margin-block: 0" data-i18n="bass.heatmap.desc">
                   See full 24-fret neck mastery heatmaps so no register stays unexplored.
                 </p>
                 <div class="ex-action-row" style="margin-block-start: auto">
                   <a href="../app.html#/exercises?instrument=bass&tab=scale-heatmap" class="btn-secondary">
-                    <span>Practice Scale Heatmap</span>
+                    <span data-i18n="bass.heatmap.cta">Practice Scale Heatmap</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                 </div>
@@ -323,30 +334,30 @@
           <div class="landing-container">
             <div class="ex-pillar-head">
               <div>
-                <span class="section-kicker">02 · Rhythm &amp; Timing</span>
-                <h2 class="ex-pillar-title">Deep pocket &amp; low-end onset precision</h2>
+                <span class="section-kicker" data-i18n="bass.s2.kicker">02 · Rhythm &amp; Timing</span>
+                <h2 class="ex-pillar-title" data-i18n="bass.s2.title">Deep pocket &amp; low-end onset precision</h2>
               </div>
-              <span class="studio-meta">2 Interactive Drills</span>
+              <span class="studio-meta" data-i18n="bass.s2.meta">2 Interactive Drills</span>
             </div>
 
             <article class="ex-companion-strip">
               <div class="ex-companion-info">
-                <strong>Gallop &amp; Rhythm Sync</strong>
-                <span>Lock 16th-note gallops and syncopated bass grooves with live ±ms onset tracking tuned down to Low B.</span>
+                <strong data-i18n="bass.gallop.title">Gallop &amp; Rhythm Sync</strong>
+                <span data-i18n="bass.gallop.desc">Lock 16th-note gallops and syncopated bass grooves with live ±ms onset tracking tuned down to Low B.</span>
               </div>
               <a href="../app.html#/exercises?instrument=bass&tab=gallop-sync" class="btn-primary">
-                <span>Practice Gallop Sync</span>
+                <span data-i18n="bass.gallop.cta">Practice Gallop Sync</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </article>
 
             <article class="ex-companion-strip">
               <div class="ex-companion-info">
-                <strong>Call &amp; Response</strong>
-                <span>Train your bass ear by echoing groove phrases back in real time with pitch &amp; rhythm scoring.</span>
+                <strong data-i18n="bass.call.title">Call &amp; Response</strong>
+                <span data-i18n="bass.call.desc">Train your bass ear by echoing groove phrases back in real time with pitch &amp; rhythm scoring.</span>
               </div>
               <a href="../app.html#/exercises?instrument=bass&tab=call-response" class="btn-secondary">
-                <span>Practice Call &amp; Response</span>
+                <span data-i18n="bass.call.cta">Practice Call &amp; Response</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </article>
@@ -358,19 +369,19 @@
           <div class="landing-container">
             <div class="ex-pillar-head">
               <div>
-                <span class="section-kicker">03 · Lead Technique</span>
-                <h2 class="ex-pillar-title">Articulate bass hammer-ons &amp; pull-offs</h2>
+                <span class="section-kicker" data-i18n="bass.s3.kicker">03 · Lead Technique</span>
+                <h2 class="ex-pillar-title" data-i18n="bass.s3.title">Articulate bass hammer-ons &amp; pull-offs</h2>
               </div>
-              <span class="studio-meta">1 Interactive Drill</span>
+              <span class="studio-meta" data-i18n="bass.s3.meta">1 Interactive Drill</span>
             </div>
 
             <article class="ex-companion-strip">
               <div class="ex-companion-info">
-                <strong>Legato Practice</strong>
-                <span>Build fretting-hand strength and even low-end sustain across hammer-ons, pull-offs, and bass fills.</span>
+                <strong data-i18n="bass.legato.title">Legato Practice</strong>
+                <span data-i18n="bass.legato.desc">Build fretting-hand strength and even low-end sustain across hammer-ons, pull-offs, and bass fills.</span>
               </div>
               <a href="../app.html#/exercises?instrument=bass&tab=legato" class="btn-primary">
-                <span>Practice Legato</span>
+                <span data-i18n="bass.legato.cta">Practice Legato</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </article>
@@ -382,15 +393,15 @@
           <div class="landing-container">
             <div class="ex-crosslink-card">
               <div>
-                <span class="studio-badge studio-badge-guitar">ALSO PLAY GUITAR?</span>
-                <h2 class="ex-pillar-title" style="margin-block-start: 0.45rem">Explore all 9 Guitar Exercises</h2>
-                <p class="ex-drill-desc" style="margin-block-end: 0">
+                <span class="studio-badge studio-badge-guitar" data-i18n="bass.cross.badge">ALSO PLAY GUITAR?</span>
+                <h2 class="ex-pillar-title" style="margin-block-start: 0.45rem" data-i18n="bass.cross.title">Explore all 9 Guitar Exercises</h2>
+                <p class="ex-drill-desc" style="margin-block-end: 0" data-i18n="bass.cross.desc">
                   Open &amp; Barre Chords, Strumming Patterns, Bend Intonation (±cents), Legato,
                   CAGED Shapes, and Gallop Sync.
                 </p>
               </div>
               <a href="../guitar/" class="btn-primary">
-                <span>Go to Guitar Exercises</span>
+                <span data-i18n="bass.cross.cta">Go to Guitar Exercises</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </div>

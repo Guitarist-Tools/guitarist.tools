@@ -252,7 +252,7 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
     await page.keyboard.press('ControlOrMeta+s');
     await page.keyboard.press('F4');
     await expect(page.locator('dialog[open]')).toHaveCount(1);
-    await expect(page.getByRole('textbox', { name: 'Search tab commands' })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: 'Search tab commands' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(helpButton).toBeFocused();
     await expect(page.getByText('Unsaved', { exact: true })).toBeVisible();
@@ -261,7 +261,7 @@ test.describe('P0: Tab Editor — Functional & Visual Regression Suite', () => {
 
     await page.getByRole('button', { name: /^Bar 1, step 1, string E,/ }).click();
     await page.keyboard.press('ControlOrMeta+e');
-    await expect(page.getByRole('textbox', { name: 'Search tab commands' })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Search tab commands' })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+Slash');
     await expect(editorGroup).toBeVisible();

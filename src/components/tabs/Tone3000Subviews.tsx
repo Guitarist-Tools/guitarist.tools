@@ -394,7 +394,7 @@ export function Tone3000ToneDetail({
         )}
 
         {(tone.makes.length > 0 || tone.tags.length > 0) && (
-          <div className={styles.tagRow} aria-label="Makes and tags">
+          <div className={styles.tagRow} role="group" aria-label="Makes and tags">
             {tone.makes.slice(0, 4).map((make) => (
               <button
                 key={`make-${make}`}

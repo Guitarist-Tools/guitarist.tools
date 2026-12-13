@@ -35,6 +35,7 @@ mod runtime_pack;
 mod sidecars;
 mod storage;
 mod sync;
+mod temp_file;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod tone3000;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
@@ -352,6 +353,7 @@ fn save_pdf_to_dir(dir: &std::path::Path, raw_name: &str, bytes: &[u8]) -> Resul
     let target = resolve_unique_pdf_path(dir, &clean_name);
     std::fs::write(&target, bytes)
         .map_err(|e| format!("Failed to write PDF {}: {e}", target.display()))?;
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     let _ = storage::reveal_path_in_os(&target);
     Ok(target.to_string_lossy().to_string())
 }

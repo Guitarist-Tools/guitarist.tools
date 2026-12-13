@@ -1,4 +1,5 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import {
   formatSpeedRampSummary,
   formatSpeedRampValue,
@@ -45,6 +46,9 @@ export function SpeedRampControl({
   const popoverId = useId();
   const startId = useId();
   const targetId = useId();
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef, triggerRef, kind: 'dialog' });
   const stepPresets = bounds.unit === 'percent' ? STEP_PRESETS_PERCENT : STEP_PRESETS_BPM;
   const unitSuffix = bounds.unit === 'percent' ? '%' : ' BPM';
   const singularNoun = passNoun === 'loops' ? t('ramp.loop') : t('ramp.bar');
@@ -68,11 +72,14 @@ export function SpeedRampControl({
   return (
     <div className={styles.wrap}>
       <button
+        ref={triggerRef}
         type="button"
         className={`${styles.triggerBtn} ${config.enabled ? styles.triggerBtnActive : ''}`}
         popoverTarget={popoverId}
+        aria-haspopup="dialog"
+        aria-controls={popoverId}
+        aria-expanded={isOpen}
         disabled={disabled}
-        aria-pressed={config.enabled}
         title={
           config.enabled
             ? `Auto-Speed Ramp active (${formatSpeedRampValue(state.currentValue, bounds.unit)} → ${formatSpeedRampValue(config.targetValue, bounds.unit)}, +${config.stepValue}${unitSuffix} every ${config.passesPerStep} ${passNoun})`
@@ -92,10 +99,12 @@ export function SpeedRampControl({
       </button>
 
       <div
+        ref={popoverRef}
         id={popoverId}
+        role={isOpen ? 'dialog' : undefined}
         popover="auto"
         className={styles.popoverPanel}
-        aria-label="Auto-Speed Ramp settings"
+        aria-label={isOpen ? 'Auto-Speed Ramp settings' : undefined}
       >
         <div className={styles.panelHeader}>
           <div className={styles.panelTitleGroup}>

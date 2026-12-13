@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
+import { useI18n } from '../../i18n/useI18n';
 import { useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import {
   getInitialMetadataFormValues,
@@ -65,6 +66,7 @@ function EditTrackMetadataFormDialog({
     artworkChange: TrackArtworkChange,
   ) => Promise<void>;
 }) {
+  const { t } = useI18n();
   const classic = useWorkspaceMode().state.profile === 'classic';
   const defaults = getInitialMetadataFormValues(job);
   const [songTitle, setSongTitle] = useState(defaults.songTitle);
@@ -136,7 +138,7 @@ function EditTrackMetadataFormDialog({
     enabled: !isSaving,
     acceptedExtensions: ACCEPTED_ARTWORK_EXTENSIONS,
     onFileDrop: (file) => selectArtworkFile(file),
-    onRejectedFile: () => setError('Artwork must be a JPG, PNG, or WebP image.'),
+    onRejectedFile: () => setError(t('songs.artworkInvalidType')),
     onError: (message) => setError(message),
     onDragActiveChange: setIsDraggingArt,
   });
@@ -175,7 +177,7 @@ function EditTrackMetadataFormDialog({
       );
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save track metadata.');
+      setError(err instanceof Error ? err.message : t('songs.metadataSaveFailed'));
     } finally {
       setIsSaving(false);
     }
@@ -185,22 +187,22 @@ function EditTrackMetadataFormDialog({
     <ModalDialog
       open
       dismissible={!isSaving}
-      title="Edit Song Metadata"
+      title={t('songs.editMetadataTitle')}
       onClose={handleSafeClose}
       footer={
         <>
           <Button variant="secondary" disabled={isSaving} onClick={handleSafeClose}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button type="submit" form={formId} variant="primary" disabled={isSaving}>
-            {isSaving ? 'Saving…' : 'Save Metadata'}
+            {t(isSaving ? 'recordings.saving' : 'songs.saveMetadata')}
           </Button>
         </>
       }
     >
       <form id={formId} className={styles.metaForm} onSubmit={(e) => void handleSubmit(e)}>
         <div className={styles.metaField}>
-          <span className={styles.metaLabel}>Cover Artwork</span>
+          <span className={styles.metaLabel}>{t('songs.coverArtwork')}</span>
           <div
             className={`${styles.artworkRow} ${isDraggingArt ? styles.artworkRowDragging : ''}`}
             onDragOver={(e) => {
@@ -223,17 +225,17 @@ function EditTrackMetadataFormDialog({
               type="button"
               className={styles.artworkPreviewBtn}
               disabled={isSaving}
-              aria-label={hasVisibleArtwork ? 'Replace cover artwork' : 'Choose cover artwork'}
+              aria-label={t(hasVisibleArtwork ? 'songs.replaceArtworkAria' : 'songs.chooseArtworkAria')}
               onClick={() => fileInputRef.current?.click()}
             >
               {displayedArtworkSrc ? (
                 <img
                   src={displayedArtworkSrc}
-                  alt="Song cover artwork preview"
+                  alt={t('songs.artworkPreviewAlt')}
                   className={styles.artworkPreviewImg}
                   onError={() => {
                     if (artworkChange.kind === 'upload') {
-                      setError('The selected image could not be decoded. Please choose a valid JPG, PNG, or WebP file.');
+                      setError(t('songs.artworkDecodeError'));
                       setArtworkChange({ kind: 'keep' });
                     } else if (rawExistingArtworkSrc) {
                       setFailedExistingSrc(rawExistingArtworkSrc);
@@ -258,7 +260,7 @@ function EditTrackMetadataFormDialog({
                 accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                 className="sr-only"
                 tabIndex={-1}
-                aria-label="Choose cover artwork image"
+                aria-label={t('songs.chooseArtworkInputAria')}
                 onChange={(e) => {
                   selectArtworkFile(e.target.files?.[0]);
                   e.target.value = '';
@@ -273,7 +275,7 @@ function EditTrackMetadataFormDialog({
                   disabled={isSaving}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  {hasVisibleArtwork ? 'Replace Artwork' : 'Add Artwork'}
+                  {t(hasVisibleArtwork ? 'songs.replaceArtwork' : 'songs.addArtwork')}
                 </Button>
                 {hasVisibleArtwork && (
                   <Button
@@ -284,7 +286,7 @@ function EditTrackMetadataFormDialog({
                     disabled={isSaving}
                     onClick={handleRemoveArtwork}
                   >
-                    Remove
+                    {t('songs.removeArtwork')}
                   </Button>
                 )}
               </div>
@@ -295,15 +297,15 @@ function EditTrackMetadataFormDialog({
                   className={styles.artworkPendingBadge}
                   title={artworkChange.file.name}
                 >
-                  Ready to upload: {artworkChange.file.name}
+                  {t('songs.readyToUpload', { name: artworkChange.file.name })}
                 </span>
               ) : artworkChange.kind === 'remove' ? (
                 <span role="status" aria-live="polite" className={styles.artworkPendingBadge}>
-                  Artwork will be removed on save
+                  {t('songs.artworkRemovePending')}
                 </span>
               ) : (
                 <p className={styles.artworkHint}>
-                  Drop an image here or browse · JPG, PNG, or WebP (max 10 MB)
+                  {t('songs.artworkDropHint')}
                 </p>
               )}
             </div>
@@ -312,7 +314,7 @@ function EditTrackMetadataFormDialog({
 
         <div className={styles.metaField}>
           <label htmlFor={titleInputId} className={styles.metaLabel}>
-            Song Title
+            {t('songs.songTitleField')}
           </label>
           <input
             id={titleInputId}
@@ -320,7 +322,7 @@ function EditTrackMetadataFormDialog({
             className={styles.metaInput}
             value={songTitle}
             maxLength={200}
-            placeholder={classic ? 'e.g. The Trooper' : undefined}
+            placeholder={classic ? t('songs.exampleTitle') : undefined}
             autoFocus
             onChange={(e) => setSongTitle(e.target.value)}
           />
@@ -328,7 +330,7 @@ function EditTrackMetadataFormDialog({
 
         <div className={styles.metaField}>
           <label htmlFor={artistInputId} className={styles.metaLabel}>
-            Artist
+            {t('ui.artist')}
           </label>
           <input
             id={artistInputId}
@@ -336,14 +338,14 @@ function EditTrackMetadataFormDialog({
             className={styles.metaInput}
             value={artist}
             maxLength={200}
-            placeholder={classic ? 'e.g. Iron Maiden' : undefined}
+            placeholder={classic ? t('songs.exampleArtist') : undefined}
             onChange={(e) => setArtist(e.target.value)}
           />
         </div>
 
         <div className={styles.metaField}>
           <label htmlFor={albumInputId} className={styles.metaLabel}>
-            Album (optional)
+            {t('songs.albumOptional')}
           </label>
           <input
             id={albumInputId}
@@ -351,7 +353,7 @@ function EditTrackMetadataFormDialog({
             className={styles.metaInput}
             value={album}
             maxLength={200}
-            placeholder={classic ? 'e.g. Piece of Mind' : undefined}
+            placeholder={classic ? t('songs.exampleAlbum') : undefined}
             onChange={(e) => setAlbum(e.target.value)}
           />
         </div>
@@ -363,7 +365,7 @@ function EditTrackMetadataFormDialog({
         )}
 
         <div className={`${styles.metaSourceNote} mono-tabular`}>
-          Source file: {job.original_filename}
+          {t('songs.sourceFile', { name: job.original_filename })}
         </div>
       </form>
     </ModalDialog>

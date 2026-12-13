@@ -388,7 +388,7 @@
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .shell {
-      --landscape-safe-top: min(env(safe-area-inset-top, 0px), 1.25rem);
+      --landscape-safe-top: min(var(--safe-top), 1.25rem);
     }
 
     .globalRigBar {
@@ -468,8 +468,8 @@
       align-items: center;
       justify-content: space-between;
       gap: var(--space-2);
-      padding-block: max(var(--space-2), env(safe-area-inset-top, 0px)) var(--space-2);
-      padding-inline: var(--space-3);
+      padding-block: max(var(--space-2), var(--safe-top)) var(--space-2);
+      padding-inline: max(var(--space-3), var(--safe-left)) max(var(--space-3), var(--safe-right));
       background: var(--surface-rail);
       border-block-end: 1px solid var(--border-subtle);
     }
@@ -525,8 +525,8 @@
     .main,
     .mainFluid {
       padding-block: var(--space-3)
-        calc(var(--nav-mobile-height) + env(safe-area-inset-bottom, 0px) + var(--space-5));
-      padding-inline: var(--space-3);
+        calc(var(--nav-mobile-height) + var(--safe-bottom) + var(--space-5));
+      padding-inline: max(var(--space-3), var(--safe-left)) max(var(--space-3), var(--safe-right));
     }
 
     .container {
@@ -543,9 +543,9 @@
       background: var(--surface-rail);
       border-block-start: 1px solid var(--border-subtle);
       padding-block-start: var(--space-1);
-      padding-block-end: max(var(--space-2), env(safe-area-inset-bottom, 0px));
-      padding-inline: max(var(--space-1), env(safe-area-inset-left, 0px))
-        max(var(--space-1), env(safe-area-inset-right, 0px));
+      padding-block-end: max(var(--space-2), var(--safe-bottom));
+      padding-inline: max(var(--space-1), var(--safe-left))
+        max(var(--space-1), var(--safe-right));
     }
 
     .mobileLink {
@@ -608,14 +608,14 @@
     }
 
     .contentColumn {
-      padding-inline-start: calc(3.5rem + env(safe-area-inset-left, 0px));
-      padding-inline-end: env(safe-area-inset-right, 0px);
+      padding-inline-start: calc(3.5rem + var(--safe-left));
+      padding-inline-end: var(--safe-right);
     }
 
     .main,
     .mainFluid {
       padding-block: max(var(--space-2), var(--landscape-safe-top, 0px))
-        calc(env(safe-area-inset-bottom, 0px) + var(--space-3));
+        calc(var(--safe-bottom) + var(--space-3));
       padding-inline: var(--space-3);
     }
 
@@ -632,7 +632,7 @@
       inset-block: 0;
       inset-inline-start: 0;
       inset-inline-end: auto;
-      inline-size: calc(3.5rem + env(safe-area-inset-left, 0px));
+      inline-size: calc(3.5rem + var(--safe-left));
       z-index: var(--z-nav);
       display: grid;
       grid-template-columns: 1fr;
@@ -645,8 +645,8 @@
       border-block-start: 0;
       border-inline-end: 1px solid var(--border-subtle);
       padding-block: max(var(--space-1), var(--landscape-safe-top, 0px))
-        max(var(--space-1), env(safe-area-inset-bottom, 0px));
-      padding-inline: env(safe-area-inset-left, 0px) 0;
+        max(var(--space-1), var(--safe-bottom));
+      padding-inline: var(--safe-left) 0;
     }
 
     .mobileBar::-webkit-scrollbar {

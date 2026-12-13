@@ -19,11 +19,11 @@
     min-inline-size: 13.5rem;
     max-inline-size: min(
       18rem,
-      calc(100vi - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - 1rem - var(--safe-left) - var(--safe-right))
     );
     max-block-size: min(
       76dvh,
-      calc(100dvb - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+      calc(100dvb - 1rem - var(--safe-top) - var(--safe-bottom))
     );
     overflow-y: auto;
     overscroll-behavior: contain;

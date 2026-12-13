@@ -7,6 +7,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
 use crossbeam_channel::{Receiver, Sender, bounded};
 use rig_core::rig::engine::LiveRigEngine;
+use rig_core::rig::ring::SampleRing;
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
@@ -30,6 +31,7 @@ const PACKET_HEADER_BYTES: usize = 16;
 const METER_INTERVAL_MS: u32 = 50;
 const PCM_BATCH_MS: u32 = 8;
 const INPUT_BUFFER_FRAMES: u32 = 256;
+const INPUT_RING_CAPACITY: usize = 65_536; // ~680 ms of interleaved stereo [L, R] @ 48 kHz
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordingChannelMode {
@@ -97,15 +99,20 @@ impl Drop for CaptureSource {
 struct RunningCapture {
     stop_forwarder: Arc<AtomicBool>,
     reader_handle: Option<thread::JoinHandle<()>>,
+    forwarder_handle: Option<thread::JoinHandle<()>>,
     source: CaptureSource,
 }
 
 impl RunningCapture {
     /// Stops background threads and joins the SPSC ring consumer BEFORE dropping `CaptureSource`
-    /// (which calls `live_rig.disable_wet_tap()` and drains the ring), preserving single-consumer safety.
+    /// (which stops the `cpal` stream or calls `live_rig.disable_wet_tap()` and drains the ring),
+    /// preserving single-consumer safety.
     fn stop_and_join(mut self) {
         self.stop_forwarder.store(true, Ordering::Release);
         if let Some(handle) = self.reader_handle.take() {
+            let _ = handle.join();
+        }
+        if let Some(handle) = self.forwarder_handle.take() {
             let _ = handle.join();
         }
         drop(self.source);
@@ -123,7 +130,8 @@ struct CaptureSharedState {
 /// plays through `MacBook` speakers causes zero speaker dropout while keeping guitar/mic meters
 /// and recording audio live immediately.
 pub struct PlayAlongAudioCapture {
-    cmd_tx: Sender<CaptureCommand>,
+    cmd_tx: Option<Sender<CaptureCommand>>,
+    owner_handle: Option<thread::JoinHandle<()>>,
     shared: Arc<CaptureSharedState>,
 }
 
@@ -136,11 +144,15 @@ impl PlayAlongAudioCapture {
         let (cmd_tx, cmd_rx) = bounded::<CaptureCommand>(16);
         let worker_shared = Arc::clone(&shared);
 
-        thread::spawn(move || {
+        let owner_handle = thread::spawn(move || {
             run_capture_owner_loop(cmd_rx, worker_shared);
         });
 
-        Self { cmd_tx, shared }
+        Self {
+            cmd_tx: Some(cmd_tx),
+            owner_handle: Some(owner_handle),
+            shared,
+        }
     }
 
     pub fn start(
@@ -154,8 +166,12 @@ impl PlayAlongAudioCapture {
         self.shared
             .channel_mode
             .store(mode as u8, Ordering::Relaxed);
+        let cmd_tx = self
+            .cmd_tx
+            .as_ref()
+            .ok_or_else(|| "Native audio capture worker is unavailable.".to_string())?;
         let (reply_tx, reply_rx) = bounded(1);
-        self.cmd_tx
+        cmd_tx
             .send(CaptureCommand::Start {
                 device_name,
                 channel_mode: mode,
@@ -171,9 +187,11 @@ impl PlayAlongAudioCapture {
 
     pub fn stop(&self) {
         self.shared.streaming_pcm.store(false, Ordering::Relaxed);
+        let Some(cmd_tx) = self.cmd_tx.as_ref() else {
+            return;
+        };
         let (reply_tx, reply_rx) = bounded(1);
-        if self
-            .cmd_tx
+        if cmd_tx
             .send(CaptureCommand::Stop { reply: reply_tx })
             .is_ok()
         {
@@ -190,6 +208,16 @@ impl PlayAlongAudioCapture {
 
     pub fn set_streaming(&self, enabled: bool) {
         self.shared.streaming_pcm.store(enabled, Ordering::Relaxed);
+    }
+}
+
+impl Drop for PlayAlongAudioCapture {
+    fn drop(&mut self) {
+        self.shared.streaming_pcm.store(false, Ordering::Relaxed);
+        drop(self.cmd_tx.take());
+        if let Some(handle) = self.owner_handle.take() {
+            let _ = handle.join();
+        }
     }
 }
 
@@ -278,6 +306,7 @@ fn encode_packet(sample_rate: u32, peak: f32, rms: f32, stereo_f32: &[f32]) -> V
 struct InputAccumulator {
     sample_rate: u32,
     channels: usize,
+    already_stereo: bool,
     shared: Arc<CaptureSharedState>,
     pkt_tx: Sender<Vec<u8>>,
     meter_frames_target: usize,
@@ -292,9 +321,8 @@ struct InputAccumulator {
 }
 
 impl InputAccumulator {
-    fn new(
+    fn new_stereo(
         sample_rate: u32,
-        channels: usize,
         shared: Arc<CaptureSharedState>,
         pkt_tx: Sender<Vec<u8>>,
     ) -> Self {
@@ -304,7 +332,8 @@ impl InputAccumulator {
             ((u64::from(sample_rate) * u64::from(PCM_BATCH_MS)) / 1000).max(256) as usize;
         Self {
             sample_rate,
-            channels: channels.max(1),
+            channels: 2,
+            already_stereo: true,
             shared,
             pkt_tx,
             meter_frames_target,
@@ -321,9 +350,13 @@ impl InputAccumulator {
 
     fn process_interleaved_f32(&mut self, samples: &[f32]) {
         let ch = self.channels;
-        let mode =
-            RecordingChannelMode::from_code(self.shared.channel_mode.load(Ordering::Relaxed));
-        let (left_idx, right_idx) = resolve_channel_indices(mode, ch);
+        let (left_idx, right_idx) = if self.already_stereo {
+            (0, 1)
+        } else {
+            let mode =
+                RecordingChannelMode::from_code(self.shared.channel_mode.load(Ordering::Relaxed));
+            resolve_channel_indices(mode, ch)
+        };
         let streaming = self.shared.streaming_pcm.load(Ordering::Relaxed);
 
         if !streaming && !self.pcm_buf.is_empty() {
@@ -400,24 +433,7 @@ fn open_input_only_stream(
     }
 
     let sample_rate = spec.config.sample_rate;
-    let (pkt_tx, pkt_rx) = bounded::<Vec<u8>>(64);
-    let stop_forwarder = Arc::new(AtomicBool::new(false));
-    let forwarder_stop = Arc::clone(&stop_forwarder);
-
-    thread::spawn(move || {
-        while !forwarder_stop.load(Ordering::Relaxed) {
-            match pkt_rx.recv_timeout(Duration::from_millis(120)) {
-                Ok(packet) => {
-                    if on_packet.send(InvokeResponseBody::Raw(packet)).is_err() {
-                        break;
-                    }
-                }
-                Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
-                Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
-            }
-        }
-    });
-
+    let ring = SampleRing::new(INPUT_RING_CAPACITY);
     let candidates =
         buffer_fallback_candidates(spec.config.buffer_size, spec.effective_buffer_frames);
     let mut opened: Option<(Stream, u32)> = None;
@@ -432,7 +448,7 @@ fn open_input_only_stream(
             &candidate_cfg,
             spec.sample_format,
             Arc::clone(&shared),
-            pkt_tx.clone(),
+            Arc::clone(&ring),
         ) {
             Ok(s) => s,
             Err(err) => {
@@ -452,9 +468,11 @@ fn open_input_only_stream(
     }
 
     let Some((stream, effective_buffer_frames)) = opened else {
-        stop_forwarder.store(true, Ordering::Relaxed);
         return Err(last_err);
     };
+
+    let (stop_forwarder, reader_handle, forwarder_handle) =
+        spawn_stereo_capture_threads(ring, sample_rate, shared, on_packet);
 
     let info = PlayAlongCaptureInfo {
         device_name: selection_id,
@@ -465,7 +483,8 @@ fn open_input_only_stream(
     Ok((
         RunningCapture {
             stop_forwarder,
-            reader_handle: None,
+            reader_handle: Some(reader_handle),
+            forwarder_handle: Some(forwarder_handle),
             source: CaptureSource::Cpal { _stream: stream },
         },
         info,
@@ -482,25 +501,77 @@ fn open_live_rig_wet_tap(
         .channel_mode
         .store(RecordingChannelMode::Ch12 as u8, Ordering::Relaxed);
 
+    let (stop_forwarder, reader_handle, forwarder_handle) =
+        spawn_stereo_capture_threads(ring, sample_rate, shared, on_packet);
+
+    let info = PlayAlongCaptureInfo {
+        device_name: LIVE_RIG_CAPTURE_DEVICE_ID.to_string(),
+        channels: 2,
+        sample_rate,
+        buffer_frames,
+    };
+    Ok((
+        RunningCapture {
+            stop_forwarder,
+            reader_handle: Some(reader_handle),
+            forwarder_handle: Some(forwarder_handle),
+            source: CaptureSource::LiveRig(live_rig),
+        },
+        info,
+    ))
+}
+
+fn spawn_stereo_capture_threads(
+    ring: Arc<SampleRing>,
+    sample_rate: u32,
+    shared: Arc<CaptureSharedState>,
+    on_packet: Channel<InvokeResponseBody>,
+) -> (
+    Arc<AtomicBool>,
+    thread::JoinHandle<()>,
+    thread::JoinHandle<()>,
+) {
     let (pkt_tx, pkt_rx) = bounded::<Vec<u8>>(64);
     let stop_forwarder = Arc::new(AtomicBool::new(false));
-    let forwarder_stop = Arc::clone(&stop_forwarder);
+    let forwarder_handle = spawn_packet_forwarder(pkt_rx, on_packet, Arc::clone(&stop_forwarder));
+    let reader_handle = spawn_stereo_ring_reader(
+        ring,
+        sample_rate,
+        shared,
+        pkt_tx,
+        Arc::clone(&stop_forwarder),
+    );
+    (stop_forwarder, reader_handle, forwarder_handle)
+}
+
+fn spawn_packet_forwarder(
+    pkt_rx: Receiver<Vec<u8>>,
+    on_packet: Channel<InvokeResponseBody>,
+    stop_flag: Arc<AtomicBool>,
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         while let Ok(pkt) = pkt_rx.recv() {
-            if forwarder_stop.load(Ordering::Acquire) {
+            if stop_flag.load(Ordering::Acquire) {
                 break;
             }
             if on_packet.send(InvokeResponseBody::Raw(pkt)).is_err() {
                 break;
             }
         }
-    });
+    })
+}
 
-    let reader_stop = Arc::clone(&stop_forwarder);
-    let reader_handle = thread::spawn(move || {
-        let mut acc = InputAccumulator::new(sample_rate, 2, shared, pkt_tx);
+fn spawn_stereo_ring_reader(
+    ring: Arc<SampleRing>,
+    sample_rate: u32,
+    shared: Arc<CaptureSharedState>,
+    pkt_tx: Sender<Vec<u8>>,
+    stop_flag: Arc<AtomicBool>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut acc = InputAccumulator::new_stereo(sample_rate, shared, pkt_tx);
         let mut batch = Vec::<f32>::with_capacity(1024);
-        while !reader_stop.load(Ordering::Acquire) {
+        while !stop_flag.load(Ordering::Acquire) {
             batch.clear();
             while batch.len() < 1024 {
                 if ring.len() < 2 {
@@ -521,22 +592,36 @@ fn open_live_rig_wet_tap(
                 acc.process_interleaved_f32(&batch);
             }
         }
-    });
+    })
+}
 
-    let info = PlayAlongCaptureInfo {
-        device_name: LIVE_RIG_CAPTURE_DEVICE_ID.to_string(),
-        channels: 2,
-        sample_rate,
-        buffer_frames,
-    };
-    Ok((
-        RunningCapture {
-            stop_forwarder,
-            reader_handle: Some(reader_handle),
-            source: CaptureSource::LiveRig(live_rig),
-        },
-        info,
-    ))
+/// Real-time-safe stereo downmix and lock-free SPSC ring push for `cpal` input callbacks.
+/// Performs zero heap allocations, zero locks, and always writes complete `[L, R]` stereo pairs.
+#[inline]
+fn push_downmixed_stereo_to_ring<T>(
+    ring: &SampleRing,
+    data: &[T],
+    channels: usize,
+    mode: RecordingChannelMode,
+) -> usize
+where
+    T: cpal::SizedSample,
+    f32: cpal::FromSample<T>,
+{
+    let ch = channels.max(1);
+    let (left_idx, right_idx) = resolve_channel_indices(mode, ch);
+    let mut pushed_frames = 0usize;
+    for frame in data.chunks_exact(ch) {
+        if ring.free_space() < 2 {
+            break;
+        }
+        let l = frame[left_idx].to_sample::<f32>().clamp(-1.0, 1.0);
+        let r = frame[right_idx].to_sample::<f32>().clamp(-1.0, 1.0);
+        let _ = ring.push(l);
+        let _ = ring.push(r);
+        pushed_frames += 1;
+    }
+    pushed_frames
 }
 
 fn build_typed_input_stream(
@@ -544,79 +629,43 @@ fn build_typed_input_stream(
     config: &StreamConfig,
     sample_format: SampleFormat,
     shared: Arc<CaptureSharedState>,
-    pkt_tx: Sender<Vec<u8>>,
+    ring: Arc<SampleRing>,
 ) -> Result<Stream, String> {
-    let channels = config.channels as usize;
-    let sample_rate = config.sample_rate;
+    match sample_format {
+        SampleFormat::F32 => build_input_stream_for_sample::<f32>(device, config, shared, ring),
+        SampleFormat::I16 => build_input_stream_for_sample::<i16>(device, config, shared, ring),
+        SampleFormat::U16 => build_input_stream_for_sample::<u16>(device, config, shared, ring),
+        SampleFormat::I32 => build_input_stream_for_sample::<i32>(device, config, shared, ring),
+        other => Err(format!("Unsupported audio input sample format: {other:?}")),
+    }
+}
+
+fn build_input_stream_for_sample<T>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    shared: Arc<CaptureSharedState>,
+    ring: Arc<SampleRing>,
+) -> Result<Stream, String>
+where
+    T: cpal::SizedSample,
+    f32: cpal::FromSample<T>,
+{
+    let channels = config.channels.max(1) as usize;
     let err_fn = |err| {
         eprintln!("[play-along-audio] input stream error: {err}");
     };
-
-    match sample_format {
-        SampleFormat::F32 => {
-            let mut acc = InputAccumulator::new(sample_rate, channels, shared, pkt_tx);
-            device
-                .build_input_stream(
-                    *config,
-                    move |data: &[f32], _| acc.process_interleaved_f32(data),
-                    err_fn,
-                    None,
-                )
-                .map_err(|e| format!("Failed opening f32 input stream: {e}"))
-        }
-        SampleFormat::I16 => {
-            let mut acc = InputAccumulator::new(sample_rate, channels, shared, pkt_tx);
-            let mut scratch = Vec::with_capacity(2048);
-            device
-                .build_input_stream(
-                    *config,
-                    move |data: &[i16], _| {
-                        scratch.clear();
-                        scratch.extend(data.iter().map(|&s| f32::from(s) / 32768.0));
-                        acc.process_interleaved_f32(&scratch);
-                    },
-                    err_fn,
-                    None,
-                )
-                .map_err(|e| format!("Failed opening i16 input stream: {e}"))
-        }
-        SampleFormat::U16 => {
-            let mut acc = InputAccumulator::new(sample_rate, channels, shared, pkt_tx);
-            let mut scratch = Vec::with_capacity(2048);
-            device
-                .build_input_stream(
-                    *config,
-                    move |data: &[u16], _| {
-                        scratch.clear();
-                        scratch.extend(data.iter().map(|&s| (f32::from(s) / 32768.0) - 1.0));
-                        acc.process_interleaved_f32(&scratch);
-                    },
-                    err_fn,
-                    None,
-                )
-                .map_err(|e| format!("Failed opening u16 input stream: {e}"))
-        }
-        SampleFormat::I32 => {
-            let mut acc = InputAccumulator::new(sample_rate, channels, shared, pkt_tx);
-            let mut scratch = Vec::with_capacity(2048);
-            device
-                .build_input_stream(
-                    *config,
-                    move |data: &[i32], _| {
-                        scratch.clear();
-                        scratch.extend(
-                            data.iter()
-                                .map(|&s| (f64::from(s) / 2_147_483_648.0) as f32),
-                        );
-                        acc.process_interleaved_f32(&scratch);
-                    },
-                    err_fn,
-                    None,
-                )
-                .map_err(|e| format!("Failed opening i32 input stream: {e}"))
-        }
-        other => Err(format!("Unsupported audio input sample format: {other:?}")),
-    }
+    device
+        .build_input_stream(
+            *config,
+            move |data: &[T], _| {
+                let mode =
+                    RecordingChannelMode::from_code(shared.channel_mode.load(Ordering::Relaxed));
+                let _ = push_downmixed_stereo_to_ring(&ring, data, channels, mode);
+            },
+            err_fn,
+            None,
+        )
+        .map_err(|e| format!("Failed opening input stream: {e}"))
 }
 
 #[cfg(test)]
@@ -670,5 +719,95 @@ mod tests {
         assert_eq!(with_pcm.len(), PACKET_HEADER_BYTES + 8);
         assert!((f32::from_le_bytes(with_pcm[16..20].try_into().unwrap()) - 0.5).abs() < 1e-6);
         assert!((f32::from_le_bytes(with_pcm[20..24].try_into().unwrap()) + 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn stereo_ring_transfer_and_accumulator_emit_packets_under_backpressure() {
+        let ring = SampleRing::new(512);
+        let shared = Arc::new(CaptureSharedState {
+            channel_mode: AtomicU8::new(RecordingChannelMode::Ch34 as u8),
+            streaming_pcm: AtomicBool::new(true),
+        });
+        // Small bounded channel exercises non-blocking `try_send` backpressure in `InputAccumulator`.
+        let (pkt_tx, pkt_rx) = bounded::<Vec<u8>>(2);
+        let stop = Arc::new(AtomicBool::new(false));
+        let reader = spawn_stereo_ring_reader(
+            Arc::clone(&ring),
+            48_000,
+            Arc::clone(&shared),
+            pkt_tx,
+            Arc::clone(&stop),
+        );
+
+        // 4-channel interleaved callback frames where Ch1-2 = 0.0 and Ch3-4 = (0.35, -0.7).
+        let mut cb_frames = Vec::with_capacity(256 * 4);
+        for _ in 0..256 {
+            cb_frames.extend_from_slice(&[0.0_f32, 0.0, 0.35, -0.7]);
+        }
+
+        // First push fills 256 stereo pairs (512 floats) cleanly without splitting L/R pairs.
+        assert_eq!(
+            push_downmixed_stereo_to_ring(&ring, &cb_frames, 4, RecordingChannelMode::Ch34),
+            256
+        );
+        // Immediate backpressure push on a full 512-float ring drops cleanly without blocking or corrupting parity.
+        let extra = push_downmixed_stereo_to_ring(&ring, &cb_frames, 4, RecordingChannelMode::Ch34);
+        assert!(extra <= 256);
+        assert_eq!(
+            ring.len() % 2,
+            0,
+            "ring must always hold complete [L, R] pairs"
+        );
+
+        // Sustain steady-state pushes while draining packets and verify exact downmixed PCM content.
+        let mut received_pcm_packets = 0usize;
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while received_pcm_packets < 4 && std::time::Instant::now() < deadline {
+            let _ = push_downmixed_stereo_to_ring(&ring, &cb_frames, 4, RecordingChannelMode::Ch34);
+            while let Ok(pkt) = pkt_rx.try_recv() {
+                assert_eq!(
+                    u32::from_le_bytes(pkt[0..4].try_into().unwrap()),
+                    PACKET_MAGIC
+                );
+                assert_eq!(u32::from_le_bytes(pkt[4..8].try_into().unwrap()), 48_000);
+                if pkt.len() > PACKET_HEADER_BYTES {
+                    let l = f32::from_le_bytes(pkt[16..20].try_into().unwrap());
+                    let r = f32::from_le_bytes(pkt[20..24].try_into().unwrap());
+                    assert!((l - 0.35).abs() < 1e-6);
+                    assert!((r + 0.7).abs() < 1e-6);
+                    received_pcm_packets += 1;
+                }
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            received_pcm_packets >= 4,
+            "expected PCM packets under steady-state transfer, got {received_pcm_packets}"
+        );
+
+        // Switch to meter-only preview mode and verify 16-byte meter packets emit cleanly.
+        shared.streaming_pcm.store(false, Ordering::Relaxed);
+        while pkt_rx.try_recv().is_ok() {}
+        let mut received_meter = false;
+        let meter_deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !received_meter && std::time::Instant::now() < meter_deadline {
+            let _ = push_downmixed_stereo_to_ring(&ring, &cb_frames, 4, RecordingChannelMode::Ch34);
+            while let Ok(pkt) = pkt_rx.try_recv() {
+                if pkt.len() == PACKET_HEADER_BYTES {
+                    let peak = f32::from_le_bytes(pkt[8..12].try_into().unwrap());
+                    assert!((peak - 0.7).abs() < 1e-5);
+                    received_meter = true;
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            received_meter,
+            "expected meter-only packet when streaming_pcm=false"
+        );
+
+        stop.store(true, Ordering::Release);
+        reader.join().expect("reader thread should join cleanly");
     }
 }

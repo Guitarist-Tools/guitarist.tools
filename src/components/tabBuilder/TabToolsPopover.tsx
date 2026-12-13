@@ -1,6 +1,10 @@
 import { useId, useRef, useState } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import type { RoadmapMarker, TabBar, TabColumn, TripletFeel } from '../../domain/tabModel';
 import { KEY_SIGNATURES } from '../../domain/tabGp8Ops';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { useI18n } from '../../i18n/useI18n';
+import { positionFloatingPopoverFallback } from './positionPopoverFallback';
 import styles from './TabBuilder.module.css';
 
 export interface TabToolsPopoverProps {
@@ -39,16 +43,16 @@ export interface TabToolsPopoverProps {
   onTranspose: (mode: 'chromatic' | 'diatonic', amount: number) => void;
 }
 
-const ROADMAP_OPTIONS: readonly { value: '' | RoadmapMarker; label: string }[] = [
-  { value: '', label: 'None' },
-  { value: 'segno', label: '𝄋 Segno' },
-  { value: 'coda', label: '⊕ Coda' },
-  { value: 'to-coda', label: 'To Coda ⊕' },
-  { value: 'ds-al-coda', label: 'D.S. al Coda' },
-  { value: 'dc-al-coda', label: 'D.C. al Coda' },
-  { value: 'ds-al-fine', label: 'D.S. al Fine' },
-  { value: 'dc-al-fine', label: 'D.C. al Fine' },
-  { value: 'fine', label: 'Fine' },
+const ROADMAP_OPTIONS: readonly { value: '' | RoadmapMarker; labelKey: TranslationKey }[] = [
+  { value: '', labelKey: 'tabTools.roadmapNone' },
+  { value: 'segno', labelKey: 'tabTools.roadmapSegno' },
+  { value: 'coda', labelKey: 'tabTools.roadmapCoda' },
+  { value: 'to-coda', labelKey: 'tabTools.roadmapToCoda' },
+  { value: 'ds-al-coda', labelKey: 'tabTools.roadmapDsAlCoda' },
+  { value: 'dc-al-coda', labelKey: 'tabTools.roadmapDcAlCoda' },
+  { value: 'ds-al-fine', labelKey: 'tabTools.roadmapDsAlFine' },
+  { value: 'dc-al-fine', labelKey: 'tabTools.roadmapDcAlFine' },
+  { value: 'fine', labelKey: 'tabTools.roadmapFine' },
 ];
 
 /**
@@ -78,11 +82,13 @@ export function TabToolsPopover({
   onPasteEffectsOnly,
   onTranspose,
 }: TabToolsPopoverProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const popId = `gp8-tools-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const anchorName = `--${popId}-anchor`;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef: popRef, triggerRef, kind: 'dialog' });
 
   const [transposeMode, setTransposeMode] = useState<'chromatic' | 'diatonic'>('chromatic');
   const [chordDraft, setChordDraft] = useState<string | null>(null);
@@ -103,18 +109,7 @@ export function TabToolsPopover({
     if (typeof pop.togglePopover === 'function') {
       pop.togglePopover();
     }
-    const supportsAnchor =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('position-area: block-end');
-    if (!supportsAnchor && pop.matches(':popover-open')) {
-      const rect = btn.getBoundingClientRect();
-      const popRect = pop.getBoundingClientRect();
-      const left = Math.max(8, Math.min(window.innerWidth - popRect.width - 8, rect.left));
-      const top = Math.min(window.innerHeight - popRect.height - 8, rect.bottom + 6);
-      pop.style.left = `${left}px`;
-      pop.style.top = `${Math.max(8, top)}px`;
-    }
+    positionFloatingPopoverFallback(btn, pop);
   };
 
   return (
@@ -126,10 +121,11 @@ export function TabToolsPopover({
         style={{ anchorName } as React.CSSProperties}
         aria-haspopup="dialog"
         aria-controls={popId}
+        aria-expanded={isOpen}
         onClick={toggleOpen}
-        title="Bar structure, roadmaps, chords, capo, Bar Arranger, and transposition tools"
+        title={t('tabTools.btnTitle')}
       >
-        <span>Tools</span>
+        <span>{t('tabs.tools')}</span>
         <span className="material-symbols-outlined" aria-hidden="true">
           expand_more
         </span>
@@ -138,15 +134,18 @@ export function TabToolsPopover({
       <div
         ref={popRef}
         id={popId}
+        role={isOpen ? 'dialog' : undefined}
         popover="auto"
         className={`${styles.gpPopoverPanel} ${styles.gpPopoverPanelWide}`}
         style={{ positionAnchor: anchorName } as React.CSSProperties}
-        aria-label="Bar and score tools"
+        aria-label={isOpen ? t('tabTools.dialogAria') : undefined}
       >
         {/* Bar Structure & Navigation */}
         <div className={styles.gpPopSection}>
           <div className={styles.gpPopHeading}>
-            Bar {activeBar ? (activeBar.barNumber ?? activeBar.index + 1) : 1} Structure &amp; Roadmap
+            {t('tabTools.structureHeading', {
+              bar: activeBar ? (activeBar.barNumber ?? activeBar.index + 1) : 1,
+            })}
           </div>
           <div className={styles.gpChipRow}>
             <button
@@ -154,18 +153,18 @@ export function TabToolsPopover({
               className={styles.gpChip}
               aria-pressed={Boolean(activeBar?.anacrusis)}
               onClick={() => onPatchBarMeta({ anacrusis: !activeBar?.anacrusis })}
-              title="Mark as incomplete pickup bar"
+              title={t('tabTools.pickupTitle')}
             >
-              Pickup
+              {t('tabTools.pickup')}
             </button>
             <button
               type="button"
               className={styles.gpChip}
               aria-pressed={Boolean(activeBar?.freeTime)}
               onClick={() => onPatchBarMeta({ freeTime: !activeBar?.freeTime })}
-              title="Free time (bypasses bar capacity validation)"
+              title={t('tabTools.freeTimeTitle')}
             >
-              Free Time
+              {t('tabTools.freeTime')}
             </button>
             <button
               type="button"
@@ -173,7 +172,7 @@ export function TabToolsPopover({
               aria-pressed={Boolean(activeBar?.doubleBarline)}
               onClick={() => onPatchBarMeta({ doubleBarline: !activeBar?.doubleBarline })}
             >
-              Double ||
+              {t('tabTools.doubleBarline')}
             </button>
             <button
               type="button"
@@ -181,7 +180,7 @@ export function TabToolsPopover({
               aria-pressed={Boolean(activeBar?.fermata)}
               onClick={() => onPatchBarMeta({ fermata: !activeBar?.fermata })}
             >
-              𝄐 Fermata
+              {t('tabTools.fermata')}
             </button>
             <button
               type="button"
@@ -191,7 +190,7 @@ export function TabToolsPopover({
                 onPatchBarMeta({ tempoRamp: activeBar?.tempoRamp === 'rit' ? undefined : 'rit' })
               }
             >
-              rit.
+              {t('tabTools.rit')}
             </button>
             <button
               type="button"
@@ -201,18 +200,18 @@ export function TabToolsPopover({
                 onPatchBarMeta({ tempoRamp: activeBar?.tempoRamp === 'accel' ? undefined : 'accel' })
               }
             >
-              accel.
+              {t('tabTools.accel')}
             </button>
           </div>
 
           <div className={styles.gpFormGrid}>
             <label className={styles.gpSelectField}>
-              <span>Key</span>
+              <span>{t('tabTools.key')}</span>
               <select
                 value={activeBar?.keySignature ?? ''}
                 onChange={(e) => onPatchBarMeta({ keySignature: e.target.value || undefined })}
               >
-                <option value="">Default (C)</option>
+                <option value="">{t('tabTools.keyDefault')}</option>
                 {KEY_SIGNATURES.map((k) => (
                   <option key={k.id} value={k.id}>
                     {k.label}
@@ -222,19 +221,19 @@ export function TabToolsPopover({
             </label>
 
             <label className={styles.gpSelectField}>
-              <span>Swing</span>
+              <span>{t('tabTools.swing')}</span>
               <select
                 value={activeBar?.tripletFeel ?? 'none'}
                 onChange={(e) => onPatchBarMeta({ tripletFeel: e.target.value as TripletFeel })}
               >
-                <option value="none">Straight</option>
-                <option value="8th">8th Swing</option>
-                <option value="16th">16th Swing</option>
+                <option value="none">{t('tabTools.swingStraight')}</option>
+                <option value="8th">{t('tabTools.swing8th')}</option>
+                <option value="16th">{t('tabTools.swing16th')}</option>
               </select>
             </label>
 
             <label className={styles.gpSelectField}>
-              <span>Roadmap</span>
+              <span>{t('tabTools.roadmap')}</span>
               <select
                 value={activeBar?.roadmap ?? ''}
                 onChange={(e) =>
@@ -243,21 +242,21 @@ export function TabToolsPopover({
               >
                 {ROADMAP_OPTIONS.map((r) => (
                   <option key={r.value || 'none'} value={r.value}>
-                    {r.label}
+                    {t(r.labelKey)}
                   </option>
                 ))}
               </select>
             </label>
 
             <label className={styles.gpSelectField}>
-              <span>Repeat End</span>
+              <span>{t('tabTools.repeatEnd')}</span>
               <select
                 value={activeBar?.repeatEnd ? String(activeBar.repeatEnd) : ''}
                 onChange={(e) =>
                   onPatchBarMeta({ repeatEnd: e.target.value ? Number(e.target.value) : undefined })
                 }
               >
-                <option value="">Off</option>
+                <option value="">{t('common.off')}</option>
                 {[2, 3, 4, 6, 8].map((n) => (
                   <option key={n} value={n}>
                     :| {n}×
@@ -267,27 +266,27 @@ export function TabToolsPopover({
             </label>
 
             <label className={styles.gpSelectField}>
-              <span>Volta</span>
+              <span>{t('tabTools.volta')}</span>
               <select
                 value={activeBar?.volta ? String(activeBar.volta) : ''}
                 onChange={(e) =>
                   onPatchBarMeta({ volta: e.target.value ? Number(e.target.value) : undefined })
                 }
               >
-                <option value="">Off</option>
-                <option value="1">1. Ending</option>
-                <option value="2">2. Ending</option>
-                <option value="3">3. Ending</option>
+                <option value="">{t('common.off')}</option>
+                <option value="1">{t('tabTools.volta1')}</option>
+                <option value="2">{t('tabTools.volta2')}</option>
+                <option value="3">{t('tabTools.volta3')}</option>
               </select>
             </label>
 
             <label className={styles.gpSelectField}>
-              <span>Capo</span>
+              <span>{t('tabTools.capo')}</span>
               <select value={capo} onChange={(e) => onChangeCapo(Number(e.target.value))}>
-                <option value={0}>No Capo</option>
+                <option value={0}>{t('tabTools.noCapo')}</option>
                 {Array.from({ length: 12 }, (_, idx) => idx + 1).map((fret) => (
                   <option key={fret} value={fret}>
-                    Fret {fret}
+                    {t('tabTools.fretN', { fret })}
                   </option>
                 ))}
               </select>
@@ -297,12 +296,13 @@ export function TabToolsPopover({
 
         {/* Chords, Beat Text & Track Options */}
         <div className={styles.gpPopSection}>
-          <div className={styles.gpPopHeading}>Chord, Beat Text &amp; Track</div>
+          <div className={styles.gpPopHeading}>{t('tabTools.chordHeading')}</div>
           <div className={styles.gpInlineInputRow}>
             <input
               type="text"
               className={styles.gpTextInput}
-              placeholder="Chord (e.g. Em7)"
+              aria-label={t('tabTools.chordAria')}
+              placeholder={t('tabTools.chordPlaceholder')}
               value={displayedChord}
               onChange={(e) => setChordDraft(e.target.value)}
               onBlur={() => {
@@ -319,24 +319,25 @@ export function TabToolsPopover({
                 }
               }}
             />
-            <button type="button" className={styles.gpChip} onClick={onAutoDetectChord} title="Auto-detect chord from cursor column (A)">
-              Detect (A)
+            <button type="button" className={styles.gpChip} onClick={onAutoDetectChord} title={t('tabTools.detectTitle')}>
+              {t('tabTools.detect')}
             </button>
             <button
               type="button"
               className={styles.gpChip}
               aria-pressed={autoLetRing}
               onClick={onToggleAutoLetRing}
-              title="Ring every note on this track until another note sounds on the same string"
+              title={t('tabTools.autoLetRingTitle')}
             >
-              Auto Let Ring
+              {t('tabTools.autoLetRing')}
             </button>
           </div>
           <div className={styles.gpInlineInputRow}>
             <input
               type="text"
               className={styles.gpTextInput}
-              placeholder="Beat annotation (e.g. Clean, Solo)"
+              aria-label={t('tabTools.annotationAria')}
+              placeholder={t('tabTools.annotationPlaceholder')}
               value={displayedAnnotation}
               onChange={(e) => setAnnotationDraft(e.target.value)}
               onBlur={() => {
@@ -356,7 +357,8 @@ export function TabToolsPopover({
             <input
               type="text"
               className={styles.gpTextInput}
-              placeholder="Lyric syllable"
+              aria-label={t('tabTools.lyricPlaceholder')}
+              placeholder={t('tabTools.lyricPlaceholder')}
               value={displayedLyric}
               onChange={(e) => setLyricDraft(e.target.value)}
               onBlur={() => {
@@ -378,49 +380,49 @@ export function TabToolsPopover({
 
         {/* Score Repair & Editing Transforms */}
         <div className={styles.gpPopSection}>
-          <div className={styles.gpPopHeading}>Bar Tools &amp; Transforms</div>
+          <div className={styles.gpPopHeading}>{t('tabTools.transformsHeading')}</div>
           <div className={styles.gpChipRow}>
             <button type="button" className={styles.gpChip} onClick={onBarArranger}>
-              Bar Arranger
+              {t('tabTools.barArranger')}
             </button>
             <button type="button" className={styles.gpChip} onClick={onCompleteReduceBars}>
-              Complete/Reduce
+              {t('tabTools.completeReduce')}
             </button>
             <button type="button" className={styles.gpChip} onClick={onTrimOverlaps}>
-              Trim Overlaps
+              {t('tabTools.trimOverlaps')}
             </button>
             <button type="button" className={styles.gpChip} onClick={onAutoFixArticulations}>
-              Auto-Fix H/P &amp; Ties
+              {t('tabTools.autoFixHp')}
             </button>
           </div>
           <div className={styles.gpChipRow}>
             <button type="button" className={styles.gpChip} onClick={() => onScaleDurations(2)}>
-              2× Durations
+              {t('tabTools.doubleDurations')}
             </button>
             <button type="button" className={styles.gpChip} onClick={() => onScaleDurations(0.5)}>
-              ½× Durations
+              {t('tabTools.halfDurations')}
             </button>
             <button type="button" className={styles.gpChip} onClick={onRippleInsertBeat}>
-              Ripple +Beat
+              {t('tabTools.ripplePlusBeat')}
             </button>
             <button type="button" className={styles.gpChip} onClick={onRippleDeleteBeat}>
-              Ripple −Beat
+              {t('tabTools.rippleMinusBeat')}
             </button>
             <button
               type="button"
               className={styles.gpChip}
               disabled={!canPasteEffects}
               onClick={onPasteEffectsOnly}
-              title="Apply copied articulations/effects onto existing notes without changing pitches"
+              title={t('tabTools.pasteEffectsTitle')}
             >
-              Paste Effects Only
+              {t('tabTools.pasteEffectsOnly')}
             </button>
           </div>
         </div>
 
         {/* Chromatic & Diatonic Transpose */}
         <div className={styles.gpPopSection}>
-          <div className={styles.gpPopHeading}>Transpose (Auto String Re-Voicing)</div>
+          <div className={styles.gpPopHeading}>{t('tabTools.transposeHeading')}</div>
           <div className={styles.gpChipRow}>
             <button
               type="button"
@@ -428,7 +430,7 @@ export function TabToolsPopover({
               aria-pressed={transposeMode === 'chromatic'}
               onClick={() => setTransposeMode('chromatic')}
             >
-              Chromatic
+              {t('tabTools.chromatic')}
             </button>
             <button
               type="button"
@@ -436,7 +438,7 @@ export function TabToolsPopover({
               aria-pressed={transposeMode === 'diatonic'}
               onClick={() => setTransposeMode('diatonic')}
             >
-              In Key ({activeBar?.keySignature ?? 'C'})
+              {t('tabTools.inKey', { key: activeBar?.keySignature ?? 'C' })}
             </button>
             <span className={styles.gpChipDiv} aria-hidden="true" />
             {(transposeMode === 'chromatic' ? [-12, -2, -1, 1, 2, 12] : [-7, -2, -1, 1, 2, 7]).map(

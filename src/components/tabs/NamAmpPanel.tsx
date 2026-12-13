@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { selectNamProfile, type PedalboardConfig } from '../../domain/pedalboard';
+import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import type { NamProfileMetadata } from '../../domain/namBuiltins';
 import {
   deleteCabinetIr,
@@ -36,6 +37,7 @@ export function NamAmpPanel({
   onChangeBoard,
 }: NamAmpPanelProps) {
   const { t } = useI18n();
+  const radioNav = useRadioGroupKeyboard();
   const { isTone3000Available } = getRuntimeCapabilities();
   const { nam } = board;
   const [profiles, setProfiles] = useState<NamProfileMetadata[]>([]);
@@ -164,6 +166,8 @@ export function NamAmpPanel({
     }
   };
 
+  const hasProfileChecked = profiles.some((p) => p.id === nam.activeProfileId);
+  const hasIrChecked = irs.some((ir) => ir.id === nam.activeIrId);
   const activeMeta = profiles.find((p) => p.id === nam.activeProfileId) ?? null;
   const showAmp = activeSection === 'all' || activeSection === 'amp';
   const showCab = activeSection === 'all' || activeSection === 'cab';
@@ -333,8 +337,13 @@ export function NamAmpPanel({
             </div>
           </div>
 
-          <div className={styles.namProfileList} role="radiogroup" aria-label="Neural Amp Modeler amp captures">
-            {profiles.map((profile) => {
+          <div
+            className={styles.namProfileList}
+            role="radiogroup"
+            aria-label="Neural Amp Modeler amp captures"
+            onKeyDown={radioNav.onKeyDown}
+          >
+            {profiles.map((profile, idx) => {
               const isSelected = nam.activeProfileId === profile.id;
               return (
                 <div
@@ -344,6 +353,7 @@ export function NamAmpPanel({
                   <button
                     type="button"
                     role="radio"
+                    tabIndex={radioNav.getTabIndex(isSelected, idx, hasProfileChecked)}
                     aria-checked={isSelected}
                     className={styles.namProfileBtn}
                     onClick={() =>
@@ -416,8 +426,13 @@ export function NamAmpPanel({
           </div>
 
           {nam.cabEnabled ? (
-            <div className={styles.irCardGrid} role="radiogroup" aria-label="Speaker cabinet impulse responses">
-              {irs.map((ir) => {
+            <div
+              className={styles.irCardGrid}
+              role="radiogroup"
+              aria-label="Speaker cabinet impulse responses"
+              onKeyDown={radioNav.onKeyDown}
+            >
+              {irs.map((ir, idx) => {
                 const active = nam.activeIrId === ir.id;
                 return (
                   <div
@@ -427,6 +442,7 @@ export function NamAmpPanel({
                     <button
                       type="button"
                       role="radio"
+                      tabIndex={radioNav.getTabIndex(active, idx, hasIrChecked)}
                       aria-checked={active}
                       className={styles.namProfileBtn}
                       onClick={() =>

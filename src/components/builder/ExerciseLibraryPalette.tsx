@@ -90,10 +90,10 @@ export function ExerciseLibraryPalette({
                 variant="secondary"
                 size="sm"
                 icon="add"
-                aria-label={`${t('ui.add')} · ${preset.label}`}
                 onClick={() => onAddPreset(preset)}
               >
                 {t('ui.add')}
+                <span className="sr-only"> · {preset.label}</span>
               </Button>
             </div>
           ))
@@ -136,7 +136,6 @@ export function ExerciseLibraryPalette({
                   variant="secondary"
                   size="sm"
                   icon="add"
-                  aria-label={`${t('ui.add')} ${meta.title}`}
                   onClick={() =>
                     onAddSongWidget(
                       {
@@ -152,6 +151,7 @@ export function ExerciseLibraryPalette({
                   }
                 >
                   {t('ui.add')}
+                  <span className="sr-only"> {meta.title}</span>
                 </Button>
               </div>
             );

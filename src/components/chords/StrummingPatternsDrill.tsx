@@ -37,7 +37,9 @@ import {
 } from '../../domain/speedRamp';
 import {
   computeStrumBarAccuracy,
+  evaluateMissedStrumSlot,
   formatStrumPatternArrows,
+  getCompletedStrumSlotIndex,
   getStrummingPattern,
   matchOnsetToStrumSlot,
   MUTED_FRETBOARD_VOICING,
@@ -49,6 +51,7 @@ import {
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { ExerciseMonitorControl } from '../audio/ExerciseMonitorControl';
 import { usePractice } from '../../state/store';
+import { useI18n, type TranslateFn } from '../../i18n/useI18n';
 import { Button } from '../ui/Primitives';
 import { SpeedRampControl } from '../ui/SpeedRampControl';
 import { OpenChordFretboard, type PlayedWrongNote } from './OpenChordFretboard';
@@ -71,11 +74,11 @@ function renderStrumArrow(action: StrumAction): string {
   return '·';
 }
 
-function describeStrumAction(action: StrumAction): string {
-  if (action === 'D') return 'Down';
-  if (action === 'U') return 'Up';
-  if (action === 'X') return 'Chuck';
-  return 'Rest';
+function describeStrumAction(action: StrumAction, t: TranslateFn): string {
+  if (action === 'D') return t('drill.strumDown');
+  if (action === 'U') return t('drill.strumUp');
+  if (action === 'X') return t('drill.strumChuck');
+  return t('drill.strumRest');
 }
 
 /**
@@ -86,6 +89,7 @@ function describeStrumAction(action: StrumAction): string {
  * All modes include top 12 popular strumming patterns, real-time onset grading, and Auto-Speed Ramp.
  */
 export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: WorkoutContext } = {}) {
+  const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
   const saved = data.exercisePrefs.strumming;
   const tuning = data.guitarTuning;
@@ -291,8 +295,35 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
     resetBarGrading();
   }, [clearTimers, resetBarGrading]);
 
+  const recordMissedSlotIfNeeded = useCallback((prevSlot: number | null) => {
+    const missed = evaluateMissedStrumSlot(
+      patternRef.current.slots,
+      hitSlotsRef.current,
+      prevSlot,
+    );
+    if (!missed) return;
+    const nextMissed = new Set(missedSlotsRef.current);
+    nextMissed.add(missed.slotIndex);
+    missedSlotsRef.current = nextMissed;
+    setMissedSlots(nextMissed);
+    telemetryRef.current.recordHit({
+      grade: 'off',
+      slotLabel: missed.slotLabel,
+    });
+    if (practiceModeRef.current === 'muted') {
+      setChordStatus('wrong');
+    }
+  }, []);
+
   const handleSlotEnter = useCallback(
     (slotIdx: number, barStartPerfMs: number, eighthMs: number) => {
+      const prevSlot = getCompletedStrumSlotIndex(
+        slotIdx,
+        patternRef.current.slots.length,
+        hasStartedFirstBarRef.current,
+      );
+      recordMissedSlotIfNeeded(prevSlot);
+
       // On wrapping back to slot 0 after bar 1, grade the finished bar and advance to next chord
       if (slotIdx === 0) {
         if (hasStartedFirstBarRef.current) {
@@ -347,30 +378,11 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
           { length: 8 },
           (_, k) => barStartPerfMs + k * eighthMs,
         );
-      } else {
-        // Check if the previous slot required a strum and was missed
-        const prevSlot = slotIdx - 1;
-        if (
-          patternRef.current.slots[prevSlot] !== '-' &&
-          !hitSlotsRef.current.has(prevSlot)
-        ) {
-          const nextMissed = new Set(missedSlotsRef.current);
-          nextMissed.add(prevSlot);
-          missedSlotsRef.current = nextMissed;
-          setMissedSlots(nextMissed);
-          telemetryRef.current.recordHit({
-            grade: 'off',
-            slotLabel: `Strum ${formatEighthSlotLabel(prevSlot)}`,
-          });
-          if (practiceModeRef.current === 'muted') {
-            setChordStatus('wrong');
-          }
-        }
       }
 
       setActiveSlot(slotIdx);
     },
-    [resetBarGrading, updateBpm],
+    [recordMissedSlotIfNeeded, resetBarGrading, updateBpm],
   );
 
   // Lookahead Web Audio eighth-note scheduler (quarter-note metronome click on slots 0, 2, 4, 6)
@@ -437,6 +449,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
   }, [clearTimers, handleSlotEnter, isRunning]);
 
   const pitch = useLivePitch(isRunning, {
+    subscribeOnly: true,
     onPickOnset: (onsetMs) => {
       sawGuitarInputRef.current = true;
       const slotTimes = barSlotTimesMsRef.current;
@@ -692,24 +705,26 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
       };
     },
   });
+  const chordStyleLowerLabel = t(chordStyle === 'barre' ? 'drill.styleBarreLower' : 'drill.styleOpenLower');
+  const chordStyleLabel = t(chordStyle === 'barre' ? 'drill.styleBarre' : 'drill.styleOpen');
   const idleTargetSummary =
     practiceMode === 'muted'
-      ? 'muted strings'
+      ? t('drill.strumMutedTarget')
       : practiceMode === 'single'
-        ? `${currentVoicing.name} (${chordStyle === 'barre' ? 'barre' : 'open'})`
-        : `${chordStyle === 'barre' ? 'barre' : 'open'} chords`;
+        ? `${currentVoicing.name} (${chordStyleLowerLabel})`
+        : t('drill.strumChordsSuffix', { style: chordStyleLowerLabel });
 
   return (
-    <section className={styles.stage} aria-label="Strumming patterns practice">
+    <section className={styles.stage} aria-label={t('drill.strumPracticeAria')}>
       {/* Minimalistic top control bar */}
       <div className={styles.controlBar}>
         <div className={styles.strumPickers}>
           <label className={styles.patternPicker}>
-            <span className="sr-only">Strumming pattern</span>
+            <span className="sr-only">{t('drill.strumPatternLabel')}</span>
             <select
               value={patternId}
               onChange={(e) => handleSelectPattern(e.target.value)}
-              aria-label="Strumming pattern ordered by popularity"
+              aria-label={t('drill.strumPatternPopularAria')}
             >
               {STRUMMING_PATTERNS.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -720,47 +735,47 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
           </label>
 
           {/* Muted / Single Chord / Progression practice target */}
-          <div className={styles.beatsGroup} role="group" aria-label="Strumming practice target">
+          <div className={styles.beatsGroup} role="group" aria-label={t('drill.strumTargetAria')}>
             <button
               type="button"
               className={styles.beatPill}
               aria-pressed={practiceMode === 'muted'}
               onClick={() => handleChangePracticeMode('muted')}
-              title="Practice strumming rhythm on muted strings"
+              title={t('drill.strumModeMutedTitle')}
             >
-              Muted
+              {t('drill.strumModeMuted')}
             </button>
             <button
               type="button"
               className={styles.beatPill}
               aria-pressed={practiceMode === 'single'}
               onClick={() => handleChangePracticeMode('single')}
-              title="Hold one chord while practicing the strumming pattern"
+              title={t('drill.strumModeSingleTitle')}
             >
-              Single
+              {t('drill.strumModeSingle')}
             </button>
             <button
               type="button"
               className={styles.beatPill}
               aria-pressed={practiceMode === 'progression'}
               onClick={() => handleChangePracticeMode('progression')}
-              title="Cycle through a chord progression"
+              title={t('drill.strumModeProgTitle')}
             >
-              Progression
+              {t('drill.strumModeProg')}
             </button>
           </div>
 
           {/* Open / Barre style + Single chord OR Progression selector (hidden in Muted mode) */}
           {practiceMode !== 'muted' && (
             <>
-              <div className={styles.beatsGroup} role="group" aria-label="Chord style">
+              <div className={styles.beatsGroup} role="group" aria-label={t('drill.chordStyleAria')}>
                 <button
                   type="button"
                   className={styles.beatPill}
                   aria-pressed={chordStyle === 'open'}
                   onClick={() => handleChangeChordStyle('open')}
                 >
-                  Open
+                  {t('drill.styleOpen')}
                 </button>
                 <button
                   type="button"
@@ -768,22 +783,22 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
                   aria-pressed={chordStyle === 'barre'}
                   onClick={() => handleChangeChordStyle('barre')}
                 >
-                  Barre
+                  {t('drill.styleBarre')}
                 </button>
               </div>
 
               {practiceMode === 'single' ? (
                 <label className={styles.singleChordPicker}>
-                  <span className="sr-only">Chord to hold</span>
+                  <span className="sr-only">{t('drill.chordToHoldAria')}</span>
                   <select
                     value={singleChordId}
                     onChange={(e) => handleSelectSingleChord(e.target.value)}
-                    aria-label="Chord to hold"
+                    aria-label={t('drill.chordToHoldAria')}
                   >
                     {chordStyle === 'barre'
                       ? BARRE_CHORD_OPTIONS.map((chord) => (
                           <option key={chord.id} value={chord.id}>
-                            {chord.name} · {chord.baseFret}fr
+                            {chord.name} · {t('drill.fretShort', { fret: chord.baseFret })}
                           </option>
                         ))
                       : OPEN_CHORD_OPTIONS.map((chord) => (
@@ -795,11 +810,11 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
                 </label>
               ) : (
                 <label className={styles.progressionPickerCompact}>
-                  <span className="sr-only">Chord progression</span>
+                  <span className="sr-only">{t('drill.chordProgressionLabel')}</span>
                   <select
                     value={progressionId}
                     onChange={(e) => handleSelectProgression(e.target.value)}
-                    aria-label="Chord progression"
+                    aria-label={t('drill.chordProgressionLabel')}
                   >
                     {progressions.map((prog) => (
                       <option key={prog.id} value={prog.id}>
@@ -820,24 +835,24 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
             icon={isRunning ? 'stop' : 'play_arrow'}
             onClick={handleToggleStart}
           >
-            {isRunning ? 'Stop' : 'Start'}
+            {t(isRunning ? 'common.stop' : 'common.start')}
           </Button>
 
-          <div className={styles.bpmControl} role="group" aria-label="Metronome tempo">
+          <div className={styles.bpmControl} role="group" aria-label={t('drill.metronomeTempoAria')}>
             <button
               type="button"
               className={styles.stepBtn}
               onClick={() => updateBpm(bpm - 5)}
-              aria-label="Decrease tempo by 5 BPM"
+              aria-label={t('drill.decreaseTempo5')}
             >
               −
             </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}>{bpm} BPM</span>
+            <span className={`${styles.bpmReadout} mono-tabular`}>{t('drill.bpmUnit', { bpm })}</span>
             <button
               type="button"
               className={styles.stepBtn}
               onClick={() => updateBpm(bpm + 5)}
-              aria-label="Increase tempo by 5 BPM"
+              aria-label={t('drill.increaseTempo5')}
             >
               +
             </button>
@@ -848,12 +863,14 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
             className={`${styles.autoRampToggle} ${speedRampConfig.enabled ? styles.autoRampToggleOn : ''}`}
             aria-pressed={speedRampConfig.enabled}
             onClick={handleToggleAutoRamp}
-            title={`Automatically increase BPM after completed ${passNoun}`}
+            title={t('drill.autoSpeedStrumTitle', {
+              unit: t(passNoun === 'loops' ? 'ramp.loops' : 'ramp.bars'),
+            })}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
               trending_up
             </span>
-            <span>Auto Speed</span>
+            <span>{t('drill.autoSpeed')}</span>
           </button>
 
           <SpeedRampControl
@@ -881,18 +898,18 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
               .join(' ')}
             aria-live="polite"
           >
-            {practiceMode === 'muted' ? 'Muted' : currentVoicing.name}
+            {practiceMode === 'muted' ? t('drill.strumModeMuted') : currentVoicing.name}
           </span>
           {practiceMode === 'progression' ? (
             <span className={styles.nextChordHint}>
-              Next: <strong>{nextVoicing.name}</strong>
+              {t('drill.nextLabel')}: <strong>{nextVoicing.name}</strong>
             </span>
           ) : practiceMode === 'single' ? (
             <span className={styles.nextChordHint}>
-              {chordStyle === 'barre' ? 'Barre' : 'Open'} · Hold chord
+              {t('drill.holdChordHint', { style: chordStyleLabel })}
             </span>
           ) : (
-            <span className={styles.nextChordHint}>Right-hand rhythm focus</span>
+            <span className={styles.nextChordHint}>{t('drill.rightHandFocus')}</span>
           )}
           <span
             className={`${styles.accuracyPill} mono-tabular`}
@@ -908,7 +925,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
         </div>
 
         {practiceMode === 'progression' ? (
-          <div className={styles.cycleStrip} role="list" aria-label="Chord progression cycle">
+          <div className={styles.cycleStrip} role="list" aria-label={t('drill.cycleAria')}>
             {chordSequence.map((v, idx) => {
               const isActive = idx === chordIndex;
               return (
@@ -947,9 +964,9 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
               style={{ visibility: completedCycles > 0 ? 'visible' : 'hidden' }}
               aria-hidden={completedCycles === 0}
             >
-              {completedCycles > 0
-                ? `· ${completedCycles} ${completedCycles === 1 ? 'cycle' : 'cycles'}`
-                : '· 0 cycles'}
+              {`· ${t(completedCycles === 1 ? 'drill.cycleSingular' : 'drill.cyclePlural', {
+                count: completedCycles,
+              })}`}
             </span>
           </div>
         ) : (
@@ -961,16 +978,14 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
               }}
               aria-hidden={completedCycles === 0}
             >
-              {completedCycles > 0
-                ? `${completedCycles} ${completedCycles === 1 ? 'bar' : 'bars'}`
-                : '0 bars'}
+              {`${completedCycles} ${t(completedCycles === 1 ? 'drill.barUnitSingular' : 'drill.barUnitPlural')}`}
             </span>
           </div>
         )}
       </div>
 
       {/* 8-Slot Strumming Pattern Lane (1 & 2 & 3 & 4 &) */}
-      <div className={styles.strumLane} role="group" aria-label={`Strumming pattern: ${pattern.name}`}>
+      <div className={styles.strumLane} role="group" aria-label={t('drill.strumLaneAria', { name: pattern.name })}>
         {pattern.slots.map((action, idx) => {
           const isNow = isRunning && activeSlot === idx;
           const isHit = hitSlots.has(idx);
@@ -990,7 +1005,10 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
               ]
                 .filter(Boolean)
                 .join(' ')}
-              title={`Beat ${STRUM_SLOT_LABELS[idx]}: ${describeStrumAction(action)}`}
+              title={t('drill.strumBeatTitle', {
+                slot: STRUM_SLOT_LABELS[idx] ?? '',
+                action: describeStrumAction(action, t),
+              })}
             >
               <span className={`${styles.strumBeatLabel} mono-tabular`}>
                 {STRUM_SLOT_LABELS[idx]}
@@ -1023,12 +1041,12 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
             <span className={styles.errorText} role="alert">{pitch.error}</span>
           ) : isRunning ? (
             pitch.isConnecting ? (
-              `Connecting ${inputShortLabel}…`
+              t('bend.connecting', { input: inputShortLabel })
             ) : (
-              `${pitch.driverLabel ?? `Listening (${inputShortLabel})`} · ${pattern.name}`
+              `${pitch.driverLabel ?? t('bend.listening', { input: inputShortLabel })} · ${pattern.name}`
             )
           ) : (
-            `Press Start to strum ${pattern.name} over ${idleTargetSummary}`
+            t('drill.pressStartStrum', { name: pattern.name, target: idleTargetSummary })
           )}
         </span>
 
@@ -1037,7 +1055,7 @@ export function StrummingPatternsDrill({ workoutContext }: { workoutContext?: Wo
             className={styles.deviceSelect}
             value={pitch.selectedDeviceId}
             onChange={(e) => pitch.selectDevice(e.target.value)}
-            aria-label="Audio input device"
+            aria-label={t('drill.audioInputDeviceAria')}
           >
             {pitch.devices.map((d) => (
               <option key={d.id} value={d.id}>

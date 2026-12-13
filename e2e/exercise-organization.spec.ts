@@ -7,7 +7,7 @@ const tag = (page: Page, name: string) => page.getByRole('checkbox', { name, exa
 
 async function action(page: Page, title: string, choice: string) {
   await button(page, 'More actions · ' + title).click();
-  await page.getByRole('group', { name: 'More actions · ' + title }).getByRole('button', { name: choice, exact: true }).click();
+  await page.getByRole('dialog', { name: 'More actions · ' + title }).getByRole('button', { name: choice, exact: true }).click();
 }
 
 async function create(page: Page, kind: 'folder' | 'tag', name: string) {

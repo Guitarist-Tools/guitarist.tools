@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlankTabDocument, setFretAtCursor, updateMeasureMeta } from './tabBuilder';
 import { buildPlaybackBarOrder, copyStepsToClipboard } from './tabAuthoringOps';
 import {
+  KEY_SIGNATURES,
   detectChordNameFromNotes,
   pasteEffectsOnlyAtCursor,
   rippleDeleteBeat,
@@ -130,5 +131,89 @@ describe('tabGp8Ops', () => {
     bars = updateMeasureMeta(bars, 4, { roadmap: 'coda' });
 
     expect(buildPlaybackBarOrder(bars)).toEqual([0, 1, 2, 3, 1, 2, 4]);
+  });
+
+  it('keeps diatonic smartTransposeNotes monotonic across tonic and C boundaries for all keys', () => {
+    const doc = createBlankTabDocument('Keys', null, 120);
+    const cur = { barIndex: 0, stepInBar: 0, stringIndex: 0 }; // high E string (open MIDI 64)
+
+    // Classic regression: G major F#4 (66) +1 -> G4 (67), G4 (67) -1 -> F#4 (66), NEVER +-13 octave jump
+    let bars = setFretAtCursor(doc.bars, cur, 2, '1/4'); // E4 + 2 = F#4 (66)
+    const upInG = smartTransposeNotes(bars, cur, null, {
+      mode: 'diatonic',
+      amount: 1,
+      keySignature: 'G',
+    });
+    expect(upInG[0]!.columns[0]!.notes[0]!.midiNote).toBe(67);
+    expect(upInG[0]!.columns[0]!.notes[0]!.fret).toBe(3);
+
+    const downInG = smartTransposeNotes(upInG, cur, null, {
+      mode: 'diatonic',
+      amount: -1,
+      keySignature: 'G',
+    });
+    expect(downInG[0]!.columns[0]!.notes[0]!.midiNote).toBe(66);
+    expect(downInG[0]!.columns[0]!.notes[0]!.fret).toBe(2);
+
+    // Exhaustive parameterized verification across ALL key signatures (C, G, D, A, E, B, F, Bb, Eb, Ab)
+    for (const keyDef of KEY_SIGNATURES) {
+      const sortedPcs = [...keyDef.pcs].sort((a, b) => a - b);
+      for (const octave of [4, 5]) {
+        for (const pc of sortedPcs) {
+          const midi = octave * 12 + pc;
+          // Stay inside high-E string playable range so re-voicing doesn't clamp bounds
+          if (midi < 64 || midi > 79) continue;
+          const fret = midi - 64;
+          const baseBars = setFretAtCursor(doc.bars, cur, fret, '1/4');
+
+          const upOne = smartTransposeNotes(baseBars, cur, null, {
+            mode: 'diatonic',
+            amount: 1,
+            keySignature: keyDef.id,
+          });
+          const upMidi = upOne[0]!.columns[0]!.notes[0]!.midiNote;
+          expect(
+            upMidi - midi,
+            `${keyDef.id} midi=${midi} +1 shifted to ${upMidi}`,
+          ).toBeGreaterThanOrEqual(1);
+          expect(upMidi - midi).toBeLessThanOrEqual(2);
+
+          const backDown = smartTransposeNotes(upOne, cur, null, {
+            mode: 'diatonic',
+            amount: -1,
+            keySignature: keyDef.id,
+          });
+          expect(backDown[0]!.columns[0]!.notes[0]!.midiNote).toBe(midi);
+
+          // Multi-octave steps (+7 / -7) must stay strictly +-12 semitones
+          if (midi + 12 <= 88) {
+            const plusOctave = smartTransposeNotes(baseBars, cur, null, {
+              mode: 'diatonic',
+              amount: 7,
+              keySignature: keyDef.id,
+            });
+            expect(plusOctave[0]!.columns[0]!.notes[0]!.midiNote).toBe(midi + 12);
+
+            const minusOctave = smartTransposeNotes(plusOctave, cur, null, {
+              mode: 'diatonic',
+              amount: -7,
+              keySignature: keyDef.id,
+            });
+            expect(minusOctave[0]!.columns[0]!.notes[0]!.midiNote).toBe(midi);
+          }
+        }
+      }
+    }
+
+    // Chromatic non-diatonic F4 (MIDI 65) in G major snaps monotonically (+1 -> F#4, -1 -> E4)
+    bars = setFretAtCursor(doc.bars, cur, 1, '1/4'); // F4 (65)
+    expect(
+      smartTransposeNotes(bars, cur, null, { mode: 'diatonic', amount: 1, keySignature: 'G' })[0]!
+        .columns[0]!.notes[0]!.midiNote,
+    ).toBe(66);
+    expect(
+      smartTransposeNotes(bars, cur, null, { mode: 'diatonic', amount: -1, keySignature: 'G' })[0]!
+        .columns[0]!.notes[0]!.midiNote,
+    ).toBe(64);
   });
 });

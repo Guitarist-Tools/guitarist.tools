@@ -302,4 +302,139 @@ describe('PlayAlongAudioGraph', () => {
     graph.releaseRecordingBranch();
     graph.dispose();
   });
+
+  it('disposes AudioWorklet nodes (postMessage dispose, close port, disconnect) if graph.dispose() runs during pending init', async () => {
+    const song = createFakeAudioContext();
+    const mixOutputBus = song.ctx.createGain();
+
+    const makeDeferred = <T,>() => {
+      let resolve!: (val: T) => void;
+      const promise = new Promise<T>((r) => {
+        resolve = r;
+      });
+      return { promise, resolve };
+    };
+
+    const bridgeEntered = makeDeferred<void>();
+    const bridgeDeferred = makeDeferred<AudioWorkletNode>();
+    const bridgePort = {
+      onmessage: vi.fn() as ((ev: MessageEvent) => void) | null,
+      postMessage: vi.fn(),
+      close: vi.fn(),
+    };
+    const fakeBridgeNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: bridgePort,
+    } as unknown as AudioWorkletNode;
+
+    const nativeGraph = new PlayAlongAudioGraph({
+      ctx: song.ctx,
+      mixOutputBus,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 1.0,
+      backingGain: 1.0,
+      monitorGuitar: false,
+      syncCompensationMs: 90,
+      createNativeBridgeNode: () => {
+        bridgeEntered.resolve();
+        return bridgeDeferred.promise;
+      },
+    });
+
+    nativeGraph.enableNativeInput(2);
+    const prepPromise = nativeGraph.prepareRecordingStreamAsync();
+    await bridgeEntered.promise;
+    nativeGraph.dispose();
+    bridgeDeferred.resolve(fakeBridgeNode);
+
+    await expect(prepPromise).rejects.toThrow(/disposed before native bridge/i);
+    expect(bridgePort.postMessage).toHaveBeenCalledWith({ type: 'dispose' });
+    expect(bridgePort.onmessage).toBeNull();
+    expect(bridgePort.close).toHaveBeenCalledTimes(1);
+    expect(fakeBridgeNode.disconnect).toHaveBeenCalledTimes(1);
+
+    // Case 2: dispose() while createWavCaptureFactory is pending
+    const song2 = createFakeAudioContext();
+    const mixOutputBus2 = song2.ctx.createGain();
+    const wavEntered = makeDeferred<void>();
+    const wavDeferred = makeDeferred<AudioWorkletNode>();
+    const wavPort = {
+      onmessage: vi.fn() as ((ev: MessageEvent) => void) | null,
+      postMessage: vi.fn(),
+      close: vi.fn(),
+    };
+    const fakeWavNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: wavPort,
+    } as unknown as AudioWorkletNode;
+    const readyBridgeNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      port: { onmessage: null, postMessage: vi.fn(), close: vi.fn() },
+    } as unknown as AudioWorkletNode;
+
+    const wavGraph = new PlayAlongAudioGraph({
+      ctx: song2.ctx,
+      mixOutputBus: mixOutputBus2,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 1.0,
+      backingGain: 1.0,
+      monitorGuitar: false,
+      syncCompensationMs: 90,
+      createNativeBridgeNode: async () => readyBridgeNode,
+      createWavCaptureNode: () => {
+        wavEntered.resolve();
+        return wavDeferred.promise;
+      },
+    });
+
+    wavGraph.enableNativeInput(2);
+    const wavPromise = wavGraph.startWavCaptureAsync(() => {});
+    await wavEntered.promise;
+    wavGraph.dispose();
+    wavDeferred.resolve(fakeWavNode);
+
+    await expect(wavPromise).rejects.toThrow(/Recording graph closed before WAV capture/i);
+    expect(wavPort.postMessage).toHaveBeenCalledWith({ type: 'dispose' });
+    expect(wavPort.onmessage).toBeNull();
+    expect(wavPort.close).toHaveBeenCalledTimes(1);
+    expect(fakeWavNode.disconnect).toHaveBeenCalledTimes(1);
+
+    // Case 3: dispose() while onBranchReady() is pending skips creating WAV capture node altogether
+    const song3 = createFakeAudioContext();
+    const mixOutputBus3 = song3.ctx.createGain();
+    const createWavSpy = vi.fn(async () => fakeWavNode);
+    const branchReadyEntered = makeDeferred<void>();
+    const branchReadyDeferred = makeDeferred<void>();
+    const readyGraph = new PlayAlongAudioGraph({
+      ctx: song3.ctx,
+      mixOutputBus: mixOutputBus3,
+      guitarStream: null,
+      channelMode: 'ch1-2',
+      guitarGain: 1.0,
+      backingGain: 1.0,
+      monitorGuitar: false,
+      syncCompensationMs: 90,
+      createNativeBridgeNode: async () => readyBridgeNode,
+      createWavCaptureNode: createWavSpy,
+    });
+    readyGraph.enableNativeInput(2);
+    const readyPromise = readyGraph.startWavCaptureAsync(
+      () => {},
+      () => {
+        branchReadyEntered.resolve();
+        return branchReadyDeferred.promise;
+      },
+    );
+    await branchReadyEntered.promise;
+    readyGraph.dispose();
+    branchReadyDeferred.resolve();
+
+    await expect(readyPromise).rejects.toThrow(/Recording graph closed before WAV capture/i);
+    expect(createWavSpy).not.toHaveBeenCalled();
+  });
 });

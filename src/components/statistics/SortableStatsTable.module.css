@@ -38,7 +38,8 @@
     align-items: center;
     gap: 0.3rem;
     inline-size: 100%;
-    min-block-size: 2.2rem;
+    min-inline-size: var(--target-size);
+    min-block-size: max(2.2rem, var(--target-size));
     padding: var(--space-2) var(--space-4);
     border: 0;
     background: transparent;

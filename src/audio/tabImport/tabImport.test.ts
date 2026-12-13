@@ -1,11 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { generateTabPdf } from '../../domain/pdf/tabPdfGenerator';
 import { structuredBarsToTabBars } from '../../domain/tabModel';
 import { extractFileFromBcfs } from './gpxDecompressor';
 import { parseGpifXml, parseGuitarProFile } from './guitarProParser';
 import { parsePdfTabLocally } from './localPdfTabEngine';
 import { parseMusicXmlTab } from './musicXmlParser';
-import { parseTuningLineFromText } from './pdfXObjectExtractor';
+import {
+  extractEmbeddedPdfSystems,
+  extractPdfHeaderMeta,
+  parseTuningLineFromText,
+  rasterizePdfPagesToSystems,
+} from './pdfXObjectExtractor';
+import { extractVectorPdfTabs } from './vectorPdfTabExtractor';
 import { isMultiBarRest } from './rasterTabGeometry';
 import { classifyGlyphTensor, cropPatchToGlyphTensor } from './tinyGlyphCnn';
 import {
@@ -578,5 +585,213 @@ describe('Zero-Python Tiered Tab Importer (Tier 0 GP/MusicXML, Tier 1 Vector PDF
     expect(mxml.bars).toHaveLength(2);
     expect(mxml.bars[0]!.columns.flatMap((c) => c.notes)).toHaveLength(0);
     expect(mxml.bars[1]!.columns.flatMap((c) => c.notes)[0]!.midiNote).toBe(33);
+  });
+
+  describe('PDF lifecycle cleanup guards (AUD-MEM-002)', () => {
+    afterEach(() => {
+      vi.doUnmock('pdfjs-dist/legacy/build/pdf.mjs');
+      vi.doUnmock('pdfjs-dist');
+      vi.resetModules();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    });
+
+    it('destroys pdfjs loadingTask even when loadingTask.promise rejects', async () => {
+      const destroy = vi.fn().mockResolvedValue(undefined);
+      const fakePdfjs = {
+        OPS: {
+          constructPath: 91,
+          moveTo: 13,
+          lineTo: 14,
+          rectangle: 19,
+          transform: 12,
+          save: 10,
+          restore: 11,
+          paintImageXObject: 85,
+        },
+        GlobalWorkerOptions: { workerSrc: '' },
+        getDocument: vi.fn(() => ({
+          promise: Promise.reject(new Error('Corrupt PDF stream')),
+          destroy,
+        })),
+      };
+
+      vi.resetModules();
+      vi.doMock('pdfjs-dist/legacy/build/pdf.mjs', () => fakePdfjs);
+      vi.doMock('pdfjs-dist', () => fakePdfjs);
+      const { parsePdfTabLocally: parseWithMock } = await import('./localPdfTabEngine');
+
+      await expect(parseWithMock(new Uint8Array([0x25, 0x50, 0x44, 0x46]))).rejects.toThrow(
+        'Corrupt PDF stream',
+      );
+      expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('always runs page.cleanup() and clears resolvePdfObj timer on failure', async () => {
+      vi.useFakeTimers();
+      const headerCleanup = vi.fn();
+      const headerPdf = {
+        numPages: 1,
+        getPage: vi.fn().mockResolvedValue({
+          getTextContent: vi.fn().mockRejectedValue(new Error('bad text layer')),
+          cleanup: headerCleanup,
+        }),
+      } as unknown as PDFDocumentProxy;
+
+      expect(await extractPdfHeaderMeta(headerPdf)).toEqual({});
+      expect(headerCleanup).toHaveBeenCalledTimes(1);
+
+      const xobjCleanup = vi.fn();
+      const canvases: Array<{ width: number; height: number }> = [];
+      vi.stubGlobal('document', {
+        createElement: vi.fn(() => {
+          const canvas = {
+            width: 0,
+            height: 0,
+            getContext: vi.fn(() => null),
+          };
+          canvases.push(canvas);
+          return canvas;
+        }),
+      });
+
+      const xobjPdf = {
+        numPages: 1,
+        getPage: vi.fn().mockResolvedValue({
+          getOperatorList: vi.fn().mockResolvedValue({
+            fnArray: [85, 85],
+            argsArray: [['img_bitmap'], ['img_throw']],
+          }),
+          objs: {
+            has: (name: string) => name === 'img_bitmap',
+            get: (name: string, _cb?: (v: unknown) => void) => {
+              if (name === 'img_bitmap') {
+                return { width: 500, height: 120, bitmap: {} as ImageBitmap };
+              }
+              throw new Error('sync objs failure');
+            },
+          },
+          cleanup: xobjCleanup,
+        }),
+      } as unknown as PDFDocumentProxy;
+
+      const systems = await extractEmbeddedPdfSystems(xobjPdf, 85);
+      expect(systems).toEqual([]);
+      expect(xobjCleanup).toHaveBeenCalledTimes(1);
+      expect(canvases).toHaveLength(1);
+      expect(canvases[0]).toMatchObject({ width: 0, height: 0 });
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Also verify drawImage failure resets canvas 0x0 and runs page.cleanup()
+      const drawThrowCleanup = vi.fn();
+      const throwingCanvasList: Array<{ width: number; height: number }> = [];
+      vi.stubGlobal('document', {
+        createElement: vi.fn(() => {
+          const canvas = {
+            width: 0,
+            height: 0,
+            getContext: vi.fn(() => ({
+              drawImage: () => {
+                throw new Error('detached bitmap');
+              },
+            })),
+          };
+          throwingCanvasList.push(canvas);
+          return canvas;
+        }),
+      });
+      const drawThrowPdf = {
+        numPages: 1,
+        getPage: vi.fn().mockResolvedValue({
+          getOperatorList: vi.fn().mockResolvedValue({
+            fnArray: [85],
+            argsArray: [['img_bitmap']],
+          }),
+          objs: {
+            has: () => true,
+            get: () => ({ width: 500, height: 120, bitmap: {} as ImageBitmap }),
+          },
+          cleanup: drawThrowCleanup,
+        }),
+      } as unknown as PDFDocumentProxy;
+
+      await expect(extractEmbeddedPdfSystems(drawThrowPdf, 85)).rejects.toThrow('detached bitmap');
+      expect(drawThrowCleanup).toHaveBeenCalledTimes(1);
+      expect(throwingCanvasList[0]).toMatchObject({ width: 0, height: 0 });
+    });
+
+    it('always runs page.cleanup() and resets canvas to 0x0 on null 2D context or render failure', async () => {
+      const canvases: Array<{ width: number; height: number }> = [];
+      let nextCtx: Record<string, unknown> | null = null;
+      vi.stubGlobal('document', {
+        createElement: vi.fn(() => {
+          const canvas = {
+            width: 0,
+            height: 0,
+            getContext: vi.fn(() => nextCtx),
+          };
+          canvases.push(canvas);
+          return canvas;
+        }),
+      });
+
+      const nullCtxCleanup = vi.fn();
+      const nullCtxPdf = {
+        numPages: 1,
+        getPage: vi.fn().mockResolvedValue({
+          getViewport: () => ({ width: 400, height: 600 }),
+          render: vi.fn(),
+          cleanup: nullCtxCleanup,
+        }),
+      } as unknown as PDFDocumentProxy;
+
+      expect(await rasterizePdfPagesToSystems(nullCtxPdf)).toEqual([]);
+      expect(nullCtxCleanup).toHaveBeenCalledTimes(1);
+      expect(canvases[0]).toMatchObject({ width: 0, height: 0 });
+
+      nextCtx = {
+        fillStyle: '',
+        fillRect: vi.fn(),
+        getImageData: vi.fn(),
+      };
+      const renderFailCleanup = vi.fn();
+      const renderFailPdf = {
+        numPages: 1,
+        getPage: vi.fn().mockResolvedValue({
+          getViewport: () => ({ width: 400, height: 600 }),
+          render: vi.fn(() => ({ promise: Promise.reject(new Error('GPU render error')) })),
+          cleanup: renderFailCleanup,
+        }),
+      } as unknown as PDFDocumentProxy;
+
+      await expect(rasterizePdfPagesToSystems(renderFailPdf)).rejects.toThrow('GPU render error');
+      expect(renderFailCleanup).toHaveBeenCalledTimes(1);
+      expect(canvases[1]).toMatchObject({ width: 0, height: 0 });
+
+      // Vector PDF extractor also cleans up page even if operator list fails
+      const vectorFailCleanup = vi.fn();
+      const vectorFailPdf = {
+        numPages: 1,
+        getPage: vi.fn().mockResolvedValue({
+          getTextContent: vi.fn().mockResolvedValue({ items: [] }),
+          getOperatorList: vi.fn().mockRejectedValue(new Error('bad operator list')),
+          cleanup: vectorFailCleanup,
+        }),
+      } as unknown as PDFDocumentProxy;
+
+      await expect(
+        extractVectorPdfTabs(vectorFailPdf, {
+          constructPath: 91,
+          moveTo: 13,
+          lineTo: 14,
+          rectangle: 19,
+          transform: 12,
+          save: 10,
+          restore: 11,
+        }),
+      ).rejects.toThrow('bad operator list');
+      // Called once in extractPdfHeaderMeta and once in extractVectorPdfTabs
+      expect(vectorFailCleanup).toHaveBeenCalledTimes(2);
+    });
   });
 });

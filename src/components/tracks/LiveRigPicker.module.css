@@ -2,7 +2,7 @@
   .pickerDialog {
     block-size: min(
       34rem,
-      calc(82dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+      calc(82dvb - var(--safe-top) - var(--safe-bottom))
     );
   }
 

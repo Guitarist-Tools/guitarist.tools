@@ -337,7 +337,7 @@ export function LegatoTabSheet({
         );
       })}
 
-      <div className={styles.tabLegend} aria-label="Tablature legend">
+      <div className={styles.tabLegend} role="group" aria-label="Tablature legend">
         <span>
           <strong className="mono-tabular">⊓</strong> Pick once
         </span>

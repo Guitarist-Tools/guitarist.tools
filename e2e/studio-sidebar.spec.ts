@@ -10,7 +10,7 @@ test('collapsing the sidebar fits all 24 frets and survives navigation and reloa
   const nav = page.getByRole('navigation', { name: 'Primary' });
   await nav.getByRole('link', { name: 'Scale Explorer', exact: true }).click();
 
-  const board = page.getByRole('region', { name: /fretboard/i });
+  const board = page.getByRole('region', { name: /fretboard$/i });
   const fret24 = board.getByText('24', { exact: true });
   await expect(fret24).toBeAttached();
   const widthBefore = await board.evaluate((el) => el.clientWidth);

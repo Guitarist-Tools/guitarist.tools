@@ -259,12 +259,12 @@ function DesktopTrackExtractionStudio() {
         setSelectedJobId(created.id);
         setView('song');
       } catch (error) {
-        setUploadError(error instanceof Error ? error.message : 'Upload failed.');
+        setUploadError(error instanceof Error ? error.message : t('songs.uploadFailed'));
       } finally {
         setIsUploading(false);
       }
     },
-    [apiBaseUrl, updateJobs],
+    [apiBaseUrl, t, updateJobs],
   );
 
   const handleConfirmDelete = async () => {
@@ -282,7 +282,7 @@ function DesktopTrackExtractionStudio() {
         return current;
       });
     } catch (error) {
-      setUploadError(error instanceof Error ? error.message : 'Failed to delete extracted track.');
+      setUploadError(error instanceof Error ? error.message : t('songs.deleteFailed'));
     }
   };
 
@@ -343,7 +343,7 @@ function DesktopTrackExtractionStudio() {
       artworkChange: TrackArtworkChange,
     ) => {
       if (!apiBaseUrl) {
-        throw new Error('Track Extraction engine is offline.');
+        throw new Error(t('songs.engineOfflineError'));
       }
       let latest = await updateTrackJobMetadata(apiBaseUrl, jobId, patch);
       updateJobs((prev) => upsertJob(prev, latest));
@@ -356,13 +356,13 @@ function DesktopTrackExtractionStudio() {
           updateJobs((prev) => upsertJob(prev, latest));
         }
       } catch (err) {
-        const detail = err instanceof Error ? err.message : 'Artwork update failed.';
-        throw new Error(`Song details were saved, but updating cover artwork failed: ${detail}`, {
+        const detail = err instanceof Error ? err.message : t('songs.artworkUpdateFallback');
+        throw new Error(t('songs.artworkSavePartialError', { detail }), {
           cause: err,
         });
       }
     },
-    [apiBaseUrl, updateJobs],
+    [apiBaseUrl, t, updateJobs],
   );
 
   const hasAudioDecoder = Boolean(engineStatus?.nativeDecoderReady || engineStatus?.ffmpegReady);
@@ -453,7 +453,7 @@ function DesktopTrackExtractionStudio() {
             disabled={booting}
             onClick={() => void handleUpgradeBeatTracker()}
           >
-            {booting ? t('jam.installing') : 'Install Beat This!'}
+            {booting ? t('jam.installing') : t('songs.installBeatThis')}
           </Button>
         </div>
       )}

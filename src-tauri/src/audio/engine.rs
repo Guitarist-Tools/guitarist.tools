@@ -25,6 +25,41 @@ pub use rig_core::device_catalog::AudioDeviceCatalog as AudioDeviceList;
 /// Number of `cpal` stream errors (e.g. ALSA XRUNs) on a single running stream before
 /// automatically stepping up to the next safer buffer size.
 const STREAM_ERROR_RECOVERY_THRESHOLD: u32 = 6;
+const DIAG_CHUNK_FRAMES: usize = 256;
+const DIAG_CHUNK_POOL_SIZE: usize = 32;
+
+#[derive(Clone)]
+struct DiagBufferPool {
+    tx: Sender<Vec<[f32; 4]>>,
+    rx: Receiver<Vec<[f32; 4]>>,
+}
+
+impl DiagBufferPool {
+    fn new() -> Self {
+        let (tx, rx) = bounded::<Vec<[f32; 4]>>(DIAG_CHUNK_POOL_SIZE);
+        for _ in 0..DIAG_CHUNK_POOL_SIZE {
+            let _ = tx.try_send(Vec::with_capacity(DIAG_CHUNK_FRAMES));
+        }
+        Self { tx, rx }
+    }
+}
+
+struct SynchronizedStreams {
+    input: Stream,
+    output: Stream,
+    effective_frames: u32,
+    rx: Receiver<AudioEvent>,
+    rig_tx: ExternalRigCommandTx,
+    diag_recycle_tx: Sender<Vec<[f32; 4]>>,
+}
+
+struct InputStreamDeps {
+    params: Arc<SharedParams>,
+    tx: Sender<AudioEvent>,
+    monitor_ring: Arc<SampleRing>,
+    live_rig: Arc<LiveRigEngine>,
+    diag_pool: DiagBufferPool,
+}
 use crate::audio::diagnostics::{
     DetectorTracePoint, DiagnosticRecorder, RhythmDiagnosticConfig, RhythmDiagnosticSummary,
 };
@@ -37,7 +72,7 @@ use crate::audio::hal::{
     HalLatencyReport, device_nominal_sample_rate, native_driver_name, query_hal_latency,
 };
 use crate::audio::loopback::LoopbackTestResult;
-use crate::audio::pitch::{NativePitchEvent, detect_pitch_with_min_freq};
+use crate::audio::pitch::{NativePitchEvent, YinScratch, detect_pitch_with_min_freq_scratch};
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -948,7 +983,7 @@ fn open_streams(
 
     params.apply_start_config(&cfg);
 
-    let (input_stream, output_stream, buffer_frames, rx, rig_tx) = open_synchronized_stream_pair(
+    let streams = open_synchronized_stream_pair(
         &input_device,
         &output_device,
         &in_spec.config,
@@ -960,6 +995,12 @@ fn open_streams(
         params,
         live_rig,
     )?;
+    let input_stream = streams.input;
+    let output_stream = streams.output;
+    let buffer_frames = streams.effective_frames;
+    let rx = streams.rx;
+    let rig_tx = streams.rig_tx;
+    let diag_recycle_tx = streams.diag_recycle_tx;
 
     let hal = query_hal_latency(
         &in_name,
@@ -1008,6 +1049,7 @@ fn open_streams(
     spawn_event_dispatcher(
         app,
         rx,
+        diag_recycle_tx,
         Arc::clone(&stop_dispatcher),
         Arc::clone(loopback),
         Arc::clone(diagnostics),
@@ -1054,16 +1096,7 @@ fn open_synchronized_stream_pair(
     initial_frames: u32,
     params: &Arc<SharedParams>,
     live_rig: &Arc<LiveRigEngine>,
-) -> Result<
-    (
-        Stream,
-        Stream,
-        u32,
-        Receiver<AudioEvent>,
-        ExternalRigCommandTx,
-    ),
-    String,
-> {
+) -> Result<SynchronizedStreams, String> {
     let candidates = buffer_fallback_candidates(initial_buf_size, initial_frames);
     let mut last_err = String::from("Failed to open audio streams.");
 
@@ -1079,15 +1112,20 @@ fn open_synchronized_stream_pair(
         let (tx, rx): (Sender<AudioEvent>, Receiver<AudioEvent>) = bounded(2048);
         let monitor_ring = SampleRing::new((effective_frames as usize).max(128) * 16);
         let (external_rig, rig_tx) = live_rig.create_external_processor(out_cfg.sample_rate);
+        let diag_pool = DiagBufferPool::new();
+        let diag_recycle_tx = diag_pool.tx.clone();
 
         let input_stream = match build_input_stream_for_format(
             input_device,
             &in_cfg,
             in_format,
-            Arc::clone(params),
-            tx.clone(),
-            Arc::clone(&monitor_ring),
-            Arc::clone(live_rig),
+            InputStreamDeps {
+                params: Arc::clone(params),
+                tx: tx.clone(),
+                monitor_ring: Arc::clone(&monitor_ring),
+                live_rig: Arc::clone(live_rig),
+                diag_pool,
+            },
         ) {
             Ok(s) => s,
             Err(err) => {
@@ -1125,7 +1163,14 @@ fn open_synchronized_stream_pair(
             last_err = msg;
             continue;
         }
-        return Ok((input_stream, output_stream, effective_frames, rx, rig_tx));
+        return Ok(SynchronizedStreams {
+            input: input_stream,
+            output: output_stream,
+            effective_frames,
+            rx,
+            rig_tx,
+            diag_recycle_tx,
+        });
     }
 
     Err(last_err)
@@ -1135,24 +1180,13 @@ fn build_input_stream_for_format(
     device: &cpal::Device,
     config: &StreamConfig,
     sample_format: SampleFormat,
-    params: Arc<SharedParams>,
-    tx: Sender<AudioEvent>,
-    monitor_ring: Arc<SampleRing>,
-    live_rig: Arc<LiveRigEngine>,
+    deps: InputStreamDeps,
 ) -> Result<Stream, String> {
     match sample_format {
-        SampleFormat::F32 => {
-            build_input_stream_typed::<f32>(device, config, params, tx, monitor_ring, live_rig)
-        }
-        SampleFormat::I32 => {
-            build_input_stream_typed::<i32>(device, config, params, tx, monitor_ring, live_rig)
-        }
-        SampleFormat::I16 => {
-            build_input_stream_typed::<i16>(device, config, params, tx, monitor_ring, live_rig)
-        }
-        SampleFormat::U16 => {
-            build_input_stream_typed::<u16>(device, config, params, tx, monitor_ring, live_rig)
-        }
+        SampleFormat::F32 => build_input_stream_typed::<f32>(device, config, deps),
+        SampleFormat::I32 => build_input_stream_typed::<i32>(device, config, deps),
+        SampleFormat::I16 => build_input_stream_typed::<i16>(device, config, deps),
+        SampleFormat::U16 => build_input_stream_typed::<u16>(device, config, deps),
         other => Err(format!("Unsupported input sample format: {other:?}")),
     }
 }
@@ -1212,6 +1246,39 @@ fn build_output_stream_for_format(
     }
 }
 
+fn push_diag_audio_frame(
+    diag_audio_buf: &mut Option<Vec<[f32; 4]>>,
+    diag_recycle_rx: &Receiver<Vec<[f32; 4]>>,
+    diag_recycle_tx: &Sender<Vec<[f32; 4]>>,
+    tx: &Sender<AudioEvent>,
+    frame: [f32; 4],
+) {
+    if diag_audio_buf.is_none() {
+        *diag_audio_buf = diag_recycle_rx.try_recv().ok();
+    }
+    let Some(buf) = diag_audio_buf.as_mut() else {
+        return;
+    };
+    buf.push(frame);
+    if buf.len() < DIAG_CHUNK_FRAMES {
+        return;
+    }
+    let Some(chunk) = diag_audio_buf.take() else {
+        return;
+    };
+    *diag_audio_buf = diag_recycle_rx.try_recv().ok();
+    if let Err(err) = tx.try_send(AudioEvent::DiagAudio(chunk))
+        && let AudioEvent::DiagAudio(mut returned) = err.into_inner()
+    {
+        returned.clear();
+        if diag_audio_buf.is_none() {
+            *diag_audio_buf = Some(returned);
+        } else {
+            let _ = diag_recycle_tx.try_send(returned);
+        }
+    }
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "Real-time audio input callback keeps onset, pitch, rig feed, and diagnostics state together to avoid extra indirection"
@@ -1219,15 +1286,18 @@ fn build_output_stream_for_format(
 fn build_input_stream_typed<T>(
     device: &cpal::Device,
     config: &StreamConfig,
-    params: Arc<SharedParams>,
-    tx: Sender<AudioEvent>,
-    monitor_ring: Arc<SampleRing>,
-    live_rig: Arc<LiveRigEngine>,
+    deps: InputStreamDeps,
 ) -> Result<Stream, String>
 where
     T: cpal::SizedSample,
     f32: cpal::FromSample<T>,
 {
+    let params = deps.params;
+    let tx = deps.tx;
+    let monitor_ring = deps.monitor_ring;
+    let live_rig = deps.live_rig;
+    let diag_recycle_tx = deps.diag_pool.tx;
+    let diag_recycle_rx = deps.diag_pool.rx;
     let channels = config.channels.max(1) as usize;
     let sr = f64::from(config.sample_rate.max(8000));
     let mut detector = OnsetDetector::new(sr);
@@ -1264,10 +1334,12 @@ where
         let mut last_had_pitch = false;
         let mut last_sent_sig: Option<(i32, i32)> = None;
         let mut hops_since_emit: u8 = 0;
+        let mut yin_scratch = YinScratch::for_window(max_pitch_win, sr, 20.0);
         while let Ok(mut buf) = pitch_rx.recv() {
             let min_freq_hz =
                 f64::from(worker_params.min_pitch_deci_hz.load(Ordering::Relaxed)) / 10.0;
-            let detected = detect_pitch_with_min_freq(&buf, sr, 0.0025, min_freq_hz);
+            let detected =
+                detect_pitch_with_min_freq_scratch(&buf, sr, 0.0025, min_freq_hz, &mut yin_scratch);
             match detected {
                 Some(ref pitch) => {
                     let sig = (pitch.midi_note, (pitch.cents * 10.0).round() as i32);
@@ -1296,7 +1368,7 @@ where
     let err_tx = tx.clone();
 
     let mut frame_f32 = vec![0.0_f32; channels];
-    let mut diag_audio_buf: Vec<[f32; 4]> = Vec::with_capacity(256);
+    let mut diag_audio_buf: Option<Vec<[f32; 4]>> = diag_recycle_rx.try_recv().ok();
     let mut diag_trace_acc: u32 = 0;
     let mut diag_sel_peak: f32 = 0.0;
     let mut diag_ch_peaks = [0.0_f32; 4];
@@ -1445,12 +1517,13 @@ where
                         let c1 = frame_f32.get(1).copied().unwrap_or(0.0);
                         let c2 = frame_f32.get(2).copied().unwrap_or(0.0);
                         let c3 = frame_f32.get(3).copied().unwrap_or(0.0);
-                        diag_audio_buf.push([c0, c1, c2, c3]);
-                        if diag_audio_buf.len() >= 256 {
-                            let chunk =
-                                std::mem::replace(&mut diag_audio_buf, Vec::with_capacity(256));
-                            let _ = tx.try_send(AudioEvent::DiagAudio(chunk));
-                        }
+                        push_diag_audio_frame(
+                            &mut diag_audio_buf,
+                            &diag_recycle_rx,
+                            &diag_recycle_tx,
+                            &tx,
+                            [c0, c1, c2, c3],
+                        );
                         if abs_s > diag_sel_peak {
                             diag_sel_peak = abs_s;
                         }
@@ -1477,8 +1550,10 @@ where
                             diag_ch_peaks = [0.0; 4];
                             diag_max_fast = 0.0;
                         }
-                    } else if !diag_audio_buf.is_empty() {
-                        diag_audio_buf.clear();
+                    } else if let Some(ref mut buf) = diag_audio_buf
+                        && !buf.is_empty()
+                    {
+                        buf.clear();
                         diag_trace_acc = 0;
                         diag_sel_peak = 0.0;
                         diag_ch_peaks = [0.0; 4];
@@ -1742,9 +1817,14 @@ where
         .map_err(|e| format!("Failed to open output stream: {e}"))
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Forwards app handle, event receiver, diagnostics recycle sender, stop flag, shared state, and recovery channel"
+)]
 fn spawn_event_dispatcher(
     app: AppHandle,
     rx: Receiver<AudioEvent>,
+    diag_recycle_tx: Sender<Vec<[f32; 4]>>,
     stop_flag: Arc<AtomicBool>,
     loopback: Arc<Mutex<LoopbackState>>,
     diagnostics: Arc<Mutex<DiagnosticRecorder>>,
@@ -1784,10 +1864,12 @@ fn spawn_event_dispatcher(
                         lb.arrivals.push(t);
                     }
                 }
-                Ok(AudioEvent::DiagAudio(chunk)) => {
+                Ok(AudioEvent::DiagAudio(mut chunk)) => {
                     if let Ok(mut rec) = diagnostics.lock() {
                         rec.push_audio_chunk(&chunk);
                     }
+                    chunk.clear();
+                    let _ = diag_recycle_tx.try_send(chunk);
                 }
                 Ok(AudioEvent::DiagTrace(point)) => {
                     if let Ok(mut rec) = diagnostics.lock() {
@@ -1890,5 +1972,71 @@ mod tests {
             classify_stream_error(cpal::ErrorKind::RealtimeDenied, "rt", true),
             None
         );
+    }
+
+    #[test]
+    fn diag_audio_pool_recycles_chunks_without_reallocation_or_backpressure_drops() {
+        use std::collections::HashSet;
+
+        let pool = DiagBufferPool::new();
+        let mut initial_ptrs = HashSet::new();
+        let mut drained = Vec::new();
+        while let Ok(buf) = pool.rx.try_recv() {
+            assert_eq!(buf.capacity(), DIAG_CHUNK_FRAMES);
+            initial_ptrs.insert(buf.as_ptr() as usize);
+            drained.push(buf);
+        }
+        assert_eq!(initial_ptrs.len(), DIAG_CHUNK_POOL_SIZE);
+        for buf in drained {
+            pool.tx.try_send(buf).expect("refill diag pool");
+        }
+
+        let (tx, rx) = bounded::<AudioEvent>(4);
+        let mut active_buf = pool.rx.try_recv().ok();
+
+        // Emit more chunks than `tx` capacity (4) while dispatcher consumes & recycles.
+        for cycle in 0..40 {
+            for s in 0..DIAG_CHUNK_FRAMES {
+                let v = (cycle * DIAG_CHUNK_FRAMES + s) as f32;
+                push_diag_audio_frame(&mut active_buf, &pool.rx, &pool.tx, &tx, [v, 0.0, 0.0, 0.0]);
+            }
+            while let Ok(AudioEvent::DiagAudio(mut chunk)) = rx.try_recv() {
+                assert_eq!(chunk.len(), DIAG_CHUNK_FRAMES);
+                assert_eq!(chunk.capacity(), DIAG_CHUNK_FRAMES);
+                assert!(
+                    initial_ptrs.contains(&(chunk.as_ptr() as usize)),
+                    "diag chunk allocated outside preallocated pool"
+                );
+                chunk.clear();
+                pool.tx.try_send(chunk).expect("recycle diag chunk");
+            }
+        }
+
+        // Fill `tx` completely without draining to test backpressure recovery.
+        for _ in 0..8 {
+            for _ in 0..DIAG_CHUNK_FRAMES {
+                push_diag_audio_frame(
+                    &mut active_buf,
+                    &pool.rx,
+                    &pool.tx,
+                    &tx,
+                    [0.5, 0.0, 0.0, 0.0],
+                );
+            }
+        }
+        while let Ok(AudioEvent::DiagAudio(mut chunk)) = rx.try_recv() {
+            chunk.clear();
+            pool.tx.try_send(chunk).expect("recycle after backpressure");
+        }
+        if let Some(mut buf) = active_buf.take() {
+            buf.clear();
+            pool.tx.try_send(buf).expect("return active buf");
+        }
+        let mut count = 0usize;
+        while let Ok(buf) = pool.rx.try_recv() {
+            assert!(initial_ptrs.contains(&(buf.as_ptr() as usize)));
+            count += 1;
+        }
+        assert_eq!(count, DIAG_CHUNK_POOL_SIZE);
     }
 }

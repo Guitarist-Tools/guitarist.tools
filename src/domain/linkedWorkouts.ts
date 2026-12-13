@@ -123,7 +123,7 @@ export function getBuilderPresets(
   const composed = getStudies(studies, mode, t).filter(({ id }) => !hidden.has(id)).map((study) => ({
     id: study.id,
     label: study.title,
-    subtitle: [study.category, `${study.bpm} BPM`].filter(Boolean).join(' · '),
+    subtitle: `${study.bpm} BPM`,
     defaultDurationMin: WIDGET_META_MAP.study.defaultDurationMin,
     study,
   }));

@@ -1,9 +1,9 @@
 import type { VirtualSystemRowMetrics } from '../../domain/tabSheetVirtualization';
 
 export const EDITOR_STUDY_ROW_PX = 28;
-export const EDITOR_VIRTUAL_OVERSCAN_ABOVE = 4;
-export const EDITOR_VIRTUAL_OVERSCAN_BELOW = 6;
-export const EDITOR_VIRTUAL_MIN_MARGIN_SYSTEMS = 2;
+export const EDITOR_VIRTUAL_OVERSCAN_ABOVE = 2;
+export const EDITOR_VIRTUAL_OVERSCAN_BELOW = 2;
+export const EDITOR_VIRTUAL_MIN_MARGIN_SYSTEMS = 1;
 
 /**
  * Only primary mouse/pen presses initiate cell range-drag selection; touch gestures are left

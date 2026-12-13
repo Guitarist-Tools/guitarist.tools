@@ -842,13 +842,31 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       ) {
         return;
       }
-      const next = computeVirtualSystemWindow({
+      const playBar = lastPlayPosRef.current?.bar;
+      const playSysIdx =
+        playBar !== undefined ? (barToSystemIdxRef.current.get(playBar) ?? -1) : -1;
+      const baseNext = computeVirtualSystemWindow({
         layout,
         scrollTop,
         viewportHeight,
         overscanAbove: VIRTUAL_OVERSCAN_ABOVE,
         overscanBelow: VIRTUAL_OVERSCAN_BELOW,
       });
+      // Pin the active/paused playhead system only when it is near the viewport so brief
+      // sticky-header or focus scrolls don't unmount the bar just paused on, while scrolling
+      // far away stays strictly bounded.
+      const MAX_PIN_PLAY_DISTANCE_SYSTEMS = 3;
+      const nearPlayPin =
+        playSysIdx >= 0 &&
+        (isPlayingRef.current || playSysIdx > 0) &&
+        playSysIdx >= baseNext.startIdx - MAX_PIN_PLAY_DISTANCE_SYSTEMS &&
+        playSysIdx <= baseNext.endIdx + MAX_PIN_PLAY_DISTANCE_SYSTEMS;
+      const next = nearPlayPin
+        ? {
+            startIdx: Math.min(baseNext.startIdx, playSysIdx),
+            endIdx: Math.max(baseNext.endIdx, playSysIdx),
+          }
+        : baseNext;
       setVirtualRange((prev) =>
         prev.startIdx === next.startIdx && prev.endIdx === next.endIdx
           ? prev

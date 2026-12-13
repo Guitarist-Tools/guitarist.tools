@@ -3,26 +3,31 @@ import styles from './ExerciseMonitorControl.module.css';
 
 export interface ExerciseMonitorControlProps {
   readonly enabled: boolean;
-  readonly gain: number;
+  readonly gain?: number;
   readonly onToggle: (nextEnabled: boolean) => void;
-  readonly onChangeGain: (nextGain: number) => void;
+  readonly onChangeGain?: (nextGain: number) => void;
+  readonly showGainSlider?: boolean;
+  readonly className?: string;
 }
 
 /**
- * Compact 1-tap guitar headphone monitor toggle + gain slider for USB audio interfaces
- * without hardware direct monitoring (e.g. IK Multimedia iRig USB).
+ * Compact 1-tap guitar headphone monitor toggle (with optional gain slider) for USB audio
+ * interfaces without hardware direct monitoring (e.g. IK Multimedia iRig USB).
  */
 export function ExerciseMonitorControl({
   enabled,
-  gain,
+  gain = 1,
   onToggle,
   onChangeGain,
+  showGainSlider = true,
+  className,
 }: ExerciseMonitorControlProps) {
   const { t } = useI18n();
+  const hasGainControl = showGainSlider && Boolean(onChangeGain);
   const gainPct = Math.round(gain * 100);
 
   return (
-    <div className={styles.wrap}>
+    <div className={className ? `${styles.wrap} ${className}` : styles.wrap}>
       <button
         type="button"
         className={`${styles.toggleBtn} ${enabled ? styles.toggleBtnOn : ''}`}
@@ -35,11 +40,13 @@ export function ExerciseMonitorControl({
         </span>
         <span>{t(enabled ? 'monitor.on' : 'monitor.off')}</span>
         <span className="sr-only">
-          {enabled ? t('monitor.activeSr', { pct: gainPct }) : t('monitor.inactiveSr')}
+          {enabled && hasGainControl
+            ? t('monitor.activeSr', { pct: gainPct })
+            : t('monitor.inactiveSr')}
         </span>
       </button>
 
-      {enabled && (
+      {enabled && hasGainControl && onChangeGain && (
         <label className={styles.gainWrap}>
           <span className="sr-only">{t('monitor.levelSr')}</span>
           <input

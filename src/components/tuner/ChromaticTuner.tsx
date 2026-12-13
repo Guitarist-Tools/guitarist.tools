@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { getSharedAudioContext } from '../../audio/audioContext';
 import { playTunerReferenceTone } from '../../audio/bassSynth';
+import {
+  isTauriRuntime,
+  loadNativeAudioPrefs,
+  subscribeNativeAudioPrefs,
+} from '../../audio/nativeRhythmBridge';
 import { NOTES } from '../../domain/music';
 import { formatTuningShortName, getTuningStringsLowToHigh } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
@@ -31,11 +36,25 @@ export function ChromaticTuner() {
   const tuningName = formatTuningShortName(tuning);
   const [isEnabled, setIsEnabled] = useState(false);
   const pitch = useLivePitch(isEnabled);
+  const [idleMonitorEnabled, setIdleMonitorEnabled] = useState<boolean>(() =>
+    isTauriRuntime() ? loadNativeAudioPrefs().monitorEnabled : false,
+  );
   const [rawSmoothed, setSmoothed] = useState(IDLE_SMOOTHED);
   const latestPitchRef = useRef<LivePitchSample | null>(null);
   const wakeSmoothingLoopRef = useRef<(() => void) | null>(null);
   const isConnected = pitch.isListening;
   const smoothed = isConnected ? rawSmoothed : IDLE_SMOOTHED;
+  const showMonitorToggle = isTauriRuntime() || (isConnected && pitch.canMonitor);
+  const monitorEnabled = isConnected ? pitch.monitorEnabled : idleMonitorEnabled;
+  const showInputControls =
+    pitch.devices.length > 1 || (isConnected && pitch.channelOptions.length > 0);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    return subscribeNativeAudioPrefs((prefs) => {
+      setIdleMonitorEnabled(prefs.monitorEnabled);
+    });
+  }, []);
 
   useEffect(() => {
     const nextSample =
@@ -165,7 +184,7 @@ export function ChromaticTuner() {
   return (
     <Card className={styles.tunerCard}>
       <div className={styles.topRow}>
-        <div>
+        <div className={styles.headerMeta}>
           <h2 className={styles.title}>{t('tuner.title')}</h2>
           <p className={styles.subtitle}>
             {tuningName} ({openLabelsSummary}) · A4 = 440 Hz
@@ -173,43 +192,19 @@ export function ChromaticTuner() {
         </div>
 
         <div className={styles.connControls}>
-          {pitch.devices.length > 1 && (
-            <select
-              className={styles.deviceSelect}
-              value={pitch.selectedDeviceId}
-              onChange={(e) => pitch.selectDevice(e.target.value)}
-              aria-label="Audio input device"
-            >
-              {pitch.devices.map((d, i) => (
-                <option key={d.id || i} value={d.id}>
-                  {d.label || `Audio Input ${i + 1}`}
-                </option>
-              ))}
-            </select>
-          )}
-          {isConnected && pitch.channelOptions.length > 0 && (
-            <select
-              className={styles.deviceSelect}
-              value={pitch.channelMode}
-              onChange={(e) => pitch.setChannelMode(e.target.value)}
-              aria-label="Audio input channel"
-            >
-              {pitch.channelOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          )}
-          {isConnected && pitch.canMonitor && (
+          {showMonitorToggle && (
             <ExerciseMonitorControl
-              enabled={pitch.monitorEnabled}
-              gain={pitch.monitorGain}
-              onToggle={pitch.setMonitorEnabled}
-              onChangeGain={pitch.setMonitorGain}
+              className={styles.monitorControl}
+              enabled={monitorEnabled}
+              showGainSlider={false}
+              onToggle={(nextEnabled) => {
+                setIdleMonitorEnabled(nextEnabled);
+                pitch.setMonitorEnabled(nextEnabled);
+              }}
             />
           )}
           <Button
+            className={styles.powerBtn}
             variant={isConnected ? 'secondary' : 'primary'}
             icon={isConnected ? 'mic_off' : 'mic'}
             onClick={() => {
@@ -285,7 +280,41 @@ export function ChromaticTuner() {
             );
           })}
         </div>
+
       </div>
+
+      {showInputControls && (
+        <div className={styles.inputControls}>
+          {pitch.devices.length > 1 && (
+            <select
+              className={styles.deviceSelect}
+              value={pitch.selectedDeviceId}
+              onChange={(e) => pitch.selectDevice(e.target.value)}
+              aria-label="Audio input device"
+            >
+              {pitch.devices.map((d, i) => (
+                <option key={d.id || i} value={d.id}>
+                  {d.label || `Audio Input ${i + 1}`}
+                </option>
+              ))}
+            </select>
+          )}
+          {isConnected && pitch.channelOptions.length > 0 && (
+            <select
+              className={styles.deviceSelect}
+              value={pitch.channelMode}
+              onChange={(e) => pitch.setChannelMode(e.target.value)}
+              aria-label="Audio input channel"
+            >
+              {pitch.channelOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
     </Card>
   );
 }

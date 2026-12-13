@@ -42,8 +42,14 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
     setOpenTab((prev) => (prev === tab ? null : tab));
   };
 
-  const handleDrawerKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Escape') return;
+  const handleSurfaceKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (
+      (e.target instanceof Element && e.target.closest('[popover]:popover-open')) ||
+      e.currentTarget.querySelector('[popover]:popover-open')
+    ) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     setOpenTab(null);
@@ -76,136 +82,139 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
       data-mobile-tab-toolbar="true"
       className={`${styles.mobileToolbarHost} ${isStuck ? styles.mobileToolbarHostStuck : ''}`}
     >
-      <div className={styles.mobileToolbarSurface}>
+      <div
+        className={styles.mobileToolbarSurface}
+        onKeyDown={openTab !== null ? handleSurfaceKeyDown : undefined}
+      >
         <div
           role="toolbar"
-          aria-label="Tab builder controls"
+          aria-label={t('tabStrip.builderControlsAria')}
           aria-controls={props.canvasId}
           className={styles.mobileEssentialRow}
         >
-        <button
-          type="button"
-          className={`${styles.tbBtn} ${styles.tbBtnPrimary} ${styles.mobilePlayBtn}`}
-          onClick={props.onTogglePlay}
-        >
-          <span
-            className={`material-symbols-outlined ${styles.mobileIconFill}`}
-            aria-hidden="true"
+          <button
+            type="button"
+            className={`${styles.tbBtn} ${styles.tbBtnPrimary} ${styles.mobilePlayBtn}`}
+            onClick={props.onTogglePlay}
           >
-            {props.isPlaying ? 'pause' : 'play_arrow'}
-          </span>
-          <span>{props.isPlaying ? t('common.pause') : t('common.play')}</span>
-        </button>
+            <span
+              className={`material-symbols-outlined ${styles.mobileIconFill}`}
+              aria-hidden="true"
+            >
+              {props.isPlaying ? 'pause' : 'play_arrow'}
+            </span>
+            <span>{props.isPlaying ? t('common.pause') : t('common.play')}</span>
+          </button>
 
-        <button
-          type="button"
-          className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
-          aria-disabled={!props.canStop}
-          aria-label={t('common.stop')}
-          onClick={() => props.canStop && props.onStop()}
-        >
-          <span
-            className={`material-symbols-outlined ${styles.mobileIconFill}`}
-            aria-hidden="true"
+          <button
+            type="button"
+            className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
+            aria-disabled={!props.canStop}
+            aria-label={t('common.stop')}
+            onClick={() => props.canStop && props.onStop()}
           >
-            stop
-          </span>
-        </button>
+            <span
+              className={`material-symbols-outlined ${styles.mobileIconFill}`}
+              aria-hidden="true"
+            >
+              stop
+            </span>
+          </button>
 
-        <button
-          type="button"
-          className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
-          aria-pressed={props.loopEnabled}
-          aria-label={t('common.loop')}
-          onClick={props.onToggleLoop}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            repeat
-          </span>
-        </button>
-
-        <button
-          ref={speedBtnRef}
-          type="button"
-          className={`${styles.tbBtn} ${styles.tbMono} ${styles.mobileCompactPill}`}
-          aria-expanded={openTab === 'playback'}
-          aria-pressed={openTab === 'playback' || isSpeedModified || props.metronome.enabled}
-          aria-label={`${t('common.speed')} ${speedPct}%`}
-          onClick={() => toggleTab('playback')}
-        >
-          <span>{speedPct}%</span>
-        </button>
-
-        <button
-          ref={controlsBtnRef}
-          type="button"
-          className={`${styles.tbBtn} ${styles.mobileExpandBtn}`}
-          aria-expanded={openTab !== null}
-          aria-pressed={openTab !== null}
-          onClick={() => {
-            openedFromSpeedRef.current = false;
-            setOpenTab((prev) => (prev === null ? 'edit' : null));
-          }}
-        >
-          <span className="material-symbols-outlined" aria-hidden="true">
-            {openTab !== null ? 'expand_less' : 'tune'}
-          </span>
-          <span>{openTab !== null ? t('tabStrip.hideBtn') : t('tabStrip.controlsBtn')}</span>
-        </button>
-      </div>
-
-      {openTab !== null && (
-        <div className={styles.mobileDrawer} onKeyDown={handleDrawerKeyDown}>
-          <div
-            className={styles.mobileDrawerTabs}
-            role="tablist"
-            aria-label="Tab control sections"
-            onKeyDown={handleTabListKeyDown}
+          <button
+            type="button"
+            className={`${styles.tbBtn} ${styles.mobileIconBtn}`}
+            aria-pressed={props.loopEnabled}
+            aria-label={t('common.loop')}
+            onClick={props.onToggleLoop}
           >
-            {DRAWER_TABS.map((tab) => {
-              const isSelected = openTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  ref={(el) => {
-                    tabRefs.current[tab.id] = el;
-                  }}
-                  id={`${tabsBaseId}-tab-${tab.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  aria-controls={`${tabsBaseId}-panel-${tab.id}`}
-                  tabIndex={isSelected ? 0 : -1}
-                  className={`${styles.mobileDrawerTab} ${isSelected ? styles.mobileDrawerTabActive : ''}`}
-                  onClick={() => setOpenTab(tab.id)}
-                >
-                  <span className="material-symbols-outlined" aria-hidden="true">
-                    {tab.icon}
-                  </span>
-                  <span>{t(tab.labelKey)}</span>
-                </button>
-              );
-            })}
-          </div>
+            <span className="material-symbols-outlined" aria-hidden="true">
+              repeat
+            </span>
+          </button>
 
-          <div
-            id={`${tabsBaseId}-panel-${openTab}`}
-            role="tabpanel"
-            aria-labelledby={`${tabsBaseId}-tab-${openTab}`}
-            className={styles.mobileDrawerBody}
+          <button
+            ref={speedBtnRef}
+            type="button"
+            className={`${styles.tbBtn} ${styles.tbMono} ${styles.mobileCompactPill}`}
+            aria-expanded={openTab === 'playback'}
+            aria-pressed={openTab === 'playback' || isSpeedModified || props.metronome.enabled}
+            aria-label={`${t('common.speed')} ${speedPct}%`}
+            onClick={() => toggleTab('playback')}
           >
-            {openTab === 'playback' && (
-              <MobileTabPlaybackPanel
-                {...props}
-                speedPct={speedPct}
-                speedSliderId={speedSliderId}
-              />
-            )}
-            {openTab === 'edit' && <MobileTabEditPanel {...props} />}
-            {openTab === 'tools' && <MobileTabToolsPanel {...props} />}
-          </div>
+            <span>{speedPct}%</span>
+          </button>
+
+          <button
+            ref={controlsBtnRef}
+            type="button"
+            className={`${styles.tbBtn} ${styles.mobileExpandBtn}`}
+            aria-expanded={openTab !== null}
+            aria-pressed={openTab !== null}
+            onClick={() => {
+              openedFromSpeedRef.current = false;
+              setOpenTab((prev) => (prev === null ? 'edit' : null));
+            }}
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">
+              {openTab !== null ? 'expand_less' : 'tune'}
+            </span>
+            <span>{openTab !== null ? t('tabStrip.hideBtn') : t('tabStrip.controlsBtn')}</span>
+          </button>
         </div>
-      )}
+
+        {openTab !== null && (
+          <div className={styles.mobileDrawer}>
+            <div
+              className={styles.mobileDrawerTabs}
+              role="tablist"
+              aria-label={t('tabStrip.controlSectionsAria')}
+              onKeyDown={handleTabListKeyDown}
+            >
+              {DRAWER_TABS.map((tab) => {
+                const isSelected = openTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    ref={(el) => {
+                      tabRefs.current[tab.id] = el;
+                    }}
+                    id={`${tabsBaseId}-tab-${tab.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    aria-controls={`${tabsBaseId}-panel-${tab.id}`}
+                    tabIndex={isSelected ? 0 : -1}
+                    className={`${styles.mobileDrawerTab} ${isSelected ? styles.mobileDrawerTabActive : ''}`}
+                    onClick={() => setOpenTab(tab.id)}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      {tab.icon}
+                    </span>
+                    <span>{t(tab.labelKey)}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              id={`${tabsBaseId}-panel-${openTab}`}
+              role="tabpanel"
+              aria-labelledby={`${tabsBaseId}-tab-${openTab}`}
+              className={styles.mobileDrawerBody}
+            >
+              {openTab === 'playback' && (
+                <MobileTabPlaybackPanel
+                  {...props}
+                  speedPct={speedPct}
+                  speedSliderId={speedSliderId}
+                />
+              )}
+              {openTab === 'edit' && <MobileTabEditPanel {...props} />}
+              {openTab === 'tools' && <MobileTabToolsPanel {...props} />}
+            </div>
+          </div>
+        )}
 
         {props.matchEnabled && (
           <div className={styles.toolbarStatusRow}>

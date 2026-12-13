@@ -92,10 +92,11 @@ function scrollSystemNodeIntoViewIfNeeded(
   const stickyParent = surface?.parentElement;
   const stickyToolbar =
     stickyParent && typeof stickyParent.querySelector === 'function'
-      ? stickyParent.querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"]')
+      ? stickyParent.querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"] [role="toolbar"]')
       : null;
   const stickyBottom = stickyToolbar ? stickyToolbar.getBoundingClientRect().bottom : 0;
-  const topClearance = Math.max(110, Math.ceil(stickyBottom) + 12);
+  const topClearance =
+    stickyBottom > 0 ? Math.min(Math.ceil(stickyBottom) + 12, Math.floor(vh * 0.4)) : 110;
   const mobileNav =
     typeof document !== 'undefined' && typeof document.querySelector === 'function'
       ? document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]')
@@ -823,10 +824,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     lastScrolledSysRef.current = activePlaySystemIdx;
     const node = systemRefs.current.get(activePlaySystemIdx);
     if (!node) return;
-    const rect = node.getBoundingClientRect();
-    if (rect.top < 110 || rect.bottom > window.innerHeight - 40) {
-      node.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
-    }
+    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current);
   }, [subscribePlayCursor, activePlaySystemIdx]);
 
   const activeCellId = !selection

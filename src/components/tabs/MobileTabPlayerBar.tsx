@@ -53,8 +53,14 @@ export function MobileTabPlayerBar({
     setControlsOpen((prev) => !prev);
   };
 
-  const handleDrawerKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Escape') return;
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (
+      (e.target instanceof Element && e.target.closest('[popover]:popover-open')) ||
+      e.currentTarget.querySelector('[popover]:popover-open')
+    ) {
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     setControlsOpen(false);
@@ -63,10 +69,10 @@ export function MobileTabPlayerBar({
   };
 
   return (
-    <>
+    <div className={styles.mobileBarWrap} onKeyDown={controlsOpen ? handleKeyDown : undefined}>
       <div
         role="toolbar"
-        aria-label="Tab player controls"
+        aria-label={t('tabStrip.playerControlsAria')}
         className={styles.mobileEssentialRow}
       >
         <button
@@ -74,7 +80,7 @@ export function MobileTabPlayerBar({
           className={`${styles.toolBtn} ${styles.toolBtnPrimary} ${styles.mobilePlayBtn}`}
           onClick={onTogglePlay}
           disabled={!canPlay}
-          title={isPlaying ? 'Pause playback (Space)' : 'Play tab (Space)'}
+          title={isPlaying ? t('tabStrip.pauseTitle') : t('tabStrip.playTitle')}
         >
           <span className={`material-symbols-outlined ${styles.mobileIconFill}`} aria-hidden="true">
             {isPlaying ? 'pause' : 'play_arrow'}
@@ -88,7 +94,7 @@ export function MobileTabPlayerBar({
           onClick={onStop}
           disabled={!canStop}
           aria-label={t('common.stop')}
-          title="Stop playback and return to start"
+          title={t('tabStrip.stopTitle')}
         >
           <span className={`material-symbols-outlined ${styles.mobileIconFill}`} aria-hidden="true">
             stop
@@ -100,7 +106,7 @@ export function MobileTabPlayerBar({
           className={`${styles.toolBtn} ${styles.mobileIconBtn} ${loopEnabled ? styles.toolBtnActive : ''}`}
           aria-pressed={loopEnabled}
           aria-label={t('common.loop')}
-          title={loopEnabled ? 'Loop On' : 'Loop'}
+          title={t(loopEnabled ? 'songs.loopOn' : 'common.loop')}
           onClick={onToggleLoop}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
@@ -111,9 +117,9 @@ export function MobileTabPlayerBar({
         <button
           ref={speedBtnRef}
           type="button"
-          className={`${styles.toolBtn} ${styles.mobileSpeedPill} mono-tabular ${controlsOpen || isSpeedModified ? styles.toolBtnActive : ''}`}
+          className={`${styles.toolBtn} ${styles.mobileSpeedPill} mono-tabular ${isSpeedModified ? styles.toolBtnActive : ''}`}
           aria-expanded={controlsOpen}
-          aria-controls={drawerId}
+          aria-controls={controlsOpen ? drawerId : undefined}
           aria-label={`${t('common.speed')} ${speedPct}% · ${effectiveBpm} BPM`}
           onClick={handleToggleFromSpeed}
         >
@@ -125,7 +131,7 @@ export function MobileTabPlayerBar({
           type="button"
           className={`${styles.toolBtn} ${styles.mobileExpandBtn} ${controlsOpen ? styles.toolBtnActive : ''}`}
           aria-expanded={controlsOpen}
-          aria-controls={drawerId}
+          aria-controls={controlsOpen ? drawerId : undefined}
           onClick={handleToggleFromControls}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
@@ -138,14 +144,10 @@ export function MobileTabPlayerBar({
       {matchStatusSlot}
 
       {controlsOpen && (
-        <div
-          id={drawerId}
-          className={styles.mobileControlsDrawer}
-          onKeyDown={handleDrawerKeyDown}
-        >
+        <div id={drawerId} className={styles.mobileControlsDrawer}>
           {children}
         </div>
       )}
-    </>
+    </div>
   );
 }

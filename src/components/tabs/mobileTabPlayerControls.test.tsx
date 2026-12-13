@@ -97,7 +97,7 @@ function makeMobileTabToolbarProps(
 }
 
 describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
-  it('MobileTabPlayerBar exposes accessible Play/Pause, Stop, Loop, Speed, and Controls toggles', () => {
+  it('MobileTabPlayerBar exposes localized Play/Pause, Stop, Loop, Speed, and Controls toggles without stale aria-controls', () => {
     const idleHtml = renderWithI18n(
       <MobileTabPlayerBar
         isPlaying={false}
@@ -116,12 +116,15 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
 
     expect(idleHtml).toContain('role="toolbar"');
     expect(idleHtml).toContain('aria-label="Tab player controls"');
+    expect(idleHtml).toContain('title="Play tab (Space)"');
     expect(idleHtml).toContain('>Play<');
     expect(idleHtml).toContain('aria-label="Stop"');
+    expect(idleHtml).toContain('title="Stop playback and return to start"');
     expect(idleHtml).toContain('aria-label="Loop"');
     expect(idleHtml).toContain('aria-pressed="false"');
     expect(idleHtml).toContain('85%');
     expect(idleHtml).toContain('aria-expanded="false"');
+    expect(idleHtml).not.toContain('aria-controls=');
     expect(idleHtml).not.toContain('Secondary drawer content');
 
     const playingHtml = renderWithI18n(
@@ -141,7 +144,11 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
     );
 
     expect(playingHtml).toContain('>Pause<');
+    expect(playingHtml).toContain('title="Pause playback (Space)"');
+    expect(playingHtml).toContain('title="Loop On"');
     expect(playingHtml).toContain('aria-pressed="true"');
+    // At 100% speed, the Speed pill must not carry the active highlight class
+    expect(playingHtml).not.toMatch(/mobileSpeedPill[^"]*toolBtnActive/);
   });
 
   it('MobileTabToolbar renders the sticky mobile transport host with Play and Stop buttons', () => {
@@ -151,6 +158,7 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
 
     expect(html).toContain('data-mobile-tab-toolbar="true"');
     expect(html).toContain('role="toolbar"');
+    expect(html).toContain('aria-label="Tab builder controls"');
     expect(html).toContain('>Pause<');
     expect(html).toContain('aria-label="Stop"');
     expect(html).toContain('aria-disabled="false"');
@@ -172,7 +180,7 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
     expect(landscapeSection).toContain('var(--landscape-safe-top');
   });
 
-  it('keeps TabPlayer controls sticky below --safe-top on mobile portrait and landscape', () => {
+  it('keeps TabPlayer controls sticky below --safe-top and orders mobile .tabSystem overrides after base rule', () => {
     expect(tabPlayerCss).not.toContain('env(safe-area-inset-');
     expect(tabPlayerCss).not.toMatch(/\.stickyControlsHost\s*\{[^}]*position:\s*(static|relative)/);
 
@@ -181,5 +189,19 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
     expect(stickyHostBlock).toContain('var(--safe-top)');
     expect(tabPlayerCss).toContain('var(--landscape-safe-top');
     expect(tabPlayerCss).toContain('var(--touch-target)');
+
+    // Drawer reserves --nav-mobile-height so it never tucks behind bottom mobileBar on short phones
+    const drawerBlock = tabPlayerCss.match(/\.mobileControlsDrawer\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(drawerBlock).toContain('var(--nav-mobile-height)');
+
+    // Mobile .tabSystem scroll-margin-block-start overrides MUST come AFTER the base .tabSystem rule
+    const baseTabSystemIdx = tabPlayerCss.indexOf('scroll-margin-block-start: calc(11rem + var(--safe-top));');
+    const portraitTabSystemIdx = tabPlayerCss.indexOf('scroll-margin-block-start: calc(5.5rem + var(--safe-top));');
+    const landscapeTabSystemIdx = tabPlayerCss.indexOf(
+      'scroll-margin-block-start: calc(4.5rem + var(--landscape-safe-top, 0px));',
+    );
+    expect(baseTabSystemIdx).toBeGreaterThan(-1);
+    expect(portraitTabSystemIdx).toBeGreaterThan(baseTabSystemIdx);
+    expect(landscapeTabSystemIdx).toBeGreaterThan(baseTabSystemIdx);
   });
 });

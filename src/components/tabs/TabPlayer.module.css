@@ -270,6 +270,13 @@
     box-shadow: var(--shadow-sm);
   }
 
+  .mobileBarWrap {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+    min-inline-size: 0;
+  }
+
   .mobileEssentialRow {
     display: flex;
     align-items: center;
@@ -341,7 +348,7 @@
     gap: var(--space-3);
     padding-block-start: var(--space-2);
     border-block-start: 1px solid var(--border-subtle);
-    max-block-size: calc(100dvh - 10rem - var(--safe-top) - var(--safe-bottom));
+    max-block-size: calc(100dvh - var(--nav-mobile-height) - 9.5rem - var(--safe-top) - var(--safe-bottom));
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
@@ -358,10 +365,6 @@
     .stickyControlsHost {
       inset-block-start: calc(var(--safe-top) + var(--space-1));
     }
-
-    .tabSystem {
-      scroll-margin-block-start: calc(5.5rem + var(--safe-top));
-    }
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
@@ -376,10 +379,6 @@
 
     .mobileControlsDrawer {
       max-block-size: calc(100dvh - 7rem - var(--landscape-safe-top, 0px) - var(--safe-bottom));
-    }
-
-    .tabSystem {
-      scroll-margin-block-start: calc(4.5rem + var(--landscape-safe-top, 0px));
     }
   }
 
@@ -495,6 +494,18 @@
     inline-size: max-content;
     flex-shrink: 0;
     scroll-margin-block-start: calc(11rem + var(--safe-top));
+  }
+
+  @media (max-width: 640px) {
+    .tabSystem {
+      scroll-margin-block-start: calc(5.5rem + var(--safe-top));
+    }
+  }
+
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .tabSystem {
+      scroll-margin-block-start: calc(4.5rem + var(--landscape-safe-top, 0px));
+    }
   }
 
   /* Above-the-fold and active-window systems isolate layout & style without clipping edge handles */

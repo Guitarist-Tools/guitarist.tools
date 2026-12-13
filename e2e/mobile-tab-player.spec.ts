@@ -282,6 +282,82 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
     expect(rowClip).toBeLessThanOrEqual(1);
     await assertAxeClean(page, 'Portrait Session TabPlayer Controls Open (studio)');
 
+    // Pressing Escape inside an open Metronome popover closes only the popover, keeping the outer drawer open.
+    const controlsHost = page.locator('[data-tab-player-controls="true"]');
+    const metronomeConfigBtn = controlsHost.getByRole('button', { name: /Configure metronome beats/i });
+    await metronomeConfigBtn.click();
+    const metronomePopover = controlsHost.locator('[popover]:popover-open');
+    await expect(metronomePopover).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(metronomePopover).toHaveCount(0);
+    await expect(hideBtn).toBeVisible();
+    await expect(hideBtn).toHaveAttribute('aria-expanded', 'true');
+
+    // Pressing Escape again closes the outer Controls drawer and restores focus to the Controls trigger.
+    await hideBtn.focus();
+    await page.keyboard.press('Escape');
+    await expect(controlsBtn).toBeVisible();
+    await expect(controlsBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(controlsBtn).toBeFocused();
+
+    errors.assertClean();
+  });
+
+  test('Portrait Tabs view with active GlobalRigBar and 59px safe-top has zero overlap before and after scrolling', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initPreset(page, 'studio');
+    await seedFortyBarTabAndWorkout(page);
+    await page.addInitScript(() => {
+      const raw = window.localStorage.getItem('guitarist_tools_v2_data');
+      const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : { version: 2 };
+      parsed.globalRigEnabled = true;
+      window.localStorage.setItem('guitarist_tools_v2_data', JSON.stringify(parsed));
+    });
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, `#/tabs?tab=${TAB_ID}`);
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--android-safe-top', '59px');
+    });
+
+    const rigBar = page.getByRole('region', { name: 'Active global rig' });
+    await expect(rigBar).toBeVisible();
+
+    const preScroll = await page.evaluate(() => {
+      const rig = document.querySelector('[aria-label="Active global rig"]')?.getBoundingClientRect();
+      const toolbar = document.querySelector('[data-mobile-tab-toolbar="true"]')?.getBoundingClientRect();
+      return {
+        rigBottom: rig?.bottom ?? -1,
+        toolbarTop: toolbar?.top ?? -1,
+      };
+    });
+    expect(preScroll.rigBottom).toBeGreaterThan(0);
+    expect(preScroll.toolbarTop).toBeGreaterThanOrEqual(preScroll.rigBottom - 1);
+
+    await page.evaluate(async () => {
+      window.scrollTo({ top: Math.floor(document.documentElement.scrollHeight * 0.62), behavior: 'instant' });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(undefined))));
+    });
+    await page.waitForTimeout(100);
+
+    const bottomNavTop = await page.evaluate(() => {
+      const nav = document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]');
+      return nav ? nav.getBoundingClientRect().top : window.innerHeight;
+    });
+
+    await assertControlsVisibleAndTappable(
+      page,
+      '[data-mobile-tab-toolbar="true"]',
+      59,
+      bottomNavTop,
+      'Portrait Tabs + GlobalRigBar (studio)',
+    );
+
     errors.assertClean();
   });
 });
@@ -304,6 +380,11 @@ test.describe('Mobile Landscape (844x390, hasTouch)', () => {
     await gotoAppRoute(page, `#/tabs?tab=${TAB_ID}`);
     await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
 
+    // Simulate landscape top safe-area inset (capped by --landscape-safe-top to 1.25rem = 20px)
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--android-safe-top', '20px');
+    });
+
     await page.evaluate(async () => {
       window.scrollTo({ top: Math.floor(document.documentElement.scrollHeight * 0.62), behavior: 'instant' });
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(undefined))));
@@ -316,9 +397,9 @@ test.describe('Mobile Landscape (844x390, hasTouch)', () => {
     await assertControlsVisibleAndTappable(
       page,
       '[data-mobile-tab-toolbar="true"]',
-      0,
+      20,
       390,
-      'Landscape Tabs (studio)',
+      'Landscape Tabs (studio, 20px safe-top)',
     );
 
     await assertAxeClean(page, 'Landscape Tabs (studio)');

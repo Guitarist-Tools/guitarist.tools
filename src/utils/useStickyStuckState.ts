@@ -42,8 +42,8 @@ export function useStickyStuckState(stickyHostRef: RefObject<HTMLElement | null>
       observer = new IntersectionObserver(
         ([entry]) => {
           if (!entry) return;
-          const rootTop = entry.rootBounds?.top ?? 0;
-          setIsStuck(entry.intersectionRatio < 1 && entry.boundingClientRect.top <= rootTop + topOffset + 1);
+          const stuckThreshold = entry.rootBounds ? entry.rootBounds.top : topOffset + 1;
+          setIsStuck(entry.intersectionRatio < 1 && entry.boundingClientRect.top <= stuckThreshold);
         },
         {
           root,

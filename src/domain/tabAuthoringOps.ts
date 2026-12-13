@@ -576,6 +576,7 @@ export function buildPlaybackBarOrder(bars: readonly TabBar[], maxBars = 4096): 
     if (bar.volta === 1 && currentPass > 1 && upcomingEndIdx >= i) {
       const nextAfterRepeat = upcomingEndIdx + 1;
       if (nextAfterRepeat < bars.length && bars[nextAfterRepeat]!.volta === 2) {
+        repeatAnchor = nextAfterRepeat;
         i = nextAfterRepeat;
         continue;
       }

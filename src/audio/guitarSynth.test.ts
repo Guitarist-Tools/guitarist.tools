@@ -4,6 +4,7 @@ import { isAudioContextInterrupted } from './audioContext';
 import {
   getMetronomeClicksForStep,
   tiedDurationSec,
+  resolvePlaybackOrderIndex,
   resolvePlayStartPos,
   resolveSeekWithLoop,
   resolveTrackSynthInstrument,
@@ -197,5 +198,27 @@ describe('tiedDurationSec', () => {
     const tiedRelease = createEmptyBar(2, 4, 4);
     tiedRelease.columns[0]!.notes = [{ ...note, durationSteps: 2, tied: true }];
     expect(tiedDurationSec([bar0, blank1, tiedRelease], { bar: 0, step: 0 }, note, () => 0.25)).toBeCloseTo(2.5);
+  });
+});
+
+describe('resolvePlaybackOrderIndex', () => {
+  it('advances monotonically across multi-bar loops so clearing a loop never jumps playback backward', () => {
+    const linearOrder = Array.from({ length: 24 }, (_, i) => i);
+    // Starting on bar 8, advancing through bars 9 and 10 inside a multi-bar loop
+    const idx9 = resolvePlaybackOrderIndex(linearOrder, 8, 9);
+    const idx10 = resolvePlaybackOrderIndex(linearOrder, idx9, 10);
+    expect(idx9).toBe(9);
+    expect(idx10).toBe(10);
+    // Clearing loop on bar 10 advances to bar 11 (idx10 + 1), never jumping back to bar 9
+    expect(linearOrder[idx10 + 1]).toBe(11);
+  });
+
+  it('prefers the current or next forward occurrence in repeat-expanded playback orders', () => {
+    const repeatedOrder = [0, 1, 2, 1, 2, 3];
+    expect(resolvePlaybackOrderIndex(repeatedOrder, 3, 1)).toBe(3);
+    expect(resolvePlaybackOrderIndex(repeatedOrder, 3, 2)).toBe(4);
+    expect(resolvePlaybackOrderIndex(repeatedOrder, 4, 3)).toBe(5);
+    // Wrapping back to an earlier bar finds its first occurrence cleanly
+    expect(resolvePlaybackOrderIndex(repeatedOrder, 5, 1)).toBe(1);
   });
 });

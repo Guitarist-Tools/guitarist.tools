@@ -4,9 +4,9 @@
  * on macOS, Windows, and Linux without relying on POSIX shell syntax.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { resolve } from 'node:path';
+import { existsSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { withCargoEnv } from './cargo-env.mjs';
 
 const env = withCargoEnv();
@@ -56,10 +56,21 @@ for (const key of [
   'APPLE_API_ISSUER',
   'APPLE_API_KEY',
   'APPLE_API_KEY_PATH',
+  'TAURI_SIGNING_PRIVATE_KEY',
+  'TAURI_SIGNING_PRIVATE_KEY_PASSWORD',
 ]) {
   if (typeof env[key] === 'string' && env[key].trim() === '') {
     delete env[key];
   }
+}
+
+const hasExplicitConfig = tauriArgs.some(
+  (arg) => arg === '--config' || arg === '-c' || arg.startsWith('--config='),
+);
+if (tauriArgs[0] === 'build' && !env.TAURI_SIGNING_PRIVATE_KEY && !hasExplicitConfig) {
+  const noUpdaterConfigPath = join(tmpdir(), 'guitarist-tauri-no-updater.conf.json');
+  writeFileSync(noUpdaterConfigPath, '{"bundle":{"createUpdaterArtifacts":false}}\n', 'utf8');
+  tauriArgs.push('--config', noUpdaterConfigPath);
 }
 
 const tauriBin = resolve(

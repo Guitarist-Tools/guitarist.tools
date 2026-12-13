@@ -1,41 +1,75 @@
 import { useId } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { useAppUpdates } from '../../state/useAppUpdates';
-import { formatVersionTag, openReleaseDownloadUrl } from '../../utils/appUpdates';
+import { formatByteSize, formatVersionTag, openReleaseDownloadUrl } from '../../utils/appUpdates';
 import { Badge, Button, Card, Switch } from '../ui/Primitives';
 import settingsStyles from '../../pages/SettingsPage.module.css';
 import styles from './AppUpdatesSettingsCard.module.css';
 
 /**
- * Lets users toggle automatic update checks (on launch & every 2 hours) and manually check
- * GitHub Releases for newer versions of guitarist.tools.
+ * Lets users toggle automatic update checks (on launch & every 2 hours), manually check
+ * for updates, and download/install/restart in-app desktop updates from Settings.
  */
 export function AppUpdatesSettingsCard() {
   const { t } = useI18n();
-  const { isDesktopApp } = getRuntimeCapabilities();
+  const { guardAction } = useNavigationGuard();
+  const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
   const titleId = useId();
   const subId = useId();
   const {
     currentVersion,
     status,
     availableRelease,
+    canAutoUpdate,
+    installPhase,
+    progress,
+    installError,
     isAutoCheckEnabled,
     setAutoCheckEnabled,
     checkForUpdatesNow,
+    downloadAndInstallUpdate,
+    restartToUpdate,
   } = useAppUpdates();
 
   const currentTag = formatVersionTag(currentVersion);
+  const nextTag = availableRelease?.tagName ?? '';
   const isChecking = status === 'checking';
+  const isDownloading = installPhase === 'downloading' || installPhase === 'installing';
+  const isReady = installPhase === 'ready' || installPhase === 'relaunching';
+  const isDesktopUpdater = isDesktopApp && !isMobileNativeApp && canAutoUpdate;
+
+  const handleRestart = () => {
+    guardAction(() => {
+      void restartToUpdate();
+    });
+  };
 
   const statusMessage =
-    status === 'available' && availableRelease
-      ? t('settings.updates.available', { version: availableRelease.tagName })
-      : status === 'up-to-date'
-        ? t('settings.updates.upToDate', { version: currentTag })
-        : status === 'error'
-          ? t('settings.updates.error')
-          : '';
+    installPhase === 'ready'
+      ? t('settings.updates.ready', { version: nextTag })
+      : installPhase === 'relaunching'
+        ? t('updates.banner.restarting')
+        : installPhase === 'downloading'
+          ? t('updates.banner.downloading', { version: nextTag })
+          : installPhase === 'installing'
+            ? t('updates.banner.installing', { version: nextTag })
+            : status === 'available' && availableRelease
+              ? t('settings.updates.available', { version: nextTag })
+              : status === 'up-to-date'
+                ? t('settings.updates.upToDate', { version: currentTag })
+                : status === 'error'
+                  ? t('settings.updates.error')
+                  : '';
+
+  const showStatusArea = Boolean(statusMessage) || installPhase === 'error';
+  const progressMeta =
+    progress && progress.totalBytes && progress.totalBytes > 0
+      ? `${progress.percent ?? 0}% · ${formatByteSize(progress.downloadedBytes)} / ${formatByteSize(progress.totalBytes)}`
+      : progress && progress.downloadedBytes > 0
+        ? formatByteSize(progress.downloadedBytes)
+        : '';
 
   return (
     <Card className={settingsStyles.section}>
@@ -64,7 +98,7 @@ export function AppUpdatesSettingsCard() {
             variant="secondary"
             size="sm"
             icon="refresh"
-            disabled={isChecking}
+            disabled={isChecking || isDownloading || installPhase === 'relaunching'}
             onClick={() => void checkForUpdatesNow()}
           >
             {isChecking ? t('settings.updates.checking') : t('settings.updates.checkNow')}
@@ -72,25 +106,106 @@ export function AppUpdatesSettingsCard() {
         </div>
       </div>
 
-      <div className={statusMessage ? styles.statusRow : 'sr-only'}>
-        <span
-          role="status"
-          aria-live="polite"
-          className={`${styles.statusText} ${status === 'available' ? styles.statusAccent : ''}`}
-        >
-          {statusMessage}
-        </span>
-        {status === 'available' && availableRelease && (
-          <Button
-            variant="primary"
-            size="sm"
-            icon={isDesktopApp ? 'download' : 'open_in_new'}
-            onClick={() => void openReleaseDownloadUrl(availableRelease.releaseUrl)}
-          >
-            {isDesktopApp
-              ? t('updates.banner.download', { version: availableRelease.tagName })
-              : t('updates.banner.releaseNotes')}
-          </Button>
+      <div className={showStatusArea ? styles.statusRow : 'sr-only'}>
+        {installPhase === 'error' ? (
+          <div className={styles.statusColumn}>
+            <span role="alert" className={`${styles.statusText} ${styles.statusDanger}`}>
+              {t('updates.banner.errorTitle')}
+              {installError ? `: ${installError}` : ''}
+            </span>
+          </div>
+        ) : (
+          <div className={styles.statusColumn}>
+            <span
+              role="status"
+              aria-live="polite"
+              className={`${styles.statusText} ${status === 'available' || isReady ? styles.statusAccent : ''}`}
+            >
+              {statusMessage}
+            </span>
+            {isDownloading && (
+              <div className={styles.progressWrap}>
+                <progress
+                  className={styles.progressBar}
+                  max={100}
+                  value={installPhase === 'installing' ? 100 : (progress?.percent ?? undefined)}
+                  aria-label={t('updates.banner.progressLabel', { version: nextTag })}
+                />
+                {progressMeta && (
+                  <span className={`${styles.progressMeta} mono-tabular`} aria-live="off">
+                    {progressMeta}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {availableRelease && (
+          <div className={styles.actionGroup}>
+            {isReady ? (
+              <Button
+                variant="primary"
+                size="sm"
+                icon="restart_alt"
+                disabled={installPhase === 'relaunching'}
+                onClick={handleRestart}
+              >
+                {installPhase === 'relaunching'
+                  ? t('updates.banner.restarting')
+                  : t('updates.banner.restartNow')}
+              </Button>
+            ) : installPhase === 'error' ? (
+              <>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon="refresh"
+                  onClick={() => void downloadAndInstallUpdate()}
+                >
+                  {t('updates.banner.retry')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="open_in_new"
+                  onClick={() => void openReleaseDownloadUrl(availableRelease.releaseUrl)}
+                >
+                  {t('updates.banner.downloadManually')}
+                </Button>
+              </>
+            ) : !isDownloading && isDesktopUpdater ? (
+              <>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon="download"
+                  onClick={() => void downloadAndInstallUpdate()}
+                >
+                  {t('updates.banner.downloadAndUpdate')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="open_in_new"
+                  onClick={() => void openReleaseDownloadUrl(availableRelease.releaseUrl)}
+                >
+                  {t('updates.banner.releaseNotes')}
+                </Button>
+              </>
+            ) : !isDownloading ? (
+              <Button
+                variant="primary"
+                size="sm"
+                icon={isDesktopApp && !isMobileNativeApp ? 'download' : 'open_in_new'}
+                onClick={() => void openReleaseDownloadUrl(availableRelease.releaseUrl)}
+              >
+                {isDesktopApp && !isMobileNativeApp
+                  ? t('updates.banner.download', { version: nextTag })
+                  : t('updates.banner.releaseNotes')}
+              </Button>
+            ) : null}
+          </div>
         )}
       </div>
     </Card>

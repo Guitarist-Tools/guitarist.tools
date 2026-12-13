@@ -26,6 +26,8 @@ base64 = "0.22"
 symphonia = { version = "0.6", default-features = false, features = ["mp3", "aac", "isomp4", "flac", "ogg", "vorbis", "wav", "pcm"] }
 
 [target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+tauri-plugin-updater = "2.14"
+tauri-plugin-process = "2.4"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 rmcp = { version = "3.13", default-features = false, features = ["transport-streamable-http-server"] }
 tokio = { version = "1", features = ["macros", "net", "sync", "time"] }

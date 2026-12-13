@@ -8,12 +8,28 @@
     transition: opacity var(--duration-normal) var(--ease-standard);
   }
 
+  .bannerReady {
+    background: color-mix(in oklab, var(--status-success) 10%, var(--surface-panel));
+    border-block-end-color: color-mix(in oklab, var(--status-success) 32%, var(--border-subtle));
+  }
+
+  .bannerError {
+    background: color-mix(in oklab, var(--status-danger) 10%, var(--surface-panel));
+    border-block-end-color: color-mix(in oklab, var(--status-danger) 32%, var(--border-subtle));
+  }
+
   .inner {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-3);
     min-block-size: 1.95rem;
+    min-inline-size: 0;
+  }
+
+  .innerExpandable {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
   }
 
   .messageGroup {
@@ -21,7 +37,7 @@
     align-items: center;
     gap: 0.55rem;
     min-inline-size: 0;
-    flex: 1 1 auto;
+    flex: 1 1 12rem;
     font-size: var(--text-xs);
     color: var(--text-primary);
   }
@@ -39,6 +55,18 @@
     flex-shrink: 0;
   }
 
+  .iconBadgeReady {
+    background: color-mix(in oklab, var(--status-success) 16%, var(--surface-elevated));
+    border-color: color-mix(in oklab, var(--status-success) 32%, var(--border-subtle));
+    color: var(--status-success);
+  }
+
+  .iconBadgeError {
+    background: color-mix(in oklab, var(--status-danger) 16%, var(--surface-elevated));
+    border-color: color-mix(in oklab, var(--status-danger) 32%, var(--border-subtle));
+    color: var(--status-danger);
+  }
+
   .iconBadge :global(.material-symbols-outlined) {
     --icon-size: 1.05rem;
     font-size: 1.05rem;
@@ -49,6 +77,21 @@
     align-items: center;
     gap: 0.5rem;
     min-inline-size: 0;
+    flex-wrap: wrap;
+  }
+
+  .errorTextGroup {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-inline-size: 0;
+  }
+
+  .errorDetail {
+    color: var(--text-secondary);
+    font-size: 0.7rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
   }
 
   .label {
@@ -71,11 +114,76 @@
     white-space: nowrap;
   }
 
+  .progressGroup {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 32rem;
+  }
+
+  .progressHeader {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    min-inline-size: 0;
+  }
+
+  .progressMeta {
+    font-size: 0.6875rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .progressBar {
+    appearance: none;
+    border: 0 solid;
+    overflow: clip;
+    display: block;
+    inline-size: 100%;
+    block-size: 0.45rem;
+    --progress-bar-radius: 1e5px;
+    --progress-bar-indeterminate-size: 30%;
+    --progress-bar-indeterminate-animation-duration: 1.5s;
+    border-radius: var(--progress-bar-radius);
+    background: color-mix(in oklab, var(--text-primary) 18%, var(--surface-panel));
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+    container-type: inline-size;
+  }
+
+  .progressBar:indeterminate {
+    --progress-bar-animation: update-progress-indeterminate
+      var(--progress-bar-indeterminate-animation-duration) infinite linear;
+  }
+
+  .progressBar::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .progressBar::-webkit-progress-value {
+    background: var(--accent-primary);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size 0.2s var(--ease-standard);
+    animation: var(--progress-bar-animation, revert-rule);
+  }
+
+  .progressBar::-moz-progress-bar {
+    background: var(--accent-primary);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size 0.2s var(--ease-standard);
+    animation: var(--progress-bar-animation, revert-rule);
+  }
+
   .actions {
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
     flex-shrink: 0;
+    flex-wrap: wrap;
+    max-inline-size: 100%;
   }
 
   .primaryBtn,
@@ -103,8 +211,14 @@
     color: var(--btn-primary-text);
   }
 
-  .primaryBtn:hover {
+  .primaryBtn:hover:not(:disabled) {
     background: var(--btn-primary-hover);
+  }
+
+  .primaryBtn:disabled,
+  .secondaryBtn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
 
   .primaryBtn :global(.material-symbols-outlined),
@@ -115,13 +229,13 @@
   }
 
   .secondaryBtn {
-    border: 1px solid var(--border-subtle);
+    border: 1px solid var(--border-strong);
     background: var(--surface-panel);
     color: var(--text-primary);
   }
 
-  .secondaryBtn:hover {
-    border-color: var(--border-strong);
+  .secondaryBtn:hover:not(:disabled) {
+    border-color: var(--text-secondary);
     background: var(--surface-elevated);
   }
 
@@ -168,6 +282,10 @@
     .inner {
       gap: 0.5rem;
       flex-wrap: nowrap;
+    }
+
+    .innerExpandable {
+      flex-wrap: wrap;
     }
 
     .iconBadge {
@@ -228,6 +346,7 @@
 
     .messageGroup {
       gap: 0.45rem;
+      flex-basis: 100%;
     }
 
     .primaryBtn {
@@ -237,7 +356,8 @@
 
     .secondaryBtn {
       min-inline-size: max(2.2rem, var(--target-size));
-      padding-inline: 0.45rem;
+      padding-inline: 0.5rem;
+      font-size: 0.72rem;
     }
 
     .secondaryLabel {
@@ -275,6 +395,22 @@
   }
 }
 
+@keyframes update-progress-indeterminate {
+  from,
+  to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+
+  from {
+    translate: -100%;
+  }
+
+  to {
+    translate: 100cqi;
+  }
+}
+
 @starting-style {
   .banner {
     opacity: 0;
@@ -284,5 +420,9 @@
 @media (prefers-reduced-motion: reduce) {
   .banner {
     transition: none;
+  }
+
+  .progressBar {
+    --progress-bar-indeterminate-animation-duration: 10s;
   }
 }

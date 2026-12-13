@@ -79,6 +79,44 @@ fn parabolic_minimum(arr: &[f64], idx: usize) -> (f64, f64) {
     (idx as f64 + offset, value)
 }
 
+/// Reusable scratch workspace for steady-state zero-allocation YIN pitch detection.
+#[derive(Debug, Default)]
+pub struct YinScratch {
+    signal: Vec<f64>,
+    cmnd: Vec<f64>,
+    refine_diff: Vec<f64>,
+}
+
+impl YinScratch {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Pre-allocates workspace buffers sized for `max_samples` at `sample_rate` down to
+    /// `min_freq_hz` so steady-state pitch worker hops perform zero heap allocations.
+    pub fn for_window(max_samples: usize, sample_rate: f64, min_freq_hz: f64) -> Self {
+        let sr = if sample_rate.is_finite() && sample_rate > 0.0 {
+            sample_rate
+        } else {
+            48_000.0
+        };
+        let min_freq = if min_freq_hz.is_finite() {
+            min_freq_hz.clamp(HARD_MIN_FREQ_HZ, 200.0)
+        } else {
+            HARD_MIN_FREQ_HZ
+        };
+        let decim_factor = ((sr / TARGET_INTERNAL_RATE_HZ).ceil() as usize).max(1);
+        let internal_sr = sr / decim_factor as f64;
+        let max_tau = (internal_sr / min_freq).ceil() as usize;
+        let refine_cap = (2 * (decim_factor + 1) + 4).max(32);
+        Self {
+            signal: Vec::with_capacity(max_samples),
+            cmnd: Vec::with_capacity(max_tau + 2),
+            refine_diff: Vec::with_capacity(refine_cap),
+        }
+    }
+}
+
 /// Refines a short decimated lag (< 32 samples, i.e. > ~250 Hz) directly on the
 /// undecimated full-rate signal in a tiny local window around `approx_raw_tau` so
 /// high-fret notes (F5..E6) achieve sub-cent accuracy without 8 kHz parabolic bias.
@@ -87,6 +125,7 @@ fn refine_high_freq_lag(
     mean: f64,
     approx_raw_tau: f64,
     decim_factor: usize,
+    diff: &mut Vec<f64>,
 ) -> f64 {
     let raw_half = (samples.len() / 2).min(2048);
     let center = approx_raw_tau.round() as usize;
@@ -98,7 +137,7 @@ fn refine_high_freq_lag(
     }
 
     let len = hi - lo + 1;
-    let mut diff = Vec::with_capacity(len);
+    diff.clear();
     let mut best_local = 0usize;
     let mut best_val = f64::INFINITY;
     for k in 0..len {
@@ -131,7 +170,7 @@ fn refine_high_freq_lag(
 /// High-precision decimated YIN pitch detector for 6/7/8-string guitar & 4/5/6-string bass Dry DI.
 ///
 /// Uses the default 30 Hz floor for unit tests. Production callers invoke
-/// [`detect_pitch_with_min_freq`] with the live instrument frequency floor.
+/// [`detect_pitch_with_min_freq_scratch`] with the live instrument frequency floor.
 #[cfg(test)]
 pub fn detect_guitar_pitch(
     samples: &[f32],
@@ -141,7 +180,31 @@ pub fn detect_guitar_pitch(
     detect_pitch_with_min_freq(samples, sample_rate, min_rms, DEFAULT_MIN_FREQ_HZ)
 }
 
+/// Zero-allocation reusable-scratch variant of [`detect_guitar_pitch`].
+#[cfg(test)]
+pub fn detect_guitar_pitch_with_scratch(
+    samples: &[f32],
+    sample_rate: f64,
+    min_rms: f32,
+    scratch: &mut YinScratch,
+) -> Option<NativePitchEvent> {
+    detect_pitch_with_min_freq_scratch(samples, sample_rate, min_rms, DEFAULT_MIN_FREQ_HZ, scratch)
+}
+
 /// High-precision decimated YIN pitch detector with a configurable low-frequency floor (`20..=200 Hz`).
+#[allow(dead_code)]
+pub fn detect_pitch_with_min_freq(
+    samples: &[f32],
+    sample_rate: f64,
+    min_rms: f32,
+    min_freq_hz: f64,
+) -> Option<NativePitchEvent> {
+    let mut scratch = YinScratch::new();
+    detect_pitch_with_min_freq_scratch(samples, sample_rate, min_rms, min_freq_hz, &mut scratch)
+}
+
+/// High-precision decimated YIN pitch detector with a configurable low-frequency floor (`20..=200 Hz`)
+/// reusing caller-owned [`YinScratch`] buffers for zero steady-state allocations.
 ///
 /// Applies DC removal, 4th-order Butterworth anti-aliasing low-pass (~2.2 kHz), and
 /// decimation down to <= 16 kHz before YIN correlation — cutting O(N^2) CPU cost while
@@ -150,11 +213,12 @@ pub fn detect_guitar_pitch(
     clippy::too_many_lines,
     reason = "Single linear YIN pitch pipeline (DC removal, AA filter, decimation, CMND, octave check)"
 )]
-pub fn detect_pitch_with_min_freq(
+pub fn detect_pitch_with_min_freq_scratch(
     samples: &[f32],
     sample_rate: f64,
     min_rms: f32,
     min_freq_hz: f64,
+    scratch: &mut YinScratch,
 ) -> Option<NativePitchEvent> {
     let min_freq = if min_freq_hz.is_finite() {
         min_freq_hz.clamp(HARD_MIN_FREQ_HZ, 200.0)
@@ -188,26 +252,27 @@ pub fn detect_pitch_with_min_freq(
     let internal_sr = sample_rate / decim_factor as f64;
     let cutoff = AA_CUTOFF_HZ.min(internal_sr * 0.45);
 
-    let signal: Vec<f64> = if decim_factor > 1 {
+    scratch.signal.clear();
+    if decim_factor > 1 {
         let mut lp1 = LowpassBiquad::new(cutoff, sample_rate, BUTTERWORTH_Q1);
         let mut lp2 = LowpassBiquad::new(cutoff, sample_rate, BUTTERWORTH_Q2);
-        let mut decimated = Vec::with_capacity(raw_n / decim_factor + 1);
         for (idx, &s) in samples.iter().enumerate() {
             let filtered = lp2.process(lp1.process(f64::from(s) - mean));
             if (idx + 1) % decim_factor == 0 {
-                decimated.push(filtered);
+                scratch.signal.push(filtered);
             }
         }
         // Trim initial filter transient (first ~16 decimated samples) when buffer is long enough.
-        if decimated.len() > 256 {
-            decimated.drain(0..16);
+        if scratch.signal.len() > 256 {
+            scratch.signal.drain(0..16);
         }
-        decimated
     } else {
-        samples.iter().map(|&s| f64::from(s) - mean).collect()
-    };
+        scratch
+            .signal
+            .extend(samples.iter().map(|&s| f64::from(s) - mean));
+    }
 
-    let n = signal.len();
+    let n = scratch.signal.len();
     let half = n / 2;
     let min_tau = ((internal_sr / MAX_FREQ_HZ).floor() as usize).max(2);
     let max_tau = ((internal_sr / min_freq).ceil() as usize).min(half.saturating_sub(2));
@@ -216,7 +281,10 @@ pub fn detect_pitch_with_min_freq(
     }
 
     // Step 1 & 2: Difference function + Cumulative Mean Normalized Difference (CMND)
-    let mut cmnd = vec![1.0_f64; max_tau + 1];
+    scratch.cmnd.clear();
+    scratch.cmnd.resize(max_tau + 1, 1.0_f64);
+    let signal = &scratch.signal;
+    let cmnd = &mut scratch.cmnd;
     let mut running_sum = 0.0_f64;
 
     for tau in 1..=max_tau {
@@ -264,7 +332,7 @@ pub fn detect_pitch_with_min_freq(
     // than fundamental, causing YIN to trigger at tau/2. Compare parabolically interpolated minima
     // so high notes whose fractional period sits near *.5 at 8 kHz (e.g. F5 = 698.5 Hz, tau = 11.45)
     // never falsely drop an octave when 2*tau lands near an integer sample.
-    let (first_lag, first_val) = parabolic_minimum(&cmnd, tau_idx);
+    let (first_lag, first_val) = parabolic_minimum(cmnd, tau_idx);
     let double_center = (first_lag * 2.0).round() as usize;
     if double_center + 2 < max_tau {
         let lo = double_center.saturating_sub(2).max(min_tau);
@@ -277,13 +345,13 @@ pub fn detect_pitch_with_min_freq(
                 best_2x = i;
             }
         }
-        let (_, second_val) = parabolic_minimum(&cmnd, best_2x);
+        let (_, second_val) = parabolic_minimum(cmnd, best_2x);
         if second_val < first_val * 0.55 && (first_val - second_val) > 0.05 {
             tau_idx = best_2x;
         }
     }
 
-    let (better_tau, final_val) = parabolic_minimum(&cmnd, tau_idx);
+    let (better_tau, final_val) = parabolic_minimum(cmnd, tau_idx);
     let clarity = (1.0 - final_val).clamp(0.0, 1.0);
     if clarity < MIN_CLARITY {
         return None;
@@ -297,6 +365,7 @@ pub fn detect_pitch_with_min_freq(
                 mean,
                 better_tau * decim_factor as f64,
                 decim_factor,
+                &mut scratch.refine_diff,
             )
     } else {
         internal_sr / better_tau
@@ -512,6 +581,61 @@ mod tests {
                 "A0 cents error too high: {}",
                 a0.cents
             );
+        }
+    }
+
+    fn assert_pitch_bit_eq(got: Option<NativePitchEvent>, expected: Option<NativePitchEvent>) {
+        match (got, expected) {
+            (Some(a), Some(b)) => {
+                assert_eq!(a.midi_note, b.midi_note);
+                assert_eq!(a.frequency.to_bits(), b.frequency.to_bits());
+                assert_eq!(a.cents.to_bits(), b.cents.to_bits());
+                assert_eq!(a.clarity.to_bits(), b.clarity.to_bits());
+            }
+            (None, None) => {}
+            _ => panic!("pitch mismatch: got {got:?} vs expected {expected:?}"),
+        }
+    }
+
+    #[test]
+    fn yin_scratch_reuses_buffers_without_reallocation_and_is_bit_identical() {
+        let sr = 48_000.0;
+        let win = 6_000; // 125 ms max window
+        let mut scratch = YinScratch::for_window(win, sr, 20.0);
+        let sig_ptr = scratch.signal.as_ptr();
+        let sig_cap = scratch.signal.capacity();
+        let cmnd_ptr = scratch.cmnd.as_ptr();
+        let cmnd_cap = scratch.cmnd.capacity();
+        let refine_ptr = scratch.refine_diff.as_ptr();
+        let refine_cap = scratch.refine_diff.capacity();
+
+        let waves = [
+            (make_guitar_wave(27.50, sr as f32, win), 20.0_f64),
+            (make_guitar_wave(82.41, sr as f32, 3840), 30.0_f64),
+            (make_guitar_wave(293.66, sr as f32, 3840), 30.0_f64),
+            (make_guitar_wave(698.46, sr as f32, 3840), 30.0_f64),
+            (make_guitar_wave(1318.51, sr as f32, 3840), 30.0_f64),
+            (vec![0.0_f32; 3840], 20.0_f64),
+        ];
+
+        for _ in 0..8 {
+            for (wave, min_freq) in &waves {
+                let expected = detect_pitch_with_min_freq(wave, sr, 0.0025, *min_freq);
+                let got =
+                    detect_pitch_with_min_freq_scratch(wave, sr, 0.0025, *min_freq, &mut scratch);
+                assert_pitch_bit_eq(got, expected);
+
+                let g_expected = detect_guitar_pitch(wave, sr, 0.0025);
+                let g_got = detect_guitar_pitch_with_scratch(wave, sr, 0.0025, &mut scratch);
+                assert_pitch_bit_eq(g_got, g_expected);
+
+                assert_eq!(scratch.signal.as_ptr(), sig_ptr);
+                assert_eq!(scratch.signal.capacity(), sig_cap);
+                assert_eq!(scratch.cmnd.as_ptr(), cmnd_ptr);
+                assert_eq!(scratch.cmnd.capacity(), cmnd_cap);
+                assert_eq!(scratch.refine_diff.as_ptr(), refine_ptr);
+                assert_eq!(scratch.refine_diff.capacity(), refine_cap);
+            }
         }
     }
 }

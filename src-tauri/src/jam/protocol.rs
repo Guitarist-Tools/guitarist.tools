@@ -114,12 +114,19 @@ pub fn encode_f32_pcm(samples: &[f32]) -> Vec<u8> {
     out
 }
 
-pub fn decode_f32_pcm(bytes: &[u8]) -> Vec<f32> {
+pub fn decode_f32_pcm_into(bytes: &[u8], out: &mut Vec<f32>) {
+    out.clear();
     let chunks = bytes.as_chunks::<4>().0;
-    let mut out = Vec::with_capacity(chunks.len());
+    out.reserve(chunks.len());
     for chunk in chunks {
         out.push(f32::from_le_bytes(*chunk));
     }
+}
+
+#[cfg(test)]
+pub fn decode_f32_pcm(bytes: &[u8]) -> Vec<f32> {
+    let mut out = Vec::new();
+    decode_f32_pcm_into(bytes, &mut out);
     out
 }
 

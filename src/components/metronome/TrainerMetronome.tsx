@@ -22,13 +22,14 @@ export function TrainerMetronome({ beats, tick, bar = 0, pattern, onChange, disa
   const { instrument } = useWorkspaceMode();
   const { data } = usePractice();
   const [expanded, setExpanded] = useState(false);
+  const visible = expanded && !!pattern;
   return <div>
-    <Button size="sm" icon="tune" variant="ghost" disabled={disabled && !pattern} aria-expanded={expanded} onClick={() => {
+    <Button size="sm" icon="tune" variant="ghost" disabled={disabled && !pattern} aria-expanded={visible} onClick={() => {
       if (!pattern) onChange({ ...makeMetronome(instrument.id, t('tools.metronome'),
         data.metronomeSound), note: initialNote, accent: typeof beats === 'number' ? 'bar' : 'group' });
-      setExpanded(!expanded);
+      setExpanded(!visible);
     }}>{t('study.practiceMetronome')}</Button>
-    {expanded && pattern && <StudyMetronome value={pattern} expanded disabled={disabled} activeTick={tick}
+    {visible && <StudyMetronome value={pattern} expanded disabled={disabled} activeTick={tick}
       {...trainerMeter(beats, bar)} onChange={onChange} />}
   </div>;
 }

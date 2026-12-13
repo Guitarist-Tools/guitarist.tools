@@ -1,5 +1,5 @@
 import { TrainerMetronome } from '../metronome/TrainerMetronome';
-import { fourBeatPattern } from '../../audio/trainerPulse';
+import { fourBeatPattern, type TrainerPulsePosition } from '../../audio/trainerPulse';
 import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
@@ -121,9 +121,10 @@ export function RhythmSyncMonitor({
   const updateBpmRef = useRef<(next: number) => void>(() => {});
   const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
   const clickSubdivision = savedGallop.clickSubdivision;
+  const clickLabel = clickPattern ? t('metronome.pulsePattern') : `${clickSubdivision} ${t('metronome.click')}`;
   const sound = clickPattern?.sound ?? data.metronomeSound;
   const [isPlaying, setIsPlaying] = useState(false);
-  const [pulseBar, setPulseBar] = useState(0);
+  const [pulse, setPulse] = useState<TrainerPulsePosition>();
   const [activeSlot, setActiveSlot] = useState<number>(-1);
   const [slotGrades, setSlotGrades] = useState<Record<number, HitJudgment['grade']>>({});
   const [judgments, setJudgments] = useState<HitJudgment[]>([]);
@@ -195,6 +196,9 @@ export function RhythmSyncMonitor({
     if (!engine) return;
     engine.setStudioPattern(fourBeatPattern(clickPattern));
     engine.setSoundType(clickPattern?.sound ?? data.metronomeSound);
+    engine.onTick = clickPattern ? ({ barIndex, studioTick }) => {
+      if (studioTick !== undefined) setPulse({ bar: barIndex ?? 0, tick: studioTick });
+    } : null;
   }, [clickPattern, data.metronomeSound]);
 
   // Mount persistent MetronomeEngine & audio-clock scheduler
@@ -268,16 +272,22 @@ export function RhythmSyncMonitor({
         if (!engine.isPlaying) return;
         setActiveSlot(slotInBar);
         if (slotInBar === 0) {
-          setPulseBar(step.barIndex);
           setSlotGrades({});
         }
       }, delayMs);
       slotTimers.add(tid);
     };
-    engine.onStop = clearSlotTimers;
+    engine.onStop = () => {
+      clearSlotTimers();
+      setIsPlaying(false);
+      setPulse(undefined);
+      setActiveSlot(-1);
+      canvasStateRef.current.isPlaying = false;
+    };
 
     metronomeRef.current = engine;
     return () => {
+      engine.onStop = null;
       engine.stop();
       clearSlotTimers();
       metronomeRef.current = null;
@@ -408,9 +418,6 @@ export function RhythmSyncMonitor({
     if (!engine) return;
     if (engine.isPlaying) {
       engine.stop();
-      setIsPlaying(false);
-      setActiveSlot(-1);
-      canvasStateRef.current.isPlaying = false;
     } else {
       scheduledTargetsRef.current = [];
       consumedTargetIdsRef.current.clear();
@@ -540,7 +547,7 @@ export function RhythmSyncMonitor({
       targetBpm: pattern.graduationBpm,
       usedGuitarInput: inputSnap.status === 'connected',
       usedSpeedRamp: speedRampConfig.enabled,
-      detail: `${bpm} BPM · ${clickSubdivision} click`,
+      detail: `${bpm} BPM · ${clickLabel}`,
     }),
   });
   const exerciseStats = getExerciseStats(bpmId, data.bpmLogs);
@@ -841,7 +848,7 @@ export function RhythmSyncMonitor({
 
           <MobileDisclosure
             label={t('rhythm.clickSettings')}
-            summaryHint={`${clickSubdivision} ${t('metronome.click')}`}
+            summaryHint={clickLabel}
             icon="speed"
           >
             <div className={styles.mobileDisclosureStack}>
@@ -890,7 +897,7 @@ export function RhythmSyncMonitor({
 
           <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern} disabled={isPlaying}
             initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
-            bar={isPlaying ? pulseBar : 0} tick={isPlaying ? activeSlot * 6 : undefined} />
+            bar={pulse?.bar} tick={pulse?.tick} />
           <div className={styles.transportRow}>
             <Button
               variant="primary"

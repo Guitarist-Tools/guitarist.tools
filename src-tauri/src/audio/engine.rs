@@ -259,6 +259,7 @@ fn grade_slot(tick: u32) -> Option<u32> {
 
 struct SharedParams {
     metronome_playing: AtomicBool,
+    reopening: AtomicBool,
     bpm: AtomicU32,
     threshold_milli: AtomicU32,
     channel_mode_code: AtomicU8, // 0=auto, 1=ch1-2, 2=ch3-4, 3=ch1, 4=ch2, 5=ch3, 6=ch4
@@ -290,6 +291,7 @@ impl SharedParams {
     const fn new() -> Self {
         Self {
             metronome_playing: AtomicBool::new(false),
+            reopening: AtomicBool::new(false),
             bpm: AtomicU32::new(135),
             threshold_milli: AtomicU32::new(45),
             channel_mode_code: AtomicU8::new(0), // Default Auto (works on any 1–8ch interface/modeler)
@@ -351,6 +353,7 @@ impl SharedParams {
         // Always start new streams with metronome & loopback disarmed so stale state from a
         // previous tab or device restart can never play a ghost or overlapping click.
         self.metronome_playing.store(false, Ordering::Relaxed);
+        self.reopening.store(false, Ordering::Release);
         self.loopback_active.store(false, Ordering::Relaxed);
         self.bpm.store(cfg.bpm.clamp(30, 300), Ordering::Relaxed);
         self.min_debounce_ms
@@ -376,6 +379,17 @@ impl SharedParams {
         self.monitor_enabled
             .store(cfg.monitor_enabled.unwrap_or(false), Ordering::Relaxed);
         self.set_monitor_gain(cfg.monitor_gain.unwrap_or(1.0));
+    }
+
+    // Pause output while replacing the device streams. Keep all live settings,
+    // including a stop requested while the replacement device is opening.
+    fn begin_recovery(&self) {
+        self.reopening.store(true, Ordering::Release);
+        self.loopback_active.store(false, Ordering::Relaxed);
+    }
+
+    fn rhythm_running(&self) -> bool {
+        !self.reopening.load(Ordering::Acquire) && self.metronome_playing.load(Ordering::Relaxed)
     }
 
     fn channel_select(&self) -> ChannelSelect {
@@ -823,6 +837,7 @@ fn run_stream_owner_loop(
                     running.stop_dispatcher.store(true, Ordering::Relaxed);
                 }
                 let saved_cfg = *cfg;
+                params.apply_start_config(&saved_cfg);
                 match open_streams(
                     app.clone(),
                     saved_cfg.clone(),
@@ -899,9 +914,12 @@ fn recover_unstable_stream(
     let Some((app, mut cfg)) = last_start.clone() else {
         return;
     };
-    let was_playing = params.metronome_playing.load(Ordering::Relaxed);
-    cfg.monitor_enabled = Some(params.monitor_enabled.load(Ordering::Relaxed));
-    cfg.monitor_gain = Some(params.monitor_gain());
+    params.begin_recovery();
+    if let Ok(guard) = meta.lock()
+        && let Some(running) = guard.as_ref()
+    {
+        cfg.channel_mode.clone_from(&running.channel_mode);
+    }
     if let Some(running) = active_streams.take() {
         running.stop_dispatcher.store(true, Ordering::Relaxed);
     }
@@ -921,11 +939,7 @@ fn recover_unstable_stream(
             generation,
             live_rig,
         ) {
-            Ok((streams, active_meta, mut snapshot)) => {
-                if was_playing {
-                    params.metronome_playing.store(true, Ordering::Relaxed);
-                    snapshot.metronome_playing = true;
-                }
+            Ok((streams, active_meta, snapshot)) => {
                 let actual_buf = active_meta.hal.buffer_frames;
                 *active_streams = Some(streams);
                 *last_start = Some((
@@ -939,6 +953,8 @@ fn recover_unstable_stream(
                     *guard = Some(active_meta);
                 }
                 let _ = app.emit("rhythm:recovered", snapshot);
+                // The renderer must reset its old targets before the first new step.
+                params.reopening.store(false, Ordering::Release);
                 return;
             }
             Err(err) => {
@@ -1072,8 +1088,6 @@ fn open_streams(
     let in_channels = in_spec.config.channels;
     let out_channels = out_spec.config.channels;
 
-    params.apply_start_config(&cfg);
-
     let streams = open_synchronized_stream_pair(
         &input_device,
         &output_device,
@@ -1152,7 +1166,7 @@ fn open_streams(
         running: true,
         metronome_playing: params.metronome_playing.load(Ordering::Relaxed),
         channel_mode: cfg.channel_mode.clone(),
-        fine_trim_ms: cfg.fine_trim_ms,
+        fine_trim_ms: f64::from(params.fine_trim_micros.load(Ordering::Relaxed)) / 1000.0,
         monitor_enabled: params.monitor_enabled.load(Ordering::Relaxed),
         monitor_gain: params.monitor_gain(),
         hal: Some(hal.clone()),
@@ -1728,7 +1742,7 @@ where
                 let hw_out_sec =
                     params.output_hw_latency_us.load(Ordering::Relaxed) as f64 / 1_000_000.0;
 
-                let playing = params.metronome_playing.load(Ordering::Relaxed);
+                let playing = params.rhythm_running();
                 let bpm = f64::from(params.bpm.load(Ordering::Relaxed).max(30));
                 let sound_kind = params.sound_kind.load(Ordering::Relaxed);
                 let click_sub_code = params.click_subdivision_code.load(Ordering::Relaxed);
@@ -1975,6 +1989,28 @@ fn classify_stream_error(kind: cpal::ErrorKind, detail: &str, is_ios: bool) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_preserves_tempo_and_muted_downbeat_and_honors_a_stop() {
+        let params = SharedParams::new();
+        let mut pattern = [0; TICKS_PER_BAR as usize];
+        pattern[8] = 3;
+        params.click_cycle.set(&pattern);
+        params.bpm.store(157, Ordering::Relaxed);
+        params.metronome_playing.store(true, Ordering::Relaxed);
+        params.begin_recovery();
+        assert!(!params.rhythm_running());
+        params.reopening.store(false, Ordering::Release);
+        assert!(params.rhythm_running());
+        assert_eq!(params.bpm.load(Ordering::Relaxed), 157);
+        assert_eq!(params.click_cycle.tier(0, 0, 1), None);
+        assert_eq!(params.click_cycle.tier(0, 8, 1), Some(2));
+
+        params.begin_recovery();
+        params.metronome_playing.store(false, Ordering::Relaxed);
+        params.reopening.store(false, Ordering::Release);
+        assert!(!params.rhythm_running());
+    }
 
     #[test]
     fn studio_triplets_use_native_samples_without_creating_grading_slots() {

@@ -273,4 +273,34 @@ describe('CSS theme architecture & WCAG contrast budgets', () => {
     expect(contrastRatio(bossMatch![1]!, '#1b1b20')).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(railMatch![1]!, '#16171b')).toBeGreaterThanOrEqual(4.5);
   });
+
+  it('never paints track linear-gradients directly on range <input> host boxes (prevents 44px coarse-pointer capsules)', () => {
+    const cssFiles = collectFiles(SRC_DIR, '.css');
+    const offenders: string[] = [];
+    const ruleRe = /([^{}]+)\{([^{}]+)\}/g;
+    const rangeHostRe =
+      /(?:input\[type=['"]?range['"]?\]|\.(?:gms-slider|studioSlider|knobRange|speedSlider|volumeSlider|mobileFullSlider|slimRange|rangeSlider|gainSlider|sheetSlider)(?![a-zA-Z0-9_-]))/;
+
+    // Self-check regex against synthetic positive and negative selectors
+    expect(rangeHostRe.test("input[type='range']")).toBe(true);
+    expect(rangeHostRe.test(".monitorGainRow input[type='range']:hover")).toBe(true);
+    expect(rangeHostRe.test('.gms-slider')).toBe(true);
+    expect(rangeHostRe.test('.gms-slider-pill')).toBe(false);
+
+    for (const file of cssFiles) {
+      const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      for (const match of css.matchAll(ruleRe)) {
+        const selectorParts = match[1]!.split(',').map((part) => part.trim());
+        const body = match[2]!;
+        const targetsRangeHost = selectorParts.some(
+          (part) => !part.includes('::') && rangeHostRe.test(part),
+        );
+        if (targetsRangeHost && /background(?:-image)?\s*:[^;]*linear-gradient\s*\(/.test(body)) {
+          offenders.push(`${file.replace(`${ROOT_DIR}/`, '')}: ${match[1]!.trim()}`);
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
+  });
 });

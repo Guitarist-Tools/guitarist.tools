@@ -212,6 +212,28 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
       );
       expect(mobileOverflow, `mobile 390px overflow on ${tab}`).toBe(0);
     }
+
+    // Songs Studio sliders must paint their track on runnable-track, never on the 44px <input> host
+    await page.click('[data-showcase-tab="songs"]');
+    const sliderBg = await page.locator('[data-hero-mock="songs"] .gms-slider').first().evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { bgColor: style.backgroundColor, bgImage: style.backgroundImage };
+    });
+    expect(sliderBg.bgImage, 'slider host has no gradient fill').toBe('none');
+    expect(sliderBg.bgColor, 'slider host background is transparent').toBe('rgba(0, 0, 0, 0)');
+
+    // Scale Explorer on mobile must keep strictly <= 2 rows of visible buttons and hide Bass Cell in Guitar mode
+    await page.click('[data-showcase-tab="scales"]');
+    await expect(page.locator('[data-hero-mock="scales"] [data-sc-pos="basscell"]')).toBeHidden();
+    const heroScaleButtonRows = await page
+      .locator('[data-hero-mock="scales"] .gmsc-card button:visible')
+      .evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+    expect(heroScaleButtonRows, 'hero Scale Explorer mobile button rows <= 2').toBeLessThanOrEqual(2);
+
+    const compactScaleButtonRows = await page
+      .locator('[data-app-mock="scales-compact"] .gmsc-card button:visible')
+      .evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+    expect(compactScaleButtonRows, 'compact Scale Explorer mobile button rows <= 2').toBeLessThanOrEqual(2);
   });
 
   test('AI Jam requirements, Magenta link, and Offline-First Inspect Files toggle work', async ({

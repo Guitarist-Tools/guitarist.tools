@@ -1,4 +1,5 @@
 import type { BendStyle, HarmonicKind, TabBar, TabColumn, TabNote } from './tabModel';
+import { clearOverlappingRests } from './tabBars';
 import {
   DEFAULT_GUITAR_TUNING_CONFIG,
   getStringOpenMidi,
@@ -77,8 +78,7 @@ export function toggleDottedNotes(
     }
   }
   const nextDotted = !anyDotted;
-
-  return mapTargetNotes(bars, cursor, selection, (note, bar) => {
+  const updated = mapTargetNotes(bars, cursor, selection, (note, bar) => {
     const curSteps = Math.max(1, note.durationSteps ?? 2);
     const nextSteps = nextDotted
       ? Math.min(bar.stepsPerBar, Math.max(curSteps + 1, Math.round(curSteps * 1.5)))
@@ -88,6 +88,26 @@ export function toggleDottedNotes(
       dotted: nextDotted || undefined,
       durationSteps: nextSteps,
     };
+  });
+  if (!nextDotted) return updated;
+
+  return updated.map((bar, bIdx) => {
+    const touchesBar = selection
+      ? bIdx >= selection.startBar && bIdx <= selection.endBar
+      : bIdx === cursor.barIndex;
+    if (!touchesBar) return bar;
+    let columns = bar.columns;
+    for (let sIdx = 0; sIdx < columns.length; sIdx += 1) {
+      const inTarget = selection
+        ? isStepInSelection(bIdx, sIdx, selection)
+        : sIdx === cursor.stepInBar;
+      if (!inTarget) continue;
+      const targetNotes = columns[sIdx]!.notes.filter((n) => selection || n.stringIndex === cursor.stringIndex);
+      if (targetNotes.length === 0) continue;
+      const maxNextSteps = Math.max(...targetNotes.map((n) => n.durationSteps ?? 1));
+      columns = clearOverlappingRests(columns, bar, sIdx, Math.min(bar.stepsPerBar, sIdx + maxNextSteps));
+    }
+    return columns === bar.columns ? bar : { ...bar, columns };
   });
 }
 
@@ -146,22 +166,18 @@ export function toggleDeadNoteAtCursor(
     dead: true,
   };
 
-  return bars.map((b, bIdx) =>
-    bIdx !== cursor.barIndex
-      ? b
-      : {
-          ...b,
-          columns: b.columns.map((c, sIdx) =>
-            sIdx !== cursor.stepInBar
-              ? c
-              : {
-                  ...c,
-                  notes: [...c.notes, deadNote].sort((a, b2) => a.stringIndex - b2.stringIndex),
-                  restDurationSteps: undefined,
-                },
-          ),
-        },
-  );
+  const start = cursor.stepInBar;
+  const end = Math.min(bar.stepsPerBar, start + durationSteps);
+  const columns = clearOverlappingRests(bar.columns, bar, start, end);
+  const targetCol = columns[start]!;
+  columns[start] = {
+    ...targetCol,
+    notes: [...targetCol.notes, deadNote].sort((a, b2) => a.stringIndex - b2.stringIndex),
+    restDurationSteps: undefined,
+  };
+  const next = [...bars];
+  next[cursor.barIndex] = { ...bar, columns };
+  return next;
 }
 
 /** Toggles natural (`<12>`) or pinch (`P.H.`) harmonic on the active note(s). */
@@ -288,7 +304,7 @@ export function pasteClipboardAtCursor(
         bIdx += 1;
         sIdx = 0;
         if (!cloned[bIdx]) {
-          cloned.push(createEmptyBar(bIdx, refBar.beats ?? 4, refBar.stepsPerBar));
+          cloned.push(createEmptyBar(bIdx, refBar.beats ?? 4, refBar.stepsPerBar, { beatType: refBar.beatType }));
         }
       }
       remaining -= 1;
@@ -303,14 +319,28 @@ export function pasteClipboardAtCursor(
   clipboard.steps.forEach((item, idx) => {
     const pos = stepMap[idx]!;
     const destBar = cloned[pos.barIndex];
-    const destCol = destBar?.columns[pos.stepInBar];
-    if (!destCol) return;
-    destCol.notes = item.notes.map((n) => ({ ...n }));
-    destCol.restDurationSteps =
-      item.restDurationSteps && item.restDurationSteps > 0
+    if (!destBar || !destBar.columns[pos.stepInBar]) return;
+    const clampedRest =
+      item.notes.length === 0 && item.restDurationSteps && item.restDurationSteps > 0
         ? Math.min(item.restDurationSteps, destBar.stepsPerBar - pos.stepInBar)
         : undefined;
-    destCol.isPalmMuted = Boolean(item.isPalmMuted);
+    const occupiedSpan =
+      item.notes.length > 0
+        ? Math.max(1, ...item.notes.map((n) => n.durationSteps ?? 1))
+        : (clampedRest ?? 1);
+    destBar.columns = clearOverlappingRests(
+      destBar.columns,
+      destBar,
+      pos.stepInBar,
+      Math.min(destBar.stepsPerBar, pos.stepInBar + occupiedSpan),
+    );
+    const destCol = destBar.columns[pos.stepInBar]!;
+    destBar.columns[pos.stepInBar] = {
+      ...destCol,
+      notes: item.notes.map((n) => ({ ...n })),
+      restDurationSteps: clampedRest,
+      isPalmMuted: Boolean(item.isPalmMuted),
+    };
   });
 
   return reindexBars(cloned);

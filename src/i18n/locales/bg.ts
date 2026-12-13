@@ -2,6 +2,20 @@ import type { TranslationDictionary } from './en';
 
 export const bg: TranslationDictionary = {
   // Common actions & labels
+  'tabs.mixed': 'Смесени',
+  'tabs.meterTooDense': 'Тези ритми изискват по-фина мрежа от поддържаната. Няма промени.',
+  'tabs.meterConflict': 'Проверете за несъвместими ритми, лиги или тактови размери между пистите, преди да смените размера. Няма промени.',
+  'tabs.measureTimeSignature': 'Размер на такта',
+  'tabs.barScopeSingle': 'Такт {bar}',
+  'tabs.barScopeRange': 'Тактове {start}–{end}',
+  'tabs.setTimeSignatureStatus': 'Зададен размер {beats}/{beatType}',
+  'tabs.arrangedBarsStatus': 'Тактовете са подредени според размера',
+  'tabs.arrangedBarsToast': 'Нотите са преподредени чисто през тактовите черти',
+  'tabs.undidChange': 'Отменена последна промяна',
+  'tabs.redidChange': 'Възстановена промяна',
+  'tabs.undidChangeTrack': 'Отменена последна промяна в {track}',
+  'tabs.redidChangeTrack': 'Възстановена промяна в {track}',
+  'tabs.deletedBar': 'Изтрит такт {bar}',
   'transcription.title': "Транскрипция",
   'transcription.intro': "Повтаряйте запис, записвайте табулатурата и продължете от същото място.",
   'transcription.local': "Архивът съдържа табулатурата и напредъка ви. Запазете оригиналния WAV, за да го свържете на друго устройство.",

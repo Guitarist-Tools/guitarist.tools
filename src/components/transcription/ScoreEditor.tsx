@@ -37,7 +37,7 @@ export function ScoreEditor({tab, anchors, update, review}: {
     <TabBuilderEditor key={tab.tuning.stringCount} compact="study" bars={tab.bars} barAnchors={anchors}
       activeTrackInstrument={tab.instrument}
       capo={tab.capo} bpm={tab.bpm} tuning={tab.tuning}
-      onChangeBars={(bars, pins) => apply({...tab, bars}, pins)}
+      onChangeBars={(bars, _score, pins) => apply({...tab, bars}, pins)}
       onChangeBpm={bpm => apply({...tab, bpm})}
       onChangeCapo={review ? undefined : capo => apply({...tab, capo})}/>
   </div>;

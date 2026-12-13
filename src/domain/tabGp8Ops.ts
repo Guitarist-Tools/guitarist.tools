@@ -18,6 +18,7 @@ import {
   getStringOpenMidi,
   type GuitarTuningConfig,
 } from './tuning';
+import { clearOverlappingRests } from './tabBars';
 import {
   isStepInSelection,
   reindexBars,
@@ -152,18 +153,46 @@ export function toggleDoubleDottedNotes(
   cursor: TabCursor,
   selection: TabSelectionRange | null,
 ): TabBar[] {
-  return mapTargetedNotes(bars, cursor, selection, (note, bar) => {
-    const turningOn = !note.doubleDotted;
-    const curSteps = Math.max(1, note.durationSteps ?? 2);
-    const nextSteps = turningOn
-      ? Math.min(bar.stepsPerBar, Math.max(curSteps + 1, Math.round(curSteps * 1.75)))
-      : Math.max(1, Math.round(curSteps / 1.75));
-    return {
-      ...note,
-      dotted: turningOn ? undefined : note.dotted,
-      doubleDotted: turningOn || undefined,
-      durationSteps: nextSteps,
-    };
+  return bars.map((bar, bIdx) => {
+    const touchesBar = selection
+      ? bIdx >= selection.startBar && bIdx <= selection.endBar
+      : bIdx === cursor.barIndex;
+    if (!touchesBar) return bar;
+
+    let columns = [...bar.columns];
+    let changed = false;
+    for (let sIdx = 0; sIdx < columns.length; sIdx += 1) {
+      const col = columns[sIdx]!;
+      if (col.notes.length === 0) continue;
+      const inTarget = selection
+        ? isStepInSelection(bIdx, sIdx, selection)
+        : sIdx === cursor.stepInBar;
+      if (!inTarget) continue;
+
+      let maxExtendedSteps = 0;
+      const nextNotes = col.notes.map((note) => {
+        if (!selection && note.stringIndex !== cursor.stringIndex) return note;
+        changed = true;
+        const turningOn = !note.doubleDotted;
+        const curSteps = Math.max(1, note.durationSteps ?? 2);
+        const nextSteps = turningOn
+          ? Math.min(bar.stepsPerBar, Math.max(curSteps + 1, Math.round(curSteps * 1.75)))
+          : Math.max(1, Math.round(curSteps / 1.75));
+        if (turningOn) maxExtendedSteps = Math.max(maxExtendedSteps, nextSteps);
+        return {
+          ...note,
+          dotted: turningOn ? undefined : note.dotted,
+          doubleDotted: turningOn || undefined,
+          durationSteps: nextSteps,
+        };
+      });
+
+      if (maxExtendedSteps > 0) {
+        columns = clearOverlappingRests(columns, bar, sIdx, Math.min(bar.stepsPerBar, sIdx + maxExtendedSteps));
+      }
+      columns[sIdx] = { ...columns[sIdx]!, notes: nextNotes };
+    }
+    return changed ? { ...bar, columns } : bar;
   });
 }
 

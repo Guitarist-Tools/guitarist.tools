@@ -90,6 +90,7 @@ export function playStudy(study: Study, range: StudyRange | undefined,
   const tab = study.tab && new TabPlaybackEngine();
   if (tab && study.tab && timeline.tab) {
     tab.configure({ bars: timeline.tab.bars, activeTrackInstrument: study.instrument, capo: study.tab.capo,
+      studyBarSeconds: new Map(timeline.bars.map(({ index, meter, rate }) => [index, ticks([meter.beats, meter.unit]) * rate])),
       baseBpm: study.bpm, speedRatio: 1, volume: .8, pedalboard, loopEnabled: false, loopRange: null, clickEnabled: false });
     tab.startStudyPlayback(timeline.tab.bars, study.bpm, study.tab.bpm);
   }

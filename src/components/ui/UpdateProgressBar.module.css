@@ -1,0 +1,101 @@
+@layer components {
+  .trackWrap {
+    container-type: inline-size;
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
+
+  .progressBar {
+    appearance: none;
+    overflow: clip;
+    display: block;
+    inline-size: 100%;
+    block-size: 0.45rem;
+    --progress-bar-radius: 1e5px;
+    --progress-bar-indeterminate-size: 30%;
+    --progress-bar-indeterminate-animation-duration: 1.5s;
+    border-radius: var(--progress-bar-radius);
+    border: 1px solid color-mix(in oklab, var(--text-primary) 22%, transparent);
+    background: color-mix(in oklab, var(--text-primary) 16%, var(--surface-panel));
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+  }
+
+  .progressBar:indeterminate {
+    --progress-bar-animation: gt-update-progress-indeterminate
+      var(--progress-bar-indeterminate-animation-duration) infinite linear;
+  }
+
+  .progressBar::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .progressBar::-webkit-progress-value {
+    background: var(--accent-primary);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size 0.2s var(--ease-standard);
+    animation: var(--progress-bar-animation, none);
+  }
+
+  .progressBar::-moz-progress-bar {
+    background: var(--accent-primary);
+    border-radius: var(--progress-bar-radius);
+    transition: inline-size 0.2s var(--ease-standard);
+    animation: var(--progress-bar-animation, none);
+  }
+}
+
+@keyframes gt-update-progress-indeterminate {
+  from,
+  to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+
+  from {
+    translate: -100%;
+  }
+
+  to {
+    translate: 100cqi;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progressBar:indeterminate::-webkit-progress-value {
+    inline-size: 35%;
+    animation: none;
+    transition: none;
+  }
+
+  .progressBar:indeterminate::-moz-progress-bar {
+    inline-size: 35%;
+    animation: none;
+    transition: none;
+  }
+
+  .progressBar::-webkit-progress-value {
+    animation: none;
+    transition: none;
+  }
+
+  .progressBar::-moz-progress-bar {
+    animation: none;
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .progressBar {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .progressBar::-webkit-progress-value {
+    background: Highlight;
+  }
+
+  .progressBar::-moz-progress-bar {
+    background: Highlight;
+  }
+}

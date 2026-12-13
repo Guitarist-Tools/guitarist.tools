@@ -152,5 +152,12 @@ describe('tabAuthoringOps (Guitar Pro authoring parity)', () => {
     voltaBars = cycleBarVolta(voltaBars, 3); // volta 1
     voltaBars = cycleBarVolta(voltaBars, 3); // volta 2
     expect(buildPlaybackBarOrder(voltaBars)).toEqual([0, 1, 2, 1, 3]);
+
+    // Subsequent repeatEnd without a new repeatStart must anchor at the 2nd ending, not the old block
+    const extended = [
+      ...voltaBars,
+      { ...voltaBars[3]!, index: 4, barNumber: 5, volta: undefined, repeatEnd: 2 },
+    ];
+    expect(buildPlaybackBarOrder(extended)).toEqual([0, 1, 2, 1, 3, 4, 3, 4]);
   });
 });

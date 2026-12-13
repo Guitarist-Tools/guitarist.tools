@@ -3,6 +3,7 @@ import type { TabBar } from './tabModel';
 import { packBarsIntoFixedSystems } from './tabSheetLayout';
 import {
   buildVirtualSystemLayout,
+  computeVirtualScrollDeltaPx,
   computeVirtualSystemWindow,
   estimateSystemRowHeightPx,
   shouldKeepVirtualWindow,
@@ -108,5 +109,42 @@ describe('tabSheetVirtualization', () => {
 
     expect(h8).toBeGreaterThan(h6);
     expect(hZoomed).toBeGreaterThan(h6);
+  });
+
+  it('supports custom coarse-pointer row metrics and exact measured heights without drift', () => {
+    const systems = packBarsIntoFixedSystems(makeBars(80), 390, 1);
+    const fineMetrics = { metaRowPx: 16.8, staffRowPx: 13.44, gapPx: 6.4 };
+    const coarseMetrics = { metaRowPx: 44, staffRowPx: 13.44, gapPx: 6.4 };
+
+    const fineH = estimateSystemRowHeightPx(systems[0]!, 6, 1, fineMetrics);
+    const coarseH = estimateSystemRowHeightPx(systems[0]!, 6, 1, coarseMetrics);
+    expect(coarseH - fineH).toBe(27);
+
+    const measured = new Map<number, number>([
+      [0, 181.5],
+      [1, 152.25],
+      [2, 168.75],
+    ]);
+    const layout = buildVirtualSystemLayout(systems, 6, 1, measured, coarseMetrics);
+    expect(layout.gapPx).toBeCloseTo(6.4, 5);
+    expect(layout.offsets[0]).toBe(0);
+    expect(layout.offsets[1]).toBeCloseTo(181.5 + 6.4, 5);
+    expect(layout.offsets[2]).toBeCloseTo(181.5 + 6.4 + 152.25 + 6.4, 5);
+    expect(layout.offsets[3]).toBeCloseTo(181.5 + 6.4 + 152.25 + 6.4 + 168.75 + 6.4, 5);
+  });
+
+  it('computes exact scroll compensation only when heights above the visible anchor change', () => {
+    const systems = packBarsIntoFixedSystems(makeBars(60), 760, 1);
+    const before = buildVirtualSystemLayout(systems, 6, 1);
+    const prevRow2 = before.heights[2]!;
+    const prevRow8 = before.heights[8]!;
+
+    // Updating a row ABOVE anchor (sys 5) produces an exact non-zero delta
+    const afterAbove = buildVirtualSystemLayout(systems, 6, 1, new Map([[2, prevRow2 + 24]]));
+    expect(computeVirtualScrollDeltaPx(before, afterAbove, 5)).toBeCloseTo(24, 5);
+
+    // Updating a row BELOW anchor (sys 5) produces zero scroll delta
+    const afterBelow = buildVirtualSystemLayout(systems, 6, 1, new Map([[8, prevRow8 + 30]]));
+    expect(computeVirtualScrollDeltaPx(before, afterBelow, 5)).toBe(0);
   });
 });

@@ -6,7 +6,18 @@ const ART_BAND_REM = 1.85;
 const STAFF_ROW_REM = 0.82;
 const FOOTER_BASE_REM = 1.1;
 const FOOTER_RAIL_EXTRA_REM = 0.78;
+const LYRIC_RAIL_EXTRA_REM = 0.85;
 const SYSTEM_GAP_REM = 0.38;
+
+export interface VirtualSystemRowMetrics {
+  readonly metaRowPx?: number;
+  readonly artBandPx?: number;
+  readonly staffRowPx?: number;
+  readonly footerBasePx?: number;
+  readonly footerRailExtraPx?: number;
+  readonly lyricExtraPx?: number;
+  readonly gapPx?: number;
+}
 
 export interface VirtualSystemLayout {
   readonly heights: readonly number[];
@@ -22,18 +33,32 @@ export interface VirtualSystemWindow {
   readonly bottomSpacerPx: number;
 }
 
-function systemHasFooterRail(sys: PackedTabSystem): boolean {
+function inspectSystemFooterExtras(sys: PackedTabSystem): {
+  hasPm: boolean;
+  hasLetRing: boolean;
+  hasLyrics: boolean;
+} {
+  let hasPm = false;
+  let hasLetRing = false;
+  let hasLyrics = false;
   for (let b = 0; b < sys.bars.length; b += 1) {
     const cols = sys.bars[b]!.columns;
     for (let c = 0; c < cols.length; c += 1) {
       const col = cols[c]!;
+      if (col.lyric) hasLyrics = true;
       if (col.notes.length === 0) continue;
-      if (col.isPalmMuted || col.notes.some((n) => n.technique === 'pm' || n.letRing)) {
-        return true;
+      if (!hasPm && (col.isPalmMuted || col.notes.some((n) => n.technique === 'pm'))) {
+        hasPm = true;
+      }
+      if (!hasLetRing && col.notes.some((n) => n.letRing)) {
+        hasLetRing = true;
+      }
+      if (hasPm && hasLetRing && hasLyrics) {
+        return { hasPm, hasLetRing, hasLyrics };
       }
     }
   }
-  return false;
+  return { hasPm, hasLetRing, hasLyrics };
 }
 
 /**
@@ -44,14 +69,23 @@ export function estimateSystemRowHeightPx(
   sys: PackedTabSystem,
   stringCount: number,
   zoom: number,
+  metrics?: VirtualSystemRowMetrics,
 ): number {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const safeStrings = Math.max(4, Math.min(8, stringCount || 6));
-  const artRem = sys.hasArticulations ? ART_BAND_REM : 0;
-  const railRem = systemHasFooterRail(sys) ? FOOTER_RAIL_EXTRA_REM : 0;
-  const contentRem =
-    (META_ROW_REM + artRem + safeStrings * STAFF_ROW_REM + FOOTER_BASE_REM) * safeZoom + railRem;
-  return Math.round(contentRem * ROOT_REM_PX);
+  const { hasPm, hasLetRing, hasLyrics } = inspectSystemFooterExtras(sys);
+  const railCount = (hasPm ? 1 : 0) + (hasLetRing ? 1 : 0);
+
+  const metaPx = metrics?.metaRowPx ?? META_ROW_REM * safeZoom * ROOT_REM_PX;
+  const artPx = sys.hasArticulations
+    ? (metrics?.artBandPx ?? ART_BAND_REM * safeZoom * ROOT_REM_PX)
+    : 0;
+  const staffPx = safeStrings * (metrics?.staffRowPx ?? STAFF_ROW_REM * safeZoom * ROOT_REM_PX);
+  const footerBasePx = metrics?.footerBasePx ?? FOOTER_BASE_REM * safeZoom * ROOT_REM_PX;
+  const railPx = railCount * (metrics?.footerRailExtraPx ?? FOOTER_RAIL_EXTRA_REM * ROOT_REM_PX);
+  const lyricPx = hasLyrics ? (metrics?.lyricExtraPx ?? LYRIC_RAIL_EXTRA_REM * ROOT_REM_PX) : 0;
+
+  return Math.round(metaPx + artPx + staffPx + footerBasePx + railPx + lyricPx);
 }
 
 /** Builds prefix-sum vertical offsets for all packed systems using measured overrides when known. */
@@ -60,9 +94,13 @@ export function buildVirtualSystemLayout(
   stringCount: number,
   zoom: number,
   measuredHeights?: ReadonlyMap<number, number>,
+  metrics?: VirtualSystemRowMetrics,
 ): VirtualSystemLayout {
   const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const gapPx = Math.round(SYSTEM_GAP_REM * safeZoom * ROOT_REM_PX);
+  const gapPx =
+    metrics?.gapPx !== undefined && Number.isFinite(metrics.gapPx) && metrics.gapPx >= 0
+      ? metrics.gapPx
+      : Math.round(SYSTEM_GAP_REM * safeZoom * ROOT_REM_PX);
   const heights = new Array<number>(systems.length);
   const offsets = new Array<number>(systems.length);
 
@@ -73,12 +111,28 @@ export function buildVirtualSystemLayout(
     const h =
       typeof measured === 'number' && Number.isFinite(measured) && measured > 24
         ? measured
-        : estimateSystemRowHeightPx(systems[i]!, stringCount, safeZoom);
+        : estimateSystemRowHeightPx(systems[i]!, stringCount, safeZoom, metrics);
     heights[i] = h;
     cursor += h + (i < systems.length - 1 ? gapPx : 0);
   }
 
   return { heights, offsets, totalHeight: cursor, gapPx };
+}
+
+/**
+ * Computes the vertical scroll adjustment needed to keep `anchorSysIdx` visually stationary
+ * when newly measured system heights above it change its cumulative vertical offset.
+ */
+export function computeVirtualScrollDeltaPx(
+  prevLayout: VirtualSystemLayout | null,
+  nextLayout: VirtualSystemLayout | null,
+  anchorSysIdx: number,
+): number {
+  if (!prevLayout || !nextLayout || anchorSysIdx <= 0) return 0;
+  const prevOffset = prevLayout.offsets[anchorSysIdx];
+  const nextOffset = nextLayout.offsets[anchorSysIdx];
+  if (prevOffset === undefined || nextOffset === undefined) return 0;
+  return nextOffset - prevOffset;
 }
 
 function findSystemIndexAtOffset(layout: VirtualSystemLayout, yPx: number): number {

@@ -574,14 +574,7 @@
     inline-size: max-content;
     flex-shrink: 0;
     scroll-margin-block-start: calc(5.5rem + var(--safe-top));
-    content-visibility: auto;
-    contain-intrinsic-block-size: auto 10.5rem;
-  }
-
-  @supports not (content-visibility: auto) {
-    .tabSystem {
-      contain: layout style paint;
-    }
+    contain: layout style;
   }
 
   .systemClef {

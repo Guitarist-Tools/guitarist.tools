@@ -119,6 +119,7 @@ import {
   DEFAULT_TAB_METRONOME,
   isPosInLoopRange,
   resolvePlayStartPos,
+  resolveSeekWithLoop,
   TabPlaybackEngine,
   type BackingTabTrack,
   type TabLoopRange,
@@ -616,7 +617,7 @@ function TrackEditor({
         setLoopPass(1);
       });
       const loopStart = { bar: activeLoopRange.startBar, step: activeLoopRange.startStep };
-      engine.start(loopStart);
+      engine.start(loopStart, { skipCountIn: true });
     }
   }, [activeLoopRange, isPlaying, loopEnabled]);
 
@@ -742,12 +743,21 @@ function TrackEditor({
       const bar = Math.max(0, Math.min(bars.length - 1, pos.bar));
       const maxStep = Math.max(0, (bars[bar]?.stepsPerBar ?? 16) - 1);
       const step = Math.max(0, Math.min(maxStep, pos.step));
-      const nextPos = { bar, step };
-      publishPlayCursor(nextPos);
+      const clampedPos = { bar, step };
+      const { startPos, nextLoopRange } = resolveSeekWithLoop(
+        clampedPos,
+        loopEnabled,
+        activeLoopRange,
+      );
+      if (activeLoopRange && !nextLoopRange) {
+        setSelection(null);
+        shiftAnchorRef.current = null;
+      }
+      publishPlayCursor(startPos);
       if (isPlaying && engineRef.current) {
         resetMatchingState();
-        engineRef.current.setLoop(loopEnabled, activeLoopRange);
-        engineRef.current.start(nextPos, { skipCountIn: true });
+        engineRef.current.setLoop(loopEnabled, nextLoopRange);
+        engineRef.current.start(startPos, { skipCountIn: true });
       }
     },
     [activeLoopRange, bars, isPlaying, loopEnabled, publishPlayCursor, resetMatchingState],

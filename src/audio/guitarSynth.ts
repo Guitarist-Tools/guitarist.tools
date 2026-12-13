@@ -187,6 +187,30 @@ export function resolveSeekWithLoop(
 }
 
 /**
+ * Keeps `curOrderIdx` aligned with `targetBar` in an expanded `playbackOrder`, preferring
+ * the current or next forward occurrence so clearing a multi-bar loop never jumps backward.
+ */
+export function resolvePlaybackOrderIndex(
+  playbackOrder: readonly number[],
+  currentOrderIdx: number,
+  targetBar: number,
+): number {
+  if (playbackOrder.length === 0) return 0;
+  if (
+    currentOrderIdx >= 0 &&
+    currentOrderIdx < playbackOrder.length &&
+    playbackOrder[currentOrderIdx] === targetBar
+  ) {
+    return currentOrderIdx;
+  }
+  const forwardStart = Math.max(0, Math.min(playbackOrder.length, currentOrderIdx));
+  const forwardIdx = playbackOrder.indexOf(targetBar, forwardStart);
+  if (forwardIdx >= 0) return forwardIdx;
+  const firstIdx = playbackOrder.indexOf(targetBar);
+  return firstIdx >= 0 ? firstIdx : 0;
+}
+
+/**
  * Resolves where Play/Space begins from stopped state:
  * - Active loop range: starts from `activeCursor` if placed inside or before the loop
  *   (so clicking a spot while stopped plays from there), otherwise starts at `loopRange.start`.
@@ -373,6 +397,13 @@ export class TabPlaybackEngine {
     }
     this.loopEnabled = opts.loopEnabled;
     this.loopRange = opts.loopRange ? this.clampLoopRange(opts.loopRange) : null;
+    if (this.isPlaying) {
+      this.curOrderIdx = resolvePlaybackOrderIndex(
+        this.playbackOrder,
+        this.curOrderIdx,
+        this.curBar,
+      );
+    }
     this.studyBarSeconds = opts.studyBarSeconds;
     this.studyBaseBpm = null;
     this.studyTempoScale = null;
@@ -383,6 +414,13 @@ export class TabPlaybackEngine {
   public setLoop(loopEnabled: boolean, loopRange: TabLoopRange | null): void {
     this.loopEnabled = loopEnabled;
     this.loopRange = loopRange ? this.clampLoopRange(loopRange) : null;
+    if (this.isPlaying) {
+      this.curOrderIdx = resolvePlaybackOrderIndex(
+        this.playbackOrder,
+        this.curOrderIdx,
+        this.curBar,
+      );
+    }
   }
 
   private clampLoopRange(range: TabLoopRange): TabLoopRange | null {
@@ -1083,6 +1121,11 @@ export class TabPlaybackEngine {
           this.uiTimers.add(id);
           return;
         }
+        this.curOrderIdx = resolvePlaybackOrderIndex(
+          this.playbackOrder,
+          this.curOrderIdx,
+          this.curBar,
+        );
       }
     }
 

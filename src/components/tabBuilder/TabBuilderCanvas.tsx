@@ -3,6 +3,7 @@ import {
   startTransition,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -31,6 +32,8 @@ import {
   buildVirtualSystemLayout,
   computeVirtualSystemWindow,
   shouldKeepVirtualWindow,
+  type VirtualSystemLayout,
+  type VirtualSystemRowMetrics,
 } from '../../domain/tabSheetVirtualization';
 import {
   normalizeSelectionRange,
@@ -39,12 +42,30 @@ import {
   type TabStepPos,
 } from '../../domain/tabBuilder';
 import { TabBuilderMeasure } from './TabBuilderMeasure';
+import {
+  buildVirtualLayoutCacheKey,
+  computeMountedScrollCompensationPx,
+  EDITOR_STUDY_ROW_PX,
+  EDITOR_VIRTUAL_MIN_MARGIN_SYSTEMS,
+  EDITOR_VIRTUAL_OVERSCAN_ABOVE,
+  EDITOR_VIRTUAL_OVERSCAN_BELOW,
+  getEditorVirtualRowMetrics,
+  shouldStartCellDragSelection,
+} from './tabCanvasGeometry';
 import styles from './TabBuilder.module.css';
 
 const DRAG_THRESHOLD_PX = 6;
 const CANVAS_HORIZONTAL_PADDING_PX = 24;
-const STUDY_ROW_PX = 28;
+const STUDY_ROW_PX = EDITOR_STUDY_ROW_PX;
 const CANVAS_VIRTUALIZE_MIN_SYSTEMS = 12;
+const VIRTUAL_OVERSCAN_ABOVE = EDITOR_VIRTUAL_OVERSCAN_ABOVE;
+const VIRTUAL_OVERSCAN_BELOW = EDITOR_VIRTUAL_OVERSCAN_BELOW;
+const VIRTUAL_MIN_MARGIN_SYSTEMS = EDITOR_VIRTUAL_MIN_MARGIN_SYSTEMS;
+
+function detectCoarsePointer(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(pointer: coarse)').matches;
+}
 
 function findVerticalScrollParent(el: HTMLElement | null): HTMLElement | null {
   let curr = el?.parentElement ?? null;
@@ -376,7 +397,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
 
   const handleCellPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLButtonElement>, cell: TabCursor) => {
-      if (e.button !== 0 || e.ctrlKey) return;
+      if (!shouldStartCellDragSelection(e)) return;
       e.preventDefault();
       surfaceRef.current?.focus({ preventScroll: true });
 
@@ -444,7 +465,18 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       const cleanupListeners = () => {
         window.removeEventListener('pointermove', onWindowMove);
         window.removeEventListener('pointerup', onWindowUp);
-        window.removeEventListener('pointercancel', onWindowUp);
+        window.removeEventListener('pointercancel', onWindowCancel);
+      };
+
+      const onWindowCancel = () => {
+        cleanupListeners();
+        const d = dragRef.current;
+        dragRef.current = null;
+        if (!d) return;
+        if (d.rafId !== null) {
+          window.cancelAnimationFrame(d.rafId);
+        }
+        setIsDragging(false);
       };
 
       const onWindowUp = () => {
@@ -488,7 +520,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
 
       window.addEventListener('pointermove', onWindowMove, { passive: true });
       window.addEventListener('pointerup', onWindowUp);
-      window.addEventListener('pointercancel', onWindowUp);
+      window.addEventListener('pointercancel', onWindowCancel);
     },
     [],
   );
@@ -519,17 +551,49 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     [barToSystemIdx, cursor.barIndex],
   );
 
+  const [isCoarsePointer, setIsCoarsePointer] = useState<boolean>(detectCoarsePointer);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(pointer: coarse)');
+    const onChange = (ev: MediaQueryListEvent) => setIsCoarsePointer(ev.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
   const shouldVirtualize = systems.length > CANVAS_VIRTUALIZE_MIN_SYSTEMS;
-  const virtualLayout = useMemo(
-    () =>
-      shouldVirtualize
-        ? buildVirtualSystemLayout(systems, stringLabels.length, studyLayout ? 1.8 : 1)
-        : null,
-    [shouldVirtualize, systems, stringLabels.length, studyLayout],
+  const layoutCacheKey = useMemo(
+    () => buildVirtualLayoutCacheKey(systems, studyLayout, isCoarsePointer, stringLabels.length),
+    [systems, studyLayout, isCoarsePointer, stringLabels.length],
   );
+  const measuredStateRef = useRef<{
+    cacheKey: string;
+    heights: Map<number, number>;
+    measuredGapPx?: number;
+  }>({ cacheKey: '', heights: new Map() });
+  const [measuredVersion, setMeasuredVersion] = useState(0);
+
+  const virtualLayout = useMemo(() => {
+    if (!shouldVirtualize) return null;
+    const isFreshForLayout = measuredStateRef.current.cacheKey === layoutCacheKey;
+    const baseMetrics = getEditorVirtualRowMetrics(studyLayout, isCoarsePointer);
+    const metrics: VirtualSystemRowMetrics =
+      isFreshForLayout && measuredStateRef.current.measuredGapPx !== undefined
+        ? { ...baseMetrics, gapPx: measuredStateRef.current.measuredGapPx }
+        : baseMetrics;
+    return buildVirtualSystemLayout(
+      systems,
+      stringLabels.length,
+      studyLayout ? 1.8 : 1,
+      isFreshForLayout ? measuredStateRef.current.heights : undefined,
+      metrics,
+    );
+    // `measuredVersion` triggers recomputation when mounted DOM row heights are recorded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shouldVirtualize, systems, layoutCacheKey, stringLabels.length, studyLayout, isCoarsePointer, measuredVersion]);
+
   const [virtualRange, setVirtualRange] = useState<{ startIdx: number; endIdx: number }>({
     startIdx: 0,
-    endIdx: 8,
+    endIdx: 12,
   });
 
   const renderStart = shouldVirtualize
@@ -554,15 +618,38 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       : 0;
 
   const virtualRangeRef = useRef({ startIdx: renderStart, endIdx: renderEnd });
+  const virtualLayoutRef = useRef<VirtualSystemLayout | null>(virtualLayout);
+  const shouldVirtualizeRef = useRef(shouldVirtualize);
+  const barToSystemIdxRef = useRef(barToSystemIdx);
   const isPlayingRef = useRef(isPlaying);
   const lastPlayPosRef = useRef<{ bar: number; step: number } | null>(playCursor);
   const prevCursorLocRef = useRef(`${cursor.barIndex}:${cursor.stepInBar}`);
   const pendingScrollSysRef = useRef<{ type: 'cursor' | 'play'; sysIdx: number } | null>(null);
-  useEffect(() => {
+  const prevVirtualRenderRef = useRef<{
+    cacheKey: string;
+    renderStart: number;
+    topSpacerPx: number;
+    gapPx: number;
+    offsets: readonly number[];
+  } | null>(null);
+  const measureElByBarRef = useRef<Map<number, HTMLElement>>(new Map());
+  const activePlayElsRef = useRef<{ lanes: HTMLElement[]; cells: HTMLElement[] }>({
+    lanes: [],
+    cells: [],
+  });
+
+  useLayoutEffect(() => {
     virtualRangeRef.current = { startIdx: renderStart, endIdx: renderEnd };
-  }, [renderStart, renderEnd]);
+    virtualLayoutRef.current = virtualLayout;
+    shouldVirtualizeRef.current = shouldVirtualize;
+    barToSystemIdxRef.current = barToSystemIdx;
+  }, [renderStart, renderEnd, virtualLayout, shouldVirtualize, barToSystemIdx]);
+
   useEffect(() => {
     isPlayingRef.current = isPlaying;
+    if (!isPlaying) {
+      lastScrolledSysRef.current = -1;
+    }
   }, [isPlaying]);
   useEffect(() => {
     if (!subscribePlayCursor) {
@@ -577,14 +664,164 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const lastScrolledSysRef = useRef(-1);
   const systemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
+  const clearPlayHighlight = useCallback(() => {
+    const colPlayingClass = styles.colPlaying ?? '';
+    const cellPlayingClass = styles.cellPlaying ?? '';
+    const { lanes, cells } = activePlayElsRef.current;
+    if (colPlayingClass) {
+      for (const el of lanes) el.classList.remove(colPlayingClass);
+    }
+    if (cellPlayingClass) {
+      for (const el of cells) el.classList.remove(cellPlayingClass);
+    }
+    activePlayElsRef.current.lanes = [];
+    activePlayElsRef.current.cells = [];
+  }, []);
+
+  const applyPlayHighlight = useCallback(
+    (pos: { bar: number; step: number } | null) => {
+      clearPlayHighlight();
+      if (!pos) return;
+      const measureEl = measureElByBarRef.current.get(pos.bar);
+      if (!measureEl) return;
+      const colPlayingClass = styles.colPlaying ?? '';
+      const cellPlayingClass = styles.cellPlaying ?? '';
+      if (colPlayingClass) {
+        const lane = measureEl.querySelector<HTMLElement>(`[data-play-lane="${pos.step}"]`);
+        if (lane) {
+          lane.classList.add(colPlayingClass);
+          activePlayElsRef.current.lanes.push(lane);
+        }
+      }
+      if (cellPlayingClass) {
+        const cells = measureEl.querySelectorAll<HTMLElement>(`[data-play-note-step="${pos.step}"]`);
+        for (let i = 0; i < cells.length; i += 1) {
+          const cell = cells[i]!;
+          cell.classList.add(cellPlayingClass);
+          activePlayElsRef.current.cells.push(cell);
+        }
+      }
+    },
+    [clearPlayHighlight],
+  );
+
+  // Measure actual rendered system heights before paint and compensate scroll position
+  // only for genuine DOM shifts above the viewport (top-spacer refinements or upward mounts),
+  // never interrupting downward momentum scrolling or in-place note edits.
+  useLayoutEffect(() => {
+    if (!shouldVirtualize || !virtualLayout) {
+      prevVirtualRenderRef.current = null;
+      return;
+    }
+    const surface = surfaceRef.current;
+    if (!surface) return;
+
+    if (measuredStateRef.current.cacheKey !== layoutCacheKey) {
+      measuredStateRef.current = { cacheKey: layoutCacheKey, heights: new Map() };
+      prevVirtualRenderRef.current = null;
+    }
+    const { heights } = measuredStateRef.current;
+    let changed = false;
+
+    const computedGap =
+      typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+        ? parseFloat(window.getComputedStyle(surface).rowGap)
+        : NaN;
+    const actualGapPx =
+      Number.isFinite(computedGap) && computedGap >= 0 ? computedGap : virtualLayout.gapPx;
+    if (Number.isFinite(computedGap) && computedGap >= 0) {
+      measuredStateRef.current.measuredGapPx = computedGap;
+      if (Math.abs(virtualLayout.gapPx - computedGap) >= 0.25) {
+        changed = true;
+      }
+    }
+
+    for (let sysIdx = renderStart; sysIdx <= renderEnd; sysIdx += 1) {
+      const node = systemRefs.current.get(sysIdx);
+      if (!node) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.height > 24) {
+        const prevRecorded = heights.get(sysIdx);
+        const currentLayoutH = virtualLayout.heights[sysIdx];
+        if (
+          prevRecorded === undefined
+            ? currentLayoutH === undefined || Math.abs(rect.height - currentLayoutH) >= 0.5
+            : Math.abs(rect.height - prevRecorded) >= 0.5
+        ) {
+          heights.set(sysIdx, rect.height);
+          changed = true;
+        }
+      }
+    }
+
+    const prevRender = prevVirtualRenderRef.current;
+    if (
+      prevRender &&
+      prevRender.cacheKey === layoutCacheKey &&
+      !pendingScrollSysRef.current
+    ) {
+      const deltaPx = computeMountedScrollCompensationPx({
+        prevRenderStart: prevRender.renderStart,
+        prevTopSpacerPx: prevRender.topSpacerPx,
+        prevGapPx: prevRender.gapPx,
+        prevLayoutOffsets: prevRender.offsets,
+        nextRenderStart: renderStart,
+        nextRenderEnd: renderEnd,
+        nextTopSpacerPx: virtualTopSpacerPx,
+        nextGapPx: actualGapPx,
+        measuredHeights: heights,
+        fallbackHeights: virtualLayout.heights,
+      });
+      if (Math.abs(deltaPx) >= 0.5) {
+        const scroller = findVerticalScrollParent(surface);
+        if (scroller) {
+          scroller.scrollTop = Math.max(0, scroller.scrollTop + deltaPx);
+        } else if (typeof window !== 'undefined') {
+          window.scrollTo({ top: Math.max(0, window.scrollY + deltaPx), behavior: 'instant' });
+        }
+      }
+    }
+
+    prevVirtualRenderRef.current = {
+      cacheKey: layoutCacheKey,
+      renderStart,
+      topSpacerPx: virtualTopSpacerPx,
+      gapPx: actualGapPx,
+      offsets: virtualLayout.offsets,
+    };
+
+    if (changed) {
+      setMeasuredVersion((v) => v + 1);
+    }
+  }, [shouldVirtualize, virtualLayout, layoutCacheKey, renderStart, renderEnd, virtualTopSpacerPx, bars]);
+
+  // Keep imperative playhead bar-element cache synced with mounted virtual rows without
+  // re-subscribing to `subscribePlayCursor` on scroll.
+  useLayoutEffect(() => {
+    if (!subscribePlayCursor) return;
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    const nextMap = new Map<number, HTMLElement>();
+    const staffNodes = surface.querySelectorAll<HTMLElement>('[data-bar-staff]');
+    for (let i = 0; i < staffNodes.length; i += 1) {
+      const el = staffNodes[i]!;
+      const idx = Number(el.dataset.barIdx);
+      if (Number.isFinite(idx)) nextMap.set(idx, el);
+    }
+    measureElByBarRef.current = nextMap;
+    applyPlayHighlight(lastPlayPosRef.current);
+  }, [subscribePlayCursor, systems, renderStart, renderEnd, bars, applyPlayHighlight]);
+
   // Window systems for large scores (> 12 systems) while keeping scroll geometry accurate
   useEffect(() => {
-    if (!shouldVirtualize || !virtualLayout) return;
+    if (!shouldVirtualize) return;
     const surface = surfaceRef.current;
     if (!surface) return;
     const scroller = findVerticalScrollParent(surface);
 
     const commitWindow = (force: boolean) => {
+      const layout = virtualLayoutRef.current;
+      if (!layout) return;
       if (!force && pendingScrollSysRef.current) return;
       const { scrollTop, viewportHeight } = getViewportScrollMetrics(surface, scroller);
       const cur = virtualRangeRef.current;
@@ -597,24 +834,20 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
             topSpacerPx: 0,
             bottomSpacerPx: 0,
           },
-          layout: virtualLayout,
+          layout,
           scrollTop,
           viewportHeight,
-          minMarginSystems: 1,
+          minMarginSystems: VIRTUAL_MIN_MARGIN_SYSTEMS,
         })
       ) {
         return;
       }
-      const playBar = lastPlayPosRef.current?.bar;
-      const playSysIdx =
-        isPlayingRef.current && playBar !== undefined ? (barToSystemIdx.get(playBar) ?? -1) : -1;
       const next = computeVirtualSystemWindow({
-        layout: virtualLayout,
+        layout,
         scrollTop,
         viewportHeight,
-        overscanAbove: 1,
-        overscanBelow: 2,
-        pinnedSystemIdx: playSysIdx,
+        overscanAbove: VIRTUAL_OVERSCAN_ABOVE,
+        overscanBelow: VIRTUAL_OVERSCAN_BELOW,
       });
       setVirtualRange((prev) =>
         prev.startIdx === next.startIdx && prev.endIdx === next.endIdx
@@ -642,7 +875,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       window.removeEventListener('resize', onScrollOrResize);
       if (scrollRaf !== null) window.cancelAnimationFrame(scrollRaf);
     };
-  }, [shouldVirtualize, virtualLayout, barToSystemIdx]);
+  }, [shouldVirtualize, layoutCacheKey]);
 
   // Pin & scroll active edit cursor ONLY when cursor moves (never on resize/layout recompute while scrolled elsewhere)
   useEffect(() => {
@@ -651,19 +884,20 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     prevCursorLocRef.current = nextLoc;
     if (!barOrStepMoved) return;
 
-    if (shouldVirtualize && virtualLayout) {
+    const layout = virtualLayoutRef.current;
+    if (shouldVirtualize && layout) {
       const cur = virtualRangeRef.current;
       if (cursorSystemIdx < cur.startIdx || cursorSystemIdx > cur.endIdx) {
         pendingScrollSysRef.current = { type: 'cursor', sysIdx: cursorSystemIdx };
         const scroller = findVerticalScrollParent(surfaceRef.current);
         const vpH = scroller?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight || 720 : 720);
-        const targetTop = Math.max(0, (virtualLayout.offsets[cursorSystemIdx] ?? 0) - 8);
+        const targetTop = Math.max(0, (layout.offsets[cursorSystemIdx] ?? 0) - 8);
         const nextWin = computeVirtualSystemWindow({
-          layout: virtualLayout,
+          layout,
           scrollTop: targetTop,
           viewportHeight: vpH,
-          overscanAbove: 1,
-          overscanBelow: 2,
+          overscanAbove: VIRTUAL_OVERSCAN_ABOVE,
+          overscanBelow: VIRTUAL_OVERSCAN_BELOW,
           pinnedSystemIdx: cursorSystemIdx,
         });
         setVirtualRange((prev) =>
@@ -679,10 +913,10 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     if (node) {
       scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current);
     }
-  }, [cursor.barIndex, cursor.stepInBar, cursorSystemIdx, shouldVirtualize, virtualLayout]);
+  }, [cursor.barIndex, cursor.stepInBar, cursorSystemIdx, shouldVirtualize]);
 
-  // Complete deferred scroll once a pinned virtualized cursor/playhead system finishes mounting
-  useEffect(() => {
+  // Complete deferred scroll before paint once a pinned virtualized cursor/playhead system mounts
+  useLayoutEffect(() => {
     const pending = pendingScrollSysRef.current;
     if (!pending) return;
     if (pending.sysIdx < renderStart || pending.sysIdx > renderEnd) return;
@@ -697,63 +931,43 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current, 'instant');
   }, [renderStart, renderEnd, cursorSystemIdx]);
 
-  // Imperative zero-React-render playback cursor highlighting matching TabSheetView
+  // Imperative zero-React-render playback cursor highlighting (stable across scroll window shifts)
   useEffect(() => {
     if (!subscribePlayCursor) return;
     const surface = surfaceRef.current;
     if (!surface) return;
 
-    const measureElByBar = new Map<number, HTMLElement>();
-    const staffNodes = surface.querySelectorAll<HTMLElement>('[data-bar-staff]');
-    for (let i = 0; i < staffNodes.length; i += 1) {
-      const el = staffNodes[i]!;
-      const idx = Number(el.dataset.barIdx);
-      if (Number.isFinite(idx)) measureElByBar.set(idx, el);
-    }
-
-    let activeLanes: HTMLElement[] = [];
-    let activeCells: HTMLElement[] = [];
-    const colPlayingClass = styles.colPlaying ?? '';
-    const cellPlayingClass = styles.cellPlaying ?? '';
-
-    const clearHighlight = () => {
-      if (colPlayingClass) {
-        for (const el of activeLanes) el.classList.remove(colPlayingClass);
-      }
-      if (cellPlayingClass) {
-        for (const el of activeCells) el.classList.remove(cellPlayingClass);
-      }
-      activeLanes = [];
-      activeCells = [];
-    };
-
     const unsub = subscribePlayCursor((pos) => {
       lastPlayPosRef.current = pos;
-      clearHighlight();
       if (!pos) {
+        clearPlayHighlight();
         lastScrolledSysRef.current = -1;
         return;
       }
 
       const activePlaying = isPlaying || isPlayingRef.current;
-      const nextSysIdx = barToSystemIdx.get(pos.bar) ?? -1;
+      const nextSysIdx = barToSystemIdxRef.current.get(pos.bar) ?? -1;
+      const curRange = virtualRangeRef.current;
+      const layout = virtualLayoutRef.current;
       if (
-        shouldVirtualize &&
-        virtualLayout &&
+        shouldVirtualizeRef.current &&
+        layout &&
         activePlaying &&
         nextSysIdx >= 0 &&
-        (nextSysIdx < renderStart || nextSysIdx > renderEnd)
+        nextSysIdx !== lastScrolledSysRef.current &&
+        (nextSysIdx < curRange.startIdx || nextSysIdx > curRange.endIdx)
       ) {
+        clearPlayHighlight();
         pendingScrollSysRef.current = { type: 'play', sysIdx: nextSysIdx };
         const scroller = findVerticalScrollParent(surface);
         const vpH = scroller?.clientHeight || window.innerHeight || 720;
-        const targetTop = Math.max(0, (virtualLayout.offsets[nextSysIdx] ?? 0) - 8);
+        const targetTop = Math.max(0, (layout.offsets[nextSysIdx] ?? 0) - 8);
         const nextWin = computeVirtualSystemWindow({
-          layout: virtualLayout,
+          layout,
           scrollTop: targetTop,
           viewportHeight: vpH,
-          overscanAbove: 1,
-          overscanBelow: 2,
+          overscanAbove: VIRTUAL_OVERSCAN_ABOVE,
+          overscanBelow: VIRTUAL_OVERSCAN_BELOW,
           pinnedSystemIdx: nextSysIdx,
         });
         setVirtualRange((prev) =>
@@ -773,45 +987,18 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
         }
       }
 
-      const measureEl = measureElByBar.get(pos.bar);
-      if (measureEl) {
-        if (colPlayingClass) {
-          const lane = measureEl.querySelector<HTMLElement>(`[data-play-lane="${pos.step}"]`);
-          if (lane) {
-            lane.classList.add(colPlayingClass);
-            activeLanes.push(lane);
-          }
-        }
-        if (cellPlayingClass) {
-          const cells = measureEl.querySelectorAll<HTMLElement>(`[data-play-note-step="${pos.step}"]`);
-          for (let i = 0; i < cells.length; i += 1) {
-            const cell = cells[i]!;
-            cell.classList.add(cellPlayingClass);
-            activeCells.push(cell);
-          }
-        }
-      }
+      applyPlayHighlight(pos);
 
       if (nodeToScroll) {
-        scrollSystemNodeIntoViewIfNeeded(nodeToScroll, surface);
+        scrollSystemNodeIntoViewIfNeeded(nodeToScroll, surface, 'instant');
       }
     });
 
     return () => {
       unsub();
-      clearHighlight();
+      clearPlayHighlight();
     };
-  }, [
-    subscribePlayCursor,
-    isPlaying,
-    systems,
-    barToSystemIdx,
-    shouldVirtualize,
-    virtualLayout,
-    renderStart,
-    renderEnd,
-    bars,
-  ]);
+  }, [subscribePlayCursor, isPlaying, applyPlayHighlight, clearPlayHighlight]);
 
   useEffect(() => {
     if (subscribePlayCursor) return;
@@ -823,7 +1010,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     lastScrolledSysRef.current = activePlaySystemIdx;
     const node = systemRefs.current.get(activePlaySystemIdx);
     if (!node) return;
-    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current);
+    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current, 'instant');
   }, [subscribePlayCursor, activePlaySystemIdx]);
 
   const activeCellId = !selection

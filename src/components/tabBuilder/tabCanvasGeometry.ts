@@ -1,0 +1,122 @@
+import type { VirtualSystemRowMetrics } from '../../domain/tabSheetVirtualization';
+
+export const EDITOR_STUDY_ROW_PX = 28;
+export const EDITOR_VIRTUAL_OVERSCAN_ABOVE = 4;
+export const EDITOR_VIRTUAL_OVERSCAN_BELOW = 6;
+export const EDITOR_VIRTUAL_MIN_MARGIN_SYSTEMS = 2;
+
+/**
+ * Only primary mouse/pen presses initiate cell range-drag selection; touch gestures are left
+ * untouched so native vertical momentum scrolling never creates accidental playback loops.
+ */
+export function shouldStartCellDragSelection(event: {
+  readonly button: number;
+  readonly ctrlKey: boolean;
+  readonly pointerType?: string;
+}): boolean {
+  return event.button === 0 && !event.ctrlKey && event.pointerType !== 'touch';
+}
+
+/**
+ * Returns TabBuilder-specific CSS row height metrics so virtualized scroll spacers match
+ * actual rendered DOM heights on both desktop and coarse-pointer mobile viewports from frame 0.
+ */
+export function getEditorVirtualRowMetrics(
+  studyLayout: boolean,
+  isCoarsePointer: boolean,
+): VirtualSystemRowMetrics {
+  if (studyLayout) {
+    return {
+      metaRowPx: isCoarsePointer ? 44 : 24,
+      artBandPx: 48,
+      staffRowPx: EDITOR_STUDY_ROW_PX,
+      footerBasePx: 24,
+      footerRailExtraPx: 11.8,
+      lyricExtraPx: 14,
+      gapPx: 16,
+    };
+  }
+  return {
+    metaRowPx: isCoarsePointer ? 44 : 16.8,
+    artBandPx: 29.6,
+    staffRowPx: 13.44,
+    footerBasePx: 16.8,
+    footerRailExtraPx: 11.8,
+    lyricExtraPx: 14,
+    gapPx: 6.4,
+  };
+}
+
+/**
+ * Structural cache key for virtualized system height measurements.
+ * Stable across in-place note/bar content edits (preserving measured heights across keystrokes),
+ * while invalidating whenever layout mode, pointer density, string count, or system bar packing changes.
+ */
+export function buildVirtualLayoutCacheKey(
+  systems: readonly { readonly bars: readonly { readonly index: number }[] }[],
+  studyLayout: boolean,
+  isCoarsePointer: boolean,
+  stringCount: number,
+): string {
+  let key = `${studyLayout ? 1 : 0}:${isCoarsePointer ? 1 : 0}:${stringCount}:${systems.length}`;
+  for (let i = 0; i < systems.length; i += 1) {
+    const rowBars = systems[i]!.bars;
+    key += `|${rowBars[0]?.index ?? -1}:${rowBars.length}`;
+  }
+  return key;
+}
+
+export interface ScrollCompensationInput {
+  readonly prevRenderStart: number;
+  readonly prevTopSpacerPx: number;
+  readonly prevGapPx: number;
+  readonly prevLayoutOffsets: readonly number[];
+  readonly nextRenderStart: number;
+  readonly nextRenderEnd: number;
+  readonly nextTopSpacerPx: number;
+  readonly nextGapPx: number;
+  readonly measuredHeights: ReadonlyMap<number, number>;
+  readonly fallbackHeights: readonly number[];
+}
+
+/**
+ * Computes the exact pre-paint scroll adjustment needed to keep visible content stationary
+ * when virtualized DOM height above the viewport changes:
+ * - Same `renderStart`: only compensates actual `virtualTopSpacerPx` shifts (0 px on note edits
+ *   or measuring already-mounted rows).
+ * - Downward scroll (`nextRenderStart > prevRenderStart`): returns 0 so downward flings and
+ *   iOS WKWebView momentum scrolling are never interrupted.
+ * - Upward scroll (`nextRenderStart < prevRenderStart <= nextRenderEnd`): compensates the exact
+ *   difference between newly mounted rows' real DOM heights and their prior top-spacer estimates.
+ */
+export function computeMountedScrollCompensationPx(input: ScrollCompensationInput): number {
+  const {
+    prevRenderStart,
+    prevTopSpacerPx,
+    prevGapPx,
+    prevLayoutOffsets,
+    nextRenderStart,
+    nextRenderEnd,
+    nextTopSpacerPx,
+    nextGapPx,
+    measuredHeights,
+    fallbackHeights,
+  } = input;
+
+  if (nextRenderStart === prevRenderStart) {
+    return nextTopSpacerPx - prevTopSpacerPx;
+  }
+
+  if (nextRenderStart < prevRenderStart && prevRenderStart <= nextRenderEnd) {
+    const prevAbovePrevStart =
+      prevLayoutOffsets[prevRenderStart] ?? (prevTopSpacerPx + (prevRenderStart > 0 ? prevGapPx : 0));
+    let nowAbovePrevStart = nextRenderStart > 0 ? nextTopSpacerPx + nextGapPx : 0;
+    for (let i = nextRenderStart; i < prevRenderStart; i += 1) {
+      const h = measuredHeights.get(i) ?? fallbackHeights[i] ?? 0;
+      nowAbovePrevStart += h + nextGapPx;
+    }
+    return nowAbovePrevStart - prevAbovePrevStart;
+  }
+
+  return 0;
+}

@@ -11,11 +11,13 @@ import { AddToWorkoutDialog } from '../builder/AddToWorkoutDialog';
 import { Button, ModalDialog } from '../ui/Primitives';
 import { WidgetConfigFields } from '../builder/WidgetConfigFields';
 import { libraryWidget } from '../../domain/workoutSnapshots';
+import { indexOrganization } from '../../domain/exerciseOrganization';
+import { AssignExercise } from './ExerciseOrganization';
 import { ExerciseFields } from './ExerciseFields';
 import { AdvancedHeatmapFields } from './AdvancedHeatmap';
 import styles from './ExerciseActions.module.css';
 
-type Action = 'edit' | 'duplicate' | 'add' | 'reset' | 'delete';
+type Action = 'edit' | 'duplicate' | 'add' | 'reset' | 'delete' | 'folder' | 'tag';
 
 export function ExerciseActions({ definition: legacy, study, hidden, onToggleVisibility }: {
   definition?: ExerciseDefinition;
@@ -79,11 +81,16 @@ export function ExerciseActions({ definition: legacy, study, hidden, onToggleVis
         {option('edit', 'edit', t('common.edit'))}
         {option('duplicate', 'content_copy', t('exercises.library.duplicate'))}
         {option('add', 'playlist_add', t('builder.addToWorkout'))}
+        {option('folder', 'drive_file_move', t('ui.moveTo'))}
+        {option('tag', 'label', t('organize.tags'))}
         {option('visibility', hidden ? 'visibility' : 'visibility_off', t(hidden ? 'common.show' : 'common.hide'))}
         {personal
           ? option('delete', 'delete', t('common.delete'))
           : hasOverride && option('reset', 'restart_alt', t('common.reset'))}
       </div>
+      {(action === 'folder' || action === 'tag') && (
+        <AssignExercise id={definition.id} title={definition.title} kind={action} close={close} />
+      )}
       {legacy && (action === 'edit' || action === 'duplicate') && (
         <ExerciseEditor source={legacy} duplicate={action === 'duplicate'} onClose={close} />
       )}
@@ -100,7 +107,8 @@ export function ExerciseActions({ definition: legacy, study, hidden, onToggleVis
               <Button
                 variant={personal ? 'danger' : 'primary'}
                 onClick={async () => {
-                  if (study && !await saveStudies([deleteStudy(study.id, data.studies)])) {
+                  const purge = personal ? ({ action: 'purge', id: definition.id } as const) : undefined;
+                  if (study && !await saveStudies([deleteStudy(study.id, data.studies)], purge)) {
                     setFailed(true);
                     return;
                   }
@@ -127,7 +135,7 @@ function ExerciseEditor({ source, duplicate, onClose }: {
   onClose: () => void;
 }) {
   const { t } = useI18n();
-  const { saveExerciseDefinition } = usePractice();
+  const { data, saveExerciseDefinition, organize } = usePractice();
   const formId = useId();
   const [draft, setDraft] = useState<ExerciseDefinition>(() => duplicate ? {
     ...source,
@@ -157,6 +165,12 @@ function ExerciseEditor({ source, duplicate, onClose }: {
           e.preventDefault();
           if (!draft.title.trim()) return;
           saveExerciseDefinition({ ...draft, title: draft.title.trim(), cues: draft.cues.trim() });
+          if (duplicate) {
+            const sourceTags = indexOrganization(data.exerciseOrganization).tagsOf(source.id).map((tag) => tag.id);
+            if (sourceTags.length > 0) {
+              organize({ action: 'assign', id: draft.id, add: sourceTags });
+            }
+          }
           onClose();
         }}
       >

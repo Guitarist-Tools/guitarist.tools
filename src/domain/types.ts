@@ -3,6 +3,7 @@ import type { TabBar, UploadedTabSong } from './tabModel';
 import type { PedalboardConfig, SavedRigPreset } from './pedalboard';
 import type { PracticeActivityEntry } from './practiceActivity';
 import type { StudyLibrary } from './studyTypes';
+import type { ExerciseOrganization } from './exerciseOrganization';
 import type { ExerciseLibrary, ExerciseVisibility } from './exerciseLibrary';
 import type { ExercisePreferences } from './exercisePrefs';
 import type { ExerciseWidgetConfig } from './routineWidgets';
@@ -244,6 +245,7 @@ export interface PracticeData {
   /** Personal exercise definitions, built-in overrides and reset/deletion records. */
   exerciseLibrary: ExerciseLibrary;
   exerciseVisibility: ExerciseVisibility;
+  exerciseOrganization: ExerciseOrganization;
   /** Immutable scores and studies, stored separately from the practice log. */
   studies?: StudyLibrary;
   pedalboard: PedalboardConfig;

@@ -10,6 +10,9 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const ASSETS_PER_PAGE = 100;
+const MAX_ASSET_PAGES = 50;
+
 export const UPDATER_PLATFORM_RULES = [
   {
     id: 'darwin-aarch64',
@@ -43,6 +46,36 @@ function stripLeadingV(tag) {
 }
 
 /**
+ * Resolves the canonical public GitHub Release download URL for an asset.
+ *
+ * Draft GitHub Releases return `browser_download_url` with `/releases/download/untagged-<hex>/...`,
+ * which becomes HTTP 404 after publishing. When `repoSlug` is provided, constructs the canonical
+ * tag URL deterministically and explicitly rejects any `/untagged-` URL.
+ */
+export function resolveCanonicalAssetUrl({ repoSlug, tagName, asset }) {
+  let resolvedUrl = '';
+  if (typeof repoSlug === 'string' && repoSlug.trim()) {
+    const [owner, repo] = repoSlug.trim().split('/');
+    if (!owner || !repo) {
+      throw new Error(`Invalid repoSlug "${repoSlug}"; expected "owner/repo".`);
+    }
+    resolvedUrl = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/download/${encodeURIComponent(String(tagName).trim())}/${encodeURIComponent(asset.name)}`;
+  } else {
+    resolvedUrl = String(asset.browser_download_url ?? '').trim();
+  }
+
+  if (!resolvedUrl) {
+    throw new Error(`Missing download URL for asset ${asset.name}`);
+  }
+  if (/\/untagged-/i.test(resolvedUrl)) {
+    throw new Error(
+      `Refusing to emit draft untagged download URL for ${asset.name}: ${resolvedUrl}. Pass repoSlug to construct canonical release URLs.`,
+    );
+  }
+  return resolvedUrl;
+}
+
+/**
  * Resolves binary + `.sig` pairs for every required desktop platform and builds a Tauri v2
  * `latest.json` manifest object.
  *
@@ -50,6 +83,7 @@ function stripLeadingV(tag) {
  * - Throws when partial `.sig` assets exist and any required platform binary or `.sig` is missing.
  */
 export async function buildUpdaterManifest({
+  repoSlug,
   tagName,
   notes = '',
   pubDate = new Date().toISOString(),
@@ -97,7 +131,7 @@ export async function buildUpdaterManifest({
     }
     const entry = {
       signature,
-      url: binary.browser_download_url,
+      url: resolveCanonicalAssetUrl({ repoSlug, tagName, asset: binary }),
     };
     for (const target of rule.targets) {
       platforms[target] = entry;
@@ -112,8 +146,8 @@ export async function buildUpdaterManifest({
   };
 }
 
-async function fetchGitHubJson(url, token) {
-  const res = await fetch(url, {
+async function fetchGitHubJson(url, token, fetchImpl = fetch) {
+  const res = await fetchImpl(url, {
     headers: {
       Accept: 'application/vnd.github+json',
       Authorization: `Bearer ${token}`,
@@ -124,6 +158,32 @@ async function fetchGitHubJson(url, token) {
     throw new Error(`GitHub API GET ${url} failed with HTTP ${res.status}`);
   }
   return res.json();
+}
+
+/**
+ * Fetches all release assets across paginated GitHub REST API responses (`per_page=100`),
+ * avoiding the 30-asset truncation limit embedded in `GET /releases/{release_id}`.
+ */
+export async function fetchAllReleaseAssets({
+  owner,
+  repo,
+  releaseId,
+  token,
+  fetchImpl = fetch,
+}) {
+  const allAssets = [];
+  for (let page = 1; page <= MAX_ASSET_PAGES; page += 1) {
+    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/${encodeURIComponent(String(releaseId))}/assets?per_page=${ASSETS_PER_PAGE}&page=${page}`;
+    const batch = await fetchGitHubJson(url, token, fetchImpl);
+    if (!Array.isArray(batch)) {
+      throw new Error(`Expected array of assets from ${url}`);
+    }
+    allAssets.push(...batch);
+    if (batch.length < ASSETS_PER_PAGE) {
+      break;
+    }
+  }
+  return allAssets;
 }
 
 async function fetchReleaseAssetText(asset, token) {
@@ -141,8 +201,8 @@ async function fetchReleaseAssetText(asset, token) {
   return res.text();
 }
 
-async function uploadManifestToRelease({ release, owner, repo, token, manifestJson }) {
-  const existing = (release.assets ?? []).find((a) => a.name === 'latest.json');
+async function uploadManifestToRelease({ release, assets, owner, repo, token, manifestJson }) {
+  const existing = assets.find((a) => a.name === 'latest.json');
   if (existing) {
     const delRes = await fetch(
       `https://api.github.com/repos/${owner}/${repo}/releases/assets/${existing.id}`,
@@ -198,11 +258,13 @@ async function main() {
     `https://api.github.com/repos/${owner}/${repo}/releases/${releaseId}`,
     token,
   );
+  const assets = await fetchAllReleaseAssets({ owner, repo, releaseId, token });
   const manifest = await buildUpdaterManifest({
+    repoSlug,
     tagName: releaseTag,
     notes: typeof release.body === 'string' ? release.body : '',
     pubDate: new Date().toISOString(),
-    assets: release.assets ?? [],
+    assets,
     readSignature: (asset) => fetchReleaseAssetText(asset, token),
   });
 
@@ -215,7 +277,7 @@ async function main() {
   if (process.env.UPDATER_MANIFEST_OUT) {
     writeFileSync(resolve(process.env.UPDATER_MANIFEST_OUT), manifestJson, 'utf8');
   }
-  await uploadManifestToRelease({ release, owner, repo, token, manifestJson });
+  await uploadManifestToRelease({ release, assets, owner, repo, token, manifestJson });
   console.log(
     `Uploaded latest.json for ${releaseTag} covering ${Object.keys(manifest.platforms).length} targets: ${Object.keys(manifest.platforms).join(', ')}`,
   );

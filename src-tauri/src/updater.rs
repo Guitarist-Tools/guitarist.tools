@@ -7,8 +7,8 @@
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -192,7 +192,10 @@ pub fn detect_auto_update_eligibility(env: UpdateRuntimeEnv) -> DesktopUpdateEli
 }
 
 /// Classifies a macOS executable path into bundle / translocated / read-only / non-bundle.
-pub fn classify_macos_bundle_path(exe_path: &Path, parent_writable: bool) -> DesktopPackageKind {
+///
+/// `is_read_only_fs` reflects a read-only filesystem (e.g. a mounted DMG under `/Volumes`), NOT
+/// standard user permissions on `/Applications` (where `tauri-plugin-updater` elevates cleanly).
+pub fn classify_macos_bundle_path(exe_path: &Path, is_read_only_fs: bool) -> DesktopPackageKind {
     if exe_path
         .components()
         .any(|c| c.as_os_str() == OsStr::new("AppTranslocation"))
@@ -202,7 +205,7 @@ pub fn classify_macos_bundle_path(exe_path: &Path, parent_writable: bool) -> Des
     if resolve_macos_bundle_parent(exe_path).is_none() {
         return DesktopPackageKind::MacOsNonBundle;
     }
-    if !parent_writable {
+    if is_read_only_fs {
         return DesktopPackageKind::MacOsReadOnlyBundle;
     }
     DesktopPackageKind::MacOsBundle
@@ -224,38 +227,69 @@ fn resolve_macos_bundle_parent(exe_path: &Path) -> Option<PathBuf> {
     bundle_dir.parent().map(Path::to_path_buf)
 }
 
+/// Returns `true` strictly for read-only filesystem errors (`EROFS`), treating `PermissionDenied`
+/// on `/Applications` as updatable because `tauri-plugin-updater` supports admin elevation.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn is_read_only_io_error(err: &std::io::Error) -> bool {
+    const EROFS: i32 = 30;
+    err.kind() == std::io::ErrorKind::ReadOnlyFilesystem || err.raw_os_error() == Some(EROFS)
+}
+
 #[cfg(target_os = "macos")]
-fn is_dir_writable(dir: &Path) -> bool {
+fn is_read_only_filesystem(dir: &Path) -> bool {
     let probe = dir.join(format!(".gt-updater-probe-{}", std::process::id()));
-    let writable = std::fs::write(&probe, b"").is_ok();
-    let _ = std::fs::remove_file(&probe);
-    writable
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
+        Ok(_) => {
+            let _ = std::fs::remove_file(&probe);
+            false
+        }
+        Err(err) => {
+            is_read_only_io_error(&err)
+                || (dir.starts_with("/Volumes")
+                    && err.kind() == std::io::ErrorKind::PermissionDenied)
+        }
+    }
 }
 
 fn detect_current_package_kind() -> DesktopPackageKind {
-    #[cfg(target_os = "macos")]
-    {
-        let Ok(exe_path) = std::env::current_exe() else {
-            return DesktopPackageKind::MacOsNonBundle;
-        };
-        let parent_writable =
-            resolve_macos_bundle_parent(&exe_path).is_some_and(|parent| is_dir_writable(&parent));
-        classify_macos_bundle_path(&exe_path, parent_writable)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let has_appimage = std::env::var_os("APPIMAGE")
-            .is_some_and(|val| !val.is_empty() && Path::new(&val).is_file());
-        if has_appimage {
-            DesktopPackageKind::LinuxAppImage
-        } else {
-            DesktopPackageKind::LinuxDistroPackage
+    static CACHED_KIND: OnceLock<DesktopPackageKind> = OnceLock::new();
+    *CACHED_KIND.get_or_init(|| {
+        #[cfg(target_os = "macos")]
+        {
+            let Ok(exe_path) = std::env::current_exe() else {
+                return DesktopPackageKind::MacOsNonBundle;
+            };
+            if exe_path
+                .components()
+                .any(|c| c.as_os_str() == OsStr::new("AppTranslocation"))
+            {
+                return DesktopPackageKind::MacOsTranslocated;
+            }
+            let Some(parent) = resolve_macos_bundle_parent(&exe_path) else {
+                return DesktopPackageKind::MacOsNonBundle;
+            };
+            let read_only = is_read_only_filesystem(&parent);
+            classify_macos_bundle_path(&exe_path, read_only)
         }
-    }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        DesktopPackageKind::WindowsInstaller
-    }
+        #[cfg(target_os = "linux")]
+        {
+            let has_appimage = std::env::var_os("APPIMAGE")
+                .is_some_and(|val| !val.is_empty() && Path::new(&val).is_file());
+            if has_appimage {
+                DesktopPackageKind::LinuxAppImage
+            } else {
+                DesktopPackageKind::LinuxDistroPackage
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            DesktopPackageKind::WindowsInstaller
+        }
+    })
 }
 
 fn current_eligibility(storage: &DesktopStorage) -> DesktopUpdateEligibility {
@@ -596,12 +630,14 @@ mod tests {
     #[test]
     fn classifies_macos_bundle_translocation_and_readonly_paths() {
         let app_exe = Path::new("/Applications/Guitarist Tools.app/Contents/MacOS/guitarist");
-        assert_eq!(
-            classify_macos_bundle_path(app_exe, true),
-            DesktopPackageKind::MacOsBundle
-        );
+        // Writable or admin-elevatable /Applications bundle (is_read_only_fs = false) -> updatable
         assert_eq!(
             classify_macos_bundle_path(app_exe, false),
+            DesktopPackageKind::MacOsBundle
+        );
+        // Read-only mounted filesystem (is_read_only_fs = true) -> MacOsReadOnlyBundle
+        assert_eq!(
+            classify_macos_bundle_path(app_exe, true),
             DesktopPackageKind::MacOsReadOnlyBundle
         );
 
@@ -609,22 +645,28 @@ mod tests {
             "/private/var/folders/xx/yy/T/AppTranslocation/ABC-123/d/Guitarist Tools.app/Contents/MacOS/guitarist",
         );
         assert_eq!(
-            classify_macos_bundle_path(translocated, true),
+            classify_macos_bundle_path(translocated, false),
             DesktopPackageKind::MacOsTranslocated
         );
 
         let dmg_exe =
             Path::new("/Volumes/Guitarist Tools/Guitarist Tools.app/Contents/MacOS/guitarist");
         assert_eq!(
-            classify_macos_bundle_path(dmg_exe, false),
+            classify_macos_bundle_path(dmg_exe, true),
             DesktopPackageKind::MacOsReadOnlyBundle
         );
 
         let cargo_exe = Path::new("/Users/dev/project/target/release/guitarist-tools-desktop");
         assert_eq!(
-            classify_macos_bundle_path(cargo_exe, true),
+            classify_macos_bundle_path(cargo_exe, false),
             DesktopPackageKind::MacOsNonBundle
         );
+
+        // EROFS is treated as read-only filesystem; PermissionDenied in /Applications is NOT
+        let erofs_err = std::io::Error::from_raw_os_error(30);
+        assert!(is_read_only_io_error(&erofs_err));
+        let perm_err = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "admin required");
+        assert!(!is_read_only_io_error(&perm_err));
     }
 
     #[test]

@@ -109,11 +109,31 @@ describe('AppUpdatesSettingsCard', () => {
     mockUseAppUpdates.mockReturnValue(BASE_STATE);
   });
 
-  it('renders Download & Update and Release notes for auto-updatable desktop installs', () => {
-    const html = renderCard();
-    expect(html).toContain('Download &amp; Update');
-    expect(html).toContain('Release notes');
-    expect(html).toContain('v2.24.0');
+  it('renders Download & Update and Release notes and suppresses duplicate available live region when banner is visible', () => {
+    const htmlWithBanner = renderCard();
+    expect(htmlWithBanner).toContain('Download &amp; Update');
+    expect(htmlWithBanner).toContain('Release notes');
+    expect(htmlWithBanner).toContain('v2.24.0');
+    expect(htmlWithBanner).not.toContain('role="status"');
+
+    // When banner is hidden (snoozed/dismissed), Settings announces available update directly
+    mockUseAppUpdates.mockReturnValue({
+      ...BASE_STATE,
+      isBannerVisible: false,
+    });
+    const htmlWithoutBanner = renderCard();
+    expect(htmlWithoutBanner).toContain('role="status" aria-live="polite"');
+
+    // Up-to-date status always announces in Settings
+    mockUseAppUpdates.mockReturnValue({
+      ...BASE_STATE,
+      status: 'up-to-date',
+      availableRelease: null,
+      isBannerVisible: false,
+    });
+    const upToDateHtml = renderCard();
+    expect(upToDateHtml).toContain('role="status" aria-live="polite"');
+    expect(upToDateHtml).toContain('v2.24.0 is up to date.');
   });
 
   it('disables Check now when ready and suppresses duplicate live regions when banner is visible', () => {

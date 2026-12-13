@@ -385,6 +385,7 @@ jobs:
       - name: Build & upload atomic Tauri updater manifest (latest.json)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
           RELEASE_ID: ${{ needs.prepare-draft.outputs.release_id }}
           RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
         run: node scripts/build-updater-manifest.mjs

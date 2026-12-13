@@ -69,7 +69,7 @@ export function AppUpdatesSettingsCard() {
   const isDesktopUpdater = isDesktopApp && !isMobileNativeApp && canAutoUpdate;
 
   // Suppress duplicate screen-reader live announcements when UpdateBanner is already live.
-  const announceInstallPhase = !(isBannerVisible && installPhase !== 'idle');
+  const announceStatus = !(isBannerVisible && (installPhase !== 'idle' || status === 'available'));
 
   const handleStartDownload = () => {
     trackFocusRef.current = true;
@@ -167,7 +167,7 @@ export function AppUpdatesSettingsCard() {
         {installPhase === 'error' ? (
           <div className={styles.statusColumn}>
             <span
-              role={announceInstallPhase ? 'alert' : undefined}
+              role={announceStatus ? 'alert' : undefined}
               className={`${styles.statusText} ${styles.statusDanger}`}
               title={installError ?? undefined}
             >
@@ -182,8 +182,8 @@ export function AppUpdatesSettingsCard() {
             className={styles.statusColumn}
           >
             <span
-              role={announceInstallPhase ? 'status' : undefined}
-              aria-live={announceInstallPhase ? 'polite' : undefined}
+              role={announceStatus ? 'status' : undefined}
+              aria-live={announceStatus ? 'polite' : undefined}
               className={`${styles.statusText} ${status === 'available' || isReady ? styles.statusAccent : ''}`}
             >
               {statusMessage}

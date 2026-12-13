@@ -6,5 +6,6 @@ pub mod hal;
 pub mod ir;
 pub mod metronome;
 pub mod mobile_audio;
+pub mod mobile_audio_route;
 pub mod pitch;
 pub mod rig;

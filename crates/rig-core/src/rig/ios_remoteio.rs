@@ -1,8 +1,8 @@
-//! Single full-duplex CoreAudio `RemoteIO` AudioUnit backend for iOS.
+//! Single full-duplex CoreAudio `RemoteIO` `AudioUnit` backend for iOS.
 //!
 //! Replaces `cpal`'s dual-stream iOS path (which clamps buffers to >= 256 frames and runs
 //! independent input/output `RemoteIO` units bridged by a multi-buffer ring FIFO) with ONE
-//! synchronized full-duplex `RemoteIO` AudioUnit:
+//! synchronized full-duplex `RemoteIO` `AudioUnit`:
 //! - Honors 32–1024 frame `AVAudioSession` I/O buffers (~1.33–2.67 ms per direction at 48 kHz)
 //! - Canonical non-interleaved `f32` linear PCM (natively accepted by 4ch/8ch USB interfaces
 //!   such as Fractal AM4 and Line 6 HX Stomp)
@@ -48,7 +48,7 @@ const INPUT_BUS: u32 = 1;
 const OUTPUT_BUS: u32 = 0;
 const MAX_IOS_CHANNELS: usize = 16;
 const CONSECUTIVE_RENDER_ERROR_LIMIT: u32 = 6;
-/// Apple CoreAudio FourCC for `kAudioUnitSubType_RemoteIO` (`'rioc'`).
+/// Apple CoreAudio `FourCC` for `kAudioUnitSubType_RemoteIO` (`'rioc'`).
 const AUDIO_UNIT_SUBTYPE_REMOTE_IO: u32 = u32::from_be_bytes(*b"rioc");
 
 /// Fixed-capacity `AudioBufferList`-compatible layout for non-interleaved capture (zero RT allocs).
@@ -72,7 +72,7 @@ struct CallbackState {
     consecutive_errors: u32,
 }
 
-/// Active full-duplex iOS `RemoteIO` AudioUnit stream.
+/// Active full-duplex iOS `RemoteIO` `AudioUnit` stream.
 ///
 /// Stopping, clearing the render callback, uninitializing, and disposing the `AudioUnit`
 /// all complete before `CallbackState` is reclaimed.
@@ -181,6 +181,10 @@ unsafe fn zero_all_output_buffers(io_data: *mut AudioBufferList) {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "Real-time CoreAudio RemoteIO render callback keeps lock-free capture, DSP, and output routing inline"
+)]
 unsafe extern "C-unwind" fn remote_io_render_callback(
     in_ref_con: NonNull<c_void>,
     _io_action_flags: NonNull<AudioUnitRenderActionFlags>,
@@ -241,13 +245,13 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
         m_number_buffers: in_ch as u32,
         m_buffers: [empty_buf; MAX_IOS_CHANNELS],
     };
-    for ch in 0..in_ch {
+    for (ch, buf_slot) in input_abl.m_buffers.iter_mut().enumerate().take(in_ch) {
         let offset = ch * MAX_BLOCK;
         if offset + frames <= state.in_scratch.len() {
             // SAFETY: `offset + frames <= state.in_scratch.len()` guarantees disjoint non-overlapping
             // channel slices inside `state.in_scratch`.
             let ptr = unsafe { state.in_scratch.as_mut_ptr().add(offset) };
-            input_abl.m_buffers[ch] = AudioBuffer {
+            *buf_slot = AudioBuffer {
                 mNumberChannels: 1,
                 mDataByteSize: byte_size,
                 mData: ptr.cast::<c_void>(),
@@ -367,7 +371,7 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
         let out_slice = unsafe { std::slice::from_raw_parts_mut(ptr, out_frames * ch) };
         if ch == 1 {
             for i in 0..out_frames {
-                out_slice[i] = 0.5 * (state.left[i] + state.right[i]);
+                out_slice[i] = f32::midpoint(state.left[i], state.right[i]);
             }
         } else {
             let requested_start =
@@ -395,8 +399,12 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
     };
 
     // SAFETY: `pair_start` and `pair_start + 1` are strictly `< num_out_bufs`.
-    let left_buf = unsafe { *out_bufs_ptr.add(pair_start) };
-    let right_buf = unsafe { *out_bufs_ptr.add(pair_start + 1) };
+    let (left_buf, right_buf) = unsafe {
+        (
+            *out_bufs_ptr.add(pair_start),
+            *out_bufs_ptr.add(pair_start + 1),
+        )
+    };
 
     let l_ptr = left_buf.mData.cast::<f32>();
     if !l_ptr.is_null() && l_ptr.is_aligned() {
@@ -418,7 +426,11 @@ unsafe extern "C-unwind" fn remote_io_render_callback(
     0
 }
 
-/// Opens a single full-duplex `RemoteIO` AudioUnit on iOS with zero FIFO ring cushion.
+/// Opens a single full-duplex `RemoteIO` `AudioUnit` on iOS with zero FIFO ring cushion.
+#[expect(
+    clippy::too_many_lines,
+    reason = "Coordinates CoreAudio RemoteIO AudioUnit setup, format configuration, rollback, and telemetry"
+)]
 pub(super) fn try_open_ios_remoteio_stream(
     cfg: &LiveRigStartConfig,
     session: &MobileSessionTelemetry,

@@ -23,8 +23,28 @@ export interface DesktopUpdaterMockConfig {
   readonly totalBytes?: number | null;
 }
 
+export interface DesktopAudioDeviceMockEntry {
+  readonly name: string;
+  readonly displayName?: string;
+  readonly backend?: string;
+  readonly direction?: 'input' | 'output' | 'duplex';
+  readonly channels: number;
+  readonly isDefault: boolean;
+  readonly isAudioInterface?: boolean;
+  readonly isFractal: boolean;
+}
+
+export interface DesktopAudioDevicesMockConfig {
+  readonly driverBackend?: string;
+  readonly inputs: readonly DesktopAudioDeviceMockEntry[];
+  readonly outputs: readonly DesktopAudioDeviceMockEntry[];
+  readonly recommendedInput: string | null;
+  readonly recommendedOutput: string | null;
+}
+
 export interface DesktopHarnessOptions {
   readonly updater?: DesktopUpdaterMockConfig;
+  readonly audioDevices?: DesktopAudioDevicesMockConfig;
 }
 
 interface MockSongStem {
@@ -356,7 +376,15 @@ export async function installDesktopHarness(
   });
 
   await page.addInitScript(
-    ({ tracksApiUrl, initialUpdater }: { tracksApiUrl: string; initialUpdater: DesktopUpdaterMockConfig }) => {
+    ({
+      tracksApiUrl,
+      initialUpdater,
+      initialAudioDevices,
+    }: {
+      tracksApiUrl: string;
+      initialUpdater: DesktopUpdaterMockConfig;
+      initialAudioDevices: DesktopAudioDevicesMockConfig | null;
+    }) => {
     const DOC_STORAGE_KEY = '__gt_e2e_tauri_docs_v1';
     const loadDocs = (): Record<string, string> => {
       try {
@@ -386,6 +414,19 @@ export async function installDesktopHarness(
     let rigOutputPair = 0;
     let rhythmRunning = false;
     let rhythmMetronomePlaying = false;
+    let audioDevices: DesktopAudioDevicesMockConfig = initialAudioDevices ?? {
+      driverBackend: 'CoreAudio',
+      inputs: [
+        { name: 'Fractal Audio AM4', channels: 4, isDefault: true, isAudioInterface: true, isFractal: true },
+        { name: 'Focusrite Scarlett 2i2', channels: 2, isDefault: false, isAudioInterface: true, isFractal: false },
+      ],
+      outputs: [
+        { name: 'Fractal Audio AM4', channels: 4, isDefault: true, isAudioInterface: true, isFractal: true },
+        { name: 'MacBook Pro Speakers', channels: 2, isDefault: false, isAudioInterface: false, isFractal: false },
+      ],
+      recommendedInput: 'Fractal Audio AM4',
+      recommendedOutput: 'Fractal Audio AM4',
+    };
 
     let serverRunning = false;
     let updaterConfig: {
@@ -688,19 +729,7 @@ export async function installDesktopHarness(
           return null;
 
         case 'list_audio_devices':
-          return {
-            driverBackend: 'CoreAudio',
-            inputs: [
-              { name: 'Fractal Audio AM4', channels: 4, isDefault: true, isAudioInterface: true, isFractal: true },
-              { name: 'Focusrite Scarlett 2i2', channels: 2, isDefault: false, isAudioInterface: true, isFractal: false },
-            ],
-            outputs: [
-              { name: 'Fractal Audio AM4', channels: 4, isDefault: true, isAudioInterface: true, isFractal: true },
-              { name: 'MacBook Pro Speakers', channels: 2, isDefault: false, isAudioInterface: false, isFractal: false },
-            ],
-            recommendedInput: 'Fractal Audio AM4',
-            recommendedOutput: 'Fractal Audio AM4',
-          };
+          return audioDevices;
 
         case 'start_audio_engine':
           rhythmRunning = true;
@@ -942,10 +971,30 @@ export async function installDesktopHarness(
       setUpdaterConfig: (patch: DesktopUpdaterMockConfig) => {
         updaterConfig = { ...updaterConfig, ...patch };
       },
+      setAudioDevices: (nextDevices: DesktopAudioDevicesMockConfig) => {
+        audioDevices = nextDevices;
+      },
     };
   },
-  { tracksApiUrl: MOCK_TRACKS_API_URL, initialUpdater: options.updater ?? {} },
+  {
+    tracksApiUrl: MOCK_TRACKS_API_URL,
+    initialUpdater: options.updater ?? {},
+    initialAudioDevices: options.audioDevices ?? null,
+  },
   );
+}
+
+/** Updates the desktop harness mock OS audio device catalog at runtime inside a test. */
+export async function setDesktopAudioDevicesMock(
+  page: Page,
+  nextDevices: DesktopAudioDevicesMockConfig,
+): Promise<void> {
+  await page.evaluate((devices) => {
+    const bridge = (window as unknown as {
+      __GT_TEST_TAURI__?: { setAudioDevices?: (d: DesktopAudioDevicesMockConfig) => void };
+    }).__GT_TEST_TAURI__;
+    bridge?.setAudioDevices?.(devices);
+  }, nextDevices);
 }
 
 /** Updates the desktop harness mock updater configuration at runtime inside a test. */

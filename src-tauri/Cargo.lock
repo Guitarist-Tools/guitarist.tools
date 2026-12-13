@@ -3288,10 +3288,12 @@ dependencies = [
 name = "rig-core"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "coreaudio-sys",
  "cpal",
  "crossbeam-channel",
  "nam-rs",
+ "objc2",
  "objc2-audio-toolbox",
  "objc2-avf-audio",
  "objc2-core-audio-types",

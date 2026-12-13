@@ -1,0 +1,419 @@
+import type { ReactElement, ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDefaultPedalboard } from '../../domain/pedalboard';
+import type { NativeAudioRouteChangeEvent } from '../../audio/audioRouteSync';
+import type { NativeAudioDeviceList } from '../../audio/nativeRhythmBridge';
+
+type EffectEntry = {
+  deps?: readonly unknown[];
+  fn: () => void | (() => void);
+  cleanup?: () => void;
+};
+
+const hookRuntime = {
+  slots: [] as unknown[],
+  index: 0,
+  effects: [] as EffectEntry[],
+  effectIndex: 0,
+  idCounter: 0,
+};
+
+function depsChanged(prev?: readonly unknown[], next?: readonly unknown[]): boolean {
+  if (!prev || !next) return true;
+  if (prev.length !== next.length) return true;
+  return next.some((v, i) => !Object.is(v, prev[i]));
+}
+
+function resetHookRuntime() {
+  hookRuntime.slots = [];
+  hookRuntime.index = 0;
+  hookRuntime.effects = [];
+  hookRuntime.effectIndex = 0;
+  hookRuntime.idCounter = 0;
+}
+
+function flushEffects() {
+  for (const eff of hookRuntime.effects) {
+    if (eff.cleanup === undefined) {
+      const maybeCleanup = eff.fn();
+      eff.cleanup = typeof maybeCleanup === 'function' ? maybeCleanup : () => undefined;
+    }
+  }
+}
+
+function unmountAllEffects() {
+  for (const eff of hookRuntime.effects) {
+    eff.cleanup?.();
+  }
+  resetHookRuntime();
+}
+
+vi.mock('react', async () => {
+  const actual = await vi.importActual<typeof import('react')>('react');
+  return {
+    ...actual,
+    useId: () => `id-${++hookRuntime.idCounter}`,
+    useRef: <T,>(init: T) => {
+      const idx = hookRuntime.index++;
+      if (!(idx in hookRuntime.slots)) {
+        hookRuntime.slots[idx] = { current: init };
+      }
+      return hookRuntime.slots[idx] as { current: T };
+    },
+    useState: <T,>(init: T | (() => T)) => {
+      const idx = hookRuntime.index++;
+      if (!(idx in hookRuntime.slots)) {
+        hookRuntime.slots[idx] = typeof init === 'function' ? (init as () => T)() : init;
+      }
+      const setState = (next: T | ((prev: T) => T)) => {
+        hookRuntime.slots[idx] =
+          typeof next === 'function' ? (next as (prev: T) => T)(hookRuntime.slots[idx] as T) : next;
+      };
+      return [hookRuntime.slots[idx] as T, setState] as const;
+    },
+    useCallback: <T extends (...args: never[]) => unknown>(fn: T, deps?: readonly unknown[]) => {
+      const idx = hookRuntime.index++;
+      const prev = hookRuntime.slots[idx] as { fn: T; deps?: readonly unknown[] } | undefined;
+      if (!prev || depsChanged(prev.deps, deps)) {
+        hookRuntime.slots[idx] = { fn, deps };
+        return fn;
+      }
+      return prev.fn;
+    },
+    useSyncExternalStore: <T,>(_sub: (l: () => void) => () => void, getSnap: () => T) => getSnap(),
+    useLayoutEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
+      const idx = hookRuntime.effectIndex++;
+      const prev = hookRuntime.effects[idx];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        prev?.cleanup?.();
+        hookRuntime.effects[idx] = { deps, fn };
+      }
+    },
+    useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
+      const idx = hookRuntime.effectIndex++;
+      const prev = hookRuntime.effects[idx];
+      if (!prev || depsChanged(prev.deps, deps)) {
+        prev?.cleanup?.();
+        hookRuntime.effects[idx] = { deps, fn };
+      }
+    },
+  };
+});
+
+const listNativeAudioDevicesMock = vi.fn<() => Promise<NativeAudioDeviceList>>();
+const listLiveRigDriversMock = vi.fn();
+const listenMock = vi.fn();
+
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (...args: unknown[]) => listenMock(...args),
+}));
+
+vi.mock('../../audio/nativeRhythmBridge', async () => {
+  const actual = await vi.importActual<typeof import('../../audio/nativeRhythmBridge')>(
+    '../../audio/nativeRhythmBridge',
+  );
+  return {
+    ...actual,
+    isTauriRuntime: () => true,
+    listNativeAudioDevices: () => listNativeAudioDevicesMock(),
+  };
+});
+
+vi.mock('../../state/store', () => ({
+  usePractice: () => ({
+    data: {
+      globalRigEnabled: false,
+      activeRigId: null,
+      savedRigs: [],
+      workspaceMode: undefined,
+    },
+    setGlobalRigEnabled: vi.fn(),
+  }),
+}));
+
+vi.mock('../../hooks/useIsPhone', () => ({
+  useIsPhone: () => true,
+}));
+
+vi.mock('../../i18n/useI18n', () => ({
+  useI18n: () => ({
+    t: (key: string) => key,
+  }),
+}));
+
+function makeEventTarget() {
+  const map = new Map<string, Set<EventListener>>();
+  return {
+    addEventListener: vi.fn((type: string, fn: EventListener) => {
+      if (!map.has(type)) map.set(type, new Set());
+      map.get(type)!.add(fn);
+    }),
+    removeEventListener: vi.fn((type: string, fn: EventListener) => {
+      map.get(type)?.delete(fn);
+    }),
+    dispatchEvent: vi.fn((ev: { type: string; detail?: unknown }) => {
+      for (const fn of Array.from(map.get(ev.type) ?? [])) {
+        fn(ev as unknown as Event);
+      }
+      return true;
+    }),
+    listenerCount: (type: string) => map.get(type)?.size ?? 0,
+  };
+}
+
+function makeStorage() {
+  const store = new Map<string, string>();
+  return {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => store.set(k, v),
+    removeItem: (k: string) => store.delete(k),
+    clear: () => store.clear(),
+  };
+}
+
+function iosCatalog(activeOutput: 'iRig USB' | 'iPhone Speakers'): NativeAudioDeviceList {
+  return {
+    driverBackend: 'CoreAudio (iOS)',
+    inputs: [
+      {
+        name: 'iRig USB',
+        displayName: 'iRig USB',
+        backend: 'CoreAudio (iOS)',
+        direction: 'duplex',
+        channels: 1,
+        isDefault: true,
+        isAudioInterface: true,
+        isFractal: false,
+      },
+    ],
+    outputs:
+      activeOutput === 'iRig USB'
+        ? [
+            {
+              name: 'iRig USB',
+              displayName: 'iRig USB',
+              backend: 'CoreAudio (iOS)',
+              direction: 'duplex',
+              channels: 2,
+              isDefault: true,
+              isAudioInterface: true,
+              isFractal: false,
+            },
+          ]
+        : [
+            {
+              name: 'iPhone Speakers',
+              displayName: 'iPhone Speakers',
+              backend: 'CoreAudio (iOS)',
+              direction: 'output',
+              channels: 2,
+              isDefault: true,
+              isAudioInterface: false,
+              isFractal: false,
+            },
+            {
+              name: 'iRig USB',
+              displayName: 'iRig USB',
+              backend: 'CoreAudio (iOS)',
+              direction: 'duplex',
+              channels: 2,
+              isDefault: false,
+              isAudioInterface: true,
+              isFractal: false,
+            },
+          ],
+    recommendedInput: 'iRig USB',
+    recommendedOutput: activeOutput,
+  };
+}
+
+type TreeElement = ReactElement<Record<string, unknown>>;
+
+function findElements(node: ReactNode, predicate: (el: TreeElement) => boolean, out: TreeElement[] = []): TreeElement[] {
+  if (!node || typeof node !== 'object') return out;
+  if (Array.isArray(node)) {
+    for (const child of node) findElements(child, predicate, out);
+    return out;
+  }
+  const el = node as TreeElement;
+  if (el.props) {
+    if (predicate(el)) out.push(el);
+    findElements(el.props.children as ReactNode, predicate, out);
+  }
+  return out;
+}
+
+function findOutDeviceSelect(tree: ReactNode): TreeElement | undefined {
+  const labels = findElements(tree, (el) => el.type === 'label');
+  for (const label of labels) {
+    const spans = findElements(label.props.children as ReactNode, (el) => el.type === 'span');
+    if (spans.some((s) => s.props.children === 'rig.live.outDevice')) {
+      return findElements(label.props.children as ReactNode, (el) => el.type === 'select')[0];
+    }
+  }
+  return undefined;
+}
+
+function findAudioToggleButton(tree: ReactNode): TreeElement | undefined {
+  return findElements(tree, (el) => el.props.children === 'rig.live.audio')[0];
+}
+
+async function flushMicrotasks(rounds = 6) {
+  for (let i = 0; i < rounds; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+describe('LiveInputPanel iOS audio output route synchronization', () => {
+  let fakeWindow: ReturnType<typeof makeEventTarget> & {
+    localStorage: ReturnType<typeof makeStorage>;
+    __TAURI_INTERNALS__: Record<string, unknown>;
+  };
+  let fakeDocument: ReturnType<typeof makeEventTarget> & { visibilityState: DocumentVisibilityState };
+  let fakeMediaDevices: ReturnType<typeof makeEventTarget>;
+  const origWindow = globalThis.window;
+  const origDocument = globalThis.document;
+  const origNavigator = globalThis.navigator;
+  const origCustomEvent = globalThis.CustomEvent;
+
+  beforeEach(() => {
+    resetHookRuntime();
+    listNativeAudioDevicesMock.mockReset();
+    listLiveRigDriversMock.mockReset();
+    listenMock.mockReset();
+
+    fakeWindow = Object.assign(makeEventTarget(), {
+      localStorage: makeStorage(),
+      __TAURI_INTERNALS__: {},
+    });
+    fakeDocument = Object.assign(makeEventTarget(), {
+      visibilityState: 'visible' as DocumentVisibilityState,
+    });
+    fakeMediaDevices = makeEventTarget();
+
+    Object.defineProperty(globalThis, 'window', { value: fakeWindow, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'document', { value: fakeDocument, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { platform: 'iPhone', userAgent: 'iPhone OS 18_2', mediaDevices: fakeMediaDevices },
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(globalThis, 'CustomEvent', {
+      value: class FakeCustomEvent<T> {
+        public readonly type: string;
+        public readonly detail: T | undefined;
+        constructor(type: string, init?: { detail?: T }) {
+          this.type = type;
+          this.detail = init?.detail;
+        }
+      },
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  afterEach(() => {
+    unmountAllEffects();
+    Object.defineProperty(globalThis, 'window', { value: origWindow, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'document', { value: origDocument, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'navigator', { value: origNavigator, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'CustomEvent', { value: origCustomEvent, configurable: true, writable: true });
+  });
+
+  it('updates Out Device from iRig USB to iPhone Speakers on native route-change and foreground resume, and cleans up on unmount', async () => {
+    const unlistenSpy = vi.fn();
+    const routeCbHolder: { current: ((ev: { payload: NativeAudioRouteChangeEvent }) => void) | null } = {
+      current: null,
+    };
+    listenMock.mockImplementation(
+      async (_event: string, cb: (ev: { payload: NativeAudioRouteChangeEvent }) => void) => {
+        routeCbHolder.current = cb;
+        return unlistenSpy;
+      },
+    );
+
+    const nativeLiveRigMod = await import('../../audio/nativeLiveRig');
+    vi.spyOn(nativeLiveRigMod, 'listLiveRigDrivers').mockResolvedValue([
+      { id: 'native', label: 'CoreAudio (iOS)' },
+    ]);
+    const rig = nativeLiveRigMod.getSharedNativeLiveRig();
+    await rig.setOutputDevice('iRig USB');
+
+    listNativeAudioDevicesMock.mockResolvedValue(iosCatalog('iRig USB'));
+
+    const { LiveInputPanel } = await import('./LiveInputPanel');
+    const board = createDefaultPedalboard();
+
+    const renderPanel = () => {
+      hookRuntime.index = 0;
+      hookRuntime.effectIndex = 0;
+      const outer = LiveInputPanel({ board }) as TreeElement;
+      const NativeComp = outer.type as (props: { board: typeof board }) => ReactNode;
+      const inner = NativeComp(outer.props as { board: typeof board });
+      flushEffects();
+      return inner;
+    };
+
+    // Mount & open Audio Settings drawer
+    renderPanel();
+    await vi.waitFor(() => {
+      expect(routeCbHolder.current).not.toBeNull();
+    });
+    await flushMicrotasks();
+    let tree = renderPanel();
+    const audioBtn = findAudioToggleButton(tree);
+    expect(audioBtn).toBeDefined();
+    (audioBtn!.props.onClick as () => void)();
+    renderPanel();
+    await flushMicrotasks();
+    tree = renderPanel();
+
+    // Initially showing iRig USB as the selected output
+    const initialSelect = findOutDeviceSelect(tree);
+    expect(initialSelect?.props.value).toBe('iRig USB');
+
+    // 1. Native AVAudioSessionRouteChangeNotification switches route to iPhone Speakers
+    const speakerCatalog = iosCatalog('iPhone Speakers');
+    routeCbHolder.current?.({
+      payload: {
+        reason: 'override',
+        activeInput: 'iRig USB',
+        activeOutput: 'iPhone Speakers',
+        outputIsHeadphones: false,
+        catalog: speakerCatalog,
+      },
+    });
+    tree = renderPanel();
+    expect(findOutDeviceSelect(tree)?.props.value).toBe('iPhone Speakers');
+    expect(rig.getSnapshot().outputDevice).toBe('iPhone Speakers');
+
+    // 2. Simulate user switching back to iRig, then leaving app and changing to iPhone Speakers in iPhone Settings
+    await rig.setOutputDevice('iRig USB');
+    listNativeAudioDevicesMock.mockResolvedValueOnce(iosCatalog('iRig USB'));
+    fakeWindow.dispatchEvent({ type: 'focus' });
+    await flushMicrotasks();
+    tree = renderPanel();
+    expect(findOutDeviceSelect(tree)?.props.value).toBe('iRig USB');
+
+    listNativeAudioDevicesMock.mockResolvedValue(iosCatalog('iPhone Speakers'));
+    fakeDocument.visibilityState = 'visible';
+    fakeDocument.dispatchEvent({ type: 'visibilitychange' });
+    await flushMicrotasks();
+    tree = renderPanel();
+    expect(findOutDeviceSelect(tree)?.props.value).toBe('iPhone Speakers');
+
+    // 3. Unmount cleans up all listeners with zero leaks
+    const scansBeforeUnmount = listNativeAudioDevicesMock.mock.calls.length;
+    unmountAllEffects();
+    expect(unlistenSpy).toHaveBeenCalledTimes(1);
+    expect(fakeDocument.listenerCount('visibilitychange')).toBe(0);
+    expect(fakeWindow.listenerCount('focus')).toBe(0);
+    expect(fakeMediaDevices.listenerCount('devicechange')).toBe(0);
+
+    fakeDocument.dispatchEvent({ type: 'visibilitychange' });
+    fakeWindow.dispatchEvent({ type: 'focus' });
+    fakeMediaDevices.dispatchEvent({ type: 'devicechange' });
+    await flushMicrotasks();
+    expect(listNativeAudioDevicesMock.mock.calls.length).toBe(scansBeforeUnmount);
+  });
+});

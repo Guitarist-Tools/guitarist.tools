@@ -154,7 +154,8 @@ function beatGrid(study: Study, timeline: StudyTimeline, bar: number, beats: num
 
 export function StudyPlayer(props: Props) {
   const { t } = useI18n();
-  if (isBlankStudy(props.study)) return <Card><p className={styles.note}>{t('study.empty')}</p></Card>;
+  // Unmount an active preview when the last module is removed.
+  if (props.preview && isBlankStudy(props.study)) return <Card><p className={styles.note}>{t('study.empty')}</p></Card>;
   return <StudyTransport key={props.study.id} {...props} />;
 }
 
@@ -308,6 +309,16 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onPlaying
     setRange(next);
   };
 
+  const blank = isBlankStudy(source);
+  const metronomeButton = !onMetronomeChange && <Button variant="ghost" size="sm" icon="tune"
+    aria-expanded={metronomeExpanded} onClick={toggleMetronome}>
+    {t(source.metronome ? 'tools.metronome' : 'study.practiceMetronome')}
+  </Button>;
+  if (blank && !metronome) return <Card className={styles.row}>
+    <p className={styles.note}>{t('study.empty')}</p>
+    {metronomeButton}
+  </Card>;
+
   const tempoInput = <StudyTempo beat={study.beat} value={tempo} disabled={!!playing} onChange={setOverride} />;
   return <div className={styles.stack} onKeyDown={event => {
     if (
@@ -347,17 +358,16 @@ function StudyTransport({ study: source, bpm, workoutContext, preview, onPlaying
             fromInputRef.current?.focus();
           }} aria-label={t('study.clearRange')} title={t('study.clearRange')} />}
         </div>}
-        {!onMetronomeChange && <Button variant="ghost" size="sm" icon="tune" aria-expanded={metronomeExpanded} onClick={toggleMetronome}>
-          {t(study.metronome ? 'tools.metronome' : 'study.practiceMetronome')}
-        </Button>}
+        {metronomeButton}
         {metronome && !onMetronomeChange && <>
           <label><input type="checkbox" checked={click}
             onChange={event => setClickOverride(event.target.checked)} />{t('metronome.click')}</label>
           {(tab || study.harmony || study.rhythm || study.melody) && <label><input type="checkbox" checked={backing}
             onChange={event => setBackingOverride(event.target.checked)} />{t('study.backing')}</label>}
-          {practicePattern && <Button variant="ghost" size="sm" icon="close"
+          {practicePattern && !source.metronome && <Button variant="ghost" size="sm" icon="close"
             aria-label={t('settings.models.remove') + ' · ' + t('study.practiceMetronome')}
             onClick={() => {
+              if (blank && playing) finish();
               setPracticePattern(undefined);
               setClickOverride(undefined);
               setBackingOverride(undefined);

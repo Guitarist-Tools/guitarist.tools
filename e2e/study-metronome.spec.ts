@@ -42,6 +42,13 @@ test('save a metronome by itself, open its compact grid and pause a single trans
   await expect(combo('Metronome sound')).toHaveValue('cowbell');
   await expect(combo('Note value')).toHaveValue('eighth');
   await expect(combo('Accent pattern')).toHaveValue('bar');
+  const secondBeat = pulses.locator('[data-tick="24"]');
+  await secondBeat.click();
+  await expect(secondBeat).toHaveAttribute('data-state', 'accent');
+  await combo('Accent pattern').selectOption('none');
+  await expect(secondBeat).toHaveAttribute('data-state', 'normal');
+  await expect(pulses.locator('[data-tick="0"]')).toHaveAttribute('data-state', 'off');
+  await expect(button('Remove · Practice metronome')).toHaveCount(0);
   await button('Increase tempo by 5 BPM').click();
   await expect(field('Tempo (BPM) · 1/4')).toHaveValue('85');
   await field('Tempo (BPM) · 1/4').fill('160');

@@ -42,6 +42,8 @@ mod tone3000;
 mod tracks;
 mod ui_scale;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
+mod updater;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod uv_bootstrap;
 mod webview_debug;
 
@@ -1069,7 +1071,10 @@ pub fn run() {
 
     let builder = tauri::Builder::default();
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
-    let builder = builder.on_page_load(mcp::page_load);
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(Arc::new(updater::DesktopUpdaterState::default()))
+        .on_page_load(mcp::page_load);
 
     let app = match builder
         .on_window_event(move |window, event| {
@@ -1190,6 +1195,14 @@ pub fn run() {
             set_desktop_data_dir,
             ui_scale::get_ui_scale_prefs,
             ui_scale::set_ui_scale_prefs,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            updater::get_desktop_update_capability,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            updater::check_desktop_update,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            updater::install_desktop_update,
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            updater::relaunch_desktop_app,
             open_release_url,
             reveal_desktop_data_dir,
             save_exported_pdf,

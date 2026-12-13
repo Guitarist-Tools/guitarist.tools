@@ -31,11 +31,9 @@ use super::resampler::BRIDGE_LATENCY_SAMPLES;
 use super::ring::{DriftPolicy, SampleRing};
 #[cfg(target_os = "windows")]
 use super::wasapi::{WasapiStreams, open_wasapi_rig_streams};
-use crate::devices::next_safer_buffer_frames;
 #[cfg(not(target_os = "windows"))]
-use crate::devices::{
-    buffer_fallback_candidates, is_guitar_interface_or_modeler, resolve_stream_spec, select_device,
-};
+use crate::devices::{buffer_fallback_candidates, resolve_stream_spec, select_device};
+use crate::devices::{is_guitar_interface_or_modeler, next_safer_buffer_frames};
 #[cfg(not(target_os = "windows"))]
 use crate::hal::{device_nominal_sample_rate, native_driver_name, query_hal_latency};
 use crate::metronome::{MetronomeConfig, MetronomeStatus};
@@ -706,6 +704,20 @@ impl EngineInner {
             s.model_loaded = self.meters.model_loaded.load(Ordering::Relaxed);
             s.metronome = self.meters.read_metronome();
             s.pitch = self.meters.read_pitch();
+            #[cfg(target_os = "ios")]
+            if let Some(tel) = crate::mobile_audio::query_ios_session_telemetry() {
+                if !tel.active_input_name.is_empty() {
+                    s.input_device = Some(tel.active_input_name);
+                }
+                if !tel.active_output_name.is_empty() {
+                    s.output_device = Some(tel.active_output_name);
+                }
+                let in_is_iface = s
+                    .input_device
+                    .as_deref()
+                    .is_some_and(is_guitar_interface_or_modeler);
+                s.input_is_interface = tel.is_usb_audio || tel.output_is_headphones || in_is_iface;
+            }
         }
         s
     }
@@ -1384,6 +1396,47 @@ impl LiveRigEngine {
 
     pub fn set_output_open(&self, open: bool) {
         self.inner.set_output_open(open);
+    }
+
+    /// Reconciles cached running status and restart config when the mobile OS audio route changes
+    /// (e.g., iOS switches output from iRig USB to iPhone Speakers in Control Center or Settings).
+    pub fn sync_mobile_route(
+        &self,
+        active_input: Option<&str>,
+        active_output: Option<&str>,
+        output_is_headphones: bool,
+    ) {
+        let next_input = active_input
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        let next_output = active_output
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+
+        if let Ok(mut status) = self.inner.status.lock()
+            && status.running
+        {
+            if let Some(ref in_name) = next_input {
+                status.input_device = Some(in_name.clone());
+            }
+            if let Some(ref out_name) = next_output {
+                status.output_device = Some(out_name.clone());
+            }
+            let in_is_iface = status
+                .input_device
+                .as_deref()
+                .is_some_and(is_guitar_interface_or_modeler);
+            status.input_is_interface = output_is_headphones || in_is_iface;
+        }
+
+        if let Ok(mut saved) = self.inner.last_start_cfg.lock()
+            && let Some(cfg) = saved.as_mut()
+            && let Some(out_name) = next_output
+        {
+            cfg.output_device = Some(out_name);
+        }
     }
 
     /// Starts lock-free 24-bit WAV recording tapped directly off the active rig audio stream.
@@ -2597,5 +2650,45 @@ mod tests {
         drop(active_engine);
         assert!(active_drop_start.elapsed() < Duration::from_millis(500));
         assert!(active_meters.pitch_worker_exited.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn sync_mobile_route_reconciles_running_status_and_saved_output_from_irig_to_speaker() {
+        let engine = LiveRigEngine::new();
+        {
+            let mut status = engine.inner.status.lock().expect("status lock");
+            status.running = true;
+            status.input_device = Some("iRig USB".to_string());
+            status.output_device = Some("iRig USB".to_string());
+            status.input_is_interface = true;
+        }
+        {
+            let mut saved = engine.inner.last_start_cfg.lock().expect("cfg lock");
+            *saved = Some(LiveRigStartConfig {
+                input_device: Some("iRig USB".to_string()),
+                output_device: Some("iRig USB".to_string()),
+                buffer_frames: 32,
+                input_channel: 0,
+                output_pair: 0,
+                driver: None,
+                meter_only: false,
+            });
+        }
+
+        engine.sync_mobile_route(Some("iPhone Microphone"), Some("Speaker"), false);
+
+        let updated = engine.status();
+        assert_eq!(updated.input_device.as_deref(), Some("iPhone Microphone"));
+        assert_eq!(updated.output_device.as_deref(), Some("Speaker"));
+        assert!(!updated.input_is_interface);
+
+        let saved_out = engine
+            .inner
+            .last_start_cfg
+            .lock()
+            .expect("cfg lock")
+            .as_ref()
+            .and_then(|c| c.output_device.clone());
+        assert_eq!(saved_out.as_deref(), Some("Speaker"));
     }
 }

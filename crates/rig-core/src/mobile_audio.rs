@@ -9,6 +9,12 @@
 
 use crate::device_catalog::{AudioDeviceCatalog, CatalogAudioDevice};
 use crate::devices::{is_fractal_device, is_guitar_interface_or_modeler};
+pub use crate::mobile_audio_route::{
+    AUDIO_ROUTE_CHANGED_EVENT, AudioRouteChangeEvent, IosRouteObserverGuard,
+    build_ios_route_change_event, describe_ios_route_change_reason,
+    install_ios_route_change_observer, is_ios_os_route_overridden, reconcile_ios_output_selection,
+    set_ios_os_route_overridden, should_auto_select_usb_input_on_enumerate,
+};
 
 /// Parameters used to configure the mobile OS audio session before opening `cpal` streams.
 #[derive(Debug, Clone, Copy)]
@@ -109,8 +115,8 @@ pub fn build_ios_port_catalog(
     let inputs = map_ios_ports(input_ports, "input", &output_names, None);
     let outputs = map_ios_ports(output_ports, "output", &input_names, usb_input_name);
 
-    let recommended_input = pick_ios_recommended(&inputs);
-    let recommended_output = pick_ios_recommended(&outputs);
+    let recommended_input = pick_ios_recommended_input(&inputs);
+    let recommended_output = pick_ios_recommended_output(&outputs);
 
     AudioDeviceCatalog {
         driver_backend: "CoreAudio (iOS)".to_string(),
@@ -164,10 +170,17 @@ fn map_ios_ports(
         });
     }
     devices.sort_by(|a, b| {
-        b.is_audio_interface
-            .cmp(&a.is_audio_interface)
-            .then_with(|| b.is_default.cmp(&a.is_default))
-            .then_with(|| a.display_name.cmp(&b.display_name))
+        if side_direction == "output" {
+            b.is_default
+                .cmp(&a.is_default)
+                .then_with(|| b.is_audio_interface.cmp(&a.is_audio_interface))
+                .then_with(|| a.display_name.cmp(&b.display_name))
+        } else {
+            b.is_audio_interface
+                .cmp(&a.is_audio_interface)
+                .then_with(|| b.is_default.cmp(&a.is_default))
+                .then_with(|| a.display_name.cmp(&b.display_name))
+        }
     });
     devices
 }
@@ -211,11 +224,20 @@ pub fn choose_ios_preferred_input_index(
         .position(|p| p.port_type.to_ascii_lowercase().contains("headset"))
 }
 
-fn pick_ios_recommended(devices: &[CatalogAudioDevice]) -> Option<String> {
+fn pick_ios_recommended_input(devices: &[CatalogAudioDevice]) -> Option<String> {
     devices
         .iter()
         .find(|d| d.is_audio_interface)
         .or_else(|| devices.iter().find(|d| d.is_default))
+        .or_else(|| devices.first())
+        .map(|d| d.name.clone())
+}
+
+fn pick_ios_recommended_output(devices: &[CatalogAudioDevice]) -> Option<String> {
+    devices
+        .iter()
+        .find(|d| d.is_default)
+        .or_else(|| devices.iter().find(|d| d.is_audio_interface))
         .or_else(|| devices.first())
         .map(|d| d.name.clone())
 }
@@ -231,7 +253,9 @@ mod ios_session {
     use super::{
         AudioDeviceCatalog, IosRoutePort, MobileAudioSessionConfig, MobileSessionTelemetry,
         build_ios_port_catalog, choose_ios_preferred_input_index, is_ios_guitar_interface_port,
-        is_ios_headphones_output_port, preferred_io_buffer_duration_secs, secs_to_frames,
+        is_ios_headphones_output_port, is_ios_os_route_overridden,
+        preferred_io_buffer_duration_secs, secs_to_frames, set_ios_os_route_overridden,
+        should_auto_select_usb_input_on_enumerate,
     };
 
     fn port_to_descriptor(port: &AVAudioSessionPortDescription, is_active: bool) -> IosRoutePort {
@@ -376,7 +400,16 @@ mod ios_session {
                     .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
             }
 
-            select_preferred_input(&session, cfg.preferred_input_name);
+            if cfg
+                .preferred_input_name
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty())
+            {
+                set_ios_os_route_overridden(false);
+                select_preferred_input(&session, cfg.preferred_input_name);
+            } else if !is_ios_os_route_overridden() {
+                select_preferred_input(&session, None);
+            }
 
             // Re-assert preferred rate & I/O buffer only when they actually differ so redundant
             // re-opens never churn `AVAudioSessionRouteChangeNotification`.
@@ -445,25 +478,11 @@ mod ios_session {
         }
     }
 
-    pub fn enumerate_ports() -> AudioDeviceCatalog {
-        // SAFETY: Reading `AVAudioSession` available inputs and current route is thread-safe.
+    unsafe fn collect_route_ports(
+        session: &AVAudioSession,
+    ) -> (Vec<IosRoutePort>, Vec<IosRoutePort>) {
+        // SAFETY: Reading `currentRoute` and `availableInputs` on `AVAudioSession` is thread-safe.
         unsafe {
-            let session = AVAudioSession::sharedInstance();
-            // Ensure the session is in `PlayAndRecord` and active so `availableInputs()` includes
-            // USB-C / Lightning audio interfaces (in `Playback` category iOS hides USB inputs).
-            let _ = ensure_record_capable_session(&session);
-
-            // If a USB audio interface is plugged in and no external input is active yet (and the
-            // user hasn't explicitly pinned another input), route preferredInput to the USB device
-            // so the active route immediately reflects the connected interface.
-            let initial_route = session.currentRoute();
-            let already_on_interface = initial_route.inputs().iter().any(|p| {
-                is_ios_guitar_interface_port(&p.portType().to_string(), &p.portName().to_string())
-            });
-            if !already_on_interface && session.preferredInput().is_none() {
-                select_preferred_input(&session, None);
-            }
-
             let route = session.currentRoute();
             let active_inputs = route.inputs();
             let active_outputs = route.outputs();
@@ -471,9 +490,8 @@ mod ios_session {
             let active_in_uids: std::collections::HashSet<String> =
                 active_inputs.iter().map(|p| p.UID().to_string()).collect();
 
-            let mut in_ports: Vec<IosRoutePort> = session
-                .availableInputs()
-                .map(|list| {
+            let mut in_ports: Vec<IosRoutePort> =
+                session.availableInputs().map_or_default(|list| {
                     list.iter()
                         .map(|p| {
                             let uid = p.UID().to_string();
@@ -481,8 +499,7 @@ mod ios_session {
                             port_to_descriptor(&p, active)
                         })
                         .collect()
-                })
-                .unwrap_or_default();
+                });
 
             if in_ports.is_empty() {
                 in_ports = active_inputs
@@ -496,6 +513,44 @@ mod ios_session {
                 .map(|p| port_to_descriptor(&p, true))
                 .collect();
 
+            (in_ports, out_ports)
+        }
+    }
+
+    pub fn snapshot_ports_read_only() -> (Vec<IosRoutePort>, Vec<IosRoutePort>) {
+        // SAFETY: Strictly read-only query of `AVAudioSession::sharedInstance` route ports.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            collect_route_ports(&session)
+        }
+    }
+
+    pub fn enumerate_ports() -> AudioDeviceCatalog {
+        // SAFETY: Reading `AVAudioSession` available inputs and current route is thread-safe.
+        unsafe {
+            let session = AVAudioSession::sharedInstance();
+            // Ensure the session is in `PlayAndRecord` and active so `availableInputs()` includes
+            // USB-C / Lightning audio interfaces (in `Playback` category iOS hides USB inputs).
+            let _ = ensure_record_capable_session(&session);
+
+            // Auto-select a plugged-in USB interface only before any OS-level route override so
+            // switching to iPhone Speakers in Control Center or Settings is never reverted back.
+            let initial_route = session.currentRoute();
+            let active_inputs: Vec<IosRoutePort> = initial_route
+                .inputs()
+                .iter()
+                .map(|p| port_to_descriptor(&p, true))
+                .collect();
+            let has_preferred = session.preferredInput().is_some();
+            if should_auto_select_usb_input_on_enumerate(
+                &active_inputs,
+                has_preferred,
+                is_ios_os_route_overridden(),
+            ) {
+                select_preferred_input(&session, None);
+            }
+
+            let (in_ports, out_ports) = collect_route_ports(&session);
             build_ios_port_catalog(&in_ports, &out_ports)
         }
     }
@@ -605,6 +660,12 @@ pub fn enumerate_ios_audio_ports() -> Option<AudioDeviceCatalog> {
     {
         None
     }
+}
+
+/// Strictly read-only snapshot of iOS `AVAudioSession` input/output route ports for notification callbacks.
+#[cfg(target_os = "ios")]
+pub(crate) fn snapshot_ios_audio_ports_read_only() -> (Vec<IosRoutePort>, Vec<IosRoutePort>) {
+    ios_session::snapshot_ports_read_only()
 }
 
 /// Queries live hardware latency telemetry from iOS `AVAudioSession`, or `None` elsewhere.

@@ -1,5 +1,11 @@
 import type { InstrumentFamily } from '../domain/modes/types';
 import type { PedalboardConfig } from '../domain/pedalboard';
+import {
+  isIosAudioCatalog,
+  reconcileInputDeviceSelection,
+  reconcileOutputDeviceSelection,
+  type NativeAudioRouteChangeEvent,
+} from './audioRouteSync';
 import { clampInputGateDb, clampTrimDb, DEFAULT_INPUT_GATE_DB } from './liveMonitorMath';
 import { loadCabinetIrBytes, loadNamModelJson } from './namLibraryDb';
 import {
@@ -8,7 +14,11 @@ import {
   isIosPlatform,
   LIVE_BUFFER_OPTIONS,
 } from './nativeBufferDefaults';
-import { loadNativeAudioPrefs } from './nativeRhythmBridge';
+import {
+  loadNativeAudioPrefs,
+  saveNativeAudioPrefs,
+  type NativeAudioDeviceList,
+} from './nativeRhythmBridge';
 
 export { LIVE_BUFFER_OPTIONS };
 
@@ -216,6 +226,14 @@ function writeString(key: string, value: string): void {
   }
 }
 
+function removeString(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Non-critical.
+  }
+}
+
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke: tauriInvoke } = await import('@tauri-apps/api/core');
   return tauriInvoke<T>(cmd, args);
@@ -408,7 +426,21 @@ export class NativeLiveRig {
         const safe = rig.inputIsInterface || this.micOutputAllowed;
         if (safe) await invoke('live_rig_set_output_open', { open: true });
         const activeDriver = rig.driverId || this.snapshot.driver;
-        this.update({ status: 'live', rig, driver: activeDriver, awaitingHeadphones: !safe });
+        const iosSyncedOutput =
+          rig.driverId === 'ios-remoteio' && rig.outputDevice
+            ? rig.outputDevice
+            : this.snapshot.outputDevice;
+        if (iosSyncedOutput !== this.snapshot.outputDevice) {
+          if (iosSyncedOutput) writeString(STORAGE_OUTPUT_DEVICE, iosSyncedOutput);
+          else removeString(STORAGE_OUTPUT_DEVICE);
+        }
+        this.update({
+          status: 'live',
+          rig,
+          driver: activeDriver,
+          outputDevice: iosSyncedOutput,
+          awaitingHeadphones: !safe,
+        });
         this.startPolling(session);
         await this.syncBoard(this.board ?? activeBoard);
       } catch (err) {
@@ -454,6 +486,7 @@ export class NativeLiveRig {
   public async setInputDevice(device: string | null): Promise<void> {
     const next = device?.trim() || null;
     if (next) writeString(STORAGE_INPUT_DEVICE, next);
+    else removeString(STORAGE_INPUT_DEVICE);
     this.update({ inputDevice: next });
     if (this.snapshot.status !== 'live') return;
     await this.reopenStreamsLive();
@@ -465,9 +498,53 @@ export class NativeLiveRig {
   public async setOutputDevice(device: string | null): Promise<void> {
     const next = device?.trim() || null;
     if (next) writeString(STORAGE_OUTPUT_DEVICE, next);
+    else removeString(STORAGE_OUTPUT_DEVICE);
     this.update({ outputDevice: next });
     if (this.snapshot.status !== 'live') return;
     await this.reopenStreamsLive();
+  }
+
+  /**
+   * Reconciles stored input/output selections with a fresh OS audio device catalog or native
+   * route-change event (e.g., user changed output from iRig to iPhone Speakers in iOS Settings).
+   */
+  public reconcileAudioCatalog(
+    catalog: NativeAudioDeviceList,
+    routeEvent?: NativeAudioRouteChangeEvent | null,
+  ): void {
+    const nextOutput = reconcileOutputDeviceSelection(this.snapshot.outputDevice, catalog, routeEvent);
+    const nextInput = reconcileInputDeviceSelection(this.snapshot.inputDevice, catalog, routeEvent);
+    const outputChanged = nextOutput !== this.snapshot.outputDevice;
+    const inputChanged = nextInput !== this.snapshot.inputDevice;
+
+    const patch: Partial<NativeLiveRigSnapshot> = {};
+    if (outputChanged) {
+      if (nextOutput) writeString(STORAGE_OUTPUT_DEVICE, nextOutput);
+      else removeString(STORAGE_OUTPUT_DEVICE);
+      patch.outputDevice = nextOutput;
+    }
+    if (inputChanged) {
+      if (nextInput) writeString(STORAGE_INPUT_DEVICE, nextInput);
+      else removeString(STORAGE_INPUT_DEVICE);
+      patch.inputDevice = nextInput;
+    }
+    if (this.snapshot.rig && (outputChanged || inputChanged)) {
+      patch.rig = {
+        ...this.snapshot.rig,
+        ...(outputChanged ? { outputDevice: nextOutput } : {}),
+        ...(inputChanged ? { inputDevice: nextInput } : {}),
+      };
+    }
+    if (Object.keys(patch).length > 0) {
+      this.update(patch);
+    }
+
+    if (routeEvent || isIosAudioCatalog(catalog)) {
+      const prefs = loadNativeAudioPrefs();
+      if (prefs.outputDevice && prefs.outputDevice !== nextOutput) {
+        saveNativeAudioPrefs({ outputDevice: nextOutput });
+      }
+    }
   }
 
   /**
@@ -674,7 +751,19 @@ export class NativeLiveRig {
           // Do NOT ratchet `STORAGE_BUFFER` upward when the OS temporarily delivers a larger
           // slice (e.g. iOS screen-dim or WKWebView mixing): keep the user's low-latency target
           // intact while `rig.bufferFrames` reflects the live running frame count.
-          this.update({ rig, heldPeak: Math.max(...this.recentPeaks) });
+          const iosSyncedOutput =
+            rig.driverId === 'ios-remoteio' && rig.outputDevice
+              ? rig.outputDevice
+              : this.snapshot.outputDevice;
+          if (iosSyncedOutput !== this.snapshot.outputDevice) {
+            if (iosSyncedOutput) writeString(STORAGE_OUTPUT_DEVICE, iosSyncedOutput);
+            else removeString(STORAGE_OUTPUT_DEVICE);
+          }
+          this.update({
+            rig,
+            heldPeak: Math.max(...this.recentPeaks),
+            ...(iosSyncedOutput !== this.snapshot.outputDevice ? { outputDevice: iosSyncedOutput } : {}),
+          });
           if (rig.sampleRate > 0 && prevRate > 0 && rig.sampleRate !== prevRate && this.board) {
             void this.syncBoard(this.board);
           }

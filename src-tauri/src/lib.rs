@@ -76,7 +76,7 @@ use storage::{DesktopStorage, DesktopStorageInfo};
 use sync::rig_assets::{RemoteRigSummary, RigAssetEntry, RigAssetPayload};
 use sync::server::RemoteSongSummary;
 use sync::{DeviceSyncManager, DeviceSyncStatus, TwoWaySyncResult};
-use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 use tracks::{TracksEngineManager, TracksEngineStatus};
 
 /// Non-blocking native audio device enumeration (off main UI thread to prevent tab-switch freezes).
@@ -1042,6 +1042,7 @@ pub fn run() {
     host_env::configure_linux_appimage_gstreamer();
 
     let live_rig_engine = Arc::new(LiveRigEngine::new());
+    let live_rig_engine_for_setup = Arc::clone(&live_rig_engine);
     let live_rig_engine_for_exit = Arc::clone(&live_rig_engine);
     let core_audio_engine = Arc::new(CoreAudioEngine::new(Arc::clone(&live_rig_engine)));
     let core_audio_engine_for_exit = Arc::clone(&core_audio_engine);
@@ -1090,6 +1091,21 @@ pub fn run() {
         })
         .setup(move |app| {
             let _ = rig_core::mobile_audio::configure_playback_session();
+            let route_app_handle = app.handle().clone();
+            let route_live_rig = Arc::clone(&live_rig_engine_for_setup);
+            if let Some(route_guard) =
+                rig_core::mobile_audio::install_ios_route_change_observer(move |event| {
+                    route_live_rig.sync_mobile_route(
+                        event.active_input.as_deref(),
+                        event.active_output.as_deref(),
+                        event.output_is_headphones,
+                    );
+                    let _ = route_app_handle
+                        .emit(rig_core::mobile_audio::AUDIO_ROUTE_CHANGED_EVENT, &event);
+                })
+            {
+                app.manage(route_guard);
+            }
             let config_dir = app
                 .path()
                 .app_config_dir()

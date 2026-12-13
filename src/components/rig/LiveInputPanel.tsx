@@ -1,5 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PedalboardConfig } from '../../domain/pedalboard';
+import {
+  getActiveOutputFromCatalog,
+  isIosAudioCatalog,
+  subscribeAudioRouteChanges,
+  type NativeAudioRouteChangeEvent,
+} from '../../audio/audioRouteSync';
 import {
   assessInputLevel,
   classifyMonitorLatency,
@@ -17,6 +23,7 @@ import {
   listLiveRigDrivers,
   peakToMeter,
   type LiveRigDriverOption,
+  type NativeLiveRig,
   type NativeLiveRigSnapshot,
 } from '../../audio/nativeLiveRig';
 import { usePractice } from '../../state/store';
@@ -29,7 +36,9 @@ import {
   isTauriRuntime,
   listNativeAudioDevices,
   loadNativeAudioPrefs,
+  subscribeNativeAudioPrefs,
   type NativeAudioDeviceList,
+  type NativeAudioPreferences,
 } from '../../audio/nativeRhythmBridge';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n, type TranslateFn } from '../../i18n/useI18n';
@@ -113,26 +122,75 @@ interface AudioInventory {
   defaultAsioId: string;
 }
 
-function useAudioInventory(): AudioInventory {
+function useAudioInventory(rig: NativeLiveRig, audioOpen: boolean): AudioInventory {
   const [asioDrivers, setAsioDrivers] = useState<LiveRigDriverOption[]>([]);
   const [hasWasapi, setHasWasapi] = useState(false);
   const [osDevices, setOsDevices] = useState<NativeAudioDeviceList | null>(null);
+  const mountedRef = useRef(true);
+  const refreshInFlightRef = useRef(false);
+  const refreshPendingRef = useRef(false);
+
+  const refreshDevices = useCallback(async () => {
+    if (refreshInFlightRef.current) {
+      refreshPendingRef.current = true;
+      return;
+    }
+    refreshInFlightRef.current = true;
+    try {
+      const devices = await listNativeAudioDevices().catch(() => null);
+      if (!mountedRef.current || !devices) return;
+      setOsDevices(devices);
+      rig.reconcileAudioCatalog(devices);
+    } finally {
+      refreshInFlightRef.current = false;
+      if (refreshPendingRef.current && mountedRef.current) {
+        refreshPendingRef.current = false;
+        void refreshDevices();
+      }
+    }
+  }, [rig]);
 
   useEffect(() => {
-    let cancelled = false;
+    mountedRef.current = true;
     void Promise.all([
       listLiveRigDrivers().catch(() => [] as LiveRigDriverOption[]),
       listNativeAudioDevices().catch(() => null),
     ]).then(([drivers, devices]) => {
-      if (cancelled) return;
+      if (!mountedRef.current) return;
       setAsioDrivers(drivers.filter((d) => d.id.startsWith('asio:')));
       setHasWasapi(drivers.some((d) => d.id === 'wasapi'));
-      setOsDevices(devices);
+      if (devices) {
+        setOsDevices(devices);
+        rig.reconcileAudioCatalog(devices);
+      }
     });
+
+    const unsubscribe = subscribeAudioRouteChanges({
+      onRouteEvent: (event: NativeAudioRouteChangeEvent) => {
+        if (!mountedRef.current) return;
+        if (event.catalog && (event.catalog.inputs.length > 0 || event.catalog.outputs.length > 0)) {
+          setOsDevices(event.catalog);
+          rig.reconcileAudioCatalog(event.catalog, event);
+        } else {
+          void refreshDevices();
+        }
+      },
+      onDevicesMayHaveChanged: () => {
+        void refreshDevices();
+      },
+    });
+
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
+      unsubscribe();
     };
-  }, []);
+  }, [refreshDevices, rig]);
+
+  useEffect(() => {
+    if (audioOpen) {
+      void refreshDevices();
+    }
+  }, [audioOpen, refreshDevices]);
 
   const preferredInput = loadNativeAudioPrefs().inputDevice ?? osDevices?.recommendedInput ?? null;
   return {
@@ -172,8 +230,11 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const [rig] = useState(() => getSharedNativeLiveRig());
   const [audioOpen, setAudioOpen] = useState(false);
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
+  const [prefs, setPrefs] = useState<NativeAudioPreferences>(() => loadNativeAudioPrefs());
   const snap = useSyncExternalStore(rig.subscribe, rig.getSnapshot);
-  const { asioDrivers, hasWasapi, osDevices, defaultAsioId } = useAudioInventory();
+  const { asioDrivers, hasWasapi, osDevices, defaultAsioId } = useAudioInventory(rig, audioOpen);
+
+  useEffect(() => subscribeNativeAudioPrefs(setPrefs), []);
 
   // Only stop local Play Live on unmount when Global Rig is OFF; when Global Rig is ON,
   // keep playing seamlessly across all pages.
@@ -218,11 +279,18 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
   const selectedAsioId =
     snap.driver && asioDrivers.some((d) => d.id === snap.driver) ? snap.driver : defaultAsioId;
 
-  const prefs = loadNativeAudioPrefs();
+  const activeIosOut =
+    osDevices && isIosAudioCatalog(osDevices) ? getActiveOutputFromCatalog(osDevices) : null;
   const rawSelectedIn =
     snap.inputDevice ?? snap.rig?.inputDevice ?? prefs.inputDevice ?? osDevices?.recommendedInput ?? osDevices?.inputs[0]?.name ?? '';
   const rawSelectedOut =
-    snap.outputDevice ?? snap.rig?.outputDevice ?? prefs.outputDevice ?? osDevices?.recommendedOutput ?? osDevices?.outputs[0]?.name ?? '';
+    snap.outputDevice ??
+    activeIosOut ??
+    snap.rig?.outputDevice ??
+    prefs.outputDevice ??
+    osDevices?.recommendedOutput ??
+    osDevices?.outputs[0]?.name ??
+    '';
   const selectedInDevice =
     resolveMatchingDeviceValue(osDevices?.inputs, rawSelectedIn) ??
     osDevices?.recommendedInput ??

@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { emitTauriEvent, getTauriInvocations, installDesktopHarness } from './desktop-harness';
+import {
+  emitTauriEvent,
+  getTauriInvocations,
+  installDesktopHarness,
+  setDesktopAudioDevicesMock,
+  type DesktopAudioDevicesMockConfig,
+} from './desktop-harness';
 import {
   assertLayoutAndControlGeometry,
   attachErrorWatchers,
@@ -104,6 +110,109 @@ test.describe('Desktop App End-to-End Functional & Tauri IPC Contract Suite', ()
     await page.waitForTimeout(150);
     const callsAfterStop = await getTauriInvocations(page);
     expect(callsAfterStop.map((c) => c.cmd)).toContain('live_rig_stop');
+
+    errors.assertClean();
+  });
+
+  test('Rig Builder Audio Settings syncs live output from iRig USB to iPhone Speakers on iOS route change and app resume', async ({
+    page,
+  }) => {
+    const irigCatalog: DesktopAudioDevicesMockConfig = {
+      driverBackend: 'CoreAudio (iOS)',
+      inputs: [
+        {
+          name: 'iRig USB',
+          displayName: 'iRig USB',
+          backend: 'CoreAudio (iOS)',
+          direction: 'duplex',
+          channels: 1,
+          isDefault: true,
+          isAudioInterface: true,
+          isFractal: false,
+        },
+      ],
+      outputs: [
+        {
+          name: 'iRig USB',
+          displayName: 'iRig USB',
+          backend: 'CoreAudio (iOS)',
+          direction: 'duplex',
+          channels: 2,
+          isDefault: true,
+          isAudioInterface: true,
+          isFractal: false,
+        },
+      ],
+      recommendedInput: 'iRig USB',
+      recommendedOutput: 'iRig USB',
+    };
+    const speakerCatalog: DesktopAudioDevicesMockConfig = {
+      driverBackend: 'CoreAudio (iOS)',
+      inputs: irigCatalog.inputs,
+      outputs: [
+        {
+          name: 'iPhone Speakers',
+          displayName: 'iPhone Speakers',
+          backend: 'CoreAudio (iOS)',
+          direction: 'output',
+          channels: 2,
+          isDefault: true,
+          isAudioInterface: false,
+          isFractal: false,
+        },
+        {
+          name: 'iRig USB',
+          displayName: 'iRig USB',
+          backend: 'CoreAudio (iOS)',
+          direction: 'duplex',
+          channels: 2,
+          isDefault: false,
+          isAudioInterface: true,
+          isFractal: false,
+        },
+      ],
+      recommendedInput: 'iRig USB',
+      recommendedOutput: 'iPhone Speakers',
+    };
+
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page, { audioDevices: irigCatalog });
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/rig-builder');
+    const audioDrawerBtn = page.getByRole('button', { name: /^Audio$/i }).first();
+    await expect(audioDrawerBtn).toBeVisible();
+    await audioDrawerBtn.click();
+
+    const outDeviceSelect = page.getByRole('combobox', { name: 'Out Device', exact: true });
+    await expect(outDeviceSelect).toBeVisible();
+    await expect(outDeviceSelect).toHaveValue('iRig USB');
+
+    // Explicitly pick iRig USB as output (persists to localStorage)
+    await outDeviceSelect.selectOption('iRig USB');
+    await expect(outDeviceSelect).toHaveValue('iRig USB');
+
+    // 1. OS switches audio output route to iPhone Speakers via native AVAudioSessionRouteChangeNotification
+    await setDesktopAudioDevicesMock(page, speakerCatalog);
+    await emitTauriEvent(page, 'audio:route-changed', {
+      reason: 'override',
+      activeInput: 'iRig USB',
+      activeOutput: 'iPhone Speakers',
+      outputIsHeadphones: false,
+      catalog: speakerCatalog,
+    });
+    await expect(outDeviceSelect).toHaveValue('iPhone Speakers');
+
+    // 2. Switch back to iRig, then simulate returning from iPhone Settings (foreground visibilitychange + focus)
+    await outDeviceSelect.selectOption('iRig USB');
+    await expect(outDeviceSelect).toHaveValue('iRig USB');
+    await setDesktopAudioDevicesMock(page, speakerCatalog);
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await expect(outDeviceSelect).toHaveValue('iPhone Speakers');
 
     errors.assertClean();
   });

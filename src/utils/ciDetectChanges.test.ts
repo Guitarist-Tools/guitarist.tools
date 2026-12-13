@@ -35,13 +35,14 @@ describe('classifyCiChanges', () => {
     });
   });
 
-  it('triggers Rust checks (and skips Python) for src-tauri Rust, Cargo, crates, and toolchain edits', () => {
+  it('triggers Rust checks (and skips Python) for src-tauri Rust, Cargo, crates, bundled NAM models, and toolchain edits', () => {
     const rustOnlyFiles = [
       'src-tauri/src/audio/engine.rs',
       'src-tauri/Cargo.toml',
       'src-tauri/tauri.conf.json',
       'crates/rig-core/src/mobile_audio.rs',
       'crates/rig/Cargo.lock',
+      'public/nam/models/builtin-clean.nam',
       'rustfmt.toml',
       'rust-toolchain.toml',
       '.cargo/config.toml',
@@ -56,6 +57,21 @@ describe('classifyCiChanges', () => {
         rust: true,
         python: false,
         reason: 'rust-changes',
+      });
+    }
+  });
+
+  it('triggers both Rust and Python for tracks-engine dependency manifests asserted by Rust tests', () => {
+    for (const file of [
+      'src-tauri/tracks-engine/requirements.txt',
+      'src-tauri/tracks-engine/pyproject.toml',
+    ]) {
+      expect(
+        classifyCiChanges({ eventName: 'pull_request', files: [file] }),
+      ).toEqual({
+        rust: true,
+        python: true,
+        reason: 'rust+python-changes',
       });
     }
   });

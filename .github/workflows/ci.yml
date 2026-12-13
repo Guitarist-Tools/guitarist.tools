@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: "ci-${{ github.workflow }}-${{ github.ref }}"
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_call' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:
@@ -161,7 +161,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
 
       - name: Audit production npm dependencies (high/critical)
         run: npm audit --omit=dev --audit-level=high
@@ -192,10 +191,12 @@ jobs:
             platform: windows-latest
             os: windows
     runs-on: ${{ matrix.platform }}
-    env:
-      CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
     steps:
       - uses: actions/checkout@v4
+
+      - name: Configure shared native CARGO_TARGET_DIR
+        shell: bash
+        run: echo "CARGO_TARGET_DIR=$(node -p "require('node:path').resolve('src-tauri/target')")" >> "$GITHUB_ENV"
 
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain
@@ -204,7 +205,7 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
           shared-key: "rust-checks-${{ matrix.os }}"
-          key: ${{ hashFiles('crates/rig/Cargo.lock', 'crates/rig-core/Cargo.toml', 'crates/rig-session/Cargo.toml') }}
+          key: ${{ hashFiles('crates/rig/Cargo.toml', 'crates/rig/Cargo.lock', 'crates/rig-core/Cargo.toml', 'crates/rig-session/Cargo.toml') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux Tauri & ALSA dependencies
@@ -401,6 +402,8 @@ jobs:
       - name: Install Astral uv for Windows runtime-pack smoke test
         if: matrix.os == 'windows'
         uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
 
       - name: Verify Windows standalone runtime-pack relocation smoke test
         if: matrix.os == 'windows'
@@ -434,6 +437,8 @@ jobs:
 
       - name: Install Astral uv
         uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
 
       - name: Restore Python uv cache
         id: uv-cache
@@ -453,6 +458,10 @@ jobs:
             --extra-index-url https://download.pytorch.org/whl/cpu \
             --index-strategy unsafe-best-match \
             audioread "fastapi>=0.115.0,<0.136" httpx librosa numpy onnxruntime pydantic python-multipart pytest scipy soundfile torch tqdm uvicorn
+
+      - name: Prune uv cache before saving (main only)
+        if: github.ref == 'refs/heads/main' && steps.uv-cache.outputs.cache-hit != 'true'
+        run: uv cache prune --ci
 
       - name: Save Python uv cache (main only)
         if: github.ref == 'refs/heads/main' && steps.uv-cache.outputs.cache-hit != 'true'
@@ -481,7 +490,7 @@ jobs:
       - rust
       - desktop-e2e
       - tracks-engine
-    if: always()
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
       - name: Verify all required CI jobs passed

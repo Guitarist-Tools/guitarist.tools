@@ -20,6 +20,7 @@ const PYTHON_PREFIXES = [
 const RUST_PREFIXES = [
   'crates/',
   '.cargo/',
+  'public/nam/models/',
 ];
 
 const RUST_EXACT_FILES = new Set([
@@ -28,6 +29,8 @@ const RUST_EXACT_FILES = new Set([
   'rustfmt.toml',
   'rust-toolchain.toml',
   '.gitattributes',
+  'src-tauri/tracks-engine/pyproject.toml',
+  'src-tauri/tracks-engine/requirements.txt',
   'scripts/run-cargo.mjs',
   'scripts/cargo-env.mjs',
   'scripts/prepare-linux-bundle.mjs',

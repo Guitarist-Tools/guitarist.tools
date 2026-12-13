@@ -413,16 +413,30 @@ test.describe('Performance, CLS & Memory Lifecycle Regressions', () => {
     await page.addInitScript(() => {
       window.localStorage.setItem('color-scheme', 'dark');
       let clsTotal = 0;
+      const clsEntries: Array<{ value: number; sources: string[] }> = [];
       (window as unknown as Record<string, unknown>).__gtLandingPerf = {
         getCls: () => clsTotal,
+        getEntries: () => clsEntries,
       };
       try {
         const obs = new PerformanceObserver((list) => {
           for (const entry of list.getEntries() as Array<
-            PerformanceEntry & { hadRecentInput?: boolean; value?: number }
+            PerformanceEntry & {
+              hadRecentInput?: boolean;
+              value?: number;
+              sources?: Array<{ node?: Element | null }>;
+            }
           >) {
             if (!entry.hadRecentInput && typeof entry.value === 'number') {
               clsTotal += entry.value;
+              if (entry.value > 0.001) {
+                clsEntries.push({
+                  value: Number(entry.value.toFixed(4)),
+                  sources: (entry.sources ?? []).map((s) =>
+                    s.node ? `${s.node.tagName}.${String(s.node.className ?? '')}` : 'null',
+                  ),
+                });
+              }
             }
           }
         });
@@ -471,10 +485,21 @@ test.describe('Performance, CLS & Memory Lifecycle Regressions', () => {
     await expect(compactScales.locator('.gmsc-card')).toBeVisible();
 
     await page.waitForTimeout(200);
-    const cls = await page.evaluate(() =>
-      (window as unknown as { __gtLandingPerf: { getCls: () => number } }).__gtLandingPerf.getCls(),
-    );
-    expect(cls, `Landing page CLS exceeded 0.05 (got ${cls.toFixed(4)})`).toBeLessThan(0.05);
+    const { cls, entries } = await page.evaluate(() => {
+      const perf = (
+        window as unknown as {
+          __gtLandingPerf: {
+            getCls: () => number;
+            getEntries: () => Array<{ value: number; sources: string[] }>;
+          };
+        }
+      ).__gtLandingPerf;
+      return { cls: perf.getCls(), entries: perf.getEntries() };
+    });
+    expect(
+      cls,
+      `Landing page CLS exceeded 0.05 (got ${cls.toFixed(4)}, entries=${JSON.stringify(entries)})`,
+    ).toBeLessThan(0.05);
 
     errors.assertClean();
   });

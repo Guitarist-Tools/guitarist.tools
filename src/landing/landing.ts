@@ -126,6 +126,11 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
     if (langSelect) {
       langSelect.setAttribute('aria-label', 'Select language');
     }
+    const toggleBtn = document.getElementById('header-menu-toggle');
+    if (toggleBtn) {
+      const isOpen = toggleBtn.getAttribute('aria-expanded') === 'true';
+      toggleBtn.setAttribute('aria-label', isOpen ? resolveLandingText('nav.closeMenu', 'Close menu') : resolveLandingText('nav.openMenu', 'Open menu'));
+    }
     syncMockDynamicTranslations('en', resolveLandingText);
     syncThemeUI();
     syncActiveShowcaseHeader();
@@ -141,6 +146,11 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
     document.title = dict['meta.title'];
     if (langSelect) {
       langSelect.setAttribute('aria-label', dict['nav.langAria']);
+    }
+    const toggleBtn = document.getElementById('header-menu-toggle');
+    if (toggleBtn) {
+      const isOpen = toggleBtn.getAttribute('aria-expanded') === 'true';
+      toggleBtn.setAttribute('aria-label', isOpen ? dict['nav.closeMenu'] : dict['nav.openMenu']);
     }
     applyDictionaryToI18nNodes(dict);
     syncMockDynamicTranslations(locale, resolveLandingText);
@@ -322,7 +332,7 @@ function initYouTubeFacade(): void {
 }
 
 // Mount visible hero mock and wire lazy observers BEFORE language switcher
-initHeaderMenu();
+initHeaderMenu(resolveLandingText);
 initAppMocks({ onHostHydrated: handleLazyMockHydrated });
 initJamShowcase();
 initMobileAmpPreview();

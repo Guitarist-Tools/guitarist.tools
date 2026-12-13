@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Button, ModalDialog } from '../components/ui/Primitives';
+import { useI18n } from '../i18n/useI18n';
 import { resolvePopStateDecision } from './navigationGuardUtils';
 
 export interface UnsavedNavigationGuard {
@@ -70,6 +71,7 @@ ensurePopStateInterceptorRegistered();
  * (`popstate`), browser unload, and Tauri desktop window close requests.
  */
 export function NavigationGuardProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const [guard, setGuardState] = useState<UnsavedNavigationGuard | null>(null);
@@ -247,26 +249,26 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
 
       <ModalDialog
         open={pendingAction !== null && guard !== null}
-        title={guard?.title ?? 'Unsaved changes'}
+        title={guard?.title ?? t('guard.title')}
         onClose={handleKeepEditing}
         footer={
           <>
             <Button variant="secondary" autoFocus onClick={handleKeepEditing}>
-              {guard?.keepLabel ?? 'Keep Editing'}
+              {guard?.keepLabel ?? t('guard.keepEditing')}
             </Button>
             <Button variant="danger" onClick={handleDiscardAndProceed}>
-              {guard?.discardLabel ?? 'Discard Changes'}
+              {guard?.discardLabel ?? t('guard.discardChanges')}
             </Button>
             {guard?.onSave && (
               <Button variant="primary" icon="save" onClick={handleSaveAndProceed}>
-                Save &amp; Leave
+                {t('guard.saveAndLeave')}
               </Button>
             )}
           </>
         }
       >
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-          {guard?.message ?? 'You have unsaved changes. Do you want to save before leaving?'}
+          {guard?.message ?? t('guard.message')}
         </p>
       </ModalDialog>
     </NavigationGuardContext.Provider>

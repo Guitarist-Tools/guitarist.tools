@@ -1,3 +1,4 @@
+import { useI18n } from '../../i18n/useI18n';
 import styles from './ExerciseMonitorControl.module.css';
 
 export interface ExerciseMonitorControlProps {
@@ -17,6 +18,7 @@ export function ExerciseMonitorControl({
   onToggle,
   onChangeGain,
 }: ExerciseMonitorControlProps) {
+  const { t } = useI18n();
   const gainPct = Math.round(gain * 100);
 
   return (
@@ -25,21 +27,21 @@ export function ExerciseMonitorControl({
         type="button"
         className={`${styles.toggleBtn} ${enabled ? styles.toggleBtnOn : ''}`}
         aria-pressed={enabled}
-        title="Direct low-latency guitar passthrough to headphones (for interfaces like iRig USB without hardware monitoring)"
+        title={t('monitor.title')}
         onClick={() => onToggle(!enabled)}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           headphones
         </span>
-        <span>{enabled ? 'Monitor On' : 'Monitor'}</span>
+        <span>{t(enabled ? 'monitor.on' : 'monitor.off')}</span>
         <span className="sr-only">
-          {enabled ? ` (${gainPct}% guitar headphone passthrough)` : ' guitar headphone passthrough'}
+          {enabled ? t('monitor.activeSr', { pct: gainPct }) : t('monitor.inactiveSr')}
         </span>
       </button>
 
       {enabled && (
         <label className={styles.gainWrap}>
-          <span className="sr-only">Guitar headphone monitor level</span>
+          <span className="sr-only">{t('monitor.levelSr')}</span>
           <input
             type="range"
             className={styles.gainSlider}
@@ -47,7 +49,7 @@ export function ExerciseMonitorControl({
             max={2}
             step={0.05}
             value={gain}
-            aria-label="Guitar headphone monitor gain"
+            aria-label={t('monitor.gainAria')}
             aria-valuetext={`${gainPct}%`}
             onChange={(e) => onChangeGain(Number(e.target.value))}
           />

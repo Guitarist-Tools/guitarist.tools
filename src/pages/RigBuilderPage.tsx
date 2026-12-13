@@ -99,8 +99,9 @@ export default function RigBuilderPage() {
   const isPhone = useIsPhone();
   const mobileRecordingEnabled = isMobileRecordingEnabled(runtimeCaps, false);
   const [recordingsApiUrl, setRecordingsApiUrl] = useState<string | null>(null);
+  const defaultCustomRigName = t('rig.customRigDefault');
   const [trackedRigId, setTrackedRigId] = useState<string | null>(activeSavedRigId);
-  const [rigNameDraft, setRigNameDraft] = useState(activeSavedRig?.name ?? 'My Custom Rig');
+  const [rigNameDraft, setRigNameDraft] = useState(activeSavedRig?.name ?? defaultCustomRigName);
   const [baselineBoard, setBaselineBoard] = useState<PedalboardConfig>(() =>
     clonePedalboardConfig(data.pedalboard),
   );
@@ -135,7 +136,7 @@ export default function RigBuilderPage() {
 
   const desktopRecorder = usePlayAlongRecorder({
     isEnabled: !mobileRecordingEnabled && isDesktopRecorderOpen,
-    songTitle: activeRigDisplayName || 'Guitar Rig Session',
+    songTitle: activeRigDisplayName || t('rig.guitarRigSession'),
     hasBackingTrack: false,
     activeRigName: activeRigDisplayName,
     ensureLiveRigRunning: ensureDesktopLiveRigRunning,
@@ -162,7 +163,7 @@ export default function RigBuilderPage() {
 
   if (trackedRigId !== activeSavedRigId) {
     setTrackedRigId(activeSavedRigId);
-    setRigNameDraft(activeSavedRig?.name ?? 'My Custom Rig');
+    setRigNameDraft(activeSavedRig?.name ?? defaultCustomRigName);
     setBaselineBoard(
       clonePedalboardConfig(activeSavedRig?.board ?? data.pedalboard),
     );
@@ -238,7 +239,7 @@ export default function RigBuilderPage() {
     presetBusyRef.current = true;
     setIsPresetBusy(true);
     try {
-      const trimmed = rigNameDraft.trim() || 'Untitled Rig';
+      const trimmed = rigNameDraft.trim() || t('rig.untitledRig');
       const voicing = getRigVoicing(data.pedalboard);
       const boardClone = { ...clonePedalboardConfig(data.pedalboard), voicing };
       let externalPresetPath = activeSavedRig.externalPresetPath ?? null;
@@ -285,7 +286,7 @@ export default function RigBuilderPage() {
     presetBusyRef.current = true;
     setIsPresetBusy(true);
     try {
-      const baseName = rigNameDraft.trim() || 'Custom Rig';
+      const baseName = rigNameDraft.trim() || t('rig.customRigSuffix');
       const existingNames = new Set(data.savedRigs.map((r) => r.name.trim().toLowerCase()));
       let uniqueName = baseName;
       if (existingNames.has(uniqueName.toLowerCase())) {
@@ -331,7 +332,7 @@ export default function RigBuilderPage() {
     }
   }, [data.pedalboard, data.savedRigs, rigNameDraft, saveRigPreset, t]);
 
-  const isNameDirty = rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig');
+  const isNameDirty = rigNameDraft !== (activeSavedRig?.name ?? defaultCustomRigName);
   const isBoardDirty = !arePedalboardsEqual(data.pedalboard, baselineBoard);
   const isRecordingActive = isDesktopRecorderRecording || rigJam.recorder.isRecording;
   const isRigDirty = isNameDirty || isBoardDirty || isRecordingActive;
@@ -342,7 +343,7 @@ export default function RigBuilderPage() {
   );
 
   const discardUnsavedRig = useCallback(() => {
-    setRigNameDraft(activeSavedRig?.name ?? 'My Custom Rig');
+    setRigNameDraft(activeSavedRig?.name ?? defaultCustomRigName);
     if (isBoardDirty && activeSavedRig) {
       selectRigPreset(activeSavedRig.id);
       setBaselineBoard(clonePedalboardConfig(activeSavedRig.board));
@@ -356,6 +357,7 @@ export default function RigBuilderPage() {
     }
   }, [
     activeSavedRig,
+    defaultCustomRigName,
     desktopRecorder,
     isBoardDirty,
     isDesktopRecorderRecording,
@@ -388,7 +390,7 @@ export default function RigBuilderPage() {
   };
 
   const handleExportJson = () => {
-    const exportName = rigNameDraft.trim() || activeSavedRig?.name || 'Custom Rig';
+    const exportName = rigNameDraft.trim() || activeSavedRig?.name || t('rig.customRigSuffix');
     const presetFile = pedalboardToRigPresetFile(exportName, data.pedalboard);
     const json = JSON.stringify(presetFile, null, 2);
     const slug = exportName
@@ -571,7 +573,7 @@ export default function RigBuilderPage() {
               : namStatus.state === 'loading'
                 ? t('common.loading')
                 : namStatus.state === 'error'
-                  ? 'NAM Error'
+                  ? t('rig.namError')
                   : t('rig.namReady')}
           </Badge>
         }
@@ -622,12 +624,12 @@ export default function RigBuilderPage() {
                 }}
               >
                 {rigJam.recorder.isStopping
-                  ? 'Saving…'
+                  ? t('recordings.saving')
                   : rigJam.recorder.isRecording
-                    ? 'Stop'
+                    ? t('common.stop')
                     : rigJam.recorder.phase === 'starting'
-                      ? 'Arming…'
-                      : 'Record'}
+                      ? t('rig.arming')
+                      : t('rig.recordBtn')}
               </Button>
             )}
             {!mobileRecordingEnabled && (
@@ -650,23 +652,21 @@ export default function RigBuilderPage() {
                 className="mono-tabular"
                 disabled={isDesktopRecorderBusy}
                 aria-expanded={isDesktopRecorderOpen}
-                title={
-                  isDesktopRecorderOpen
-                    ? 'Close audio and video recorder'
-                    : 'Open audio and video recorder'
-                }
+                title={t(
+                  isDesktopRecorderOpen ? 'rig.closeRecorderTitle' : 'rig.openRecorderTitle',
+                )}
                 onClick={handleToggleDesktopRecorder}
               >
                 {desktopRecorder.status === 'saving' ? (
-                  'Saving…'
+                  t('recordings.saving')
                 ) : isDesktopRecorderRecording ? (
                   <RecorderElapsedText
                     getElapsedSec={desktopRecorder.getElapsedSec}
                     subscribeElapsed={desktopRecorder.subscribeElapsed}
-                    prefix="REC "
+                    prefix={t('recorder.recPrefix')}
                   />
                 ) : (
-                  'Record'
+                  t('rig.recordBtn')
                 )}
               </Button>
             )}
@@ -675,7 +675,7 @@ export default function RigBuilderPage() {
       />
 
       {!mobileRecordingEnabled && isDesktopRecorderOpen && (
-        <section aria-label="Rig recording studio">
+        <section aria-label={t('rig.recorderSectionAria')}>
           <VideoRecorderPanel
             recorder={desktopRecorder}
             hasBackingTrack={false}
@@ -757,7 +757,7 @@ export default function RigBuilderPage() {
                   <input
                     type="text"
                     value={rigNameDraft}
-                    data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig') || undefined}
+                    data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? defaultCustomRigName) || undefined}
                     aria-label={t('rig.rigName')}
                     placeholder={t('rig.rigName')}
                     onChange={(e) => setRigNameDraft(e.target.value)}
@@ -877,8 +877,8 @@ export default function RigBuilderPage() {
                 <input
                   type="text"
                   value={rigNameDraft}
-                  data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? 'My Custom Rig') || undefined}
-                  placeholder={mode.state.profile === 'advanced' ? t('rig.rigName') : 'e.g. Thrash Rhythm 5150, Texas Blues…'}
+                  data-unsaved={rigNameDraft !== (activeSavedRig?.name ?? defaultCustomRigName) || undefined}
+                  placeholder={mode.state.profile === 'advanced' ? t('rig.rigName') : t('rig.placeholderExamples')}
                   onChange={(e) => setRigNameDraft(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
@@ -975,11 +975,11 @@ export default function RigBuilderPage() {
                     cloud_done
                   </span>
                   <span>
-                    TONE3000 Amp:{' '}
+                    {t('rig.t3kAmpLabel')}{' '}
                     <strong>
                       {data.pedalboard.nam.modelTone3000.tone_title ||
                         data.pedalboard.nam.activeProfileName ||
-                        'NAM Capture'}
+                        t('rig.namCaptureFallback')}
                     </strong>
                   </span>
                   <span className={styles.provenanceId}>
@@ -993,11 +993,11 @@ export default function RigBuilderPage() {
                     speaker
                   </span>
                   <span>
-                    TONE3000 IR:{' '}
+                    {t('rig.t3kIrLabel')}{' '}
                     <strong>
                       {data.pedalboard.nam.irTone3000.tone_title ||
                         data.pedalboard.nam.activeIrName ||
-                        'Cabinet IR'}
+                        t('rig.cabIrFallback')}
                     </strong>
                   </span>
                   <span className={styles.provenanceId}>

@@ -55,8 +55,6 @@ import { DeviceSyncTrigger } from '../components/settings/DeviceSyncTrigger';
 import { PageHeader } from '../components/ui/PageHeader';
 import styles from './WorkoutsPage.module.css';
 
-const DEFAULT_NEW_ROUTINE_NAME = 'New Practice Routine';
-
 function registerElementRef<T>(map: Map<string, T>, id: string, el: T | null): void {
   if (el) {
     map.set(id, el);
@@ -176,7 +174,7 @@ export default function WorkoutsPage() {
   }, [searchParams, setSearchParams]);
 
   const handleCreateNewRoutine = useCallback(() => {
-    const fresh = createBlankRoutine(activeInstrument, DEFAULT_NEW_ROUTINE_NAME);
+    const fresh = createBlankRoutine(activeInstrument, t('builder.newRoutineName'));
     upsertCustomWorkout(fresh);
     setSelectedId(fresh.id);
     clearIdParamIfPresent();
@@ -581,7 +579,7 @@ export default function WorkoutsPage() {
                       onChange={(e) => persistDraft({ ...selectedWorkout, name: e.target.value })}
                       onBlur={() => {
                         if (!selectedWorkout.name.trim()) {
-                          persistDraft({ ...selectedWorkout, name: 'Untitled Routine' });
+                          persistDraft({ ...selectedWorkout, name: t('builder.untitledRoutine') });
                         }
                       }}
                     />

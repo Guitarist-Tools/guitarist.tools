@@ -19,15 +19,22 @@ function isPanelOpen(panel: HTMLElement, usePopover: boolean): boolean {
   return panel.classList.contains('is-open');
 }
 
-function syncMenuButtonState(button: HTMLButtonElement, isOpen: boolean): void {
+function syncMenuButtonState(
+  button: HTMLButtonElement,
+  isOpen: boolean,
+  resolveText?: LandingTextResolver,
+): void {
   button.setAttribute('aria-expanded', String(isOpen));
-  button.setAttribute('aria-label', isOpen ? 'Close menu' : 'Open menu');
+  const openLabel = resolveText?.('nav.openMenu', 'Open menu') ?? 'Open menu';
+  const closeLabel = resolveText?.('nav.closeMenu', 'Close menu') ?? 'Close menu';
+  button.setAttribute('aria-label', isOpen ? closeLabel : openLabel);
 }
 
 function closeHeaderPanel(
   panel: HTMLElement,
   toggleBtn: HTMLButtonElement,
   hasPopover: boolean,
+  resolveText?: LandingTextResolver,
 ): void {
   if (hasPopover && panel.hasAttribute('popover')) {
     if (isPanelOpen(panel, true)) panel.hidePopover();
@@ -35,7 +42,7 @@ function closeHeaderPanel(
   }
   if (!panel.classList.contains('is-open')) return;
   panel.classList.remove('is-open');
-  syncMenuButtonState(toggleBtn, false);
+  syncMenuButtonState(toggleBtn, false, resolveText);
 }
 
 /**
@@ -43,35 +50,35 @@ function closeHeaderPanel(
  * Uses native `popover="auto"` below 980px (with a class fallback when unsupported)
  * and restores the same DOM tree inline on desktop viewports.
  */
-export function initHeaderMenu(): () => void {
+export function initHeaderMenu(resolveText?: LandingTextResolver): () => void {
   const panel = document.getElementById('header-menu-panel');
   const toggleBtn = document.getElementById('header-menu-toggle') as HTMLButtonElement | null;
   if (!panel || !toggleBtn) return () => {};
 
   const hasPopover = supportsPopoverApi();
   const mq = window.matchMedia(COMPACT_HEADER_QUERY);
-  const close = (): void => closeHeaderPanel(panel, toggleBtn, hasPopover);
+  const close = (): void => closeHeaderPanel(panel, toggleBtn, hasPopover, resolveText);
 
   const syncViewportMode = (): void => {
     if (mq.matches) {
       if (hasPopover && !panel.hasAttribute('popover')) panel.setAttribute('popover', 'auto');
-      syncMenuButtonState(toggleBtn, isPanelOpen(panel, hasPopover));
+      syncMenuButtonState(toggleBtn, isPanelOpen(panel, hasPopover), resolveText);
       return;
     }
     close();
     panel.removeAttribute('popover');
     panel.classList.remove('is-open');
-    syncMenuButtonState(toggleBtn, false);
+    syncMenuButtonState(toggleBtn, false, resolveText);
   };
 
   const onPopoverToggle = (event: Event): void => {
-    syncMenuButtonState(toggleBtn, (event as ToggleEvent).newState === 'open');
+    syncMenuButtonState(toggleBtn, (event as ToggleEvent).newState === 'open', resolveText);
   };
   const onFallbackClick = (): void => {
     if (hasPopover || !mq.matches) return;
     const nextOpen = !panel.classList.contains('is-open');
     panel.classList.toggle('is-open', nextOpen);
-    syncMenuButtonState(toggleBtn, nextOpen);
+    syncMenuButtonState(toggleBtn, nextOpen, resolveText);
   };
   const onDocumentClick = (event: MouseEvent): void => {
     if (hasPopover || !panel.classList.contains('is-open')) return;
@@ -141,14 +148,17 @@ export function syncThemeToggleUi(resolveText: LandingTextResolver): void {
   const toggle = document.getElementById('theme-toggle');
   const icon = document.getElementById('theme-toggle-icon');
   const label = document.getElementById('theme-toggle-label');
-  const nextScheme = theme === 'dark' ? 'light' : 'dark';
   const visibleLabel =
     theme === 'dark'
       ? resolveText('nav.themeLight', 'Light')
       : resolveText('nav.themeDark', 'Dark');
+  const titleText =
+    theme === 'dark'
+      ? resolveText('nav.switchToLight', 'Switch to light mode')
+      : resolveText('nav.switchToDark', 'Switch to dark mode');
 
   if (toggle) {
-    toggle.setAttribute('title', `Switch to ${nextScheme} mode`);
+    toggle.setAttribute('title', titleText);
   }
   if (icon) {
     icon.textContent = theme === 'dark' ? 'light_mode' : 'dark_mode';
@@ -156,6 +166,16 @@ export function syncThemeToggleUi(resolveText: LandingTextResolver): void {
   if (label) {
     label.textContent = visibleLabel;
   }
+}
+
+/** Formats a landing template string containing `{name}` placeholders. */
+export function formatLandingTemplate(
+  template: string,
+  vars: Readonly<Record<string, string | number>>,
+): string {
+  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match,
+  );
 }
 
 /** Captures the initial English HTML of static `[data-i18n]` nodes for lossless revert to English. */

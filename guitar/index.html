@@ -93,10 +93,10 @@
               </div>
               <span class="header-nav-divider" aria-hidden="true"></span>
               <div class="header-section-links">
-                <a href="#rhythm" class="nav-link">Rhythm</a>
-                <a href="#chords" class="nav-link">Chords</a>
-                <a href="#lead" class="nav-link">Lead</a>
-                <a href="#fretboard" class="nav-link">Fretboard</a>
+                <a href="#rhythm" class="nav-link" data-i18n="guitar.nav.rhythm">Rhythm</a>
+                <a href="#chords" class="nav-link" data-i18n="guitar.nav.chords">Chords</a>
+                <a href="#lead" class="nav-link" data-i18n="guitar.nav.lead">Lead</a>
+                <a href="#fretboard" class="nav-link" data-i18n="guitar.nav.fretboard">Fretboard</a>
               </div>
             </nav>
 
@@ -121,7 +121,7 @@
               <button type="button" id="theme-toggle" class="theme-toggle" title="Toggle color theme">
                 <span id="theme-toggle-icon" class="material-symbols-outlined" aria-hidden="true">contrast</span>
                 <span id="theme-toggle-label" class="theme-toggle-label">Theme</span>
-                <span class="sr-only"> mode</span>
+                <span class="sr-only" data-i18n="nav.themeModeSr">mode</span>
               </button>
             </div>
           </div>
@@ -163,9 +163,9 @@
           <div class="landing-container">
             <div class="ex-hero-top">
               <div>
-                <span class="studio-badge studio-badge-guitar">GUITAR STUDIO · 9 DRILLS · 4 PILLARS</span>
-                <h1 class="ex-hero-title">Guitar Exercises</h1>
-                <p class="ex-hero-lead">
+                <span class="studio-badge studio-badge-guitar" data-i18n="guitar.badge">GUITAR STUDIO · 9 DRILLS · 4 PILLARS</span>
+                <h1 class="ex-hero-title" data-i18n="guitar.hero.title">Guitar Exercises</h1>
+                <p class="ex-hero-lead" data-i18n="guitar.hero.lead">
                   Real-time pitch, bend, chord, and onset tracking across all 9 interactive guitar
                   drills. Every session feeds directly into your Statistics Mastery Index and works
                   offline on desktop, web, and mobile.
@@ -174,10 +174,10 @@
               <div class="ex-hero-actions">
                 <a href="../app.html#/exercises?instrument=guitar" class="btn-primary">
                   <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
-                  <span>Open Guitar Drills</span>
+                  <span data-i18n="guitar.hero.cta">Open Guitar Drills</span>
                 </a>
                 <a href="../bass/" class="btn-secondary">
-                  <span>View Bass Exercises (9)</span>
+                  <span data-i18n="guitar.hero.viewBass">View Bass Exercises (9)</span>
                   <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                 </a>
               </div>
@@ -185,7 +185,7 @@
 
             <div class="ex-neck-card">
               <div class="ex-neck-toolbar">
-                <span id="guitar-neck-readout" class="ex-neck-hint" aria-live="polite">
+                <span id="guitar-neck-readout" class="ex-neck-hint" data-i18n="guitar.neckHint" aria-live="polite">
                   Click any fret to pluck · Standard E A D G B e
                 </span>
                 <div class="jam-toggle-group" role="group" aria-label="Highlight CAGED shape">
@@ -206,35 +206,35 @@
           <div class="landing-container">
             <div class="ex-pillar-head">
               <div>
-                <span class="section-kicker">01 · Rhythm &amp; Timing</span>
-                <h2 class="ex-pillar-title">Lock your picking hand to the grid</h2>
+                <span class="section-kicker" data-i18n="guitar.s1.kicker">01 · Rhythm &amp; Timing</span>
+                <h2 class="ex-pillar-title" data-i18n="guitar.s1.title">Lock your picking hand to the grid</h2>
               </div>
-              <span class="studio-meta">2 Interactive Drills</span>
+              <span class="studio-meta" data-i18n="guitar.s1.meta">2 Interactive Drills</span>
             </div>
 
             <article class="ex-spotlight-card">
               <div style="display: flex; flex-direction: column; gap: 0.75rem">
                 <button type="button" id="gallop-tap-btn" class="ex-tap-pad">
                   <span class="material-symbols-outlined" aria-hidden="true">touch_app</span>
-                  <span>Tap Gallop Pulse (8th + Two 16ths)</span>
+                  <span data-i18n="guitar.gallop.tap">Tap Gallop Pulse (8th + Two 16ths)</span>
                 </button>
                 <div class="ex-action-row">
-                  <span id="gallop-tap-result" class="ex-telemetry-badge" aria-live="polite">
+                  <span id="gallop-tap-result" class="ex-telemetry-badge" data-i18n="guitar.gallop.resultHint" aria-live="polite">
                     Tap 3 times to test ±ms pocket
                   </span>
-                  <span class="studio-meta">120 BPM · Onset DSP</span>
+                  <span class="studio-meta" data-i18n="guitar.gallop.meta">120 BPM · Onset DSP</span>
                 </div>
               </div>
               <div>
-                <h3 class="ex-drill-title">Gallop &amp; Rhythm Sync</h3>
-                <p class="ex-drill-desc">
+                <h3 class="ex-drill-title" data-i18n="guitar.gallop.title">Gallop &amp; Rhythm Sync</h3>
+                <p class="ex-drill-desc" data-i18n="guitar.gallop.desc">
                   Practice 16th-note gallops, reverse gallops, triplets, and syncopated grooves with
                   live millisecond onset accuracy, groove consistency scoring, and native CoreAudio
                   / WASAPI support on desktop.
                 </p>
                 <div class="ex-action-row">
                   <a href="../app.html#/exercises?instrument=guitar&tab=gallop-sync" class="btn-primary">
-                    <span>Practice Gallop Sync</span>
+                    <span data-i18n="guitar.gallop.cta">Practice Gallop Sync</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                 </div>
@@ -243,11 +243,11 @@
 
             <article class="ex-companion-strip">
               <div class="ex-companion-info">
-                <strong>Call &amp; Response</strong>
-                <span>Listen to melodic phrases played by the studio and echo them back on your guitar with live pitch and timing verification.</span>
+                <strong data-i18n="guitar.call.title">Call &amp; Response</strong>
+                <span data-i18n="guitar.call.desc">Listen to melodic phrases played by the studio and echo them back on your guitar with live pitch and timing verification.</span>
               </div>
               <a href="../app.html#/exercises?instrument=guitar&tab=call-response" class="btn-secondary">
-                <span>Practice Call &amp; Response</span>
+                <span data-i18n="guitar.call.cta">Practice Call &amp; Response</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </article>
@@ -259,10 +259,10 @@
           <div class="landing-container">
             <div class="ex-pillar-head">
               <div>
-                <span class="section-kicker">02 · Chords &amp; Strumming</span>
-                <h2 class="ex-pillar-title">Clean transitions and steady right-hand grooves</h2>
+                <span class="section-kicker" data-i18n="guitar.s2.kicker">02 · Chords &amp; Strumming</span>
+                <h2 class="ex-pillar-title" data-i18n="guitar.s2.title">Clean transitions and steady right-hand grooves</h2>
               </div>
-              <span class="studio-meta">3 Interactive Drills</span>
+              <span class="studio-meta" data-i18n="guitar.s2.meta">3 Interactive Drills</span>
             </div>
 
             <article class="ex-spotlight-card">
@@ -270,31 +270,31 @@
                 <div class="ex-action-row">
                   <button type="button" id="strum-open-btn" class="btn-secondary">
                     <span class="material-symbols-outlined" aria-hidden="true">volume_up</span>
-                    <span>Strum Open G</span>
+                    <span data-i18n="guitar.chords.strumOpen">Strum Open G</span>
                   </button>
                   <button type="button" id="strum-barre-btn" class="btn-secondary">
                     <span class="material-symbols-outlined" aria-hidden="true">volume_up</span>
-                    <span>Strum F Barre</span>
+                    <span data-i18n="guitar.chords.strumBarre">Strum F Barre</span>
                   </button>
                 </div>
-                <span class="studio-meta">
+                <span class="studio-meta" data-i18n="guitar.chords.meta">
                   Real-time polyphonic chord recognition tracks clean changes, ring stability, and BPM ceilings.
                 </span>
               </div>
               <div>
-                <h3 class="ex-drill-title">Open Chords &amp; Barre Chords</h3>
-                <p class="ex-drill-desc">
+                <h3 class="ex-drill-title" data-i18n="guitar.chords.title">Open Chords &amp; Barre Chords</h3>
+                <p class="ex-drill-desc" data-i18n="guitar.chords.desc">
                   Two dedicated chord drills with custom progression pacing — build effortless
                   first-position changes in Open Chords, then master E-shape and A-shape moveable
                   shapes in Barre Chords.
                 </p>
                 <div class="ex-action-row">
                   <a href="../app.html#/exercises?instrument=guitar&tab=open-chords" class="btn-primary">
-                    <span>Practice Open Chords</span>
+                    <span data-i18n="guitar.chords.ctaOpen">Practice Open Chords</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                   <a href="../app.html#/exercises?instrument=guitar&tab=barre-chords" class="btn-secondary">
-                    <span>Practice Barre Chords</span>
+                    <span data-i18n="guitar.chords.ctaBarre">Practice Barre Chords</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                 </div>
@@ -303,11 +303,11 @@
 
             <article class="ex-companion-strip">
               <div class="ex-companion-info">
-                <strong>Strumming Patterns</strong>
-                <span>Lock down/up strumming subdivisions and ghost strokes to a dynamic beat grid with live accent detection.</span>
+                <strong data-i18n="guitar.strum.title">Strumming Patterns</strong>
+                <span data-i18n="guitar.strum.desc">Lock down/up strumming subdivisions and ghost strokes to a dynamic beat grid with live accent detection.</span>
               </div>
               <a href="../app.html#/exercises?instrument=guitar&tab=strumming" class="btn-secondary">
-                <span>Practice Strumming</span>
+                <span data-i18n="guitar.strum.cta">Practice Strumming</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </article>
@@ -319,17 +319,17 @@
           <div class="landing-container">
             <div class="ex-pillar-head">
               <div>
-                <span class="section-kicker">03 · Lead Technique</span>
-                <h2 class="ex-pillar-title">Pitch-perfect bends and fluid legato</h2>
+                <span class="section-kicker" data-i18n="guitar.s3.kicker">03 · Lead Technique</span>
+                <h2 class="ex-pillar-title" data-i18n="guitar.s3.title">Pitch-perfect bends and fluid legato</h2>
               </div>
-              <span class="studio-meta">2 Interactive Drills</span>
+              <span class="studio-meta" data-i18n="guitar.s3.meta">2 Interactive Drills</span>
             </div>
 
             <article class="ex-spotlight-card">
               <div style="display: flex; flex-direction: column; gap: 0.7rem">
                 <div class="ex-action-row" style="justify-content: space-between">
-                  <label for="bend-cents-slider" class="ex-neck-hint">Bend Target Preview (A3 → B3)</label>
-                  <span id="bend-cents-readout" class="ex-telemetry-badge is-locked" aria-live="polite">
+                  <label for="bend-cents-slider" class="ex-neck-hint" data-i18n="guitar.bend.previewLabel">Bend Target Preview (A3 → B3)</label>
+                  <span id="bend-cents-readout" class="ex-telemetry-badge is-locked" data-i18n-dynamic="true" aria-live="polite">
                     +200¢ · TARGET LOCKED
                   </span>
                 </div>
@@ -344,20 +344,20 @@
                   aria-valuetext="+200 cents"
                 />
                 <div class="jam-toggle-group" role="group" aria-label="Bend pitch target presets">
-                  <button type="button" class="jam-toggle-btn" data-bend-target="100" aria-pressed="false">Half-Step (+100¢)</button>
-                  <button type="button" class="jam-toggle-btn is-active" data-bend-target="200" aria-pressed="true">Whole-Step (+200¢)</button>
-                  <button type="button" class="jam-toggle-btn" data-bend-target="250" aria-pressed="false">Overbend (+250¢)</button>
+                  <button type="button" class="jam-toggle-btn" data-bend-target="100" data-i18n="guitar.bend.half" aria-pressed="false">Half-Step (+100¢)</button>
+                  <button type="button" class="jam-toggle-btn is-active" data-bend-target="200" data-i18n="guitar.bend.whole" aria-pressed="true">Whole-Step (+200¢)</button>
+                  <button type="button" class="jam-toggle-btn" data-bend-target="250" data-i18n="guitar.bend.over" aria-pressed="false">Overbend (+250¢)</button>
                 </div>
               </div>
               <div>
-                <h3 class="ex-drill-title">Bend Intonation</h3>
-                <p class="ex-drill-desc">
+                <h3 class="ex-drill-title" data-i18n="guitar.bend.title">Bend Intonation</h3>
+                <p class="ex-drill-desc" data-i18n="guitar.bend.desc">
                   Hit half-step, whole-step, and pre-bend targets dead-on with live cents deviation
                   tracking and hold-stability scoring so your bends never fall flat.
                 </p>
                 <div class="ex-action-row">
                   <a href="../app.html#/exercises?instrument=guitar&tab=bending" class="btn-primary">
-                    <span>Practice Bend Intonation</span>
+                    <span data-i18n="guitar.bend.cta">Practice Bend Intonation</span>
                     <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
                   </a>
                 </div>
@@ -366,11 +366,11 @@
 
             <article class="ex-companion-strip">
               <div class="ex-companion-info">
-                <strong>Legato Practice</strong>
-                <span>Develop even volume and subdivision accuracy across hammer-ons, pull-offs, and trills with continuous pitch tracking.</span>
+                <strong data-i18n="guitar.legato.title">Legato Practice</strong>
+                <span data-i18n="guitar.legato.desc">Develop even volume and subdivision accuracy across hammer-ons, pull-offs, and trills with continuous pitch tracking.</span>
               </div>
               <a href="../app.html#/exercises?instrument=guitar&tab=legato" class="btn-secondary">
-                <span>Practice Legato</span>
+                <span data-i18n="guitar.legato.cta">Practice Legato</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </article>
@@ -382,30 +382,30 @@
           <div class="landing-container">
             <div class="ex-pillar-head">
               <div>
-                <span class="section-kicker">04 · Fretboard &amp; Scales</span>
-                <h2 class="ex-pillar-title">Unlock every position across 24 frets</h2>
+                <span class="section-kicker" data-i18n="guitar.s4.kicker">04 · Fretboard &amp; Scales</span>
+                <h2 class="ex-pillar-title" data-i18n="guitar.s4.title">Unlock every position across 24 frets</h2>
               </div>
-              <span class="studio-meta">2 Interactive Drills</span>
+              <span class="studio-meta" data-i18n="guitar.s4.meta">2 Interactive Drills</span>
             </div>
 
             <article class="ex-companion-strip">
               <div class="ex-companion-info">
-                <strong>CAGED Shapes</strong>
-                <span>Step cleanly across all 5 interconnected CAGED positions with root highlights, chord tones, blues notes, and metronome ramp logging.</span>
+                <strong data-i18n="guitar.caged.title">CAGED Shapes</strong>
+                <span data-i18n="guitar.caged.desc">Step cleanly across all 5 interconnected CAGED positions with root highlights, chord tones, blues notes, and metronome ramp logging.</span>
               </div>
               <a href="../app.html#/exercises?instrument=guitar&tab=caged-shapes" class="btn-primary">
-                <span>Practice CAGED Shapes</span>
+                <span data-i18n="guitar.caged.cta">Practice CAGED Shapes</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </article>
 
             <article class="ex-companion-strip">
               <div class="ex-companion-info">
-                <strong>Scale Heatmap</strong>
-                <span>Visualize every note you hit across the full 24-fret neck and eliminate blind spots with live mastery heatmaps.</span>
+                <strong data-i18n="guitar.heatmap.title">Scale Heatmap</strong>
+                <span data-i18n="guitar.heatmap.desc">Visualize every note you hit across the full 24-fret neck and eliminate blind spots with live mastery heatmaps.</span>
               </div>
               <a href="../app.html#/exercises?instrument=guitar&tab=scale-heatmap" class="btn-secondary">
-                <span>Practice Scale Heatmap</span>
+                <span data-i18n="guitar.heatmap.cta">Practice Scale Heatmap</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </article>
@@ -417,15 +417,15 @@
           <div class="landing-container">
             <div class="ex-crosslink-card">
               <div>
-                <span class="studio-badge studio-badge-bass">ALSO PLAY BASS?</span>
-                <h2 class="ex-pillar-title" style="margin-block-start: 0.45rem">Explore all 9 Bass Exercises</h2>
-                <p class="ex-drill-desc" style="margin-block-end: 0">
+                <span class="studio-badge studio-badge-bass" data-i18n="guitar.cross.badge">ALSO PLAY BASS?</span>
+                <h2 class="ex-pillar-title" style="margin-block-start: 0.45rem" data-i18n="guitar.cross.title">Explore all 9 Bass Exercises</h2>
+                <p class="ex-drill-desc" style="margin-block-end: 0" data-i18n="guitar.cross.desc">
                   Native 4-, 5-, and 6-string 20 Hz DSP with Berklee Positions, 3NPS &amp; Octave
                   Shifts, Horizontal Runs, and Walking Arpeggios.
                 </p>
               </div>
               <a href="../bass/" class="btn-primary">
-                <span>Go to Bass Exercises</span>
+                <span data-i18n="guitar.cross.cta">Go to Bass Exercises</span>
                 <span class="material-symbols-outlined" aria-hidden="true">arrow_forward</span>
               </a>
             </div>

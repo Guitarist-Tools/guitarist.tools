@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
 import type { PedalSlotPosition } from '../../domain/pedalboard';
 import { useContextMenuPopover } from '../../hooks/useContextMenuPopover';
+import { useI18n } from '../../i18n/useI18n';
 import hw from './PedalHardware.module.css';
 
 export type RigContextTarget =
@@ -46,6 +47,7 @@ export function RigBlockContextMenu({
   onMovePedal,
   onRequestDeletePedal,
 }: RigBlockContextMenuProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const menuId = `rig-ctx-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const anchorIdent = `--${menuId}-anchor`;
@@ -85,7 +87,7 @@ export function RigBlockContextMenu({
           ref={groupRef}
           role="menu"
           className={hw.rigContextGroup}
-          aria-label={target ? `Actions for ${target.label}` : 'Block actions'}
+          aria-label={target ? t('rig.actionsForBlock', { label: target.label }) : t('rig.blockActions')}
         >
           {target && (
             <>
@@ -100,7 +102,7 @@ export function RigBlockContextMenu({
                 <span className="material-symbols-outlined" aria-hidden="true">
                   tune
                 </span>
-                <span>Configure Block</span>
+                <span>{t('rig.configureBlock')}</span>
               </button>
 
               <button
@@ -112,7 +114,7 @@ export function RigBlockContextMenu({
                 <span className="material-symbols-outlined" aria-hidden="true">
                   power_settings_new
                 </span>
-                <span>{target.enabled ? 'Bypass Block' : 'Engage Block'}</span>
+                <span>{t(target.enabled ? 'rig.bypassBlock' : 'rig.engageBlock')}</span>
               </button>
 
               {target.kind === 'pedal' && (
@@ -129,7 +131,7 @@ export function RigBlockContextMenu({
                       swap_horiz
                     </span>
                     <span>
-                      {target.position === 'pre' ? 'Move to FX Loop (Post)' : 'Move to Front of Amp'}
+                      {t(target.position === 'pre' ? 'rig.moveToPost' : 'rig.moveToPre')}
                     </span>
                   </button>
 
@@ -145,7 +147,7 @@ export function RigBlockContextMenu({
                     <span className="material-symbols-outlined" aria-hidden="true">
                       arrow_back
                     </span>
-                    <span>Move Earlier in Chain</span>
+                    <span>{t('rig.moveEarlier')}</span>
                   </button>
 
                   <button
@@ -160,7 +162,7 @@ export function RigBlockContextMenu({
                     <span className="material-symbols-outlined" aria-hidden="true">
                       arrow_forward
                     </span>
-                    <span>Move Later in Chain</span>
+                    <span>{t('rig.moveLater')}</span>
                   </button>
 
                   <hr className={hw.rigContextSep} />
@@ -176,7 +178,7 @@ export function RigBlockContextMenu({
                     <span className="material-symbols-outlined" aria-hidden="true">
                       delete
                     </span>
-                    <span>Delete Block</span>
+                    <span>{t('rig.deleteBlockBtn')}</span>
                   </button>
                 </>
               )}

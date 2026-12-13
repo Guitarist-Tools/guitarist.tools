@@ -131,7 +131,7 @@ function SessionBlockTimer({
       <ProgressBar
         percent={timerPercent}
         tone={secondsLeft <= 0 ? 'success' : 'accent'}
-        label="Exercise timer progress"
+        label={t('session.timerProgressAria')}
       />
     </Card>
   );
@@ -471,7 +471,7 @@ function SessionRunner({
         </div>
 
         {hasMultipleSteps && (
-          <nav ref={stepStripRef} className={styles.stepStrip} aria-label="Workout exercises">
+          <nav ref={stepStripRef} className={styles.stepStrip} aria-label={t('session.workoutExercisesAria')}>
             {workout.blocks.map((blk, idx) => {
               const isCurrent = idx === safeStepIndex;
               const isDone = completedIds.has(blk.id);
@@ -565,6 +565,7 @@ function SessionSelection({
 }
 
 export default function SessionPage() {
+  const { t } = useI18n();
   const { workoutId, songId, part } = useParams();
   const [searchParams] = useSearchParams();
   const { data, desktopReady, setPracticeProfile } = usePractice();
@@ -584,7 +585,7 @@ export default function SessionPage() {
       const block = songToBlock(song, songPart, data.songProgress[song.id], 15);
       return {
         id: `song-${song.id}-${songPart}`,
-        name: `${song.title} (${songPart === 'rhythm' ? 'Rhythm' : 'Solo'})`,
+        name: `${song.title} (${t(songPart === 'rhythm' ? 'session.partRhythm' : 'session.partSolo')})`,
         description: song.artist,
         blocks: [block],
         updatedAt: '',
@@ -595,7 +596,7 @@ export default function SessionPage() {
     }
     return filterWorkoutsByInstrument(data.customWorkouts, data.workspaceMode?.instrument ?? 'guitar', data.workspaceMode?.profile)
       .find((w) => w.id === workoutId) ?? null;
-  }, [workoutId, songId, part, data]);
+  }, [workoutId, songId, part, data, t]);
 
   const initialStep = Math.max(0, Number(searchParams.get('step') ?? 0) || 0);
 

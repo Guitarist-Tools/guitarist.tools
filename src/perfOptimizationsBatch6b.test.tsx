@@ -1161,7 +1161,10 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
     (getCropper(tree1).props.onSeek as (s: number) => void)(3.4);
     const applyTrimBtn = findElement(
       tree1,
-      (el) => el.type === 'button' && typeof el.props?.onClick === 'function' && getElementText(el).includes('Apply Trim'),
+      (el) =>
+        el.type === 'button' &&
+        typeof el.props?.onClick === 'function' &&
+        getElementText(el).includes('recordings.applyTrim'),
     )!;
     expect(applyTrimBtn).not.toBeNull();
     await (applyTrimBtn.props.onClick as () => Promise<void>)();
@@ -1197,7 +1200,7 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
     });
     const dryTabBtn = findElement(
       treeTrimmed,
-      (el) => el.props?.role === 'tab' && el.props.children === 'Dry DI',
+      (el) => el.props?.role === 'tab' && el.props.children === 'recordings.track.dryDi',
     )!;
     (dryTabBtn.props.onClick as () => void)();
     const treeSwitched = renderComponent(MobileTakesSheet, {

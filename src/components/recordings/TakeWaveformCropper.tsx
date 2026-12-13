@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import {
   formatLiveRecTimer,
   MIN_TRIM_DURATION_SEC,
@@ -58,6 +59,7 @@ export function TakeWaveformCropper({
   onScrubStateChange,
   onTrimChange,
 }: TakeWaveformCropperProps) {
+  const { t } = useI18n();
   const trackRef = useRef<HTMLDivElement | null>(null);
   const barsRowRef = useRef<HTMLDivElement | null>(null);
   const playheadRef = useRef<HTMLDivElement | null>(null);
@@ -240,7 +242,11 @@ export function TakeWaveformCropper({
           style={{ left: `${activeBadgePct}%` }}
           aria-live="polite"
         >
-          {activeDrag === 'start' ? 'In ' : activeDrag === 'end' ? 'Out ' : ''}
+          {activeDrag === 'start'
+            ? t('recordings.dragInPrefix')
+            : activeDrag === 'end'
+              ? t('recordings.dragOutPrefix')
+              : ''}
           {formatLiveRecTimer(activeTimeSec)}
         </div>
       )}
@@ -288,7 +294,7 @@ export function TakeWaveformCropper({
           className={styles.scrubSurface}
           role="slider"
           tabIndex={0}
-          aria-label="Recording timeline"
+          aria-label={t('recordings.timelineAria')}
           aria-valuemin={0}
           aria-valuemax={Number(safeDur.toFixed(1))}
           aria-valuenow={Number(playheadSec.toFixed(1))}
@@ -309,7 +315,7 @@ export function TakeWaveformCropper({
               type="button"
               className={styles.markerPin}
               style={{ left: `${pct}%` }}
-              aria-label={`Jump to marker ${marker.label}`}
+              aria-label={t('recordings.jumpToMarker', { label: marker.label })}
               onPointerDown={(e) => {
                 e.stopPropagation();
               }}
@@ -334,7 +340,7 @@ export function TakeWaveformCropper({
         <div
           role="slider"
           tabIndex={0}
-          aria-label="Trim start"
+          aria-label={t('recordings.trimStartAria')}
           aria-valuemin={0}
           aria-valuemax={Number(Math.max(0, trimEnd - MIN_TRIM_DURATION_SEC).toFixed(1))}
           aria-valuenow={Number(trimStart.toFixed(1))}
@@ -357,7 +363,7 @@ export function TakeWaveformCropper({
         <div
           role="slider"
           tabIndex={0}
-          aria-label="Trim end"
+          aria-label={t('recordings.trimEndAria')}
           aria-valuemin={Number(Math.min(safeDur, trimStart + MIN_TRIM_DURATION_SEC).toFixed(1))}
           aria-valuemax={Number(safeDur.toFixed(1))}
           aria-valuenow={Number(trimEnd.toFixed(1))}

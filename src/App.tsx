@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { PracticeProvider } from './state/store';
 import { getRuntimeCapabilities } from './audio/runtimeCapabilities';
 import { I18nProvider } from './i18n/I18nProvider';
+import { useI18n } from './i18n/useI18n';
 import { NavigationGuardProvider } from './state/navigationGuard';
 import { AppShell } from './components/layout/AppShell';
 import { ShortcutHelpProvider } from './components/layout/ShortcutHelpProvider';
@@ -33,6 +34,15 @@ function TabBuilderRedirect() {
   return <Navigate to={`/tabs${location.search}`} replace />;
 }
 
+function I18nSuspenseFallback() {
+  const { t } = useI18n();
+  return (
+    <div aria-busy="true" style={{ padding: 'var(--space-6)' }}>
+      {t('common.loading')}
+    </div>
+  );
+}
+
 export function App() {
   const location = useLocation();
   const { isDesktopApp, isMobileNativeApp } = getRuntimeCapabilities();
@@ -49,7 +59,7 @@ export function App() {
           <ShortcutHelpProvider>
             <AppShell>
               <RouteErrorBoundary resetKey={location.pathname} includeMainLandmark={false}>
-                <Suspense fallback={<div aria-busy="true" style={{ padding: 'var(--space-6)' }}>Loading…</div>}>
+                <Suspense fallback={<I18nSuspenseFallback />}>
                   <Routes>
                     <Route path="/" element={<TodayPage />} />
                     <Route path="/today" element={<Navigate to="/" replace />} />

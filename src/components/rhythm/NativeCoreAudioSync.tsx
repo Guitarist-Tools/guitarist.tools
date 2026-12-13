@@ -73,11 +73,11 @@ const SOUNDS: readonly { value: MetronomeSound; labelKey: TranslationKey }[] = [
   { value: 'cowbell', labelKey: 'metronome.bell' },
 ];
 
-const CLICK_SUBDIVISIONS: readonly { value: ClickSubdivision; label: string; title: string }[] = [
-  { value: '1/2', label: '1/2', title: 'Half notes (beats 1 & 3)' },
-  { value: '1/4', label: '1/4', title: 'Quarter notes (every beat)' },
-  { value: '1/8', label: '1/8', title: 'Eighth notes (1 & 2 & 3 & 4 &)' },
-  { value: '1/16', label: '1/16', title: 'Sixteenth notes (1 e & a)' },
+const CLICK_SUBDIVISIONS: readonly { value: ClickSubdivision; label: string; titleKey: TranslationKey }[] = [
+  { value: '1/2', label: '1/2', titleKey: 'rhythm.subdivHalfTitle' },
+  { value: '1/4', label: '1/4', titleKey: 'rhythm.subdivQuarterTitle' },
+  { value: '1/8', label: '1/8', titleKey: 'rhythm.subdivEighthTitle' },
+  { value: '1/16', label: '1/16', titleKey: 'rhythm.subdivSixteenthTitle' },
 ];
 
 const SLOTS_PER_BAR = 16;
@@ -1180,7 +1180,7 @@ export function NativeCoreAudioSync({
                         role="radio"
                         tabIndex={radioNav.getTabIndex(checked, idx, CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
                         aria-checked={checked}
-                        title={sub.title}
+                        title={t(sub.titleKey)}
                         className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
                         onClick={() => handleClickSubdivisionChange(sub.value)}
                       >

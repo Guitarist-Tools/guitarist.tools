@@ -1,0 +1,186 @@
+import { expect, test, type Page } from '@playwright/test';
+import { landingDe } from '../src/i18n/landing/de';
+import { landingEn, type LandingTranslationKey } from '../src/i18n/landing/en';
+import { landingJa } from '../src/i18n/landing/ja';
+import { de } from '../src/i18n/locales/de';
+import { installDesktopHarness } from './desktop-harness';
+import { attachErrorWatchers, gotoAppRoute, stubExternalNetwork } from './helpers';
+
+async function assertNoHorizontalOverflow(page: Page, label: string): Promise<void> {
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow, `${label} horizontal overflow`).toBeLessThanOrEqual(0);
+}
+
+test.describe('Audit Batch 7: 11-Locale i18n Parity & Localization Flows', () => {
+  test('/guitar/ and /bass/ translate headings, nav links, and drill titles in de and ja with zero overflow', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = attachErrorWatchers(page);
+
+    const targets = [
+      {
+        path: '/guitar/',
+        h1Key: 'guitar.hero.title' as LandingTranslationKey,
+        navKey: 'guitar.nav.rhythm' as LandingTranslationKey,
+        drillKeys: ['guitar.gallop.title', 'guitar.chords.title'] as readonly LandingTranslationKey[],
+      },
+      {
+        path: '/bass/',
+        h1Key: 'bass.hero.title' as LandingTranslationKey,
+        navKey: 'bass.nav.fretboard' as LandingTranslationKey,
+        drillKeys: ['bass.berklee.title', 'bass.arp.title'] as readonly LandingTranslationKey[],
+      },
+    ] as const;
+
+    const langs = [
+      { code: 'de', dict: landingDe },
+      { code: 'ja', dict: landingJa },
+    ] as const;
+
+    for (const target of targets) {
+      // Desktop viewport
+      await page.setViewportSize({ width: 1280, height: 820 });
+      await page.goto(target.path, { waitUntil: 'domcontentloaded' });
+
+      for (const { code, dict } of langs) {
+        await page.selectOption('#lang-select', code);
+        await expect(page.locator('html')).toHaveAttribute('lang', code);
+
+        const h1 = page.locator('h1').first();
+        await expect(h1).toHaveText(dict[target.h1Key]);
+        expect(dict[target.h1Key]).not.toBe(landingEn[target.h1Key]);
+
+        const navEl = page.locator(`[data-i18n="${target.navKey}"]`).first();
+        await expect(navEl).toHaveText(dict[target.navKey]);
+        expect(dict[target.navKey]).not.toBe(landingEn[target.navKey]);
+
+        for (const drillKey of target.drillKeys) {
+          const drillEl = page.locator(`[data-i18n="${drillKey}"]`).first();
+          await expect(drillEl).toHaveText(dict[drillKey]);
+          expect(dict[drillKey]).not.toBe(landingEn[drillKey]);
+        }
+
+        await assertNoHorizontalOverflow(page, `${target.path} desktop (${code})`);
+      }
+
+      // Mobile viewport (393x852)
+      await page.setViewportSize({ width: 393, height: 852 });
+      await page.goto(target.path, { waitUntil: 'domcontentloaded' });
+
+      for (const { code, dict } of langs) {
+        await page.locator('#header-menu-toggle').click();
+        await page.locator('#lang-select').waitFor({ state: 'visible' });
+        await page.selectOption('#lang-select', code);
+        await page.keyboard.press('Escape');
+
+        await expect(page.locator('html')).toHaveAttribute('lang', code);
+        await expect(page.locator('h1').first()).toHaveText(dict[target.h1Key]);
+        for (const drillKey of target.drillKeys) {
+          await expect(page.locator(`[data-i18n="${drillKey}"]`).first()).toHaveText(dict[drillKey]);
+        }
+        await assertNoHorizontalOverflow(page, `${target.path} mobile 393px (${code})`);
+      }
+    }
+
+    errors.assertClean();
+  });
+
+  test('Studio app in German translates Tab Builder popovers and dirty navigation guard on starter-tab-blues', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    const errors = attachErrorWatchers(page);
+    await page.setViewportSize({ width: 1280, height: 820 });
+
+    // Switch locale cleanly via Settings UI -> German (de)
+    await gotoAppRoute(page, '#/settings');
+    await page.getByRole('combobox', { name: 'Language' }).selectOption('de');
+    await expect(page.locator('h1').first()).toHaveText(de['settings.title']);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+
+    // Open starter-tab-blues in German and edit title to trigger dirty state
+    await gotoAppRoute(page, '#/tabs', '');
+    await page.goto('/app.html#/tabs?tab=starter-tab-blues', { waitUntil: 'domcontentloaded' });
+    const titleInput = page.getByRole('textbox', { name: de['tabs.titleInput'] });
+    await expect(titleInput).toBeVisible();
+    await titleInput.fill('Blues Audit DE');
+    await expect(page.getByText(de['common.unsaved'], { exact: true })).toBeVisible();
+
+    // Tools popover
+    await page.getByRole('button', { name: de['tabs.tools'] }).click();
+    const toolsDialog = page.getByRole('dialog', { name: de['tabTools.dialogAria'] });
+    await expect(toolsDialog).toBeVisible();
+    await expect(toolsDialog).toContainText(de['tabTools.capo']);
+    await expect(toolsDialog).toContainText(de['tabTools.transformsHeading']);
+    await assertNoHorizontalOverflow(page, 'Tab Editor de + Tools popover');
+    await page.keyboard.press('Escape');
+
+    // Effects popover
+    await page.getByRole('button', { name: de['tabs.effects'] }).click();
+    const fxDialog = page.getByRole('dialog', { name: de['tabFx.dialogAria'] });
+    await expect(fxDialog).toBeVisible();
+    await expect(fxDialog).toContainText(de['tabFx.harmonicsHeading']);
+    await expect(fxDialog).toContainText(de['tabFx.slidesHeading']);
+    await assertNoHorizontalOverflow(page, 'Tab Editor de + Effects popover');
+    await page.keyboard.press('Escape');
+
+    // Export menu
+    await page.getByRole('button', { name: de['common.export'] }).click();
+    const exportMenu = page.getByRole('menu', { name: de['tabExport.menuAria'] });
+    await expect(exportMenu).toBeVisible();
+    await expect(exportMenu).toContainText(de['tabExport.pdf']);
+    await expect(exportMenu).toContainText(de['tabExport.musicXml']);
+    await assertNoHorizontalOverflow(page, 'Tab Editor de + Export menu');
+    await page.keyboard.press('Escape');
+
+    // Dirty navigation guard
+    const sidebar = page.getByRole('complementary', { name: de['nav.studioNavigation'] });
+    await sidebar.getByRole('link', { name: de['nav.today'], exact: true }).click();
+    const guardDialog = page.getByRole('dialog');
+    await expect(guardDialog).toBeVisible();
+    await expect(guardDialog.getByRole('button', { name: de['guard.keepEditing'], exact: true })).toBeVisible();
+    await expect(guardDialog.getByRole('button', { name: de['guard.discardChanges'], exact: true })).toBeVisible();
+    await expect(guardDialog.getByRole('button', { name: de['guard.saveAndLeave'], exact: true })).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'Tab Editor de + Navigation Guard');
+
+    await guardDialog.getByRole('button', { name: de['guard.discardChanges'], exact: true }).click();
+    await expect(page).toHaveURL(/\/app\.html#\/$/);
+
+    errors.assertClean();
+  });
+
+  test('Mobile Songs Studio & Recordings tabs translate cleanly in de on iPhone 393x852 without overflow', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await installDesktopHarness(page);
+    const errors = attachErrorWatchers(page);
+
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'iPhone', configurable: true });
+      window.localStorage.setItem('gt_language', 'de');
+    });
+
+    await gotoAppRoute(page, '#/track-extraction');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+
+    const tablist = page.getByRole('tablist', { name: de['songs.studioTabs'] });
+    await expect(tablist).toBeVisible();
+    const songsTab = tablist.getByRole('tab', { name: new RegExp(de['songs.title']) });
+    const recordingsTab = tablist.getByRole('tab', { name: new RegExp(de['recordings.tabRecordings']) });
+    await expect(songsTab).toBeVisible();
+    await expect(recordingsTab).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'Mobile Songs Studio de (Songs tab)');
+
+    await recordingsTab.click();
+    await expect(recordingsTab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('searchbox', { name: de['recordings.searchAria'] })).toBeVisible();
+    await assertNoHorizontalOverflow(page, 'Mobile Songs Studio de (Recordings tab)');
+
+    errors.assertClean();
+  });
+});

@@ -43,7 +43,7 @@ import { BendMeterCard } from './BendMeterCard';
 import styles from './BendingDrill.module.css';
 
 const STRING_FILTERS: readonly { value: 'all' | BendStringIndex; label: string; unisonAllowed: boolean }[] = [
-  { value: 'all', label: 'All Strings', unisonAllowed: true },
+  { value: 'all', label: '', unisonAllowed: true },
   { value: 0, label: 'e (1)', unisonAllowed: false },
   { value: 1, label: 'B (2)', unisonAllowed: true },
   { value: 2, label: 'G (3)', unisonAllowed: true },

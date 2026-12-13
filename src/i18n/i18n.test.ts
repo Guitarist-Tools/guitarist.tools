@@ -1,3 +1,5 @@
+import bassHtml from '../../bass/index.html?raw';
+import guitarHtml from '../../guitar/index.html?raw';
 import indexHtml from '../../index.html?raw';
 import landingAnalyticsMockSource from '../landing/landingAnalyticsMock.ts?raw';
 import landingMockShellSource from '../landing/landingMockShell.ts?raw';
@@ -81,8 +83,12 @@ describe('i18n catalog & zero-overhead loader', () => {
     );
   });
 
-  it('loads all 10 non-English landing packs with 100% key parity and valid index.html + landingMocks data-i18n bindings', async () => {
-    const htmlKeys = [...indexHtml.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]!);
+  it('loads all 10 non-English landing packs with 100% key and placeholder parity across index, guitar, and bass pages', async () => {
+    const htmlKeys = [
+      ...indexHtml.matchAll(/data-i18n="([^"]+)"/g),
+      ...guitarHtml.matchAll(/data-i18n="([^"]+)"/g),
+      ...bassHtml.matchAll(/data-i18n="([^"]+)"/g),
+    ].map((m) => m[1]!);
     const allMockSources = [
       landingMockShellSource,
       landingSongsMockSource,
@@ -94,7 +100,7 @@ describe('i18n catalog & zero-overhead loader', () => {
     const mockKeys = [...allMockSources.matchAll(/data-i18n="(mock\.[^"]+)"/g)].map(
       (m) => m[1]!,
     );
-    expect(htmlKeys.length).toBeGreaterThan(30);
+    expect(htmlKeys.length).toBeGreaterThan(100);
     expect(mockKeys.length).toBeGreaterThan(20);
 
     const enLandingKeys = Object.keys(landingEn) as LandingTranslationKey[];
@@ -115,6 +121,10 @@ describe('i18n catalog & zero-overhead loader', () => {
       expect(Object.keys(dict).sort()).toEqual([...enLandingKeys].sort());
       for (const key of enLandingKeys) {
         expect(dict[key].trim().length, `landing:${code}:${key}`).toBeGreaterThan(0);
+        expect(
+          extractPlaceholders(dict[key]),
+          `landing:${code}:${key} placeholders must match landingEn`,
+        ).toEqual(extractPlaceholders(landingEn[key]));
       }
     }
   });

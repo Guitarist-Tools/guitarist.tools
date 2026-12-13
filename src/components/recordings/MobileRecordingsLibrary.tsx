@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import {
   listMobileRecordings,
   subscribeMobileRecordingsChanged,
@@ -12,7 +14,7 @@ import {
   filterRecordings,
   formatRecordingSize,
   formatTakeDuration,
-  getCaptureModeLabel,
+  getCaptureModeLabelKey,
   resolveDefaultAuditionTrack,
 } from '../../recordings/mobileRecordingMath';
 import type {
@@ -35,12 +37,12 @@ interface MobileRecordingsLibraryProps {
   readonly onSyncStatusChanged?: (status: DeviceSyncStatus) => void;
 }
 
-const FILTER_OPTIONS: readonly { readonly id: RecordingFilterId; readonly label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'song_take', label: 'Song Takes' },
-  { id: 'rig_jam', label: 'Rig Jams' },
-  { id: 'starred', label: '★ Starred' },
-  { id: 'has_di', label: 'Has DI' },
+const FILTER_OPTIONS: readonly { readonly id: RecordingFilterId; readonly labelKey: TranslationKey }[] = [
+  { id: 'all', labelKey: 'recordings.filterAll' },
+  { id: 'song_take', labelKey: 'recordings.filterSongTakes' },
+  { id: 'rig_jam', labelKey: 'recordings.filterRigJams' },
+  { id: 'starred', labelKey: 'recordings.filterStarred' },
+  { id: 'has_di', labelKey: 'recordings.filterHasDi' },
 ];
 
 export function MobileRecordingsLibrary({
@@ -51,6 +53,7 @@ export function MobileRecordingsLibrary({
   onOpenSyncSheet,
   onSyncStatusChanged,
 }: MobileRecordingsLibraryProps) {
+  const { t } = useI18n();
   const [takes, setTakes] = useState<RecordingTake[]>([]);
   const [loading, setLoading] = useState(true);
   const [trackedInitialFilter, setTrackedInitialFilter] = useState<RecordingFilterId>(initialFilter);
@@ -147,7 +150,7 @@ export function MobileRecordingsLibrary({
     try {
       await syncMobileRecordingToComputer(take.id);
       await loadTakes();
-      showAppToast({ tone: 'success', message: `Synced "${take.title}" to computer` });
+      showAppToast({ tone: 'success', message: t('recordings.syncedToast', { title: take.title }) });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -168,8 +171,10 @@ export function MobileRecordingsLibrary({
         tone: 'success',
         message:
           res.syncedCount > 0
-            ? `Synced ${res.syncedCount} recording${res.syncedCount === 1 ? '' : 's'} to computer`
-            : 'All recordings are already on your computer',
+            ? res.syncedCount === 1
+              ? t('recordings.syncedOneToast')
+              : t('recordings.syncedManyToast', { count: res.syncedCount })
+            : t('recordings.allOnComputerToast'),
       });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
@@ -185,14 +190,16 @@ export function MobileRecordingsLibrary({
       if (updated) onSyncStatusChanged?.(updated);
       showAppToast({
         tone: 'info',
-        message: next ? 'Auto-sync on Wi-Fi enabled' : 'Auto-sync on Wi-Fi paused',
+        message: next
+          ? t('recordings.autoSyncEnabledToast')
+          : t('recordings.autoSyncPausedToast'),
       });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     }
   };
 
-  const computerName = syncStatus?.pairedDeviceName ?? 'Computer';
+  const computerName = syncStatus?.pairedDeviceName ?? t('recordings.defaultComputer');
 
   return (
     <div className={styles.wrap}>
@@ -205,14 +212,17 @@ export function MobileRecordingsLibrary({
               <span className="material-symbols-outlined" aria-hidden="true">
                 laptop_mac
               </span>
-              <span>{syncStatus?.isPaired ? computerName : 'Computer Wi-Fi Sync'}</span>
+              <span>{syncStatus?.isPaired ? computerName : t('recordings.wifiSyncTitle')}</span>
             </span>
             <span className={`${styles.syncSub} mono-tabular`}>
               {syncStatus?.isPaired
                 ? syncCounts.unsynced > 0
-                  ? `${syncCounts.unsynced} pending · ${syncCounts.synced} on computer`
-                  : `${syncCounts.synced} synced to computer`
-                : 'Pair on Wi-Fi to copy 24-bit WAV & DI takes to desktop'}
+                  ? t('recordings.syncStatusPending', {
+                      unsynced: syncCounts.unsynced,
+                      synced: syncCounts.synced,
+                    })
+                  : t('recordings.syncStatusDone', { synced: syncCounts.synced })
+                : t('recordings.pairHint')}
             </span>
           </div>
 
@@ -222,7 +232,11 @@ export function MobileRecordingsLibrary({
             disabled={syncAllBusy || (syncStatus?.isPaired && syncCounts.unsynced === 0)}
             onClick={() => void handleSyncAll()}
           >
-            {syncStatus?.isPaired ? (syncAllBusy ? 'Syncing…' : 'Sync All') : 'Pair Mac / PC'}
+            {syncStatus?.isPaired
+              ? syncAllBusy
+                ? t('recordings.syncing')
+                : t('recordings.syncAll')
+              : t('recordings.pairComputer')}
           </button>
         </div>
 
@@ -234,7 +248,7 @@ export function MobileRecordingsLibrary({
             className={styles.autoSyncRow}
             onClick={() => void handleToggleAutoSync()}
           >
-            <span className={styles.autoSyncLabel}>Auto-sync new takes on Wi-Fi</span>
+            <span className={styles.autoSyncLabel}>{t('recordings.autoSyncLabel')}</span>
             <span
               className={`${styles.switchTrack} ${syncStatus.autoSyncRecordings ? styles.switchTrackOn : ''}`}
               aria-hidden="true"
@@ -252,14 +266,14 @@ export function MobileRecordingsLibrary({
         <input
           type="search"
           className={styles.searchInput}
-          placeholder="Search takes, songs, rigs, markers…"
-          aria-label="Search recordings"
+          placeholder={t('recordings.searchPlaceholder')}
+          aria-label={t('recordings.searchAria')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
 
-      <div className={styles.filterRow} role="group" aria-label="Filter recordings">
+      <div className={styles.filterRow} role="group" aria-label={t('recordings.filterAria')}>
         {FILTER_OPTIONS.map((opt) => {
           const active = filter === opt.id;
           return (
@@ -270,7 +284,7 @@ export function MobileRecordingsLibrary({
               className={`${styles.filterPill} ${active ? styles.filterPillActive : ''}`}
               onClick={() => setFilter(opt.id)}
             >
-              {opt.label}
+              {t(opt.labelKey)}
             </button>
           );
         })}
@@ -282,12 +296,12 @@ export function MobileRecordingsLibrary({
             mic
           </span>
           <p className={styles.emptyTitle}>
-            {takes.length === 0 ? 'No recordings yet' : 'No matching recordings'}
+            {takes.length === 0 ? t('recordings.emptyTitle') : t('recordings.noMatchTitle')}
           </p>
           <p className={styles.emptyHint}>
             {takes.length === 0
-              ? 'Open any song and tap ● Record, or capture a jam directly from Rig Builder.'
-              : 'Try a different filter or search term.'}
+              ? t('recordings.emptyHint')
+              : t('recordings.noMatchHint')}
           </p>
         </div>
       ) : (
@@ -299,8 +313,8 @@ export function MobileRecordingsLibrary({
             const peaks = take.mixPeaks.length > 0 ? take.mixPeaks : take.wetPeaks;
             const contextLabel =
               take.source === 'song_take'
-                ? take.songTitle ?? 'Song Take'
-                : take.rigName ?? 'Rig Jam';
+                ? take.songTitle ?? t('recordings.songTakeLabel')
+                : take.rigName ?? t('recordings.rigJamLabel');
 
             return (
               <div key={take.id} className={styles.takeCard} role="listitem">
@@ -308,7 +322,11 @@ export function MobileRecordingsLibrary({
                   <button
                     type="button"
                     className={styles.playCircle}
-                    aria-label={isThisPlaying ? `Pause ${take.title}` : `Play ${take.title}`}
+                    aria-label={
+                      isThisPlaying
+                        ? t('recordings.pauseNamed', { title: take.title })
+                        : t('recordings.playNamed', { title: take.title })
+                    }
                     onClick={() => handleTogglePlay(take)}
                   >
                     <span className="material-symbols-outlined" aria-hidden="true">
@@ -326,14 +344,14 @@ export function MobileRecordingsLibrary({
                       {take.starred && (
                         <span className={styles.starMark}>
                           <span aria-hidden="true">★</span>
-                          <span className="sr-only">Starred</span>
+                          <span className="sr-only">{t('recordings.starredSr')}</span>
                         </span>
                       )}
                     </div>
                     <div className={`${styles.takeMeta} mono-tabular`}>
                       <span>{contextLabel}</span>
                       <span>·</span>
-                      <span>{getCaptureModeLabel(take.captureMode)}</span>
+                      <span>{t(getCaptureModeLabelKey(take.captureMode))}</span>
                       <span>·</span>
                       <span>{formatTakeDuration(take.durationSec)}</span>
                       <span>·</span>
@@ -350,15 +368,15 @@ export function MobileRecordingsLibrary({
                     {isUploading
                       ? `${prog?.percent ?? 0}%`
                       : take.syncedToDesktop
-                        ? '✓ Synced'
-                        : '↑ Sync'}
+                        ? t('recordings.syncedChip')
+                        : t('recordings.syncChip')}
                   </button>
                 </div>
 
                 <button
                   type="button"
                   className={styles.miniWaveBtn}
-                  aria-label={`Inspect ${take.title}`}
+                  aria-label={t('recordings.inspectNamed', { title: take.title })}
                   onClick={() => openTakeReview(take)}
                 >
                   {(peaks.length > 0 ? peaks.slice(0, 48) : Array.from({ length: 32 }, () => 0.35)).map(

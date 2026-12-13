@@ -48,6 +48,13 @@ export interface PlayableNeckOptions {
   readonly isBass: boolean;
   readonly boxFrets?: readonly [number, number];
   readonly highlightDots?: readonly FretDot[];
+  readonly regionLabel?: string;
+  readonly formatCellAria?: (
+    visibleText: string,
+    strLabel: string,
+    fret: number,
+    note: string,
+  ) => string;
   readonly onPluck: (midi: number, noteName: string, stringLabel: string, fret: number) => void;
 }
 
@@ -60,7 +67,16 @@ export function midiToNoteName(midi: number): string {
 
 /** Build an accessible, touch-safe interactive fretboard (DOM buttons for >=44px mobile targets). */
 export function renderPlayableNeck(container: HTMLElement, options: PlayableNeckOptions): void {
-  const { tuning, frets, isBass, boxFrets, highlightDots = [], onPluck } = options;
+  const {
+    tuning,
+    frets,
+    isBass,
+    boxFrets,
+    highlightDots = [],
+    regionLabel,
+    formatCellAria,
+    onPluck,
+  } = options;
   const dotMap = new Map<string, FretDot>();
   for (const d of highlightDots) {
     dotMap.set(`${d.s}:${d.f}`, d);
@@ -72,7 +88,7 @@ export function renderPlayableNeck(container: HTMLElement, options: PlayableNeck
   wrapper.setAttribute('role', 'region');
   wrapper.setAttribute(
     'aria-label',
-    `${isBass ? 'Bass' : 'Guitar'} interactive playable fretboard (${tuning.tuningBadge})`,
+    regionLabel ?? `${isBass ? 'Bass' : 'Guitar'} interactive playable fretboard (${tuning.tuningBadge})`,
   );
 
   const grid = document.createElement('div');
@@ -102,7 +118,9 @@ export function renderPlayableNeck(container: HTMLElement, options: PlayableNeck
       const visibleText = dot ? dot.label : note.replace(/\d+$/, '');
       btn.setAttribute(
         'aria-label',
-        `${visibleText} — Pluck ${strLabel} string fret ${f} (${note})`,
+        formatCellAria
+          ? formatCellAria(visibleText, strLabel, f, note)
+          : `${visibleText} — Pluck ${strLabel} string fret ${f} (${note})`,
       );
 
       const marker = document.createElement('span');
@@ -139,6 +157,14 @@ export function renderPlayableNeck(container: HTMLElement, options: PlayableNeck
   container.replaceChildren(wrapper);
 }
 
+function escapeSvgText(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
 /** Lightweight SVG fretboard diagram for static/reactive drill cards (3NPS, Horizontal, Berklee). */
 export function buildDiagramSvg(opts: {
   readonly tuning: NeckTuning;
@@ -164,7 +190,7 @@ export function buildDiagramSvg(opts: {
   const fontSz = dotR < 5.6 ? 6.4 : 7.5;
 
   const parts: string[] = [
-    `<svg class="ex-diagram-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${ariaLabel}">`,
+    `<svg class="ex-diagram-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${escapeSvgText(ariaLabel)}">`,
   ];
 
   if (boxFrets) {
@@ -216,7 +242,7 @@ export function buildDiagramSvg(opts: {
     const textFill = d.kind === 'note' ? 'var(--text-primary)' : 'var(--accent-contrast)';
     parts.push(
       `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${dotR.toFixed(1)}" fill="${fill}" stroke="var(--border-strong)" stroke-width="1"/>`,
-      `<text x="${cx.toFixed(1)}" y="${(cy + fontSz * 0.35).toFixed(1)}" text-anchor="middle" fill="${textFill}" font-family="JetBrains Mono,monospace" font-size="${fontSz}" font-weight="700">${d.label}</text>`,
+      `<text x="${cx.toFixed(1)}" y="${(cy + fontSz * 0.35).toFixed(1)}" text-anchor="middle" fill="${textFill}" font-family="JetBrains Mono,monospace" font-size="${fontSz}" font-weight="700">${escapeSvgText(d.label)}</text>`,
     );
   }
 

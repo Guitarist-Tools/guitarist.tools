@@ -194,7 +194,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
     if (isOn) {
       if (globalRigEnabled) {
         setGlobalRigEnabled(false);
-        showAppToast({ tone: 'info', message: 'Live monitoring and Global Rig bypassed.' });
+        showAppToast({ tone: 'info', message: t('rig.live.monitoringBypassed') });
       }
       void rig.stop();
       return;
@@ -280,7 +280,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
             aria-live="polite"
           >
             <span className={styles.latencyDot} aria-hidden="true" />
-            <span className="sr-only">Monitor latency: </span>
+            <span className="sr-only">{t('rig.live.monitorLatencySr')}</span>
             {snap.status === 'live' && snap.rig ? `${snap.rig.latencyMs.toFixed(1)} ms` : '— ms'}
           </span>
           <div className={styles.meter} aria-hidden="true">
@@ -422,7 +422,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                 )}
                 {hasAdvancedAudioDevices(osDevices) && (
                   <div className={styles.field}>
-                    <span id={endpointsLabelId}>Endpoints</span>
+                    <span id={endpointsLabelId}>{t('rig.live.endpointsLabel')}</span>
                     <Button
                       variant={showAdvancedEndpoints ? 'secondary' : 'ghost'}
                       size="sm"
@@ -430,7 +430,7 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
                       aria-describedby={endpointsLabelId}
                       onClick={() => setShowAdvancedEndpoints((v) => !v)}
                     >
-                      {showAdvancedEndpoints ? 'All ALSA' : 'Clean'}
+                      {t(showAdvancedEndpoints ? 'rig.live.allAlsa' : 'rig.live.cleanEndpoints')}
                     </Button>
                   </div>
                 )}

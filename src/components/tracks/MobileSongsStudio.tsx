@@ -336,7 +336,7 @@ export function MobileSongsStudio({
         <div
           className={styles.segmentBar}
           role="tablist"
-          aria-label="Songs or Recordings"
+          aria-label={t('songs.studioTabs')}
           onKeyDown={handleStudioTabKeyDown}
         >
           <button
@@ -350,7 +350,7 @@ export function MobileSongsStudio({
             className={`${styles.segmentBtn} ${activeTab === 'songs' ? styles.segmentBtnActive : ''}`}
             onClick={() => selectStudioTab('songs')}
           >
-            <span>Songs</span>
+            <span>{t('songs.title')}</span>
             <span className={`${styles.segmentCount} mono-tabular`}>{jobs.length}</span>
           </button>
           <button
@@ -364,7 +364,7 @@ export function MobileSongsStudio({
             className={`${styles.segmentBtn} ${activeTab === 'recordings' ? styles.segmentBtnActive : ''}`}
             onClick={() => selectStudioTab('recordings')}
           >
-            <span>Recordings</span>
+            <span>{t('recordings.tabRecordings')}</span>
             <span className={`${styles.segmentCount} mono-tabular`}>{recordings.length}</span>
           </button>
         </div>
@@ -403,11 +403,20 @@ export function MobileSongsStudio({
         <div className={styles.songGrid} role="list">
           {jobs.map((job) => {
             const meta = getTrackDisplayMetadata(job);
-            const bpm = job.median_bpm ? `${Math.round(job.median_bpm)} BPM` : null;
+            const bpm = job.median_bpm
+              ? t('songs.bpmValue', { bpm: Math.round(job.median_bpm) })
+              : null;
             const dur = job.duration_seconds ? formatTrackTime(job.duration_seconds) : null;
             const takeCount = takesBySongId.get(job.id) ?? 0;
             const takeBadge =
-              takeCount > 0 ? `${takeCount} ${takeCount === 1 ? 'take' : 'takes'}` : null;
+              takeCount > 0
+                ? t(
+                    takeCount === 1
+                      ? 'recordings.takeSingularCount'
+                      : 'recordings.takePluralCount',
+                    { count: takeCount },
+                  )
+                : null;
             const detail = [meta.artist, bpm, dur, takeBadge].filter(Boolean).join(' · ');
             return (
               <div key={job.id} className={styles.songCard} role="listitem">

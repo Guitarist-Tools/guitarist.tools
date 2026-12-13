@@ -8,6 +8,8 @@ import {
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { JobStatus, TrackJobRecord } from '../../tracks/types';
 import { Badge, Button, Card } from '../ui/Primitives';
+import { useI18n, type TranslateFn } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { TrackArtwork } from './TrackArtwork';
 import pageStyles from '../../pages/TrackExtractionPage.module.css';
 import styles from './TrackJobProgress.module.css';
@@ -24,16 +26,16 @@ interface TrackJobProgressProps {
 
 interface PipelineStepSpec {
   readonly status: JobStatus;
-  readonly label: string;
+  readonly labelKey: TranslationKey;
 }
 
 const PIPELINE_STEPS: readonly PipelineStepSpec[] = [
-  { status: 'extracting_audio', label: 'Extract & Normalize Audio (44.1 kHz Stereo WAV)' },
-  { status: 'separating_vocals', label: 'Vocal & Instrumental Isolation' },
-  { status: 'separating_instruments', label: 'HT-Demucs 6-Stem Instrument Separation' },
-  { status: 'splitting_guitar', label: 'Lead & Rhythm Guitar Sub-Split' },
-  { status: 'encoding_stems', label: 'Encode Stems to Desktop Storage' },
-  { status: 'analyzing_beats', label: 'AI Beat & Tempo Map Detection (Beat This! final0)' },
+  { status: 'extracting_audio', labelKey: 'songs.stepExtractAudio' },
+  { status: 'separating_vocals', labelKey: 'songs.stepVocals' },
+  { status: 'separating_instruments', labelKey: 'songs.stepInstruments' },
+  { status: 'splitting_guitar', labelKey: 'songs.stepSplitGuitar' },
+  { status: 'encoding_stems', labelKey: 'songs.stepEncode' },
+  { status: 'analyzing_beats', labelKey: 'songs.stepBeatMap' },
 ];
 
 const STATUS_RANK: Record<JobStatus, number> = {
@@ -48,10 +50,10 @@ const STATUS_RANK: Record<JobStatus, number> = {
   failed: -1,
 };
 
-function modeLabel(mode: TrackJobRecord['mode']): string {
-  if (mode === 'ultra_roformer') return 'BS-RoFormer + HT-Demucs 6-Stem';
-  if (mode === 'ensemble') return 'MDX-Net HQ4 + HT-Demucs 6-Stem';
-  return 'Fast HT-Demucs 6-Stem';
+function modeLabel(mode: TrackJobRecord['mode'], t: TranslateFn): string {
+  if (mode === 'ultra_roformer') return t('songs.modeRoformer');
+  if (mode === 'ensemble') return t('songs.modeEnsemble');
+  return t('songs.modeFast');
 }
 
 function useLiveClock(isActive: boolean): number {
@@ -73,6 +75,7 @@ function StageStepRow({
   readonly index: number;
   readonly currentRank: number;
 }) {
+  const { t } = useI18n();
   const stepRank = STATUS_RANK[step.status];
   const isDone = currentRank > stepRank;
   const isActive = currentRank === stepRank;
@@ -97,11 +100,11 @@ function StageStepRow({
               {index + 1}
             </span>
           )}
-          <span className={styles.stageTitle}>{step.label}</span>
+          <span className={styles.stageTitle}>{t(step.labelKey)}</span>
         </div>
 
         <span className={styles.stageStateTag}>
-          {isDone ? 'Done' : isActive ? 'In progress' : 'Pending'}
+          {t(isDone ? 'songs.stageDone' : isActive ? 'songs.stageInProgress' : 'songs.stagePending')}
         </span>
       </div>
     </li>
@@ -121,6 +124,7 @@ function TrackJobHeader({
   readonly onEditMetadata?: (job: TrackJobRecord) => void;
   readonly onRequestDeleteJob?: (job: TrackJobRecord) => void;
 }) {
+  const { t } = useI18n();
   const displayMeta = getTrackDisplayMetadata(job);
   const artistAlbumLine = [displayMeta.artist, displayMeta.album].filter(Boolean).join(' · ');
   const isProcessing = job.status !== 'completed' && job.status !== 'failed';
@@ -130,7 +134,7 @@ function TrackJobHeader({
       <div className={pageStyles.mixerHero}>
         {onBackToLibrary && (
           <Button variant="secondary" size="sm" icon="arrow_back" onClick={onBackToLibrary}>
-            Back to Songs
+            {t('songs.backToSongs')}
           </Button>
         )}
         <TrackArtwork
@@ -144,7 +148,7 @@ function TrackJobHeader({
           <h1 className={pageStyles.mixerTitle}>{displayMeta.title}</h1>
           {artistAlbumLine && <p className={pageStyles.mixerArtist}>{artistAlbumLine}</p>}
           <div className={pageStyles.mixerMeta}>
-            <Badge tone="accent">{modeLabel(job.mode)}</Badge>
+            <Badge tone="accent">{modeLabel(job.mode, t)}</Badge>
             <Badge tone="neutral">{job.output_format.toUpperCase()}</Badge>
           </div>
         </div>
@@ -153,12 +157,12 @@ function TrackJobHeader({
       <div className={pageStyles.headerActions}>
         {onEditMetadata && (
           <Button variant="secondary" size="sm" icon="edit" onClick={() => onEditMetadata(job)}>
-            Edit Metadata
+            {t('songs.editMetadata')}
           </Button>
         )}
         {onRequestDeleteJob && (
           <Button variant="danger" size="sm" icon="delete" onClick={() => onRequestDeleteJob(job)}>
-            {isProcessing ? 'Cancel & Delete' : 'Delete'}
+            {t(isProcessing ? 'songs.cancelAndDelete' : 'common.delete')}
           </Button>
         )}
       </div>
@@ -179,6 +183,7 @@ export function TrackJobProgress({
   onEditMetadata,
   onRequestDeleteJob,
 }: TrackJobProgressProps) {
+  const { t } = useI18n();
   const progressId = useId();
   const isFailed = job.status === 'failed';
   const isActiveJob = job.status !== 'completed' && !isFailed;
@@ -224,11 +229,11 @@ export function TrackJobProgress({
               error
             </span>
             <div style={{ flex: 1 }}>
-              <strong>Separation failed: </strong>
-              <span>{job.error_message ?? 'An unexpected error occurred.'}</span>
+              <strong>{t('songs.separationFailed')}</strong>
+              <span>{job.error_message ?? t('songs.unexpectedError')}</span>
             </div>
             <Button variant="secondary" size="sm" onClick={onReset}>
-              Try Another File
+              {t('songs.tryAnotherFile')}
             </Button>
           </div>
         ) : (
@@ -249,7 +254,7 @@ export function TrackJobProgress({
               <div className={styles.telemetryPills}>
                 {heartbeatStaleSec >= 45 && (
                   <span className={`${styles.telemetryPill} mono-tabular`}>
-                    Waiting on worker…
+                    {t('songs.waitingWorker')}
                   </span>
                 )}
                 <span className={`${styles.telemetryPill} mono-tabular`}>
@@ -275,7 +280,7 @@ export function TrackJobProgress({
 
             {isHeavyRoformerStage && (
               <p className={styles.stageHint}>
-                BS-RoFormer processes overlapping audio chunks on Apple Silicon MPS; progress updates as each chunk completes.
+                {t('songs.roformerChunkHint')}
               </p>
             )}
 

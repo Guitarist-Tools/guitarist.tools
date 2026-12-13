@@ -22,6 +22,7 @@ interface Props {
   range?: StudyRange;
   isPlaying?: boolean;
   onRange?: (range: StudyRange) => void;
+  onSelect?: (bar: number) => void;
 }
 
 const ROW = 24;
@@ -68,7 +69,7 @@ const Staff = memo(function Staff({ tab, bar, width, fingering }: StaffProps) {
   </>;
 });
 
-export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange }: Props) {
+export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, onSelect }: Props) {
   const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement>(null);
   const infoRef = useRef<HTMLDivElement>(null);
@@ -86,7 +87,9 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange }
     // Keep complete bars together. A short line has a natural reading width
     // even on a widescreen display. Dense scores keep their existing spacing.
     const available = Math.min(width - INSET * 2 - GUTTER, tab.bars.length * 520);
-    const sparse = tab.bars.every(measure => measure.stepsPerBar <= 8);
+    const sparse = tab.bars.every(measure => measure.stepsPerBar <= 8 ||
+      (tab.bars.length <= 2 && measure.stepsPerBar <= 16 &&
+        measure.columns.filter(column => column.notes.length || column.restDurationSteps).length <= 8));
     const widest = tab.bars.reduce((max, b) => Math.max(max, computeCompactMeasureWidthPx(b)), 1);
     const pair = sparse && tab.bars.length > 1 && available >= 2 * 280;
     const target = pair ? Math.floor(available / 2) : available;
@@ -249,7 +252,7 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange }
     <div
       className={styles.sheet}
       ref={sheet}
-      tabIndex={onRange ? undefined : 0}
+      tabIndex={onRange || onSelect ? undefined : 0}
       role={onRange ? undefined : 'region'}
       aria-label={onRange ? undefined : t('study.bars')}
       {...containerProps}
@@ -282,7 +285,8 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange }
               aria-current={active ? 'true' : undefined}
               aria-pressed={isBarSelected(index)}
               tabIndex={onRange ? (index === focusedBar ? 0 : -1) : undefined}
-              disabled={!onRange}
+              disabled={!onRange && !onSelect}
+              onClick={!onRange && onSelect ? () => onSelect(index) : undefined}
             >
               <span className={styles.heading}>
                 <b>{t('callResp.barLabel', { n: measure.barNumber ?? index + 1 })}</b>

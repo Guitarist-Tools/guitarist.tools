@@ -37,6 +37,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import styles from './ExercisesPage.module.css';
 
 const StudyEditor = lazy(() => import('../components/studies/StudyEditor'));
+const Transcription = lazy(() => import('../components/transcription/Transcription'));
 
 const CATEGORY_KEYS: Readonly<Record<ExerciseCategoryId, TranslationKey>> = {
   chords: 'exercises.cat.chords',
@@ -241,7 +242,10 @@ export default function ExercisesPage() {
 
   useEffect(() => {
     if (instrument !== 'guitar' && instrument !== 'bass') return;
-    if (mode.instrument.id !== instrument) setWorkspaceInstrument(instrument);
+    if (mode.instrument.id !== instrument) {
+      setWorkspaceInstrument(instrument);
+      return;
+    }
     const next = new URLSearchParams(params);
     next.delete('instrument');
     setParams(next, { replace: true });
@@ -366,6 +370,11 @@ export default function ExercisesPage() {
   if ((instrument === 'guitar' || instrument === 'bass') && instrument !== mode.instrument.id) {
     return <div aria-busy="true">{t('common.loading')}</div>;
   }
+  if (params.has('transcription')) {
+    return <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
+      <Transcription key={mode.instrument.id} id={params.get('transcription')!} />
+    </Suspense>;
+  }
   const editId = params.get('edit') ?? params.get('duplicate');
   const source = studies.find(s => s.id === editId);
   if (editId === 'new' || source) {
@@ -382,6 +391,7 @@ export default function ExercisesPage() {
           actions={
             <>
               <ExerciseSearch query={query} onChange={setQuery} />
+              <Button icon="voicemail_2" onClick={() => navigate('/exercises?transcription')}>{t('transcription.title')}</Button>
               <Button icon="add" variant="primary" onClick={() => navigate('/exercises?edit=new')}>{t('study.new')}</Button>
               {hasHidden && (
                 <label className={styles.showHidden}>
@@ -471,7 +481,12 @@ export default function ExercisesPage() {
           icon="swap_horiz"
           aria-haspopup="dialog"
           aria-label={t('exercises.library.change')}
-          onClick={() => navigate(location.pathname + location.search, { state: { fromLibrary, exercisePicker: true } })}
+          onClick={event => {
+            // WebKit leaves focus on the previous control after a pointer click.
+            // Let the dialog restore focus to its actual opener.
+            event.currentTarget.focus({preventScroll: true});
+            void navigate(location.pathname + location.search, { state: { fromLibrary, exercisePicker: true } });
+          }}
         >
           <span className={styles.controlLabel}>{t('exercises.library.change')}</span>
         </Button>

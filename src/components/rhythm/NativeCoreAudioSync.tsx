@@ -1435,7 +1435,18 @@ export function NativeCoreAudioSync({
           setClickSamplesMs([]);
           clickVerifyRef.current = true;
           setIsClickVerifying(true);
-          if (!isPlaying) togglePlay();
+          if (!isPlaying) {
+            void (async () => {
+              if (engineRunning) {
+                try {
+                  await updateNativeAudioParams({ clickSubdivision: '1/4', clickPulses: [] });
+                } catch {
+                  // Continue even if native param sync fails; the effect retries on commit.
+                }
+              }
+              if (mountedRef.current && clickVerifyRef.current) togglePlay();
+            })();
+          }
         }}
       />
     </div>

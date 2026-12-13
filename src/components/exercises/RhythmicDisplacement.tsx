@@ -227,7 +227,7 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
       player.current = startDisplacementPlayer(phrase, tempo, data.metronomeSound, click, score, (step) => {
         setCurrent(step);
         setView(score.snapshot(tempo));
-      }, metronome, backing);
+      }, metronome, metronome ? backing : true);
     } catch {
       setAudioError(true);
     }
@@ -296,7 +296,11 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
             setClick(true);
           }
         }}
-        onClear={() => setMetronome(undefined)}
+        onClear={() => {
+          setMetronome(undefined);
+          setBacking(true);
+          player.current?.setBacking(true);
+        }}
         disabled={playing}
         beats={displacementMeter(phrase)}
         bar={current?.bar}

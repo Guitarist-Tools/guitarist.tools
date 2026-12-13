@@ -210,15 +210,20 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     if (kind === 'tab' && (study.tab?.id !== material.id || study.bpm === study.tab?.bpm)) {
       next.bpm = Math.max(20, Math.min(400, material.bpm));
     }
-    if (isNewAttachment) pendingFocusRef.current = { type: 'module', kind };
     // Imported TAB keeps its original fingering. Attaching chords must never
     // change the tuning of an existing TAB or discard any strings.
     if (kind === 'tab' || kind === 'harmony') {
       const tuning = kind === 'tab' ? material.tuning : study.tab?.tuning ?? material.sequence.tuning;
       const tuned = retuneStudy({ ...study, ...next }, tuning);
       setNeedsStrings(!tuned);
-      if (tuned) setStudy(tuned);
-    } else update(next);
+      if (tuned) {
+        if (isNewAttachment) pendingFocusRef.current = { type: 'module', kind };
+        setStudy(tuned);
+      }
+    } else {
+      if (isNewAttachment) pendingFocusRef.current = { type: 'module', kind };
+      update(next);
+    }
   };
   const detach = (kind: Kind) => {
     const removed = study[kind];

@@ -43,3 +43,28 @@ test('Classic warm-ups can use the Studio editor on their existing metronome', a
   await pattern.click();
   await expect(page.getByRole('group', { name: 'Pulse pattern' })).toHaveCount(0);
 });
+
+test('TrainerMetronome does not mutate Gallop radios on open and restores focus on Remove', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/exercises?tab=gallop-sync');
+  const panel = page.getByRole('button', { name: 'Practice metronome', exact: true });
+  const radios = page.getByRole('radiogroup', { name: 'Click Subdivision' }).getByRole('radio');
+  // Opening and closing without editing preserves the active Gallop subdivision radio.
+  await panel.click();
+  await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);
+  await panel.click();
+  await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);
+
+  // Editing activates the custom pattern and shows the Remove button; clicking Remove restores radio & focus.
+  await panel.click();
+  await page.getByRole('combobox', { name: 'Note value' }).selectOption('eighth-triplet');
+  await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(0);
+  const removeBtn = page.getByRole('button', { name: 'Remove · Practice metronome', exact: true });
+  await expect(removeBtn).toBeVisible();
+  await removeBtn.click();
+  await expect(removeBtn).toHaveCount(0);
+  await expect(panel).toBeFocused();
+  await expect(radios.locator('xpath=self::*[@aria-checked="true"]')).toHaveCount(1);
+  errors.assertClean();
+});

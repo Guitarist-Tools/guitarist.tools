@@ -21,6 +21,7 @@ import type { TabBar } from '../../domain/tabModel';
 import type { NoteMatchStatus } from '../../domain/tabMatcher';
 import type { BarValidationResult } from '../../domain/tabValidation';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
+import { scrollTabSystemWithLookahead } from '../../utils/tabScrollFollow';
 import {
   COMPACT_CLEF_WIDTH_PX,
   computeBarColumnGeometry,
@@ -99,50 +100,30 @@ function scrollSystemNodeIntoViewIfNeeded(
   node: HTMLDivElement,
   surface: HTMLElement | null,
   behavior: ScrollBehavior = getPreferredScrollBehavior(),
+  options?: {
+    nextNode?: HTMLDivElement | null;
+    hasNextSystem?: boolean;
+    requireLookahead?: boolean;
+  },
 ): void {
   const scroller = findVerticalScrollParent(surface);
-  const rect = node.getBoundingClientRect();
-  if (scroller) {
-    const sRect = scroller.getBoundingClientRect();
-    if (rect.top < sRect.top + 32 || rect.bottom > sRect.bottom - 24) {
-      node.scrollIntoView({ behavior, block: 'nearest' });
-    }
-    return;
-  }
-  const vh = window.innerHeight || 720;
-  const stickyParent = surface?.parentElement;
-  const stickyToolbar =
-    stickyParent && typeof stickyParent.querySelector === 'function'
-      ? stickyParent.querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"] [role="toolbar"]')
-      : null;
-  const stickyBottom = stickyToolbar ? stickyToolbar.getBoundingClientRect().bottom : 0;
-  const topClearance =
-    stickyBottom > 0 ? Math.min(Math.ceil(stickyBottom) + 12, Math.floor(vh * 0.4)) : 110;
-  const mobileNav =
-    typeof document !== 'undefined' && typeof document.querySelector === 'function'
-      ? document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]')
-      : null;
-  const navRect = mobileNav?.getBoundingClientRect();
-  const bottomEdge = navRect && navRect.height > 0 && navRect.top > vh * 0.5 ? navRect.top : vh;
-  if (rect.top < topClearance || rect.bottom > bottomEdge - 16) {
-    node.scrollIntoView({ behavior, block: 'nearest' });
-  }
+  scrollTabSystemWithLookahead(node, surface, {
+    scroller,
+    behavior,
+    nextNode: options?.nextNode ?? null,
+    hasNextSystem: options?.hasNextSystem ?? Boolean(options?.nextNode),
+    requireLookahead: options?.requireLookahead ?? false,
+  });
 }
 
-/** Exercise phrases fill each system. Preserve a minimum note spacing for dense bars on phones. */
+/** Exercise phrases fill each system with uniform equal-width measures. */
 function packStudyBars(bars: readonly TabBar[], width: number) {
-  const systems = packBarsIntoFixedSystems(bars, width, 2, COMPACT_CLEF_WIDTH_PX);
-  return systems.map(system => {
-    const natural = system.barWidths.reduce((sum, w) => sum + w, 0);
-    const target = Math.max(width - COMPACT_CLEF_WIDTH_PX, Math.ceil(natural * 0.6));
-    const barWidths = system.barWidths.map(w => Math.floor(w * target / natural));
-    return {
-      ...system,
-      barWidths,
-      gridTemplateColumns: barWidths.map(w => w + 'px').join(' '),
-      hasArticulations: system.hasArticulations || system.bars.some(bar => bar.columns.some(col => col.pickStroke)),
-    };
-  });
+  const systems = packBarsIntoFixedSystems(bars, width, 1.6, COMPACT_CLEF_WIDTH_PX);
+  return systems.map((system) => ({
+    ...system,
+    hasArticulations:
+      system.hasArticulations || system.bars.some((bar) => bar.columns.some((col) => col.pickStroke)),
+  }));
 }
 
 interface CachedBarBox {
@@ -621,6 +602,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   const virtualLayoutRef = useRef<VirtualSystemLayout | null>(virtualLayout);
   const shouldVirtualizeRef = useRef(shouldVirtualize);
   const barToSystemIdxRef = useRef(barToSystemIdx);
+  const systemCountRef = useRef(systems.length);
   const isPlayingRef = useRef(isPlaying);
   const lastPlayPosRef = useRef<{ bar: number; step: number } | null>(playCursor);
   const prevCursorLocRef = useRef(`${cursor.barIndex}:${cursor.stepInBar}`);
@@ -643,7 +625,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     virtualLayoutRef.current = virtualLayout;
     shouldVirtualizeRef.current = shouldVirtualize;
     barToSystemIdxRef.current = barToSystemIdx;
-  }, [renderStart, renderEnd, virtualLayout, shouldVirtualize, barToSystemIdx]);
+    systemCountRef.current = systems.length;
+  }, [renderStart, renderEnd, virtualLayout, shouldVirtualize, barToSystemIdx, systems.length]);
 
   useEffect(() => {
     isPlayingRef.current = isPlaying;
@@ -946,7 +929,11 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     }
     // 'auto' inherits smooth scrolling from html. Intermediate scroll events can
     // move the virtual window away from the newly mounted jump target.
-    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current, 'instant');
+    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current, 'instant', {
+      nextNode: systemRefs.current.get(pending.sysIdx + 1) ?? null,
+      hasNextSystem: pending.sysIdx < systemCountRef.current - 1,
+      requireLookahead: pending.type === 'play',
+    });
   }, [renderStart, renderEnd, cursorSystemIdx]);
 
   // Imperative zero-React-render playback cursor highlighting (stable across scroll window shifts)
@@ -997,18 +984,24 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       }
 
       let nodeToScroll: HTMLDivElement | null = null;
+      let scrollTargetSysIdx = -1;
       if (activePlaying && nextSysIdx >= 0 && nextSysIdx !== lastScrolledSysRef.current) {
         lastScrolledSysRef.current = nextSysIdx;
         const node = systemRefs.current.get(nextSysIdx);
         if (node) {
           nodeToScroll = node;
+          scrollTargetSysIdx = nextSysIdx;
         }
       }
 
       applyPlayHighlight(pos);
 
       if (nodeToScroll) {
-        scrollSystemNodeIntoViewIfNeeded(nodeToScroll, surface, 'instant');
+        scrollSystemNodeIntoViewIfNeeded(nodeToScroll, surface, 'instant', {
+          nextNode: systemRefs.current.get(scrollTargetSysIdx + 1) ?? null,
+          hasNextSystem: scrollTargetSysIdx < systemCountRef.current - 1,
+          requireLookahead: true,
+        });
       }
     });
 
@@ -1028,7 +1021,11 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     lastScrolledSysRef.current = activePlaySystemIdx;
     const node = systemRefs.current.get(activePlaySystemIdx);
     if (!node) return;
-    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current, 'instant');
+    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current, 'instant', {
+      nextNode: systemRefs.current.get(activePlaySystemIdx + 1) ?? null,
+      hasNextSystem: activePlaySystemIdx < systemCountRef.current - 1,
+      requireLookahead: true,
+    });
   }, [subscribePlayCursor, activePlaySystemIdx]);
 
   const activeCellId = !selection

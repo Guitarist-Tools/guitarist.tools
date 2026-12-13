@@ -278,4 +278,162 @@ test.describe('Tab Editor smooth virtualized scrolling & loop stability', () => 
     expect(errors.consoleErrors).toEqual([]);
     expect(errors.pageErrors).toEqual([]);
   });
+
+  test('renders equal measure widths regardless of note count and previews next system during playback on mobile', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    const errors = attachErrorWatchers(page);
+    await stubExternalNetwork(page);
+    await seedTrooperStyleTab(page);
+
+    await gotoAppRoute(page, `#/tabs?tab=${LONG_TAB_ID}`);
+    await expect(page.locator('[data-system-index="0"]')).toBeVisible({ timeout: 10_000 });
+
+    // Scroll down into the Trooper trill/verse boundary (bars 21–26: mixed 16-step trills & 8-step bars)
+    for (let y = 600; y <= 5000; y += 500) {
+      await page.evaluate((scrollY) => window.scrollTo({ top: scrollY, behavior: 'instant' }), y);
+      await page.waitForTimeout(60);
+      if ((await page.locator('[data-bar-idx="23"]').count()) > 0) break;
+    }
+
+    const bar24 = page.locator('[data-bar-idx="23"]');
+    await expect(bar24).toBeVisible({ timeout: 5_000 });
+
+    // Verify mounted bars include BOTH 16-step trill bars and 8-step bars and ALL share identical width
+    const barMetrics = await page.evaluate(() => {
+      const bars = Array.from(document.querySelectorAll<HTMLElement>('[data-bar-staff="true"]'));
+      return bars.map((el) => ({
+        width: Math.round(el.getBoundingClientRect().width),
+        steps: el.querySelectorAll('[data-play-lane]').length,
+      }));
+    });
+    expect(barMetrics.length).toBeGreaterThanOrEqual(4);
+    expect(barMetrics.some((b) => b.steps === 16)).toBe(true);
+    expect(barMetrics.some((b) => b.steps === 8)).toBe(true);
+    const widths = barMetrics.map((b) => b.width);
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+
+    // Unconditionally select bar 24, seek playhead there, push it to the bottom edge so bar 25 is
+    // cut off below viewport, and press Play -> lookahead scroll MUST reveal bar 25 inside viewport!
+    await bar24.locator('button').first().click();
+    await page.keyboard.press('Enter');
+    await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('[data-bar-idx="23"]');
+      if (el) {
+        const r = el.getBoundingClientRect();
+        window.scrollTo({ top: Math.max(0, window.scrollY + r.bottom - 720), behavior: 'instant' });
+      }
+    });
+    await page.waitForTimeout(100);
+    await page.getByRole('button', { name: /^Play/i }).first().click();
+    await page.waitForTimeout(200);
+
+    const visibility = await page.evaluate(() => {
+      const cur = document.querySelector<HTMLElement>('[data-bar-idx="23"]');
+      const next = document.querySelector<HTMLElement>('[data-bar-idx="24"]');
+      const nav = document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]');
+      const bottomEdge = nav ? nav.getBoundingClientRect().top : window.innerHeight;
+      return {
+        curTop: cur?.getBoundingClientRect().top ?? -1,
+        curBottom: cur?.getBoundingClientRect().bottom ?? -1,
+        nextTop: next?.getBoundingClientRect().top ?? -1,
+        nextBottom: next?.getBoundingClientRect().bottom ?? -1,
+        bottomEdge,
+      };
+    });
+    expect(visibility.curTop).toBeGreaterThan(80);
+    expect(visibility.nextBottom).toBeGreaterThan(0);
+    expect(visibility.nextBottom).toBeLessThanOrEqual(visibility.bottomEdge);
+    await page.getByRole('button', { name: /Pause|Stop/i }).first().click();
+
+    expect(errors.consoleErrors).toEqual([]);
+    expect(errors.pageErrors).toEqual([]);
+    await context.close();
+  });
+
+  test('renders full-width equal-measure TabPlayer in SessionPage without an empty middle column on desktop', async ({
+    page,
+  }) => {
+    const errors = attachErrorWatchers(page);
+    await stubExternalNetwork(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const asciiStanza = [
+      'e|---------7-----------|-----------------|---------7-----------|-----------------|',
+      'B|---8-7h8p7h8-8-7h8p7h8|-8-------8------|---8-7h8p7h8-8-7h8p7h8|-8-------7-------|',
+      'G|-(9)-----------------|---9-9-7---7-9---|-(9)-----------------|---9-9-7-5-7-9---|',
+      'D|---------------------|-----------------|---------------------|-------5-5-5-7---|',
+      'A|---------------------|-----------------|---------------------|-----------------|',
+      'E|---------------------|-----------------|---------------------|-----------------|',
+    ].join('\n');
+    const asciiTab = Array.from({ length: 4 }, () => asciiStanza).join('\n\n');
+
+    await page.addInitScript((tabAscii: string) => {
+      window.localStorage.setItem(
+        'guitarist_tools_v2_data',
+        JSON.stringify({
+          version: 2,
+          sessions: [],
+          bpmLogs: [],
+          practiceActivities: [],
+          customWorkouts: [
+            {
+              id: 'w-session-fullwidth-tab',
+              name: 'Full-Width Tab Exercise',
+              description: 'Regression test for full-width session TabPlayer layout',
+              blocks: [
+                {
+                  id: 'blk-fw-1',
+                  exerciseId: 'ex-fw-1',
+                  title: 'The Trooper Riff',
+                  subtitle: '',
+                  category: 'rhythm',
+                  mode: 'timer',
+                  durationMin: 5,
+                  defaultBpm: 163,
+                  subdivision: 1,
+                  beatsPerBar: 4,
+                  cues: [],
+                  tab: tabAscii,
+                },
+              ],
+            },
+          ],
+        }),
+      );
+    }, asciiTab);
+
+    await gotoAppRoute(page, '#/session/w-session-fullwidth-tab');
+    const viewport = page.locator('[data-tab-scroll-viewport="true"]');
+    await expect(viewport).toBeVisible({ timeout: 10_000 });
+
+    const layout = await page.evaluate(() => {
+      const main = document.querySelector<HTMLElement>('#main-content');
+      const vp = document.querySelector<HTMLElement>('[data-tab-scroll-viewport="true"]');
+      const systems = Array.from(document.querySelectorAll<HTMLElement>('[data-tab-scroll-viewport="true"] [data-system-idx]'));
+      const firstRowBars = systems[0]
+        ? Array.from(systems[0].querySelectorAll<HTMLElement>('[data-measure-bar]')).map((el) =>
+            Math.round(el.getBoundingClientRect().width),
+          )
+        : [];
+      return {
+        mainWidth: main?.getBoundingClientRect().width ?? 0,
+        vpWidth: vp?.getBoundingClientRect().width ?? 0,
+        firstRowBars,
+      };
+    });
+
+    // TabPlayer spans full desktop content width (not squeezed into a 50% right column)
+    expect(layout.vpWidth).toBeGreaterThan(layout.mainWidth * 0.75);
+    expect(layout.firstRowBars.length).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...layout.firstRowBars) - Math.min(...layout.firstRowBars)).toBeLessThanOrEqual(1);
+    expect(errors.consoleErrors).toEqual([]);
+    expect(errors.pageErrors).toEqual([]);
+  });
 });

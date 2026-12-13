@@ -266,7 +266,7 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
         accept={next => { update({tab:next}); setView('tab'); }}/>
     </div>
     <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
-      {view === 'tab' && <CompactTab tab={tab} bar={cursor.bar} step={cursor.step} onSelect={bar => jump(bar)}/>}
+      {view === 'tab' && <CompactTab tab={tab} bar={cursor.bar} step={cursor.step} isPlaying={playing} onSelect={bar => jump(bar)}/>}
       {view === 'notation' && <Notation tab={tab} barIndex={cursor.bar} step={cursor.step} onSeek={jump} label={t('transcription.notation')}/>}
       {view === 'edit' && <ScoreEditor key={passage.id} tab={tab} anchors={passage.anchors}
         update={(tab, anchors = passage.anchors) => update({tab, anchors})}/>}

@@ -1,0 +1,181 @@
+export interface LookaheadScrollInput {
+  /** Top edge of the unobstructed visible reading viewport (px). */
+  readonly viewportTop: number;
+  /** Bottom edge of the unobstructed visible reading viewport (px). */
+  readonly viewportBottom: number;
+  /** Top edge of the active/playing system row (same coordinate space). */
+  readonly activeTop: number;
+  /** Bottom edge of the active/playing system row (same coordinate space). */
+  readonly activeBottom: number;
+  /** Bottom edge of the next system row if mounted, or `null` if unknown/none. */
+  readonly nextBottom: number | null;
+  /** True when another system row exists after the active system row. */
+  readonly hasNextSystem: boolean;
+  /** Current scroll offset (`scroller.scrollTop` or `window.scrollY`). */
+  readonly currentScrollTop: number;
+  /** When true (playback follow), ensures the next system row is also visible below active. */
+  readonly requireLookahead: boolean;
+  /** Estimated gap between consecutive systems when `nextBottom` is unavailable. */
+  readonly estimatedGapPx?: number;
+}
+
+const ALIGN_TOLERANCE_PX = 12;
+
+/**
+ * Computes the target vertical scroll offset needed so the active tab system is unobstructed
+ * and—during playback (`requireLookahead = true`)—the upcoming system after it is also visible
+ * for reading ahead. Returns `null` when the viewport already satisfies visibility + lookahead.
+ */
+export function computeLookaheadScrollTop(input: LookaheadScrollInput): number | null {
+  const {
+    viewportTop,
+    viewportBottom,
+    activeTop,
+    activeBottom,
+    nextBottom,
+    hasNextSystem,
+    currentScrollTop,
+    requireLookahead,
+    estimatedGapPx = 8,
+  } = input;
+
+  const availableHeight = Math.max(1, viewportBottom - viewportTop);
+  const activeHeight = Math.max(1, activeBottom - activeTop);
+
+  // Active system clipped above the reading area -> bring cleanly to top of reading area.
+  if (activeTop < viewportTop - 1) {
+    return Math.max(0, currentScrollTop + (activeTop - viewportTop));
+  }
+
+  // Active system itself clipped below the reading area -> bring cleanly to top of reading area.
+  if (activeBottom > viewportBottom + 1) {
+    return Math.max(0, currentScrollTop + (activeTop - viewportTop));
+  }
+
+  // During playback, keep the upcoming system visible below the active system so the player
+  // can always read ahead before the cursor advances to the next line.
+  if (requireLookahead && hasNextSystem) {
+    const rawNextBottom = nextBottom ?? activeBottom + activeHeight + estimatedGapPx;
+    const desiredBottom =
+      rawNextBottom - activeTop <= availableHeight
+        ? rawNextBottom
+        : Math.min(rawNextBottom, activeBottom + Math.max(48, Math.floor(availableHeight * 0.4)));
+
+    if (desiredBottom > viewportBottom + 1 && activeTop > viewportTop + ALIGN_TOLERANCE_PX) {
+      return Math.max(0, currentScrollTop + (activeTop - viewportTop));
+    }
+  }
+
+  return null;
+}
+
+export interface WindowClearance {
+  readonly topClearance: number;
+  readonly bottomEdge: number;
+}
+
+/**
+ * Measures the unobstructed vertical reading band on `window` below any sticky tab toolbar
+ * and above any fixed mobile bottom navigation bar.
+ */
+export function measureWindowTabReadingBand(surface: HTMLElement | null): WindowClearance {
+  const vh = (typeof window !== 'undefined' ? window.innerHeight : 720) || 720;
+  const stickyParent = surface?.parentElement;
+  const stickyToolbar =
+    (stickyParent && typeof stickyParent.querySelector === 'function'
+      ? stickyParent.querySelector<HTMLElement>(
+          '[data-mobile-tab-toolbar="true"] [role="toolbar"], [role="toolbar"]',
+        )
+      : null) ??
+    (typeof document !== 'undefined' && typeof document.querySelector === 'function'
+      ? document.querySelector<HTMLElement>('[data-tab-player-controls="true"]')
+      : null);
+  const stickyRect = stickyToolbar?.getBoundingClientRect();
+  const stickyBottom = stickyRect && stickyRect.height > 0 && stickyRect.bottom > 0 ? stickyRect.bottom : 0;
+  const topClearance =
+    stickyBottom > 0 ? Math.min(Math.ceil(stickyBottom) + 12, Math.floor(vh * 0.45)) : 110;
+
+  const mobileNav =
+    typeof document !== 'undefined' && typeof document.querySelector === 'function'
+      ? document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]')
+      : null;
+  const navRect = mobileNav?.getBoundingClientRect();
+  const bottomEdge =
+    navRect && navRect.height > 0 && navRect.top > vh * 0.5 ? navRect.top - 16 : vh - 16;
+
+  return { topClearance, bottomEdge };
+}
+
+export interface ScrollSystemLookaheadOptions {
+  readonly nextNode?: HTMLElement | null;
+  readonly hasNextSystem?: boolean;
+  readonly requireLookahead?: boolean;
+  readonly behavior?: ScrollBehavior;
+  readonly scroller?: HTMLElement | null;
+}
+
+/**
+ * Scrolls either an inner vertical scroll container or `window` so `node` is unobstructed and
+ * (when `requireLookahead` is true) the next tab system below it is visible to read ahead.
+ */
+export function scrollTabSystemWithLookahead(
+  node: HTMLElement,
+  surface: HTMLElement | null,
+  options: ScrollSystemLookaheadOptions = {},
+): void {
+  const {
+    nextNode = null,
+    hasNextSystem = Boolean(nextNode),
+    requireLookahead = true,
+    behavior = 'instant',
+    scroller = null,
+  } = options;
+
+  const rect = node.getBoundingClientRect();
+  const nextRect = nextNode ? nextNode.getBoundingClientRect() : null;
+  const nextBottom =
+    nextRect && nextRect.height > 0 && nextRect.bottom > rect.bottom ? nextRect.bottom : null;
+
+  if (scroller && scroller.scrollHeight > scroller.clientHeight + 1) {
+    const sRect = scroller.getBoundingClientRect();
+    const targetTop = computeLookaheadScrollTop({
+      viewportTop: sRect.top + 8,
+      viewportBottom: sRect.bottom - 12,
+      activeTop: rect.top,
+      activeBottom: rect.bottom,
+      nextBottom,
+      hasNextSystem,
+      currentScrollTop: scroller.scrollTop,
+      requireLookahead,
+    });
+    if (targetTop !== null && Math.abs(targetTop - scroller.scrollTop) >= 2) {
+      if (typeof scroller.scrollTo === 'function') {
+        scroller.scrollTo({ top: targetTop, behavior });
+      } else {
+        scroller.scrollTop = targetTop;
+      }
+    }
+    return;
+  }
+
+  const { topClearance, bottomEdge } = measureWindowTabReadingBand(surface);
+  const currentScrollY = typeof window !== 'undefined' ? (window.scrollY ?? 0) : 0;
+  const targetScrollY = computeLookaheadScrollTop({
+    viewportTop: topClearance,
+    viewportBottom: bottomEdge,
+    activeTop: rect.top,
+    activeBottom: rect.bottom,
+    nextBottom,
+    hasNextSystem,
+    currentScrollTop: currentScrollY,
+    requireLookahead,
+  });
+
+  if (targetScrollY !== null && Math.abs(targetScrollY - currentScrollY) >= 2) {
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: targetScrollY, behavior });
+    } else if (typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ behavior, block: requireLookahead ? 'start' : 'nearest' });
+    }
+  }
+}

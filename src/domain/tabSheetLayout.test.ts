@@ -62,17 +62,41 @@ describe('tabSheetLayout', () => {
     expect(resolveColumnIndexFromRatio(geom.normalizedEdges, 0.999)).toBe(15);
   });
 
-  it('packs more measures per line and expands full rows edge-to-edge as the container widens', () => {
+  it('gives every measure the exact same width regardless of note count or density', () => {
+    const mixedBars = [
+      makeBar(0, 16, Array.from({ length: 16 }, (_, i) => i), 12), // dense 16th-note bar
+      makeBar(1, 8, [0, 4], 7), // sparse 8th-note bar
+      makeBar(2, 16, [], 0), // completely empty bar
+      makeBar(3, 8, [0, 2, 4, 6], 9), // medium bar
+      makeBar(4, 16, [0, 4, 5, 6, 7, 12, 13, 14, 15], 8), // Trooper-style trill bar
+      makeBar(5, 8, [0], 5), // single-note bar
+      makeBar(6, 8, [0, 2, 4, 6], 7), // partial final row bar
+    ];
+
+    for (const containerWidth of [360, 700, 1040, 1400]) {
+      const systems = packBarsIntoFixedSystems(mixedBars, containerWidth);
+      const allWidths = systems.flatMap((s) => s.barWidths);
+      expect(allWidths).toHaveLength(mixedBars.length);
+      const uniqueWidths = new Set(allWidths);
+      expect(uniqueWidths.size).toBe(1);
+    }
+  });
+
+  it('packs more equal-width measures per line as the container widens without overflowing', () => {
     const bars = Array.from({ length: 14 }, (_, i) => makeBar(i, 16, [0, 2, 3, 4, 5], 12));
 
+    const phone = packBarsIntoFixedSystems(bars, 360);
     const narrow = packBarsIntoFixedSystems(bars, 700);
     const wide = packBarsIntoFixedSystems(bars, 1400);
 
+    expect(phone[0]!.bars.length).toBe(1);
+    expect(narrow[0]!.bars.length).toBeGreaterThan(phone[0]!.bars.length);
     expect(wide[0]!.bars.length).toBeGreaterThan(narrow[0]!.bars.length);
     expect(wide[0]!.bars.length).toBeGreaterThanOrEqual(6);
 
     const wideRowSum = wide[0]!.barWidths.reduce((acc, w) => acc + w, 0);
-    expect(wideRowSum + COMPACT_CLEF_WIDTH_PX).toBe(1400);
+    expect(wideRowSum + COMPACT_CLEF_WIDTH_PX).toBeLessThanOrEqual(1400);
+    expect(wideRowSum + COMPACT_CLEF_WIDTH_PX).toBeGreaterThanOrEqual(1400 - wide[0]!.bars.length);
     expect(wide[0]!.gridTemplateColumns).not.toContain('fr');
   });
 
@@ -81,8 +105,9 @@ describe('tabSheetLayout', () => {
     const systems = packBarsIntoFixedSystems(bars, 1400);
 
     expect(systems).toHaveLength(1);
+    expect(systems[0]!.barWidths[0]).toBe(systems[0]!.barWidths[1]);
     const totalUsed = systems[0]!.barWidths.reduce((acc, w) => acc + w, 0);
-    expect(totalUsed).toBeLessThan(400);
+    expect(totalUsed).toBeLessThan(500);
   });
 
   it('keeps trailing empty space compact after the last note when a bar is already filled in duration', () => {

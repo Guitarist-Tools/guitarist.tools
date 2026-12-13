@@ -153,6 +153,22 @@ function pinMaterials(data: PracticeData, study: Study, fields: Fields, refs: un
   }
 }
 
+/** Follow module changes, leaving manual display choices alone on unrelated edits. */
+function updatedViews(base: Study, study: Study): Study['views'] {
+  const defaults = (source: Study) => moduleKinds.flatMap(kind => {
+    const view = moduleViews[kind];
+    return view && source[kind] ? [view] : [];
+  });
+  const before = defaults(base);
+  const after = defaults(study);
+  if (before.length && !after.length) return [];
+  const views = base.views.filter(view => !before.includes(view) || after.includes(view));
+  for (const view of after) {
+    if (!before.includes(view) && !views.includes(view)) views.push(view);
+  }
+  return views;
+}
+
 async function draft(
   context: ToolContext, args: Fields, exercise: boolean, id: string, prior?: Draft,
 ): Promise<Draft> {
@@ -182,9 +198,13 @@ async function draft(
   assertArgumentKeys(fields, [...Object.keys(defaults), 'icon', ...kinds]);
   if (fields.icon === null) fields.icon = undefined;
   if (fields.kind !== undefined && fields.kind !== 'study') throw new McpToolError('An exercise must have kind "study".');
-  for (const kind of kinds) {
+  const inline = kinds.filter(kind => fields[kind] !== undefined);
+  if (args.materials !== undefined) pinMaterials(context.data, base, fields, args.materials);
+  // Inline modules without titles inherit the exercise name, including an imported TAB's name.
+  if (!prior && (tab || fields.tab)) fields.title ??= (tab ?? fields.tab as TabMaterial).title;
+  for (const kind of inline) {
     if (fields[kind] === null) fields[kind] = undefined;
-    else if (fields[kind] !== undefined) {
+    else {
       const patch = object(fields[kind], kind);
       if (patch.kind && patch.kind !== kind) throw new McpToolError(`Expected ${kind} material.`);
       // A validated draft may be submitted verbatim. Retain an unchanged pinned revision.
@@ -201,13 +221,10 @@ async function draft(
     if (fields.tab !== undefined) throw new McpToolError('Supply tabSource or definition.tab.');
     fields.tab = tab;
   }
-  if (args.materials !== undefined) pinMaterials(context.data, base, fields, args.materials);
   if (fields.tab && !base.tab) {
     const imported = fields.tab as TabMaterial;
-    if (!prior) fields.title ??= imported.title;
     fields.tuning ??= imported.tuning;
     fields.bpm ??= Math.max(20, Math.min(imported.bpm, 400));
-    fields.views ??= ['tab'];
   }
   if (fields.harmony && !base.harmony && !base.tab) fields.tuning ??= (fields.harmony as Study['harmony'])?.sequence.tuning;
   if (fields.tuning && !fields.strings && !base.tab) {
@@ -218,12 +235,7 @@ async function draft(
     fields.click ??= !!fields.metronome;
   }
   const study = { ...base, ...fields, id, revision: base.revision };
-  if (!fields.views && !base.views.length) {
-    study.views = [...new Set(moduleKinds.flatMap(kind => {
-      const view = moduleViews[kind];
-      return view && study[kind] ? [view] : [];
-    }))];
-  }
+  if (fields.views === undefined) study.views = updatedViews(base, study);
   if (!validateStudy(study)) throw new McpToolError('Invalid exercise. Check title, tuning, meters, durations, display and playback fields.');
   return study;
 }

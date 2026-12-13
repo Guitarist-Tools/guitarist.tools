@@ -31,23 +31,35 @@ export function useStickyStuckState(stickyHostRef: RefObject<HTMLElement | null>
     if (supportsScrollState) return;
 
     const root = getScrollParent(host.parentElement);
-    const topOffset = parseFloat(getComputedStyle(host).top) || 0;
+    let observer: IntersectionObserver | null = null;
+    let activeOffset = Number.NaN;
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry) return;
-        const rootTop = entry.rootBounds?.top ?? 0;
-        setIsStuck(entry.intersectionRatio < 1 && entry.boundingClientRect.top <= rootTop + topOffset + 1);
-      },
-      {
-        root,
-        threshold: [1],
-        rootMargin: `-${topOffset + 1}px 0px 0px 0px`,
-      },
-    );
+    const observeWithCurrentOffset = () => {
+      const topOffset = Math.max(0, Math.round(parseFloat(getComputedStyle(host).top) || 0));
+      if (observer && topOffset === activeOffset) return;
+      observer?.disconnect();
+      activeOffset = topOffset;
+      observer = new IntersectionObserver(
+        ([entry]) => {
+          if (!entry) return;
+          const rootTop = entry.rootBounds?.top ?? 0;
+          setIsStuck(entry.intersectionRatio < 1 && entry.boundingClientRect.top <= rootTop + topOffset + 1);
+        },
+        {
+          root,
+          threshold: [1],
+          rootMargin: `-${topOffset + 1}px 0px 0px 0px`,
+        },
+      );
+      observer.observe(host);
+    };
 
-    observer.observe(host);
-    return () => observer.disconnect();
+    observeWithCurrentOffset();
+    window.addEventListener('resize', observeWithCurrentOffset, { passive: true });
+    return () => {
+      window.removeEventListener('resize', observeWithCurrentOffset);
+      observer?.disconnect();
+    };
   }, [stickyHostRef]);
 
   return isStuck;

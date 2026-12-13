@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
+import { useStickyStuckState } from '../../utils/useStickyStuckState';
 import type { TabBuilderToolbarProps } from './TabBuilderToolbar';
 import {
   MobileTabEditPanel,
@@ -27,6 +28,8 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
   const [openTab, setOpenTab] = useState<MobileDrawerTab | null>(null);
   const tabsBaseId = useId();
   const speedSliderId = useId();
+  const stickyHostRef = useRef<HTMLDivElement | null>(null);
+  const isStuck = useStickyStuckState(stickyHostRef);
   const tabRefs = useRef<Partial<Record<MobileDrawerTab, HTMLButtonElement | null>>>({});
   const speedBtnRef = useRef<HTMLButtonElement | null>(null);
   const controlsBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -68,13 +71,18 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
   };
 
   return (
-    <div className={styles.mobileToolbarHost}>
-      <div
-        role="toolbar"
-        aria-label="Tab builder controls"
-        aria-controls={props.canvasId}
-        className={styles.mobileEssentialRow}
-      >
+    <div
+      ref={stickyHostRef}
+      data-mobile-tab-toolbar="true"
+      className={`${styles.mobileToolbarHost} ${isStuck ? styles.mobileToolbarHostStuck : ''}`}
+    >
+      <div className={styles.mobileToolbarSurface}>
+        <div
+          role="toolbar"
+          aria-label="Tab builder controls"
+          aria-controls={props.canvasId}
+          className={styles.mobileEssentialRow}
+        >
         <button
           type="button"
           className={`${styles.tbBtn} ${styles.tbBtnPrimary} ${styles.mobilePlayBtn}`}
@@ -199,24 +207,25 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
         </div>
       )}
 
-      {props.matchEnabled && (
-        <div className={styles.toolbarStatusRow}>
-          <div className={styles.matchStatusGroup} role="status" aria-live="polite">
-            <span
-              className={`${styles.matchPill} ${props.matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}
-            >
-              {props.matchNoteLabel
-                ? t('tabStrip.noteLabel', { note: props.matchNoteLabel })
-                : t('common.listening')}
-            </span>
-            <span
-              className={`${styles.matchPill} ${props.matchTotalCount > 0 && props.matchAccuracyPct >= 80 ? styles.matchPillSuccess : styles.matchPillAccent} mono-tabular`}
-            >
-              {props.matchAccuracyPct}% ({props.matchHitCount}/{props.matchTotalCount})
-            </span>
+        {props.matchEnabled && (
+          <div className={styles.toolbarStatusRow}>
+            <div className={styles.matchStatusGroup} role="status" aria-live="polite">
+              <span
+                className={`${styles.matchPill} ${props.matchNoteLabel ? styles.matchPillNote : ''} mono-tabular`}
+              >
+                {props.matchNoteLabel
+                  ? t('tabStrip.noteLabel', { note: props.matchNoteLabel })
+                  : t('common.listening')}
+              </span>
+              <span
+                className={`${styles.matchPill} ${props.matchTotalCount > 0 && props.matchAccuracyPct >= 80 ? styles.matchPillSuccess : styles.matchPillAccent} mono-tabular`}
+              >
+                {props.matchAccuracyPct}% ({props.matchHitCount}/{props.matchTotalCount})
+              </span>
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

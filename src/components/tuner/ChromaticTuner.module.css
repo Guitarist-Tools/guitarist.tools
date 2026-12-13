@@ -13,6 +13,10 @@
     gap: var(--space-3);
   }
 
+  .headerMeta {
+    min-inline-size: 0;
+  }
+
   .title {
     font-size: var(--text-xl);
   }
@@ -27,8 +31,28 @@
   .connControls {
     display: flex;
     flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--space-2);
+    flex-shrink: 0;
+  }
+
+  .monitorControl > button {
+    block-size: 100%;
+  }
+
+  .powerBtn {
+    min-inline-size: 9.25rem;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  .inputControls {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+    padding-block-start: var(--space-2);
+    border-block-start: 1px solid var(--border-subtle);
   }
 
   .deviceSelect {
@@ -37,7 +61,8 @@
     border-radius: var(--control-radius);
     padding-inline: 0.6rem 1.9rem;
     font-size: var(--text-xs);
-    max-inline-size: 14rem;
+    min-inline-size: 0;
+    max-inline-size: 16rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -145,14 +170,16 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: var(--space-1);
-    min-block-size: 2.75rem;
+    min-block-size: 3.6rem;
     text-align: center;
   }
 
   .statusLabel {
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
+    line-height: 1.3;
   }
 
   .centsDetail {
@@ -215,12 +242,40 @@
     }
 
     .connControls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: stretch;
+      inline-size: 100%;
+      gap: var(--space-2);
+    }
+
+    .monitorControl,
+    .powerBtn {
+      flex: 1 0 auto;
+      max-inline-size: 100%;
+      min-inline-size: 0;
+    }
+
+    .monitorControl > button {
       inline-size: 100%;
     }
 
-    .connControls > button {
-      flex: 1;
+    .monitorControl > button,
+    .powerBtn {
+      block-size: 100%;
       justify-content: center;
+      white-space: normal;
+      text-align: center;
+    }
+
+    .inputControls {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .deviceSelect {
+      inline-size: 100%;
+      max-inline-size: 100%;
     }
 
     .stringsGrid {
@@ -250,7 +305,7 @@
     }
 
     .statusRow {
-      min-block-size: 2rem;
+      min-block-size: 3.6rem;
     }
 
     .stringsGrid {

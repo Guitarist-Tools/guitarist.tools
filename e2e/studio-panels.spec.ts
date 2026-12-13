@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { installDesktopHarness } from './desktop-harness';
 import { gotoAppRoute, stubExternalNetwork } from './helpers';
 
 declare global {
@@ -130,5 +131,82 @@ test('Metronome and Tuner cards match heights side by side and stacked', async (
     expect(tuner!.height).toBeCloseTo(metronome!.height, 1);
     if (width === 1440) expect(tuner!.top).toBeCloseTo(metronome!.top, 1);
     else expect(tuner!.top).toBeGreaterThan(metronome!.bottom);
+  }
+});
+
+test('native mobile and desktop tuner keep Monitor + Stop Tuner intact without a volume slider or jump on start', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await installDesktopHarness(page, {
+    audioDevices: {
+      driverBackend: 'CoreAudio',
+      inputs: [
+        { name: 'iRig USB (1ch · In/Out)', channels: 1, isDefault: true, isAudioInterface: true, isFractal: false },
+        { name: 'iPhone Microphone', channels: 1, isDefault: false, isAudioInterface: false, isFractal: false },
+      ],
+      outputs: [
+        { name: 'iRig USB (1ch · In/Out)', channels: 2, isDefault: true, isAudioInterface: true, isFractal: false },
+      ],
+      recommendedInput: 'iRig USB (1ch · In/Out)',
+      recommendedOutput: 'iRig USB (1ch · In/Out)',
+    },
+  });
+
+  for (const viewport of [
+    { width: 1440, height: 900, expectSideBySide: true },
+    { width: 390, height: 844, expectSideBySide: true },
+    { width: 360, height: 800, expectSideBySide: false },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await gotoAppRoute(page, '#/tools?tool=tuner');
+
+    const tunerCard = page.locator('#studio-tuner');
+    const monitorBtn = tunerCard.getByRole('button', { name: /Monitor/i });
+    const startBtn = tunerCard.getByRole('button', { name: 'Start Tuner' });
+    await expect(monitorBtn).toBeVisible();
+    await expect(startBtn).toBeVisible();
+
+    // Toggle Monitor On before starting — no volume slider may appear
+    if ((await monitorBtn.getAttribute('aria-pressed')) !== 'true') {
+      await monitorBtn.click();
+    }
+    await expect(monitorBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(tunerCard.locator('input[type="range"]')).toHaveCount(0);
+
+    const stringBefore = await tunerCard.getByRole('button', { name: /E\s*6th/i }).boundingBox();
+    expect(stringBefore).not.toBeNull();
+
+    await startBtn.click();
+    const stopBtn = tunerCard.getByRole('button', { name: 'Stop Tuner' });
+    await expect(stopBtn).toBeVisible();
+    await expect(tunerCard.getByLabel('Audio input device')).toBeVisible();
+    await expect(tunerCard.locator('input[type="range"]')).toHaveCount(0);
+
+    // Neither Monitor On nor Stop Tuner may overflow its own bounds or overlap the other
+    for (const btn of [monitorBtn, stopBtn]) {
+      const metrics = await btn.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+    }
+    const monBox = await monitorBtn.boundingBox();
+    const stopBox = await stopBtn.boundingBox();
+    expect(monBox).not.toBeNull();
+    expect(stopBox).not.toBeNull();
+    const sameRow = Math.abs(monBox!.y - stopBox!.y) < 10;
+    if (viewport.expectSideBySide) {
+      expect(sameRow).toBe(true);
+    }
+    if (sameRow) {
+      expect(monBox!.x + monBox!.width).toBeLessThanOrEqual(stopBox!.x + 1);
+    }
+
+    // Starting the tuner (with Monitor On + discovered devices) must not shift the string pills vertically
+    const stringAfter = await tunerCard.getByRole('button', { name: /E\s*6th/i }).boundingBox();
+    expect(stringAfter).not.toBeNull();
+    expect(Math.abs(stringAfter!.y - stringBefore!.y)).toBeLessThanOrEqual(1);
+
+    await stopBtn.click();
+    await expect(tunerCard.getByRole('button', { name: 'Start Tuner' })).toBeVisible();
   }
 });

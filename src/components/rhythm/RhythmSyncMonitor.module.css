@@ -348,6 +348,20 @@
     gap: var(--space-3);
   }
 
+  .telemetryHeadCopy {
+    min-inline-size: 0;
+    flex: 1;
+  }
+
+  .telemetryLiveHint,
+  .telemetryIdleHint {
+    margin-block-start: var(--space-1);
+  }
+
+  .telemetryResetBtn {
+    flex-shrink: 0;
+  }
+
   .legendRow {
     display: flex;
     flex-wrap: wrap;
@@ -534,6 +548,103 @@
 
     .scopeCard {
       padding: var(--space-2) var(--space-3);
+      gap: var(--space-2);
+    }
+
+    .scopeCard .badges {
+      margin-block-end: 0;
+      align-items: center;
+    }
+
+    .scopeHeader {
+      gap: var(--space-1);
+    }
+
+    .telemetryCard {
+      padding: var(--space-2) var(--space-3);
+      gap: var(--space-2);
+    }
+
+    .telemetryHeader {
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .telemetryHeadCopy {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      column-gap: var(--space-2);
+      row-gap: 0.1rem;
+    }
+
+    .telemetryIdleHint {
+      display: none;
+    }
+
+    .telemetryLiveHint {
+      margin-block-start: 0;
+      font-size: var(--text-2xs);
+      line-height: 1.25;
+    }
+
+    .biasBarWrap {
+      gap: var(--space-1);
+    }
+
+    .biasLabels {
+      gap: var(--space-2);
+      font-size: var(--text-2xs);
+      line-height: 1.2;
+    }
+
+    .biasLabels > span:first-child,
+    .biasLabels > span:last-child {
+      min-inline-size: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .biasLabels > span:nth-child(2) {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+
+    .biasTrack {
+      block-size: 0.5rem;
+    }
+
+    .biasNeedle {
+      inset-block: 1px;
+      inline-size: 6px;
+    }
+
+    .metricsGrid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--space-1);
+    }
+
+    .metricBox {
+      min-inline-size: 0;
+      padding: var(--space-1) 0.3rem;
+      gap: 0.1rem;
+      align-items: center;
+      justify-content: space-between;
+      text-align: center;
+    }
+
+    .metricLabel {
+      font-size: var(--text-2xs);
+      line-height: 1.15;
+      max-inline-size: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .metricVal {
+      font-size: var(--text-sm);
+      line-height: 1.2;
+      white-space: nowrap;
     }
 
     .patternHeader {
@@ -559,6 +670,96 @@
     }
   }
 
+  @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
+    .wrapper {
+      gap: 0.25rem;
+    }
+
+    .patternCard {
+      padding: 0.15rem var(--space-3);
+    }
+
+    .patternHeader {
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .patternCard .badges {
+      display: none;
+    }
+
+    .patternTitle {
+      font-size: var(--text-md);
+    }
+
+    .scopeCard {
+      padding: 0.2rem var(--space-3);
+      gap: 0.2rem;
+    }
+
+    .canvasWrap {
+      contain-intrinsic-size: auto none auto 112px;
+    }
+
+    .canvas {
+      block-size: clamp(6.875rem, 28dvh, 8.25rem);
+    }
+
+    .slotCell {
+      block-size: 1.25rem;
+    }
+
+    .telemetryCard {
+      display: grid;
+      grid-template-columns: minmax(0, auto) minmax(8.5rem, 1fr) auto;
+      align-items: center;
+      column-gap: var(--space-3);
+      row-gap: 0.2rem;
+      padding: 0.15rem var(--space-3);
+    }
+
+    .telemetryHeader {
+      display: contents;
+    }
+
+    .telemetryHeadCopy {
+      grid-column: 1;
+      grid-row: 1;
+    }
+
+    .biasBarWrap {
+      grid-column: 2;
+      grid-row: 1;
+      gap: 0.15rem;
+    }
+
+    .telemetryResetBtn {
+      grid-column: 3;
+      grid-row: 1;
+    }
+
+    .metricsGrid {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      gap: var(--space-1);
+    }
+
+    .metricBox {
+      flex-direction: row;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.2rem 0.5rem;
+      gap: var(--space-2);
+      text-align: start;
+    }
+
+    .metricLabel {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
   @media (pointer: coarse) {
     .nudgeBtn {
       min-inline-size: var(--target-size);
@@ -569,6 +770,10 @@
   @media (max-width: 600px) {
     .stepGrid {
       grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+
+    .slotCell {
+      block-size: 1.85rem;
     }
   }
 }

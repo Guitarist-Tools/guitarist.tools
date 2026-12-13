@@ -84,7 +84,7 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
     let isVisible = true;
     let palette = readCanvasPalette(wrap);
     let cachedW = Math.max(280, Math.round(canvas.clientWidth || wrap.clientWidth || 640));
-    let cachedH = Math.max(180, Math.round(canvas.clientHeight || 200));
+    let cachedH = Math.max(110, Math.round(canvas.clientHeight || 200));
 
     const drawFrame = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -104,8 +104,9 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
 
       const { bg, border, textPrimary, muted, accent, success, warning, danger, info } = palette;
 
-      const padTop = 26;
-      const padBottom = 28;
+      const isCompactCanvas = height < 160;
+      const padTop = isCompactCanvas ? 20 : 26;
+      const padBottom = isCompactCanvas ? 22 : 28;
       const plotTop = padTop;
       const plotBottom = height - padBottom;
       const plotHeight = plotBottom - plotTop;
@@ -324,7 +325,7 @@ export function RhythmSyncCanvas({ pattern, stateRef, isActive = true }: RhythmS
             const entry = entries[0];
             if (!entry) return;
             const nextW = Math.max(280, Math.round(entry.contentRect.width));
-            const nextH = Math.max(180, Math.round(entry.contentRect.height));
+            const nextH = Math.max(110, Math.round(entry.contentRect.height));
             if (nextW !== cachedW || nextH !== cachedH) {
               cachedW = nextW;
               cachedH = nextH;

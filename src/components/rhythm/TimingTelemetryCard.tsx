@@ -17,9 +17,13 @@ export function TimingTelemetryCard({ stats, lastJudgment, onReset }: TimingTele
   return (
     <Card className={styles.telemetryCard}>
       <div className={styles.telemetryHeader}>
-        <div style={{ minInlineSize: 0, flex: 1 }}>
+        <div className={styles.telemetryHeadCopy}>
           <h3 className={styles.cardHeading}>{t('rhythm.telemetryTitle')}</h3>
-          <p className={`${styles.cardHint} mono-tabular`}>
+          <p
+            className={`${styles.cardHint} ${
+              lastJudgment ? styles.telemetryLiveHint : styles.telemetryIdleHint
+            } mono-tabular`}
+          >
             {lastJudgment
               ? `${lastJudgment.deltaMs > 0 ? '+' : ''}${lastJudgment.deltaMs}ms (${
                   lastJudgment.direction === 'on'
@@ -31,7 +35,7 @@ export function TimingTelemetryCard({ stats, lastJudgment, onReset }: TimingTele
               : t('rhythm.telemetryIdle')}
           </p>
         </div>
-        <Button variant="ghost" size="sm" icon="restart_alt" onClick={onReset}>
+        <Button variant="ghost" size="sm" icon="restart_alt" className={styles.telemetryResetBtn} onClick={onReset}>
           {t('bend.resetStats')}
         </Button>
       </div>

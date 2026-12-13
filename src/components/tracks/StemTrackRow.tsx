@@ -1,5 +1,6 @@
 import { memo, type CSSProperties } from 'react';
 import { formatTrackFileSize } from '../../tracks/audioWaveforms';
+import { useI18n } from '../../i18n/useI18n';
 import { getStemVisualMeta } from '../../tracks/mobileMixPresets';
 import { stemAudioUrl } from '../../tracks/tracksApi';
 import type { StemMetadata, TrackMixState } from '../../tracks/types';
@@ -54,7 +55,10 @@ export const StemTrackRow = memo(function StemTrackRow({
   onSeekRatio,
   onWheelNavigate,
 }: StemTrackRowProps) {
-  const accent = getStemVisualMeta(stem).accent;
+  const { t } = useI18n();
+  const visualMeta = getStemVisualMeta(stem);
+  const accent = visualMeta.accent;
+  const stemLabel = visualMeta.fullNameKey ? t(visualMeta.fullNameKey) : stem.label;
   const volumePercent = Math.round(mixState.volume * 100);
   const sliderId = `stem-volume-${jobId}-${stem.id}`;
   const sliderVars = {
@@ -70,8 +74,8 @@ export const StemTrackRow = memo(function StemTrackRow({
         <span className={styles.stemBar} style={{ backgroundColor: accent }} aria-hidden="true" />
         <div className={styles.stemTitles}>
           <div className={styles.stemNameLine}>
-            <span className={styles.stemName}>{stem.label}</span>
-            {stem.is_experimental && <Badge tone="neutral">Stage 2</Badge>}
+            <span className={styles.stemName}>{stemLabel}</span>
+            {stem.is_experimental && <Badge tone="neutral">{t('songs.stage2Badge')}</Badge>}
           </div>
           <span className={`${styles.stemMeta} mono-tabular`}>
             {stem.format.toUpperCase()} &middot; {formatTrackFileSize(stem.size_bytes)}
@@ -84,7 +88,7 @@ export const StemTrackRow = memo(function StemTrackRow({
           type="button"
           className={`${styles.mixBtn} ${mixState.isMuted ? styles.mixBtnMute : ''}`}
           aria-pressed={mixState.isMuted}
-          aria-label={`Mute ${stem.label}`}
+          aria-label={t('songs.muteAria', { label: stemLabel })}
           onClick={() => onToggleMute(stem.id)}
         >
           M
@@ -94,7 +98,7 @@ export const StemTrackRow = memo(function StemTrackRow({
           type="button"
           className={`${styles.mixBtn} ${mixState.isSolo ? styles.mixBtnSolo : ''}`}
           aria-pressed={mixState.isSolo}
-          aria-label={`Solo ${stem.label}`}
+          aria-label={t('songs.soloAria', { label: stemLabel })}
           onClick={() => onToggleSolo(stem.id)}
         >
           S
@@ -102,7 +106,7 @@ export const StemTrackRow = memo(function StemTrackRow({
 
         <div className={styles.volGroup}>
           <label htmlFor={sliderId} className="sr-only">
-            {stem.label} volume
+            {t('songs.volumeAria', { label: stemLabel })}
           </label>
           <input
             id={sliderId}
@@ -113,7 +117,7 @@ export const StemTrackRow = memo(function StemTrackRow({
             max={150}
             step={1}
             value={volumePercent}
-            aria-valuetext={`${volumePercent} percent`}
+            aria-valuetext={t('songs.percentText', { pct: volumePercent })}
             onChange={(event) => onVolumeChange(stem.id, Number(event.target.value) / 100)}
           />
           <span className={`${styles.volValue} mono-tabular`}>{volumePercent}%</span>
@@ -141,8 +145,8 @@ export const StemTrackRow = memo(function StemTrackRow({
         href={stemAudioUrl(apiBaseUrl, jobId, stem.id, true)}
         download
         className={styles.stemDownloadLink}
-        aria-label={`Download ${stem.label} stem`}
-        title={`Download ${stem.label}`}
+        aria-label={t('songs.downloadStemAria', { stem: stemLabel })}
+        title={t('songs.downloadStemTitle', { stem: stemLabel })}
       >
         <span className="material-symbols-outlined" aria-hidden="true">
           download

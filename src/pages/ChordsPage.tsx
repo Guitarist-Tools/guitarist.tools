@@ -37,6 +37,13 @@ export default function ChordsPage() {
   const saved = library.find((item) => item.id === selectedId) ?? (!selectedId ? library[0] : undefined);
   const source = saved ?? starter ?? initialDraft;
 
+  useEffect(() => {
+    if (!selectedId || saved || starter?.id === selectedId) return;
+    const next = new URLSearchParams(params);
+    next.delete('sequence');
+    setParams(next, { replace: true });
+  }, [params, saved, selectedId, setParams, starter?.id]);
+
   const select = useCallback((id: string) => {
     setParams({ sequence: id }, { replace: true });
   }, [setParams]);

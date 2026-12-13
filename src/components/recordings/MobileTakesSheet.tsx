@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { useI18n } from '../../i18n/useI18n';
 import {
   deleteMobileRecording,
   exportMobileRecording,
@@ -25,6 +27,7 @@ import type {
 import { showAppToast } from '../ui/AppToast';
 import { MobileActionSheet } from '../ui/MobileActionSheet';
 import { TakeWaveformCropper } from './TakeWaveformCropper';
+import { commitTakeTitleDraft, type TitleCommitInFlight } from './takeReviewHelpers';
 import styles from './MobileTakesSheet.module.css';
 
 interface MobileTakesSheetProps {
@@ -39,10 +42,10 @@ interface MobileTakesSheetProps {
   readonly onTakeDeleted?: (id: string) => void;
 }
 
-const TRACK_LABELS: Record<AuditionTrackKind, string> = {
-  mix: 'Full Mix',
-  wet: 'Guitar Only',
-  dry_di: 'Dry DI',
+const TRACK_LABEL_KEYS: Record<AuditionTrackKind, TranslationKey> = {
+  mix: 'recordings.track.mix',
+  wet: 'recordings.track.wet',
+  dry_di: 'recordings.track.dryDi',
 };
 
 export function MobileTakesSheet({
@@ -56,10 +59,17 @@ export function MobileTakesSheet({
   onTakeUpdated,
   onTakeDeleted,
 }: MobileTakesSheetProps) {
+  const { t } = useI18n();
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const trackTabListId = useId();
+  const trackTabRefs = useRef<Partial<Record<AuditionTrackKind, HTMLButtonElement | null>>>({});
   const scrubbingRef = useRef(false);
   const enforceTrimStopRef = useRef(true);
   const pendingSeekRef = useRef<number | null>(null);
+  const titleSaveInFlightRef = useRef<TitleCommitInFlight | null>(null);
+  const playheadListenersRef = useRef(new Set<(sec: number) => void>());
+  const livePlayheadRef = useRef(0);
+  const lastUiWholeSecRef = useRef(-1);
   const [titleDraft, setTitleDraft] = useState('');
   const [activeTrack, setActiveTrack] = useState<AuditionTrackKind>('wet');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -112,12 +122,33 @@ export function MobileTakesSheet({
   useEffect(() => {
     scrubbingRef.current = false;
     pendingSeekRef.current = null;
+    livePlayheadRef.current = 0;
+    lastUiWholeSecRef.current = 0;
+    playheadListenersRef.current.forEach((fn) => fn(0));
     if (!open && audioRef.current) {
       audioRef.current.pause();
     }
   }, [open, takeAudioKey]);
 
-  // Smooth 60fps playhead tracking while audio is playing.
+  const publishPlayhead = useCallback((sec: number, forceUiSync: boolean) => {
+    livePlayheadRef.current = sec;
+    playheadListenersRef.current.forEach((fn) => fn(sec));
+    const whole = Math.floor(sec);
+    if (forceUiSync || whole !== lastUiWholeSecRef.current) {
+      lastUiWholeSecRef.current = whole;
+      setPlayheadSec(sec);
+    }
+  }, []);
+
+  const subscribePlayhead = useCallback((listener: (sec: number) => void) => {
+    playheadListenersRef.current.add(listener);
+    listener(livePlayheadRef.current);
+    return () => {
+      playheadListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  // Smooth 60fps playhead tracking while audio is playing (imperative ref updates, whole-second React updates).
   useEffect(() => {
     if (!open || !isPlaying) return;
     let rafId = 0;
@@ -125,20 +156,20 @@ export function MobileTakesSheet({
       const el = audioRef.current;
       if (el && !scrubbingRef.current) {
         const t = el.currentTime;
-        setPlayheadSec(t);
         if (enforceTrimStopRef.current && t >= trimEnd - 0.03) {
           el.pause();
           el.currentTime = trimEnd;
-          setPlayheadSec(trimEnd);
+          publishPlayhead(trimEnd, true);
           setIsPlaying(false);
           return;
         }
+        publishPlayhead(t, false);
       }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [open, isPlaying, trimEnd]);
+  }, [open, isPlaying, trimEnd, publishPlayhead]);
 
   const availableTracks = useMemo(
     () => (take ? getAvailableAuditionTracks(take) : []),
@@ -164,7 +195,7 @@ export function MobileTakesSheet({
       const clamped = Math.max(0, Math.min(safeDur, targetSec));
       // Allow freely auditioning past trimEnd if the user intentionally scrubs into the tail.
       enforceTrimStopRef.current = clamped < trimEnd - 0.05;
-      setPlayheadSec(clamped);
+      publishPlayhead(clamped, true);
       const el = audioRef.current;
       if (el) {
         if (el.readyState < 1) {
@@ -179,7 +210,7 @@ export function MobileTakesSheet({
         }
       }
     },
-    [safeDur, trimEnd],
+    [publishPlayhead, safeDur, trimEnd],
   );
 
   const handleTrimChange = useCallback(
@@ -187,14 +218,15 @@ export function MobileTakesSheet({
       setTrimStart(nextStart);
       setTrimEnd(nextEnd);
       const el = audioRef.current;
+      const curSec = livePlayheadRef.current;
       // Keep playhead aligned when dragging handles while paused or when outside the new range.
-      if (!isPlaying || playheadSec < nextStart || playheadSec > nextEnd) {
+      if (!isPlaying || curSec < nextStart || curSec > nextEnd) {
         const nextPlayhead =
           Math.abs(nextStart - trimStart) >= Math.abs(nextEnd - trimEnd)
             ? nextStart
-            : Math.min(playheadSec, nextEnd);
+            : Math.min(curSec, nextEnd);
         const clamped = Math.max(nextStart, Math.min(nextEnd, nextPlayhead));
-        setPlayheadSec(clamped);
+        publishPlayhead(clamped, true);
         enforceTrimStopRef.current = true;
         if (el) {
           if (el.readyState < 1) {
@@ -210,7 +242,7 @@ export function MobileTakesSheet({
         }
       }
     },
-    [isPlaying, playheadSec, trimEnd, trimStart],
+    [isPlaying, publishPlayhead, trimEnd, trimStart],
   );
 
   if (!take) return null;
@@ -221,15 +253,17 @@ export function MobileTakesSheet({
   const handleTogglePlay = () => {
     const el = audioRef.current;
     if (!el || !audioUrl) {
-      showAppToast({ tone: 'info', message: 'Audio playback requires the local recording stream.' });
+      showAppToast({ tone: 'info', message: t('recordings.playbackRequiresStream') });
       return;
     }
     if (isPlaying) {
       el.pause();
+      publishPlayhead(el.currentTime, true);
       setIsPlaying(false);
     } else {
+      const curSec = livePlayheadRef.current;
       const targetStart =
-        playheadSec < trimStart || playheadSec >= trimEnd - 0.05 ? trimStart : playheadSec;
+        curSec < trimStart || curSec >= trimEnd - 0.05 ? trimStart : curSec;
       if (Math.abs(el.currentTime - targetStart) > 0.12) {
         if (el.readyState < 1) {
           pendingSeekRef.current = targetStart;
@@ -241,21 +275,26 @@ export function MobileTakesSheet({
           }
         }
       }
-      setPlayheadSec(targetStart);
+      publishPlayhead(targetStart, true);
       enforceTrimStopRef.current = targetStart < trimEnd - 0.05;
       void el.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
     }
   };
 
-  const handleSaveTitle = async () => {
-    const trimmed = titleDraft.trim();
-    if (!trimmed || trimmed === take.title) return;
-    try {
-      const updated = await updateMobileRecording({ id: take.id, title: trimmed });
-      onTakeUpdated?.(updated);
-    } catch (err) {
-      showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
-    }
+  const handleSaveTitle = (draftValue = titleDraft) =>
+    commitTakeTitleDraft({
+      draftValue,
+      take,
+      inFlightRef: titleSaveInFlightRef,
+      updateTake: updateMobileRecording,
+      onUpdated: onTakeUpdated,
+      onError: (err) =>
+        showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) }),
+    });
+
+  const handleCloseSheet = () => {
+    void handleSaveTitle();
+    onClose();
   };
 
   const handleToggleStar = async () => {
@@ -280,10 +319,13 @@ export function MobileTakesSheet({
       setIsPlaying(false);
       setTrimStart(0);
       setTrimEnd(Number(updated.durationSec.toFixed(2)));
-      setPlayheadSec(0);
+      publishPlayhead(0, true);
       setAudioReloadSeq((n) => n + 1);
       onTakeUpdated?.(updated);
-      showAppToast({ tone: 'success', message: `Trimmed to ${formatTakeDuration(updated.durationSec)}` });
+      showAppToast({
+        tone: 'success',
+        message: t('recordings.trimmedToast', { duration: formatTakeDuration(updated.durationSec) }),
+      });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -311,7 +353,7 @@ export function MobileTakesSheet({
     setBusyAction('export');
     try {
       const res = await exportMobileRecording(take.id, activeTrack);
-      showAppToast({ tone: 'success', message: `Exported ${res.fileName}` });
+      showAppToast({ tone: 'success', message: t('recordings.exportedToast', { file: res.fileName }) });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -324,7 +366,7 @@ export function MobileTakesSheet({
     try {
       const updated = await syncMobileRecordingToComputer(take.id);
       onTakeUpdated?.(updated);
-      showAppToast({ tone: 'success', message: 'Synced to computer' });
+      showAppToast({ tone: 'success', message: t('recordings.syncedToComputerToast') });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -343,7 +385,7 @@ export function MobileTakesSheet({
       await deleteMobileRecording(take.id);
       onTakeDeleted?.(take.id);
       onClose();
-      showAppToast({ tone: 'info', message: 'Recording deleted' });
+      showAppToast({ tone: 'info', message: t('recordings.deletedToast') });
     } catch (err) {
       showAppToast({ tone: 'danger', message: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -353,7 +395,7 @@ export function MobileTakesSheet({
 
   const metaLine = [
     take.source === 'song_take' ? take.songTitle : take.rigName,
-    `${Math.round(take.sampleRate / 1000)} kHz 24-bit WAV`,
+    t('recordings.wavMeta', { khz: Math.round(take.sampleRate / 1000) }),
     formatTakeDuration(take.durationSec),
     formatRecordingSize(take.totalBytes),
   ]
@@ -363,23 +405,31 @@ export function MobileTakesSheet({
   const hasTakeSwitcher = Boolean(takes && takes.length > 1 && onSelectTake);
 
   return (
-    <MobileActionSheet open={open} onClose={onClose} title="Take Review & Export">
+    <MobileActionSheet open={open} onClose={handleCloseSheet} title={t('recordings.sheetTitle')}>
       <div className={styles.stack}>
         {(hasTakeSwitcher || onViewAllTakes) && (
           <div className={styles.switcherSection}>
             <div className={styles.switcherHeader}>
               <span className={`${styles.switcherCount} mono-tabular`}>
                 {takes && takes.length > 0
-                  ? `${takes.length} saved ${takes.length === 1 ? 'take' : 'takes'}`
-                  : 'Saved take'}
+                  ? t(
+                      takes.length === 1
+                        ? 'recordings.savedTakeCountOne'
+                        : 'recordings.savedTakesCount',
+                      { count: takes.length },
+                    )
+                  : t('recordings.savedTakeFallback')}
               </span>
               {onViewAllTakes && (
                 <button
                   type="button"
                   className={styles.viewAllBtn}
-                  onClick={onViewAllTakes}
+                  onClick={() => {
+                    void handleSaveTitle();
+                    onViewAllTakes();
+                  }}
                 >
-                  <span>View all takes</span>
+                  <span>{t('recordings.viewAllTakes')}</span>
                   <span className="material-symbols-outlined" aria-hidden="true">
                     chevron_right
                   </span>
@@ -391,7 +441,7 @@ export function MobileTakesSheet({
               <div
                 className={styles.takeSwitcherRow}
                 role="group"
-                aria-label="Switch saved take"
+                aria-label={t('recordings.switchTakeAria')}
               >
                 {takes.map((item, idx) => {
                   const selected = item.id === take.id;
@@ -403,6 +453,7 @@ export function MobileTakesSheet({
                       className={`${styles.takeChip} ${selected ? styles.takeChipActive : ''}`}
                       onClick={() => {
                         if (selected) return;
+                        void handleSaveTitle();
                         audioRef.current?.pause();
                         scrubbingRef.current = false;
                         pendingSeekRef.current = null;
@@ -412,7 +463,7 @@ export function MobileTakesSheet({
                     >
                       <span className={styles.takeChipTitle}>
                         {item.starred ? '★ ' : ''}
-                        {item.title || `Take ${takes.length - idx}`}
+                        {item.title || t('recordings.takeTitleFallback', { number: takes.length - idx })}
                       </span>
                       <span className={`${styles.takeChipDur} mono-tabular`}>
                         {formatTakeDuration(item.durationSec)}
@@ -429,15 +480,22 @@ export function MobileTakesSheet({
           <input
             type="text"
             className={styles.titleInput}
-            aria-label="Take title"
+            aria-label={t('recordings.takeTitleAria')}
             value={titleDraft}
             onChange={(e) => setTitleDraft(e.target.value)}
             onBlur={() => void handleSaveTitle()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                void handleSaveTitle(e.currentTarget.value);
+                e.currentTarget.blur();
+              }
+            }}
           />
           <button
             type="button"
             className={`${styles.starBtn} ${take.starred ? styles.starBtnActive : ''}`}
-            aria-label={take.starred ? 'Unstar take' : 'Star take'}
+            aria-label={take.starred ? t('recordings.unstarTake') : t('recordings.starTake')}
             aria-pressed={take.starred}
             onClick={() => void handleToggleStar()}
           >
@@ -450,36 +508,77 @@ export function MobileTakesSheet({
         <p className={`${styles.metaLine} mono-tabular`}>{metaLine}</p>
 
         {availableTracks.length > 1 && (
-          <div className={styles.trackSwitch} role="tablist" aria-label="Audition track">
+          <div
+            className={styles.trackSwitch}
+            role="tablist"
+            aria-label={t('recordings.auditionTrackAria')}
+            onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+              const currentIdx = availableTracks.indexOf(activeTrack);
+              const last = availableTracks.length - 1;
+              const nextIdx =
+                e.key === 'Home'
+                  ? 0
+                  : e.key === 'End'
+                    ? last
+                    : (Math.max(0, currentIdx) + (e.key === 'ArrowLeft' ? -1 : 1) + availableTracks.length) %
+                      availableTracks.length;
+              const nextTrack = availableTracks[nextIdx];
+              if (!nextTrack) return;
+              e.preventDefault();
+              audioRef.current?.pause();
+              scrubbingRef.current = false;
+              pendingSeekRef.current = null;
+              setIsPlaying(false);
+              publishPlayhead(trimStart, true);
+              setActiveTrack(nextTrack);
+              trackTabRefs.current[nextTrack]?.focus();
+            }}
+          >
             {availableTracks.map((track) => {
               const selected = activeTrack === track;
               return (
                 <button
                   key={track}
+                  ref={(el) => {
+                    trackTabRefs.current[track] = el;
+                  }}
+                  id={`${trackTabListId}-tab-${track}`}
                   type="button"
                   role="tab"
+                  tabIndex={selected ? 0 : -1}
                   aria-selected={selected}
+                  aria-controls={`${trackTabListId}-panel`}
                   className={`${styles.trackTab} ${selected ? styles.trackTabActive : ''}`}
                   onClick={() => {
                     audioRef.current?.pause();
                     scrubbingRef.current = false;
                     pendingSeekRef.current = null;
                     setIsPlaying(false);
-                    setPlayheadSec(trimStart);
+                    publishPlayhead(trimStart, true);
                     setActiveTrack(track);
                   }}
                 >
-                  {TRACK_LABELS[track]}
+                  {t(TRACK_LABEL_KEYS[track])}
                 </button>
               );
             })}
           </div>
         )}
 
+        <div
+          id={`${trackTabListId}-panel`}
+          role={availableTracks.length > 1 ? 'tabpanel' : undefined}
+          aria-labelledby={
+            availableTracks.length > 1 ? `${trackTabListId}-tab-${activeTrack}` : undefined
+          }
+        >
         <TakeWaveformCropper
           peaks={peaks}
           durationSec={safeDur}
           playheadSec={playheadSec}
+          isPlaying={isPlaying}
+          subscribePlayhead={subscribePlayhead}
           trimStart={trimStart}
           trimEnd={trimEnd}
           markers={take.markers}
@@ -494,7 +593,7 @@ export function MobileTakesSheet({
           <button
             type="button"
             className={styles.playBtn}
-            aria-label={isPlaying ? 'Pause take' : 'Play take'}
+            aria-label={isPlaying ? t('recordings.pauseTake') : t('recordings.playTake')}
             onClick={handleTogglePlay}
           >
             <span className="material-symbols-outlined" aria-hidden="true">
@@ -508,8 +607,11 @@ export function MobileTakesSheet({
             </span>
             <span className={`${styles.timeSub} mono-tabular`}>
               {hasTrimChange
-                ? `Crop ${formatTakeDuration(trimStart)} → ${formatTakeDuration(trimEnd)}`
-                : 'Drag handles to crop · Tap wave to seek'}
+                ? t('recordings.cropRange', {
+                    start: formatTakeDuration(trimStart),
+                    end: formatTakeDuration(trimEnd),
+                  })
+                : t('recordings.cropHint')}
             </span>
           </div>
 
@@ -519,7 +621,7 @@ export function MobileTakesSheet({
                 type="button"
                 className={styles.resetTrimBtn}
                 disabled={busyAction !== null}
-                aria-label="Reset crop handles"
+                aria-label={t('recordings.resetCropAria')}
                 onClick={handleResetTrim}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">
@@ -535,10 +637,11 @@ export function MobileTakesSheet({
                 <span className="material-symbols-outlined" aria-hidden="true">
                   content_cut
                 </span>
-                <span>{busyAction === 'trim' ? 'Trimming…' : 'Apply Trim'}</span>
+                <span>{busyAction === 'trim' ? t('recordings.trimming') : t('recordings.applyTrim')}</span>
               </button>
             </div>
           )}
+        </div>
         </div>
 
         {audioUrl && (
@@ -560,14 +663,22 @@ export function MobileTakesSheet({
             onTimeUpdate={(e) => {
               if (scrubbingRef.current) return;
               const t = e.currentTarget.currentTime;
-              setPlayheadSec(t);
               if (enforceTrimStopRef.current && t >= trimEnd - 0.03) {
                 e.currentTarget.pause();
+                e.currentTarget.currentTime = trimEnd;
+                publishPlayhead(trimEnd, true);
                 setIsPlaying(false);
+                return;
               }
+              publishPlayhead(t, false);
             }}
-            onPause={() => setIsPlaying(false)}
-            onEnded={() => setIsPlaying(false)}
+            onPause={() => {
+              setIsPlaying(false);
+            }}
+            onEnded={(e) => {
+              publishPlayhead(e.currentTarget.currentTime, true);
+              setIsPlaying(false);
+            }}
           />
         )}
 
@@ -581,7 +692,7 @@ export function MobileTakesSheet({
             <span className="material-symbols-outlined" aria-hidden="true">
               ios_share
             </span>
-            <span>{busyAction === 'share' ? 'Opening…' : 'Share'}</span>
+            <span>{busyAction === 'share' ? t('recordings.opening') : t('recordings.share')}</span>
           </button>
 
           <button
@@ -593,7 +704,7 @@ export function MobileTakesSheet({
             <span className="material-symbols-outlined" aria-hidden="true">
               folder_open
             </span>
-            <span>{busyAction === 'export' ? 'Exporting…' : 'Export WAV'}</span>
+            <span>{busyAction === 'export' ? t('recordings.exporting') : t('recordings.exportWav')}</span>
           </button>
 
           <button
@@ -609,8 +720,8 @@ export function MobileTakesSheet({
               {busyAction === 'sync'
                 ? `${syncProgress?.percent ?? 0}%`
                 : take.syncedToDesktop
-                  ? 'Synced'
-                  : 'Sync PC'}
+                  ? t('recordings.synced')
+                  : t('recordings.syncPc')}
             </span>
           </button>
 
@@ -623,7 +734,7 @@ export function MobileTakesSheet({
             <span className="material-symbols-outlined" aria-hidden="true">
               delete_outline
             </span>
-            <span>{confirmDelete ? 'Confirm' : 'Delete'}</span>
+            <span>{confirmDelete ? t('recordings.confirm') : t('common.delete')}</span>
           </button>
         </div>
       </div>

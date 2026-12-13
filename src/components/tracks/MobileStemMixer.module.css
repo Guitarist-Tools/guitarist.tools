@@ -6,10 +6,10 @@
     gap: 0.5rem;
     block-size: 100dvh;
     inline-size: 100%;
-    padding-block: max(0.45rem, env(safe-area-inset-top, 0px))
-      max(0.65rem, env(safe-area-inset-bottom, 0px));
-    padding-inline: max(0.75rem, env(safe-area-inset-left, 0px))
-      max(0.75rem, env(safe-area-inset-right, 0px));
+    padding-block: max(0.45rem, var(--safe-top))
+      max(0.65rem, var(--safe-bottom));
+    padding-inline: max(0.75rem, var(--safe-left))
+      max(0.75rem, var(--safe-right));
     background: var(--surface-canvas);
     overflow: hidden;
   }
@@ -590,10 +590,10 @@
         'timeline timeline'
         'faders dock';
       gap: 0.35rem 0.6rem;
-      padding-block: max(0.3rem, env(safe-area-inset-top, 0px))
-        max(0.35rem, env(safe-area-inset-bottom, 0px));
-      padding-inline: max(0.65rem, env(safe-area-inset-left, 0px))
-        max(0.65rem, env(safe-area-inset-right, 0px));
+      padding-block: max(0.3rem, var(--safe-top))
+        max(0.35rem, var(--safe-bottom));
+      padding-inline: max(0.65rem, var(--safe-left))
+        max(0.65rem, var(--safe-right));
     }
 
     .headerGroup {

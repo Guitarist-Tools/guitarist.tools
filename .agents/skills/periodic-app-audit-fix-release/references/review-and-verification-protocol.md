@@ -56,7 +56,7 @@ Before pushing any atomic commit to the audit PR branch (or merging into `main`)
 - **Precondition:** Build the latest bundle (`npm run build`) and serve it on `http://127.0.0.1:5181` via `npx vite preview --port 5181 --strictPort --host 127.0.0.1` (`/` serves `index.html` landing page; `/app.html#/<route>` serves the app).
 - **Procedure:**
   1. Navigate to every route and state touched by the commit.
-  2. Exercise the exact user flows in **Desktop** (`1280x820`) and **Mobile** (`393x852` portrait, and `852x393` landscape when relevant) across **Dark** and **Light** modes.
+  2. Exercise the exact user flows in **Desktop** (`1280x820`) and **Mobile** (`393x852` portrait, and `852x393` landscape when relevant, with touch / `pointer: coarse` device emulation enabled — not viewport-resize alone) across **Dark** and **Light** modes, scrolling through every below-the-fold interactive section and verifying native controls (`<input type="range">`, `<select>`, switches, sheets).
   3. Verify the fix holds under realistic interaction (rapid toggling, keyboard navigation, resize/orientation change, reload persistence, error/empty states).
   4. Report `VERDICT: APPROVE` or `VERDICT: REQUEST_CHANGES` with concrete observed defects, console errors, or layout glitches.
   5. Verify the browser subagent's claims against host facts before accepting `APPROVE`.

@@ -6,6 +6,7 @@ export function useHarmonicAnalysis(enabled: boolean) {
   const session = useRef(new HarmonicAnalysis());
   const [summary, setSummary] = useState<HarmonicSummary>();
   const { error, isListening } = useLivePitch(enabled, {
+    subscribeOnly: true,
     onPickOnset: (ms) => session.current.pick(ms),
     onPitchSample: (midi, ms) => session.current.sample(midi, ms),
   });

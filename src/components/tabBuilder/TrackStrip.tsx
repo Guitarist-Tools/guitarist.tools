@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { TabEditorTrack } from '../../domain/tabBuilder';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './TabBuilder.module.css';
 
 interface TrackStripProps {
@@ -24,18 +25,29 @@ export function TrackStrip({
   onToggleSolo,
   onDeleteTrack,
 }: TrackStripProps) {
+  const { t } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState('');
+  const selectBtnRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const pendingFocusTrackIdRef = useRef<string | null>(null);
 
-  const commitRename = (trackId: string) => {
+  useEffect(() => {
+    if (editingId !== null || !pendingFocusTrackIdRef.current) return;
+    const focusId = pendingFocusTrackIdRef.current;
+    pendingFocusTrackIdRef.current = null;
+    selectBtnRefs.current.get(focusId)?.focus({ preventScroll: true });
+  }, [editingId]);
+
+  const commitRename = (trackId: string, restoreFocus = false) => {
+    if (restoreFocus) pendingFocusTrackIdRef.current = trackId;
     const trimmed = nameDraft.trim();
     if (trimmed) onRenameTrack(trackId, trimmed);
     setEditingId(null);
   };
 
   return (
-    <div className={styles.trackStrip} role="region" aria-label="Song tracks">
-      <span className={styles.trackStripLabel}>Tracks</span>
+    <div className={styles.trackStrip} role="region" aria-label={t('tabStrip.aria')}>
+      <span className={styles.trackStripLabel}>{t('tabStrip.tracksLabel')}</span>
       <div className={styles.trackPills}>
         {tracks.map((track) => {
           const isActive = track.id === activeTrackId;
@@ -51,25 +63,36 @@ export function TrackStrip({
                   className={styles.trackRenameInput}
                   value={nameDraft}
                   autoFocus
-                  aria-label="Track name"
+                  aria-label={t('tabStrip.trackNameAria')}
                   onChange={(e) => setNameDraft(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') commitRename(track.id);
-                    if (e.key === 'Escape') setEditingId(null);
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitRename(track.id, true);
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      pendingFocusTrackIdRef.current = track.id;
+                      setEditingId(null);
+                    }
                   }}
-                  onBlur={() => commitRename(track.id)}
+                  onBlur={() => commitRename(track.id, false)}
                 />
               ) : (
                 <>
                   <button
+                    ref={(el) => {
+                      if (el) selectBtnRefs.current.set(track.id, el);
+                      else selectBtnRefs.current.delete(track.id);
+                    }}
                     type="button"
                     className={styles.trackSelectBtn}
+                    aria-pressed={isActive}
                     onClick={() => onSelectTrack(track.id)}
                     onDoubleClick={() => {
                       setEditingId(track.id);
                       setNameDraft(track.name);
                     }}
-                    title="Click to edit track · Double-click to rename"
+                    title={t('tabStrip.selectTitle')}
                   >
                     {track.name}
                   </button>
@@ -80,8 +103,8 @@ export function TrackStrip({
                       setEditingId(track.id);
                       setNameDraft(track.name);
                     }}
-                    aria-label={`Rename ${track.name}`}
-                    title={`Rename ${track.name}`}
+                    aria-label={t('tabStrip.renameNamed', { name: track.name })}
+                    title={t('tabStrip.renameNamed', { name: track.name })}
                   >
                     <span className="material-symbols-outlined" aria-hidden="true">
                       edit
@@ -95,18 +118,20 @@ export function TrackStrip({
                   <button
                     type="button"
                     className={`${styles.trackMsBtn} ${track.muted ? styles.trackMuteOn : ''}`}
+                    aria-label={t('tabStrip.muteAria', { name: track.name })}
                     aria-pressed={Boolean(track.muted)}
                     onClick={() => onToggleMute(track.id)}
-                    title={`Mute ${track.name}`}
+                    title={t('tabStrip.muteTitle', { name: track.name })}
                   >
                     M
                   </button>
                   <button
                     type="button"
                     className={`${styles.trackMsBtn} ${track.solo ? styles.trackSoloOn : ''}`}
+                    aria-label={t('tabStrip.soloAria', { name: track.name })}
                     aria-pressed={Boolean(track.solo)}
                     onClick={() => onToggleSolo(track.id)}
-                    title={`Solo ${track.name}`}
+                    title={t('tabStrip.soloTitle', { name: track.name })}
                   >
                     S
                   </button>
@@ -114,8 +139,8 @@ export function TrackStrip({
                     type="button"
                     className={styles.trackDeleteBtn}
                     onClick={() => onDeleteTrack(track.id)}
-                    aria-label={`Remove ${track.name}`}
-                    title={`Remove ${track.name}`}
+                    aria-label={t('tabStrip.removeNamed', { name: track.name })}
+                    title={t('tabStrip.removeNamed', { name: track.name })}
                   >
                     ×
                   </button>
@@ -129,12 +154,12 @@ export function TrackStrip({
           type="button"
           className={styles.addTrackBtn}
           onClick={onAddTrack}
-          title="Add another synchronized instrument track (e.g. Lead Guitar, Harmony, Bass)"
+          title={t('tabStrip.addTrackTitle')}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             add
           </span>
-          <span>Add Track</span>
+          <span>{t('tabStrip.addTrack')}</span>
         </button>
       </div>
     </div>

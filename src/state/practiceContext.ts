@@ -1,5 +1,5 @@
 import type { ChordSequence } from '../domain/chordSequence';
-import { createContext, useContext } from 'react';
+import { createContext, use, useContext } from 'react';
 import type {
   BpmLogEntry,
   MetronomeSound,
@@ -107,10 +107,25 @@ export interface PracticeContextValue {
   resetAllData: () => void;
 }
 
+export type PracticeActionsValue = Omit<PracticeContextValue, 'data' | 'desktopReady'>;
+
+export const PracticeActionsContext = createContext<PracticeActionsValue | null>(null);
+export const PracticeInstrumentContext = createContext<InstrumentFamily>('guitar');
 export const PracticeContext = createContext<PracticeContextValue | null>(null);
 
 export function usePractice(): PracticeContextValue {
   const ctx = useContext(PracticeContext);
   if (!ctx) throw new Error('usePractice must be used inside <PracticeProvider>.');
   return ctx;
+}
+
+/**
+ * Consumes stable PracticeProvider action callbacks without subscribing to full `PracticeData` state updates.
+ */
+export function usePracticeActions(): PracticeActionsValue {
+  const actions = useContext(PracticeActionsContext);
+  if (actions) return actions;
+  const legacy = use(PracticeContext);
+  if (legacy) return legacy;
+  throw new Error('usePracticeActions must be used inside <PracticeProvider>.');
 }

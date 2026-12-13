@@ -77,6 +77,13 @@ const MOBILE_PRIMARY_TABS: readonly NavItem[] = [
   { to: '/tabs', labelKey: 'nav.tabs', icon: 'queue_music' },
 ];
 
+const MOBILE_PRIMARY_TABS_WEB: readonly NavItem[] = [
+  { to: '/', labelKey: 'nav.today', icon: 'play_circle', end: true },
+  { to: '/exercises', labelKey: 'nav.exercises', icon: 'graphic_eq' },
+  { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
+  { to: '/tabs', labelKey: 'nav.tabs', icon: 'queue_music' },
+];
+
 const MOBILE_MORE_LINKS: readonly NavItem[] = [
   { to: '/tools', labelKey: 'nav.tools', icon: 'straighten' },
   { to: SCALE_EXPLORER_NAV_TO, labelKey: 'nav.scaleExplorer', icon: 'piano' },
@@ -85,6 +92,11 @@ const MOBILE_MORE_LINKS: readonly NavItem[] = [
   { to: '/workouts', labelKey: 'nav.builder', icon: 'tune' },
   { to: '/statistics', labelKey: 'nav.statistics', icon: 'bar_chart' },
   { to: '/settings', labelKey: 'nav.settings', icon: 'settings' },
+];
+
+const MOBILE_MORE_LINKS_WEB: readonly NavItem[] = [
+  { to: '/track-extraction', labelKey: 'nav.songs', icon: 'album', desktopOnly: true },
+  ...MOBILE_MORE_LINKS.slice(1),
 ];
 
 const MOBILE_AI_JAM_LINK: NavItem = {
@@ -172,7 +184,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const handleBypassGlobalRig = () => {
     setGlobalRigEnabled(false);
     void import('../../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
-    showAppToast({ tone: 'info', message: 'Global rig bypassed.' });
+    showAppToast({ tone: 'info', message: t('rig.globalBypassed') });
     window.requestAnimationFrame(() => {
       document.getElementById('main-content')?.focus();
     });
@@ -180,6 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const experimentalAiJam = data.experimentalAiJam === true;
   const showAiJamNav = !isMobileNativeApp && experimentalAiJam;
+  const isWebOnlyMode = !isDesktopApp && !isMobileNativeApp;
 
   const immersiveContextValue = useMemo(
     () => ({ setImmersive: setMobileImmersive }),
@@ -194,13 +207,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     [showAiJamNav],
   );
 
-  const mobileMoreLinks = useMemo<readonly NavItem[]>(
-    () =>
-      showAiJamNav
-        ? [...MOBILE_MORE_LINKS.slice(0, 4), MOBILE_AI_JAM_LINK, ...MOBILE_MORE_LINKS.slice(4)]
-        : MOBILE_MORE_LINKS,
-    [showAiJamNav],
-  );
+  const mobilePrimaryTabs = isWebOnlyMode ? MOBILE_PRIMARY_TABS_WEB : MOBILE_PRIMARY_TABS;
+  const mobileMoreLinks = useMemo<readonly NavItem[]>(() => {
+    const base = isWebOnlyMode ? MOBILE_MORE_LINKS_WEB : MOBILE_MORE_LINKS;
+    return showAiJamNav
+      ? [...base.slice(0, 4), MOBILE_AI_JAM_LINK, ...base.slice(4)]
+      : base;
+  }, [isWebOnlyMode, showAiJamNav]);
 
   const sidebarToggleLabel = t(sidebarCollapsed ? 'nav.expandSidebar' : 'nav.collapseSidebar');
   const isFretboardScreen = location.pathname === '/tools' || location.pathname === SCALE_EXPLORER_NAV_TO;
@@ -215,11 +228,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   // and emit SPA page_view events to Google Analytics / GTM on web deployments.
   useEffect(() => {
     const entry = ROUTE_TITLES.find((r) => r.match(location.pathname));
-    const title = entry ? t(entry.titleKey) : 'guitarist.tools — Studio Precision Practice';
+    const title = entry ? t(entry.titleKey) : t('route.defaultTitle');
     document.title = title;
     trackWebPageView(location.pathname, location.search, title);
     const active = document.activeElement;
-    if (active instanceof HTMLElement && active.closest('nav[aria-label="Mobile"]')) {
+    if (active instanceof HTMLElement && active.closest('nav[data-mobile-nav="true"]')) {
       active.blur();
     }
   }, [location.pathname, location.search, t]);
@@ -291,6 +304,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       return {
         id: item.to,
         label: t(item.labelKey),
+        badge: item.desktopOnly && isWebOnlyMode ? t('common.desktop') : undefined,
         icon: item.icon,
         active: isActive,
         ariaCurrent: isActive ? ('page' as const) : undefined,
@@ -317,7 +331,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {t('nav.skipToContent')}
       </a>
 
-      <aside ref={sidebarRef} className={styles.sidebar}>
+      <aside ref={sidebarRef} className={styles.sidebar} aria-label={t('nav.studioNavigation')}>
         {isDesktopApp ? (
           <div className={styles.brand}>
             <span className={styles.brandMark} aria-hidden="true">
@@ -326,7 +340,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {!sidebarCollapsed && <BrandWordmark />}
           </div>
         ) : (
-          <a href="./" className={styles.brand} aria-label="Back to guitarist.tools overview">
+          <a href="./" className={styles.brand} aria-label={t('nav.backToOverview')}>
             <span className={styles.brandMark} aria-hidden="true">
               <BrandLogoMark size={30} />
             </span>
@@ -351,7 +365,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </kbd>
         </button>
 
-        <nav id="primary-sidebar-nav" className={styles.sideNav} aria-label="Primary">
+        <nav id="primary-sidebar-nav" className={styles.sideNav} aria-label={t('nav.primaryNav')}>
           {visibleNavGroups.map((group) => (
             <div key={group.labelKey} className={styles.navGroup}>
               <div className={styles.navGroupLabel}>{t(group.labelKey)}</div>
@@ -509,8 +523,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         </main>
       </div>
 
-      <nav className={styles.mobileBar} aria-label="Mobile">
-        {MOBILE_PRIMARY_TABS.map((item) => (
+      <nav className={styles.mobileBar} data-mobile-nav="true" aria-label={t('nav.mobileNav')}>
+        {mobilePrimaryTabs.map((item) => (
           <NavLink
             key={item.to}
             to={item.to}

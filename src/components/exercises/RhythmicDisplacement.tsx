@@ -159,6 +159,7 @@ export function RhythmicDisplacement({ settings, bpm = 90, workoutContext }: Rhy
   const [view, setView] = useState(() => score.snapshot(tempo));
   const playing = Boolean(current);
   const pitch = useLivePitch(listening, {
+    subscribeOnly: true,
     onPickOnset: (atMs) => player.current?.onset(atMs, true),
   });
 

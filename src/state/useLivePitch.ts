@@ -10,6 +10,8 @@ import { getDefaultNativeBufferFrames } from '../audio/nativeBufferDefaults';
 import { deriveAudioInputConfig } from '../domain/dspConfig';
 import { NOTES } from '../domain/music';
 import { PracticeContext } from './practiceContext';
+
+const LIVE_PITCH_UI_THROTTLE_MS = 50;
 import {
   clampMonitorGain,
   hydrateNativeAudioPrefsFromDesktop,
@@ -61,6 +63,7 @@ export interface LivePitchState {
 }
 
 export interface LivePitchCallbacks {
+  subscribeOnly?: boolean;
   onPitchSample?: (midiNote: number, compensatedAtMs: number, frequencyHz: number) => void;
   onPickOnset?: (compensatedAtMs: number, peak: number) => void;
   onAudioFrame?: (samples: Float32Array, sampleRate: number, compensatedAtMs: number) => void;
@@ -142,6 +145,58 @@ function formatWebDriverLabel(deviceLabel: string | null): string {
   return `Web Audio · ${compact.length > 26 ? `${compact.slice(0, 25)}…` : compact}`;
 }
 
+function memoizeOptionList<T>(
+  next: readonly T[],
+  keyOf: (item: T) => string,
+  cache: { sig: string; list: readonly T[] },
+): readonly T[] {
+  if (next.length === 0 && cache.list.length === 0) return cache.list;
+  const sig = next.map(keyOf).join('\n');
+  if (sig === cache.sig) return cache.list;
+  cache.sig = sig;
+  cache.list = next;
+  return next;
+}
+
+function arePitchStatesEqual(a: LivePitchDataState, b: LivePitchDataState): boolean {
+  return (
+    a.isConnecting === b.isConnecting &&
+    a.isListening === b.isListening &&
+    a.midiNote === b.midiNote &&
+    a.noteName === b.noteName &&
+    a.frequency === b.frequency &&
+    a.cents === b.cents &&
+    a.inputLevel === b.inputLevel &&
+    a.driverLabel === b.driverLabel &&
+    a.inputLatencyMs === b.inputLatencyMs &&
+    a.error === b.error &&
+    a.devices === b.devices &&
+    a.selectedDeviceId === b.selectedDeviceId &&
+    a.channelMode === b.channelMode &&
+    a.channelOptions === b.channelOptions &&
+    a.canMonitor === b.canMonitor &&
+    a.monitorEnabled === b.monitorEnabled &&
+    a.monitorGain === b.monitorGain
+  );
+}
+
+function hasStructuralStateChange(a: LivePitchDataState, b: LivePitchDataState): boolean {
+  return (
+    a.isConnecting !== b.isConnecting ||
+    a.isListening !== b.isListening ||
+    a.driverLabel !== b.driverLabel ||
+    a.inputLatencyMs !== b.inputLatencyMs ||
+    a.error !== b.error ||
+    a.devices !== b.devices ||
+    a.selectedDeviceId !== b.selectedDeviceId ||
+    a.channelMode !== b.channelMode ||
+    a.channelOptions !== b.channelOptions ||
+    a.canMonitor !== b.canMonitor ||
+    a.monitorEnabled !== b.monitorEnabled ||
+    a.monitorGain !== b.monitorGain
+  );
+}
+
 /**
  * Call synchronously inside a click handler before enabling `useLivePitch` so Web Audio
  * unlocks inside the user gesture on Safari, WKWebView, and strict browser autoplay policies.
@@ -174,10 +229,20 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
   const [state, setState] = useState<LivePitchDataState>(IDLE_DATA);
   const [reconnectSeq, setReconnectSeq] = useState(0);
   const cbRef = useRef<LivePitchCallbacks | undefined>(callbacks);
+  const subscribeOnlyRef = useRef(Boolean(callbacks?.subscribeOnly));
   const usingWebFallbackRef = useRef(!isTauriRuntime());
+  const devicesCacheRef = useRef<{ sig: string; list: readonly LivePitchDeviceOption[] }>({
+    sig: '',
+    list: IDLE_DATA.devices,
+  });
+  const channelOptsCacheRef = useRef<{ sig: string; list: readonly LivePitchChannelOption[] }>({
+    sig: '',
+    list: IDLE_DATA.channelOptions,
+  });
 
   useEffect(() => {
     cbRef.current = callbacks;
+    subscribeOnlyRef.current = Boolean(callbacks?.subscribeOnly);
   });
 
   useEffect(() => {
@@ -265,6 +330,22 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
     const startWebAudioFallback = () => {
       if (cancelled || releaseWebFallback) return;
       usingWebFallbackRef.current = true;
+      let lastUiEmitMs = -Infinity;
+      let lastUiSnapshot: LivePitchDataState | null = null;
+      let pendingUiSnapshot: LivePitchDataState | null = null;
+      let uiThrottleTimer: number | null = null;
+
+      const clearThrottleTimer = () => {
+        if (uiThrottleTimer !== null) {
+          window.clearTimeout(uiThrottleTimer);
+          uiThrottleTimer = null;
+        }
+      };
+
+      const commitUiState = (next: LivePitchDataState) => {
+        lastUiSnapshot = next;
+        setState((prev) => (arePitchStatesEqual(prev, next) ? prev : next));
+      };
 
       const syncFromTuner = () => {
         if (cancelled) return;
@@ -273,24 +354,36 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
         if (pitch) {
           cbRef.current?.onPitchSample?.(pitch.midiNote, performance.now() - 28, pitch.frequency);
         }
-        const name = pitch
-          ? `${NOTES[((pitch.midiNote % 12) + 12) % 12] ?? ''}${Math.floor(pitch.midiNote / 12) - 1}`
-          : null;
-        const devices: LivePitchDeviceOption[] = snap.devices.map((d, idx) => ({
+        const subscribeOnly = subscribeOnlyRef.current;
+        const name =
+          !subscribeOnly && pitch
+            ? `${NOTES[((pitch.midiNote % 12) + 12) % 12] ?? ''}${Math.floor(pitch.midiNote / 12) - 1}`
+            : null;
+        const rawDevices: LivePitchDeviceOption[] = snap.devices.map((d, idx) => ({
           id: d.deviceId,
           label: d.label || `Audio Input ${idx + 1}`,
         }));
-        const channelOptions: readonly LivePitchChannelOption[] =
+        const devices = memoizeOptionList(
+          rawDevices,
+          (d) => `${d.id}\0${d.label}`,
+          devicesCacheRef.current,
+        );
+        const rawChannels: readonly LivePitchChannelOption[] =
           snap.detectedChannelCount >= 2 ? getWebChannelOptions(snap.detectedChannelCount) : [];
+        const channelOptions = memoizeOptionList(
+          rawChannels,
+          (o) => `${o.value}\0${o.label}`,
+          channelOptsCacheRef.current,
+        );
 
-        setState({
+        const nextState: LivePitchDataState = {
           isConnecting: snap.status === 'connecting',
           isListening: snap.status === 'connected',
-          midiNote: pitch?.midiNote ?? null,
+          midiNote: subscribeOnly ? null : (pitch?.midiNote ?? null),
           noteName: name,
-          frequency: pitch ? Math.round(pitch.frequency * 10) / 10 : 0,
-          cents: pitch ? Math.round(pitch.cents * 10) / 10 : 0,
-          inputLevel: snap.inputLevel,
+          frequency: !subscribeOnly && pitch ? Math.round(pitch.frequency * 10) / 10 : 0,
+          cents: !subscribeOnly && pitch ? Math.round(pitch.cents * 10) / 10 : 0,
+          inputLevel: subscribeOnly ? 0 : snap.inputLevel,
           driverLabel: snap.status === 'connected' ? formatWebDriverLabel(snap.activeDeviceLabel) : null,
           inputLatencyMs: 22,
           error: snap.error,
@@ -301,7 +394,40 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
           canMonitor: false,
           monitorEnabled: false,
           monitorGain: 1,
-        });
+        };
+
+        if (lastUiSnapshot && arePitchStatesEqual(lastUiSnapshot, nextState)) {
+          return;
+        }
+        if (subscribeOnly) {
+          clearThrottleTimer();
+          pendingUiSnapshot = null;
+          commitUiState(nextState);
+          return;
+        }
+
+        const now = performance.now();
+        const isStructural = !lastUiSnapshot || hasStructuralStateChange(lastUiSnapshot, nextState);
+        if (isStructural || now - lastUiEmitMs >= LIVE_PITCH_UI_THROTTLE_MS) {
+          clearThrottleTimer();
+          pendingUiSnapshot = null;
+          lastUiEmitMs = now;
+          commitUiState(nextState);
+          return;
+        }
+
+        pendingUiSnapshot = nextState;
+        if (uiThrottleTimer === null) {
+          const delayMs = Math.max(0, LIVE_PITCH_UI_THROTTLE_MS - (now - lastUiEmitMs));
+          uiThrottleTimer = window.setTimeout(() => {
+            uiThrottleTimer = null;
+            if (cancelled || !pendingUiSnapshot) return;
+            const flushed = pendingUiSnapshot;
+            pendingUiSnapshot = null;
+            lastUiEmitMs = performance.now();
+            commitUiState(flushed);
+          }, delayMs);
+        }
       };
 
       const unsubPitch = tunerEngine.subscribe(syncFromTuner);
@@ -315,6 +441,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       syncFromTuner();
 
       releaseWebFallback = () => {
+        clearThrottleTimer();
         unsubPitch();
         unsubOnset();
         unsubFrame();
@@ -327,6 +454,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
       let unsubEvents: (() => void) | null = null;
       let nativeStartRequested = false;
       let lastLevelEmitMs = 0;
+      let clearNativePitchTimer: (() => void) | null = null;
 
       const bootNative = async () => {
         setState((prev) => ({ ...prev, isConnecting: true, error: null }));
@@ -351,11 +479,19 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
                 : 'auto';
 
           const visibleInputs = filterVisibleAudioDevices(list.inputs, false, recIn);
-          const deviceOptions: LivePitchDeviceOption[] = visibleInputs.map((d) => ({
-            id: d.name,
-            label: formatAudioDeviceOptionLabel(d),
-          }));
-          const channelOptions = getNativeChannelOptions(inMeta?.channels ?? 2);
+          const deviceOptions = memoizeOptionList(
+            visibleInputs.map((d) => ({
+              id: d.name,
+              label: formatAudioDeviceOptionLabel(d),
+            })),
+            (d) => `${d.id}\0${d.label}`,
+            devicesCacheRef.current,
+          );
+          const channelOptions = memoizeOptionList(
+            getNativeChannelOptions(inMeta?.channels ?? 2),
+            (o) => `${o.value}\0${o.label}`,
+            channelOptsCacheRef.current,
+          );
 
           let liveInputLatencyMs = 4.0;
           let livePitchCompMs = 20.0;
@@ -364,13 +500,57 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             list.driverBackend ??
             'Native Audio';
           const defaultBufferFrames = getDefaultNativeBufferFrames();
-          let lastPitchUiEmitMs = 0;
-          let lastPitchUiMidi: number | null = null;
+          let lastPitchUiEmitMs = -Infinity;
+          let pendingNativePitch: { midiNote: number; frequency: number; cents: number } | null = null;
+          let nativePitchTimer: number | null = null;
+
+          const clearNativePitchThrottle = () => {
+            if (nativePitchTimer !== null) {
+              window.clearTimeout(nativePitchTimer);
+              nativePitchTimer = null;
+            }
+            pendingNativePitch = null;
+          };
+          clearNativePitchTimer = clearNativePitchThrottle;
+
+          const commitNativePitchUi = (
+            pitch: { midiNote: number; frequency: number; cents: number },
+            emitAtMs: number,
+          ) => {
+            lastPitchUiEmitMs = emitAtMs;
+            const name = `${NOTES[((pitch.midiNote % 12) + 12) % 12] ?? ''}${Math.floor(pitch.midiNote / 12) - 1}`;
+            const roundedCents = Math.round(pitch.cents * 10) / 10;
+            const roundedFreq = Math.round(pitch.frequency * 10) / 10;
+            setState((prev) => {
+              if (
+                !prev.isConnecting &&
+                prev.isListening &&
+                prev.midiNote === pitch.midiNote &&
+                prev.cents === roundedCents &&
+                prev.frequency === roundedFreq &&
+                prev.error === null
+              ) {
+                return prev;
+              }
+              return {
+                ...prev,
+                isConnecting: false,
+                isListening: true,
+                midiNote: pitch.midiNote,
+                noteName: name,
+                frequency: roundedFreq,
+                cents: roundedCents,
+                driverLabel: liveDriverLabel,
+                inputLatencyMs: liveInputLatencyMs,
+                error: null,
+              };
+            });
+          };
 
           // Subscribe BEFORE starting streams so no initial pitch/frame events are missed
           const unsub = await subscribeNativeAudioEvents({
             onFrame: (frame) => {
-              if (cancelled) return;
+              if (cancelled || subscribeOnlyRef.current) return;
               const now = performance.now();
               if (now - lastLevelEmitMs < 80) return;
               lastLevelEmitMs = now;
@@ -386,7 +566,8 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
             onPitch: (pitch) => {
               if (cancelled) return;
               if (!pitch) {
-                lastPitchUiMidi = null;
+                clearNativePitchThrottle();
+                if (subscribeOnlyRef.current) return;
                 setState((prev) =>
                   prev.midiNote === null
                     ? prev
@@ -400,38 +581,23 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
                 now - livePitchCompMs,
                 pitch.frequency,
               );
-              if (pitch.midiNote === lastPitchUiMidi && now - lastPitchUiEmitMs < 33) {
+              if (subscribeOnlyRef.current) return;
+              if (now - lastPitchUiEmitMs >= LIVE_PITCH_UI_THROTTLE_MS) {
+                clearNativePitchThrottle();
+                commitNativePitchUi(pitch, now);
                 return;
               }
-              lastPitchUiEmitMs = now;
-              lastPitchUiMidi = pitch.midiNote;
-              const name = `${NOTES[((pitch.midiNote % 12) + 12) % 12] ?? ''}${Math.floor(pitch.midiNote / 12) - 1}`;
-              const roundedCents = Math.round(pitch.cents * 10) / 10;
-              const roundedFreq = Math.round(pitch.frequency * 10) / 10;
-              setState((prev) => {
-                if (
-                  !prev.isConnecting &&
-                  prev.isListening &&
-                  prev.midiNote === pitch.midiNote &&
-                  prev.cents === roundedCents &&
-                  prev.frequency === roundedFreq &&
-                  prev.error === null
-                ) {
-                  return prev;
-                }
-                return {
-                  ...prev,
-                  isConnecting: false,
-                  isListening: true,
-                  midiNote: pitch.midiNote,
-                  noteName: name,
-                  frequency: roundedFreq,
-                  cents: roundedCents,
-                  driverLabel: liveDriverLabel,
-                  inputLatencyMs: liveInputLatencyMs,
-                  error: null,
-                };
-              });
+              pendingNativePitch = pitch;
+              if (nativePitchTimer === null) {
+                const delayMs = Math.max(0, LIVE_PITCH_UI_THROTTLE_MS - (now - lastPitchUiEmitMs));
+                nativePitchTimer = window.setTimeout(() => {
+                  nativePitchTimer = null;
+                  if (cancelled || !pendingNativePitch) return;
+                  const flushed = pendingNativePitch;
+                  pendingNativePitch = null;
+                  commitNativePitchUi(flushed, performance.now());
+                }, delayMs);
+              }
             },
             onRecovered: (recovered) => {
               if (cancelled) return;
@@ -512,6 +678,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
         } catch (nativeErr) {
           if (cancelled) return;
           nativeStartRequested = false;
+          clearNativePitchTimer?.();
           unsubEvents?.();
           unsubEvents = null;
           // Only fall back to Web Audio when getUserMedia actually exists; otherwise show the real native error
@@ -533,6 +700,7 @@ export function useLivePitch(enabled: boolean, callbacks?: LivePitchCallbacks): 
 
       return () => {
         cancelled = true;
+        clearNativePitchTimer?.();
         unsubEvents?.();
         if (nativeStartRequested) {
           void stopNativeAudioEngine().catch(() => {});

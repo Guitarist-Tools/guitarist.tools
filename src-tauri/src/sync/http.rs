@@ -189,23 +189,21 @@ pub fn stream_body_to_file<R: Read>(
     }
     let mut tmp_os = dest_path.as_os_str().to_os_string();
     tmp_os.push(".part");
-    let tmp = std::path::PathBuf::from(tmp_os);
-    let mut out =
-        File::create(&tmp).map_err(|e| format!("Failed creating {}: {e}", tmp.display()))?;
-    let written = std::io::copy(&mut reader.take(content_len), &mut out).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("Failed receiving upload stream: {e}")
-    })?;
+    let tmp_guard = crate::temp_file::TempFileGuard::new(std::path::PathBuf::from(tmp_os));
+    let mut out = File::create(tmp_guard.path())
+        .map_err(|e| format!("Failed creating {}: {e}", tmp_guard.path().display()))?;
+    let written = std::io::copy(&mut reader.take(content_len), &mut out)
+        .map_err(|e| format!("Failed receiving upload stream: {e}"))?;
     if written != content_len {
-        let _ = std::fs::remove_file(&tmp);
         return Err(format!(
             "Incomplete upload: expected {content_len} bytes, received {written}"
         ));
     }
     out.flush().map_err(|e| format!("Flush failed: {e}"))?;
     drop(out);
-    std::fs::rename(&tmp, dest_path)
+    std::fs::rename(tmp_guard.path(), dest_path)
         .map_err(|e| format!("Failed committing {}: {e}", dest_path.display()))?;
+    tmp_guard.defuse();
     Ok(written)
 }
 
@@ -614,25 +612,21 @@ pub fn http_download_to_file(
     }
     let mut tmp_os = dest_path.as_os_str().to_os_string();
     tmp_os.push(".part");
-    let tmp = std::path::PathBuf::from(tmp_os);
-    let mut out =
-        File::create(&tmp).map_err(|e| format!("Failed creating {}: {e}", tmp.display()))?;
+    let tmp_guard = crate::temp_file::TempFileGuard::new(std::path::PathBuf::from(tmp_os));
+    let mut out = File::create(tmp_guard.path())
+        .map_err(|e| format!("Failed creating {}: {e}", tmp_guard.path().display()))?;
 
     let limit = expected_len.unwrap_or(MAX_DOWNLOAD_FILE_BYTES.saturating_add(1));
-    let written = std::io::copy(&mut reader.take(limit), &mut out).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("Failed streaming download: {e}")
-    })?;
+    let written = std::io::copy(&mut reader.take(limit), &mut out)
+        .map_err(|e| format!("Failed streaming download: {e}"))?;
 
     if written > MAX_DOWNLOAD_FILE_BYTES {
-        let _ = std::fs::remove_file(&tmp);
         return Err("Remote file exceeded maximum allowed download size (512 MB).".to_string());
     }
 
     if let Some(len) = expected_len
         && written != len
     {
-        let _ = std::fs::remove_file(&tmp);
         return Err(format!(
             "Incomplete download: expected {len} bytes, received {written}"
         ));
@@ -640,8 +634,9 @@ pub fn http_download_to_file(
 
     out.flush().map_err(|e| format!("Flush failed: {e}"))?;
     drop(out);
-    std::fs::rename(&tmp, dest_path)
+    std::fs::rename(tmp_guard.path(), dest_path)
         .map_err(|e| format!("Failed committing {}: {e}", dest_path.display()))?;
+    tmp_guard.defuse();
     Ok(written)
 }
 
@@ -1013,7 +1008,33 @@ mod tests {
         trunc_server.join().expect("join trunc server");
         assert!(err.contains("Incomplete download"));
         assert!(!bad_dest.exists());
-        assert!(!bad_dest.with_extension("part").exists());
+        assert!(!tmp_dir.join("truncated.wav.part").exists());
+
+        // 3. Rename failure deletes .part cleanly.
+        let listener3 = TcpListener::bind("127.0.0.1:0").expect("bind3");
+        let port3 = listener3.local_addr().expect("addr3").port();
+        let rename_server = thread::spawn(move || {
+            let (mut stream, _) = listener3.accept().expect("accept3");
+            let _ = read_http_request(&mut stream).expect("req3");
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nTEST")
+                .expect("write rename body");
+        });
+        let blocked_dest = tmp_dir.join("blocked.wav");
+        let blocker = blocked_dest.join("blocker");
+        std::fs::create_dir_all(&blocker).expect("mkdir blocker");
+        std::fs::write(blocker.join("keep"), b"1").expect("write blocker");
+
+        let rename_err = http_download_to_file(
+            &format!("127.0.0.1:{port3}"),
+            "/sync/songs/abc/stems/blocked.wav",
+            "tok",
+            &blocked_dest,
+        )
+        .expect_err("rename failure must fail");
+        rename_server.join().expect("join rename server");
+        assert!(rename_err.contains("Failed committing"), "err={rename_err}");
+        assert!(!tmp_dir.join("blocked.wav.part").exists());
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
@@ -1141,5 +1162,29 @@ mod tests {
         assert!(!super::is_safe_segment("../escape"));
         assert!(!super::is_safe_segment("a/b"));
         assert!(super::is_safe_segment("rec-123_abc.wav"));
+    }
+
+    #[test]
+    fn stream_body_to_file_deletes_part_file_when_rename_fails() {
+        let dir = std::env::temp_dir().join(format!("gt-upload-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let dest = dir.join("received.wav");
+        let blocker = dest.join("blocker");
+        std::fs::create_dir_all(&blocker).expect("mkdir blocker");
+        std::fs::write(blocker.join("keep"), b"1").expect("write blocker");
+
+        let payload = b"hello-upload-bytes";
+        let mut headers = std::collections::HashMap::new();
+        headers.insert("content-length".to_string(), payload.len().to_string());
+        let mut cursor = std::io::Cursor::new(payload);
+
+        let err = super::stream_body_to_file(&mut cursor, &headers, &dest).unwrap_err();
+        assert!(err.contains("Failed committing"), "err={err}");
+
+        let mut part_os = dest.as_os_str().to_os_string();
+        part_os.push(".part");
+        assert!(!std::path::Path::new(&part_os).exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

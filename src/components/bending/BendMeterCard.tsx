@@ -70,10 +70,10 @@ export function BendMeterCard({
               bottom: `${targetBandLowPct}%`,
               height: `${Math.max(4, targetBandHighPct - targetBandLowPct)}%`,
             }}
-          />
-          <div className={styles.targetCenterLine} style={{ bottom: `${targetCenterPct}%` }}>
+          >
             <span className={`${styles.tickTag} mono-tabular`}>+{prompt.targetCents}¢</span>
           </div>
+          <div className={styles.targetCenterLine} style={{ bottom: `${targetCenterPct}%` }} />
           <div className={styles.baseZeroLine} style={{ bottom: `${baseLinePct}%` }}>
             <span className={`${styles.tickTagMuted} mono-tabular`}>0¢</span>
           </div>

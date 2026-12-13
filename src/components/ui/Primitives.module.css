@@ -201,11 +201,7 @@
   }
 
   .segmentActive {
-    background-color: var(--surface-raised);
-    background-color: light-dark(
-      var(--surface-panel),
-      color-mix(in oklab, var(--surface-raised) 84%, var(--text-primary) 16%)
-    );
+    background-color: var(--segment-active-bg);
     color: var(--text-primary);
     font-weight: var(--weight-semibold);
     box-shadow:
@@ -215,19 +211,14 @@
 
   @media (max-width: 640px) {
     .segmented {
-      flex-wrap: nowrap;
-      overflow-x: auto;
+      flex-wrap: wrap;
       max-inline-size: 100%;
-      scrollbar-width: none;
-    }
-
-    .segmented::-webkit-scrollbar {
-      display: none;
     }
 
     .segmentBtn {
+      flex: 1 1 auto;
+      max-inline-size: 100%;
       white-space: nowrap;
-      flex-shrink: 0;
     }
   }
 
@@ -240,10 +231,10 @@
   .modalWide {
     max-inline-size: min(
       68rem,
-      calc(100vi - var(--space-6) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - var(--space-6) - var(--safe-left) - var(--safe-right))
     );
     max-block-size: min(
-      calc(90dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      calc(90dvb - var(--safe-top) - var(--safe-bottom)),
       56rem
     );
   }
@@ -349,9 +340,9 @@
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .modal,
     .modalWide {
-      max-block-size: calc(94dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+      max-block-size: calc(94dvb - var(--safe-top) - var(--safe-bottom));
       max-inline-size: calc(
-        100vi - var(--space-4) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+        100vi - var(--space-4) - var(--safe-left) - var(--safe-right)
       );
     }
 
@@ -429,15 +420,8 @@
     block-size: 1.5rem;
     padding: 0.175rem;
     border-radius: var(--radius-full);
-    border: 1px solid
-      light-dark(
-        color-mix(in oklab, var(--text-muted) 72%, var(--surface-raised)),
-        color-mix(in oklab, var(--text-muted) 55%, var(--surface-panel))
-      );
-    background: light-dark(
-      color-mix(in oklab, var(--text-muted) 60%, var(--surface-raised)),
-      var(--surface-sunken)
-    );
+    border: 1px solid var(--switch-track-border);
+    background: var(--switch-track-bg);
     box-sizing: border-box;
     transition: background-color var(--duration-fast) var(--ease-standard),
       border-color var(--duration-fast) var(--ease-standard);
@@ -448,7 +432,7 @@
     inline-size: 1.05rem;
     block-size: 1.05rem;
     border-radius: var(--radius-full);
-    background: light-dark(#ffffff, #e4e4e7);
+    background: var(--switch-thumb-bg);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
     transform: translateX(0);
     transition: transform var(--duration-fast) var(--ease-standard),
@@ -456,18 +440,12 @@
   }
 
   .switchInput:checked + .switchTrack {
-    background: light-dark(
-      var(--accent-primary),
-      color-mix(in oklab, var(--accent-primary) 55%, #09090b)
-    );
-    border-color: light-dark(
-      var(--accent-primary),
-      color-mix(in oklab, var(--accent-primary) 78%, transparent)
-    );
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
   }
 
   .switchInput:checked + .switchTrack .switchThumb {
-    background: #ffffff;
+    background: var(--accent-contrast);
     transform: translateX(1.22rem);
   }
 

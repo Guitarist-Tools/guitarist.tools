@@ -1,4 +1,5 @@
 import type { RuntimeCapabilities } from '../audio/runtimeCapabilities';
+import type { TranslationKey } from '../i18n/locales/en';
 import type {
   AuditionTrackKind,
   CaptureMode,
@@ -102,6 +103,18 @@ export function clampTrimRange(
     startSec: Number(clampedStart.toFixed(2)),
     endSec: Number(clampedEnd.toFixed(2)),
   };
+}
+
+/** Returns short human-readable translation key for a capture mode. */
+export function getCaptureModeLabelKey(mode: CaptureMode): TranslationKey {
+  switch (mode) {
+    case 'rig_mix':
+      return 'recordings.modeRigMix';
+    case 'rig_only':
+      return 'recordings.modeRigOnly';
+    case 'rig_di':
+      return 'recordings.modeWetDi';
+  }
 }
 
 /** Returns short human-readable label for a capture mode. */

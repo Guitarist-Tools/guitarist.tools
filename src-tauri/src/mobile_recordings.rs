@@ -24,7 +24,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::mobile_recordings_dsp::{
     BounceStemInput, SongMixBounceParams, bounce_song_mix, trim_wav_in_place,
 };
-use crate::storage::{DesktopStorage, reveal_path_in_os};
+use crate::storage::DesktopStorage;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::storage::reveal_path_in_os;
 use crate::sync::http::{http_json_request, http_upload_file_with_progress, is_safe_segment};
 use crate::sync::read_paired_credentials;
 
@@ -951,6 +953,14 @@ pub async fn mobile_rec_export(
     })
 }
 
+fn resolve_share_staging_dir(app: &AppHandle, storage: &DesktopStorage) -> PathBuf {
+    app.path()
+        .app_cache_dir()
+        .or_else(|_| app.path().temp_dir())
+        .unwrap_or_else(|_| resolve_export_documents_dir(app, storage))
+        .join("gt-share")
+}
+
 #[tauri::command]
 pub async fn mobile_rec_share(
     app: AppHandle,
@@ -961,11 +971,7 @@ pub async fn mobile_rec_share(
 ) -> Result<ExportRecordingResult, String> {
     let storage = Arc::clone(storage.inner());
     let mgr = Arc::clone(mgr.inner());
-    let share_dir = app
-        .path()
-        .temp_dir()
-        .unwrap_or_else(|_| resolve_export_documents_dir(&app, &storage))
-        .join("gt-share");
+    let share_dir = resolve_share_staging_dir(&app, &storage);
 
     let (dest, file_name) = tauri::async_runtime::spawn_blocking(move || {
         let (dest, file_name) = prepare_wav_copy(&storage, &mgr, &share_dir, &id, &track)?;
@@ -1026,21 +1032,29 @@ pub async fn desktop_reveal_recording(
     storage: State<'_, Arc<DesktopStorage>>,
     id: Option<String>,
 ) -> Result<(), String> {
-    let storage = Arc::clone(storage.inner());
-    tauri::async_runtime::spawn_blocking(move || {
-        let target = match id {
-            Some(ref seg) if is_safe_segment(seg) => storage.recordings_dir().join(seg),
-            Some(_) => return Err("Invalid recording identifier.".to_string()),
-            None => {
-                let dir = storage.recordings_dir();
-                let _ = fs::create_dir_all(&dir);
-                dir
-            }
-        };
-        reveal_path_in_os(&target)
-    })
-    .await
-    .map_err(|e| format!("Failed revealing recording folder: {e}"))?
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    {
+        let _ = (storage, id);
+        Err("Opening local folders is only supported on Desktop.".to_string())
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        let storage = Arc::clone(storage.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            let target = match id {
+                Some(ref seg) if is_safe_segment(seg) => storage.recordings_dir().join(seg),
+                Some(_) => return Err("Invalid recording identifier.".to_string()),
+                None => {
+                    let dir = storage.recordings_dir();
+                    let _ = fs::create_dir_all(&dir);
+                    dir
+                }
+            };
+            reveal_path_in_os(&target)
+        })
+        .await
+        .map_err(|e| format!("Failed revealing recording folder: {e}"))?
+    }
 }
 
 #[cfg(test)]
@@ -1138,6 +1152,56 @@ mod tests {
         mgr.delete(&storage, &take_id).expect("delete");
         assert_eq!(mgr.list(&storage).len(), 0);
         assert!(!take_dir.exists());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prepare_wav_copy_stages_export_file_with_sanitized_filename() {
+        let (root, storage) = temp_storage("export-copy");
+        let mgr = MobileRecordingsManager::new();
+        let take_id = "rec-export-1".to_string();
+        let take_dir = storage.recordings_dir().join(&take_id);
+        let samples = vec![0.25_f32; 48_000 * 2];
+        write_pcm24_wav_atomic(&take_dir.join("wet.wav"), 48_000, 2, &samples).expect("write wav");
+
+        let take = RecordingTake {
+            id: take_id.clone(),
+            title: "Master/Riff: Take #1".to_string(),
+            source: RecordingSource::RigJam,
+            capture_mode: CaptureMode::RigOnly,
+            created_at_iso: "1700000000".to_string(),
+            duration_sec: 1.0,
+            sample_rate: 48_000,
+            song_id: None,
+            song_title: None,
+            song_artist: None,
+            song_start_sec: None,
+            playback_rate: None,
+            rig_name: Some("5153".to_string()),
+            bpm: Some(120.0),
+            starred: false,
+            has_wet: true,
+            has_dry_di: false,
+            has_mix: false,
+            wet_peaks: vec![0.25; 8],
+            mix_peaks: Vec::new(),
+            markers: Vec::new(),
+            total_bytes: compute_take_bytes(&take_dir),
+            dropped_frames: 0,
+            clipped: false,
+            synced_to_desktop: false,
+            synced_at_iso: None,
+            source_device_name: Some("Android".to_string()),
+        };
+        mgr.save_take(&storage, &take).expect("save");
+
+        let export_dir = root.join("exports");
+        let (dest, file_name) =
+            prepare_wav_copy(&storage, &mgr, &export_dir, &take_id, "wet").expect("copy wav");
+        assert!(dest.is_file());
+        assert_eq!(file_name, "Master_Riff__Take__1_Guitar.wav");
+        assert!(prepare_wav_copy(&storage, &mgr, &export_dir, "../escape", "wet").is_err());
 
         let _ = fs::remove_dir_all(&root);
     }

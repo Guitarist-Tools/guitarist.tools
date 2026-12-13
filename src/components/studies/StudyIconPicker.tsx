@@ -4,6 +4,7 @@ import { STUDY_ICONS, studyIcon, type StudyIcon } from '../../domain/studyIcons'
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { Button, ModalDialog } from '../ui/Primitives';
+import { resolveStudyIconGridNextIndex } from './studyIconGrid';
 import styles from './StudyIconPicker.module.css';
 
 const ICON_LABEL_KEYS: Record<StudyIcon, TranslationKey> = {
@@ -40,24 +41,15 @@ export function StudyIconPicker({ study, onChange }: Props) {
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     const options = [...event.currentTarget.querySelectorAll('button')];
     const index = options.indexOf(event.target as HTMLButtonElement);
-    const last = options.length - 1;
-    let next: number;
-    switch (event.key) {
-      case 'ArrowLeft': next = index - 1; break;
-      case 'ArrowRight': next = index + 1; break;
-      case 'ArrowUp': next = Math.max(0, index - 4); break;
-      case 'ArrowDown': next = index === 0 ? 1 : index + 4; break;
-      case 'Home': next = 0; break;
-      case 'End': next = last; break;
-      default: return;
-    }
+    const next = resolveStudyIconGridNextIndex(event.key, index, options.length - 1);
+    if (next === null) return;
     event.preventDefault();
     options[next]?.focus();
   }
 
   const choice = (icon?: StudyIcon) => (
     <button key={icon ?? 'auto'} type="button" aria-pressed={study.icon === icon}
-      title={label(icon)} aria-label={label(icon)}
+      title={label(icon)} aria-label={icon ? label(icon) : undefined}
       onClick={() => { onChange(icon); setOpen(false); }}>
       <span className="material-symbols-outlined" aria-hidden="true">{icon ?? automatic}</span>
       {!icon && t('study.autoIcon')}

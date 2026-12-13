@@ -146,7 +146,23 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
       stopAudio.current = playStudy({ ...source, bpm: effectiveTempo, loop: looping }, bounded, data, frame => {
         cycles.current += frame.pass - priorPass.current;
         priorPass.current = frame.pass;
-        setCursor(frame);
+        setCursor(prev => {
+          if (
+            prev &&
+            prev.bar === frame.bar &&
+            prev.step === frame.step &&
+            prev.pulse === frame.pulse &&
+            prev.beat === frame.beat &&
+            prev.chord === frame.chord &&
+            prev.pass === frame.pass &&
+            prev.count === frame.count &&
+            prev.timeline.response === frame.timeline.response &&
+            prev.notes === frame.notes
+          ) {
+            return prev;
+          }
+          return frame;
+        });
       }, () => { cycles.current++; finish(); }, capture ? chord : undefined);
       setPlaying(source);
       onPlayingChange?.(source);

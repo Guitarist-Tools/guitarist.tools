@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { BendPrompt } from '../../domain/bending';
 import {
   BEND_CURVE_SHAPES,
@@ -26,6 +26,7 @@ interface BendCurveCardProps {
   readonly durationMs: number;
   readonly toleranceCents: number;
   readonly snapshot: BendCurveSnapshot;
+  readonly subscribePlayhead?: (listener: (progress: number) => void) => () => void;
   readonly isListening: boolean;
   readonly announcement: string;
   readonly onShapeChange: (shapeId: BendCurveShapeId) => void;
@@ -59,6 +60,7 @@ export function BendCurveCard({
   durationMs,
   toleranceCents,
   snapshot,
+  subscribePlayhead,
   isListening,
   announcement,
   onShapeChange,
@@ -66,6 +68,7 @@ export function BendCurveCard({
   onArmOrReset,
 }: BendCurveCardProps) {
   const { t } = useI18n();
+  const playheadLineRef = useRef<SVGLineElement | null>(null);
   const shapeSpec = getBendCurveShapeSpec(shapeId);
   const minCents = -45;
   const maxCents = prompt.targetCents + 85;
@@ -76,6 +79,27 @@ export function BendCurveCard({
     const norm = Math.max(0, Math.min(1, (cents - minCents) / centsSpan));
     return PAD_T + (1 - norm) * PLOT_H;
   };
+
+  useLayoutEffect(() => {
+    if (snapshot.status === 'ready') return;
+    if (subscribePlayhead && snapshot.status === 'tracking') return;
+    const line = playheadLineRef.current;
+    if (!line) return;
+    const x = (PAD_L + Math.max(0, Math.min(1, snapshot.progress)) * PLOT_W).toFixed(2);
+    line.setAttribute('x1', x);
+    line.setAttribute('x2', x);
+  }, [snapshot.progress, snapshot.status, subscribePlayhead]);
+
+  useEffect(() => {
+    if (!subscribePlayhead || snapshot.status !== 'tracking') return;
+    return subscribePlayhead((progress) => {
+      const line = playheadLineRef.current;
+      if (!line) return;
+      const x = (PAD_L + Math.max(0, Math.min(1, progress)) * PLOT_W).toFixed(2);
+      line.setAttribute('x1', x);
+      line.setAttribute('x2', x);
+    });
+  }, [subscribePlayhead, snapshot.status]);
 
   const { corridorPath, centerLinePoints } = useMemo(() => {
     const pts = sampleBendCurveProfile(shapeId, prompt.targetCents, 96);
@@ -207,9 +231,11 @@ export function BendCurveCard({
           {/* Sweeping playhead */}
           {snapshot.status !== 'ready' && (
             <line
-              x1={playheadX}
+              ref={playheadLineRef}
+              {...(!subscribePlayhead || snapshot.status !== 'tracking'
+                ? { x1: playheadX, x2: playheadX }
+                : undefined)}
               y1={PAD_T}
-              x2={playheadX}
               y2={SVG_H - PAD_B}
               className={styles.playheadLine}
             />

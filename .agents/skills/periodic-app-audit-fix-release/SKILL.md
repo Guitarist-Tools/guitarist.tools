@@ -53,7 +53,7 @@ Execute this multi-agent pipeline to exhaustively audit the **web**, **desktop (
    - **Functional, Audio, Logic & State Bug Auditor** (`research`, `Model: "pro"`)
    - **Performance & Rendering Auditor** (`research`, `Model: "pro"`)
    - **Memory & Lifecycle Auditor** (`research`, `Model: "pro"`)
-4. In parallel, launch live `browser` subagents (`Model: "flash"`) against `http://127.0.0.1:5181/` (`index.html`) and `http://127.0.0.1:5181/app.html#/<route>` to interactively probe Desktop (`1280x820`, Dark & Light) and Mobile (`393x852` portrait & `852x393` landscape, touch) views.
+4. In parallel, launch live `browser` subagents (`Model: "flash"`) against `http://127.0.0.1:5181/` (`index.html`) and `http://127.0.0.1:5181/app.html#/<route>` to interactively probe Desktop (`1280x820`, Dark & Light) and Mobile (`393x852` portrait & `852x393` landscape, explicitly enabling touch / `@media (pointer: coarse)` device emulation via `emulate` in addition to viewport resizing, and scrolling through every below-the-fold section and interactive form control — sliders, selects, switches, sheets — rather than inspecting only above-the-fold headers/footers).
 5. Consolidate all findings into `<artifactDir>/scratch/audit-findings.md`, deduplicating overlaps and assigning stable IDs (`AUD-001`, `AUD-002`, ...) plus non-overlapping file ownership batches.
 6. Include **every confirmed flaw regardless of severity** (`Blocker`, `High`, `Medium`, `Low`).
 7. **Capture Before Screenshots:** Before editing code for any visual, layout, theme, responsive, or mobile UI defect, capture a clean PNG screenshot reproducing the defect (via Playwright script or live browser) into `<artifactDir>/screenshots/AUD-XXX-before.png`.

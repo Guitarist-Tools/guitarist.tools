@@ -33,14 +33,19 @@ export function ChromaticTuner() {
   const pitch = useLivePitch(isEnabled);
   const [rawSmoothed, setSmoothed] = useState(IDLE_SMOOTHED);
   const latestPitchRef = useRef<LivePitchSample | null>(null);
+  const wakeSmoothingLoopRef = useRef<(() => void) | null>(null);
   const isConnected = pitch.isListening;
   const smoothed = isConnected ? rawSmoothed : IDLE_SMOOTHED;
 
   useEffect(() => {
-    latestPitchRef.current =
+    const nextSample =
       pitch.isListening && pitch.midiNote !== null
         ? { midiNote: pitch.midiNote, cents: pitch.cents, frequency: pitch.frequency }
         : null;
+    latestPitchRef.current = nextSample;
+    if (nextSample) {
+      wakeSmoothingLoopRef.current?.();
+    }
   }, [pitch.isListening, pitch.midiNote, pitch.cents, pitch.frequency]);
 
   useEffect(() => {
@@ -51,9 +56,15 @@ export function ChromaticTuner() {
     let held: LivePitchSample | null = latestPitchRef.current;
     let heldAt = 0;
 
-    const tick = () => {
+    const scheduleNext = () => {
+      if (rafId !== 0) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       rafId = window.requestAnimationFrame(tick);
-      if (document.hidden) return;
+    };
+
+    const tick = () => {
+      rafId = 0;
+      if (typeof document !== 'undefined' && document.hidden) return;
       const livePitch = latestPitchRef.current;
       const now = performance.now();
       if (livePitch) {
@@ -70,6 +81,7 @@ export function ChromaticTuner() {
             ? prev
             : { midi: null, cents: 0, hz: 0, live: false },
         );
+        // Park RAF loop at settled idle; wakes on pitch arrival or visibilitychange.
         return;
       }
 
@@ -86,10 +98,40 @@ export function ChromaticTuner() {
         }
         return { midi: nextMidi, cents: rounded, hz: nextHz, live: nextLive };
       });
+      scheduleNext();
     };
 
-    tick();
-    return () => window.cancelAnimationFrame(rafId);
+    wakeSmoothingLoopRef.current = scheduleNext;
+    const hasDoc = typeof document !== 'undefined' && typeof document.addEventListener === 'function';
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId !== 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (latestPitchRef.current || held || Math.abs(avgCents) >= 0.05) {
+        scheduleNext();
+      }
+    };
+    if (hasDoc) {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
+    if (latestPitchRef.current || held) {
+      scheduleNext();
+    } else {
+      tick();
+    }
+
+    return () => {
+      wakeSmoothingLoopRef.current = null;
+      if (hasDoc) {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
   }, [isConnected]);
   const hasNote = smoothed.midi !== null;
   const inTune = hasNote && Math.abs(smoothed.cents) <= IN_TUNE_CENTS;

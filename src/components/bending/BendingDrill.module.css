@@ -170,6 +170,13 @@
     transition: border-color 110ms ease, color 110ms ease, background-color 110ms ease;
   }
 
+  @media (pointer: coarse) {
+    .helpTipBtn {
+      min-inline-size: var(--target-size);
+      min-block-size: var(--target-size);
+    }
+  }
+
   .helpTipBtn:hover,
   .helpTipBtn:focus-visible {
     border-color: var(--accent-primary);
@@ -491,7 +498,8 @@
   .tickTagMuted {
     position: absolute;
     inset-inline-start: 4px;
-    inset-block-start: -13px;
+    inset-block-end: calc(100% + 3px);
+    line-height: 1;
     font-size: 0.62rem;
     font-weight: var(--weight-bold);
   }

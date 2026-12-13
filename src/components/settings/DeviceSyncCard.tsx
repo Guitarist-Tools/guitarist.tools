@@ -673,10 +673,9 @@ export function DeviceSyncCard({
                       variant="ghost"
                       size="sm"
                       icon="folder_open"
-                      aria-label={t('sync.revealAria', { title: take.title })}
                       onClick={() => void revealDesktopRecording(take.id)}
                     >
-                      {t('sync.reveal')}
+                      {t('sync.reveal')}<span className="sr-only"> {take.title}</span>
                     </Button>
                   </div>
                 ))}

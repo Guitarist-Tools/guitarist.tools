@@ -299,6 +299,33 @@ export async function installDesktopHarness(page: Page): Promise<void> {
       return;
     }
 
+    if (/^\/jobs\/[^/]+\/sync-tab$/.test(path)) {
+      const payload = JSON.parse(route.request().postData() || '{}') as {
+        bars?: Array<{ index?: number }>;
+      };
+      const barCount = Math.max(1, Array.isArray(payload.bars) ? payload.bars.length : 4);
+      const barDur = 8.0 / barCount;
+      const bars = Array.from({ length: barCount }, (_, i) => ({
+        bar_index: payload.bars?.[i]?.index ?? i,
+        start_sec: Number((i * barDur).toFixed(3)),
+        end_sec: Number(((i + 1) * barDur).toFixed(3)),
+      }));
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          strategy: 'measure_locked',
+          stem_used: 'guitar',
+          confidence: 0.92,
+          offset_sec: 0,
+          audio_duration_sec: 8.0,
+          alignment_mode: 'measure_locked',
+          bars,
+        }),
+      });
+      return;
+    }
+
     await route.fulfill({
       status: 200,
       contentType: 'application/json',

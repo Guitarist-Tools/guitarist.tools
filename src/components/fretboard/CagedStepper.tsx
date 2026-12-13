@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
 import { buildTopMissedTargets } from '../../domain/practiceActivity';
@@ -45,14 +46,14 @@ export interface CagedStepperProps {
   workoutContext?: WorkoutContext;
 }
 
-const MODE_OPTIONS: readonly { value: CagedDrillMode; label: string }[] = [
-  { value: 'shapes', label: 'Shape Drill' },
-  { value: 'heatmap', label: 'Scale Heatmap' },
+const MODE_OPTIONS: readonly { value: CagedDrillMode; labelKey: TranslationKey }[] = [
+  { value: 'shapes', labelKey: 'drill.shapeDrill' },
+  { value: 'heatmap', labelKey: 'exercises.tab.scaleHeatmap' },
 ];
 
-const LABEL_MODE_OPTIONS: readonly { value: 'notes' | 'intervals'; label: string }[] = [
-  { value: 'notes', label: 'Notes' },
-  { value: 'intervals', label: 'Intervals' },
+const LABEL_MODE_OPTIONS: readonly { value: 'notes' | 'intervals'; labelKey: TranslationKey }[] = [
+  { value: 'notes', labelKey: 'tools.notes' },
+  { value: 'intervals', labelKey: 'tools.intervals' },
 ];
 
 /**
@@ -248,14 +249,14 @@ export function CagedStepper({
         drillMode === 'heatmap'
           ? `exercise:scale-heatmap:${keyIndex}:${scaleType}`
           : `exercise:caged-shapes:${keyIndex}:${scaleType}`,
-      title: drillMode === 'heatmap' ? 'Scale Heatmap' : 'CAGED Scale Shapes',
+      title: drillMode === 'heatmap' ? t('exercises.tab.scaleHeatmap') : t('drill.cagedScaleShapes'),
       subtitle: scaleTitle,
       exerciseType: drillMode === 'heatmap' ? 'scale-heatmap' : 'caged-shapes',
       workoutId: workoutContext?.workoutId,
       workoutName: workoutContext?.workoutName,
       route: `/exercises?tab=${drillMode === 'heatmap' ? 'scale-heatmap' : 'caged-shapes'}`,
     }),
-    [drillMode, keyIndex, scaleType, scaleTitle, workoutContext?.workoutId, workoutContext?.workoutName],
+    [drillMode, keyIndex, scaleType, scaleTitle, t, workoutContext?.workoutId, workoutContext?.workoutName],
   );
 
   usePracticeActivityTracker({
@@ -443,17 +444,35 @@ export function CagedStepper({
         <div>
           <div className={styles.kicker}>
             {drillMode === 'shapes'
-              ? `CAGED Shape Drill · ${completed.size}/${shapes.length} done · Play highlighted box (Frets ${primaryWindow[0]}–${primaryWindow[1]})`
-              : `Scale Heatmap · Free Play · ${heatmapScope === 'ALL' ? 'Full Neck' : `${heatmapScope} Shape (Frets ${activeFretWindow?.[0] ?? 0}–${activeFretWindow?.[1] ?? 4})`}`}
+              ? t('drill.cagedKicker', {
+                  done: completed.size,
+                  total: shapes.length,
+                  first: primaryWindow[0],
+                  last: primaryWindow[1],
+                })
+              : t('drill.heatmapKicker', {
+                  scope:
+                    heatmapScope === 'ALL'
+                      ? t('drill.fullNeckHeatmap')
+                      : t('drill.shapeFrets', {
+                          shape: heatmapScope,
+                          first: activeFretWindow?.[0] ?? 0,
+                          last: activeFretWindow?.[1] ?? 4,
+                        }),
+                })}
           </div>
           <h2 className={styles.scaleHeading}>
             {formatScaleTitle(keyIndex, scaleType)} —{' '}
             <span className={styles.shapeAccent}>
               {drillMode === 'shapes'
-                ? `${activeShape} Shape (Frets ${primaryWindow[0]}–${primaryWindow[1]})`
+                ? t('drill.shapeFrets', {
+                    shape: activeShape,
+                    first: primaryWindow[0],
+                    last: primaryWindow[1],
+                  })
                 : heatmapScope === 'ALL'
-                  ? 'Full Neck Heatmap'
-                  : `${heatmapScope} Shape Heatmap`}
+                  ? t('drill.fullNeckHeatmap')
+                  : t('drill.shapeHeatmap', { shape: heatmapScope })}
             </span>
           </h2>
         </div>
@@ -461,18 +480,18 @@ export function CagedStepper({
         <div className={styles.topRightControls}>
           {!hideModeSwitch && (
             <SegmentedControl<CagedDrillMode>
-              ariaLabel="CAGED drill mode"
+              ariaLabel={t('drill.cagedModeAria')}
               value={drillMode}
               onChange={(nextMode) => {
                 setDrillMode(nextMode);
                 stablePitchRef.current = { midi: null, streak: 0 };
               }}
-              options={MODE_OPTIONS}
+              options={MODE_OPTIONS.map((opt) => ({ value: opt.value, label: t(opt.labelKey) }))}
             />
           )}
 
           {drillMode === 'shapes' ? (
-            <div className={styles.shapePills} role="group" aria-label="CAGED shapes">
+            <div className={styles.shapePills} role="group" aria-label={t('drill.cagedShapesAria')}>
               {shapes.map((shape, idx) => {
                 const isCurrent = idx === shapeIdx;
                 const isDone = completed.has(shape);
@@ -485,7 +504,7 @@ export function CagedStepper({
                     onClick={() => switchShape(idx)}
                   >
                     <span>{shape}</span>
-                    {isDone && <span className="sr-only">, completed</span>}
+                    {isDone && <span className="sr-only">{t('drill.doneCommaSr')}</span>}
                     <span
                       className={`material-symbols-outlined ${styles.shapeDoneIcon} ${isDone ? styles.shapeDoneIconVisible : ''}`}
                       aria-hidden="true"
@@ -497,7 +516,7 @@ export function CagedStepper({
               })}
             </div>
           ) : (
-            <div className={styles.shapePills} role="radiogroup" aria-label="Heatmap fretboard scope">
+            <div className={styles.shapePills} role="radiogroup" aria-label={t('drill.heatmapScopeAria')}>
               {(['ALL', ...shapes] as const).map((scope, idx, allScopes) => {
                 const isSelected = heatmapScope === scope;
                 const activeIdx = Math.max(0, allScopes.indexOf(heatmapScope));
@@ -534,7 +553,7 @@ export function CagedStepper({
                       heatmapScopeRefs.current[nextIdx]?.focus();
                     }}
                   >
-                    {scope === 'ALL' ? 'All' : scope}
+                    {scope === 'ALL' ? t('common.all') : scope}
                   </button>
                 );
               })}
@@ -556,7 +575,7 @@ export function CagedStepper({
               stablePitchRef.current = { midi: null, streak: 0 };
             }}
           >
-            {pitch.isConnecting ? 'Connecting…' : listenEnabled ? t('ui.listen') : t('ui.detectNotes')}
+            {pitch.isConnecting ? t('drill.connectingEllipsis') : listenEnabled ? t('ui.listen') : t('ui.detectNotes')}
           </Button>
 
           {listenEnabled ? (
@@ -577,21 +596,21 @@ export function CagedStepper({
                 <span style={{ display: 'inline-block', minInlineSize: isPhone ? '8.5rem' : '14.5rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {pitch.noteName
                     ? isPhone
-                      ? `${pitch.noteName} · ${drillMode === 'shapes' ? (liveIsWrong ? 'Out' : 'In ✓') : `${Math.round(pitch.frequency)} Hz`}`
+                      ? `${pitch.noteName} · ${drillMode === 'shapes' ? (liveIsWrong ? t('drill.outShapeShort') : t('drill.inShapeShort')) : `${Math.round(pitch.frequency)} Hz`}`
                       : drillMode === 'shapes'
-                        ? `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz) · ${liveIsWrong ? 'Outside Shape' : 'In Shape ✓'}`
-                        : `Playing ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
-                    : 'Listening…'}
+                        ? `${t('drill.playingNoteFreq', { note: pitch.noteName, freq: pitch.frequency.toFixed(1) })} · ${liveIsWrong ? t('drill.outsideShape') : t('drill.inShape')}`
+                        : t('drill.playingNoteFreq', { note: pitch.noteName, freq: pitch.frequency.toFixed(1) })
+                    : t('common.listening')}
                 </span>
               </Badge>
               {drillMode === 'shapes' && (
                 <>
                   <Badge className="mono-tabular" tone={isCurrentShapeHitComplete ? 'success' : 'accent'}>
-                    {playedCanonical.size}/{targetMidiSet.size} notes hit
+                    {t('drill.notesHitCount', { hit: playedCanonical.size, total: targetMidiSet.size })}
                     {remainingNoteLabels.length > 0 && remainingNoteLabels.length <= 3
-                      ? ` · Left: ${remainingNoteLabels.join(', ')}`
+                      ? t('drill.notesLeft', { notes: remainingNoteLabels.join(', ') })
                       : allShapesDone
-                        ? ` · All ${shapes.length} done ✓`
+                        ? t('drill.allDone', { total: shapes.length })
                         : ''}
                   </Badge>
                 </>
@@ -617,10 +636,10 @@ export function CagedStepper({
                   updateExercisePrefs('caged', { autoAdvance: !autoAdvance });
                 }}
               >
-                Auto-Next Shape
+                {t('drill.autoNextShape')}
               </button>
               <Button variant="ghost" size="sm" icon="replay" onClick={resetPlayed}>
-                Clear
+                {t('common.clear')}
               </Button>
             </>
           ) : (
@@ -631,7 +650,7 @@ export function CagedStepper({
               disabled={heatmapSnapshot.totalPlayed === 0}
               onClick={resetHeatmap}
             >
-              Clear
+              {t('common.clear')}
             </Button>
           )}
         </div>
@@ -649,7 +668,7 @@ export function CagedStepper({
         focusFret={focusFret}
         activeFretWindow={activeFretWindow}
         livePosition={livePosition}
-        ariaLabel={`${formatScaleTitle(keyIndex, scaleType)} ${activeScopeShape} fretboard`}
+        ariaLabel={t('drill.fretboardAria', { scale: formatScaleTitle(keyIndex, scaleType), shape: activeScopeShape })}
         leftHanded={data.leftHandedMode === true}
       />
 
@@ -660,7 +679,7 @@ export function CagedStepper({
       <div className={styles.controlsRow}>
         <div className={styles.inlineControls}>
           <label className={styles.selectWrap}>
-            <span className={styles.controlLabel}>Key</span>
+            <span className={styles.controlLabel}>{t('tools.key')}</span>
             <select
               value={keyIndex}
               onChange={(e) => {
@@ -682,7 +701,7 @@ export function CagedStepper({
           </label>
 
           <label className={styles.selectWrap}>
-            <span className={styles.controlLabel}>Scale</span>
+            <span className={styles.controlLabel}>{t('tools.scale')}</span>
             <select
               value={scaleType}
               onChange={(e) => {
@@ -704,12 +723,12 @@ export function CagedStepper({
           </label>
 
           <SegmentedControl<'notes' | 'intervals'>
-            ariaLabel="Fretboard labels"
+            ariaLabel={t('drill.fretboardLabelsAria')}
             value={labelMode}
             onChange={(next) => {
               updateExercisePrefs('caged', { labelMode: next });
             }}
-            options={LABEL_MODE_OPTIONS}
+            options={LABEL_MODE_OPTIONS.map((opt) => ({ value: opt.value, label: t(opt.labelKey) }))}
           />
 
           {drillMode === 'shapes' && (
@@ -727,7 +746,7 @@ export function CagedStepper({
                   }
                 }}
               >
-                Pentatonic
+                {t('tools.pentatonic')}
               </button>
 
               <button
@@ -743,7 +762,7 @@ export function CagedStepper({
                   }
                 }}
               >
-                Triads
+                {t('drill.triadsShort')}
               </button>
             </>
           )}
@@ -761,7 +780,7 @@ export function CagedStepper({
               }
             }}
           >
-            b5 Blue
+            {t('drill.blueShort')}
           </button>
         </div>
 
@@ -769,15 +788,15 @@ export function CagedStepper({
           <div className={styles.actionPair}>
             {allShapesDone && (
               <Button variant="secondary" size="md" icon="restart_alt" onClick={handleRestartDrill}>
-                Restart All 5
+                {t('drill.restartAll', { count: shapes.length })}
               </Button>
             )}
             <Button variant="primary" size="md" icon={shapeIdx < shapes.length - 1 ? 'arrow_forward' : 'check'} onClick={handleCompleteShape}>
               {shapeIdx < shapes.length - 1
-                ? `Finish ${activeShape} → Next (${shapes[shapeIdx + 1]})`
+                ? t('drill.finishShapeNext', { current: activeShape, next: shapes[shapeIdx + 1]! })
                 : completed.has(activeShape)
-                  ? `${activeShape} Shape Completed`
-                  : `Complete ${activeShape} Shape`}
+                  ? t('drill.shapeCompleted', { shape: activeShape })
+                  : t('drill.completeShape', { shape: activeShape })}
             </Button>
           </div>
         )}

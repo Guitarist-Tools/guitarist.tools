@@ -132,18 +132,16 @@ export function McpSettingsCard() {
               size="sm"
               icon={visible ? 'visibility_off' : 'visibility'}
               aria-pressed={visible}
-              aria-label={`${visible ? t('common.hide') : t('common.show')} ${t('mcp.token')}`}
               onClick={() => setVisible(!visible)}
             >
-              {visible ? t('common.hide') : t('common.show')}
+              {visible ? t('common.hide') : t('common.show')}<span className="sr-only"> {t('mcp.token')}</span>
             </Button>
             <Button
               size="sm"
               icon="content_copy"
-              aria-label={`${t('mcp.copy')} ${t('mcp.token')}`}
               onClick={() => void copy(token)}
             >
-              {t('mcp.copy')}
+              {t('mcp.copy')}<span className="sr-only"> {t('mcp.token')}</span>
             </Button>
             <Button
               size="sm"

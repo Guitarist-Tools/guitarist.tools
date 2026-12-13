@@ -3,12 +3,23 @@ import { flushSync } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n } from '../../i18n/useI18n';
+import {
+  computeActiveSettingsSection,
+  createScrollspyScheduler,
+  SETTINGS_SECTION_IDS,
+  type SettingsSectionId,
+  type SettingsSectionTarget,
+} from './settingsScrollspy';
 import styles from './SettingsSections.module.css';
 
-const sectionIds = ['general', 'instrument', 'audio', 'sync', 'ai', 'mcp', 'data'] as const;
-type SectionId = (typeof sectionIds)[number];
+const sectionIds = SETTINGS_SECTION_IDS;
+type SectionId = SettingsSectionId;
 
-function sectionTargets(nav: HTMLElement, trigger: HTMLButtonElement, subheading?: HTMLElement | null) {
+function sectionTargets(
+  nav: HTMLElement,
+  trigger: HTMLButtonElement,
+  subheading?: HTMLElement | null,
+): SettingsSectionTarget[] {
   const headings = sectionIds.flatMap((id) => {
     const title = document.getElementById(`settings-${id}`);
     if (!title) return [];
@@ -19,13 +30,13 @@ function sectionTargets(nav: HTMLElement, trigger: HTMLButtonElement, subheading
   const end = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
   // Reserve separate stops for short groups near the end of the page. Otherwise
   // both AI and Data can land at the scroll limit and AI never becomes current.
-  const spacing = Math.min(96, window.innerHeight / 8, end / headings.length);
+  const spacing = headings.length > 0 ? Math.min(96, window.innerHeight / 8, end / headings.length) : 0;
   return headings.map(({ id, heading }, i) => {
     const natural = window.scrollY + heading.getBoundingClientRect().top - inset;
     const latest = end - (headings.length - i - 1) * spacing;
     const top = Math.min(natural, latest);
     // Highlight as the heading approaches its stop, without requiring pixel-perfect scrolling.
-    return { id, heading, top, activeFrom: top - spacing / 2 };
+    return { id, heading, natural, top, activeFrom: top - spacing / 2 };
   });
 }
 
@@ -34,6 +45,7 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
   const isPhone = useIsPhone();
   const openGemini = useLocation().hash === '#gemini';
   const sections = sectionIds.filter((id) => content[id]);
+  const sectionKey = sections.join(',');
   const [active, setActive] = useState<SectionId>('general');
   const [menuOpen, setMenuOpen] = useState(false);
   const [expanded, setExpanded] = useState({ ai: openGemini, data: false });
@@ -86,31 +98,49 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
 
   useLayoutEffect(() => {
     const groupList = groups.current;
-    if (!groupList) return;
+    if (!groupList || !nav.current || !trigger.current) return;
+
+    let disposed = false;
 
     function update() {
-      if (document.documentElement.scrollHeight <= window.innerHeight) return;
-      let current: SectionId = 'general';
-      for (const { id, activeFrom } of sectionTargets(nav.current!, trigger.current!)) {
-        if (activeFrom > window.scrollY) break;
-        current = id;
-      }
-      setActive(current);
+      if (!nav.current || !trigger.current) return;
+      const next = computeActiveSettingsSection({
+        targets: sectionTargets(nav.current, trigger.current),
+        scrollY: window.scrollY,
+        innerHeight: window.innerHeight,
+        scrollHeight: document.documentElement.scrollHeight,
+      });
+      setActive(next);
     }
 
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+    const scheduler = createScrollspyScheduler(
+      update,
+      (cb) => window.requestAnimationFrame(cb),
+      (id) => window.cancelAnimationFrame(id),
+    );
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduler.schedule) : null;
     if (observer) {
+      observer.observe(document.documentElement);
+      if (document.body) observer.observe(document.body);
+      if (groupList.parentElement) observer.observe(groupList.parentElement);
       for (const section of groupList.children) observer.observe(section);
     }
-    window.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update);
+    window.addEventListener('scroll', scheduler.schedule, { passive: true });
+    window.addEventListener('resize', scheduler.schedule);
+    void document.fonts?.ready?.then(() => {
+      if (!disposed) update();
+    });
     update();
     return () => {
+      disposed = true;
+      scheduler.cancel();
       observer?.disconnect();
-      window.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', scheduler.schedule);
+      window.removeEventListener('resize', scheduler.schedule);
     };
-  }, []);
+  }, [sectionKey]);
 
   useEffect(() => {
     if (!menuOpen) return;

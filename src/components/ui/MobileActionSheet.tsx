@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, type AriaAttributes, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useI18n } from '../../i18n/useI18n';
+import { Badge } from './Primitives';
 import styles from './MobileActionSheet.module.css';
 
 export interface MobileSheetAction {
   id: string;
   label: string;
   subtitle?: string;
+  badge?: string;
   icon: string;
   tone?: 'default' | 'accent' | 'danger';
   active?: boolean;
@@ -71,6 +73,20 @@ export function MobileActionSheet({
       });
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      const openDialogs = document.querySelectorAll('dialog[open]');
+      if (openDialogs[openDialogs.length - 1] !== dialogRef.current) return;
+      event.preventDefault();
+      closedByPointerRef.current = false;
+      onClose();
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [open, onClose]);
 
   useEffect(() => {
     return () => {
@@ -180,6 +196,7 @@ export function MobileActionSheet({
                       </span>
                       {action.subtitle && <span className={styles.actionSub}>{action.subtitle}</span>}
                     </span>
+                    {action.badge && <Badge>{action.badge}</Badge>}
                     {action.active && (
                       <span className={`material-symbols-outlined ${styles.activeCheck}`} aria-hidden="true">
                         check

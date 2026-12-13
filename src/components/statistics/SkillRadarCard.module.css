@@ -35,7 +35,7 @@
 
   .body {
     display: grid;
-    grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr);
+    grid-template-columns: minmax(min(100%, 16rem), 22rem) minmax(0, 1fr);
     gap: var(--space-4);
     align-items: center;
   }
@@ -213,7 +213,7 @@
 
   @media (max-width: 860px) {
     .body {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }

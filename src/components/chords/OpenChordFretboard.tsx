@@ -1,5 +1,6 @@
 import { memo, useMemo } from 'react';
 import { NOTES } from '../../domain/music';
+import { useI18n } from '../../i18n/useI18n';
 import {
   getVoicingStringTargets,
   OPEN_CHORDS,
@@ -47,6 +48,7 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
   compact = false,
   leftHanded = false,
 }: OpenChordFretboardProps) {
+  const { t } = useI18n();
   const voicing: ChordVoicingSpec = voicingProp ?? OPEN_CHORDS[chordId ?? 'G'];
   const stringLabels = useMemo(() => getTuningStringLabels(tuning).slice(0, 6), [tuning]);
   const windowInfo = useMemo(() => resolveVoicingFretWindow(voicing), [voicing]);
@@ -90,14 +92,14 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
         .filter(Boolean)
         .join(' ')}
       role="img"
-      aria-label={isAllMuted ? 'Muted strings fretboard diagram' : `${voicing.name} chord fretboard diagram`}
+      aria-label={isAllMuted ? t('drill.mutedStringsDiagramAria') : t('drill.chordDiagramAria', { name: voicing.name })}
     >
       <div className={styles.fretboardGrid}>
         {/* Header row: nut/position + 4 visible frets */}
         <div className={styles.fretHeaderRow} aria-hidden="true">
           <span className={styles.stringLabelHead} />
           <span className={`${styles.nutHead} mono-tabular`}>
-            {isAllMuted ? 'Mute' : windowInfo.isOpenWindow ? 'Open' : `${windowInfo.startFret}fr`}
+            {isAllMuted ? t('drill.muteLabel') : windowInfo.isOpenWindow ? t('drill.openLabel') : t('drill.fretShort', { fret: windowInfo.startFret })}
           </span>
           {windowInfo.frets.map((f) => (
             <span key={f} className={`${styles.fretNumHead} mono-tabular`}>
@@ -136,7 +138,7 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
                     ]
                       .filter(Boolean)
                       .join(' ')}
-                    title="Muted string"
+                    title={t('drill.mutedStringTitle')}
                   >
                     ×
                   </span>
@@ -151,7 +153,7 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
                     ]
                       .filter(Boolean)
                       .join(' ')}
-                    title={`Open ${target.noteName}`}
+                    title={t('drill.openNoteTitle', { note: target.noteName })}
                   >
                     {target.noteName}
                   </span>
@@ -229,7 +231,15 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
                         ]
                           .filter(Boolean)
                           .join(' ')}
-                        title={`Fret ${fret} · ${target.noteName}${target.finger ? ` (finger ${target.finger})` : ''}`}
+                        title={
+                          target.finger
+                            ? t('drill.fretNoteFingerTitle', {
+                                fret,
+                                note: target.noteName,
+                                finger: target.finger,
+                              })
+                            : t('drill.fretNoteTitle', { fret, note: target.noteName })
+                        }
                       >
                         {target.noteName}
                       </span>
@@ -246,8 +256,8 @@ export const OpenChordFretboard = memo(function OpenChordFretboard({
       <div className={styles.chordToneFooter}>
         <span className="mono-tabular">
           {isAllMuted
-            ? 'All strings lightly muted · Focus purely on strumming rhythm'
-            : `${barre ? `Barre Fret ${barre.fret} · ` : ''}Notes: ${voicing.pitchClasses.map((pc) => NOTES[pc]).join(' · ')}`}
+            ? t('drill.mutedFooterHint')
+            : `${barre ? t('drill.barreFretPrefix', { fret: barre.fret }) : ''}${t('drill.notesFooter', { notes: voicing.pitchClasses.map((pc) => NOTES[pc]).join(' · ') })}`}
         </span>
       </div>
     </div>

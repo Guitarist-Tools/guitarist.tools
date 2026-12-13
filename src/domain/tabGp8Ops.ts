@@ -520,31 +520,52 @@ export function smartTransposeNotes(
   if (amount === 0) return [...bars];
 
   const keyDef = KEY_SIGNATURES.find((k) => k.id === keySignature) ?? KEY_SIGNATURES[0]!;
-  const scalePcs = keyDef.pcs;
+  // Sort scale pitch classes in ascending C-anchored order (0..11) so octave increments
+  // occur strictly across the C boundary rather than wrapping when crossing the key tonic.
+  const cAnchoredPcs = [...keyDef.pcs].sort((a, b) => a - b);
 
   const shiftMidi = (midi: number): number => {
     if (mode === 'chromatic') return midi + amount;
     const pc = ((midi % 12) + 12) % 12;
-    // Find nearest scale degree index
-    let bestIdx = 0;
-    let bestDist = 99;
-    for (let i = 0; i < scalePcs.length; i += 1) {
-      const dist = Math.min(Math.abs(scalePcs[i]! - pc), 12 - Math.abs(scalePcs[i]! - pc));
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestIdx = i;
+    const scaleLen = cAnchoredPcs.length;
+    let anchorOctave = Math.floor(midi / 12);
+    let anchorIdx = cAnchoredPcs.indexOf(pc);
+
+    if (anchorIdx < 0) {
+      // Non-diatonic chromatic note: anchor to the adjacent scale degree behind the step direction.
+      if (amount > 0) {
+        let idx = -1;
+        for (let i = scaleLen - 1; i >= 0; i -= 1) {
+          if (cAnchoredPcs[i]! < pc) {
+            idx = i;
+            break;
+          }
+        }
+        if (idx < 0) {
+          anchorOctave -= 1;
+          idx = scaleLen - 1;
+        }
+        anchorIdx = idx;
+      } else {
+        let idx = -1;
+        for (let i = 0; i < scaleLen; i += 1) {
+          if (cAnchoredPcs[i]! > pc) {
+            idx = i;
+            break;
+          }
+        }
+        if (idx < 0) {
+          anchorOctave += 1;
+          idx = 0;
+        }
+        anchorIdx = idx;
       }
     }
-    const targetDeg = bestIdx + amount;
-    const octaveShift = Math.floor(targetDeg / scalePcs.length);
-    const wrappedDeg = ((targetDeg % scalePcs.length) + scalePcs.length) % scalePcs.length;
-    const baseOctaveMidi = midi - pc;
-    let targetMidi = baseOctaveMidi + octaveShift * 12 + scalePcs[wrappedDeg]!;
-    // Keep octave alignment consistent when tonic wraps across C
-    const expectedSign = Math.sign(amount);
-    if (expectedSign > 0 && targetMidi <= midi) targetMidi += 12;
-    if (expectedSign < 0 && targetMidi >= midi) targetMidi -= 12;
-    return targetMidi;
+
+    const targetDeg = anchorIdx + amount;
+    const octaveShift = Math.floor(targetDeg / scaleLen);
+    const wrappedDeg = ((targetDeg % scaleLen) + scaleLen) % scaleLen;
+    return (anchorOctave + octaveShift) * 12 + cAnchoredPcs[wrappedDeg]!;
   };
 
   return bars.map((bar, bIdx) => {

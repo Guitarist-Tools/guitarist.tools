@@ -1,0 +1,53 @@
+@layer components {
+  .sheet {
+    position: relative;
+    min-inline-size: 0;
+    max-block-size: min(54dvh, 36rem);
+    overflow: auto;
+    overscroll-behavior-inline: contain;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--surface-panel);
+    color: var(--text-primary);
+  }
+
+  .score {
+    position: relative;
+    width: max-content;
+    margin-inline: auto;
+  }
+
+  .staff { pointer-events: none; }
+  .staff svg { display: block; }
+
+  .hint {
+    display: block;
+    position: sticky;
+    inset-inline-start: 0;
+    padding: var(--space-2) var(--space-3);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+
+  .event {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    width: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .event:hover::after, .event[aria-current]::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--accent-primary);
+    opacity: 0.2;
+  }
+
+  .event[aria-current] { box-shadow: inset 0 0 0 1px var(--accent-primary); }
+}

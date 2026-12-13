@@ -859,6 +859,8 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
             }}
             data-system-index={sysIdx}
             className={styles.tabSystem}
+            // WebKit caches the pre-wrap max-content width of offscreen rows.
+            style={studyLayout ? {inlineSize: sys.barWidths.reduce((sum, w) => sum + w, COMPACT_CLEF_WIDTH_PX)} : undefined}
           >
             <div
               className={`${styles.systemClef} ${sysIdx === 0 ? styles.systemClefFirst : ''}`}

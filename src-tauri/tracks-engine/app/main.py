@@ -16,6 +16,7 @@ from app.engines.beat_tracker import BeatTracker, create_beat_tracker
 from app.engines.ensemble import OpenSourceEnsembleSeparator
 from app.errors import TracksError
 from app.routes.jobs import build_jobs_router
+from app.routes.transcription import build_transcription_router
 from app.services.store import JobStore
 from app.services.worker import EventBroker, JobWorker
 
@@ -86,6 +87,7 @@ def create_app(
     app.include_router(
         build_jobs_router(resolved_settings, store, worker, broker, resolved_beat_tracker)
     )
+    app.include_router(build_transcription_router(resolved_settings))
     return app
 
 

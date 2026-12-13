@@ -245,7 +245,6 @@ describe('MobileTabToolbarPanels WCAG 2.5.3 localized accessible names', () => {
       isBarTempoOverride: false,
       playbackSpeed: 1,
       volume: 1,
-      currentTimeSig: '4/4',
       speedRampConfig: {
         enabled: false,
         startValue: 70,
@@ -262,7 +261,8 @@ describe('MobileTabToolbarPanels WCAG 2.5.3 localized accessible names', () => {
       onChangeVolume: noop,
       onResetSpeedRamp: noop,
       countInStatus: null,
-      timeSig: { beats: 4, beatValue: 4 as const },
+      timeSignature: '4/4',
+      timeSignatureScope: 'Takt 1',
       sections: [{ barIndex: 0, barNumber: 1, label: 'Intro' }],
       activeBarIdx: 0,
       activeDuration: 8 as const,
@@ -363,5 +363,7 @@ describe('MobileTabToolbarPanels WCAG 2.5.3 localized accessible names', () => {
     );
     expect(playbackHtml).toContain(`aria-label="${dict['tabStrip.jumpSectionAria']}"`);
     expect(playbackHtml).not.toContain('aria-label="Jump to section"');
+    expect(playbackHtml).toContain(`aria-label="${dict['tabs.measureTimeSignature']}"`);
+    expect(playbackHtml).not.toContain('aria-label="Measure time signature"');
   });
 });

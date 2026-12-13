@@ -161,11 +161,14 @@ describe('desktop transcription suggestions', () => {
     const draft = await suggestTab(audio, tab, [1, 2.25, 3], signal);
     const corrected = setDurationAtCursor(draft, { barIndex: 0, stepInBar: 5, stringIndex: 3 }, '1/4');
     expect(corrected[0]!.columns[5]!.notes[0]!.durationSteps).toBe(4);
-    expect(corrected[0]!.columns[7]!.restDurationSteps).toBe(7);
+    expect(corrected[0]!.columns[7]!.restDurationSteps).toBeUndefined();
+    expect(corrected[0]!.columns[9]!.restDurationSteps).toBe(1);
+    expect(corrected[0]!.columns[10]!.restDurationSteps).toBe(4);
     const merged = fillGaps(tab, corrected).bars[0]!.columns;
     expect(merged[5]!.notes[0]!.durationSteps).toBe(4);
     expect(merged[7]!.restDurationSteps).toBeUndefined();
-    expect(merged[9]!.restDurationSteps).toBe(5);
+    expect(merged[9]!.restDurationSteps).toBe(1);
+    expect(merged[10]!.restDurationSteps).toBe(4);
     tab.bars[0]!.columns[8]!.restDurationSteps = 2;
     const protectedTab = fillGaps(tab, corrected).bars[0]!.columns;
     expect(protectedTab[5]!.notes[0]!.durationSteps).toBe(3);

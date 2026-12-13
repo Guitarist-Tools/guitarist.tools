@@ -78,10 +78,17 @@ export function selectActiveTrack(doc: CustomTabDocument, trackId: string): Cust
 }
 
 /** Updates bars on the active track and mirrors them onto `doc.bars`. */
-export function updateActiveTrackBars(doc: CustomTabDocument, nextBars: TabBar[]): CustomTabDocument {
+export function updateActiveTrackBars(
+  doc: CustomTabDocument,
+  nextBars: TabBar[],
+  score?: ReadonlyMap<string, TabBar[]>,
+): CustomTabDocument {
   const tracks = getDocumentTracks(doc);
   const active = getActiveDocumentTrack(doc);
-  const nextTracks = tracks.map((t) => (t.id === active.id ? { ...t, bars: nextBars } : t));
+  const nextTracks = tracks.map(track => {
+    const bars = track.id === active.id ? nextBars : score?.get(track.id);
+    return bars && bars !== track.bars ? { ...track, bars } : track;
+  });
   return {
     ...doc,
     bars: nextBars,
@@ -129,6 +136,7 @@ export function addTrackToDocument(
   const refBars = existing[0]?.bars ?? doc.bars;
   const freshBars = refBars.map((b, idx) =>
     createEmptyBar(idx, b.beats ?? 4, b.stepsPerBar, {
+      beatType: b.beatType,
       section: b.section,
       bpm: b.bpm,
     }),

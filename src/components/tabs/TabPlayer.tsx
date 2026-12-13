@@ -39,12 +39,14 @@ import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePitch';
 import { usePractice } from '../../state/store';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { useIsPhone } from '../../hooks/useIsPhone';
 import { useStickyStuckState } from '../../utils/useStickyStuckState';
 import { Badge, Button, Card, ModalDialog } from '../ui/Primitives';
 import { showAppToast } from '../ui/AppToast';
 import { RigPresetPicker } from '../rig/RigPresetPicker';
 import { BpmInput } from './BpmInput';
 import { MetronomePopoverControl } from './MetronomePopoverControl';
+import { MobileTabPlayerBar } from './MobileTabPlayerBar';
 import { PedalboardModal } from './PedalboardModal';
 import { TabSheetView } from './TabSheetView';
 import { TabTuningControl } from './TabTuningControl';
@@ -85,6 +87,7 @@ export function TabPlayer({
   const { inputShortLabel } = getRuntimeCapabilities();
   const engineRef = useRef<TabPlaybackEngine | null>(null);
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
+  const isPhone = useIsPhone();
   const isControlsStuck = useStickyStuckState(stickyHostRef);
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -416,267 +419,319 @@ export function TabPlayer({
     },
   });
 
+  const canStop = isPlaying || hasActiveCursor || countInStatus !== null;
+
+  const secondaryActionButtons = (
+    <>
+      <button
+        type="button"
+        className={`${styles.toolBtn} ${matchEnabled ? styles.toolBtnActive : ''}`}
+        aria-pressed={matchEnabled}
+        onClick={() => {
+          primeLivePitchAudioContext();
+          setMatchEnabled((v) => !v);
+          resetMatchingState();
+        }}
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          {matchEnabled ? 'mic' : 'mic_off'}
+        </span>
+        <span>
+          {pitch.isConnecting
+            ? `Connecting ${inputShortLabel}…`
+            : matchEnabled
+              ? `Matching ${inputShortLabel}`
+              : 'Match Guitar'}
+        </span>
+      </button>
+
+      {!isPhone && (
+        <button
+          type="button"
+          className={`${styles.toolBtn} ${loopEnabled ? styles.toolBtnActive : ''}`}
+          aria-pressed={loopEnabled}
+          onClick={handleToggleLoop}
+        >
+          <span className="material-symbols-outlined" aria-hidden="true">
+            repeat
+          </span>
+          <span>{loopEnabled ? 'Loop On' : 'Loop'}</span>
+        </button>
+      )}
+
+      <MetronomePopoverControl
+        value={metronome}
+        countInStatus={countInStatus}
+        onChange={handleMetronomeChange}
+      />
+
+      <RigPresetPicker
+        onOpenEditor={() => setPedalboardOpen(true)}
+        editorButtonLabel="Edit Rig"
+        buttonClassName={styles.toolBtn}
+      />
+    </>
+  );
+
+  const matchStatusBadges = matchEnabled ? (
+    <>
+      {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
+      <Badge
+        tone={pitch.noteName ? 'info' : 'neutral'}
+        className={`${styles.matchNoteBadge} mono-tabular`}
+      >
+        {pitch.noteName ? `Note: ${pitch.noteName}` : 'Listening…'}
+      </Badge>
+      <Badge
+        tone={accuracyPct >= 80 ? 'success' : 'accent'}
+        className={`${styles.matchAccuracyBadge} mono-tabular`}
+      >
+        {loopEnabled ? `Pass ${loopPass} · ` : ''}
+        {accuracyPct}% ({hitCount}/{matchEntries.length})
+      </Badge>
+    </>
+  ) : null;
+
+  const metaControls = (
+    <>
+      <div className={styles.speedCapsule} role="group" aria-label="Tab zoom controls">
+        <button
+          type="button"
+          className={styles.speedPill}
+          disabled={safeTabZoom <= MIN_SYNCED_TAB_ZOOM + 0.001}
+          aria-label="Zoom out tabs"
+          title="Zoom out tabs (shared with Song player)"
+          onClick={() =>
+            updateTrackStudioPrefs({ syncedTabZoom: clampSyncedTabZoom(safeTabZoom - SYNCED_TAB_ZOOM_STEP) })
+          }
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className={`${styles.speedPill} ${styles.zoomReadoutPill} mono-tabular`}
+          title="Reset tab zoom to 100%"
+          onClick={() => updateTrackStudioPrefs({ syncedTabZoom: DEFAULT_SYNCED_TAB_ZOOM })}
+        >
+          {Math.round(safeTabZoom * 100)}%
+        </button>
+        <button
+          type="button"
+          className={styles.speedPill}
+          disabled={safeTabZoom >= MAX_SYNCED_TAB_ZOOM - 0.001}
+          aria-label="Zoom in tabs"
+          title="Zoom in tabs (shared with Song player)"
+          onClick={() =>
+            updateTrackStudioPrefs({ syncedTabZoom: clampSyncedTabZoom(safeTabZoom + SYNCED_TAB_ZOOM_STEP) })
+          }
+        >
+          +
+        </button>
+      </div>
+      <TabTuningControl value={trackTuning} onChange={handleChangeTuning} />
+      <button
+        type="button"
+        className={`${styles.toolBtn} ${styles.toolBtnGhost}`}
+        disabled={track.bars.length === 0 && !track.rawAscii.trim()}
+        onClick={() =>
+          void exportTabDocumentToPdf(
+            tabTrackToPdfDocument(track, {
+              title: songTitle,
+              artist: songArtist,
+              subtitle: songSubtitle,
+              notes,
+              guitarTuning: trackTuning,
+            }),
+          )
+        }
+        title="Export this tab as an engraved PDF"
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          picture_as_pdf
+        </span>
+        <span>Export PDF</span>
+      </button>
+      <button
+        type="button"
+        className={`${styles.toolBtn} ${styles.toolBtnGhost} ${isEditingAscii ? styles.toolBtnActive : ''}`}
+        onClick={() => {
+          setAsciiDraft(track.rawAscii);
+          setIsEditingAscii(true);
+        }}
+      >
+        <span className="material-symbols-outlined" aria-hidden="true">
+          edit_note
+        </span>
+        <span>Edit Tab</span>
+      </button>
+    </>
+  );
+
+  const settingsGridContent = (
+    <div className={styles.settingsGrid}>
+      <div className={styles.controlBlock}>
+        <div className={styles.blockHead}>
+          <span>Tempo &amp; Speed</span>
+          <span className="mono-tabular">
+            {Math.round(speedRatio * 100)}% · <strong>{effectiveBpm} BPM</strong>
+          </span>
+        </div>
+        <div className={styles.speedBarRow}>
+          <input
+            type="range"
+            className={styles.slimRange}
+            min={0.25}
+            max={1.5}
+            step={0.05}
+            value={speedRatio}
+            onChange={(e) => changeSpeed(Number(e.target.value))}
+            aria-label="Playback speed percentage"
+          />
+          <div className={styles.speedCapsule} role="group" aria-label="Speed presets">
+            {SPEED_PRESETS.map((ratio) => (
+              <button
+                key={ratio}
+                type="button"
+                className={`${styles.speedPill} ${Math.abs(speedRatio - ratio) < 0.01 ? styles.speedPillActive : ''}`}
+                onClick={() => changeSpeed(ratio)}
+              >
+                {Math.round(ratio * 100)}%
+              </button>
+            ))}
+          </div>
+          {practiceSpeed ? (
+            <span className={styles.inlineBpm}>
+              Source: {track.bpm} BPM{capo ? ` · Capo ${capo}` : ''}
+            </span>
+          ) : (
+            <label className={styles.inlineBpm}>
+              <span>BPM</span>
+              <BpmInput
+                value={track.bpm}
+                onChange={(nextBpm) => onUpdateTrack({ ...track, bpm: nextBpm })}
+                ariaLabel="Track tempo BPM"
+              />
+            </label>
+          )}
+        </div>
+      </div>
+
+      <div className={styles.controlBlock}>
+        <div className={styles.blockHead}>
+          <span>Guitar Rig &amp; Volume</span>
+          <span className="mono-tabular">{Math.round(volume * 100)}%</span>
+        </div>
+        <div className={styles.rigRow}>
+          <span className={`${styles.rigChainPill} mono-tabular`} title={formatChainSummary(data.pedalboard)}>
+            {formatChainSummary(data.pedalboard)}
+          </span>
+          <input
+            type="range"
+            className={styles.slimRange}
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              setVolume(next);
+              updateExercisePrefs('tabPlayer', { playbackVolume: next });
+            }}
+            aria-label="Guitar playback volume"
+          />
+        </div>
+        <p
+          className={`${styles.loopHint} ${loopEnabled ? styles.loopHintActive : ''}`}
+          title={loopEnabled && loopRange ? t('ui.loopLeadIn') : undefined}
+        >
+          {loopEnabled
+            ? loopRange
+              ? t('ui.loopRange', {
+                  from: `${loopRange.startBar + 1}.${loopRange.startStep + 1}`,
+                  to: `${loopRange.endBar + 1}.${loopRange.endStep + 1}`,
+                })
+              : t('ui.dragLoop')
+            : t('ui.seek')}
+        </p>
+      </div>
+    </div>
+  );
+
   return (
     <div className={styles.player}>
       <div
         ref={stickyHostRef}
+        data-tab-player-controls="true"
         className={`${styles.stickyControlsHost} ${isControlsStuck ? styles.stickyControlsHostStuck : ''}`}
       >
-        <Card className={styles.controlsCard}>
-          <div className={styles.transportRow}>
-            <div className={styles.leftTransport}>
-              <button
-                type="button"
-                className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
-                onClick={togglePlay}
-                disabled={track.bars.length === 0}
-                title={isPlaying ? 'Pause playback (Space)' : 'Play tab (Space)'}
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  {isPlaying ? 'pause' : 'play_arrow'}
-                </span>
-                <span>{isPlaying ? 'Pause' : 'Play'}</span>
-              </button>
-
-              <button
-                type="button"
-                className={styles.toolBtn}
-                onClick={handleStop}
-                disabled={!isPlaying && !hasActiveCursor && countInStatus === null}
-                title="Stop playback and return to start"
-              >
-                <span className="material-symbols-outlined" aria-hidden="true">
-                  stop
-                </span>
-                <span>Stop</span>
-              </button>
-
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${matchEnabled ? styles.toolBtnActive : ''}`}
-              aria-pressed={matchEnabled}
-              onClick={() => {
-                primeLivePitchAudioContext();
-                setMatchEnabled((v) => !v);
-                resetMatchingState();
-              }}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                {matchEnabled ? 'mic' : 'mic_off'}
-              </span>
-              <span>
-                {pitch.isConnecting
-                  ? `Connecting ${inputShortLabel}…`
-                  : matchEnabled
-                    ? `Matching ${inputShortLabel}`
-                    : 'Match Guitar'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${loopEnabled ? styles.toolBtnActive : ''}`}
-              aria-pressed={loopEnabled}
-              onClick={handleToggleLoop}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                repeat
-              </span>
-              <span>{loopEnabled ? 'Loop On' : 'Loop'}</span>
-            </button>
-
-            <MetronomePopoverControl
-              value={metronome}
-              countInStatus={countInStatus}
-              onChange={handleMetronomeChange}
-            />
-
-            <RigPresetPicker
-              onOpenEditor={() => setPedalboardOpen(true)}
-              editorButtonLabel="Edit Rig"
-              buttonClassName={styles.toolBtn}
-            />
-          </div>
-
-          <div className={styles.rightMeta}>
-            {matchEnabled && (
-              <>
-                {pitch.driverLabel && <Badge tone="neutral">{pitch.driverLabel}</Badge>}
-                <Badge
-                  tone={pitch.noteName ? 'info' : 'neutral'}
-                  className={`${styles.matchNoteBadge} mono-tabular`}
-                >
-                  {pitch.noteName ? `Note: ${pitch.noteName}` : 'Listening…'}
-                </Badge>
-                <Badge
-                  tone={accuracyPct >= 80 ? 'success' : 'accent'}
-                  className={`${styles.matchAccuracyBadge} mono-tabular`}
-                >
-                  {loopEnabled ? `Pass ${loopPass} · ` : ''}
-                  {accuracyPct}% ({hitCount}/{matchEntries.length})
-                </Badge>
-              </>
-            )}
-            <div className={styles.speedCapsule} role="group" aria-label="Tab zoom controls">
-              <button
-                type="button"
-                className={styles.speedPill}
-                disabled={safeTabZoom <= MIN_SYNCED_TAB_ZOOM + 0.001}
-                aria-label="Zoom out tabs"
-                title="Zoom out tabs (shared with Song player)"
-                onClick={() =>
-                  updateTrackStudioPrefs({ syncedTabZoom: clampSyncedTabZoom(safeTabZoom - SYNCED_TAB_ZOOM_STEP) })
-                }
-              >
-                −
-              </button>
-              <button
-                type="button"
-                className={`${styles.speedPill} ${styles.zoomReadoutPill} mono-tabular`}
-                title="Reset tab zoom to 100%"
-                onClick={() => updateTrackStudioPrefs({ syncedTabZoom: DEFAULT_SYNCED_TAB_ZOOM })}
-              >
-                {Math.round(safeTabZoom * 100)}%
-              </button>
-              <button
-                type="button"
-                className={styles.speedPill}
-                disabled={safeTabZoom >= MAX_SYNCED_TAB_ZOOM - 0.001}
-                aria-label="Zoom in tabs"
-                title="Zoom in tabs (shared with Song player)"
-                onClick={() =>
-                  updateTrackStudioPrefs({ syncedTabZoom: clampSyncedTabZoom(safeTabZoom + SYNCED_TAB_ZOOM_STEP) })
-                }
-              >
-                +
-              </button>
-            </div>
-            <TabTuningControl value={trackTuning} onChange={handleChangeTuning} />
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${styles.toolBtnGhost}`}
-              disabled={track.bars.length === 0 && !track.rawAscii.trim()}
-              onClick={() =>
-                void exportTabDocumentToPdf(
-                  tabTrackToPdfDocument(track, {
-                    title: songTitle,
-                    artist: songArtist,
-                    subtitle: songSubtitle,
-                    notes,
-                    guitarTuning: trackTuning,
-                  }),
-                )
+        <Card className={`${styles.controlsCard} ${isPhone ? styles.controlsCardMobile : ''}`}>
+          {isPhone ? (
+            <MobileTabPlayerBar
+              isPlaying={isPlaying}
+              canPlay={track.bars.length > 0}
+              canStop={canStop}
+              loopEnabled={loopEnabled}
+              speedRatio={speedRatio}
+              effectiveBpm={effectiveBpm}
+              matchStatusSlot={
+                matchStatusBadges ? (
+                  <div className={styles.mobileMatchRow} role="status" aria-live="polite">
+                    {matchStatusBadges}
+                  </div>
+                ) : undefined
               }
-              title="Export this tab as an engraved PDF"
+              onTogglePlay={togglePlay}
+              onStop={handleStop}
+              onToggleLoop={handleToggleLoop}
             >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                picture_as_pdf
-              </span>
-              <span>Export PDF</span>
-            </button>
-            <button
-              type="button"
-              className={`${styles.toolBtn} ${styles.toolBtnGhost} ${isEditingAscii ? styles.toolBtnActive : ''}`}
-              onClick={() => {
-                setAsciiDraft(track.rawAscii);
-                setIsEditingAscii(true);
-              }}
-            >
-              <span className="material-symbols-outlined" aria-hidden="true">
-                edit_note
-              </span>
-              <span>Edit Tab</span>
-            </button>
-          </div>
-        </div>
-
-        <div className={styles.settingsGrid}>
-          <div className={styles.controlBlock}>
-            <div className={styles.blockHead}>
-              <span>Tempo &amp; Speed</span>
-              <span className="mono-tabular">
-                {Math.round(speedRatio * 100)}% · <strong>{effectiveBpm} BPM</strong>
-              </span>
-            </div>
-            <div className={styles.speedBarRow}>
-              <input
-                type="range"
-                className={styles.slimRange}
-                min={0.25}
-                max={1.5}
-                step={0.05}
-                value={speedRatio}
-                onChange={(e) => changeSpeed(Number(e.target.value))}
-                aria-label="Playback speed percentage"
-              />
-              <div className={styles.speedCapsule} role="group" aria-label="Speed presets">
-                {SPEED_PRESETS.map((ratio) => (
-                  <button
-                    key={ratio}
-                    type="button"
-                    className={`${styles.speedPill} ${Math.abs(speedRatio - ratio) < 0.01 ? styles.speedPillActive : ''}`}
-                    onClick={() => changeSpeed(ratio)}
-                  >
-                    {Math.round(ratio * 100)}%
-                  </button>
-                ))}
+              <div className={styles.mobileSecondaryRow}>
+                {secondaryActionButtons}
+                {metaControls}
               </div>
-              {practiceSpeed ? (
-                <span className={styles.inlineBpm}>
-                  Source: {track.bpm} BPM{capo ? ` · Capo ${capo}` : ''}
-                </span>
-              ) : (
-                <label className={styles.inlineBpm}>
-                  <span>BPM</span>
-                  <BpmInput
-                    value={track.bpm}
-                    onChange={(nextBpm) => onUpdateTrack({ ...track, bpm: nextBpm })}
-                    ariaLabel="Track tempo BPM"
-                  />
-                </label>
-              )}
-            </div>
-          </div>
+              {settingsGridContent}
+            </MobileTabPlayerBar>
+          ) : (
+            <>
+              <div className={styles.transportRow}>
+                <div className={styles.leftTransport}>
+                  <button
+                    type="button"
+                    className={`${styles.toolBtn} ${styles.toolBtnPrimary}`}
+                    onClick={togglePlay}
+                    disabled={track.bars.length === 0}
+                    title={isPlaying ? 'Pause playback (Space)' : 'Play tab (Space)'}
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      {isPlaying ? 'pause' : 'play_arrow'}
+                    </span>
+                    <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                  </button>
 
-          <div className={styles.controlBlock}>
-            <div className={styles.blockHead}>
-              <span>Guitar Rig &amp; Volume</span>
-              <span className="mono-tabular">{Math.round(volume * 100)}%</span>
-            </div>
-            <div className={styles.rigRow}>
-              <span className={`${styles.rigChainPill} mono-tabular`} title={formatChainSummary(data.pedalboard)}>
-                {formatChainSummary(data.pedalboard)}
-              </span>
-              <input
-                type="range"
-                className={styles.slimRange}
-                min={0}
-                max={1}
-                step={0.05}
-                value={volume}
-                onChange={(e) => {
-                  const next = Number(e.target.value);
-                  setVolume(next);
-                  updateExercisePrefs('tabPlayer', { playbackVolume: next });
-                }}
-                aria-label="Guitar playback volume"
-              />
-            </div>
-            <p
-              className={`${styles.loopHint} ${loopEnabled ? styles.loopHintActive : ''}`}
-              title={loopEnabled && loopRange ? t('ui.loopLeadIn') : undefined}
-            >
-              {loopEnabled
-                ? loopRange
-                  ? t('ui.loopRange', {
-                      from: `${loopRange.startBar + 1}.${loopRange.startStep + 1}`,
-                      to: `${loopRange.endBar + 1}.${loopRange.endStep + 1}`,
-                    })
-                  : t('ui.dragLoop')
-                : t('ui.seek')}
-            </p>
-          </div>
-        </div>
+                  <button
+                    type="button"
+                    className={styles.toolBtn}
+                    onClick={handleStop}
+                    disabled={!canStop}
+                    title="Stop playback and return to start"
+                  >
+                    <span className="material-symbols-outlined" aria-hidden="true">
+                      stop
+                    </span>
+                    <span>Stop</span>
+                  </button>
+
+                  {secondaryActionButtons}
+                </div>
+
+                <div className={styles.rightMeta}>
+                  {matchStatusBadges}
+                  {metaControls}
+                </div>
+              </div>
+
+              {settingsGridContent}
+            </>
+          )}
         </Card>
       </div>
 

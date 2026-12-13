@@ -1,6 +1,7 @@
 import { useI18n } from '../../i18n/useI18n';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { formatTrackFileSize, formatTrackTime } from '../../tracks/audioWaveforms';
+import { formatSeparationPipelineBadge } from '../../tracks/separationModes';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
 import { Badge, Button, Card } from '../ui/Primitives';
@@ -20,9 +21,7 @@ interface TrackLibraryViewProps {
 }
 
 function pipelineLabel(mode: TrackJobRecord['mode']): string {
-  if (mode === 'ultra_roformer') return 'BS-RoFormer + HT-Demucs 6s';
-  if (mode === 'ensemble') return 'MDX-Net HQ4 + HT-Demucs 6s';
-  return 'HT-Demucs 6s';
+  return formatSeparationPipelineBadge(mode);
 }
 
 function formatCreatedDate(iso: string, locale: string): string {

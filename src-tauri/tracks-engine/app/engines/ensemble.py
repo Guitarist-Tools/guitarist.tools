@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
+from app.config import BS_ROFORMER_SIX_STEM_MODEL, supports_roformer_six_stem
 from app.engines.base import ProgressCallback, ProgressDetail
 from app.engines.guitar_splitter import split_guitar_wav
 from app.engines.progress_capture import (
@@ -58,15 +60,24 @@ TUNED_MDXC_PARAMS: dict[str, object] = {
 }
 
 
+@dataclass(frozen=True)
+class _StageConfig:
+    model_filename: str
+    model_label: str
+    message: str
+    use_autocast: bool
+    subdir: str
+
+
 class OpenSourceEnsembleSeparator:
     """Multi-mode open-source stem separator powered by audio-separator.
 
     Modes:
-      - ENSEMBLE: CoreML MDX-Net HQ4 vocal/instrumental split -> HT-Demucs 6-stem
-        on the vocal-free instrumental -> Stage 2 lead/rhythm guitar splitter.
-      - FAST_SIX_STEM: Single-pass HT-Demucs 6-stem -> Stage 2 lead/rhythm guitar.
-      - ULTRA_ROFORMER: BS-RoFormer vocal/instrumental split -> HT-Demucs 6-stem
-        on the vocal-free instrumental -> Stage 2 lead/rhythm guitar splitter.
+      - ENSEMBLE: MDX-Net HQ4 vocal/instrumental split -> HT-Demucs 6-stem.
+      - FAST_SIX_STEM: Single-pass HT-Demucs 6-stem.
+      - ULTRA_ROFORMER: BS-RoFormer vocal/instrumental split -> HT-Demucs 6-stem.
+      - ULTRA_ROFORMER_SIX_STEM: Single-pass BS-RoFormer 6-stem (SW).
+      - MAX_ROFORMER_ENSEMBLE: BS-RoFormer vocal split -> BS-RoFormer 6-stem (SW).
     """
 
     def __init__(
@@ -75,11 +86,13 @@ class OpenSourceEnsembleSeparator:
         mdx_vocal_model_name: str,
         roformer_model_name: str,
         demucs_model_name: str,
+        roformer_six_stem_model_name: str = BS_ROFORMER_SIX_STEM_MODEL,
     ) -> None:
         self._models_cache_dir = models_cache_dir
         self._mdx_vocal_model_name = mdx_vocal_model_name
         self._roformer_model_name = roformer_model_name
         self._demucs_model_name = demucs_model_name
+        self._roformer_six_stem_model_name = roformer_six_stem_model_name
 
     def separate(
         self, request: SeparationRequest, on_progress: ProgressCallback
@@ -89,86 +102,158 @@ class OpenSourceEnsembleSeparator:
         raw_dir.mkdir(parents=True, exist_ok=True)
         source_wav = Path(request.normalized_wav_path)
 
-        if request.mode is SeparationMode.FAST_SIX_STEM:
-            stems = self._run_fast_six_stem_pipeline(source_wav, raw_dir, on_progress)
-        elif request.mode is SeparationMode.ULTRA_ROFORMER:
-            stems = self._run_two_stage_pipeline(
-                source_wav,
-                raw_dir,
-                self._roformer_model_name,
-                "BS-RoFormer",
-                "Isolating vocals with BS-RoFormer (high precision)...",
-                use_autocast=True,
-                on_progress=on_progress,
-            )
-        else:
-            stems = self._run_two_stage_pipeline(
-                source_wav,
-                raw_dir,
-                self._mdx_vocal_model_name,
-                "UVR MDX-Net HQ4",
-                "Isolating vocals with UVR MDX-Net HQ4 (CoreML accelerated)...",
-                use_autocast=False,
-                on_progress=on_progress,
-            )
-
+        stems = self._dispatch_pipeline(request.mode, source_wav, raw_dir, on_progress)
         if request.split_guitar and "guitar" in stems:
             stems = self._attach_guitar_sub_stems(stems, raw_dir, on_progress)
-
         return stems
+
+    def _dispatch_pipeline(
+        self,
+        mode: SeparationMode,
+        source_wav: Path,
+        raw_dir: Path,
+        on_progress: ProgressCallback,
+    ) -> dict[str, Path]:
+        demucs_stage = _StageConfig(
+            model_filename=self._demucs_model_name,
+            model_label="HT-Demucs 6-stem",
+            message="Extracting drums, bass, guitar, piano, and other with HT-Demucs 6-stem...",
+            use_autocast=False,
+            subdir="stage2_instruments",
+        )
+        roformer_sw_stage = _StageConfig(
+            model_filename=self._roformer_six_stem_model_name,
+            model_label="BS-RoFormer 6-stem (SW)",
+            message="Extracting all 6 stems with BS-RoFormer SW (high precision)...",
+            use_autocast=True,
+            subdir="roformer_6s",
+        )
+        roformer_vocal_stage = _StageConfig(
+            model_filename=self._roformer_model_name,
+            model_label="BS-RoFormer",
+            message="Isolating vocals with BS-RoFormer (high precision)...",
+            use_autocast=True,
+            subdir="stage1_vocals",
+        )
+        mdx_vocal_stage = _StageConfig(
+            model_filename=self._mdx_vocal_model_name,
+            model_label="UVR MDX-Net HQ4",
+            message="Isolating vocals with UVR MDX-Net HQ4 (CoreML accelerated)...",
+            use_autocast=False,
+            subdir="stage1_vocals",
+        )
+
+        if mode in (
+            SeparationMode.ULTRA_ROFORMER_SIX_STEM,
+            SeparationMode.MAX_ROFORMER_ENSEMBLE,
+        ) and not supports_roformer_six_stem():
+            raise SeparationError(
+                "BS-RoFormer 6-Stem (SW) is not supported on legacy Intel macOS. "
+                "Choose Ultra BS-RoFormer, Studio Ensemble, or Fast 6-Stem instead."
+            )
+
+        if mode is SeparationMode.FAST_SIX_STEM:
+            return self._run_single_stage_six_stem(
+                source_wav,
+                raw_dir,
+                _StageConfig(
+                    model_filename=self._demucs_model_name,
+                    model_label="HT-Demucs 6-stem",
+                    message="Extracting 6 stems with HT-Demucs (Apple Silicon MPS)...",
+                    use_autocast=False,
+                    subdir="demucs_6s",
+                ),
+                on_progress,
+            )
+        if mode is SeparationMode.ULTRA_ROFORMER_SIX_STEM:
+            return self._run_single_stage_six_stem(
+                source_wav, raw_dir, roformer_sw_stage, on_progress
+            )
+        if mode is SeparationMode.MAX_ROFORMER_ENSEMBLE:
+            return self._run_two_stage_pipeline(
+                source_wav,
+                raw_dir,
+                vocal_stage=roformer_vocal_stage,
+                instrument_stage=_StageConfig(
+                    model_filename=self._roformer_six_stem_model_name,
+                    model_label="BS-RoFormer 6-stem (SW)",
+                    message="Extracting drums, bass, guitar, piano, and other with BS-RoFormer SW...",
+                    use_autocast=True,
+                    subdir="stage2_instruments",
+                ),
+                on_progress=on_progress,
+            )
+        if mode is SeparationMode.ULTRA_ROFORMER:
+            return self._run_two_stage_pipeline(
+                source_wav,
+                raw_dir,
+                vocal_stage=roformer_vocal_stage,
+                instrument_stage=demucs_stage,
+                on_progress=on_progress,
+            )
+        return self._run_two_stage_pipeline(
+            source_wav,
+            raw_dir,
+            vocal_stage=mdx_vocal_stage,
+            instrument_stage=demucs_stage,
+            on_progress=on_progress,
+        )
 
     def _run_two_stage_pipeline(
         self,
         source_wav: Path,
         raw_dir: Path,
-        vocal_model: str,
-        vocal_model_label: str,
-        vocal_message: str,
-        use_autocast: bool,
+        *,
+        vocal_stage: _StageConfig,
+        instrument_stage: _StageConfig,
         on_progress: ProgressCallback,
     ) -> dict[str, Path]:
         on_progress(
             JobStatus.SEPARATING_VOCALS,
             20,
-            vocal_message,
-            ProgressDetail(stage_progress=0, stage_detail=f"Initializing {vocal_model_label}..."),
+            vocal_stage.message,
+            ProgressDetail(
+                stage_progress=0, stage_detail=f"Initializing {vocal_stage.model_label}..."
+            ),
         )
         vocal_outputs = self._run_audio_separator(
             input_path=source_wav,
-            output_dir=raw_dir / "stage1_vocals",
-            model_filename=vocal_model,
-            model_label=vocal_model_label,
+            output_dir=raw_dir / vocal_stage.subdir,
+            model_filename=vocal_stage.model_filename,
+            model_label=vocal_stage.model_label,
             stage_status=JobStatus.SEPARATING_VOCALS,
-            stage_message=vocal_message,
+            stage_message=vocal_stage.message,
             progress_start=20,
             progress_end=50,
-            use_autocast=use_autocast,
+            use_autocast=vocal_stage.use_autocast,
             on_progress=on_progress,
         )
         vocals_path = vocal_outputs.get("vocals")
         instrumental_path = vocal_outputs.get("instrumental")
         if vocals_path is None or instrumental_path is None:
             raise SeparationError(
-                f"Model '{vocal_model}' did not produce expected vocals/instrumental outputs."
+                f"Model '{vocal_stage.model_filename}' did not produce expected vocals/instrumental outputs."
             )
 
-        instrument_msg = "Extracting drums, bass, guitar, piano, and other with HT-Demucs 6-stem..."
         on_progress(
             JobStatus.SEPARATING_INSTRUMENTS,
             52,
-            instrument_msg,
-            ProgressDetail(stage_progress=0, stage_detail="Initializing HT-Demucs 6-stem..."),
+            instrument_stage.message,
+            ProgressDetail(
+                stage_progress=0,
+                stage_detail=f"Initializing {instrument_stage.model_label}...",
+            ),
         )
         instrument_outputs = self._run_audio_separator(
             input_path=instrumental_path,
-            output_dir=raw_dir / "stage2_instruments",
-            model_filename=self._demucs_model_name,
-            model_label="HT-Demucs 6-stem",
+            output_dir=raw_dir / instrument_stage.subdir,
+            model_filename=instrument_stage.model_filename,
+            model_label=instrument_stage.model_label,
             stage_status=JobStatus.SEPARATING_INSTRUMENTS,
-            stage_message=instrument_msg,
+            stage_message=instrument_stage.message,
             progress_start=52,
             progress_end=76,
-            use_autocast=False,
+            use_autocast=instrument_stage.use_autocast,
             on_progress=on_progress,
         )
 
@@ -178,26 +263,31 @@ class OpenSourceEnsembleSeparator:
                 merged[stem_id] = instrument_outputs[stem_id]
         return merged
 
-    def _run_fast_six_stem_pipeline(
-        self, source_wav: Path, raw_dir: Path, on_progress: ProgressCallback
+    def _run_single_stage_six_stem(
+        self,
+        source_wav: Path,
+        raw_dir: Path,
+        stage: _StageConfig,
+        on_progress: ProgressCallback,
     ) -> dict[str, Path]:
-        fast_msg = "Extracting 6 stems with HT-Demucs (Apple Silicon MPS)..."
         on_progress(
             JobStatus.SEPARATING_INSTRUMENTS,
             20,
-            fast_msg,
-            ProgressDetail(stage_progress=0, stage_detail="Initializing HT-Demucs 6-stem..."),
+            stage.message,
+            ProgressDetail(
+                stage_progress=0, stage_detail=f"Initializing {stage.model_label}..."
+            ),
         )
         outputs = self._run_audio_separator(
             input_path=source_wav,
-            output_dir=raw_dir / "demucs_6s",
-            model_filename=self._demucs_model_name,
-            model_label="HT-Demucs 6-stem",
+            output_dir=raw_dir / stage.subdir,
+            model_filename=stage.model_filename,
+            model_label=stage.model_label,
             stage_status=JobStatus.SEPARATING_INSTRUMENTS,
-            stage_message=fast_msg,
+            stage_message=stage.message,
             progress_start=20,
             progress_end=76,
-            use_autocast=False,
+            use_autocast=stage.use_autocast,
             on_progress=on_progress,
         )
         return {

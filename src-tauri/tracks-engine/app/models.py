@@ -15,6 +15,17 @@ class SeparationMode(StrEnum):
     ENSEMBLE = "ensemble"
     FAST_SIX_STEM = "fast_6stem"
     ULTRA_ROFORMER = "ultra_roformer"
+    ULTRA_ROFORMER_SIX_STEM = "ultra_roformer_6s"
+    MAX_ROFORMER_ENSEMBLE = "max_roformer_ensemble"
+
+    @property
+    def uses_demucs_instruments(self) -> bool:
+        """Return True when HT-Demucs 6-stem performs the instrument split."""
+        return self in (
+            SeparationMode.ENSEMBLE,
+            SeparationMode.FAST_SIX_STEM,
+            SeparationMode.ULTRA_ROFORMER,
+        )
 
 
 class OutputFormat(StrEnum):
@@ -129,6 +140,34 @@ class StemMetadata(BaseModel):
     parent_stem: str | None = None
 
 
+class CrossoverSegment(BaseModel):
+    """Time span (in seconds) where bass and guitar register crossover is suspected."""
+
+    model_config = ConfigDict(frozen=True)
+
+    start_seconds: float = Field(ge=0.0)
+    end_seconds: float = Field(ge=0.0)
+
+
+class SeparationDiagnostics(BaseModel):
+    """Non-destructive post-separation quality signals surfaced to the user."""
+
+    model_config = ConfigDict(frozen=True)
+
+    bass_guitar_crossover_suspected: bool = False
+    crossover_segments: tuple[CrossoverSegment, ...] = ()
+
+
+class ReseparateJobRequest(BaseModel):
+    """Payload for POST /api/jobs/{job_id}/reseparate."""
+
+    model_config = ConfigDict(frozen=True)
+
+    mode: SeparationMode
+    output_format: OutputFormat | None = None
+    split_guitar: bool | None = None
+
+
 class JobMetadataPatch(BaseModel):
     """Partial user-editable metadata update for PATCH /api/jobs/{job_id}."""
 
@@ -162,6 +201,7 @@ class JobRecord(BaseModel):
     stage_items_completed: int | None = None
     stage_items_total: int | None = None
     stage_unit: str | None = None
+    separation_started_at: str | None = None
     duration_seconds: float | None = None
     created_at: str
     updated_at: str
@@ -172,6 +212,7 @@ class JobRecord(BaseModel):
     dominant_beats_per_bar: int | None = None
     is_variable_tempo: bool = False
     has_artwork: bool = False
+    diagnostics: SeparationDiagnostics | None = None
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,7 @@ from fastapi import APIRouter, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.config import AppSettings
+from app.config import AppSettings, supports_roformer_six_stem
 from app.engines.beat_tracker import BeatTracker
 from app.engines.tab_extractor.types import ExtractionStrategy, InstrumentKind
 from app.engines.torch_runtime import detect_accelerator_label
@@ -25,6 +25,7 @@ from app.models import (
     JobRecord,
     JobStatus,
     OutputFormat,
+    ReseparateJobRequest,
     SeparationMode,
 )
 from app.services.artwork import (
@@ -56,7 +57,7 @@ def build_jobs_router(
     router = APIRouter(prefix="/api", tags=["jobs"])
 
     @router.get("/health")
-    def health_check() -> dict[str, str]:
+    def health_check() -> dict[str, object]:
         """Verify the backend service is running and report runtime accelerator info."""
         return {
             "status": "ok",
@@ -65,6 +66,7 @@ def build_jobs_router(
             "beat_model": beat_tracker.model_name,
             "storage_dir": str(settings.storage_dir),
             "models_cache_dir": str(settings.models_cache_dir),
+            "roformer_six_stem_supported": supports_roformer_six_stem(),
         }
 
     @router.get("/jobs", response_model=list[JobRecord])
@@ -123,6 +125,20 @@ def build_jobs_router(
         """Update user-editable song title, artist, and album metadata for a track."""
         return store.update_job_metadata(job_id, patch)
 
+    @router.post(
+        "/jobs/{job_id}/reseparate",
+        response_model=JobRecord,
+        status_code=status.HTTP_202_ACCEPTED,
+    )
+    def reseparate_job(job_id: str, body: ReseparateJobRequest) -> JobRecord:
+        """Re-run stem separation in place for an existing song while preserving metadata & beat map."""
+        return worker.reseparate_job(
+            job_id,
+            mode=body.mode,
+            output_format=body.output_format,
+            split_guitar=body.split_guitar,
+        )
+
     @router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
     def delete_job(job_id: str) -> None:
         """Stop active or queued processing for a job, then delete its record and audio files."""
@@ -149,6 +165,7 @@ def build_jobs_router(
             path=stem_path,
             media_type=MEDIA_TYPE_BY_FORMAT[stem.format],
             filename=download_name if download else None,
+            headers={"Cache-Control": "no-store"},
         )
 
     @router.get("/jobs/{job_id}/download")

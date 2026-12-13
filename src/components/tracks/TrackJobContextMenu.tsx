@@ -18,6 +18,7 @@ interface TrackJobContextMenuProps {
   readonly onClose: () => void;
   readonly onOpenTrack?: (job: TrackJobRecord) => void;
   readonly onEditMetadata: (job: TrackJobRecord) => void;
+  readonly onReseparateTrack?: (job: TrackJobRecord) => void;
   readonly onRevealFolder: (job: TrackJobRecord) => void;
   readonly onDeleteTrack: (job: TrackJobRecord) => void;
 }
@@ -31,6 +32,7 @@ export function TrackJobContextMenu({
   onClose,
   onOpenTrack,
   onEditMetadata,
+  onReseparateTrack,
   onRevealFolder,
   onDeleteTrack,
 }: TrackJobContextMenuProps) {
@@ -104,6 +106,22 @@ export function TrackJobContextMenu({
             </span>
             <span>{t('songs.editMetadataMenu')}</span>
           </button>
+
+          {onReseparateTrack &&
+            job &&
+            (job.status === 'completed' || job.status === 'failed') && (
+              <button
+                type="button"
+                className={styles.item}
+                onPointerMove={(e) => e.currentTarget.focus({ preventScroll: true })}
+                onClick={() => runAction(onReseparateTrack)}
+              >
+                <span className="material-symbols-outlined" aria-hidden="true">
+                  auto_awesome
+                </span>
+                <span>{t('songs.reseparateMenu')}</span>
+              </button>
+            )}
 
           <button
             type="button"

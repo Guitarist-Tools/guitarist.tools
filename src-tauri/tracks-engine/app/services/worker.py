@@ -13,6 +13,7 @@ from pathlib import Path
 from app.config import AppSettings
 from app.engines.base import STEM_CATALOG, STEM_ORDER, ProgressDetail, StemSeparator
 from app.engines.beat_tracker import BeatTracker
+from app.engines.crossover_detector import analyze_bass_guitar_crossover_wavs
 from app.engines.progress_capture import (
     check_job_cancelled,
     interpolate_progress,
@@ -20,12 +21,21 @@ from app.engines.progress_capture import (
     torch_cancellation_guard,
 )
 from app.engines.torch_runtime import get_loaded_torch
-from app.errors import BeatAnalysisError, JobCancelledError, JobNotFoundError, TracksError
+from app.errors import (
+    BeatAnalysisError,
+    JobBusyError,
+    JobCancelledError,
+    JobNotFoundError,
+    TracksError,
+)
 from app.models import (
     BeatMap,
     BeatMapStatus,
     JobRecord,
     JobStatus,
+    OutputFormat,
+    SeparationDiagnostics,
+    SeparationMode,
     SeparationRequest,
     StemMetadata,
 )
@@ -36,7 +46,7 @@ from app.services.media import (
     mix_stems_to_wav,
     probe_media,
 )
-from app.services.store import JobStore
+from app.services.store import JobStore, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +158,42 @@ class JobWorker:
         """Queue an uploaded media file for asynchronous stem separation."""
         self._queue.put((job_id, uploaded_path))
 
+    def reseparate_job(
+        self,
+        job_id: str,
+        *,
+        mode: SeparationMode,
+        output_format: OutputFormat | None = None,
+        split_guitar: bool | None = None,
+    ) -> JobRecord:
+        """Re-queue an existing completed/failed track for in-place re-separation."""
+        with self._cancel_lock:
+            job = self._store.get_job(job_id)
+            is_active = (
+                self._active_job_id == job_id
+                or job.status not in (JobStatus.COMPLETED, JobStatus.FAILED)
+            )
+            if is_active:
+                raise JobBusyError(f"Job '{job_id}' is currently processing.")
+            self._cancelled_jobs.discard(job_id)
+
+            source_path = self._store.resolve_reseparation_source(job_id)
+            updated = self._store.update_job(
+                job_id,
+                mode=mode,
+                output_format=output_format or job.output_format,
+                split_guitar=job.split_guitar if split_guitar is None else split_guitar,
+                status=JobStatus.QUEUED,
+                progress=0,
+                stage_message="Queued for re-separation",
+                separation_started_at=utc_now_iso(),
+                error_message=None,
+                diagnostics=None,
+            )
+            self.enqueue(job_id, source_path)
+        self._broker.publish(updated)
+        return updated
+
     def cancel_job(self, job_id: str) -> bool:
         """Mark a queued or active job cancelled so processing aborts immediately."""
         was_active = False
@@ -193,11 +239,19 @@ class JobWorker:
             job = self._store.get_job(job_id)
             normalized_wav = self._prepare_audio(job_id, uploaded_path)
             check_job_cancelled()
+            raw_dir = self._store.job_dir(job_id) / "raw"
+            shutil.rmtree(raw_dir, ignore_errors=True)
             raw_stems = self._run_separation(job, normalized_wav)
+            check_job_cancelled()
+            diagnostics = self._analyze_crossover_nonfatal(job, raw_stems)
             check_job_cancelled()
             stems_metadata = self._encode_all_stems(job, raw_stems)
             check_job_cancelled()
-            self._analyze_beats_nonfatal(job_id, normalized_wav)
+            if not (
+                self._store.beat_map_path(job_id).is_file()
+                and job.beat_map_status is BeatMapStatus.READY
+            ):
+                self._analyze_beats_nonfatal(job_id, normalized_wav)
             check_job_cancelled()
             self._emit_update(
                 job_id,
@@ -205,6 +259,7 @@ class JobWorker:
                 progress=100,
                 stage_message="All stems extracted and ready to mix",
                 stems=stems_metadata,
+                diagnostics=diagnostics,
             )
         except (JobCancelledError, JobNotFoundError):
             logger.info("Job %s was cancelled/deleted; stopped processing", job_id)
@@ -317,7 +372,8 @@ class JobWorker:
             stage_detail="Normalizing to 44.1 kHz stereo 16-bit WAV...",
         )
         normalized_wav = self._store.job_dir(job_id) / "normalized.wav"
-        extract_normalized_wav(uploaded_path, normalized_wav, self._settings.sample_rate)
+        if uploaded_path.resolve() != normalized_wav.resolve():
+            extract_normalized_wav(uploaded_path, normalized_wav, self._settings.sample_rate)
         self._emit_update(
             job_id,
             duration_seconds=probe.duration_seconds,
@@ -358,6 +414,21 @@ class JobWorker:
 
         return self._separator.separate(request, on_progress=handle_progress)
 
+    def _analyze_crossover_nonfatal(
+        self, job: JobRecord, raw_stems: dict[str, Path]
+    ) -> SeparationDiagnostics:
+        if not job.mode.uses_demucs_instruments:
+            return SeparationDiagnostics()
+        bass_path = raw_stems.get("bass")
+        guitar_path = raw_stems.get("guitar")
+        if bass_path is None or guitar_path is None:
+            return SeparationDiagnostics()
+        try:
+            return analyze_bass_guitar_crossover_wavs(bass_path, guitar_path)
+        except Exception:
+            logger.exception("Bass/guitar crossover check failed for job %s; continuing", job.id)
+            return SeparationDiagnostics()
+
     def _encode_all_stems(
         self, job: JobRecord, raw_stems: dict[str, Path]
     ) -> tuple[StemMetadata, ...]:
@@ -381,6 +452,7 @@ class JobWorker:
         )
 
         results: list[StemMetadata] = []
+        written_filenames: set[str] = set()
         for idx, stem_id in enumerate(all_ids, start=1):
             check_job_cancelled()
             descriptor = STEM_CATALOG.get(stem_id)
@@ -389,6 +461,7 @@ class JobWorker:
             destination = encode_stem_output(
                 raw_stems[stem_id], stems_dir / filename, job.output_format
             )
+            written_filenames.add(filename)
             results.append(
                 StemMetadata(
                     id=stem_id,
@@ -412,6 +485,10 @@ class JobWorker:
                 stage_items_total=total_stems,
                 stage_unit="stems",
             )
+        for existing_file in stems_dir.iterdir():
+            if existing_file.is_file() and existing_file.name not in written_filenames:
+                existing_file.unlink(missing_ok=True)
+        self._store.invalidate_stems_zip(job.id)
         return tuple(results)
 
     def _emit_update(self, job_id: str, **updates: object) -> None:

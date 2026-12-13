@@ -72,3 +72,15 @@ class JobCancelledError(TracksError):
     """Raised internally to abort an active job when it is deleted or cancelled."""
 
     status_code = 409
+
+
+class JobBusyError(TracksError):
+    """Raised when a job is already queued or running and cannot be re-separated."""
+
+    status_code = 409
+
+
+class SourceAudioUnavailableError(TracksError):
+    """Raised when original or normalized audio is unavailable for re-separation."""
+
+    status_code = 422

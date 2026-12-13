@@ -6,6 +6,11 @@ import {
   formatStageCounter,
 } from '../../tracks/jobProgressMath';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
+import {
+  getSeparationModeLabelKey,
+  isHeavyRoformerStage,
+  isSinglePassSeparationMode,
+} from '../../tracks/separationModes';
 import type { JobStatus, TrackJobRecord } from '../../tracks/types';
 import { Badge, Button, Card } from '../ui/Primitives';
 import { useI18n, type TranslateFn } from '../../i18n/useI18n';
@@ -51,9 +56,7 @@ const STATUS_RANK: Record<JobStatus, number> = {
 };
 
 function modeLabel(mode: TrackJobRecord['mode'], t: TranslateFn): string {
-  if (mode === 'ultra_roformer') return t('songs.modeRoformer');
-  if (mode === 'ensemble') return t('songs.modeEnsemble');
-  return t('songs.modeFast');
+  return t(getSeparationModeLabelKey(mode));
 }
 
 function useLiveClock(isActive: boolean): number {
@@ -190,14 +193,17 @@ export function TrackJobProgress({
   const nowMs = useLiveClock(isActiveJob);
 
   const visibleSteps = PIPELINE_STEPS.filter((step) => {
-    if (step.status === 'separating_vocals' && job.mode === 'fast_6stem') return false;
+    if (step.status === 'separating_vocals' && isSinglePassSeparationMode(job.mode)) return false;
     if (step.status === 'splitting_guitar' && !job.split_guitar) return false;
     return true;
   });
 
   const currentRank = STATUS_RANK[job.status];
   const isOverallIndeterminate = job.status === 'queued' && job.progress === 0;
-  const totalElapsedSec = computeElapsedSeconds(job.created_at, nowMs);
+  const totalElapsedSec = computeElapsedSeconds(
+    job.separation_started_at ?? job.created_at,
+    nowMs,
+  );
   const stageEtaText = formatEtaDuration(job.stage_eta_seconds);
   const counterText = formatStageCounter(
     job.stage_items_completed,
@@ -209,8 +215,7 @@ export function TrackJobProgress({
     counterText && !(job.stage_detail ?? '').includes(counterText) ? counterText : null,
   ].filter(Boolean);
   const heartbeatStaleSec = computeElapsedSeconds(lastHeartbeatAt ?? job.updated_at, nowMs);
-  const isHeavyRoformerStage =
-    job.mode === 'ultra_roformer' && job.status === 'separating_vocals';
+  const isHeavyRoformerStageActive = isHeavyRoformerStage(job.mode, job.status);
 
   return (
     <>
@@ -278,7 +283,7 @@ export function TrackJobProgress({
               value={isOverallIndeterminate ? undefined : job.progress}
             />
 
-            {isHeavyRoformerStage && (
+            {isHeavyRoformerStageActive && (
               <p className={styles.stageHint}>
                 {t('songs.roformerChunkHint')}
               </p>

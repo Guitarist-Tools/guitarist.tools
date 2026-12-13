@@ -3,6 +3,10 @@ import type { TranslationKey } from '../../i18n/locales/en';
 import { useId, useState } from 'react';
 import { hasAcceptedExtension, useTauriFileDrop } from '../../hooks/useTauriFileDrop';
 import { usePractice } from '../../state/store';
+import {
+  isUltraRoformerSelection,
+  resolveEffectiveSeparationMode,
+} from '../../tracks/separationModes';
 import type { OutputFormat, SeparationMode, TrackUploadOptions } from '../../tracks/types';
 import { Button, Card } from '../ui/Primitives';
 import styles from '../../pages/TrackExtractionPage.module.css';
@@ -10,6 +14,7 @@ import styles from '../../pages/TrackExtractionPage.module.css';
 interface TrackUploadDropzoneProps {
   readonly isUploading: boolean;
   readonly isEngineReady: boolean;
+  readonly supportsSixStemRoformer?: boolean;
   readonly errorMessage: string | null;
   readonly onSubmit: (file: File, options: TrackUploadOptions) => void;
 }
@@ -30,7 +35,7 @@ const ACCEPTED_EXTENSIONS =
 
 const AUDIO_FORMAT_LIST = ACCEPTED_AUDIO_EXTENSIONS.map((extension) => extension.slice(1).toUpperCase()).join(', ');
 
-const MODE_OPTIONS: readonly {
+const BASE_MODE_OPTIONS: readonly {
   readonly value: SeparationMode;
   readonly titleKey: TranslationKey;
   readonly detailKey: TranslationKey;
@@ -45,16 +50,24 @@ const MODE_OPTIONS: readonly {
     titleKey: 'songs.modeFastTitle',
     detailKey: 'songs.fastDetail',
   },
-  {
-    value: 'ultra_roformer',
-    titleKey: 'songs.modeRoformerTitle',
-    detailKey: 'songs.roformerDetail',
-  },
 ];
+
+const ULTRA_SIX_STEM_OPTION = {
+  value: 'ultra_roformer_6s' as const,
+  titleKey: 'songs.modeRoformerSixStemTitle' as const,
+  detailKey: 'songs.roformerSixStemDetail' as const,
+};
+
+const ULTRA_LEGACY_OPTION = {
+  value: 'ultra_roformer' as const,
+  titleKey: 'songs.modeRoformerTitle' as const,
+  detailKey: 'songs.roformerDetail' as const,
+};
 
 export function TrackUploadDropzone({
   isUploading,
   isEngineReady,
+  supportsSixStemRoformer = true,
   errorMessage,
   onSubmit,
 }: TrackUploadDropzoneProps) {
@@ -63,14 +76,24 @@ export function TrackUploadDropzone({
   const modeHintId = useId();
   const formatSelectId = useId();
   const splitCheckboxId = useId();
+  const vocalPrepassId = useId();
 
   const { data, updateTrackStudioPrefs } = usePractice();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [dropError, setDropError] = useState<string | null>(null);
-  const mode = data.trackStudio.defaultSeparationMode;
+  const mode = resolveEffectiveSeparationMode(
+    data.trackStudio.defaultSeparationMode,
+    supportsSixStemRoformer,
+  );
   const outputFormat = data.trackStudio.defaultOutputFormat;
   const splitGuitar = data.trackStudio.defaultSplitGuitar;
+  const isUltraSelected = isUltraRoformerSelection(mode);
+  const hasVocalPrepass = supportsSixStemRoformer && mode === 'max_roformer_ensemble';
+  const modeOptions = [
+    ...BASE_MODE_OPTIONS,
+    supportsSixStemRoformer ? ULTRA_SIX_STEM_OPTION : ULTRA_LEGACY_OPTION,
+  ];
 
   const acceptAudioFile = (file: File | null) => {
     if (!file) return;
@@ -173,27 +196,51 @@ export function TrackUploadDropzone({
               {t('songs.separationModel')}
             </span>
             <div className={styles.modeGrid} role="radiogroup" aria-labelledby={modeHintId}>
-              {MODE_OPTIONS.map((option) => (
-                <label
-                  key={option.value}
-                  className={`${styles.modeCard} ${mode === option.value ? styles.modeCardActive : ''}`}
-                >
-                  <input
-                    type="radio"
-                    name="separation-mode"
-                    value={option.value}
-                    checked={mode === option.value}
-                    onChange={() =>
-                      updateTrackStudioPrefs({ defaultSeparationMode: option.value })
-                    }
-                  />
-                  <span className={styles.modeCardCopy}>
-                    <strong>{t(option.titleKey)}</strong>
-                    <small>{t(option.detailKey)}</small>
-                  </span>
-                </label>
-              ))}
+              {modeOptions.map((option) => {
+                const isSelected =
+                  option.value === 'ultra_roformer_6s' || option.value === 'ultra_roformer'
+                    ? isUltraSelected
+                    : mode === option.value;
+                return (
+                  <label
+                    key={option.value}
+                    className={`${styles.modeCard} ${isSelected ? styles.modeCardActive : ''}`}
+                  >
+                    <input
+                      type="radio"
+                      name="separation-mode"
+                      value={option.value}
+                      checked={isSelected}
+                      onChange={() =>
+                        updateTrackStudioPrefs({ defaultSeparationMode: option.value })
+                      }
+                    />
+                    <span className={styles.modeCardCopy}>
+                      <strong>{t(option.titleKey)}</strong>
+                      <small>{t(option.detailKey)}</small>
+                    </span>
+                  </label>
+                );
+              })}
             </div>
+            {supportsSixStemRoformer && isUltraSelected && (
+              <label className={styles.ultraSubOption} htmlFor={vocalPrepassId}>
+                <input
+                  id={vocalPrepassId}
+                  type="checkbox"
+                  className={styles.accentCheckbox}
+                  checked={hasVocalPrepass}
+                  onChange={(event) =>
+                    updateTrackStudioPrefs({
+                      defaultSeparationMode: event.target.checked
+                        ? 'max_roformer_ensemble'
+                        : 'ultra_roformer_6s',
+                    })
+                  }
+                />
+                <span>{t('songs.ultraVocalPrepass')}</span>
+              </label>
+            )}
           </div>
 
           <div className={styles.fieldRow}>

@@ -39,6 +39,7 @@ def create_app(
         mdx_vocal_model_name=resolved_settings.mdx_vocal_model_name,
         roformer_model_name=resolved_settings.roformer_model_name,
         demucs_model_name=resolved_settings.demucs_model_name,
+        roformer_six_stem_model_name=resolved_settings.roformer_six_stem_model_name,
     )
     resolved_beat_tracker = beat_tracker or create_beat_tracker(
         models_cache_dir=resolved_settings.models_cache_dir,

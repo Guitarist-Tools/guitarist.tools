@@ -1,6 +1,11 @@
 import type { MetronomeSound, Subdivision } from '../domain/types';
 
-export type SeparationMode = 'ensemble' | 'fast_6stem' | 'ultra_roformer';
+export type SeparationMode =
+  | 'ensemble'
+  | 'fast_6stem'
+  | 'ultra_roformer'
+  | 'ultra_roformer_6s'
+  | 'max_roformer_ensemble';
 export type OutputFormat = 'wav' | 'mp3';
 
 export type JobStatus =
@@ -83,6 +88,22 @@ export interface StemMetadata {
   readonly parent_stem: string | null;
 }
 
+export interface CrossoverSegment {
+  readonly start_seconds: number;
+  readonly end_seconds: number;
+}
+
+export interface SeparationDiagnostics {
+  readonly bass_guitar_crossover_suspected: boolean;
+  readonly crossover_segments: readonly CrossoverSegment[];
+}
+
+export interface ReseparateTrackOptions {
+  readonly mode: SeparationMode;
+  readonly outputFormat?: OutputFormat;
+  readonly splitGuitar?: boolean;
+}
+
 export interface TrackJobMetadataPatch {
   readonly song_title?: string | null;
   readonly artist?: string | null;
@@ -108,6 +129,7 @@ export interface TrackJobRecord {
   readonly stage_items_completed?: number | null;
   readonly stage_items_total?: number | null;
   readonly stage_unit?: string | null;
+  readonly separation_started_at?: string | null;
   readonly duration_seconds: number | null;
   readonly created_at: string;
   readonly updated_at: string;
@@ -118,6 +140,7 @@ export interface TrackJobRecord {
   readonly dominant_beats_per_bar?: number | null;
   readonly is_variable_tempo?: boolean;
   readonly has_artwork?: boolean;
+  readonly diagnostics?: SeparationDiagnostics | null;
 }
 
 export interface TrackUploadOptions {
@@ -158,4 +181,5 @@ export interface TracksHealthInfo {
   readonly beat_model?: string;
   readonly storage_dir?: string;
   readonly models_cache_dir?: string;
+  readonly roformer_six_stem_supported?: boolean;
 }

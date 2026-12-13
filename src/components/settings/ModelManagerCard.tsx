@@ -63,7 +63,15 @@ function ModelRow({
             {model.installed ? t('settings.models.installed', { size: sizeText }) : sizeText}
           </Badge>
           {model.recommended && !model.installed && <Badge tone="accent">{t('jam.modelRecommendedTag')}</Badge>}
-          {model.supported === false && <Badge tone="info">{t('settings.models.silicon')}</Badge>}
+          {model.supported === false && (
+            <Badge tone="info">
+              {t(
+                model.category === 'ai-jam'
+                  ? 'settings.models.silicon'
+                  : 'settings.models.unsupportedPlatform',
+              )}
+            </Badge>
+          )}
         </div>
         <span className={styles.modelDesc}>
           {model.description}

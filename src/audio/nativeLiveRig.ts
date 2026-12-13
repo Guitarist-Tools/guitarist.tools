@@ -426,14 +426,7 @@ export class NativeLiveRig {
         const safe = rig.inputIsInterface || this.micOutputAllowed;
         if (safe) await invoke('live_rig_set_output_open', { open: true });
         const activeDriver = rig.driverId || this.snapshot.driver;
-        const iosSyncedOutput =
-          rig.driverId === 'ios-remoteio' && rig.outputDevice
-            ? rig.outputDevice
-            : this.snapshot.outputDevice;
-        if (iosSyncedOutput !== this.snapshot.outputDevice) {
-          if (iosSyncedOutput) writeString(STORAGE_OUTPUT_DEVICE, iosSyncedOutput);
-          else removeString(STORAGE_OUTPUT_DEVICE);
-        }
+        const iosSyncedOutput = this.syncIosActiveOutput(rig);
         this.update({
           status: 'live',
           rig,
@@ -586,7 +579,13 @@ export class NativeLiveRig {
           return false;
         }
         if (wasOpen) await invoke('live_rig_set_output_open', { open: true });
-        this.update({ rig, driver: rig.driverId || this.snapshot.driver, error: null });
+        const iosSyncedOutput = this.syncIosActiveOutput(rig);
+        this.update({
+          rig,
+          driver: rig.driverId || this.snapshot.driver,
+          outputDevice: iosSyncedOutput,
+          error: null,
+        });
         return true;
       } catch (err) {
         if (session !== this.session) return false;
@@ -751,14 +750,7 @@ export class NativeLiveRig {
           // Do NOT ratchet `STORAGE_BUFFER` upward when the OS temporarily delivers a larger
           // slice (e.g. iOS screen-dim or WKWebView mixing): keep the user's low-latency target
           // intact while `rig.bufferFrames` reflects the live running frame count.
-          const iosSyncedOutput =
-            rig.driverId === 'ios-remoteio' && rig.outputDevice
-              ? rig.outputDevice
-              : this.snapshot.outputDevice;
-          if (iosSyncedOutput !== this.snapshot.outputDevice) {
-            if (iosSyncedOutput) writeString(STORAGE_OUTPUT_DEVICE, iosSyncedOutput);
-            else removeString(STORAGE_OUTPUT_DEVICE);
-          }
+          const iosSyncedOutput = this.syncIosActiveOutput(rig);
           this.update({
             rig,
             heldPeak: Math.max(...this.recentPeaks),
@@ -779,6 +771,18 @@ export class NativeLiveRig {
       window.clearInterval(this.pollId);
       this.pollId = null;
     }
+  }
+
+  private syncIosActiveOutput(rig: NativeRigStatus): string | null {
+    const nextOutput =
+      rig.driverId === 'ios-remoteio' && rig.outputDevice
+        ? rig.outputDevice
+        : this.snapshot.outputDevice;
+    if (nextOutput !== this.snapshot.outputDevice) {
+      if (nextOutput) writeString(STORAGE_OUTPUT_DEVICE, nextOutput);
+      else removeString(STORAGE_OUTPUT_DEVICE);
+    }
+    return nextOutput;
   }
 
   private update(patch: Partial<NativeLiveRigSnapshot>): void {

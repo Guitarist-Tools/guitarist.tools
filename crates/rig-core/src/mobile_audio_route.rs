@@ -38,6 +38,7 @@ pub struct AudioRouteChangeEvent {
     pub reason: String,
     pub active_input: Option<String>,
     pub active_output: Option<String>,
+    pub is_usb_audio: bool,
     pub output_is_headphones: bool,
     pub catalog: AudioDeviceCatalog,
 }
@@ -117,6 +118,16 @@ pub fn should_auto_select_usb_input_on_enumerate(
         .any(|p| is_ios_guitar_interface_port(&p.port_type, &p.port_name))
 }
 
+/// Returns whether `configure()` may pin `preferredInput` on iOS.
+///
+/// While an OS-level route override is active (e.g., user chose iPhone Speakers in Control Center
+/// or iPhone Settings while an iRig USB remains plugged in), restarting `Play Live` must NOT
+/// re-pin `preferredInput` or clear the override, because `setPreferredInput` on iOS can yank the
+/// output route back to the USB interface.
+pub const fn should_select_preferred_input_on_configure(os_route_overridden: bool) -> bool {
+    !os_route_overridden
+}
+
 /// Reconciles a previously persisted output selection (e.g. `"iRig USB"`) against the actual
 /// active iOS `AVAudioSession.currentRoute.outputs`.
 ///
@@ -153,11 +164,15 @@ pub fn build_ios_route_change_event(
     output_ports: &[IosRoutePort],
 ) -> AudioRouteChangeEvent {
     let catalog = build_ios_port_catalog(input_ports, output_ports);
-    let active_input = input_ports
+    let active_input_port = input_ports
         .iter()
         .find(|p| p.is_active && !p.port_name.trim().is_empty())
+        .or_else(|| input_ports.iter().find(|p| !p.port_name.trim().is_empty()));
+    let active_input = active_input_port
         .map(|p| p.port_name.trim().to_string())
         .or_else(|| catalog.recommended_input.clone());
+    let is_usb_audio =
+        active_input_port.is_some_and(|p| is_ios_guitar_interface_port(&p.port_type, &p.port_name));
     let active_output = reconcile_ios_output_selection(None, output_ports)
         .or_else(|| catalog.recommended_output.clone());
     let output_is_headphones = output_ports
@@ -170,6 +185,7 @@ pub fn build_ios_route_change_event(
         reason: describe_ios_route_change_reason(reason_raw).to_string(),
         active_input,
         active_output,
+        is_usb_audio,
         output_is_headphones,
         catalog,
     }
@@ -237,34 +253,43 @@ where
     use objc2_foundation::{NSNotification, NSNotificationCenter};
 
     let callback = Arc::new(on_change);
-    // SAFETY: `AVAudioSession::sharedInstance`, `AVAudioSessionRouteChangeNotification`, and
-    // `NSNotificationCenter::addObserverForName_object_queue_usingBlock` are thread-safe Apple
-    // AVFAudio/Foundation APIs. The block captures only `Arc<F>` and reads `AVAudioSession`
-    // strictly read-only.
-    unsafe {
+    // SAFETY: `AVAudioSessionRouteChangeNotification` is a static Apple AVFAudio symbol and
+    // `AVAudioSession::sharedInstance` / `NSNotificationCenter::defaultCenter` are thread-safe.
+    let (notif_name, session, center) = unsafe {
         let notif_name = AVAudioSessionRouteChangeNotification?;
         let session = AVAudioSession::sharedInstance();
         let center = NSNotificationCenter::defaultCenter();
+        (notif_name, session, center)
+    };
 
-        let block = RcBlock::new(move |notif_ptr: NonNull<NSNotification>| {
+    let block = RcBlock::new(move |notif_ptr: NonNull<NSNotification>| {
+        // SAFETY: `NSNotificationCenter` passes a valid non-null `NSNotification` pointer for
+        // the duration of the callback, and `AVAudioSessionRouteChangeReasonKey` is a static
+        // Apple AVFAudio symbol.
+        let reason_raw = unsafe {
             let notif = notif_ptr.as_ref();
-            let reason_raw = extract_route_change_reason(notif, AVAudioSessionRouteChangeReasonKey);
-            let (in_ports, out_ports) = crate::mobile_audio::snapshot_ios_audio_ports_read_only();
-            if let Some(next_overridden) = next_os_route_overridden_state(reason_raw, &out_ports) {
-                set_ios_os_route_overridden(next_overridden);
-            }
-            let event = build_ios_route_change_event(reason_raw, &in_ports, &out_ports);
-            callback(event);
-        });
+            extract_route_change_reason(notif, AVAudioSessionRouteChangeReasonKey)
+        };
+        let (in_ports, out_ports) = crate::mobile_audio::snapshot_ios_audio_ports_read_only();
+        if let Some(next_overridden) = next_os_route_overridden_state(reason_raw, &out_ports) {
+            set_ios_os_route_overridden(next_overridden);
+        }
+        let event = build_ios_route_change_event(reason_raw, &in_ports, &out_ports);
+        callback(event);
+    });
 
-        let observer = center.addObserverForName_object_queue_usingBlock(
+    // SAFETY: Registering a retained block observer on `NSNotificationCenter::defaultCenter()`
+    // for `AVAudioSession::sharedInstance()` is thread-safe; the returned token is unregistered
+    // in `IosRouteObserverGuard::drop`.
+    let observer = unsafe {
+        center.addObserverForName_object_queue_usingBlock(
             Some(notif_name),
             Some(&session),
             None,
             &block,
-        );
-        Some(IosRouteObserverGuard { observer })
-    }
+        )
+    };
+    Some(IosRouteObserverGuard { observer })
 }
 
 #[cfg(target_os = "ios")]
@@ -360,10 +385,17 @@ mod tests {
         assert_eq!(event.reason, "override");
         assert_eq!(event.active_input.as_deref(), Some("iRig USB"));
         assert_eq!(event.active_output.as_deref(), Some("Speaker"));
+        assert!(event.is_usb_audio);
         assert!(!event.output_is_headphones);
         assert_eq!(event.catalog.recommended_output.as_deref(), Some("Speaker"));
         assert_eq!(event.catalog.outputs[0].name, "Speaker");
         assert!(event.catalog.outputs[0].is_default);
+    }
+
+    #[test]
+    fn configure_preserves_os_speaker_route_override_when_restarting_play_live() {
+        assert!(!should_select_preferred_input_on_configure(true));
+        assert!(should_select_preferred_input_on_configure(false));
     }
 
     #[test]

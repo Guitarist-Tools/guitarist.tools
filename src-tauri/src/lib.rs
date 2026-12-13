@@ -1098,6 +1098,7 @@ pub fn run() {
                     route_live_rig.sync_mobile_route(
                         event.active_input.as_deref(),
                         event.active_output.as_deref(),
+                        event.is_usb_audio,
                         event.output_is_headphones,
                     );
                     let _ = route_app_handle

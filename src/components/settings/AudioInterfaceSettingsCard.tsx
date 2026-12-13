@@ -39,10 +39,12 @@ export function AudioInterfaceSettingsCard() {
   const [showAdvancedEndpoints, setShowAdvancedEndpoints] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
   const scanInFlightRef = useRef(false);
 
   const applyCatalogUpdate = useCallback(
     (list: NativeAudioDeviceList, routeEvent?: NativeAudioRouteChangeEvent | null) => {
+      if (!mountedRef.current) return;
       setDevices(list);
       setError(null);
       if (routeEvent || isIosAudioCatalog(list)) {
@@ -57,39 +59,43 @@ export function AudioInterfaceSettingsCard() {
   );
 
   const scanDevices = useCallback(async () => {
-    if (scanInFlightRef.current) return;
+    if (scanInFlightRef.current || !mountedRef.current) return;
     scanInFlightRef.current = true;
     setLoading(true);
     setError(null);
     try {
       const list = await listNativeAudioDevices();
+      if (!mountedRef.current) return;
       applyCatalogUpdate(list);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       scanInFlightRef.current = false;
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [applyCatalogUpdate]);
 
   useEffect(() => {
-    let cancelled = false;
+    mountedRef.current = true;
     void hydrateNativeAudioPrefsFromDesktop().then((hydrated) => {
-      if (!cancelled) setPrefs(hydrated);
+      if (mountedRef.current) setPrefs(hydrated);
     });
     listNativeAudioDevices()
       .then((list) => {
-        if (!cancelled) {
+        if (mountedRef.current) {
           applyCatalogUpdate(list);
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (mountedRef.current) {
           setError(err instanceof Error ? err.message : String(err));
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (mountedRef.current) {
           setLoading(false);
         }
       });
@@ -97,7 +103,7 @@ export function AudioInterfaceSettingsCard() {
     const unsubPrefs = subscribeNativeAudioPrefs(setPrefs);
     const unsubRoute = subscribeAudioRouteChanges({
       onRouteEvent: (event) => {
-        if (cancelled) return;
+        if (!mountedRef.current) return;
         if (event.catalog && (event.catalog.inputs.length > 0 || event.catalog.outputs.length > 0)) {
           applyCatalogUpdate(event.catalog, event);
         } else {
@@ -105,12 +111,12 @@ export function AudioInterfaceSettingsCard() {
         }
       },
       onDevicesMayHaveChanged: () => {
-        if (!cancelled) void scanDevices();
+        if (mountedRef.current) void scanDevices();
       },
     });
 
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
       unsubPrefs();
       unsubRoute();
     };

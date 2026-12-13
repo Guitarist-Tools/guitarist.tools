@@ -14,6 +14,7 @@ pub use crate::mobile_audio_route::{
     build_ios_route_change_event, describe_ios_route_change_reason,
     install_ios_route_change_observer, is_ios_os_route_overridden, reconcile_ios_output_selection,
     set_ios_os_route_overridden, should_auto_select_usb_input_on_enumerate,
+    should_select_preferred_input_on_configure,
 };
 
 /// Parameters used to configure the mobile OS audio session before opening `cpal` streams.
@@ -254,8 +255,8 @@ mod ios_session {
         AudioDeviceCatalog, IosRoutePort, MobileAudioSessionConfig, MobileSessionTelemetry,
         build_ios_port_catalog, choose_ios_preferred_input_index, is_ios_guitar_interface_port,
         is_ios_headphones_output_port, is_ios_os_route_overridden,
-        preferred_io_buffer_duration_secs, secs_to_frames, set_ios_os_route_overridden,
-        should_auto_select_usb_input_on_enumerate,
+        preferred_io_buffer_duration_secs, secs_to_frames,
+        should_auto_select_usb_input_on_enumerate, should_select_preferred_input_on_configure,
     };
 
     fn port_to_descriptor(port: &AVAudioSessionPortDescription, is_active: bool) -> IosRoutePort {
@@ -297,7 +298,7 @@ mod ios_session {
             let current_category = session.category().to_string();
             let play_and_record = AVAudioSessionCategoryPlayAndRecord
                 .ok_or_else(|| "AVAudioSessionCategoryPlayAndRecord unavailable".to_string())?;
-            let record_name = AVAudioSessionCategoryRecord.map(|c| c.to_string());
+            let record_name = AVAudioSessionCategoryRecord.map(ToString::to_string);
             let already_record_capable = current_category == play_and_record.to_string()
                 || record_name.as_deref() == Some(current_category.as_str());
 
@@ -400,15 +401,8 @@ mod ios_session {
                     .map_err(|e| format!("Failed to activate iOS AVAudioSession: {e}"))?;
             }
 
-            if cfg
-                .preferred_input_name
-                .map(str::trim)
-                .is_some_and(|s| !s.is_empty())
-            {
-                set_ios_os_route_overridden(false);
+            if should_select_preferred_input_on_configure(is_ios_os_route_overridden()) {
                 select_preferred_input(&session, cfg.preferred_input_name);
-            } else if !is_ios_os_route_overridden() {
-                select_preferred_input(&session, None);
             }
 
             // Re-assert preferred rate & I/O buffer only when they actually differ so redundant
@@ -457,18 +451,17 @@ mod ios_session {
             // Skip redundant `setPreferredInput` calls when the target port is already pinned
             // and active so we don't fire unnecessary `AVAudioSessionRouteChangeNotification`s.
             // SAFETY: Reading `preferredInput`, `currentRoute`, and port `UID` is thread-safe.
-            let target_uid = unsafe { port.UID().to_string() };
-            let already_preferred = unsafe {
-                session
+            let (already_preferred, already_active) = unsafe {
+                let target_uid = port.UID().to_string();
+                let preferred = session
                     .preferredInput()
-                    .is_some_and(|cur| cur.UID().to_string() == target_uid)
-            };
-            let already_active = unsafe {
-                session
+                    .is_some_and(|cur| cur.UID().to_string() == target_uid);
+                let active = session
                     .currentRoute()
                     .inputs()
                     .iter()
-                    .any(|cur| cur.UID().to_string() == target_uid)
+                    .any(|cur| cur.UID().to_string() == target_uid);
+                (preferred, active)
             };
             if already_preferred && already_active {
                 return;
@@ -567,8 +560,8 @@ mod ios_session {
             let io_buf = secs_to_frames(session.IOBufferDuration(), sr);
             let in_lat = secs_to_frames(session.inputLatency(), sr);
             let out_lat = secs_to_frames(session.outputLatency(), sr);
-            let in_ch = session.inputNumberOfChannels().clamp(0, u16::MAX as isize) as u16;
-            let out_ch = session.outputNumberOfChannels().clamp(0, u16::MAX as isize) as u16;
+            let in_ch = u16::try_from(session.inputNumberOfChannels().max(0)).unwrap_or(u16::MAX);
+            let out_ch = u16::try_from(session.outputNumberOfChannels().max(0)).unwrap_or(u16::MAX);
 
             let route = session.currentRoute();
             let first_in = route.inputs().firstObject();

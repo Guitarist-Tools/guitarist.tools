@@ -10,6 +10,7 @@ export interface NativeAudioRouteChangeEvent {
   readonly reason: string;
   readonly activeInput: string | null;
   readonly activeOutput: string | null;
+  readonly isUsbAudio?: boolean;
   readonly outputIsHeadphones: boolean;
   readonly catalog: NativeAudioDeviceList;
 }

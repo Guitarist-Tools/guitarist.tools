@@ -1404,6 +1404,7 @@ impl LiveRigEngine {
         &self,
         active_input: Option<&str>,
         active_output: Option<&str>,
+        is_usb_audio: bool,
         output_is_headphones: bool,
     ) {
         let next_input = active_input
@@ -1428,7 +1429,7 @@ impl LiveRigEngine {
                 .input_device
                 .as_deref()
                 .is_some_and(is_guitar_interface_or_modeler);
-            status.input_is_interface = output_is_headphones || in_is_iface;
+            status.input_is_interface = is_usb_audio || output_is_headphones || in_is_iface;
         }
 
         if let Ok(mut saved) = self.inner.last_start_cfg.lock()
@@ -2675,12 +2676,18 @@ mod tests {
             });
         }
 
-        engine.sync_mobile_route(Some("iPhone Microphone"), Some("Speaker"), false);
+        engine.sync_mobile_route(Some("iPhone Microphone"), Some("Speaker"), false, false);
 
         let updated = engine.status();
         assert_eq!(updated.input_device.as_deref(), Some("iPhone Microphone"));
         assert_eq!(updated.output_device.as_deref(), Some("Speaker"));
         assert!(!updated.input_is_interface);
+
+        // Generic class-compliant USB interface without known guitar brand keyword still sets input_is_interface.
+        engine.sync_mobile_route(Some("USB Audio CODEC"), Some("Speaker"), true, false);
+        let usb_updated = engine.status();
+        assert_eq!(usb_updated.input_device.as_deref(), Some("USB Audio CODEC"));
+        assert!(usb_updated.input_is_interface);
 
         let saved_out = engine
             .inner

@@ -136,8 +136,26 @@ export function computeMasterWaveformPeaks(
   return combined;
 }
 
-export function formatTrackTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+export interface FormatTrackTimeOptions {
+  readonly showMilliseconds?: boolean;
+}
+
+/**
+ * Formats a track timestamp as `m:ss`, or `m:ss.SSS` when `showMilliseconds` is enabled.
+ */
+export function formatTrackTime(seconds: number, options?: FormatTrackTimeOptions): string {
+  const showMilliseconds = options?.showMilliseconds === true;
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return showMilliseconds ? '0:00.000' : '0:00';
+  }
+  if (showMilliseconds) {
+    const totalMs = Math.round(seconds * 1000);
+    const ms = totalMs % 1000;
+    const whole = Math.floor(totalMs / 1000);
+    const mins = Math.floor(whole / 60);
+    const secs = whole % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}.${ms.toString().padStart(3, '0')}`;
+  }
   const whole = Math.floor(seconds);
   const mins = Math.floor(whole / 60);
   const secs = whole % 60;

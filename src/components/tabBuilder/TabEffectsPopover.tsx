@@ -1,4 +1,5 @@
 import { useId, useRef } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import type {
   BrushKind,
   DynamicLevel,
@@ -16,6 +17,9 @@ import type {
 } from '../../domain/tabModel';
 import type { NoteDurationId } from '../../domain/tabBuilder';
 import { DYNAMIC_LEVELS } from '../../domain/tabGp8Ops';
+import type { TranslationKey } from '../../i18n/locales/en';
+import { useI18n } from '../../i18n/useI18n';
+import { positionFloatingPopoverFallback } from './positionPopoverFallback';
 import styles from './TabBuilder.module.css';
 
 export interface TabEffectsPopoverProps {
@@ -40,36 +44,40 @@ export interface TabEffectsPopoverProps {
   onSelectDuration: (dur: NoteDurationId) => void;
 }
 
-const HARMONICS: readonly { id: HarmonicKind; label: string; title: string }[] = [
-  { id: 'natural', label: 'N.H.', title: 'Natural Harmonic <12> (Y / N)' },
-  { id: 'pinch', label: 'P.H.', title: 'Pinch Harmonic (K)' },
-  { id: 'artificial', label: 'A.H.', title: 'Artificial Harmonic' },
-  { id: 'tapped', label: 'T.H.', title: 'Tapped Harmonic' },
-  { id: 'semi', label: 'S.H.', title: 'Semi Harmonic' },
+const HARMONICS: readonly { id: HarmonicKind; label: string; titleKey: TranslationKey }[] = [
+  { id: 'natural', label: 'N.H.', titleKey: 'tabFx.nhTitle' },
+  { id: 'pinch', label: 'P.H.', titleKey: 'tabFx.phTitle' },
+  { id: 'artificial', label: 'A.H.', titleKey: 'tabFx.ahTitle' },
+  { id: 'tapped', label: 'T.H.', titleKey: 'tabFx.thTitle' },
+  { id: 'semi', label: 'S.H.', titleKey: 'tabFx.shTitle' },
 ];
 
-const SLIDE_KINDS: readonly { id: SlideKind; label: string; title: string }[] = [
-  { id: 'shift', label: 'Shift /', title: 'Shift slide (re-picked)' },
-  { id: 'legato', label: 'Legato ⌒/', title: 'Legato slide (connected)' },
-  { id: 'in-below', label: 'In ↗', title: 'Slide in from below' },
-  { id: 'in-above', label: 'In ↘', title: 'Slide in from above' },
-  { id: 'out-down', label: 'Out ↘', title: 'Slide out downwards' },
-  { id: 'out-up', label: 'Out ↗', title: 'Slide out upwards' },
+const SLIDE_KINDS: readonly {
+  id: SlideKind;
+  labelKey: TranslationKey;
+  titleKey: TranslationKey;
+}[] = [
+  { id: 'shift', labelKey: 'tabFx.slideShift', titleKey: 'tabFx.slideShiftTitle' },
+  { id: 'legato', labelKey: 'tabFx.slideLegato', titleKey: 'tabFx.slideLegatoTitle' },
+  { id: 'in-below', labelKey: 'tabFx.slideInBelow', titleKey: 'tabFx.slideInBelowTitle' },
+  { id: 'in-above', labelKey: 'tabFx.slideInAbove', titleKey: 'tabFx.slideInAboveTitle' },
+  { id: 'out-down', labelKey: 'tabFx.slideOutDown', titleKey: 'tabFx.slideOutDownTitle' },
+  { id: 'out-up', labelKey: 'tabFx.slideOutUp', titleKey: 'tabFx.slideOutUpTitle' },
 ];
 
-const WHAMMY_KINDS: readonly { id: WhammyKind; label: string }[] = [
-  { id: 'dive', label: 'Dive ↘' },
-  { id: 'dip', label: 'Dip ∨' },
-  { id: 'pre-dive', label: 'Pre-Dive ↗' },
-  { id: 'flutter', label: 'Flutter' },
+const WHAMMY_KINDS: readonly { id: WhammyKind; labelKey: TranslationKey }[] = [
+  { id: 'dive', labelKey: 'tabFx.whammyDive' },
+  { id: 'dip', labelKey: 'tabFx.whammyDip' },
+  { id: 'pre-dive', labelKey: 'tabFx.whammyPreDive' },
+  { id: 'flutter', labelKey: 'tabFx.whammyFlutter' },
 ];
 
-const BRUSH_KINDS: readonly { id: BrushKind; label: string }[] = [
-  { id: 'brush-down', label: 'Brush ↓' },
-  { id: 'brush-up', label: 'Brush ↑' },
-  { id: 'arpeggio-down', label: 'Arp ↓' },
-  { id: 'arpeggio-up', label: 'Arp ↑' },
-  { id: 'rasgueado', label: 'Rasg.' },
+const BRUSH_KINDS: readonly { id: BrushKind; labelKey: TranslationKey }[] = [
+  { id: 'brush-down', labelKey: 'tabFx.brushDown' },
+  { id: 'brush-up', labelKey: 'tabFx.brushUp' },
+  { id: 'arpeggio-down', labelKey: 'tabFx.arpDown' },
+  { id: 'arpeggio-up', labelKey: 'tabFx.arpUp' },
+  { id: 'rasgueado', labelKey: 'tabFx.rasgueado' },
 ];
 
 const TREM_SPEEDS: readonly TremoloPickSpeed[] = ['1/8', '1/16', '1/32'];
@@ -101,11 +109,13 @@ export function TabEffectsPopover({
   onSetTuplet,
   onSelectDuration,
 }: TabEffectsPopoverProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const popId = `gp8-fx-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const anchorName = `--${popId}-anchor`;
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef: popRef, triggerRef, kind: 'dialog' });
 
   const hasActiveAdvancedEffect = Boolean(
     activeNote?.harmonic ||
@@ -136,18 +146,7 @@ export function TabEffectsPopover({
     if (typeof pop.togglePopover === 'function') {
       pop.togglePopover();
     }
-    const supportsAnchor =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('position-area: block-end');
-    if (!supportsAnchor && pop.matches(':popover-open')) {
-      const rect = btn.getBoundingClientRect();
-      const popRect = pop.getBoundingClientRect();
-      const left = Math.max(8, Math.min(window.innerWidth - popRect.width - 8, rect.left));
-      const top = Math.min(window.innerHeight - popRect.height - 8, rect.bottom + 6);
-      pop.style.left = `${left}px`;
-      pop.style.top = `${Math.max(8, top)}px`;
-    }
+    positionFloatingPopoverFallback(btn, pop);
   };
 
   return (
@@ -159,10 +158,11 @@ export function TabEffectsPopover({
         style={{ anchorName } as React.CSSProperties}
         aria-haspopup="dialog"
         aria-controls={popId}
+        aria-expanded={isOpen}
         onClick={toggleOpen}
-        title="More GP8 note effects, harmonics, whammy, strums, dynamics & 32nd notes"
+        title={t('tabFx.btnTitle')}
       >
-        <span>Effects</span>
+        <span>{t('tabs.effects')}</span>
         {hasActiveAdvancedEffect && <span className={styles.activeMenuDot} aria-hidden="true" />}
         <span className="material-symbols-outlined" aria-hidden="true">
           expand_more
@@ -172,13 +172,14 @@ export function TabEffectsPopover({
       <div
         ref={popRef}
         id={popId}
+        role={isOpen ? 'dialog' : undefined}
         popover="auto"
         className={styles.gpPopoverPanel}
         style={{ positionAnchor: anchorName } as React.CSSProperties}
-        aria-label="Advanced note effects"
+        aria-label={isOpen ? t('tabFx.dialogAria') : undefined}
       >
         <div className={styles.gpPopSection}>
-          <div className={styles.gpPopHeading}>Harmonics &amp; Left-Hand</div>
+          <div className={styles.gpPopHeading}>{t('tabFx.harmonicsHeading')}</div>
           <div className={styles.gpChipRow}>
             {HARMONICS.map((h) => (
               <button
@@ -187,7 +188,7 @@ export function TabEffectsPopover({
                 className={`${styles.gpChip} mono-tabular`}
                 aria-pressed={activeNote?.harmonic === h.id}
                 onClick={() => onToggleHarmonic(h.id)}
-                title={h.title}
+                title={t(h.titleKey)}
               >
                 {h.label}
               </button>
@@ -198,40 +199,40 @@ export function TabEffectsPopover({
               className={styles.gpChip}
               aria-pressed={Boolean(activeNote?.tapped)}
               onClick={() => onToggleFlag('tapped')}
-              title="Right-hand Tapping (T)"
+              title={t('tabFx.tapTitle')}
             >
-              Tap (T)
+              {t('tabFx.tap')}
             </button>
             <button
               type="button"
               className={styles.gpChip}
               aria-pressed={activeNote?.vibratoKind === 'wide'}
               onClick={() => onSetVibratoKind('wide')}
-              title="Wide vibrato (Shift+V)"
+              title={t('tabFx.wideVibTitle')}
             >
-              Wide Vib
+              {t('tabFx.wideVib')}
             </button>
             <button
               type="button"
               className={styles.gpChip}
               aria-pressed={activeNote?.trillFret !== undefined}
               onClick={onToggleTrill}
-              title="Trill (+2 frets)"
+              title={t('tabFx.trillTitle')}
             >
-              Trill
+              {t('tabFx.trill')}
             </button>
             <button
               type="button"
               className={styles.gpChip}
               aria-pressed={Boolean(activeNote?.grace)}
               onClick={() => onToggleFlag('grace')}
-              title="Grace note ornament (G)"
+              title={t('tabFx.graceTitle')}
             >
-              Grace (G)
+              {t('tabFx.grace')}
             </button>
           </div>
           <div className={styles.gpChipRow}>
-            <span className={styles.gpRowSubLabel}>Fingering:</span>
+            <span className={styles.gpRowSubLabel}>{t('tabFx.fingering')}</span>
             {FINGERS.map((f) => (
               <button
                 key={f}
@@ -239,7 +240,7 @@ export function TabEffectsPopover({
                 className={`${styles.gpChip} mono-tabular`}
                 aria-pressed={activeNote?.finger === f}
                 onClick={() => onSetFinger(f)}
-                title={`Left-hand finger ${f}`}
+                title={t('tabFx.fingerTitle', { finger: f })}
               >
                 {f}
               </button>
@@ -248,7 +249,7 @@ export function TabEffectsPopover({
         </div>
 
         <div className={styles.gpPopSection}>
-          <div className={styles.gpPopHeading}>Slides &amp; Whammy Bar</div>
+          <div className={styles.gpPopHeading}>{t('tabFx.slidesHeading')}</div>
           <div className={styles.gpChipRow}>
             {SLIDE_KINDS.map((s) => (
               <button
@@ -257,14 +258,14 @@ export function TabEffectsPopover({
                 className={styles.gpChip}
                 aria-pressed={activeNote?.technique === 's' && activeNote?.slideKind === s.id}
                 onClick={() => onSetSlideKind(s.id)}
-                title={s.title}
+                title={t(s.titleKey)}
               >
-                {s.label}
+                {t(s.labelKey)}
               </button>
             ))}
           </div>
           <div className={styles.gpChipRow}>
-            <span className={styles.gpRowSubLabel}>Whammy (⇧B):</span>
+            <span className={styles.gpRowSubLabel}>{t('tabFx.whammyLabel')}</span>
             {WHAMMY_KINDS.map((w) => (
               <button
                 key={w.id}
@@ -273,32 +274,32 @@ export function TabEffectsPopover({
                 aria-pressed={activeNote?.whammy === w.id}
                 onClick={() => onSetWhammy(w.id)}
               >
-                {w.label}
+                {t(w.labelKey)}
               </button>
             ))}
           </div>
         </div>
 
         <div className={styles.gpPopSection}>
-          <div className={styles.gpPopHeading}>Right-Hand, Strum &amp; Envelope</div>
+          <div className={styles.gpPopHeading}>{t('tabFx.rightHandHeading')}</div>
           <div className={styles.gpChipRow}>
             <button
               type="button"
               className={styles.gpChip}
               aria-pressed={activeColumn?.pickStroke === 'down'}
               onClick={() => onSetPickStroke('down')}
-              title="Downstroke pick"
+              title={t('tabFx.downstrokeTitle')}
             >
-              ⊓ Down
+              {t('tabFx.downstroke')}
             </button>
             <button
               type="button"
               className={styles.gpChip}
               aria-pressed={activeColumn?.pickStroke === 'up'}
               onClick={() => onSetPickStroke('up')}
-              title="Upstroke pick"
+              title={t('tabFx.upstrokeTitle')}
             >
-              V Up
+              {t('tabFx.upstroke')}
             </button>
             <span className={styles.gpChipDiv} aria-hidden="true" />
             <button
@@ -306,18 +307,18 @@ export function TabEffectsPopover({
               className={styles.gpChip}
               aria-pressed={Boolean(activeNote?.staccato)}
               onClick={() => onToggleFlag('staccato')}
-              title="Staccato — short detached note (Shift+S)"
+              title={t('tabFx.staccatoTitle')}
             >
-              Staccato ·
+              {t('tabFx.staccato')}
             </button>
             <button
               type="button"
               className={styles.gpChip}
               aria-pressed={Boolean(activeNote?.heavyAccent)}
               onClick={() => onToggleFlag('heavyAccent')}
-              title="Heavy Accent / Marcato (Shift+;)"
+              title={t('tabFx.marcatoTitle')}
             >
-              Marcato ^
+              {t('tabFx.marcato')}
             </button>
           </div>
           <div className={styles.gpChipRow}>
@@ -329,12 +330,12 @@ export function TabEffectsPopover({
                 aria-pressed={activeColumn?.brush === b.id}
                 onClick={() => onSetBrush(b.id)}
               >
-                {b.label}
+                {t(b.labelKey)}
               </button>
             ))}
           </div>
           <div className={styles.gpChipRow}>
-            <span className={styles.gpRowSubLabel}>Trem Pick:</span>
+            <span className={styles.gpRowSubLabel}>{t('tabFx.tremPick')}</span>
             {TREM_SPEEDS.map((sp) => (
               <button
                 key={sp}
@@ -353,7 +354,7 @@ export function TabEffectsPopover({
               aria-pressed={activeNote?.fade === 'in'}
               onClick={() => onSetFade('in')}
             >
-              Fade In
+              {t('tabFx.fadeIn')}
             </button>
             <button
               type="button"
@@ -361,7 +362,7 @@ export function TabEffectsPopover({
               aria-pressed={activeNote?.fade === 'out'}
               onClick={() => onSetFade('out')}
             >
-              Fade Out
+              {t('tabFx.fadeOut')}
             </button>
             <button
               type="button"
@@ -369,13 +370,13 @@ export function TabEffectsPopover({
               aria-pressed={activeNote?.fade === 'swell'}
               onClick={() => onSetFade('swell')}
             >
-              Swell
+              {t('tabFx.swell')}
             </button>
           </div>
         </div>
 
         <div className={styles.gpPopSection}>
-          <div className={styles.gpPopHeading}>Dynamics &amp; Advanced Rhythm</div>
+          <div className={styles.gpPopHeading}>{t('tabFx.dynamicsHeading')}</div>
           <div className={styles.gpChipRow}>
             {DYNAMIC_LEVELS.map((dyn) => (
               <button
@@ -393,7 +394,7 @@ export function TabEffectsPopover({
               className={styles.gpChip}
               aria-pressed={activeColumn?.hairpin === 'cresc'}
               onClick={() => onSetHairpin('cresc')}
-              title="Crescendo"
+              title={t('tabFx.crescTitle')}
             >
               &lt;
             </button>
@@ -402,7 +403,7 @@ export function TabEffectsPopover({
               className={styles.gpChip}
               aria-pressed={activeColumn?.hairpin === 'decresc'}
               onClick={() => onSetHairpin('decresc')}
-              title="Decrescendo"
+              title={t('tabFx.decrescTitle')}
             >
               &gt;
             </button>
@@ -413,7 +414,7 @@ export function TabEffectsPopover({
               className={`${styles.gpChip} mono-tabular`}
               aria-pressed={activeDuration === '1/32'}
               onClick={() => onSelectDuration('1/32')}
-              title="32nd note (auto-upgrades measure grid)"
+              title={t('tabFx.note32Title')}
             >
               1/32
             </button>
@@ -422,12 +423,12 @@ export function TabEffectsPopover({
               className={`${styles.gpChip} mono-tabular`}
               aria-pressed={Boolean(activeNote?.doubleDotted)}
               onClick={onToggleDoubleDotted}
-              title="Double-dotted note 1.75× (Shift+.)"
+              title={t('tabFx.dblDotTitle')}
             >
-              ·· Dbl Dot
+              {t('tabFx.dblDot')}
             </button>
             <span className={styles.gpChipDiv} aria-hidden="true" />
-            <span className={styles.gpRowSubLabel}>Tuplet:</span>
+            <span className={styles.gpRowSubLabel}>{t('tabFx.tuplet')}</span>
             {TUPLETS.map((tup) => (
               <button
                 key={tup}

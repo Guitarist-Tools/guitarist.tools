@@ -195,7 +195,7 @@ export function mountScaleExplorerMock(
             <header class="gmsc-page-head">
               <div>
                 <span class="gmr-kicker gm-desktop-only" data-i18n="mock.scales.kicker">Studio Tools · Classic CAGED &amp; Advanced Modal Theory</span>
-                <h3 class="gmr-title" data-i18n="mock.scales.title">Scale Explorer</h3>
+                <div class="gmr-title" data-i18n="mock.scales.title">Scale Explorer</div>
               </div>
               <div class="gms-seg-group gm-desktop-only" aria-hidden="true">
                 <span class="gms-seg-btn gms-seg-static is-active" data-i18n="mock.scales.title">Scale Explorer</span>

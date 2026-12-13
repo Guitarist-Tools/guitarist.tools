@@ -516,7 +516,7 @@
 
   .modeGrid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     gap: var(--space-2);
   }
 
@@ -567,7 +567,7 @@
 
   .fieldRow {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
     gap: var(--space-4);
   }
 
@@ -844,7 +844,7 @@
 
   .timelineGroup {
     flex: 1;
-    min-inline-size: 13rem;
+    min-inline-size: min(100%, 13rem);
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -863,7 +863,7 @@
     --slider-thumb-size: 0.9rem;
     --slider-track-radius: 999px;
     --slider-thumb-radius: 50%;
-    --slider-track-color: var(--border-strong);
+    --slider-track-color: var(--control-border);
     --slider-fill-color: var(--accent-primary);
     --slider-thumb-color: var(--text-primary);
     --slider-direction: to right;
@@ -874,7 +874,8 @@
     appearance: none;
     flex: 1;
     inline-size: 100%;
-    block-size: 1.75rem;
+    min-block-size: max(1.75rem, var(--target-size));
+    block-size: auto;
     margin: 0;
     padding: 0;
     border: 0;
@@ -938,6 +939,12 @@
     border: 0;
     border-radius: var(--slider-thumb-radius);
     background: var(--slider-thumb-color);
+  }
+
+  @media (pointer: coarse) {
+    .studioSlider {
+      --slider-thumb-size: 1.375rem;
+    }
   }
 
   .stemRack {

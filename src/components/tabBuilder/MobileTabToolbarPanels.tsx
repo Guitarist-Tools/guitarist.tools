@@ -119,7 +119,7 @@ export function MobileTabPlaybackPanel(
               </span>
             </button>
             <label htmlFor={volumeSliderId} className={styles.mobilePanelLabel}>
-              <span>Volume</span>
+              <span>{t('songs.volume')}</span>
               <span className={`${styles.mobileValueChip} mono-tabular`}>{volumePct}%</span>
             </label>
           </div>
@@ -186,18 +186,18 @@ export function MobileTabPlaybackPanel(
 
         {props.sections.length > 0 && (
           <label className={`${styles.mobileFieldCard} ${styles.mobileFieldCardFull}`}>
-            <span className={styles.mobileFieldLabel}>Section</span>
+            <span className={styles.mobileFieldLabel}>{t('tabStrip.sectionLabel')}</span>
             <select
               value={
                 [...props.sections].reverse().find((s) => s.barIndex <= activeBarIdx)?.barIndex ??
                 props.sections[0]!.barIndex
               }
               onChange={(e) => props.onJumpToSection(Number(e.target.value))}
-              aria-label="Jump to section"
+              aria-label={t('tabStrip.jumpSectionAria')}
             >
               {props.sections.map((sec) => (
                 <option key={`${sec.barIndex}-${sec.label}`} value={sec.barIndex}>
-                  {sec.label} (Bar {sec.barNumber})
+                  {t('tabStrip.barNumberInline', { label: sec.label, bar: sec.barNumber })}
                 </option>
               ))}
             </select>
@@ -246,37 +246,37 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
         <button
           type="button"
           className={styles.tbBtn}
-          aria-label="Undo"
+          aria-label={t('common.undo')}
           aria-disabled={!props.canUndo}
           onClick={() => props.canUndo && props.onUndo()}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             undo
           </span>
-          <span>Undo</span>
+          <span>{t('common.undo')}</span>
         </button>
         <button
           type="button"
           className={styles.tbBtn}
-          aria-label="Redo"
+          aria-label={t('common.redo')}
           aria-disabled={!props.canRedo}
           onClick={() => props.canRedo && props.onRedo()}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             redo
           </span>
-          <span>Redo</span>
+          <span>{t('common.redo')}</span>
         </button>
         <button
           type="button"
           className={styles.tbBtn}
-          aria-label="Clear note"
+          aria-label={t('common.clear')}
           onClick={props.onClearSelectionOrNote}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             backspace
           </span>
-          <span>Clear</span>
+          <span>{t('common.clear')}</span>
         </button>
         <button
           type="button"
@@ -290,7 +290,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
 
       {props.onEnterFret && (
         <div className={styles.mobileClusterLine}>
-          <span className={styles.clusterTag}>Fret</span>
+          <span className={styles.clusterTag}>{t('tabStrip.fretTag')}</span>
           <div className={styles.mobileGrid4}>
             {FRET_BANKS.map((bank) => (
               <button
@@ -308,7 +308,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
               className={`${styles.tbBtn} ${styles.tbMono}`}
               onClick={props.onInsertRest}
             >
-              Rest
+              {t('tabStrip.restBtn')}
             </button>
           </div>
           <div className={styles.mobileGrid5}>
@@ -317,7 +317,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
                 key={fret}
                 type="button"
                 className={`${styles.tbBtn} ${styles.tbMono}`}
-                aria-label={`${fret} Fret`}
+                aria-label={t('tabStrip.fretNumAria', { fret })}
                 onClick={() => props.onEnterFret?.(fret)}
               >
                 {fret}
@@ -352,19 +352,17 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
               type="button"
               className={`${styles.tbBtn} ${styles.tbMono}`}
               aria-pressed={Boolean(props.activeNote?.dotted)}
-              aria-label="· Dotted note"
               onClick={props.onToggleDotted}
             >
-              · Dotted
+              {t('tabStrip.dottedBtn')}
             </button>
             <button
               type="button"
               className={`${styles.tbBtn} ${styles.tbMono}`}
               aria-pressed={props.activeNote?.tuplet === 3}
-              aria-label="3 Triplet feel"
               onClick={props.onToggleTriplet}
             >
-              3 Triplet
+              {t('tabStrip.tripletBtn')}
             </button>
             <button
               type="button"
@@ -424,7 +422,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
                 type="button"
                 className={`${styles.tbBtn} ${styles.tbMono}`}
                 aria-pressed={Boolean(props.activeNote?.ghost)}
-                aria-label="(n) Ghost note"
+                aria-label={`(n) ${t('ui.ghost')}`}
                 onClick={props.onToggleGhostNote}
               >
                 (n)
@@ -433,7 +431,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
                 type="button"
                 className={`${styles.tbBtn} ${styles.tbMono}`}
                 aria-pressed={Boolean(props.activeNote?.letRing)}
-                aria-label="L.R. Let ring"
+                aria-label={`L.R. ${t('ui.letRing')}`}
                 onClick={props.onToggleLetRing}
               >
                 L.R.
@@ -454,7 +452,7 @@ export function MobileTabEditPanel(props: TabBuilderToolbarProps) {
 
       {!props.selection && props.activeNote?.technique === 'b' && (
         <div className={styles.mobileClusterLine}>
-          <span className={styles.clusterTag}>Bend Shape</span>
+          <span className={styles.clusterTag}>{t('tabStrip.bendShape')}</span>
           <div className={styles.mobileBendRow}>
             <div className={styles.mobileGrid3}>
               {BEND_PITCH_OPTIONS.map((opt) => (
@@ -502,7 +500,7 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
           <span className="material-symbols-outlined" aria-hidden="true">
             search
           </span>
-          <span>Commands</span>
+          <span>{t('tabStrip.commandsBtn')}</span>
         </button>
       </div>
 
@@ -525,13 +523,13 @@ export function MobileTabToolsPanel(props: TabBuilderToolbarProps) {
         <button
           type="button"
           className={styles.tbBtn}
-          aria-label="Shortcuts — Guitar Pro keyboard shortcuts"
+          title={t('shortcuts.title')}
           onClick={props.onOpenShortcuts}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             keyboard
           </span>
-          <span>Shortcuts</span>
+          <span>{t('tabStrip.shortcutsBtn')}</span>
         </button>
       </div>
     </div>

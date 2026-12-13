@@ -108,6 +108,23 @@ function safeDisconnect(node: AudioNode | null | undefined, target?: AudioNode):
   }
 }
 
+function disposeWorkletNode(node: AudioWorkletNode): void {
+  try {
+    node.port.postMessage({ type: 'dispose' });
+  } catch {
+    // Port may already be closed.
+  }
+  try {
+    node.port.onmessage = null;
+    if (typeof node.port.close === 'function') {
+      node.port.close();
+    }
+  } catch {
+    // Port may already be closed.
+  }
+  safeDisconnect(node);
+}
+
 function wireSplitterToStereoMerger(
   splitter: ChannelSplitterNode,
   merger: ChannelMergerNode,
@@ -363,6 +380,9 @@ export class PlayAlongAudioGraph {
 
     if (onBranchReady) {
       await onBranchReady();
+      if (this.disposed || this.recordingBranch !== branch) {
+        throw new Error('Recording graph closed before WAV capture could start.');
+      }
     }
 
     const node = await this.createWavCaptureFactory(this.ctx);
@@ -370,7 +390,7 @@ export class PlayAlongAudioGraph {
       throw new Error('AudioWorklet WAV capture is unavailable in this runtime.');
     }
     if (this.disposed || this.recordingBranch !== branch) {
-      safeDisconnect(node);
+      disposeWorkletNode(node);
       throw new Error('Recording graph closed before WAV capture could start.');
     }
 
@@ -690,7 +710,7 @@ export class PlayAlongAudioGraph {
         throw new Error('AudioWorklet bridge is unavailable for native audio recording.');
       }
       if (this.disposed || !this.hasNativeInput) {
-        safeDisconnect(bridge);
+        disposeWorkletNode(bridge);
         throw new Error('Recording graph was disposed before native bridge initialized.');
       }
       this.teardownRecordingBranch();
@@ -764,14 +784,8 @@ export class PlayAlongAudioGraph {
     this.wavCapture = null;
     capture.flushResolver?.();
     capture.flushResolver = null;
-    try {
-      capture.node.port.postMessage({ type: 'dispose' });
-    } catch {
-      // Already closed.
-    }
-    capture.node.port.onmessage = null;
     safeDisconnect(this.recordingBranch?.safetyLimiter, capture.node);
-    safeDisconnect(capture.node);
+    disposeWorkletNode(capture.node);
     safeDisconnect(capture.silentSink);
   }
 
@@ -783,17 +797,11 @@ export class PlayAlongAudioGraph {
     if (!branch) return;
     this.recordingBranch = null;
     if (branch.nativeBridgeNode) {
-      try {
-        branch.nativeBridgeNode.port.postMessage({ type: 'dispose' });
-      } catch {
-        // Already closed.
-      }
-      branch.nativeBridgeNode.port.onmessage = null;
+      disposeWorkletNode(branch.nativeBridgeNode);
     }
     safeDisconnect(this.mixOutputBus, branch.backingSyncDelayNode);
     safeDisconnect(branch.monitorGainNode, this.ctx.destination);
     safeDisconnect(branch.guitarSource);
-    safeDisconnect(branch.nativeBridgeNode);
     safeDisconnect(branch.bridgeAnalyser);
     safeDisconnect(branch.splitter);
     safeDisconnect(branch.merger);

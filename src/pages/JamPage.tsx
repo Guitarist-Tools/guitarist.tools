@@ -487,8 +487,8 @@ function DesktopJamStudio({ pageRef }: { readonly pageRef?: Ref<HTMLDivElement> 
               </span>
               <span className={styles.bannerMessage}>
                 {canSwitchToRecommendedForRealtime
-                  ? t('jam.chipSwitchToRecommendedWarning', { chip: status.chipName ?? 'This Mac' })
-                  : t('jam.chipSlowWarning', { chip: status.chipName ?? 'This Mac' })}
+                  ? t('jam.chipSwitchToRecommendedWarning', { chip: status.chipName ?? t('jam.thisMac') })
+                  : t('jam.chipSlowWarning', { chip: status.chipName ?? t('jam.thisMac') })}
               </span>
               {canSwitchToRecommendedForRealtime && (
                 <Button

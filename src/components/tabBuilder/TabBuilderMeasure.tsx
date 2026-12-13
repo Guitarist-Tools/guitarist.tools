@@ -157,7 +157,7 @@ export interface TabBuilderMeasureProps {
   timeSigChanged: boolean;
   cursorStep: number;
   cursorString: number;
-  playStep: number;
+  playStep?: number;
   selectionStartStep: number;
   selectionEndStep: number;
   isInvalidBar: boolean;
@@ -198,7 +198,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
   timeSigChanged,
   cursorStep,
   cursorString,
-  playStep,
+  playStep = -1,
   selectionStartStep,
   selectionEndStep,
   isInvalidBar,
@@ -492,6 +492,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
             return (
               <div
                 key={col.id}
+                data-play-lane={col.stepInBar}
                 className={[
                   styles.colLane,
                   isBeatStart ? styles.colBeatGuide : '',
@@ -520,6 +521,7 @@ export const TabBuilderMeasure = memo(function TabBuilderMeasure({
                   <button
                     key={`${col.id}-${sIdx}`}
                     id={`${canvasId}-cell-${bar.index}-${col.stepInBar}-${sIdx}`}
+                    data-play-note-step={note ? col.stepInBar : undefined}
                     type="button"
                     tabIndex={-1}
                     className={[

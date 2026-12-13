@@ -3,18 +3,24 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Button, ModalDialog } from '../components/ui/Primitives';
+import { useI18n } from '../i18n/useI18n';
+import { resolvePopStateDecision } from './navigationGuardUtils';
 
 export interface UnsavedNavigationGuard {
   readonly isDirty: boolean;
   readonly title: string;
   readonly message: string;
-  readonly onSave: () => boolean | void | Promise<boolean | void>;
+  readonly keepLabel?: string;
+  readonly discardLabel?: string;
+  readonly onSave?: (() => boolean | void | Promise<boolean | void>) | null;
   readonly onDiscard: () => void;
 }
 
@@ -34,21 +40,70 @@ function isTauriDesktopRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+function resolveRouteFromWindowLocation(): string {
+  const rawHash = window.location.hash;
+  if (rawHash.startsWith('#')) {
+    const inside = rawHash.slice(1);
+    return inside.startsWith('/') ? inside : `/${inside}`;
+  }
+  return `${window.location.pathname}${window.location.search}${window.location.hash}`;
+}
+
+type PopStateInterceptor = (event: PopStateEvent) => void;
+let activePopStateInterceptor: PopStateInterceptor | null = null;
+let popStateListenerRegistered = false;
+
+function dispatchPopStateInterceptor(event: PopStateEvent): void {
+  activePopStateInterceptor?.(event);
+}
+
+function ensurePopStateInterceptorRegistered(): void {
+  if (popStateListenerRegistered || typeof window === 'undefined') return;
+  popStateListenerRegistered = true;
+  // Register before HashRouter mounts so our guard executes ahead of React Router's AT_TARGET listener.
+  window.addEventListener('popstate', dispatchPopStateInterceptor, { capture: true });
+}
+
+ensurePopStateInterceptorRegistered();
+
 /**
- * Coordinates unsaved-changes confirmation across in-app navigation, browser unload,
- * and Tauri desktop window close requests.
+ * Coordinates unsaved-changes confirmation across in-app navigation, browser Back/Forward
+ * (`popstate`), browser unload, and Tauri desktop window close requests.
  */
 export function NavigationGuardProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [guard, setGuardState] = useState<UnsavedNavigationGuard | null>(null);
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   const guardRef = useRef<UnsavedNavigationGuard | null>(null);
+  const pendingActionRef = useRef<(() => void) | null>(null);
   const bypassCloseRef = useRef(false);
+  const suppressPopCountRef = useRef(0);
+  const allowPopCountRef = useRef(0);
+  const currentLocRef = useRef<{ href: string; state: unknown }>({
+    href: typeof window !== 'undefined' ? window.location.href : '',
+    state: typeof window !== 'undefined' ? window.history.state : null,
+  });
 
   useEffect(() => {
     guardRef.current = guard;
   }, [guard]);
 
+  const updatePendingAction = useCallback((next: (() => void) | null) => {
+    pendingActionRef.current = next;
+    setPendingAction(() => next);
+  }, []);
+
+  useLayoutEffect(() => {
+    currentLocRef.current = {
+      href: window.location.href,
+      state: window.history.state,
+    };
+  }, [location]);
+
   const setGuard = useCallback((next: UnsavedNavigationGuard | null) => {
+    guardRef.current = next;
     setGuardState(next);
   }, []);
 
@@ -58,8 +113,8 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
       proceed();
       return;
     }
-    setPendingAction(() => proceed);
-  }, []);
+    updatePendingAction(proceed);
+  }, [updatePendingAction]);
 
   const isDirty = Boolean(guard?.isDirty);
 
@@ -74,6 +129,61 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [isDirty]);
 
+  // Register browser Back/Forward interceptor ahead of HashRouter's popstate listener
+  useLayoutEffect(() => {
+    ensurePopStateInterceptorRegistered();
+    const onPopState = (event: PopStateEvent) => {
+      if (suppressPopCountRef.current > 0) {
+        suppressPopCountRef.current -= 1;
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (allowPopCountRef.current > 0) {
+        allowPopCountRef.current -= 1;
+        return;
+      }
+
+      const saved = currentLocRef.current;
+      const decision = resolvePopStateDecision({
+        isDirty: Boolean(guardRef.current?.isDirty),
+        eventState: event.state,
+        savedHref: saved.href,
+        savedState: saved.state,
+        targetRoute: resolveRouteFromWindowLocation(),
+      });
+      if (decision.kind === 'ignore') return;
+
+      event.stopImmediatePropagation();
+
+      if (decision.kind === 'intercept-fallback') {
+        window.history.pushState(decision.restoredState, '', decision.restoredHref);
+        currentLocRef.current = { href: decision.restoredHref, state: decision.restoredState };
+        if (!pendingActionRef.current) {
+          updatePendingAction(() => {
+            navigate(decision.targetRoute, { replace: true, state: decision.targetState });
+          });
+        }
+        return;
+      }
+
+      suppressPopCountRef.current += 1;
+      window.history.go(-decision.delta);
+      if (!pendingActionRef.current) {
+        updatePendingAction(() => {
+          allowPopCountRef.current += 1;
+          window.history.go(decision.delta);
+        });
+      }
+    };
+
+    activePopStateInterceptor = onPopState;
+    return () => {
+      if (activePopStateInterceptor === onPopState) {
+        activePopStateInterceptor = null;
+      }
+    };
+  }, [navigate, updatePendingAction]);
+
   // Tauri desktop app window close protection
   useEffect(() => {
     if (!isDirty || !isTauriDesktopRuntime()) return;
@@ -87,7 +197,7 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
         const detach = await appWindow.onCloseRequested((event) => {
           if (bypassCloseRef.current || !guardRef.current?.isDirty) return;
           event.preventDefault();
-          setPendingAction(() => () => {
+          updatePendingAction(() => {
             bypassCloseRef.current = true;
             void appWindow.close();
           });
@@ -105,26 +215,28 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
         void Promise.resolve(unlisten()).catch(() => {});
       }
     };
-  }, [isDirty]);
+  }, [isDirty, updatePendingAction]);
 
   const handleKeepEditing = useCallback(() => {
-    setPendingAction(null);
-  }, []);
+    updatePendingAction(null);
+  }, [updatePendingAction]);
 
   const handleSaveAndProceed = useCallback(async () => {
-    const action = pendingAction;
-    setPendingAction(null);
-    const saved = await guardRef.current?.onSave();
-    if (saved === false) return;
+    const action = pendingActionRef.current;
+    updatePendingAction(null);
+    if (guardRef.current?.onSave) {
+      const saved = await guardRef.current.onSave();
+      if (saved === false) return;
+    }
     action?.();
-  }, [pendingAction]);
+  }, [updatePendingAction]);
 
   const handleDiscardAndProceed = useCallback(() => {
-    const action = pendingAction;
-    setPendingAction(null);
+    const action = pendingActionRef.current;
+    updatePendingAction(null);
     guardRef.current?.onDiscard();
     action?.();
-  }, [pendingAction]);
+  }, [updatePendingAction]);
 
   const value = useMemo<NavigationGuardContextValue>(
     () => ({ hasDirtyGuard: isDirty, setGuard, guardAction }),
@@ -137,24 +249,26 @@ export function NavigationGuardProvider({ children }: { children: ReactNode }) {
 
       <ModalDialog
         open={pendingAction !== null && guard !== null}
-        title={guard?.title ?? 'Unsaved changes'}
+        title={guard?.title ?? t('guard.title')}
         onClose={handleKeepEditing}
         footer={
           <>
             <Button variant="secondary" autoFocus onClick={handleKeepEditing}>
-              Keep Editing
+              {guard?.keepLabel ?? t('guard.keepEditing')}
             </Button>
             <Button variant="danger" onClick={handleDiscardAndProceed}>
-              Discard Changes
+              {guard?.discardLabel ?? t('guard.discardChanges')}
             </Button>
-            <Button variant="primary" icon="save" onClick={handleSaveAndProceed}>
-              Save &amp; Leave
-            </Button>
+            {guard?.onSave && (
+              <Button variant="primary" icon="save" onClick={handleSaveAndProceed}>
+                {t('guard.saveAndLeave')}
+              </Button>
+            )}
           </>
         }
       >
         <p style={{ margin: 0, fontSize: 'var(--text-sm)', lineHeight: 1.55, color: 'var(--text-secondary)' }}>
-          {guard?.message ?? 'You have unsaved changes. Do you want to save before leaving?'}
+          {guard?.message ?? t('guard.message')}
         </p>
       </ModalDialog>
     </NavigationGuardContext.Provider>

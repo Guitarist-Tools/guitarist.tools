@@ -651,6 +651,60 @@ export function clonePedalboardConfig(board: PedalboardConfig): PedalboardConfig
   };
 }
 
+function normalizeTone3000Ref(ref: Tone3000AssetRef | null | undefined): Tone3000AssetRef | null {
+  if (!ref) return null;
+  return {
+    creator: ref.creator,
+    download_url: ref.download_url ?? null,
+    format: ref.format,
+    model_id: ref.model_id,
+    model_name: ref.model_name,
+    tone_id: ref.tone_id,
+    tone_title: ref.tone_title,
+  };
+}
+
+function normalizeBoardSnapshot(board: PedalboardConfig) {
+  return {
+    pickup: board.pickup,
+    voicing: getRigVoicing(board),
+    nam: {
+      activeIrId: board.nam.activeIrId,
+      activeIrName: board.nam.activeIrName,
+      activeProfileId: board.nam.activeProfileId,
+      activeProfileName: board.nam.activeProfileName,
+      bass: board.nam.bass,
+      cabEnabled: board.nam.cabEnabled,
+      doubleTrack: Boolean(board.nam.doubleTrack),
+      enabled: board.nam.enabled,
+      eqEnabled: board.nam.eqEnabled,
+      gateThresholdDb: board.nam.gateThresholdDb,
+      inputDb: board.nam.inputDb,
+      irTone3000: normalizeTone3000Ref(board.nam.irTone3000),
+      mid: board.nam.mid,
+      modelTone3000: normalizeTone3000Ref(board.nam.modelTone3000),
+      normalize: board.nam.normalize,
+      outputDb: board.nam.outputDb,
+      treble: board.nam.treble,
+    },
+    pedals: board.pedals.map((pedal) => ({
+      id: pedal.id,
+      type: pedal.type,
+      enabled: pedal.enabled,
+      position: pedal.position,
+      params: Object.keys(pedal.params)
+        .sort()
+        .map((key) => [key, pedal.params[key]]),
+    })),
+  };
+}
+
+/** Returns true when two pedalboard signal chains have identical pickup, voicing, NAM, and pedal settings. */
+export function arePedalboardsEqual(a: PedalboardConfig, b: PedalboardConfig): boolean {
+  if (a === b) return true;
+  return JSON.stringify(normalizeBoardSnapshot(a)) === JSON.stringify(normalizeBoardSnapshot(b));
+}
+
 /** Seeds the initial saved rigs collection from the curated factory NAM + Pedalboard presets. */
 export function createDefaultSavedRigs(): SavedRigPreset[] {
   const now = new Date().toISOString();

@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { deleteStudy, type Study } from '../../domain/studies';
 import { useId, useRef, useState } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
 import { updateExerciseSettings, type ExerciseDefinition } from '../../domain/exerciseLibrary';
 import { parseRhythmPatternParam } from '../../domain/exercisesCatalog';
 import { RHYTHM_PATTERNS } from '../../domain/rhythm';
@@ -29,6 +30,7 @@ export function ExerciseActions({ definition: legacy, study, hidden, onToggleVis
   const menuId = useId();
   const menu = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef: menu, triggerRef: trigger, kind: 'menu' });
   const [action, setAction] = useState<Action | null>(null);
   const personal = definition.id.startsWith('custom-');
   const hasOverride = study ? !!data.studies?.find(row => row.id === study.id)?.value : data.exerciseLibrary.some((entry) => entry.id === definition.id && entry.definition);
@@ -37,11 +39,16 @@ export function ExerciseActions({ definition: legacy, study, hidden, onToggleVis
   const close = () => { setFailed(false); setAction(null); };
   const select = (value: Action | 'visibility') => {
     menu.current?.hidePopover();
-    trigger.current?.focus({ preventScroll: true });
     if (study && (value === 'edit' || value === 'duplicate')) {
       void navigate('/exercises?' + value + '=' + study.id);
-    } else if (value === 'visibility') onToggleVisibility();
-    else setAction(value);
+    } else if (value === 'visibility') {
+      onToggleVisibility();
+    } else {
+      // Refocus the trigger synchronously before opening ModalDialog so the modal
+      // captures it as `previousFocusRef` rather than `document.body`.
+      trigger.current?.focus({ preventScroll: true });
+      setAction(value);
+    }
   };
   const option = (value: Action | 'visibility', icon: string, text: string) => (
     <Button icon={icon} variant="ghost" onClick={() => select(value)}>
@@ -51,8 +58,24 @@ export function ExerciseActions({ definition: legacy, study, hidden, onToggleVis
 
   return (
     <>
-      <Button ref={trigger} variant="ghost" icon="more_horiz" popoverTarget={menuId} aria-label={label} />
-      <div id={menuId} ref={menu} popover="auto" role="group" aria-label={label} className={styles.menu}>
+      <Button
+        ref={trigger}
+        variant="ghost"
+        icon="more_horiz"
+        popoverTarget={menuId}
+        aria-haspopup="dialog"
+        aria-controls={menuId}
+        aria-expanded={isOpen}
+        aria-label={label}
+      />
+      <div
+        id={menuId}
+        ref={menu}
+        popover="auto"
+        role={isOpen ? 'dialog' : undefined}
+        aria-label={isOpen ? label : undefined}
+        className={styles.menu}
+      >
         {option('edit', 'edit', t('common.edit'))}
         {option('duplicate', 'content_copy', t('exercises.library.duplicate'))}
         {option('add', 'playlist_add', t('builder.addToWorkout'))}

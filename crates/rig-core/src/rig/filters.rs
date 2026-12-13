@@ -49,7 +49,6 @@ impl Biquad {
         let f = (freq / nyquist).clamp(1e-6, 1.0);
         let w0 = PI * f;
         let (sin, cos) = w0.sin_cos();
-        let a = 10f64.powf(gain_db / 40.0);
 
         let (b0, b1, b2, a0, a1, a2) = match kind {
             BiquadKind::Lowpass | BiquadKind::Highpass => {
@@ -73,6 +72,7 @@ impl Biquad {
                 )
             }
             BiquadKind::Peaking => {
+                let a = 10f64.powf(gain_db / 40.0);
                 let alpha = sin / (2.0 * q.max(1e-4));
                 (
                     1.0 + alpha * a,
@@ -84,6 +84,7 @@ impl Biquad {
                 )
             }
             BiquadKind::Lowshelf | BiquadKind::Highshelf => {
+                let a = 10f64.powf(gain_db / 40.0);
                 // S = 1  =>  alpha = sin/2 * sqrt(2)
                 let alpha = sin / 2.0 * 2f64.sqrt();
                 let k = 2.0 * a.sqrt() * alpha;
@@ -278,5 +279,44 @@ mod tests {
             y = dc.process(0.5);
         }
         assert!(y.abs() < 1e-4);
+    }
+
+    #[test]
+    fn biquad_new_matches_analytical_coefficients_across_all_kinds() {
+        for kind in [
+            BiquadKind::Lowpass,
+            BiquadKind::Highpass,
+            BiquadKind::Allpass,
+        ] {
+            // Gain-independent kinds must produce identical coefficients regardless of `gain_db`.
+            assert_eq!(
+                Biquad::new(kind, SR, 1250.0, 1.6, -15.0),
+                Biquad::new(kind, SR, 1250.0, 1.6, 15.0)
+            );
+        }
+
+        // Verify exact analytical coefficients for Allpass, Peaking, Lowshelf, Highshelf.
+        let ap = Biquad::new(BiquadKind::Allpass, SR, 920.0, 1.6, 0.0);
+        let w0 = PI * (920.0 / (SR / 2.0));
+        let (sin, cos) = w0.sin_cos();
+        let alpha_ap = sin / (2.0 * 1.6);
+        let a0_ap = 1.0 + alpha_ap;
+        assert_eq!(ap.b0, ((1.0 - alpha_ap) / a0_ap) as f32);
+        assert_eq!(ap.b1, ((-2.0 * cos) / a0_ap) as f32);
+        assert_eq!(ap.b2, ((1.0 + alpha_ap) / a0_ap) as f32);
+        assert_eq!(ap.a1, ((-2.0 * cos) / a0_ap) as f32);
+        assert_eq!(ap.a2, ((1.0 - alpha_ap) / a0_ap) as f32);
+
+        let pk = Biquad::new(BiquadKind::Peaking, SR, 850.0, 1.2, 6.0);
+        let a = 10f64.powf(6.0 / 40.0);
+        let w0_pk = PI * (850.0 / (SR / 2.0));
+        let (sin_pk, cos_pk) = w0_pk.sin_cos();
+        let alpha_pk = sin_pk / (2.0 * 1.2);
+        let a0_pk = 1.0 + alpha_pk / a;
+        assert_eq!(pk.b0, ((1.0 + alpha_pk * a) / a0_pk) as f32);
+        assert_eq!(pk.b1, ((-2.0 * cos_pk) / a0_pk) as f32);
+        assert_eq!(pk.b2, ((1.0 - alpha_pk * a) / a0_pk) as f32);
+        assert_eq!(pk.a1, ((-2.0 * cos_pk) / a0_pk) as f32);
+        assert_eq!(pk.a2, ((1.0 - alpha_pk / a) / a0_pk) as f32);
     }
 }

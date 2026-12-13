@@ -39,7 +39,7 @@ use crate::devices::{
 #[cfg(not(target_os = "windows"))]
 use crate::hal::{device_nominal_sample_rate, native_driver_name, query_hal_latency};
 use crate::metronome::{MetronomeConfig, MetronomeStatus};
-use crate::pitch::{NativePitchEvent, detect_guitar_pitch};
+use crate::pitch::{NativePitchEvent, YinScratch, detect_guitar_pitch_with_scratch};
 
 /// Number of `cpal` stream errors (e.g. ALSA XRUNs) on a single running stream before
 /// triggering automatic recovery at the next safer buffer size.
@@ -299,6 +299,8 @@ pub(super) struct Meters {
     pub(super) metronome_bpm_bits: AtomicU64,
     pub(super) tuner_active: AtomicBool,
     pub(super) tuner_sample_rate: AtomicU32,
+    pub(super) pitch_wake: (Mutex<bool>, Condvar),
+    pub(super) pitch_worker_exited: AtomicBool,
     pub(super) pitch_ring: Arc<SampleRing>,
     pub(super) pitch_valid: AtomicBool,
     pub(super) pitch_midi: AtomicI32,
@@ -336,6 +338,8 @@ impl Default for Meters {
             metronome_bpm_bits: AtomicU64::new(0),
             tuner_active: AtomicBool::new(false),
             tuner_sample_rate: AtomicU32::new(0),
+            pitch_wake: (Mutex::new(false), Condvar::new()),
+            pitch_worker_exited: AtomicBool::new(false),
             pitch_ring: SampleRing::new(16_384),
             pitch_valid: AtomicBool::new(false),
             pitch_midi: AtomicI32::new(0),
@@ -601,7 +605,8 @@ impl EngineInner {
         *self.rig_tx.lock().map_err(|_| "lock poisoned")? = Some(rig_tx);
         self.meters
             .tuner_sample_rate
-            .store(status.sample_rate, Ordering::Relaxed);
+            .store(status.sample_rate, Ordering::Release);
+        self.meters.pitch_wake.1.notify_all();
         *self.status.lock().map_err(|_| "lock poisoned")? = status;
         if !is_meter_only {
             self.replay_state()?;
@@ -832,6 +837,7 @@ impl EngineInner {
 
 pub struct LiveRigEngine {
     inner: Arc<EngineInner>,
+    pitch_worker: Option<thread::JoinHandle<()>>,
 }
 
 impl LiveRigEngine {
@@ -867,9 +873,12 @@ impl LiveRigEngine {
         });
         let pitch_meters = Arc::downgrade(&meters);
         thread::spawn(move || while garbage_rx.recv().is_ok() {});
-        thread::spawn(move || pitch_worker_loop(&pitch_meters));
+        let pitch_worker = Some(thread::spawn(move || pitch_worker_loop(&pitch_meters)));
         thread::spawn(move || owner_loop(owner_rx, meters, garbage_tx));
-        Self { inner }
+        Self {
+            inner,
+            pitch_worker,
+        }
     }
 
     /// Real-time-safe check used by an external audio host's input callback to know whether to
@@ -1085,13 +1094,18 @@ impl LiveRigEngine {
 
     /// Enables or disables background raw-DI pitch detection for the tuner.
     pub fn set_tuner_active(&self, active: bool) {
+        let (lock, cv) = &self.inner.meters.pitch_wake;
+        let _guard = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.inner
             .meters
             .tuner_active
-            .store(active, Ordering::Relaxed);
+            .store(active, Ordering::Release);
         if !active {
             self.inner.meters.publish_pitch(None);
         }
+        cv.notify_all();
     }
 
     pub fn start(&self, cfg: LiveRigStartConfig) -> Result<LiveRigStatus, String> {
@@ -1518,23 +1532,59 @@ impl Default for LiveRigEngine {
 impl Drop for LiveRigEngine {
     fn drop(&mut self) {
         self.stop();
+        {
+            let (lock, cv) = &self.inner.meters.pitch_wake;
+            let mut shutdown = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            *shutdown = true;
+            cv.notify_all();
+        }
+        if let Some(handle) = self.pitch_worker.take() {
+            let _ = handle.join();
+        }
     }
 }
 
 fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
     let mut ring_buf: Vec<f32> = Vec::new();
-    let mut write_pos = 0usize;
     let mut ordered: Vec<f32> = Vec::new();
+    let mut write_pos = 0usize;
+    let mut yin_scratch = YinScratch::for_window(8192, 96_000.0, 30.0);
 
     while let Some(meters) = weak_meters.upgrade() {
-        let active = meters.tuner_active.load(Ordering::Relaxed);
-        let sr = meters.tuner_sample_rate.load(Ordering::Relaxed);
-        if !active || sr < 8_000 {
-            // Drain any stale samples while inactive.
+        let (lock, cv) = &meters.pitch_wake;
+        {
+            let mut shutdown = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            while !*shutdown && !meters.tuner_active.load(Ordering::Acquire) {
+                meters.pitch_ring.skip(meters.pitch_ring.len());
+                meters.publish_pitch(None);
+                shutdown = cv
+                    .wait(shutdown)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+            if *shutdown {
+                meters.pitch_worker_exited.store(true, Ordering::Release);
+                return;
+            }
+        }
+
+        let sr = meters.tuner_sample_rate.load(Ordering::Acquire);
+        if sr < 8_000 {
             meters.pitch_ring.skip(meters.pitch_ring.len());
             meters.publish_pitch(None);
-            drop(meters);
-            thread::sleep(Duration::from_millis(35));
+            let shutdown = lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *shutdown {
+                meters.pitch_worker_exited.store(true, Ordering::Release);
+                return;
+            }
+            if meters.tuner_active.load(Ordering::Acquire) {
+                let _ = cv.wait_timeout(shutdown, Duration::from_millis(35));
+            }
             continue;
         }
 
@@ -1558,12 +1608,21 @@ fn pitch_worker_loop(weak_meters: &Weak<Meters>) {
             let tail = target_win - write_pos;
             ordered[..tail].copy_from_slice(&ring_buf[write_pos..]);
             ordered[tail..].copy_from_slice(&ring_buf[..write_pos]);
-            let detected = detect_guitar_pitch(&ordered, f64::from(sr), 0.0025);
+            let detected =
+                detect_guitar_pitch_with_scratch(&ordered, f64::from(sr), 0.0025, &mut yin_scratch);
             meters.publish_pitch(detected);
         }
 
-        drop(meters);
-        thread::sleep(Duration::from_millis(12));
+        let shutdown = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *shutdown {
+            meters.pitch_worker_exited.store(true, Ordering::Release);
+            return;
+        }
+        if meters.tuner_active.load(Ordering::Acquire) {
+            let _ = cv.wait_timeout(shutdown, Duration::from_millis(12));
+        }
     }
 }
 
@@ -2485,5 +2544,58 @@ mod tests {
 
         engine.stop();
         engine.detach_external_host();
+    }
+
+    #[test]
+    fn pitch_worker_wakes_on_tuner_active_and_exits_cleanly_on_drop() {
+        let engine = LiveRigEngine::new();
+        let meters = Arc::clone(&engine.inner.meters);
+        meters.tuner_sample_rate.store(48_000, Ordering::Release);
+        assert!(!meters.pitch_worker_exited.load(Ordering::Acquire));
+        assert!(meters.read_pitch().is_none());
+
+        // Waking the parked worker immediately enables pitch detection.
+        engine.set_tuner_active(true);
+        let wave: Vec<f32> = (0..4096)
+            .map(|i| {
+                let t = i as f32 / 48_000.0;
+                0.2 * (std::f32::consts::TAU * 110.0 * t).sin()
+            })
+            .collect();
+        meters.push_pitch_samples(&wave);
+
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut detected = None;
+        while Instant::now() < deadline {
+            if let Some(ev) = meters.read_pitch() {
+                detected = Some(ev);
+                break;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let pitch = detected
+            .expect("parked pitch_worker should wake immediately on set_tuner_active(true)");
+        assert_eq!(pitch.midi_note, 45, "expected A2 (110 Hz)");
+
+        // Deactivating clears pitch and re-parks the worker cleanly.
+        engine.set_tuner_active(false);
+        assert!(meters.read_pitch().is_none());
+        thread::sleep(Duration::from_millis(20));
+        assert!(!meters.pitch_worker_exited.load(Ordering::Acquire));
+
+        // Dropping while parked must wake and join pitch_worker promptly.
+        let drop_start = Instant::now();
+        drop(engine);
+        assert!(drop_start.elapsed() < Duration::from_millis(500));
+        assert!(meters.pitch_worker_exited.load(Ordering::Acquire));
+
+        // Dropping while tuner_active is true must also wake and join promptly.
+        let active_engine = LiveRigEngine::new();
+        let active_meters = Arc::clone(&active_engine.inner.meters);
+        active_engine.set_tuner_active(true);
+        let active_drop_start = Instant::now();
+        drop(active_engine);
+        assert!(active_drop_start.elapsed() < Duration::from_millis(500));
+        assert!(active_meters.pitch_worker_exited.load(Ordering::Acquire));
     }
 }

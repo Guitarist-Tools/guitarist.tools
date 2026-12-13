@@ -206,10 +206,10 @@ export default function TodayPage() {
                       variant="secondary"
                       size="sm"
                       icon="today"
-                      aria-label={`${t('today.useToday')}: ${routine.name}`}
                       onClick={() => handleSelectActiveRoutine(routine)}
                     >
                       {t('today.useToday')}
+                      <span className="sr-only">: {routine.name}</span>
                     </Button>
                   )}
                   <Button
@@ -217,10 +217,10 @@ export default function TodayPage() {
                     variant="secondary"
                     size="sm"
                     icon="tune"
-                    aria-label={`${t('common.edit')}: ${routine.name}`}
                     onClick={() => navigate(`/workouts?id=${encodeURIComponent(routine.id)}`)}
                   >
                     {t('common.edit')}
+                    <span className="sr-only">: {routine.name}</span>
                   </Button>
                   <Button
                     ref={bindRunButtonRef(routine.id)}
@@ -228,10 +228,10 @@ export default function TodayPage() {
                     size="sm"
                     icon="play_arrow"
                     disabled={routine.blocks.length === 0}
-                    aria-label={`${t('today.run')}: ${routine.name}`}
                     onClick={() => navigate(`/session/${routine.id}`)}
                   >
                     {t('today.run')}
+                    <span className="sr-only">: {routine.name}</span>
                   </Button>
                 </div>
               </div>

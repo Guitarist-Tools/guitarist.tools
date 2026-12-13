@@ -1,6 +1,6 @@
 import type { LocaleCode } from '../i18n/catalog';
-import { getCachedDictionary, translateFromDict } from '../i18n/loader';
-import { en } from '../i18n/locales/en';
+import { getCachedDictionary } from '../i18n/dictionaryCache';
+import type { TranslationKey } from '../i18n/locales/en';
 import type { TranslateFn } from '../i18n/useI18n';
 import {
   isExerciseDefinitionId, normalizeExerciseDefinition, resolveExerciseDefinition,
@@ -8,6 +8,25 @@ import {
 } from './exerciseLibrary';
 import type { ExerciseWidgetConfig } from './routineWidgets';
 import type { Workout, WorkoutBlock } from './types';
+
+const DEFAULT_EXERCISE_TAB_LABELS: Partial<Record<TranslationKey, string>> = {
+  'exercises.tab.gallopSync': 'Gallop & Rhythm Sync',
+  'exercises.tab.guideTones': 'Guide Tones Through Changes',
+  'exercises.tab.displacement': 'Rhythmic Displacement',
+  'exercises.tab.callResponse': 'Call & Response',
+  'exercises.tab.openChords': 'Open Chords',
+  'exercises.tab.barreChords': 'Barre Chords',
+  'exercises.tab.strumming': 'Strumming Patterns',
+  'exercises.tab.bending': 'Bend Intonation',
+  'exercises.tab.legato': 'Legato Practice',
+  'exercises.tab.cagedShapes': 'CAGED Shapes',
+  'exercises.tab.scaleHeatmap': 'Scale Heatmap',
+  'exercises.tab.bassPatterns': 'Bass Patterns',
+  'exercises.tab.bassArpeggios': 'Bass Arpeggios',
+  'exercises.tab.bass3nps': 'Bass 3NPS & Octave Shifts',
+  'exercises.tab.bassHorizontal': 'Bass Horizontal Runs',
+  'exercises.tab.bassBerklee': 'Bass Berklee Positions',
+};
 
 export function libraryWidget(definition: ExerciseDefinition, bpm?: number): ExerciseWidgetConfig {
   switch (definition.trainer) {
@@ -48,9 +67,10 @@ export function refreshLinkedWorkouts(
   workouts: Workout[],
   library: ExerciseLibrary,
   locale: LocaleCode = 'en',
+  translate?: TranslateFn,
 ): Workout[] {
-  const dict = getCachedDictionary(locale);
-  const t: TranslateFn = (key, vars) => translateFromDict(dict ?? en, key, vars);
+  const dict = translate ? undefined : getCachedDictionary(locale);
+  const t: TranslateFn = translate ?? ((key) => dict?.[key] ?? DEFAULT_EXERCISE_TAB_LABELS[key] ?? key);
   return workouts.map((workout) => {
     if (!Array.isArray(workout?.blocks) ||
         !workout.blocks.some((block) => block?.libraryExerciseId || block?.widget?.type === 'exercise')) {
@@ -62,7 +82,9 @@ export function refreshLinkedWorkouts(
       if (!id) return normalizeSnapshot(block);
       const record = library.find((entry) => entry.id === id);
       // During startup an unloaded locale must not turn a saved default title into English.
-      if (!dict && !record && isExerciseDefinitionId(id) && !id.startsWith('custom-')) return normalizeSnapshot(block);
+      if (!translate && !dict && locale !== 'en' && !record && isExerciseDefinitionId(id) && !id.startsWith('custom-')) {
+        return normalizeSnapshot(block);
+      }
       const definition = isExerciseDefinitionId(id)
         ? record?.definition ?? resolveExerciseDefinition([], id, t)
         : undefined;

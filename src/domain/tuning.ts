@@ -383,3 +383,49 @@ export function formatTuningShortName(tuning: GuitarTuningConfig): string {
   const countPrefix = tuning.stringCount === 6 ? '' : `${tuning.stringCount}-String `;
   return preset ? `${countPrefix}${preset.name}` : `${tuning.stringCount}-String Custom`;
 }
+
+/**
+ * Resolves the effective tab tuning for a workout block, honoring explicit `block.tabTuning`,
+ * falling back to the active instrument's default tuning when ASCII/bar tab data omits tuning,
+ * and otherwise preserving the workspace's active tuning when it matches `instrument`.
+ */
+export function resolveBlockTabTuning(
+  block: {
+    readonly tabTuning?: GuitarTuningConfig;
+    readonly tabBars?: readonly unknown[];
+    readonly tab?: string;
+  } | null | undefined,
+  globalTuning: GuitarTuningConfig,
+  instrument: InstrumentFamily = 'guitar',
+): GuitarTuningConfig {
+  if (block?.tabTuning) return normalizeGuitarTuning(block.tabTuning, instrument);
+  const hasTabContent =
+    (block?.tabBars && block.tabBars.length > 0) ||
+    (typeof block?.tab === 'string' && block.tab.trim().length > 0);
+  if (hasTabContent) {
+    return getDefaultTuningForInstrument(instrument);
+  }
+  return inferTuningInstrument(globalTuning) === instrument
+    ? normalizeGuitarTuning(globalTuning, instrument)
+    : getDefaultTuningForInstrument(instrument);
+}
+
+/**
+ * Resolves the target tuning when switching track role in tab import so switching
+ * from a Bass role to a Guitar role always yields 6-string Guitar tuning even in a Bass workspace.
+ */
+export function resolveTuningForTabRole(
+  role: 'rhythm' | 'lead' | 'solo' | 'clean' | 'bass' | 'custom',
+  currentTuning: GuitarTuningConfig,
+  workspaceTuning: GuitarTuningConfig,
+): GuitarTuningConfig {
+  if (role === 'bass' && inferTuningInstrument(currentTuning) !== 'bass') {
+    return DEFAULT_BASS_TUNING_CONFIG;
+  }
+  if (role !== 'bass' && role !== 'custom' && inferTuningInstrument(currentTuning) === 'bass') {
+    return inferTuningInstrument(workspaceTuning) === 'guitar'
+      ? normalizeGuitarTuning(workspaceTuning, 'guitar')
+      : DEFAULT_GUITAR_TUNING_CONFIG;
+  }
+  return currentTuning;
+}

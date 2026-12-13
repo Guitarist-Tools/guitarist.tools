@@ -19,7 +19,7 @@ interface PracticeVolumeChartProps {
 const CHART_W = 560;
 const CHART_H = 180;
 const PAD_LEFT = 36;
-const PAD_RIGHT = 10;
+const PAD_RIGHT = 26;
 const PAD_TOP = 14;
 const PAD_BOTTOM = 24;
 const PLOT_W = CHART_W - PAD_LEFT - PAD_RIGHT;

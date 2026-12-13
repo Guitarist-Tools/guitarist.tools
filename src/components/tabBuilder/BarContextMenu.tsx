@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId, useRef } from 'react';
+import { useContextMenuPopover } from '../../hooks/useContextMenuPopover';
+import { useI18n } from '../../i18n/useI18n';
 import styles from './TabBuilder.module.css';
 
 export interface BarContextMenuState {
@@ -58,6 +60,7 @@ export function BarContextMenu({
   onTrimBarOverlaps,
   onDelete,
 }: BarContextMenuProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const menuId = `bar-ctx-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const anchorIdent = `--${menuId}-anchor`;
@@ -65,107 +68,15 @@ export function BarContextMenu({
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const groupRef = useRef<HTMLDivElement | null>(null);
-  const onCloseRef = useRef(onClose);
 
-  useEffect(() => {
-    onCloseRef.current = onClose;
+  useContextMenuPopover({
+    popoverRef,
+    groupRef,
+    anchorRef,
+    anchorIdent,
+    menuState,
+    onClose,
   });
-
-  useEffect(() => {
-    const group = groupRef.current;
-    if (!group || 'focusGroup' in HTMLElement.prototype) return;
-
-    group.setAttribute('role', 'menu');
-    group.querySelectorAll<HTMLButtonElement>('button:not([role])').forEach((btn) => {
-      btn.setAttribute('role', 'menuitem');
-    });
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-      const items = Array.from(group.querySelectorAll<HTMLButtonElement>('button')).filter(
-        (btn) => !btn.disabled,
-      );
-      if (items.length === 0) return;
-      const current = items.indexOf(document.activeElement as HTMLButtonElement);
-      const next =
-        event.key === 'Home'
-          ? 0
-          : event.key === 'End'
-            ? items.length - 1
-            : current < 0
-              ? 0
-              : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      items[next]?.focus({ preventScroll: true });
-    };
-
-    group.addEventListener('keydown', onKeyDown, true);
-    return () => group.removeEventListener('keydown', onKeyDown, true);
-  }, [menuState]);
-
-  useEffect(() => {
-    const popover = popoverRef.current;
-    if (!popover) return;
-
-    const onToggle = (ev: Event) => {
-      const toggleEv = ev as ToggleEvent;
-      if (toggleEv.newState === 'open') {
-        const firstBtn = groupRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-        firstBtn?.focus({ preventScroll: true });
-      } else if (toggleEv.newState === 'closed' && !popover.matches(':popover-open')) {
-        onCloseRef.current();
-      }
-    };
-
-    popover.addEventListener('toggle', onToggle);
-    return () => popover.removeEventListener('toggle', onToggle);
-  }, []);
-
-  useEffect(() => {
-    const popover = popoverRef.current as
-      | (HTMLDivElement & {
-          showPopover: (opts?: { source?: Element }) => void;
-          hidePopover: () => void;
-        })
-      | null;
-    const anchor = anchorRef.current;
-    if (!popover || !anchor) return;
-
-    if (!menuState) {
-      if (popover.matches(':popover-open')) popover.hidePopover();
-      return;
-    }
-
-    const supportsAnchor =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('position-area: block-end');
-
-    anchor.style.left = `${menuState.x}px`;
-    anchor.style.top = `${menuState.y}px`;
-
-    if (supportsAnchor) {
-      anchor.style.setProperty('anchor-name', anchorIdent);
-      popover.style.setProperty('position-anchor', anchorIdent);
-      popover.style.removeProperty('left');
-      popover.style.removeProperty('top');
-      if (!popover.matches(':popover-open')) {
-        try {
-          popover.showPopover({ source: anchor });
-        } catch {
-          popover.showPopover();
-        }
-      }
-    } else {
-      if (!popover.matches(':popover-open')) popover.showPopover();
-      const rect = popover.getBoundingClientRect();
-      const clampedX = Math.max(8, Math.min(window.innerWidth - rect.width - 8, menuState.x));
-      const clampedY = Math.max(8, Math.min(window.innerHeight - rect.height - 8, menuState.y));
-      popover.style.left = `${clampedX}px`;
-      popover.style.top = `${clampedY}px`;
-    }
-  }, [anchorIdent, menuState]);
 
   const barIndex = menuState?.barIndex ?? 0;
   const barNumber = menuState?.barNumber ?? 1;
@@ -190,10 +101,11 @@ export function BarContextMenu({
           ref={groupRef}
           role="menu"
           className={styles.barContextMenuGroup}
-          aria-label={`Actions for Bar ${barNumber}`}
-          {...({ focusgroup: 'menu nomemory' } as Record<string, string>)}
+          aria-label={t('barMenu.aria', { bar: barNumber })}
         >
-          <div className={`${styles.barContextHeader} mono-tabular`}>Bar {barNumber}</div>
+          <div className={`${styles.barContextHeader} mono-tabular`}>
+            {t('barMenu.header', { bar: barNumber })}
+          </div>
 
           <button
             type="button"
@@ -205,7 +117,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               add
             </span>
-            <span>Insert Bar After</span>
+            <span>{t('barMenu.insertAfter')}</span>
           </button>
 
           <button
@@ -218,7 +130,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               content_copy
             </span>
-            <span>Duplicate Bar</span>
+            <span>{t('barMenu.duplicate')}</span>
           </button>
 
           <button
@@ -231,7 +143,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               copy_all
             </span>
-            <span>Copy Bar</span>
+            <span>{t('barMenu.copy')}</span>
           </button>
 
           <button
@@ -245,7 +157,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               content_paste
             </span>
-            <span>Paste Bar After</span>
+            <span>{t('barMenu.pasteAfter')}</span>
           </button>
 
           <button
@@ -259,7 +171,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               find_replace
             </span>
-            <span>Replace with Copied</span>
+            <span>{t('barMenu.replaceWithCopy')}</span>
           </button>
 
           <hr className={styles.barContextSep} />
@@ -274,7 +186,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               repeat
             </span>
-            <span>Loop Bar {barNumber}</span>
+            <span>{t('barMenu.loopBar', { bar: barNumber })}</span>
           </button>
 
           <button
@@ -287,7 +199,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               first_page
             </span>
-            <span>Toggle Repeat Start (|:)</span>
+            <span>{t('barMenu.repeatStart')}</span>
           </button>
 
           <button
@@ -300,7 +212,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               last_page
             </span>
-            <span>Repeat End (:| 2×/4×)</span>
+            <span>{t('barMenu.repeatEnd')}</span>
           </button>
 
           <button
@@ -313,7 +225,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               looks_one
             </span>
-            <span>Alternate Ending (1. / 2.)</span>
+            <span>{t('barMenu.volta')}</span>
           </button>
 
           <button
@@ -326,7 +238,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               label
             </span>
-            <span>Edit Bar Label</span>
+            <span>{t('barMenu.editLabel')}</span>
           </button>
 
           <button
@@ -339,7 +251,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               speed
             </span>
-            <span>Set Tempo Change…</span>
+            <span>{t('barMenu.setTempo')}</span>
           </button>
 
           <hr className={styles.barContextSep} />
@@ -354,7 +266,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               first_page
             </span>
-            <span>Toggle Pickup (Anacrusis)</span>
+            <span>{t('barMenu.pickup')}</span>
           </button>
 
           <button
@@ -367,7 +279,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               all_inclusive
             </span>
-            <span>Toggle Free Time</span>
+            <span>{t('barMenu.freeTime')}</span>
           </button>
 
           <button
@@ -380,7 +292,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               pause
             </span>
-            <span>Toggle Double Barline (||)</span>
+            <span>{t('barMenu.doubleBarline')}</span>
           </button>
 
           <button
@@ -393,7 +305,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               auto_fix_high
             </span>
-            <span>Trim Overlaps &amp; Overflows</span>
+            <span>{t('barMenu.trimOverlaps')}</span>
           </button>
 
           <hr className={styles.barContextSep} />
@@ -409,7 +321,7 @@ export function BarContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               delete
             </span>
-            <span>Delete Bar</span>
+            <span>{t('barMenu.deleteBar')}</span>
           </button>
         </div>
       </div>

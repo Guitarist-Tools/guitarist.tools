@@ -51,8 +51,14 @@ impl Lfo {
     )]
     pub fn next(&mut self) -> f32 {
         let v = (TAU * self.phase).sin() as f32;
-        self.phase = (self.phase + self.step).fract();
+        self.advance();
         v
+    }
+
+    /// Advances the free-running LFO phase by one sample without calling `sin()`.
+    #[inline]
+    pub fn advance(&mut self) {
+        self.phase = (self.phase + self.step).fract();
     }
 
     /// Evaluates a sine LFO phase-locked to `quarter_pos` with cycle length `period_quarters`.
@@ -203,6 +209,9 @@ impl FeedbackDelay {
 }
 
 /// `phaser`: dry × 0.65 + 4 all-passes (420/920/1850/3400 Hz + LFO swing) × (0.35 + 0.45·depth).
+///
+/// All-pass biquad coefficients update at control rate (`PHASER_CONTROL_INTERVAL` samples) while
+/// preserving sample-accurate LFO phase tracking.
 pub struct Phaser {
     stages: [Biquad; 4],
     lfo: Lfo,
@@ -210,10 +219,13 @@ pub struct Phaser {
     sr: f64,
     swing_hz: f64,
     wet: f32,
+    control_countdown: u32,
+    last_synced_q: f64,
 }
 
 const PHASER_BASES: [f64; 4] = [420.0, 920.0, 1850.0, 3400.0];
 const PHASER_Q: f64 = 1.6;
+const PHASER_CONTROL_INTERVAL: u32 = 16;
 
 impl Phaser {
     pub fn new(sample_rate: f64, speed: f64, depth: f64, sync: Option<NoteDuration>) -> Self {
@@ -225,31 +237,55 @@ impl Phaser {
             sr: sample_rate,
             swing_hz: 260.0 + depth * 1100.0,
             wet: (0.35 + depth * 0.45) as f32,
+            control_countdown: 0,
+            last_synced_q: f64::NEG_INFINITY,
         }
     }
 
-    #[inline]
-    pub fn process(&mut self, x: f32, tempo: TempoContext) -> f32 {
-        let lfo = match self.sync {
-            Some(dur) => self
-                .lfo
-                .next_synced(tempo.quarter_pos, dur.quarters(tempo.time_sig)),
-            None => self.lfo.next(),
-        };
+    fn retune_stages(&mut self, lfo: f32) {
         let m = f64::from(lfo) * self.swing_hz;
-        let mut y = x;
+        let nyquist = self.sr * 0.5;
         for (stage, base) in self.stages.iter_mut().zip(PHASER_BASES) {
             let f = base + m;
             // Chromium turns an all-pass at or below 0 Hz (or at Nyquist) into a pass-through.
-            let coefs = if f <= 0.0 || f >= self.sr / 2.0 {
+            let coefs = if !f.is_finite() || f <= 0.0 || f >= nyquist {
                 Biquad::identity()
             } else {
                 Biquad::new(BiquadKind::Allpass, self.sr, f, PHASER_Q, 0.0)
             };
             stage.retune(coefs);
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32, tempo: TempoContext) -> f32 {
+        let x = if x.is_finite() { x } else { 0.0 };
+        let sync_jumped =
+            self.sync.is_some() && (tempo.quarter_pos - self.last_synced_q).abs() > 0.05;
+        if self.control_countdown == 0 || sync_jumped {
+            let lfo = match self.sync {
+                Some(dur) => {
+                    self.last_synced_q = tempo.quarter_pos;
+                    self.lfo
+                        .next_synced(tempo.quarter_pos, dur.quarters(tempo.time_sig))
+                }
+                None => self.lfo.next(),
+            };
+            self.retune_stages(lfo);
+            self.control_countdown = PHASER_CONTROL_INTERVAL - 1;
+        } else {
+            self.control_countdown -= 1;
+            if self.sync.is_none() {
+                self.lfo.advance();
+            }
+        }
+
+        let mut y = x;
+        for stage in &mut self.stages {
             y = stage.process(y);
         }
-        x * 0.65 + y * self.wet
+        let out = x * 0.65 + y * self.wet;
+        if out.abs() < 1e-20 { 0.0 } else { out }
     }
 }
 
@@ -434,5 +470,122 @@ mod tests {
         let first = window_peaks[1];
         let last = *window_peaks.last().unwrap();
         assert!(last < first * 1.2 && last < 3.0, "peaks {window_peaks:?}");
+    }
+
+    #[test]
+    fn phaser_sweeps_notch_cleanly_and_matches_sample_rate_sweep() {
+        // Drive a 420 Hz sine (stage 1 base notch) through a 1 Hz phaser sweep.
+        let speed = (1.0 - 0.18) / 5.2;
+        let mut phaser = Phaser::new(SR, speed, 1.0, None);
+        let mut ref_stages =
+            PHASER_BASES.map(|f| Biquad::new(BiquadKind::Allpass, SR, f, PHASER_Q, 0.0));
+        let mut ref_lfo = Lfo::new(SR, 1.0);
+        let swing_hz = 260.0 + 1100.0;
+        let wet = 0.35_f32 + 0.45;
+        let tempo = TempoContext::default();
+
+        let mut window_rms = Vec::new();
+        let mut max_ref_diff = 0.0_f32;
+        let mut max_step_jump = 0.0_f32;
+        let mut prev_out = 0.0_f32;
+
+        // 1 second = 1 full 1 Hz LFO cycle -> 10 ms windows resolve the sweeping notch cleanly.
+        let win_len = 480;
+        for win_idx in 0..100 {
+            let mut sum_sq = 0.0_f64;
+            for offset in 0..win_len {
+                let sample_idx = win_idx * win_len + offset;
+                let input = 0.4 * (TAU * 420.0 * f64::from(sample_idx) / SR).sin() as f32;
+                let out = phaser.process(input, tempo);
+                assert!(out.is_finite() && !out.is_subnormal());
+                if sample_idx > 0 {
+                    max_step_jump = max_step_jump.max((out - prev_out).abs());
+                }
+                prev_out = out;
+                sum_sq += f64::from(out) * f64::from(out);
+
+                // Sample-rate reference sweep
+                let mod_hz = f64::from(ref_lfo.next()) * swing_hz;
+                let mut ref_y = input;
+                for (stage, base) in ref_stages.iter_mut().zip(PHASER_BASES) {
+                    let freq = base + mod_hz;
+                    let coefs = if freq <= 0.0 || freq >= SR / 2.0 {
+                        Biquad::identity()
+                    } else {
+                        Biquad::new(BiquadKind::Allpass, SR, freq, PHASER_Q, 0.0)
+                    };
+                    stage.retune(coefs);
+                    ref_y = stage.process(ref_y);
+                }
+                let ref_out = input * 0.65 + ref_y * wet;
+                max_ref_diff = max_ref_diff.max((out - ref_out).abs());
+            }
+            window_rms.push((sum_sq / f64::from(win_len)).sqrt() as f32);
+        }
+
+        let min_rms = window_rms.iter().copied().fold(f32::MAX, f32::min);
+        let max_rms = window_rms.iter().copied().fold(0.0_f32, f32::max);
+        assert!(
+            max_rms > min_rms * 2.5,
+            "expected deep phaser notch sweep contrast at 420 Hz, got min={min_rms}, max={max_rms}, windows={window_rms:?}"
+        );
+        assert!(
+            max_ref_diff < 0.03,
+            "control-rate update drifted too far from sample-rate reference: {max_ref_diff}"
+        );
+        assert!(
+            max_step_jump < 0.08,
+            "control-rate update produced click discontinuity: {max_step_jump}"
+        );
+    }
+
+    #[test]
+    fn phaser_stereo_processing_produces_zero_nans_or_denormals_and_syncs_cleanly() {
+        let mut left = Phaser::new(SR, 0.5, 0.85, Some(NoteDuration::Quarter));
+        let mut right = Phaser::new(SR, 0.5, 0.85, Some(NoteDuration::Quarter));
+        let q_step = (120.0 / 60.0) / SR;
+
+        // 1 second active stereo guitar-like signal, then 1 second pure silence to test tail denormals.
+        for sample_idx in 0..96_000 {
+            let tempo = TempoContext {
+                bpm: 120.0,
+                time_sig: TimeSignature::FOUR_FOUR,
+                quarter_pos: f64::from(sample_idx) * q_step,
+            };
+            let (in_l, in_r) = if sample_idx < 48_000 {
+                let time_sec = f64::from(sample_idx) / SR;
+                let sig = 0.35 * (TAU * 330.0 * time_sec).sin() as f32
+                    + 0.25 * (TAU * 990.0 * time_sec).sin() as f32;
+                (sig, -sig * 0.8)
+            } else {
+                (0.0, 0.0)
+            };
+
+            let out_l = left.process(in_l, tempo);
+            let out_r = right.process(in_r, tempo);
+            assert!(out_l.is_finite() && !out_l.is_subnormal());
+            assert!(out_r.is_finite() && !out_r.is_subnormal());
+        }
+
+        // After 1 second of silence, both channels must settle to exact zero without denormals.
+        let tail_tempo = TempoContext {
+            bpm: 120.0,
+            time_sig: TimeSignature::FOUR_FOUR,
+            quarter_pos: 2.0,
+        };
+        assert_eq!(left.process(0.0, tail_tempo), 0.0);
+        assert_eq!(right.process(0.0, tail_tempo), 0.0);
+
+        // Matched stereo inputs produce bit-identical stereo outputs.
+        let mut mono_l = Phaser::new(SR, 0.5, 0.85, None);
+        let mut mono_r = Phaser::new(SR, 0.5, 0.85, None);
+        let t0 = TempoContext::default();
+        for i in 0..2_048 {
+            let x = 0.3 * (i as f32 * 0.05).sin();
+            assert_eq!(
+                mono_l.process(x, t0).to_bits(),
+                mono_r.process(x, t0).to_bits()
+            );
+        }
     }
 }

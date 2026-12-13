@@ -116,7 +116,7 @@ export function TuningControls({ tuning, onChange, defaultTuning, resetLabel, de
         </label>
 
         <div className={styles.summaryPill}>
-          <span>{t('common.active')}:</span>
+          <span>{t('common.active').trim()}:</span>
           <strong className="mono-tabular">
             {formatTuningShortName(tuning)} ({formatTuningNotesLowToHigh(tuning)})
           </strong>

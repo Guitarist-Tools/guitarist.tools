@@ -3,11 +3,13 @@ import { useLiveSongRig } from '../../audio/liveSongRigController';
 import { getSharedNativeLiveRig } from '../../audio/nativeLiveRig';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { usePracticeActivityTracker } from '../../hooks/usePracticeActivityTracker';
+import { useI18n } from '../../i18n/useI18n';
 import {
   listMobileRecordings,
   subscribeMobileRecordingsChanged,
 } from '../../recordings/mobileRecordingApi';
 import { isMobileRecordingEnabled } from '../../recordings/mobileRecordingMath';
+import { ensureSongRigArmedForRecording } from '../../recordings/songRigGuard';
 import type { CaptureMode, RecordingTake, StemMixEntry } from '../../recordings/mobileRecordingTypes';
 import { useMobileRecorder } from '../../recordings/useMobileRecorder';
 import { usePractice } from '../../state/store';
@@ -70,6 +72,7 @@ export function MobileStemMixer({
   onRequestDelete,
 }: MobileStemMixerProps) {
   useMobileImmersive(true);
+  const { t } = useI18n();
 
   const { data: practiceData, saveTrackMixPreset } = usePractice();
   const savedMixPreset = practiceData.trackStudio.trackMixByJobId[job.id];
@@ -431,7 +434,7 @@ export function MobileStemMixer({
   const bpmNum = job.median_bpm ? Math.round(job.median_bpm * audio.playbackRate) : null;
   const metaSubtitle = [
     displayMeta.artist,
-    bpmNum ? `${bpmNum} BPM` : null,
+    bpmNum ? t('songs.bpmValue', { bpm: bpmNum }) : null,
     job.dominant_beats_per_bar ? `${job.dominant_beats_per_bar}/4` : null,
     liveRig.activeRig ? liveRig.activeRig.name : null,
   ]
@@ -466,16 +469,19 @@ export function MobileStemMixer({
     audioSeekRef.current = audio.seek;
   }, [audio.play, audio.stop, audio.seek]);
 
-  const ensureRigArmedForSong = useCallback(async () => {
-    if (!liveRig.isNativeAvailable || liveRig.isLive) return;
-    const fallbackRig =
-      liveRig.activeRig ??
-      practiceData.savedRigs.find((r) => r.id === practiceData.activeRigId) ??
-      practiceData.savedRigs[0];
-    if (fallbackRig) {
-      await liveRig.selectRig(fallbackRig);
-    }
-  }, [liveRig, practiceData.activeRigId, practiceData.savedRigs]);
+  const ensureRigArmedForSong = useCallback(
+    () =>
+      ensureSongRigArmedForRecording(
+        {
+          ...liveRig,
+          getEngineSnapshot: () => getSharedNativeLiveRig().getSnapshot(),
+          onRequireHeadphones: () => setActiveSheet('rig'),
+        },
+        practiceData.savedRigs,
+        practiceData.activeRigId,
+      ),
+    [liveRig, practiceData.activeRigId, practiceData.savedRigs],
+  );
 
   const recorder = useMobileRecorder({
     ensureRigArmed: ensureRigArmedForSong,
@@ -489,7 +495,7 @@ export function MobileStemMixer({
       setIsRecAudioLocked(false);
       audioStopRef.current();
       setReviewTake(take);
-      showAppToast({ tone: 'success', message: `Saved "${take.title}"` });
+      showAppToast({ tone: 'success', message: t('songs.savedToast', { title: take.title }) });
     },
     onRecordingDiscarded: () => {
       setIsRecAudioLocked(false);
@@ -549,7 +555,7 @@ export function MobileStemMixer({
     const activeRigLabel =
       liveRig.activeRig?.name ??
       practiceData.savedRigs.find((r) => r.id === practiceData.activeRigId)?.name ??
-      'Live Rig';
+      t('songs.liveRigFallback');
 
     void recorder.startRecording(
       {
@@ -586,6 +592,7 @@ export function MobileStemMixer({
     practiceData.savedRigs,
     recCountInBars,
     recorder,
+    t,
     visibleStems,
   ]);
 
@@ -596,7 +603,7 @@ export function MobileStemMixer({
           <button
             type="button"
             className={styles.iconBtn}
-            aria-label="Back to Songs"
+            aria-label={t('songs.backToSongs')}
             onClick={() => {
               audio.stop(0);
               onBackToLibrary();
@@ -615,7 +622,7 @@ export function MobileStemMixer({
               <button
                 type="button"
                 className={styles.takesHeaderPill}
-                aria-label={`Open ${songTakes.length} saved takes`}
+                aria-label={t('songs.openSavedTakes', { count: songTakes.length })}
                 onClick={() => setReviewTake(songTakes[0] ?? null)}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">graphic_eq</span>
@@ -627,10 +634,11 @@ export function MobileStemMixer({
               className={`${styles.iconBtn} ${styles.rigIconBtn} ${liveRig.activeRig ? styles.rigIconBtnActive : ''}`}
               aria-label={
                 liveRig.activeRig
-                  ? `Play-through rig: ${liveRig.activeRig.name}`
-                  : 'Play-through rig: Bypass'
+                  ? t('songs.playRig', { name: liveRig.activeRig.name })
+                  : `${t('tabs.rig')}: ${t('songs.bypass')}`
               }
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'rig'}
               onClick={() => setActiveSheet('rig')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
@@ -640,8 +648,9 @@ export function MobileStemMixer({
             <button
               type="button"
               className={styles.iconBtn}
-              aria-label="Mix options"
+              aria-label={t('songs.mixOptionsAria')}
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'more'}
               onClick={() => setActiveSheet('more')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
@@ -659,7 +668,7 @@ export function MobileStemMixer({
             markerCount={recorder.markers.length}
           />
         ) : (
-          <div className={styles.presetsBar} role="group" aria-label="Quick guitar mix presets">
+          <div className={styles.presetsBar} role="group" aria-label={t('songs.quickMixPresets')}>
             {MOBILE_MIX_PRESETS.map((preset) => {
               const active = activePreset === preset.id;
               return (
@@ -671,7 +680,7 @@ export function MobileStemMixer({
                   onClick={() => applyPreset(preset.id)}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">{preset.icon}</span>
-                  <span>{preset.shortLabel}</span>
+                  <span>{t(preset.shortLabelKey)}</span>
                 </button>
               );
             })}
@@ -679,7 +688,7 @@ export function MobileStemMixer({
               <button
                 type="button"
                 className={`${styles.takesHeaderPill} ${styles.landscapeActionBtn}`}
-                aria-label={`Open ${songTakes.length} saved takes`}
+                aria-label={t('songs.openSavedTakes', { count: songTakes.length })}
                 onClick={() => setReviewTake(songTakes[0] ?? null)}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">graphic_eq</span>
@@ -691,10 +700,11 @@ export function MobileStemMixer({
               className={`${styles.iconBtn} ${styles.landscapeActionBtn} ${styles.rigIconBtn} ${liveRig.activeRig ? styles.rigIconBtnActive : ''}`}
               aria-label={
                 liveRig.activeRig
-                  ? `Play-through rig: ${liveRig.activeRig.name}`
-                  : 'Play-through rig: Bypass'
+                  ? t('songs.playRig', { name: liveRig.activeRig.name })
+                  : `${t('tabs.rig')}: ${t('songs.bypass')}`
               }
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'rig'}
               onClick={() => setActiveSheet('rig')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">speaker</span>
@@ -703,8 +713,9 @@ export function MobileStemMixer({
             <button
               type="button"
               className={`${styles.iconBtn} ${styles.landscapeActionBtn}`}
-              aria-label="Mix options"
+              aria-label={t('songs.mixOptionsAria')}
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'more'}
               onClick={() => setActiveSheet('more')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">more_horiz</span>
@@ -715,7 +726,7 @@ export function MobileStemMixer({
 
       <section
         className={`${styles.faderRack} ${isRecActive && fadersLocked ? styles.faderRackLocked : ''}`}
-        aria-label="Stem and master faders"
+        aria-label={t('songs.stemAndMasterFaders')}
       >
         {(audio.loadError || audio.isLoading) && (
           <div
@@ -723,7 +734,7 @@ export function MobileStemMixer({
             role={audio.loadError ? 'alert' : 'status'}
             aria-live="polite"
           >
-            {audio.loadError ?? 'Decoding stems…'}
+            {audio.loadError ?? t('songs.decodingStems')}
           </div>
         )}
         <div className={styles.stemScrollArea}>
@@ -752,7 +763,7 @@ export function MobileStemMixer({
         </div>
       </section>
 
-      <section className={styles.timelineSection} aria-label="Timeline and loop">
+      <section className={styles.timelineSection} aria-label={t('songs.timelineAndLoop')}>
         <MobileWaveformBar
           peaks={masterPeaks}
           currentTime={audio.currentTime}
@@ -769,21 +780,22 @@ export function MobileStemMixer({
           <button
             type="button"
             className={`${styles.loopTuneBtn} ${loop.loopRange && loop.loopEnabled ? styles.pinBtnSet : ''}`}
-            aria-label="Adjust A-B loop"
+            aria-label={t('songs.adjustLoop')}
             aria-haspopup="dialog"
+            aria-expanded={activeSheet === 'loop'}
             onClick={() => {
               loop.ensureLoopCreated();
               setActiveSheet('loop');
             }}
           >
-            <span>A–B</span>
+            <span>{t('songs.abShort')}</span>
             <span className="material-symbols-outlined" aria-hidden="true">tune</span>
           </button>
           {loop.loopRange && (
             <button
               type="button"
               className={styles.pinClearBtn}
-              aria-label="Clear A-B loop"
+              aria-label={t('songs.clearLoop')}
               onClick={loop.clearLoop}
             >
               <span className="material-symbols-outlined" aria-hidden="true">close</span>
@@ -801,7 +813,10 @@ export function MobileStemMixer({
             isStopping={recorder.isStopping}
             onMarkRiff={() => {
               recorder.addRiffMarker();
-              showAppToast({ tone: 'info', message: `Marked Riff ${recorder.markers.length + 1}` });
+              showAppToast({
+                tone: 'info',
+                message: t('songs.markedRiff', { index: recorder.markers.length + 1 }),
+              });
             }}
             onDiscard={() => void recorder.discardRecording()}
             onStopAndSave={() =>
@@ -817,17 +832,19 @@ export function MobileStemMixer({
               type="button"
               className={`${styles.dockPill} ${audio.playbackRate !== 1 ? styles.dockPillActive : ''}`}
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'speed'}
               onClick={() => setActiveSheet('speed')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">speed</span>
               <span className="mono-tabular">{Math.round(audio.playbackRate * 100)}%</span>
+              <span className="sr-only">{t('songs.playbackSpeedSr')}</span>
             </button>
 
             <div className={styles.transportCenter}>
               <button
                 type="button"
                 className={styles.secondaryTransportBtn}
-                aria-label="Rewind 5 seconds"
+                aria-label={t('songs.rewind5s')}
                 onClick={() => audio.seek(Math.max(0, audio.getCurrentTime() - 5))}
               >
                 <span className="material-symbols-outlined" aria-hidden="true">replay_5</span>
@@ -836,7 +853,7 @@ export function MobileStemMixer({
               <button
                 type="button"
                 className={styles.playBtn}
-                aria-label={audio.isPlaying ? 'Pause' : 'Play'}
+                aria-label={audio.isPlaying ? t('common.pause') : t('common.play')}
                 disabled={audio.isLoading}
                 onClick={audio.togglePlay}
               >
@@ -852,8 +869,9 @@ export function MobileStemMixer({
                 <button
                   type="button"
                   className={styles.recTriggerBtn}
-                  aria-label="Record take"
+                  aria-label={t('songs.recordTake')}
                   aria-haspopup="dialog"
+                  aria-expanded={activeSheet === 'record-setup'}
                   disabled={audio.isLoading}
                   onClick={() => {
                     if (audio.isPlaying) audio.stop();
@@ -867,7 +885,7 @@ export function MobileStemMixer({
               <button
                 type="button"
                 className={`${styles.secondaryTransportBtn} ${loop.loopEnabled ? styles.secondaryTransportActive : ''}`}
-                aria-label="Toggle loop"
+                aria-label={t('songs.toggleLoop')}
                 aria-pressed={loop.loopEnabled}
                 onClick={loop.toggleLoop}
               >
@@ -879,10 +897,14 @@ export function MobileStemMixer({
               type="button"
               className={`${styles.dockPill} ${metronome.enabled || countInBars > 0 ? styles.dockPillActive : ''}`}
               aria-haspopup="dialog"
+              aria-expanded={activeSheet === 'click'}
               onClick={() => setActiveSheet('click')}
             >
               <span className="material-symbols-outlined" aria-hidden="true">timer</span>
-              <span>{metronome.enabled ? 'On' : 'Click'}</span>
+              <span>{metronome.enabled ? t('common.on') : t('songs.clickShort')}</span>
+              <span className="sr-only">
+                {metronome.enabled ? t('songs.metronomeClickSr') : t('songs.metronomeSr')}
+              </span>
             </button>
           </>
         )}
@@ -897,7 +919,7 @@ export function MobileStemMixer({
 
       <MobileClickSheet
         open={activeSheet === 'click'}
-        bpmLabel={bpmNum ? `${bpmNum} BPM` : null}
+        bpmLabel={bpmNum ? t('songs.bpmValue', { bpm: bpmNum }) : null}
         hasBeatMap={beatMapState.effectiveBeats.length > 0}
         metronome={metronome}
         countInBars={countInBars}
@@ -929,7 +951,7 @@ export function MobileStemMixer({
         open={activeSheet === 'more'}
         hasSplitGuitar={audio.hasSplitGuitar}
         guitarMode={audio.guitarMode}
-        activeRigLabel={liveRig.activeRig ? liveRig.activeRig.name : 'Bypass (Amp Modeler / Direct)'}
+        activeRigLabel={liveRig.activeRig ? liveRig.activeRig.name : t('songs.bypassLabel')}
         hasActiveRig={Boolean(liveRig.activeRig)}
         autoBalanceEnabled={autoBalanceEnabled}
         isAutoAdjusting={autoBalance.isAdjusting}
@@ -984,7 +1006,7 @@ export function MobileStemMixer({
                 : undefined
             }
             onTakeUpdated={(updated) => {
-              setReviewTake(updated);
+              setReviewTake((cur) => (cur?.id === updated.id ? updated : cur));
               setSongTakes((prev) =>
                 prev.map((item) => (item.id === updated.id ? updated : item)),
               );

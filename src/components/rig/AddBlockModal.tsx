@@ -8,6 +8,8 @@ import {
   type PedalTypeId,
 } from '../../domain/pedalboard';
 import { ModalDialog } from '../ui/Primitives';
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { PEDAL_HARDWARE } from './pedalVisuals';
 import { StompboxPedal } from './StompboxPedal';
 import styles from './RigBuilder.module.css';
@@ -19,10 +21,10 @@ interface AddBlockModalProps {
   onClose: () => void;
 }
 
-const GROUPS: readonly { category: PedalCategory; label: string }[] = [
-  { category: 'drive', label: 'Overdrive, Distortion & Fuzz' },
-  { category: 'dynamics', label: 'Compression & Graphic EQ' },
-  { category: 'modulation', label: 'Modulation, Delay & Reverb' },
+const GROUPS: readonly { category: PedalCategory; labelKey: TranslationKey }[] = [
+  { category: 'drive', labelKey: 'rig.catDrive' },
+  { category: 'dynamics', labelKey: 'rig.catDynamics' },
+  { category: 'modulation', labelKey: 'rig.catModulation' },
 ];
 
 /**
@@ -35,6 +37,7 @@ export function AddBlockModal({
   onSelectType,
   onClose,
 }: AddBlockModalProps) {
+  const { t } = useI18n();
   const previewInstances = useMemo(() => {
     const map = {} as Record<PedalTypeId, PedalInstance>;
     for (const item of PEDAL_CATALOG) {
@@ -50,13 +53,15 @@ export function AddBlockModal({
     <ModalDialog
       open={open}
       size="xl"
-      title={`Add Pedal to ${targetPosition === 'pre' ? 'Front of Amp (Pre)' : 'FX Loop (Post)'}`}
+      title={t('rig.addPedalTo', {
+        rail: t(targetPosition === 'pre' ? 'rig.railPre' : 'rig.railPost'),
+      })}
       onClose={onClose}
     >
       <div className={styles.catalogGroups}>
         {GROUPS.map((group) => (
           <div key={group.category}>
-            <div className={styles.catalogGroupTitle}>{group.label}</div>
+            <div className={styles.catalogGroupTitle}>{t(group.labelKey)}</div>
             <div className={styles.catalogGrid}>
               {PEDAL_CATALOG.filter((p) => p.category === group.category).map((item) => {
                 const hw = PEDAL_HARDWARE[item.type];

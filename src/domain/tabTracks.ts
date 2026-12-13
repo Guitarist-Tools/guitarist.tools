@@ -219,3 +219,27 @@ export function removeTrackFromDocument(doc: CustomTabDocument, trackId: string)
     role: nextActive.role,
   };
 }
+
+export interface TabDraftStateSnapshot {
+  readonly tabId: string;
+  readonly doc: CustomTabDocument;
+  readonly dirty: boolean;
+}
+
+/**
+ * Resolves the effective working tab document and dirty state when combining persisted
+ * edits (`draftState`) with non-mutating track viewing (`viewedTrack`).
+ */
+export function resolveWorkingTabDraft(
+  activeTab: CustomTabDocument | null,
+  draftState: TabDraftStateSnapshot | null,
+  viewedTrack: { readonly tabId: string; readonly trackId: string } | null,
+): { readonly workingTab: CustomTabDocument | null; readonly isDirty: boolean } {
+  const baseTab = activeTab && draftState?.tabId === activeTab.id ? draftState.doc : activeTab;
+  const effectiveViewedTrackId =
+    activeTab && viewedTrack?.tabId === activeTab.id ? viewedTrack.trackId : null;
+  const workingTab =
+    baseTab && effectiveViewedTrackId ? selectActiveTrack(baseTab, effectiveViewedTrackId) : baseTab;
+  const isDirty = Boolean(activeTab && draftState?.tabId === activeTab.id && draftState.dirty);
+  return { workingTab, isDirty };
+}

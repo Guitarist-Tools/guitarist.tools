@@ -274,10 +274,16 @@ export function ModalDialog({
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
       dialog.showModal();
     } else if (!open && dialog.open) {
+      const activeBeforeClose = document.activeElement;
+      const focusWasInsideDialog =
+        !activeBeforeClose ||
+        activeBeforeClose === document.body ||
+        activeBeforeClose === dialog ||
+        dialog.contains(activeBeforeClose);
       dialog.close();
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;
-      if (prev && prev.isConnected) {
+      if (prev && prev.isConnected && focusWasInsideDialog) {
         prev.focus();
       }
     }
@@ -338,7 +344,14 @@ export function ModalDialog({
         onClose();
         if (prev && prev.isConnected) {
           queueMicrotask(() => {
-            if (prev.isConnected) prev.focus();
+            const active = document.activeElement;
+            const dialogEl = dialogRef.current;
+            const shouldRestore =
+              !active ||
+              active === document.body ||
+              active === dialogEl ||
+              Boolean(dialogEl?.contains(active));
+            if (prev.isConnected && shouldRestore) prev.focus();
           });
         }
       }}

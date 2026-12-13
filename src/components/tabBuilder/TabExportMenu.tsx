@@ -1,4 +1,6 @@
 import { useId, useRef, type CSSProperties } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
+import { useI18n } from '../../i18n/useI18n';
 import { Button } from '../ui/Primitives';
 import styles from './TabBuilder.module.css';
 
@@ -17,12 +19,15 @@ export function TabExportMenu({
   onExportMusicXml,
   onCopyAscii,
 }: TabExportMenuProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
   const popoverId = `tab-export-${safeId}`;
   const anchorName = `--tab-export-anchor-${safeId}`;
   const btnWrapRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef, triggerRef, kind: 'menu' });
 
   const toggleMenu = () => {
     const pop = popoverRef.current as (HTMLDivElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
@@ -54,15 +59,17 @@ export function TabExportMenu({
       style={{ anchorName } as CSSProperties}
     >
       <Button
+        ref={triggerRef}
         variant="secondary"
         size="sm"
         icon="ios_share"
         aria-haspopup="menu"
         aria-controls={popoverId}
+        aria-expanded={isOpen}
         onClick={toggleMenu}
-        title="Export tab as PDF, Guitar Pro / MusicXML, or ASCII"
+        title={t('tabExport.title')}
       >
-        Export
+        {t('common.export')}
       </Button>
 
       <div
@@ -72,7 +79,7 @@ export function TabExportMenu({
         className={styles.exportPopover}
         style={{ positionAnchor: anchorName } as CSSProperties}
       >
-        <div role="menu" aria-label="Export tab formats" className={styles.barContextMenuGroup}>
+        <div role="menu" aria-label={t('tabExport.menuAria')} className={styles.barContextMenuGroup}>
           <button
             type="button"
             role="menuitem"
@@ -82,7 +89,7 @@ export function TabExportMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               picture_as_pdf
             </span>
-            <span>Export Engraved PDF</span>
+            <span>{t('tabExport.pdf')}</span>
           </button>
           <button
             type="button"
@@ -93,7 +100,7 @@ export function TabExportMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               code
             </span>
-            <span>Export Guitar Pro / MusicXML</span>
+            <span>{t('tabExport.musicXml')}</span>
           </button>
           <button
             type="button"
@@ -104,7 +111,7 @@ export function TabExportMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               content_copy
             </span>
-            <span>Copy ASCII Tab</span>
+            <span>{t('tabExport.ascii')}</span>
           </button>
         </div>
       </div>

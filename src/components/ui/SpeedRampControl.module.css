@@ -73,10 +73,10 @@
     box-sizing: border-box;
     inline-size: min(
       22rem,
-      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
     max-block-size: calc(
-      100dvb - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)
+      100dvb - 1rem - var(--safe-top) - var(--safe-bottom)
     );
     padding: var(--space-3);
     overflow-y: auto;

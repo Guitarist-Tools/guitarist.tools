@@ -499,7 +499,7 @@
     align-items: flex-end;
     justify-content: center;
     padding-block-end: 0.28rem;
-    color: #71717a;
+    color: #a1a1aa;
     font-family: var(--font-mono);
     font-size: 0.44rem;
     letter-spacing: 0.1em;
@@ -930,11 +930,11 @@
     padding: 0.28rem;
     min-inline-size: 12.25rem;
     max-inline-size: calc(
-      100vi - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+      100vi - 1rem - var(--safe-left) - var(--safe-right)
     );
     max-block-size: min(
       76dvh,
-      calc(100dvb - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+      calc(100dvb - 1rem - var(--safe-top) - var(--safe-bottom))
     );
     border-radius: var(--radius-md);
     border: 1px solid var(--border-strong);

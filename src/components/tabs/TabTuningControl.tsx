@@ -1,4 +1,6 @@
 import { useId, useRef } from 'react';
+import { usePopoverDisclosure } from '../../hooks/usePopoverDisclosure';
+import { useI18n } from '../../i18n/useI18n';
 import type { InstrumentFamily } from '../../domain/modes/types';
 import {
   changeTuningStringCount,
@@ -49,12 +51,16 @@ export function TabTuningControl({
   value,
   onChange,
   showLabel = false,
-  tuningLabel = 'Tab tuning',
+  tuningLabel,
   instrument,
   lockInstrument = false,
 }: TabTuningControlProps) {
+  const { t } = useI18n();
+  const resolvedTuningLabel = tuningLabel ?? t('tabTuning.defaultAria');
   const popoverId = useId();
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = usePopoverDisclosure({ popoverRef, triggerRef, kind: 'dialog' });
   const activeInstrument = instrument ?? inferTuningInstrument(value);
   const stringsLowToHigh = getTuningStringsLowToHigh(value);
 
@@ -79,7 +85,7 @@ export function TabTuningControl({
     <div className={styles.wrap}>
       <div className={styles.selectPair}>
         <label className={styles.inlineSelect}>
-          {showLabel && <span>Strings</span>}
+          {showLabel && <span>{t('tabTuning.stringsLabel')}</span>}
           <select
             value={value.stringCount}
             onChange={(e) => {
@@ -92,18 +98,26 @@ export function TabTuningControl({
                     : activeInstrument;
               onChange(changeTuningStringCount(value, count, targetInstrument));
             }}
-            aria-label="String count"
+            aria-label={t('tabTuning.stringCountAria')}
           >
-            {(!lockInstrument || activeInstrument === 'bass') && <option value={4}>4-Str</option>}
-            {(!lockInstrument || activeInstrument === 'bass') && <option value={5}>5-Str</option>}
-            <option value={6}>6-Str</option>
-            {(!lockInstrument || activeInstrument === 'guitar') && <option value={7}>7-Str</option>}
-            {(!lockInstrument || activeInstrument === 'guitar') && <option value={8}>8-Str</option>}
+            {(!lockInstrument || activeInstrument === 'bass') && (
+              <option value={4}>{t('tabTuning.strCount', { count: 4 })}</option>
+            )}
+            {(!lockInstrument || activeInstrument === 'bass') && (
+              <option value={5}>{t('tabTuning.strCount', { count: 5 })}</option>
+            )}
+            <option value={6}>{t('tabTuning.strCount', { count: 6 })}</option>
+            {(!lockInstrument || activeInstrument === 'guitar') && (
+              <option value={7}>{t('tabTuning.strCount', { count: 7 })}</option>
+            )}
+            {(!lockInstrument || activeInstrument === 'guitar') && (
+              <option value={8}>{t('tabTuning.strCount', { count: 8 })}</option>
+            )}
           </select>
         </label>
 
         <label className={styles.inlineSelect}>
-          {showLabel && <span>Tuning</span>}
+          {showLabel && <span>{t('tabTuning.tuningLabel')}</span>}
           <select
             className={styles.presetSelect}
             value={value.presetId}
@@ -111,26 +125,26 @@ export function TabTuningControl({
               const preset = getTuningConfigByPresetId(e.target.value);
               if (preset) onChange(preset);
             }}
-            aria-label={tuningLabel}
+            aria-label={resolvedTuningLabel}
           >
             {isSixString ? (
               lockInstrument ? (
                 (activeInstrument === 'bass' ? bassSixPresets : guitarSixPresets).map(renderPresetOption)
               ) : activeInstrument === 'bass' ? (
                 <>
-                  <optgroup label="6-String Bass">
+                  <optgroup label={t('tabTuning.bass6')}>
                     {bassSixPresets.map(renderPresetOption)}
                   </optgroup>
-                  <optgroup label="6-String Guitar">
+                  <optgroup label={t('tabTuning.guitar6')}>
                     {guitarSixPresets.map(renderPresetOption)}
                   </optgroup>
                 </>
               ) : (
                 <>
-                  <optgroup label="6-String Guitar">
+                  <optgroup label={t('tabTuning.guitar6')}>
                     {guitarSixPresets.map(renderPresetOption)}
                   </optgroup>
-                  <optgroup label="6-String Bass">
+                  <optgroup label={t('tabTuning.bass6')}>
                     {bassSixPresets.map(renderPresetOption)}
                   </optgroup>
                 </>
@@ -139,17 +153,23 @@ export function TabTuningControl({
               singleGroupPresets.map(renderPresetOption)
             )}
             {value.presetId === 'custom' && (
-              <option value="custom">Custom ({formatTuningNotesLowToHigh(value)})</option>
+              <option value="custom">
+                {t('tabTuning.customNotes', { notes: formatTuningNotesLowToHigh(value) })}
+              </option>
             )}
           </select>
         </label>
 
         <button
+          ref={triggerRef}
           type="button"
           className={`${styles.customBtn} ${value.presetId === 'custom' ? styles.customBtnActive : ''}`}
+          aria-haspopup="dialog"
+          aria-controls={popoverId}
+          aria-expanded={isOpen}
           onClick={togglePopover}
-          title="Fine-tune individual strings"
-          aria-label="Customize individual string pitches"
+          title={t('tabTuning.fineTuneTitle')}
+          aria-label={t('tabTuning.fineTuneAria')}
         >
           <span className="material-symbols-outlined" aria-hidden="true">
             tune
@@ -157,14 +177,25 @@ export function TabTuningControl({
         </button>
       </div>
 
-      <div ref={popoverRef} id={popoverId} popover="auto" className={styles.popover}>
+      <div
+        ref={popoverRef}
+        id={popoverId}
+        role={isOpen ? 'dialog' : undefined}
+        aria-label={
+          isOpen ? t('tabTuning.customPerStringTitle', { count: value.stringCount }) : undefined
+        }
+        popover="auto"
+        className={styles.popover}
+      >
         <div className={styles.popoverHead}>
           <div>
-            <div className={styles.popoverTitle}>Custom Per-String Tuning ({value.stringCount}-String)</div>
+            <div className={styles.popoverTitle}>
+              {t('tabTuning.customPerStringTitle', { count: value.stringCount })}
+            </div>
             <div className={`${styles.popoverNotes} mono-tabular`}>{formatTuningNotesLowToHigh(value)}</div>
           </div>
           <button type="button" className={styles.customBtn} onClick={togglePopover}>
-            Done
+            {t('songs.done')}
           </button>
         </div>
 
@@ -178,7 +209,7 @@ export function TabTuningControl({
                   type="button"
                   className={styles.stepBtn}
                   disabled={str.midi <= MIN_OPEN_STRING_MIDI}
-                  aria-label={`Tune ${str.name} string down`}
+                  aria-label={t('tabTuning.tuneDownAria', { string: str.name })}
                   onClick={() => onChange(setTuningStringMidi(value, str.stringIndex, str.midi - 1))}
                 >
                   −
@@ -187,7 +218,7 @@ export function TabTuningControl({
                   type="button"
                   className={styles.stepBtn}
                   disabled={str.midi >= MAX_OPEN_STRING_MIDI}
-                  aria-label={`Tune ${str.name} string up`}
+                  aria-label={t('tabTuning.tuneUpAria', { string: str.name })}
                   onClick={() => onChange(setTuningStringMidi(value, str.stringIndex, str.midi + 1))}
                 >
                   +

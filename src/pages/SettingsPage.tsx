@@ -30,6 +30,7 @@ import { ModelManagerCard } from '../components/settings/ModelManagerCard';
 import { McpSettingsCard } from '../components/settings/McpSettingsCard';
 import { WorkspaceModeCard } from '../components/settings/WorkspaceModeCard';
 import { PageHeader } from '../components/ui/PageHeader';
+import { downloadBlobFile } from '../utils/blobDownload';
 import styles from './SettingsPage.module.css';
 
 export default function SettingsPage() {
@@ -63,13 +64,8 @@ export default function SettingsPage() {
     const tabLibrary = await loadTabLibrary();
     const json = serializeBackup(data, tabLibrary);
     const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
     const dateStamp = new Date().toISOString().slice(0, 10);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `guitarist-tools-backup-${dateStamp}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadBlobFile(blob, `guitarist-tools-backup-${dateStamp}.json`);
     showAppToast({
       tone: 'success',
       message: t('settings.backup.exportToast', { count: tabLibrary.tabs.length }),

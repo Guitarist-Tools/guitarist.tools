@@ -34,7 +34,7 @@ test('Studio keeps the click running across scale changes and restores panels wi
   const start = deck.getByRole('button', { name: 'Start', exact: true });
   const stop = deck.getByRole('button', { name: 'Stop', exact: true });
   const tuner = page.getByRole('button', { name: 'Tuner', exact: true });
-  const explorer = page.getByRole('button', { name: 'Scale Explorer', exact: true });
+  const explorer = page.getByRole('button', { name: 'Fretboard & Scales', exact: true });
   await expect(explorer).toHaveAttribute('aria-pressed', 'true');
   await metro.click();
   await start.click();

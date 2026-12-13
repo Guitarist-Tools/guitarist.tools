@@ -19,6 +19,7 @@ vi.mock('../../audio/runtimeCapabilities', () => ({
 }));
 
 import { UpdateBanner } from './UpdateBanner';
+import { UpdateBannerContent } from './UpdateBannerContent';
 
 function makePracticeCtx(): PracticeContextValue {
   const data = createInitialPracticeData();
@@ -63,7 +64,7 @@ function renderBanner(): string {
         createElement(
           I18nProvider,
           null,
-          createElement(NavigationGuardProvider, null, createElement(UpdateBanner)),
+          createElement(NavigationGuardProvider, null, createElement(UpdateBannerContent)),
         ),
       ),
     ),
@@ -107,6 +108,25 @@ describe('UpdateBanner', () => {
       isMobileNativeApp: false,
     });
     mockUseAppUpdates.mockReturnValue(BASE_UPDATE_STATE);
+  });
+
+  it('renders nothing in lazy UpdateBanner shell when banner is hidden', () => {
+    mockUseAppUpdates.mockReturnValue({
+      ...BASE_UPDATE_STATE,
+      isBannerVisible: false,
+    });
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          PracticeContext.Provider,
+          { value: makePracticeCtx() },
+          createElement(I18nProvider, null, createElement(UpdateBanner)),
+        ),
+      ),
+    );
+    expect(html).toBe('');
   });
 
   it('renders Download & Update and Remind Me Later without wrapping buttons in role="status"', () => {

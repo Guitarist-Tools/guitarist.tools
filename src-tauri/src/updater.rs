@@ -5,8 +5,12 @@
 //! macOS bundles, and debug dev builds cleanly report `canAutoUpdate: false` so the
 //! frontend falls back to opening the official GitHub Release page.
 
+#[cfg(any(test, target_os = "macos"))]
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+#[cfg(any(test, target_os = "macos", target_os = "linux"))]
+use std::path::Path;
+#[cfg(any(test, target_os = "macos"))]
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -195,6 +199,7 @@ pub fn detect_auto_update_eligibility(env: UpdateRuntimeEnv) -> DesktopUpdateEli
 ///
 /// `is_read_only_fs` reflects a read-only filesystem (e.g. a mounted DMG under `/Volumes`), NOT
 /// standard user permissions on `/Applications` (where `tauri-plugin-updater` elevates cleanly).
+#[cfg(any(test, target_os = "macos"))]
 pub fn classify_macos_bundle_path(exe_path: &Path, is_read_only_fs: bool) -> DesktopPackageKind {
     if exe_path
         .components()
@@ -211,6 +216,7 @@ pub fn classify_macos_bundle_path(exe_path: &Path, is_read_only_fs: bool) -> Des
     DesktopPackageKind::MacOsBundle
 }
 
+#[cfg(any(test, target_os = "macos"))]
 fn resolve_macos_bundle_parent(exe_path: &Path) -> Option<PathBuf> {
     let macos_dir = exe_path.parent()?;
     if macos_dir.file_name() != Some(OsStr::new("MacOS")) {
@@ -229,7 +235,7 @@ fn resolve_macos_bundle_parent(exe_path: &Path) -> Option<PathBuf> {
 
 /// Returns `true` strictly for read-only filesystem errors (`EROFS`), treating `PermissionDenied`
 /// on `/Applications` as updatable because `tauri-plugin-updater` supports admin elevation.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+#[cfg(any(test, target_os = "macos"))]
 fn is_read_only_io_error(err: &std::io::Error) -> bool {
     const EROFS: i32 = 30;
     err.kind() == std::io::ErrorKind::ReadOnlyFilesystem || err.raw_os_error() == Some(EROFS)

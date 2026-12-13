@@ -65,6 +65,12 @@ let songViewState: SongsMockViewState = {
 };
 
 let syncPlayheadRaf: (() => void) | null = null;
+let hydrateHeroShowcaseMockImpl: (heroId: string) => void = () => {};
+
+/** Hydrates an inactive hero showcase panel on demand before displaying it. */
+export function hydrateHeroShowcaseMock(heroId: string): void {
+  hydrateHeroShowcaseMockImpl(heroId);
+}
 
 function broadcastSongState(next: SongsMockViewState): void {
   songViewState = next;
@@ -235,17 +241,43 @@ export function syncMockDynamicTranslations(locale: LocaleCode, resolver: TextRe
   syncAllRigStatusBadges();
 }
 
-export function initAppMocks(): void {
+export interface AppMocksOptions {
+  readonly onHostHydrated?: (host: HTMLElement) => void;
+}
+
+export function initAppMocks(options: AppMocksOptions = {}): void {
   const hosts = Array.from(document.querySelectorAll<HTMLElement>('[data-app-mock]'));
   if (hosts.length === 0) return;
 
   const visibleSongHosts = new Map<HTMLElement, SongsMockController>();
   const allSongHostMap = new Map<HTMLElement, SongsMockController>();
   const scrollPreloadHosts: HTMLElement[] = [];
+  const belowFoldHosts: HTMLElement[] = [];
+  const hydratedHosts = new WeakSet<HTMLElement>();
+  const heroMockHostById = new Map<string, HTMLElement>();
 
   subscribeMockLocale(() => syncAllRigStatusBadges());
 
-  for (const host of hosts) {
+  let songPlayheadObserver: IntersectionObserver | null = null;
+  if (typeof IntersectionObserver !== 'undefined') {
+    songPlayheadObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const el = entry.target as HTMLElement;
+          const ctrl = allSongHostMap.get(el);
+          if (!ctrl) continue;
+          if (entry.isIntersecting) visibleSongHosts.set(el, ctrl);
+          else visibleSongHosts.delete(el);
+        }
+      },
+      { rootMargin: '120px' },
+    );
+  }
+
+  const mountMockHost = (host: HTMLElement): void => {
+    if (hydratedHosts.has(host)) return;
+    hydratedHosts.add(host);
+
     const kind = host.dataset.appMock as MockKind | undefined;
     const isHero = host.hasAttribute('data-hero-mock');
     if (kind === 'songs') {
@@ -263,7 +295,15 @@ export function initAppMocks(): void {
       songControllers.push(ctrl);
       allSongHostMap.set(host, ctrl);
       if (isHero) {
+        if (heroInstrument !== 'guitar') {
+          ctrl.setInstrument(heroInstrument);
+        }
         heroInstrumentListeners.push((inst) => ctrl.setInstrument(inst));
+      }
+      if (songPlayheadObserver) {
+        songPlayheadObserver.observe(host);
+      } else {
+        visibleSongHosts.set(host, ctrl);
       }
     } else if (kind === 'tabs') {
       const ctrl = mountTabsEditorMock(host, {
@@ -272,19 +312,22 @@ export function initAppMocks(): void {
       });
       tabControllers.push(ctrl);
       if (isHero) {
+        if (heroInstrument !== 'guitar') {
+          ctrl.setInstrument(heroInstrument);
+        }
         heroInstrumentListeners.push((inst) => ctrl.setInstrument(inst));
-      } else {
-        scrollPreloadHosts.push(host);
       }
     } else if (kind === 'rigs') {
       const ctrl: RigFacadeController = mountRigFacadeMock(host, () => {
         triggerDistortionRiff();
       });
       if (isHero) {
+        if (heroInstrument !== 'guitar') {
+          ctrl.setInstrument(heroInstrument);
+        }
         heroInstrumentListeners.push((inst) => ctrl.setInstrument(inst));
-      } else {
-        scrollPreloadHosts.push(host);
       }
+      syncAllRigStatusBadges();
     } else if (kind === 'tools') {
       const ctrl: ScaleExplorerMockController = mountScaleExplorerMock(host, {
         compact: false,
@@ -298,6 +341,62 @@ export function initAppMocks(): void {
     } else if (kind === 'analytics') {
       mountAnalyticsMock(host);
     }
+
+    options.onHostHydrated?.(host);
+  };
+
+  hydrateHeroShowcaseMockImpl = (heroId: string) => {
+    const heroHost = heroMockHostById.get(heroId);
+    if (heroHost) {
+      mountMockHost(heroHost);
+    }
+  };
+
+  for (const host of hosts) {
+    const kind = host.dataset.appMock as MockKind | undefined;
+    const heroId = host.dataset.heroMock;
+    if (heroId) {
+      heroMockHostById.set(heroId, host);
+      if (!host.hidden) {
+        mountMockHost(host);
+      } else {
+        const triggerTab = document.querySelector<HTMLElement>(`[data-showcase-tab="${heroId}"]`);
+        if (triggerTab) {
+          const prehydrate = () => mountMockHost(host);
+          triggerTab.addEventListener('pointerenter', prehydrate, { once: true });
+          triggerTab.addEventListener('focus', prehydrate, { once: true });
+        }
+      }
+    } else {
+      belowFoldHosts.push(host);
+      if (kind === 'tabs' || kind === 'rigs') {
+        scrollPreloadHosts.push(host);
+      }
+    }
+  }
+
+  // Lazy-hydrate below-the-fold Feature and Spotlight mocks as they approach the viewport
+  if (typeof IntersectionObserver !== 'undefined' && belowFoldHosts.length > 0) {
+    let remainingLazy = belowFoldHosts.length;
+    const lazyMockObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const el = entry.target as HTMLElement;
+          lazyMockObserver.unobserve(el);
+          mountMockHost(el);
+          remainingLazy -= 1;
+          if (remainingLazy <= 0) {
+            lazyMockObserver.disconnect();
+            break;
+          }
+        }
+      },
+      { rootMargin: '250px' },
+    );
+    belowFoldHosts.forEach((el) => lazyMockObserver.observe(el));
+  } else {
+    belowFoldHosts.forEach((el) => mountMockHost(el));
   }
 
   // Strictly lazy-preload the shared NAM rig when the user scrolls down to Feature 02 (Tabs) or Feature 03 (Rigs)
@@ -315,24 +414,6 @@ export function initAppMocks(): void {
       { threshold: 0.15 },
     );
     scrollPreloadHosts.forEach((el) => preloadObserver.observe(el));
-  }
-
-  if (typeof IntersectionObserver !== 'undefined') {
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const el = entry.target as HTMLElement;
-          const ctrl = allSongHostMap.get(el);
-          if (!ctrl) continue;
-          if (entry.isIntersecting) visibleSongHosts.set(el, ctrl);
-          else visibleSongHosts.delete(el);
-        }
-      },
-      { rootMargin: '120px' },
-    );
-    allSongHostMap.forEach((_ctrl, el) => observer.observe(el));
-  } else {
-    allSongHostMap.forEach((ctrl, el) => visibleSongHosts.set(el, ctrl));
   }
 
   let playheadRafId: number | null = null;

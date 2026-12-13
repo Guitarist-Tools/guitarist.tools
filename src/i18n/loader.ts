@@ -1,9 +1,10 @@
 import type { LocaleCode } from './catalog';
+import { getCachedDictionary, setCachedDictionary } from './dictionaryCache';
 import { en, type TranslationDictionary, type TranslationKey } from './locales/en';
 
 export type InterpolationVars = Readonly<Record<string, string | number>>;
 
-const dictionaryCache = new Map<LocaleCode, TranslationDictionary>([['en', en]]);
+setCachedDictionary('en', en);
 const inFlightLoads = new Map<LocaleCode, Promise<TranslationDictionary>>();
 
 /**
@@ -24,16 +25,14 @@ const LOCALE_LOADERS: Readonly<Record<Exclude<LocaleCode, 'en'>, () => Promise<T
   bg: () => import('./locales/bg').then((m) => m.bg),
 };
 
-export function getCachedDictionary(locale: LocaleCode): TranslationDictionary | undefined {
-  return dictionaryCache.get(locale);
-}
+export { getCachedDictionary };
 
 /**
  * Lazily loads and caches a single locale dictionary on demand.
  * English resolves synchronously from memory with zero network or dynamic-import cost.
  */
 export function loadLocaleDictionary(locale: LocaleCode): Promise<TranslationDictionary> {
-  const cached = dictionaryCache.get(locale);
+  const cached = getCachedDictionary(locale);
   if (cached) return Promise.resolve(cached);
 
   const pending = inFlightLoads.get(locale);
@@ -42,7 +41,7 @@ export function loadLocaleDictionary(locale: LocaleCode): Promise<TranslationDic
   const loader = LOCALE_LOADERS[locale as Exclude<LocaleCode, 'en'>];
   const promise = loader()
     .then((dict) => {
-      dictionaryCache.set(locale, dict);
+      setCachedDictionary(locale, dict);
       inFlightLoads.delete(locale);
       return dict;
     })

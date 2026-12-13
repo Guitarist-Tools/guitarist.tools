@@ -64,6 +64,9 @@ export function MobileTakesSheet({
   const enforceTrimStopRef = useRef(true);
   const pendingSeekRef = useRef<number | null>(null);
   const titleSaveInFlightRef = useRef<TitleCommitInFlight | null>(null);
+  const playheadListenersRef = useRef(new Set<(sec: number) => void>());
+  const livePlayheadRef = useRef(0);
+  const lastUiWholeSecRef = useRef(-1);
   const [titleDraft, setTitleDraft] = useState('');
   const [activeTrack, setActiveTrack] = useState<AuditionTrackKind>('wet');
   const [isPlaying, setIsPlaying] = useState(false);
@@ -116,12 +119,33 @@ export function MobileTakesSheet({
   useEffect(() => {
     scrubbingRef.current = false;
     pendingSeekRef.current = null;
+    livePlayheadRef.current = 0;
+    lastUiWholeSecRef.current = 0;
+    playheadListenersRef.current.forEach((fn) => fn(0));
     if (!open && audioRef.current) {
       audioRef.current.pause();
     }
   }, [open, takeAudioKey]);
 
-  // Smooth 60fps playhead tracking while audio is playing.
+  const publishPlayhead = useCallback((sec: number, forceUiSync: boolean) => {
+    livePlayheadRef.current = sec;
+    playheadListenersRef.current.forEach((fn) => fn(sec));
+    const whole = Math.floor(sec);
+    if (forceUiSync || whole !== lastUiWholeSecRef.current) {
+      lastUiWholeSecRef.current = whole;
+      setPlayheadSec(sec);
+    }
+  }, []);
+
+  const subscribePlayhead = useCallback((listener: (sec: number) => void) => {
+    playheadListenersRef.current.add(listener);
+    listener(livePlayheadRef.current);
+    return () => {
+      playheadListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  // Smooth 60fps playhead tracking while audio is playing (imperative ref updates, whole-second React updates).
   useEffect(() => {
     if (!open || !isPlaying) return;
     let rafId = 0;
@@ -129,20 +153,20 @@ export function MobileTakesSheet({
       const el = audioRef.current;
       if (el && !scrubbingRef.current) {
         const t = el.currentTime;
-        setPlayheadSec(t);
         if (enforceTrimStopRef.current && t >= trimEnd - 0.03) {
           el.pause();
           el.currentTime = trimEnd;
-          setPlayheadSec(trimEnd);
+          publishPlayhead(trimEnd, true);
           setIsPlaying(false);
           return;
         }
+        publishPlayhead(t, false);
       }
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [open, isPlaying, trimEnd]);
+  }, [open, isPlaying, trimEnd, publishPlayhead]);
 
   const availableTracks = useMemo(
     () => (take ? getAvailableAuditionTracks(take) : []),
@@ -168,7 +192,7 @@ export function MobileTakesSheet({
       const clamped = Math.max(0, Math.min(safeDur, targetSec));
       // Allow freely auditioning past trimEnd if the user intentionally scrubs into the tail.
       enforceTrimStopRef.current = clamped < trimEnd - 0.05;
-      setPlayheadSec(clamped);
+      publishPlayhead(clamped, true);
       const el = audioRef.current;
       if (el) {
         if (el.readyState < 1) {
@@ -183,7 +207,7 @@ export function MobileTakesSheet({
         }
       }
     },
-    [safeDur, trimEnd],
+    [publishPlayhead, safeDur, trimEnd],
   );
 
   const handleTrimChange = useCallback(
@@ -191,14 +215,15 @@ export function MobileTakesSheet({
       setTrimStart(nextStart);
       setTrimEnd(nextEnd);
       const el = audioRef.current;
+      const curSec = livePlayheadRef.current;
       // Keep playhead aligned when dragging handles while paused or when outside the new range.
-      if (!isPlaying || playheadSec < nextStart || playheadSec > nextEnd) {
+      if (!isPlaying || curSec < nextStart || curSec > nextEnd) {
         const nextPlayhead =
           Math.abs(nextStart - trimStart) >= Math.abs(nextEnd - trimEnd)
             ? nextStart
-            : Math.min(playheadSec, nextEnd);
+            : Math.min(curSec, nextEnd);
         const clamped = Math.max(nextStart, Math.min(nextEnd, nextPlayhead));
-        setPlayheadSec(clamped);
+        publishPlayhead(clamped, true);
         enforceTrimStopRef.current = true;
         if (el) {
           if (el.readyState < 1) {
@@ -214,7 +239,7 @@ export function MobileTakesSheet({
         }
       }
     },
-    [isPlaying, playheadSec, trimEnd, trimStart],
+    [isPlaying, publishPlayhead, trimEnd, trimStart],
   );
 
   if (!take) return null;
@@ -230,10 +255,12 @@ export function MobileTakesSheet({
     }
     if (isPlaying) {
       el.pause();
+      publishPlayhead(el.currentTime, true);
       setIsPlaying(false);
     } else {
+      const curSec = livePlayheadRef.current;
       const targetStart =
-        playheadSec < trimStart || playheadSec >= trimEnd - 0.05 ? trimStart : playheadSec;
+        curSec < trimStart || curSec >= trimEnd - 0.05 ? trimStart : curSec;
       if (Math.abs(el.currentTime - targetStart) > 0.12) {
         if (el.readyState < 1) {
           pendingSeekRef.current = targetStart;
@@ -245,7 +272,7 @@ export function MobileTakesSheet({
           }
         }
       }
-      setPlayheadSec(targetStart);
+      publishPlayhead(targetStart, true);
       enforceTrimStopRef.current = targetStart < trimEnd - 0.05;
       void el.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
     }
@@ -289,7 +316,7 @@ export function MobileTakesSheet({
       setIsPlaying(false);
       setTrimStart(0);
       setTrimEnd(Number(updated.durationSec.toFixed(2)));
-      setPlayheadSec(0);
+      publishPlayhead(0, true);
       setAudioReloadSeq((n) => n + 1);
       onTakeUpdated?.(updated);
       showAppToast({ tone: 'success', message: `Trimmed to ${formatTakeDuration(updated.durationSec)}` });
@@ -492,7 +519,7 @@ export function MobileTakesSheet({
               scrubbingRef.current = false;
               pendingSeekRef.current = null;
               setIsPlaying(false);
-              setPlayheadSec(trimStart);
+              publishPlayhead(trimStart, true);
               setActiveTrack(nextTrack);
               trackTabRefs.current[nextTrack]?.focus();
             }}
@@ -517,7 +544,7 @@ export function MobileTakesSheet({
                     scrubbingRef.current = false;
                     pendingSeekRef.current = null;
                     setIsPlaying(false);
-                    setPlayheadSec(trimStart);
+                    publishPlayhead(trimStart, true);
                     setActiveTrack(track);
                   }}
                 >
@@ -539,6 +566,8 @@ export function MobileTakesSheet({
           peaks={peaks}
           durationSec={safeDur}
           playheadSec={playheadSec}
+          isPlaying={isPlaying}
+          subscribePlayhead={subscribePlayhead}
           trimStart={trimStart}
           trimEnd={trimEnd}
           markers={take.markers}
@@ -620,14 +649,22 @@ export function MobileTakesSheet({
             onTimeUpdate={(e) => {
               if (scrubbingRef.current) return;
               const t = e.currentTarget.currentTime;
-              setPlayheadSec(t);
               if (enforceTrimStopRef.current && t >= trimEnd - 0.03) {
                 e.currentTarget.pause();
+                e.currentTarget.currentTime = trimEnd;
+                publishPlayhead(trimEnd, true);
                 setIsPlaying(false);
+                return;
               }
+              publishPlayhead(t, false);
             }}
-            onPause={() => setIsPlaying(false)}
-            onEnded={() => setIsPlaying(false)}
+            onPause={() => {
+              setIsPlaying(false);
+            }}
+            onEnded={(e) => {
+              publishPlayhead(e.currentTarget.currentTime, true);
+              setIsPlaying(false);
+            }}
           />
         )}
 

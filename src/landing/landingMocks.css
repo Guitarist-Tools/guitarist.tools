@@ -8,6 +8,14 @@
     background: var(--surface-canvas);
   }
 
+  .shot-viewport:has(.app-mock-host):not(:has(.gm-stage)) {
+    aspect-ratio: 16 / 10;
+  }
+
+  .spotlight-media[data-app-mock]:empty {
+    min-block-size: clamp(16rem, 24vw, 21rem);
+  }
+
   .app-mock-host {
     position: relative;
     inline-size: 100%;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   formatLiveRecTimer,
   MIN_TRIM_DURATION_SEC,
@@ -10,6 +10,8 @@ interface TakeWaveformCropperProps {
   readonly peaks: readonly number[];
   readonly durationSec: number;
   readonly playheadSec: number;
+  readonly isPlaying?: boolean;
+  readonly subscribePlayhead?: (listener: (sec: number) => void) => () => void;
   readonly trimStart: number;
   readonly trimEnd: number;
   readonly markers: readonly RiffMarker[];
@@ -47,6 +49,8 @@ export function TakeWaveformCropper({
   peaks,
   durationSec,
   playheadSec,
+  isPlaying = false,
+  subscribePlayhead,
   trimStart,
   trimEnd,
   markers,
@@ -55,6 +59,8 @@ export function TakeWaveformCropper({
   onTrimChange,
 }: TakeWaveformCropperProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const barsRowRef = useRef<HTMLDivElement | null>(null);
+  const playheadRef = useRef<HTMLDivElement | null>(null);
   const activeDragRef = useRef<DragTarget | null>(null);
   const onScrubStateChangeRef = useRef(onScrubStateChange);
   const [activeDrag, setActiveDrag] = useState<DragTarget | null>(null);
@@ -74,10 +80,39 @@ export function TakeWaveformCropper({
   );
 
   const safeDur = Math.max(MIN_TRIM_DURATION_SEC, durationSec);
-  const bars = resamplePeaks(peaks, FALLBACK_BAR_COUNT);
+  const bars = useMemo(() => resamplePeaks(peaks, FALLBACK_BAR_COUNT), [peaks]);
   const startPct = Math.max(0, Math.min(100, (trimStart / safeDur) * 100));
   const endPct = Math.max(startPct, Math.min(100, (trimEnd / safeDur) * 100));
   const playheadPct = Math.max(0, Math.min(100, (playheadSec / safeDur) * 100));
+
+  useLayoutEffect(() => {
+    if (isPlaying && subscribePlayhead) return;
+    if (playheadRef.current) {
+      playheadRef.current.style.left = `${playheadPct}%`;
+    }
+  }, [isPlaying, playheadPct, subscribePlayhead]);
+
+  useEffect(() => {
+    if (!subscribePlayhead) return;
+    const barPlayedClass = styles.barPlayed ?? '';
+    return subscribePlayhead((sec) => {
+      const pct = Math.max(0, Math.min(100, (sec / safeDur) * 100));
+      if (playheadRef.current) {
+        playheadRef.current.style.left = `${pct.toFixed(3)}%`;
+      }
+      const row = barsRowRef.current;
+      if (row && barPlayedClass) {
+        const children = row.children;
+        const total = children.length;
+        for (let i = 0; i < total; i += 1) {
+          const ratio = i / Math.max(1, total - 1);
+          const t = ratio * safeDur;
+          const shouldPlay = t <= sec && t >= trimStart && t <= trimEnd;
+          children[i]?.classList.toggle(barPlayedClass, shouldPlay);
+        }
+      }
+    });
+  }, [subscribePlayhead, safeDur, trimStart, trimEnd]);
 
   const clientXToSec = (clientX: number): number => {
     const rect = trackRef.current?.getBoundingClientRect();
@@ -211,7 +246,7 @@ export function TakeWaveformCropper({
       )}
 
       <div ref={trackRef} className={styles.track}>
-        <div className={styles.barsRow} aria-hidden="true">
+        <div ref={barsRowRef} className={styles.barsRow} aria-hidden="true">
           {bars.map((peak, idx) => {
             const ratio = idx / Math.max(1, bars.length - 1);
             const t = ratio * safeDur;
@@ -290,8 +325,9 @@ export function TakeWaveformCropper({
         })}
 
         <div
+          ref={playheadRef}
           className={`${styles.playhead} ${activeDrag === 'playhead' ? styles.playheadActive : ''}`}
-          style={{ left: `${playheadPct}%` }}
+          style={subscribePlayhead ? undefined : { left: `${playheadPct}%` }}
           aria-hidden="true"
         />
 

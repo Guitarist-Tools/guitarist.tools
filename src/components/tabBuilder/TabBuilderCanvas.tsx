@@ -28,6 +28,11 @@ import {
   resolveColumnIndexFromRatio,
 } from '../../domain/tabSheetLayout';
 import {
+  buildVirtualSystemLayout,
+  computeVirtualSystemWindow,
+  shouldKeepVirtualWindow,
+} from '../../domain/tabSheetVirtualization';
+import {
   normalizeSelectionRange,
   type TabCursor,
   type TabSelectionRange,
@@ -39,6 +44,51 @@ import styles from './TabBuilder.module.css';
 const DRAG_THRESHOLD_PX = 6;
 const CANVAS_HORIZONTAL_PADDING_PX = 24;
 const STUDY_ROW_PX = 28;
+const CANVAS_VIRTUALIZE_MIN_SYSTEMS = 12;
+
+function findVerticalScrollParent(el: HTMLElement | null): HTMLElement | null {
+  let curr = el?.parentElement ?? null;
+  while (curr && curr !== document.documentElement) {
+    const oy = window.getComputedStyle(curr).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && curr.scrollHeight > curr.clientHeight + 1) {
+      return curr;
+    }
+    curr = curr.parentElement;
+  }
+  return null;
+}
+
+function getViewportScrollMetrics(surface: HTMLElement | null, scroller: HTMLElement | null) {
+  if (scroller && surface) {
+    const cRect = surface.getBoundingClientRect();
+    const sRect = scroller.getBoundingClientRect();
+    return {
+      scrollTop: Math.max(0, sRect.top - cRect.top),
+      viewportHeight: scroller.clientHeight || window.innerHeight || 720,
+    };
+  }
+  const cRect = surface?.getBoundingClientRect();
+  return {
+    scrollTop: cRect ? Math.max(0, -cRect.top) : 0,
+    viewportHeight: window.innerHeight || 720,
+  };
+}
+
+function scrollSystemNodeIntoViewIfNeeded(node: HTMLDivElement, surface: HTMLElement | null): void {
+  const scroller = findVerticalScrollParent(surface);
+  const rect = node.getBoundingClientRect();
+  if (scroller) {
+    const sRect = scroller.getBoundingClientRect();
+    if (rect.top < sRect.top + 32 || rect.bottom > sRect.bottom - 24) {
+      node.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
+    }
+    return;
+  }
+  const vh = window.innerHeight || 720;
+  if (rect.top < 110 || rect.bottom > vh - 40) {
+    node.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
+  }
+}
 
 /** Exercise phrases fill each system. Preserve a minimum note spacing for dense bars on phones. */
 function packStudyBars(bars: readonly TabBar[], width: number) {
@@ -125,6 +175,9 @@ interface TabBuilderCanvasProps {
   cursor: TabCursor;
   selection: TabSelectionRange | null;
   playCursor: { bar: number; step: number } | null;
+  subscribePlayCursor?: (
+    listener: (pos: { bar: number; step: number } | null) => void,
+  ) => () => void;
   isPlaying?: boolean;
   matchMap?: Readonly<Record<string, NoteMatchStatus>>;
   barValidations: readonly BarValidationResult[];
@@ -158,6 +211,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
   cursor,
   selection,
   playCursor,
+  subscribePlayCursor,
   isPlaying = false,
   matchMap,
   barValidations,
@@ -432,14 +486,314 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     [bars, containerWidthPx, studyLayout],
   );
 
+  const barToSystemIdx = useMemo(() => {
+    const map = new Map<number, number>();
+    for (let s = 0; s < systems.length; s += 1) {
+      for (const b of systems[s]!.bars) {
+        map.set(b.index, s);
+      }
+    }
+    return map;
+  }, [systems]);
+
+  const cursorSystemIdx = useMemo(
+    () => barToSystemIdx.get(cursor.barIndex) ?? 0,
+    [barToSystemIdx, cursor.barIndex],
+  );
+
+  const shouldVirtualize = systems.length > CANVAS_VIRTUALIZE_MIN_SYSTEMS;
+  const virtualLayout = useMemo(
+    () =>
+      shouldVirtualize
+        ? buildVirtualSystemLayout(systems, stringLabels.length, studyLayout ? 1.8 : 1)
+        : null,
+    [shouldVirtualize, systems, stringLabels.length, studyLayout],
+  );
+  const [virtualRange, setVirtualRange] = useState<{ startIdx: number; endIdx: number }>({
+    startIdx: 0,
+    endIdx: 8,
+  });
+
+  const renderStart = shouldVirtualize
+    ? Math.max(0, Math.min(virtualRange.startIdx, Math.max(0, systems.length - 1)))
+    : 0;
+  const renderEnd = shouldVirtualize
+    ? Math.max(renderStart, Math.min(virtualRange.endIdx, systems.length - 1))
+    : systems.length - 1;
+
+  const virtualTopSpacerPx =
+    shouldVirtualize && virtualLayout && renderStart > 0
+      ? Math.max(0, (virtualLayout.offsets[renderStart] ?? 0) - virtualLayout.gapPx)
+      : 0;
+  const virtualBottomSpacerPx =
+    shouldVirtualize && virtualLayout && renderEnd < systems.length - 1
+      ? Math.max(
+          0,
+          virtualLayout.totalHeight -
+            ((virtualLayout.offsets[renderEnd] ?? 0) + (virtualLayout.heights[renderEnd] ?? 0)) -
+            virtualLayout.gapPx,
+        )
+      : 0;
+
+  const virtualRangeRef = useRef({ startIdx: renderStart, endIdx: renderEnd });
+  const isPlayingRef = useRef(isPlaying);
+  const lastPlayPosRef = useRef<{ bar: number; step: number } | null>(playCursor);
+  const prevCursorLocRef = useRef(`${cursor.barIndex}:${cursor.stepInBar}`);
+  const pendingScrollSysRef = useRef<{ type: 'cursor' | 'play'; sysIdx: number } | null>(null);
+  useEffect(() => {
+    virtualRangeRef.current = { startIdx: renderStart, endIdx: renderEnd };
+  }, [renderStart, renderEnd]);
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+  useEffect(() => {
+    if (!subscribePlayCursor) {
+      lastPlayPosRef.current = playCursor;
+    }
+  }, [playCursor, subscribePlayCursor]);
+
   const activePlaySystemIdx = useMemo(() => {
-    if (!isPlaying || !playCursor) return -1;
-    return systems.findIndex((sys) => sys.bars.some((b) => b.index === playCursor.bar));
-  }, [isPlaying, playCursor, systems]);
+    if (subscribePlayCursor || !isPlaying || !playCursor) return -1;
+    return barToSystemIdx.get(playCursor.bar) ?? -1;
+  }, [subscribePlayCursor, isPlaying, playCursor, barToSystemIdx]);
   const lastScrolledSysRef = useRef(-1);
   const systemRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
+  // Window systems for large scores (> 12 systems) while keeping scroll geometry accurate
   useEffect(() => {
+    if (!shouldVirtualize || !virtualLayout) return;
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    const scroller = findVerticalScrollParent(surface);
+
+    const commitWindow = (force: boolean) => {
+      const { scrollTop, viewportHeight } = getViewportScrollMetrics(surface, scroller);
+      const cur = virtualRangeRef.current;
+      if (
+        !force &&
+        shouldKeepVirtualWindow({
+          current: {
+            startIdx: cur.startIdx,
+            endIdx: cur.endIdx,
+            topSpacerPx: 0,
+            bottomSpacerPx: 0,
+          },
+          layout: virtualLayout,
+          scrollTop,
+          viewportHeight,
+          minMarginSystems: 1,
+        })
+      ) {
+        return;
+      }
+      const playBar = lastPlayPosRef.current?.bar;
+      const playSysIdx =
+        isPlayingRef.current && playBar !== undefined ? (barToSystemIdx.get(playBar) ?? -1) : -1;
+      const next = computeVirtualSystemWindow({
+        layout: virtualLayout,
+        scrollTop,
+        viewportHeight,
+        overscanAbove: 1,
+        overscanBelow: 2,
+        pinnedSystemIdx: playSysIdx,
+      });
+      setVirtualRange((prev) =>
+        prev.startIdx === next.startIdx && prev.endIdx === next.endIdx
+          ? prev
+          : { startIdx: next.startIdx, endIdx: next.endIdx },
+      );
+    };
+
+    commitWindow(true);
+
+    let scrollRaf: number | null = null;
+    const onScrollOrResize = () => {
+      if (scrollRaf !== null) return;
+      scrollRaf = window.requestAnimationFrame(() => {
+        scrollRaf = null;
+        commitWindow(false);
+      });
+    };
+
+    const scrollTarget: EventTarget = scroller ?? window;
+    scrollTarget.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+    return () => {
+      scrollTarget.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+      if (scrollRaf !== null) window.cancelAnimationFrame(scrollRaf);
+    };
+  }, [shouldVirtualize, virtualLayout, barToSystemIdx]);
+
+  // Pin & scroll active edit cursor ONLY when cursor moves (never on resize/layout recompute while scrolled elsewhere)
+  useEffect(() => {
+    const nextLoc = `${cursor.barIndex}:${cursor.stepInBar}`;
+    const barOrStepMoved = prevCursorLocRef.current !== nextLoc;
+    prevCursorLocRef.current = nextLoc;
+    if (!barOrStepMoved) return;
+
+    if (shouldVirtualize && virtualLayout) {
+      const cur = virtualRangeRef.current;
+      if (cursorSystemIdx < cur.startIdx || cursorSystemIdx > cur.endIdx) {
+        pendingScrollSysRef.current = { type: 'cursor', sysIdx: cursorSystemIdx };
+        const scroller = findVerticalScrollParent(surfaceRef.current);
+        const vpH = scroller?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight || 720 : 720);
+        const targetTop = Math.max(0, (virtualLayout.offsets[cursorSystemIdx] ?? 0) - 8);
+        const nextWin = computeVirtualSystemWindow({
+          layout: virtualLayout,
+          scrollTop: targetTop,
+          viewportHeight: vpH,
+          overscanAbove: 1,
+          overscanBelow: 2,
+          pinnedSystemIdx: cursorSystemIdx,
+        });
+        setVirtualRange((prev) =>
+          prev.startIdx === nextWin.startIdx && prev.endIdx === nextWin.endIdx
+            ? prev
+            : { startIdx: nextWin.startIdx, endIdx: nextWin.endIdx },
+        );
+        return;
+      }
+    }
+
+    const node = systemRefs.current.get(cursorSystemIdx);
+    if (node) {
+      scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current);
+    }
+  }, [cursor.barIndex, cursor.stepInBar, cursorSystemIdx, shouldVirtualize, virtualLayout]);
+
+  // Complete deferred scroll once a pinned virtualized cursor/playhead system finishes mounting
+  useEffect(() => {
+    const pending = pendingScrollSysRef.current;
+    if (!pending) return;
+    if (pending.sysIdx < renderStart || pending.sysIdx > renderEnd) return;
+    const node = systemRefs.current.get(pending.sysIdx);
+    if (!node) return;
+    pendingScrollSysRef.current = null;
+    if (pending.type === 'play') {
+      lastScrolledSysRef.current = pending.sysIdx;
+    }
+    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current);
+  }, [renderStart, renderEnd, cursorSystemIdx]);
+
+  // Imperative zero-React-render playback cursor highlighting matching TabSheetView
+  useEffect(() => {
+    if (!subscribePlayCursor) return;
+    const surface = surfaceRef.current;
+    if (!surface) return;
+
+    const measureElByBar = new Map<number, HTMLElement>();
+    const staffNodes = surface.querySelectorAll<HTMLElement>('[data-bar-staff]');
+    for (let i = 0; i < staffNodes.length; i += 1) {
+      const el = staffNodes[i]!;
+      const idx = Number(el.dataset.barIdx);
+      if (Number.isFinite(idx)) measureElByBar.set(idx, el);
+    }
+
+    let activeLanes: HTMLElement[] = [];
+    let activeCells: HTMLElement[] = [];
+    const colPlayingClass = styles.colPlaying ?? '';
+    const cellPlayingClass = styles.cellPlaying ?? '';
+
+    const clearHighlight = () => {
+      if (colPlayingClass) {
+        for (const el of activeLanes) el.classList.remove(colPlayingClass);
+      }
+      if (cellPlayingClass) {
+        for (const el of activeCells) el.classList.remove(cellPlayingClass);
+      }
+      activeLanes = [];
+      activeCells = [];
+    };
+
+    const unsub = subscribePlayCursor((pos) => {
+      lastPlayPosRef.current = pos;
+      clearHighlight();
+      if (!pos) {
+        lastScrolledSysRef.current = -1;
+        return;
+      }
+
+      const activePlaying = isPlaying || isPlayingRef.current;
+      const nextSysIdx = barToSystemIdx.get(pos.bar) ?? -1;
+      if (
+        shouldVirtualize &&
+        virtualLayout &&
+        activePlaying &&
+        nextSysIdx >= 0 &&
+        (nextSysIdx < renderStart || nextSysIdx > renderEnd)
+      ) {
+        pendingScrollSysRef.current = { type: 'play', sysIdx: nextSysIdx };
+        const scroller = findVerticalScrollParent(surface);
+        const vpH = scroller?.clientHeight || window.innerHeight || 720;
+        const targetTop = Math.max(0, (virtualLayout.offsets[nextSysIdx] ?? 0) - 8);
+        const nextWin = computeVirtualSystemWindow({
+          layout: virtualLayout,
+          scrollTop: targetTop,
+          viewportHeight: vpH,
+          overscanAbove: 1,
+          overscanBelow: 2,
+          pinnedSystemIdx: nextSysIdx,
+        });
+        setVirtualRange((prev) =>
+          prev.startIdx === nextWin.startIdx && prev.endIdx === nextWin.endIdx
+            ? prev
+            : { startIdx: nextWin.startIdx, endIdx: nextWin.endIdx },
+        );
+        return;
+      }
+
+      let nodeToScroll: HTMLDivElement | null = null;
+      if (activePlaying && nextSysIdx >= 0 && nextSysIdx !== lastScrolledSysRef.current) {
+        lastScrolledSysRef.current = nextSysIdx;
+        const node = systemRefs.current.get(nextSysIdx);
+        if (node) {
+          nodeToScroll = node;
+        }
+      }
+
+      const measureEl = measureElByBar.get(pos.bar);
+      if (measureEl) {
+        if (colPlayingClass) {
+          const lane = measureEl.querySelector<HTMLElement>(`[data-play-lane="${pos.step}"]`);
+          if (lane) {
+            lane.classList.add(colPlayingClass);
+            activeLanes.push(lane);
+          }
+        }
+        if (cellPlayingClass) {
+          const cells = measureEl.querySelectorAll<HTMLElement>(`[data-play-note-step="${pos.step}"]`);
+          for (let i = 0; i < cells.length; i += 1) {
+            const cell = cells[i]!;
+            cell.classList.add(cellPlayingClass);
+            activeCells.push(cell);
+          }
+        }
+      }
+
+      if (nodeToScroll) {
+        scrollSystemNodeIntoViewIfNeeded(nodeToScroll, surface);
+      }
+    });
+
+    return () => {
+      unsub();
+      clearHighlight();
+    };
+  }, [
+    subscribePlayCursor,
+    isPlaying,
+    systems,
+    barToSystemIdx,
+    shouldVirtualize,
+    virtualLayout,
+    renderStart,
+    renderEnd,
+    bars,
+  ]);
+
+  useEffect(() => {
+    if (subscribePlayCursor) return;
     if (activePlaySystemIdx < 0) {
       lastScrolledSysRef.current = -1;
       return;
@@ -452,7 +806,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     if (rect.top < 110 || rect.bottom > window.innerHeight - 40) {
       node.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
     }
-  }, [activePlaySystemIdx]);
+  }, [subscribePlayCursor, activePlaySystemIdx]);
 
   const activeCellId = !selection
     ? `${id}-cell-${cursor.barIndex}-${cursor.stepInBar}-${cursor.stringIndex}`
@@ -474,7 +828,15 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
       aria-label={`Interactive ${tuning.stringCount}-string guitar tablature editor. Click or drag across steps to select a group of notes; use arrow keys to move, Enter to seek playhead, and type 0 to 24 for frets.`}
       onKeyDown={onKeyDown}
     >
-      {systems.map((sys, sysIdx) => {
+      {virtualTopSpacerPx > 0 && (
+        <div
+          style={{ blockSize: `${virtualTopSpacerPx}px`, flexShrink: 0 }}
+          aria-hidden="true"
+        />
+      )}
+
+      {systems.slice(renderStart, renderEnd + 1).map((sys, localIdx) => {
+        const sysIdx = renderStart + localIdx;
         const sysBars = sys.bars;
         const firstBar = sysBars[0];
         const firstBeats = firstBar?.beats ?? 4;
@@ -487,6 +849,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
               if (el) systemRefs.current.set(sysIdx, el);
               else systemRefs.current.delete(sysIdx);
             }}
+            data-system-index={sysIdx}
             className={styles.tabSystem}
           >
             <div
@@ -541,7 +904,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
                 const isCursorBar = cursor.barIndex === bar.index;
                 const cursorStep = !selection && isCursorBar ? cursor.stepInBar : -1;
                 const cursorString = !selection && isCursorBar ? cursor.stringIndex : -1;
-                const playStep = playCursor?.bar === bar.index ? playCursor.step : -1;
+                const playStep = !subscribePlayCursor && playCursor?.bar === bar.index ? playCursor.step : -1;
 
                 let selectionStartStep = -1;
                 let selectionEndStep = -1;
@@ -595,6 +958,13 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
           </div>
         );
       })}
+
+      {virtualBottomSpacerPx > 0 && (
+        <div
+          style={{ blockSize: `${virtualBottomSpacerPx}px`, flexShrink: 0 }}
+          aria-hidden="true"
+        />
+      )}
     </div>
   );
 });

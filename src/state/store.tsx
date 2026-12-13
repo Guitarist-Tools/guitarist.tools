@@ -80,14 +80,17 @@ import {
   savePracticeData,
 } from './storage';
 import {
+  PracticeActionsContext,
   PracticeContext,
+  PracticeInstrumentContext,
   type ExercisePrefsSection,
+  type PracticeActionsValue,
   type PracticeContextValue,
   type TrackMixPresetPatch,
 } from './practiceContext';
 
 // eslint-disable-next-line react-refresh/only-export-components
-export { usePractice } from './practiceContext';
+export { usePractice, usePracticeActions } from './practiceContext';
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -156,14 +159,32 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
 
   const rawDataRef = useRef(rawData);
   const latestDataRef = useRef(data);
+  const desktopReadyRef = useRef(desktopReady);
   const resetGenerationRef = useRef(0);
   const autosaveTimerRef = useRef<number | null>(null);
+  const autosaveIdleRef = useRef<number | null>(null);
   const suppressNextDiskWriteRef = useRef(false);
   const flushImmediatelyRef = useRef(false);
   useLayoutEffect(() => {
     rawDataRef.current = rawData;
     latestDataRef.current = data;
-  }, [rawData, data]);
+    desktopReadyRef.current = desktopReady;
+  }, [rawData, data, desktopReady]);
+
+  const cancelScheduledAutosave = useCallback(() => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    if (autosaveIdleRef.current !== null) {
+      if (typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(autosaveIdleRef.current);
+      } else {
+        window.clearTimeout(autosaveIdleRef.current);
+      }
+      autosaveIdleRef.current = null;
+    }
+  }, []);
 
   // Serialize confirmed saves, autosaves and sync reloads. A timer queued before
   // an MCP save must never write its older snapshot after that save completes.
@@ -285,10 +306,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     const reloadMergedPractice = async () => {
       // Cancel any pending debounced autosave synchronously before awaiting disk I/O so
       // stale pre-sync React state can never overwrite freshly merged `practice.json`.
-      if (autosaveTimerRef.current !== null) {
-        window.clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = null;
-      }
+      cancelScheduledAutosave();
       // Every merge must enqueue a read, even during a previous asset import.
       try {
         await onDisk(async () => {
@@ -332,7 +350,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       window.removeEventListener(SYNC_RELOAD_EVENT, onLocalReload);
       unsubEvent?.();
     };
-  }, [onDisk]);
+  }, [cancelScheduledAutosave, onDisk]);
 
   const saveSnapshot = useCallback(() => {
     if (!desktopReady) return;
@@ -373,35 +391,40 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }
     const writeNow = () => {
       autosaveTimerRef.current = null;
+      autosaveIdleRef.current = null;
       saveSnapshot();
     };
     if (flushImmediatelyRef.current) {
       flushImmediatelyRef.current = false;
-      if (autosaveTimerRef.current !== null) {
-        window.clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = null;
-      }
+      cancelScheduledAutosave();
       writeNow();
       return;
     }
-    autosaveTimerRef.current = window.setTimeout(writeNow, 250);
-    return () => {
-      if (autosaveTimerRef.current !== null) {
-        window.clearTimeout(autosaveTimerRef.current);
-        autosaveTimerRef.current = null;
+    cancelScheduledAutosave();
+    autosaveTimerRef.current = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
+      if (typeof window.requestIdleCallback === 'function') {
+        autosaveIdleRef.current = window.requestIdleCallback(writeNow, { timeout: 1000 });
+      } else {
+        autosaveIdleRef.current = window.setTimeout(writeNow, 0);
       }
-    };
-  }, [data, saveSnapshot]);
+    }, 250);
+    return cancelScheduledAutosave;
+  }, [cancelScheduledAutosave, data, saveSnapshot]);
 
-  // Flush the latest snapshot immediately if the window closes before the debounce fires
+  // Flush the latest snapshot synchronously if the window closes before the debounce/idle callback fires
   useEffect(() => {
-    window.addEventListener('pagehide', saveSnapshot);
-    window.addEventListener('beforeunload', saveSnapshot);
-    return () => {
-      window.removeEventListener('pagehide', saveSnapshot);
-      window.removeEventListener('beforeunload', saveSnapshot);
+    const flushOnExit = () => {
+      cancelScheduledAutosave();
+      saveSnapshot();
     };
-  }, [saveSnapshot]);
+    window.addEventListener('pagehide', flushOnExit);
+    window.addEventListener('beforeunload', flushOnExit);
+    return () => {
+      window.removeEventListener('pagehide', flushOnExit);
+      window.removeEventListener('beforeunload', flushOnExit);
+    };
+  }, [cancelScheduledAutosave, saveSnapshot]);
 
   // Automatically migrate any legacy practice.json tabSongs into the unified Tabs → Songs folder
   useEffect(() => {
@@ -732,7 +755,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   // Confirm the disk write before publishing an external edit. Reapply it
   // against the latest state so unrelated edits made during I/O survive.
   const persistPracticeChange = useCallback((apply: (state: PracticeData) => PracticeData) => onDisk(async () => {
-    if (!desktopReady || !diskReadable.current) throw new Error('Desktop storage is unavailable.');
+    if (!desktopReadyRef.current || !diskReadable.current) throw new Error('Desktop storage is unavailable.');
     const snapshot = latestDataRef.current;
     const applyChange = (state: PracticeData) => {
       const applied = apply(state);
@@ -772,7 +795,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }
     savePracticeData(committed);
     return committed;
-  }), [desktopReady, onDisk]);
+  }), [onDisk]);
 
   const upsertCustomWorkout = useCallback((workout: Workout) => {
     flushImmediatelyRef.current = true;
@@ -875,7 +898,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   // Only acknowledge an explicit save once its immutable revisions are durable.
   const saveStudies = useCallback(async (records: StudyLibrary) => {
     const incoming = normalizeStudies(records);
-    if (!desktopReady || !incoming.length || incoming.length !== records.length) return false;
+    if (!desktopReadyRef.current || !incoming.length || incoming.length !== records.length) return false;
     const apply = (prev: PracticeData) => mergePracticeStudies(prev, incoming);
     try {
       if (isTauriRuntime()) {
@@ -903,7 +926,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       console.warn('[PracticeProvider] Failed to save studies:', error);
       return false;
     }
-  }, [desktopReady, onDisk, persistPracticeChange]);
+  }, [onDisk, persistPracticeChange]);
 
   const writeExercise = useCallback((id: string, definition: ExerciseDefinition | null) => {
     flushImmediatelyRef.current = true;
@@ -1070,10 +1093,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
-  const value = useMemo<PracticeContextValue>(
+  const actionsValue = useMemo<PracticeActionsValue>(
     () => ({
-      data,
-      desktopReady,
       persistPracticeChange,
       setActiveStage,
       graduateStage,
@@ -1127,8 +1148,6 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       resetAllData,
     }),
     [
-      data,
-      desktopReady,
       persistPracticeChange,
       setActiveStage,
       graduateStage,
@@ -1183,6 +1202,23 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const activeInstrument: InstrumentFamily = data.workspaceMode?.instrument ?? 'guitar';
+
+  const value = useMemo<PracticeContextValue>(
+    () => ({
+      data,
+      desktopReady,
+      ...actionsValue,
+    }),
+    [data, desktopReady, actionsValue],
+  );
+
   if (!desktopReady) return null;
-  return <PracticeContext.Provider value={value}>{children}</PracticeContext.Provider>;
+  return (
+    <PracticeActionsContext.Provider value={actionsValue}>
+      <PracticeInstrumentContext.Provider value={activeInstrument}>
+        <PracticeContext.Provider value={value}>{children}</PracticeContext.Provider>
+      </PracticeInstrumentContext.Provider>
+    </PracticeActionsContext.Provider>
+  );
 }

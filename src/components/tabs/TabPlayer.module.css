@@ -329,6 +329,12 @@
     background: var(--tab-paper);
   }
 
+  .scoreViewport {
+    max-block-size: min(72dvh, 44rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
   .emptyMsg {
     font-size: var(--text-sm);
     color: var(--text-secondary);

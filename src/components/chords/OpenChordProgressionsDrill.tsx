@@ -376,6 +376,7 @@ export function OpenChordProgressionsDrill({ mode = 'open', workoutContext }: Op
   }, [clearMetronomeTimers, handleBeatBoundary, isRunning]);
 
   const pitch = useLivePitch(isRunning, {
+    subscribeOnly: true,
     onAudioFrame: (samples, sampleRate, nowMs) => {
       hasAudioFramesRef.current = true;
       chordTelemetryRef.current.sawGuitarInput = true;

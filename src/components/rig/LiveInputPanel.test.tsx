@@ -121,7 +121,12 @@ vi.mock('../../audio/nativeRhythmBridge', async () => {
 
 vi.mock('../../state/store', () => ({
   usePractice: () => ({
-    data: { globalRigEnabled: false },
+    data: {
+      globalRigEnabled: false,
+      activeRigId: null,
+      savedRigs: [],
+      workspaceMode: undefined,
+    },
     setGlobalRigEnabled: vi.fn(),
   }),
 }));

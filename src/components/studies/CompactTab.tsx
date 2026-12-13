@@ -70,7 +70,9 @@ export function CompactTab({ tab, bar, step, onSelect }: Props) {
     // Keep complete bars together. A short line has a natural reading width
     // even on a widescreen display. Dense scores keep their existing spacing.
     const available = Math.min(width - INSET * 2 - GUTTER, tab.bars.length * 520);
-    const sparse = tab.bars.every(measure => measure.stepsPerBar <= 8);
+    const sparse = tab.bars.every(measure => measure.stepsPerBar <= 8 ||
+      (tab.bars.length <= 2 && measure.stepsPerBar <= 16 &&
+        measure.columns.filter(column => column.notes.length || column.restDurationSteps).length <= 8));
     const widest = tab.bars.reduce((max, b) => Math.max(max, computeCompactMeasureWidthPx(b)), 1);
     const pair = sparse && tab.bars.length > 1 && available >= 2 * 280;
     const target = pair ? Math.floor(available / 2) : available;

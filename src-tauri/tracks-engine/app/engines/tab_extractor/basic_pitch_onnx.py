@@ -165,7 +165,10 @@ def load_mono_22k(
 
 
 def _slice_overlapping_windows(padded_audio: np.ndarray) -> np.ndarray:
-    hop_samples = AUDIO_N_SAMPLES - OVERLAP_SAMPLES
+    # Each model window emits 172 frames for 43,844 samples. Advance by exactly
+    # the 142 retained frame hops or attacks drift ~0.3 s per minute against TAB.
+    window_frames = (AUDIO_N_SAMPLES + FFT_HOP - 1) // FFT_HOP
+    hop_samples = (window_frames - OVERLAP_FRAMES) * FFT_HOP
     windows: list[np.ndarray] = []
     for start in range(0, len(padded_audio), hop_samples):
         chunk = padded_audio[start : start + AUDIO_N_SAMPLES]

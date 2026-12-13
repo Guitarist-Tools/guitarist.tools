@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultTabLibrary, setFretAtCursor } from '../domain/tabBuilder';
+import { newTranscription } from '../domain/transcription';
+import { DEFAULT_GUITAR_TUNING_CONFIG } from '../domain/tuning';
+import { readDesktopDocument } from './desktopStorage';
 import {
   __resetTabLibraryCacheForTests,
   loadTabLibrary,
+  reloadTabLibraryFromDisk,
   saveTabLibrary,
+  verifyTranscriptionAudio,
 } from './tabLibraryDb';
 
 const writeCalls: Array<{ payload: string; resolve: () => void }> = [];
@@ -36,6 +41,67 @@ describe('tabLibraryDb async sync ordering', () => {
     }
     __resetTabLibraryCacheForTests();
     vi.unstubAllGlobals();
+  });
+
+  it('keeps a fret edit made during a sync reload even when the other device listened later', async () => {
+    const base = createDefaultTabLibrary();
+    const project = newTranscription({kind:'wav', id:'wav-a', name:'A'}, 10, 'guitar', DEFAULT_GUITAR_TUNING_CONFIG);
+    const newer = {...project, editedAt:'2026-12-12', updatedAt:'2026-12-12'};
+    newer.passages = structuredClone(project.passages);
+    newer.passages[0]!.tab.bars = setFretAtCursor(newer.passages[0]!.tab.bars,
+      {barIndex:0, stepInBar:0, stringIndex:1}, 7, '1/8');
+    const replay = {...project, editedAt:'2026-12-11', updatedAt:'2026-12-13', position:2};
+    const other = {...project, id:'transcription-b'};
+    vi.mocked(readDesktopDocument).mockResolvedValueOnce(JSON.stringify({...base, transcriptions:[replay,other]}));
+    const reload = reloadTabLibraryFromDisk();
+    const edit = saveTabLibrary({...base, transcriptions:[newer]});
+    writeCalls.shift()!.resolve();
+    await vi.waitFor(() => expect(writeCalls).toHaveLength(1));
+    const merged = writeCalls.shift()!;
+    merged.resolve();
+    await Promise.all([edit, reload]);
+    expect(JSON.parse(merged.payload).transcriptions).toEqual([newer, other]);
+    expect((await loadTabLibrary()).transcriptions).toEqual([newer, other]);
+  });
+
+  it('only releases a replaced recording after durable readback and checking other references', async () => {
+    const project = newTranscription({kind:'wav', id:'clip', name:'Solo'}, 10, 'guitar', DEFAULT_GUITAR_TUNING_CONFIG);
+    const prior = {...project, source:{kind:'wav' as const, id:'full', name:'Song'}};
+    const base = {...createDefaultTabLibrary(),transcriptions:[project]};
+    const persist = saveTabLibrary(base);
+    writeCalls.shift()!.resolve();
+    await persist;
+    const verify = () => verifyTranscriptionAudio(project.id, 'clip', 'full');
+    const read = vi.mocked(readDesktopDocument);
+    read.mockResolvedValueOnce(JSON.stringify({...base,transcriptions:[prior]}));
+    expect(await verify()).toBe(false);
+    read.mockResolvedValueOnce(JSON.stringify({...base,transcriptions:[project,{...prior,id:'other'}]}));
+    expect(await verify()).toBe(false);
+    read.mockResolvedValueOnce(JSON.stringify(base));
+    expect(await verify()).toBe(true);
+  });
+
+  it('requires a durable tombstone and no live WAV references before deletion', async () => {
+    const project = newTranscription({kind:'wav', id:'wav-a', name:'A'}, 10, 'guitar', DEFAULT_GUITAR_TUNING_CONFIG);
+    const removed = {id:project.id, updatedAt:project.updatedAt, deleted:true as const};
+    const other = {...project, id:'transcription-b'};
+    const base = {...createDefaultTabLibrary(), transcriptions:[removed]};
+    const persist = saveTabLibrary(base);
+    writeCalls.shift()!.resolve();
+    await persist;
+    const read = vi.mocked(readDesktopDocument);
+    const verify = () => verifyTranscriptionAudio(project.id, null, 'wav-a');
+    for (const transcriptions of [[], [project], [removed,other]]) {
+      read.mockResolvedValueOnce(JSON.stringify({...base,transcriptions}));
+      expect(await verify()).toBe(false);
+    }
+    read.mockResolvedValueOnce(JSON.stringify(base));
+    expect(await verify()).toBe(true);
+    const reuse = saveTabLibrary({...base,transcriptions:[removed,other]});
+    writeCalls.shift()!.resolve();
+    await reuse;
+    read.mockResolvedValueOnce(JSON.stringify(base));
+    expect(await verify()).toBe(false);
   });
 
   it('never reverts UI state to a stale fret (1 -> 15 -> 1 -> 15) when rapid saves overlap', async () => {

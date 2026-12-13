@@ -248,7 +248,7 @@ fn merge_library_and_progress(
     }
 }
 
-/// Merges two `tab-library.json` documents (`folders` and `tabs` arrays, LWW by `updatedAt`).
+/// Merge tab documents, folders and transcription projects by their update times.
 pub fn merge_tab_libraries(local: &Value, remote: &Value) -> (Value, usize, usize) {
     let Some(local_obj) = local.as_object() else {
         let added_tabs = remote
@@ -280,6 +280,17 @@ pub fn merge_tab_libraries(local: &Value, remote: &Value) -> (Value, usize, usiz
     );
     merged.insert("folders".to_string(), Value::Array(folders));
     merged.insert("tabs".to_string(), Value::Array(tabs));
+    // Projects have their own IDs, including tombstones. Audio stays in the
+    // Songs library or the device's local recording store.
+    if local_obj.contains_key("transcriptions") || remote_obj.contains_key("transcriptions") {
+        let (projects, _) = merge_array_by_id(
+            local_obj.get("transcriptions"),
+            remote_obj.get("transcriptions"),
+            "editedAt",
+            None,
+        );
+        merged.insert("transcriptions".to_string(), Value::Array(projects));
+    }
     (Value::Object(merged), added_tabs, added_folders)
 }
 
@@ -882,7 +893,13 @@ fn merge_array_by_id(
                     Some(existing) => {
                         let existing_ts = timestamp_str(existing, ts_key);
                         let remote_ts = timestamp_str(item, ts_key);
-                        if remote_ts > existing_ts {
+                        // Playback checkpoints advance updatedAt, never editedAt.
+                        // A later listen must not replace a newer score or deletion.
+                        let later_checkpoint = ts_key == "editedAt"
+                            && remote_ts == existing_ts
+                            && timestamp_str(item, "updatedAt")
+                                > timestamp_str(existing, "updatedAt");
+                        if remote_ts > existing_ts || later_checkpoint {
                             by_id.insert(id_owned, item.clone());
                         }
                     }
@@ -1767,6 +1784,40 @@ mod tests {
         assert_eq!(merged["lastBpmByExercise"]["gallop"], json!(152));
         assert_eq!(merged["lastBpmByExercise"]["legato"], json!(110));
         assert_eq!(merged["lastBpmByExercise"]["caged"], json!(95));
+    }
+
+    #[test]
+    fn playback_only_advances_the_same_transcription_revision() {
+        let initial =
+            json!({"id":"p","editedAt":"2026-12-10","updatedAt":"2026-12-10","position":0});
+        let replay =
+            json!({"id":"p","editedAt":"2026-12-10","updatedAt":"2026-12-13","position":5});
+        let edit =
+            json!({"id":"p","editedAt":"2026-12-11","updatedAt":"2026-12-11","passages":[1]});
+        let deleted = json!({"id":"p","updatedAt":"2026-12-12","deleted":true});
+        for (older, newer) in [(&initial, &replay), (&replay, &edit), (&replay, &deleted)] {
+            let a = json!({"transcriptions":[older]});
+            let b = json!({"transcriptions":[newer]});
+            for (local, remote) in [(&a, &b), (&b, &a)] {
+                let (merged, _, _) = merge_tab_libraries(local, remote);
+                assert_eq!(merged["transcriptions"][0], *newer);
+            }
+        }
+    }
+
+    #[test]
+    fn transcription_updates_and_deletions_sync_independently_of_tabs() {
+        let first = json!({"id":"a","updatedAt":"2026-12-10T00:00:00Z","position":2});
+        let later = json!({"id":"a","updatedAt":"2026-12-11T00:00:00Z","position":4});
+        let deleted = json!({"id":"b","updatedAt":"2026-12-12T00:00:00Z","deleted":true});
+        let local = json!({"transcriptions":[first, deleted]});
+        let remote =
+            json!({"transcriptions":[later, {"id":"b","updatedAt":"2026-12-09T00:00:00Z"}]});
+        for (a, b) in [(&local, &remote), (&remote, &local)] {
+            let (merged, tabs, _) = merge_tab_libraries(a, b);
+            assert_eq!(merged["transcriptions"], json!([later, deleted]));
+            assert_eq!(tabs, 0);
+        }
     }
 
     #[test]

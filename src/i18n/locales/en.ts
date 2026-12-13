@@ -2418,6 +2418,12 @@ export const en = {
   'tabStrip.playbackTab': 'Playback',
   'tabStrip.passLabel': 'Pass {pass} · ',
   'tabStrip.barNumberInline': '{label} (Bar {bar})',
+  'tabStrip.playerControlsAria': 'Tab player controls',
+  'tabStrip.builderControlsAria': 'Tab builder controls',
+  'tabStrip.controlSectionsAria': 'Tab control sections',
+  'tabStrip.playTitle': 'Play tab (Space)',
+  'tabStrip.pauseTitle': 'Pause playback (Space)',
+  'tabStrip.stopTitle': 'Stop playback and return to start',
 
   // AUD-018: Exercises, Sessions, Workouts, Rig Builder & Desktop Songs Modals
   'drill.openChordPractice': 'Open chord progressions practice',

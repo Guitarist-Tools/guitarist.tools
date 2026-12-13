@@ -18,13 +18,22 @@
     color: var(--text-secondary);
     border-bottom: 1px solid var(--border-subtle);
   }
-  .info label { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .info label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+    min-block-size: var(--target-size);
+  }
 
   .sheet {
     position: relative;
     max-height: max(min(17rem, 72dvh), var(--score-space, 100dvh));
     overflow: auto;
     overscroll-behavior-inline: contain;
+  }
+  .sheet[data-contained=true] {
+    max-height: max(min(11rem, 42dvh), var(--score-space, 45dvh));
   }
   .score {
     width: max-content;
@@ -64,10 +73,31 @@
   .measure[aria-pressed=true] {
     --paper: color-mix(in oklab, var(--accent-primary) 14%, var(--surface-panel));
     border-block-end: 3px solid var(--accent-primary);
-    padding-bottom: 7px;
+    padding-block-end: 7px;
   }
-  .measure[aria-current] { box-shadow: 0 2px var(--accent-primary) inset; }
-  .measure:focus-visible { outline-offset: -2px; }
+  .measure[aria-current] { box-shadow: inset 0 3px 0 var(--accent-primary); }
+  .measure[aria-pressed=true][aria-current] {
+    --paper: color-mix(in oklab, var(--accent-primary) 18%, var(--surface-panel));
+    box-shadow: inset 0 3px 0 var(--accent-primary);
+  }
+  .measure[data-touch-anchor=true] {
+    outline: 2px dashed var(--accent-primary);
+    outline-offset: -3px;
+  }
+  .measure:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+  @media (forced-colors: active) {
+    .measure[aria-current] {
+      border-block-start: 3px solid Highlight;
+    }
+    .measure[aria-pressed=true] {
+      border-block-end: 3px solid Highlight;
+      outline: 1px solid Highlight;
+      outline-offset: -1px;
+    }
+  }
   .heading {
     display: block;
     height: var(--heading-height);

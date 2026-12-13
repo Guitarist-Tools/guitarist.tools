@@ -93,3 +93,53 @@ it('starts a tie at the loop boundary and stops it at the end without truncating
   }
   expect(studyAttackColumn(resolveStudy(study), 1, 0)!.notes[0]!.tied).toBe(true);
 });
+
+it('strips slur-origin markers on a tied loop-start note while keeping its landing slurred', () => {
+  const study = phrase();
+  const bars = study.tab.bars;
+  bars[0]!.columns.at(-1)!.notes = [{ ...note(5), durationSteps: 1 }];
+  bars[1]!.columns[0]!.notes = [
+    { ...note(5, 'h'), tied: true, durationSteps: 1 },
+    { ...note(9, 'v', 1), tied: true, durationSteps: 1 },
+  ];
+  bars[1]!.columns[1]!.notes = [note(7)];
+
+  const loopTimeline = resolveStudy(study, 0, { from: 1, to: 1 });
+  const downbeat = studyAttackColumn(loopTimeline, 1, 0)!.notes;
+  expect(downbeat[0]).toMatchObject({ fret: 5, tied: false, technique: undefined });
+  expect(downbeat[1]).toMatchObject({ fret: 9, tied: false, technique: 'v' });
+
+  const landing = studyAttackColumn(loopTimeline, 1, 1)!.notes;
+  expect(landing[0]).toMatchObject({ fret: 7, technique: 'h' });
+});
+
+it('re-attacks a tied note after a sustain-only loop-start bar per string', () => {
+  const study = phrase();
+  const bars = study.tab.bars;
+  bars.push({ ...structuredClone(bars[1]!), index: 2 });
+  // Bar 0 attacks both string 2 and string 1.
+  bars[0]!.columns[0]!.notes = [
+    { ...note(5, undefined, 2), durationSteps: bars[0]!.stepsPerBar * 2 },
+    { ...note(7, undefined, 1), durationSteps: bars[0]!.stepsPerBar },
+  ];
+  // Bar 1 is sustain-only on string 2 (no notes), while string 1 has a fresh attack.
+  bars[1]!.columns[0]!.notes = [{ ...note(7, undefined, 1), durationSteps: bars[1]!.stepsPerBar }];
+  // Bar 2 ties both strings from earlier bars.
+  bars[2]!.columns[0]!.notes = [
+    { ...note(5, undefined, 2), tied: true, durationSteps: 2 },
+    { ...note(7, undefined, 1), tied: true, durationSteps: 2 },
+  ];
+
+  // Looping bars 1..2: string 2 had no prior attack inside the loop -> tied clears to false;
+  // string 1 attacked in bar 1 -> stays tied.
+  const loopTimeline = resolveStudy(study, 0, { from: 1, to: 2 });
+  const bar2Notes = studyAttackColumn(loopTimeline, 2, 0)!.notes;
+  expect(bar2Notes[0]).toMatchObject({ stringIndex: 2, fret: 5, tied: false });
+  expect(bar2Notes[1]).toMatchObject({ stringIndex: 1, fret: 7, tied: true });
+
+  // Full study (starting at bar 0): both strings attacked before bar 2 -> both stay tied.
+  const fullTimeline = resolveStudy(study, 0);
+  const fullBar2Notes = studyAttackColumn(fullTimeline, 2, 0)!.notes;
+  expect(fullBar2Notes[0]).toMatchObject({ stringIndex: 2, fret: 5, tied: true });
+  expect(fullBar2Notes[1]).toMatchObject({ stringIndex: 1, fret: 7, tied: true });
+});

@@ -42,15 +42,22 @@ test('163 seven-string bars use the remaining viewport and follow the selected s
     })).toBe(true);
   }
   await page.locator('[data-bar-index="9"]').click();
-  const to = page.getByLabel('bars · To');
+  const to = page.getByLabel('Bars · To');
   await to.selectText();
   await to.pressSequentially('16');
   await expect(to).toHaveValue('16');
+  // Draft does not commit mid-typing; commits cleanly on Enter.
+  await expect(page.locator('[data-bar-index][aria-pressed=true]')).toHaveCount(1);
+  await to.press('Enter');
   await expect(page.locator('[data-bar-index][aria-pressed=true]')).toHaveCount(7);
   await page.getByRole('button', { name: 'Clear selection' }).click();
-  await page.getByLabel('bars · From').fill('155');
+  const from = page.getByLabel('Bars · From');
+  await expect(from).toBeFocused();
+  await from.fill('155');
+  await from.press('Enter');
   const current = page.locator('[data-bar-index="154"]');
   await expect(current).toHaveAttribute('aria-current', 'true');
+  await expect(current).toHaveAttribute('tabindex', '0');
   await expect(current).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeInViewport();
   errors.assertClean();

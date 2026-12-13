@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { playStudy, type Cursor } from '../../audio/studyPlayer';
 import { resolveStudy, selectedTones, ticks, type StudyRange, type StudyTimeline } from '../../domain/studyTimeline';
 import type { Pulse, Study } from '../../domain/studies';
@@ -8,6 +8,7 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/use
 import { useHarmonicAnalysis } from '../../hooks/useHarmonicAnalysis';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
+import { commitNumericDraft, sanitizeNumericDraft } from '../builder/numericDraftUtils';
 import { Fretboard } from '../fretboard/Fretboard';
 import { Button, Card } from '../ui/Primitives';
 import HarmonicReview from './HarmonicReview';
@@ -16,26 +17,85 @@ import { StudyTempo } from './StudyTempo';
 import { CompactTab } from './CompactTab';
 import styles from './Study.module.css';
 
-function BarNumber({ label, value, min, max, onChange }: {
-  label: string; value: number; min: number; max: number; onChange: (n: number) => void;
-}) {
-  // An incomplete number can still become a valid endpoint, e.g. 1 → 16 when From is 10.
-  const [draft, setDraft] = useState<string>();
-  return <input aria-label={label} type="number" min={min} max={max} value={draft ?? value}
-    onChange={e => {
-      const { valueAsNumber, validity, value } = e.currentTarget;
-      if (!value || !validity.valid) { setDraft(value); return; }
-      setDraft(undefined);
-      onChange(valueAsNumber);
-    }}
-    onKeyDown={e => {
-      if (e.key === 'Escape') setDraft(undefined);
-      if (e.key === 'Enter') e.currentTarget.blur();
-    }}
-    onBlur={() => {
-      if (draft && Number.isFinite(Number(draft))) onChange(Math.max(min, Math.min(max, Math.trunc(Number(draft)))));
-      setDraft(undefined);
-    }} />;
+function isInteractiveFieldTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === 'SELECT' || tag === 'TEXTAREA') return true;
+  if (tag !== 'INPUT') return false;
+  const type = (target as HTMLInputElement).type;
+  return !['checkbox', 'radio', 'button', 'submit', 'reset'].includes(type);
+}
+
+interface BarNumberProps {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  onChange: (n: number) => void;
+}
+
+function BarNumber({ label, value, min, max, inputRef, onChange }: BarNumberProps) {
+  // Store intermediate typing in a string draft and commit only on blur, Enter,
+  // or ArrowUp/ArrowDown so multi-digit numbers (e.g. 1 → 15 → 155) never snap mid-typing.
+  const [draft, setDraft] = useState<string | null>(null);
+  const draftRef = useRef<string | null>(null);
+
+  const updateDraft = (next: string | null) => {
+    draftRef.current = next;
+    setDraft(next);
+  };
+
+  const commit = (raw: string) => {
+    const next = commitNumericDraft(raw, value, min, max, false);
+    updateDraft(null);
+    if (next !== value) onChange(next);
+  };
+
+  return (
+    <input
+      ref={inputRef}
+      aria-label={label}
+      type="text"
+      role="spinbutton"
+      inputMode="numeric"
+      enterKeyHint="done"
+      autoComplete="off"
+      spellCheck={false}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      value={draft ?? String(value)}
+      onChange={e => updateDraft(sanitizeNumericDraft(e.currentTarget.value, false))}
+      onKeyDown={e => {
+        if (e.key === 'Escape') {
+          if (draftRef.current !== null) {
+            e.preventDefault();
+            e.stopPropagation();
+            updateDraft(null);
+          }
+          return;
+        }
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          if (draftRef.current !== null) commit(draftRef.current);
+          return;
+        }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const base = commitNumericDraft(draftRef.current ?? String(value), value, min, max, false);
+          const step = e.shiftKey ? 5 : 1;
+          const next = Math.max(min, Math.min(max, base + (e.key === 'ArrowUp' ? step : -step)));
+          updateDraft(null);
+          if (next !== value) onChange(next);
+        }
+      }}
+      onBlur={() => {
+        if (draftRef.current !== null) commit(draftRef.current);
+      }}
+    />
+  );
 }
 
 interface Props {
@@ -100,6 +160,7 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
   const [cursor, setCursor] = useState<Cursor>();
   const [selection, setSelection] = useState(0);
   const stopAudio = useRef<() => void>(undefined);
+  const fromInputRef = useRef<HTMLInputElement>(null);
   const cycles = useRef(0);
   const priorPass = useRef(0);
   const study = playing ?? source;
@@ -121,7 +182,8 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
     stop(performance.now());
   }, [stop]);
 
-  const bounded = tab && range && range.to < tab.bars.length ? range : undefined;
+  const canSelectRange = !!tab && tab.bars.length > 1;
+  const bounded = canSelectRange && range && range.to < tab.bars.length ? range : undefined;
   const from = bounded?.from ?? 0, to = bounded?.to ?? (tab?.bars.length ?? 1) - 1;
   const looping = loop ?? study.loop;
   usePracticeActivityTracker({
@@ -203,7 +265,13 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
   };
 
   return <div className={styles.stack} onKeyDown={event => {
-    if (bounded && event.key === 'Escape' && !event.defaultPrevented) {
+    if (
+      bounded &&
+      event.key === 'Escape' &&
+      !event.defaultPrevented &&
+      !isInteractiveFieldTarget(event.target)
+    ) {
+      event.preventDefault();
       event.stopPropagation();
       changeRange();
     }
@@ -220,16 +288,18 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
           </select>
         </label>
         <label><input type="checkbox" disabled={!!playing} checked={looping} onChange={e => setLoop(e.target.checked)} />{t('common.loop')}</label>
-        {tab && <div className={styles.range}>
-          <label>{t('ramp.bars')}
-            <BarNumber label={`${t('ramp.bars')} · ${t('markers.from')}`} value={from+1} min={1} max={to+1}
-              onChange={value => changeRange({ from: value-1, to })} />
+        {canSelectRange && <div className={styles.range}>
+          <label>{t('study.bars')}
+            <BarNumber label={`${t('study.bars')} · ${t('markers.from')}`} value={from+1} min={1} max={to+1}
+              inputRef={fromInputRef} onChange={value => changeRange({ from: value-1, to })} />
           </label>
           <span aria-hidden="true">–</span>
-          <BarNumber label={`${t('ramp.bars')} · ${t('markers.to')}`} value={to+1} min={from+1} max={tab.bars.length}
+          <BarNumber label={`${t('study.bars')} · ${t('markers.to')}`} value={to+1} min={from+1} max={tab.bars.length}
             onChange={value => changeRange({ from, to: value-1 })} />
-          {bounded && <Button size="sm" variant="ghost" icon="close" onClick={() => changeRange()}
-            aria-label={t('study.clearRange')} title={t('study.clearRange')} />}
+          {bounded && <Button size="sm" variant="ghost" icon="close" onClick={() => {
+            changeRange();
+            fromInputRef.current?.focus();
+          }} aria-label={t('study.clearRange')} title={t('study.clearRange')} />}
         </div>}
         {study.harmony && !preview && <label><input type="checkbox" disabled={!!playing} checked={analysis}
           onChange={e => setAnalysis(e.target.checked)} />{t('study.heatmap')}</label>}
@@ -296,7 +366,7 @@ export function StudyPlayer({ study: source, bpm, workoutContext, preview, onPla
         }} />
     </Card>}
     {study.views.includes('tab') && displayedTab && <CompactTab tab={displayedTab} bar={cursor?.bar ?? from} step={cursor?.step ?? -1}
-      range={bounded} onRange={changeRange} />}
+      range={bounded} isPlaying={!!playing} onRange={canSelectRange ? changeRange : undefined} />}
     {!playing && summary && <HarmonicReview summary={summary} />}
   </div>;
 }

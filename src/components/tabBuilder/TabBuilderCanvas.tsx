@@ -678,10 +678,9 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     if (pending.type === 'play') {
       lastScrolledSysRef.current = pending.sysIdx;
     }
-    // Use instant ('auto') scroll for virtualized jumps across unmounted systems (matching
-    // TabSheetView) so mid-flight smooth-scroll events cannot churn the virtual window and
-    // unmount the newly mounted jump target.
-    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current, 'auto');
+    // 'auto' inherits smooth scrolling from html. Intermediate scroll events can
+    // move the virtual window away from the newly mounted jump target.
+    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current, 'instant');
   }, [renderStart, renderEnd, cursorSystemIdx]);
 
   // Imperative zero-React-render playback cursor highlighting matching TabSheetView

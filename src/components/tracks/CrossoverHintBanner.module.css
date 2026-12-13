@@ -8,7 +8,7 @@
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-md);
     border: 1px solid color-mix(in oklab, var(--status-warning) 35%, var(--border-subtle));
-    background: color-mix(in oklab, var(--status-warning) 9%, var(--surface-card));
+    background: color-mix(in oklab, var(--status-warning) 9%, var(--surface-elevated));
   }
 
   .copy {

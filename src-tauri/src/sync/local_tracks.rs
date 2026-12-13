@@ -128,11 +128,13 @@ pub fn delete_synced_job(storage: &DesktopStorage, job_id: &str) -> Result<(), S
 fn write_jobs_index(dir: &Path, jobs: &[Value]) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("Failed creating {}: {e}", dir.display()))?;
     let path = dir.join(SYNCED_INDEX_FILE);
-    let tmp = dir.join("jobs.json.tmp");
+    let tmp_guard = crate::temp_file::TempFileGuard::new(dir.join("jobs.json.tmp"));
     let serialized =
         serde_json::to_string_pretty(jobs).map_err(|e| format!("Serialize jobs failed: {e}"))?;
-    fs::write(&tmp, serialized).map_err(|e| format!("Write temp jobs failed: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("Commit jobs index failed: {e}"))
+    fs::write(tmp_guard.path(), serialized).map_err(|e| format!("Write temp jobs failed: {e}"))?;
+    fs::rename(tmp_guard.path(), &path).map_err(|e| format!("Commit jobs index failed: {e}"))?;
+    tmp_guard.defuse();
+    Ok(())
 }
 
 fn handle_local_request(stream: &mut TcpStream, storage: &DesktopStorage) {
@@ -419,5 +421,20 @@ mod tests {
 
         stop.store(true, Ordering::Relaxed);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn write_jobs_index_cleans_temp_file_when_rename_fails() {
+        let dir = std::env::temp_dir().join(format!("gt-jobs-rename-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let blocker = dir.join(SYNCED_INDEX_FILE).join("blocker");
+        fs::create_dir_all(&blocker).expect("mkdir blocker");
+        fs::write(blocker.join("keep"), b"1").expect("write blocker");
+
+        let err = write_jobs_index(&dir, &[]).unwrap_err();
+        assert!(err.contains("Commit jobs index failed"), "err={err}");
+        assert!(!dir.join("jobs.json.tmp").exists());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -9,6 +9,7 @@ import type { LandingDictionary, LandingTranslationKey } from '../i18n/landing/e
 import { loadLandingDictionary } from '../i18n/landing/loader';
 import {
   activateLiveRigMock,
+  hydrateHeroShowcaseMock,
   initAppMocks,
   setHeroLandingInstrument,
   stopLandingSongPlayback,
@@ -100,6 +101,15 @@ function captureEnglishSnapshotOnce(): void {
   englishHtmlSnapshot = captureEnglishI18nSnapshot();
 }
 
+function handleLazyMockHydrated(host: HTMLElement): void {
+  if (englishHtmlSnapshot) {
+    captureEnglishI18nSnapshot(host, englishHtmlSnapshot);
+  }
+  if (activeLandingDict) {
+    applyDictionaryToI18nNodes(activeLandingDict, host);
+  }
+}
+
 async function applyLandingLocale(locale: LocaleCode): Promise<void> {
   document.documentElement.lang = locale;
   const langSelect = document.getElementById('lang-select') as HTMLSelectElement | null;
@@ -116,6 +126,11 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
     if (langSelect) {
       langSelect.setAttribute('aria-label', 'Select language');
     }
+    const toggleBtn = document.getElementById('header-menu-toggle');
+    if (toggleBtn) {
+      const isOpen = toggleBtn.getAttribute('aria-expanded') === 'true';
+      toggleBtn.setAttribute('aria-label', isOpen ? resolveLandingText('nav.closeMenu', 'Close menu') : resolveLandingText('nav.openMenu', 'Open menu'));
+    }
     syncMockDynamicTranslations('en', resolveLandingText);
     syncThemeUI();
     syncActiveShowcaseHeader();
@@ -131,6 +146,11 @@ async function applyLandingLocale(locale: LocaleCode): Promise<void> {
     document.title = dict['meta.title'];
     if (langSelect) {
       langSelect.setAttribute('aria-label', dict['nav.langAria']);
+    }
+    const toggleBtn = document.getElementById('header-menu-toggle');
+    if (toggleBtn) {
+      const isOpen = toggleBtn.getAttribute('aria-expanded') === 'true';
+      toggleBtn.setAttribute('aria-label', isOpen ? dict['nav.closeMenu'] : dict['nav.openMenu']);
     }
     applyDictionaryToI18nNodes(dict);
     syncMockDynamicTranslations(locale, resolveLandingText);
@@ -199,6 +219,7 @@ function initShowcaseTabs(): void {
       panel.hidden = !isTarget;
       if (isTarget) {
         panel.setAttribute('tabindex', '0');
+        hydrateHeroShowcaseMock(id);
         panel.dispatchEvent(new Event('gm:sync-stage'));
       } else {
         panel.removeAttribute('tabindex');
@@ -310,9 +331,9 @@ function initYouTubeFacade(): void {
   });
 }
 
-// Mount interactive app mocks BEFORE language switcher so English snapshots cover mock labels too
-initHeaderMenu();
-initAppMocks();
+// Mount visible hero mock and wire lazy observers BEFORE language switcher
+initHeaderMenu(resolveLandingText);
+initAppMocks({ onHostHydrated: handleLazyMockHydrated });
 initJamShowcase();
 initMobileAmpPreview();
 initThemeToggle();

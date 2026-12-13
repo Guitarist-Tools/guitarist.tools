@@ -774,8 +774,12 @@
     font-size: 0.64rem;
     font-weight: var(--weight-semibold);
     line-height: 1;
-    outline: none;
     flex-shrink: 0;
+  }
+
+  .inlineTempoInput:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .measureErrorIcon {
@@ -868,8 +872,12 @@
     font-size: 0.64rem;
     font-weight: var(--weight-semibold);
     line-height: 1;
-    outline: none;
     flex-shrink: 0;
+  }
+
+  .inlineLabelInput:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 
   .measureSectionBtn {
@@ -1709,10 +1717,10 @@
     padding: var(--space-3);
     inline-size: min(
       26rem,
-      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
     max-block-size: min(
-      calc(76dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)),
+      calc(76dvb - var(--safe-top) - var(--safe-bottom)),
       36rem
     );
     overflow-y: auto;
@@ -1728,14 +1736,14 @@
   .gpPopoverPanelWide {
     inline-size: min(
       30rem,
-      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
   }
 
   .gpValidationPanel {
     inline-size: min(
       29rem,
-      calc(100vi - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      calc(100vi - 1.5rem - var(--safe-left) - var(--safe-right))
     );
   }
 
@@ -1744,7 +1752,8 @@
       position: fixed;
       inset: auto;
       position-area: block-end span-inline-end;
-      position-try-fallbacks: flip-inline, flip-block;
+      position-try-fallbacks: flip-inline, flip-block, flip-inline flip-block;
+      max-block-size: min(calc(100% - 0.75rem), 36rem);
       margin-top: 0.35rem;
     }
   }

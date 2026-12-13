@@ -155,7 +155,7 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
     </div>
     <div className={styles.tools}>
       <span>{preview ? clock(a) + ' – ' + clock(b) : t('transcription.drag')}</span>
-      <Button size="sm" icon="add_location_alt" variant="ghost" title={t('shortcuts.markerAdd')}
+      <Button size="sm" icon="flag" variant="ghost" title={t('shortcuts.markerAdd')}
         onClick={addMarker}>{t('transcription.addMarker')}</Button>
       <Button size="sm" variant="ghost" icon={zoom ? 'zoom_out' : 'zoom_in'}
         disabled={!zoom && start <= margin && end + margin >= duration}

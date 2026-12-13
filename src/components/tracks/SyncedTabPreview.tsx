@@ -150,6 +150,7 @@ const SyncedTabSheetContent = memo(function SyncedTabSheetContent({
         className={expanded ? styles.viewportExpanded : styles.viewportCompact}
         style={viewportStyle}
         data-tab-scroll-viewport="true"
+        role="region"
         aria-label={
           isBassTab
             ? 'Synchronized bass tablature viewport'
@@ -228,7 +229,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
   // Use audio-synced timings when ready; fall back to beat-map-estimated or BPM timings so
   // clicking anywhere on the tab immediately moves the cursor and navigates the song.
   const effectiveBarTimings = useMemo<readonly SyncedBarTiming[]>(() => {
-    if (activeSync && activeSync.bars.length > 0) return activeSync.bars;
+    if (activeSync && Array.isArray(activeSync.bars) && activeSync.bars.length > 0) return activeSync.bars;
     if (fallbackBarTimings.length > 0) return fallbackBarTimings;
     if (!selectedTab || selectedTab.bars.length === 0) return [];
     let currentBpm = Math.max(35, Math.min(320, selectedTab.bpm || 120));
@@ -374,10 +375,20 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
             variant="ghost"
             size="sm"
             icon={expanded ? 'unfold_less' : 'unfold_more'}
-            aria-label={expanded ? 'Compact 3-row tab view' : 'Expand tab view'}
+            aria-label={
+              isPhone ? (expanded ? 'Compact 3-row tab view' : 'Expand tab view') : undefined
+            }
             onClick={() => onExpandedChange(!expanded)}
           >
-            {isPhone ? null : expanded ? '3-Row View' : 'Expand'}
+            {isPhone ? null : expanded ? (
+              <>
+                3-Row View<span className="sr-only"> (compact tab view)</span>
+              </>
+            ) : (
+              <>
+                Expand<span className="sr-only"> tab view</span>
+              </>
+            )}
           </Button>
           {selectedTab && !isMobileNativeApp && (
             <Button
@@ -385,6 +396,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
               size="sm"
               icon="sync"
               disabled={isPendingSync}
+              aria-label={isPhone ? 'Re-Sync' : undefined}
               title={`Re-run measure-locked ${syncStemLabel}-stem synchronization for this tab`}
               onClick={onForceResync}
             >
@@ -395,10 +407,14 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
             variant="ghost"
             size="sm"
             icon="close"
-            aria-label="Close Synced Tabs"
+            aria-label={isPhone ? 'Close Synced Tabs' : undefined}
             onClick={onClose}
           >
-            {isPhone ? null : 'Close'}
+            {isPhone ? null : (
+              <>
+                Close<span className="sr-only"> Synced Tabs</span>
+              </>
+            )}
           </Button>
         </div>
       </div>
@@ -438,7 +454,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
 
         {selectedTab && (
           <div className={styles.rightControls}>
-            <div className={styles.offsetGroup} aria-label="Tab zoom controls">
+            <div className={styles.offsetGroup} role="group" aria-label="Tab zoom controls">
               <span className={styles.selectLabel}>Tab Zoom</span>
               <div className={styles.stepperGroup}>
                 <button
@@ -472,7 +488,7 @@ export const SyncedTabPreview = memo(function SyncedTabPreview({
               </div>
             </div>
 
-            <div className={styles.offsetGroup} aria-label="Tab cursor timing nudge">
+            <div className={styles.offsetGroup} role="group" aria-label="Tab cursor timing nudge">
               <span className={styles.selectLabel}>Sync Nudge</span>
               <div className={styles.stepperGroup}>
                 <button

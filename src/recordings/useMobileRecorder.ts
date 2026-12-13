@@ -50,6 +50,7 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
   const mountedRef = useRef<boolean>(true);
   const lastStartInputRef = useRef<StartRecordingInput | null>(null);
   const lastCountInBarsRef = useRef<number>(0);
+  const lastBeatsPerBarRef = useRef<number>(4);
   const markersRef = useRef<RiffMarker[]>([]);
   const countInTimerRef = useRef<number | null>(null);
   const pollTimerRef = useRef<number | null>(null);
@@ -143,6 +144,7 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
       sessionGenRef.current = gen;
       lastStartInputRef.current = input;
       lastCountInBarsRef.current = countInBars;
+      lastBeatsPerBarRef.current = beatsPerBar;
 
       const totalBeats = Math.max(0, Math.round(countInBars) * Math.max(2, beatsPerBar));
       if (totalBeats === 0) {
@@ -234,9 +236,10 @@ export function useMobileRecorder(options: UseMobileRecorderOptions = {}) {
   const retryRecording = useCallback(async () => {
     const prevInput = lastStartInputRef.current;
     const prevCountIn = lastCountInBarsRef.current;
+    const prevBeatsPerBar = lastBeatsPerBarRef.current;
     await discardRecording();
     if (prevInput) {
-      await startRecording(prevInput, prevCountIn);
+      await startRecording(prevInput, prevCountIn, prevBeatsPerBar);
     }
   }, [discardRecording, startRecording]);
 

@@ -104,6 +104,11 @@
   }
 
   .nudgeBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: var(--target-size);
+    min-block-size: var(--target-size);
     padding: 0.22rem 0.45rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-strong);
@@ -247,7 +252,7 @@
       min-inline-size: 0;
       max-inline-size: none;
       font-size: 1rem;
-      min-block-size: 2.4rem;
+      min-block-size: max(2.4rem, var(--target-size));
     }
 
     .rightControls {
@@ -275,7 +280,8 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-block-size: 2.25rem;
+      min-inline-size: var(--target-size);
+      min-block-size: max(2.25rem, var(--target-size));
       padding: 0.25rem 0.4rem;
       font-size: var(--text-xs);
     }

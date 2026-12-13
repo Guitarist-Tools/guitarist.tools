@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultPedalboard } from '../domain/pedalboard';
 import {
+  deleteDesktopUserPreset,
+  listDesktopUserPresets,
+  overwriteDesktopUserPreset,
   parseRigPresetJson,
   pedalboardToRigPresetFile,
   rigPresetFileToSavedRig,
+  saveNewDesktopUserPreset,
 } from './rigPresetsBridge';
 
 describe('rigPresetsBridge', () => {
@@ -171,5 +175,53 @@ describe('rigPresetsBridge', () => {
       }),
     );
     expect(nullT3k.model_tone3000).toBeNull();
+  });
+
+  describe('mobile native runtime & non-array desktop guards', () => {
+    const origWindow = globalThis.window;
+    const origNavigator = globalThis.navigator;
+
+    afterEach(() => {
+      Object.defineProperty(globalThis, 'window', { value: origWindow, configurable: true });
+      Object.defineProperty(globalThis, 'navigator', { value: origNavigator, configurable: true });
+    });
+
+    it('skips desktop filesystem rig_*_user_preset IPC on Mobile Tauri runtime (iOS & Android)', async () => {
+      const invokeSpy = vi.fn(async () => {
+        throw new Error('Should not invoke desktop filesystem rig preset commands on mobile');
+      });
+      Object.defineProperty(globalThis, 'window', {
+        value: { __TAURI_INTERNALS__: { invoke: invokeSpy } },
+        configurable: true,
+      });
+
+      const board = createDefaultPedalboard();
+      for (const ua of [
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)',
+        'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36',
+      ]) {
+        Object.defineProperty(globalThis, 'navigator', {
+          value: { userAgent: ua, maxTouchPoints: 5 },
+          configurable: true,
+        });
+        expect(await listDesktopUserPresets()).toEqual([]);
+        expect(await saveNewDesktopUserPreset('Mobile Patch', board)).toBeNull();
+        expect(await overwriteDesktopUserPreset('/tmp/p.json', 'Mobile Patch', board)).toBeNull();
+        await expect(deleteDesktopUserPreset('/tmp/p.json')).resolves.toBeUndefined();
+      }
+      expect(invokeSpy).not.toHaveBeenCalled();
+    });
+
+    it('returns empty array safely when desktop rig_list_user_presets returns non-array payload', async () => {
+      Object.defineProperty(globalThis, 'window', {
+        value: { __TAURI_INTERNALS__: { invoke: vi.fn(async () => null) } },
+        configurable: true,
+      });
+      Object.defineProperty(globalThis, 'navigator', {
+        value: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7)', maxTouchPoints: 0 },
+        configurable: true,
+      });
+      expect(await listDesktopUserPresets()).toEqual([]);
+    });
   });
 });

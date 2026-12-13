@@ -100,6 +100,20 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
   const [phase, setPhase] = useState<CallResponsePhase>('idle');
   const [activeSlot, setActiveSlot] = useState<number>(-1);
   const [countInBeat, setCountInBeat] = useState<number>(0);
+  const lastBeatRef = useRef<number>(0);
+  const lastSlotRef = useRef<number>(-1);
+
+  const updateCountInBeat = useCallback((nextBeat: number) => {
+    if (lastBeatRef.current === nextBeat) return;
+    lastBeatRef.current = nextBeat;
+    setCountInBeat(nextBeat);
+  }, []);
+
+  const updateActiveSlot = useCallback((nextSlot: number) => {
+    if (lastSlotRef.current === nextSlot) return;
+    lastSlotRef.current = nextSlot;
+    setActiveSlot(nextSlot);
+  }, []);
   const [liveOnsetSlots, setLiveOnsetSlots] = useState<readonly number[]>([]);
   const [roundResult, setRoundResult] = useState<CallResponseRoundResult | null>(null);
   const [stats, setStats] = useState<SessionStats>(EMPTY_STATS);
@@ -141,9 +155,9 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
     responseOnsetsRef.current = [];
     phaseRef.current = 'idle';
     setPhase('idle');
-    setActiveSlot(-1);
-    setCountInBeat(0);
-  }, []);
+    updateActiveSlot(-1);
+    updateCountInBeat(0);
+  }, [updateActiveSlot, updateCountInBeat]);
 
   useEffect(() => {
     return () => {
@@ -289,19 +303,19 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
             setPhase('count-in');
           }
           const beatIdx = Math.max(1, Math.min(4, Math.floor((now - timings.countInStartAudio) / beatSec) + 1));
-          setCountInBeat(beatIdx);
-          setActiveSlot(-1);
+          updateCountInBeat(beatIdx);
+          updateActiveSlot(-1);
         } else if (now < timings.responseStartAudio) {
           if (phaseRef.current !== 'call') {
             phaseRef.current = 'call';
             setPhase('call');
-            setCountInBeat(0);
+            updateCountInBeat(0);
           }
           const slot = Math.min(
             totalSlots - 1,
             Math.max(0, Math.floor((now - timings.callStartAudio) / timings.sixteenthSec)),
           );
-          setActiveSlot(slot);
+          updateActiveSlot(slot);
         } else if (now < timings.responseEndAudio + tailGraceSec) {
           if (phaseRef.current !== 'response') {
             phaseRef.current = 'response';
@@ -311,12 +325,12 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
             totalSlots - 1,
             Math.max(0, Math.floor((now - timings.responseStartAudio) / timings.sixteenthSec)),
           );
-          setActiveSlot(slot);
+          updateActiveSlot(slot);
         } else {
           // Response finished — grade the round!
           phaseRef.current = 'review';
           setPhase('review');
-          setActiveSlot(-1);
+          updateActiveSlot(-1);
 
           const result = gradeCallResponseAttempt({
             pattern: targetPattern,
@@ -399,7 +413,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
       rafRef.current = window.requestAnimationFrame(tick);
     },
-    [activeInstrument, autoLoop, bars, clickEnabled, data.metronomeSound, difficulty, updateBpm],
+    [activeInstrument, autoLoop, bars, clickEnabled, data.metronomeSound, difficulty, updateActiveSlot, updateBpm, updateCountInBeat],
   );
 
   useEffect(() => {
@@ -801,7 +815,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
             <h2 className={styles.stageTitle}>{pattern.name}</h2>
           </div>
 
-          <div className={styles.phaseStepper} aria-label={t('exercises.tab.callResponse')}>
+          <div className={styles.phaseStepper} role="group" aria-label={t('exercises.tab.callResponse')}>
             <span className={`${styles.phasePill} ${phase === 'count-in' ? styles.phasePillActive : ''}`}>
               {phase === 'count-in' ? `${countInBeat}/4` : t('callResp.phase.countIn')}
             </span>

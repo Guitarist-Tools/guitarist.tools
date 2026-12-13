@@ -113,7 +113,7 @@ impl VideoRecordingManager {
     }
 
     pub fn finish_session(&self, session_id: &str) -> Result<RecordingSaveResult, String> {
-        let mut active = {
+        let active = {
             let mut guard = self
                 .sessions
                 .lock()
@@ -123,36 +123,40 @@ impl VideoRecordingManager {
                 .ok_or_else(|| format!("Recording session '{session_id}' is not active."))?
         };
 
-        active
-            .writer
+        let ActiveRecording {
+            part_path,
+            final_path,
+            writer,
+            bytes_written,
+        } = active;
+        let part_guard = crate::temp_file::TempFileGuard::new(part_path);
+        // Bind `writer` after `part_guard` so any early `?` closes the file handle before Drop removes `.part` (required on Windows).
+        let mut writer = writer;
+
+        writer
             .flush()
             .map_err(|e| format!("Failed to flush video recording: {e}"))?;
-        drop(active.writer);
+        drop(writer);
 
-        if active.bytes_written == 0 {
-            let _ = fs::remove_file(&active.part_path);
+        if bytes_written == 0 {
             return Err("No recording data was captured before stopping.".to_string());
         }
 
-        if active
-            .final_path
+        if final_path
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
         {
-            patch_wav_chunk_sizes(&active.part_path, active.bytes_written)?;
+            patch_wav_chunk_sizes(part_guard.path(), bytes_written)?;
         }
 
-        fs::rename(&active.part_path, &active.final_path).map_err(|e| {
-            format!(
-                "Failed to finalize recording {}: {e}",
-                active.final_path.display()
-            )
-        })?;
+        fs::rename(part_guard.path(), &final_path)
+            .map_err(|e| format!("Failed to finalize recording {}: {e}", final_path.display()))?;
+        part_guard.defuse();
 
         Ok(RecordingSaveResult {
-            saved_path: active.final_path.to_string_lossy().to_string(),
-            bytes_written: active.bytes_written,
+            saved_path: final_path.to_string_lossy().to_string(),
+            bytes_written,
         })
     }
 
@@ -245,7 +249,6 @@ pub fn resolve_unique_video_path(dir: &Path, filename: &str) -> PathBuf {
 
 fn patch_wav_chunk_sizes(part_path: &Path, total_bytes: u64) -> Result<(), String> {
     if total_bytes <= WAV_HEADER_LEN {
-        let _ = fs::remove_file(part_path);
         return Err("No audio samples were captured before stopping.".to_string());
     }
     let riff_size = u32::try_from(total_bytes - 8).unwrap_or(u32::MAX);
@@ -362,6 +365,40 @@ mod tests {
         assert_eq!(bytes.len(), 140);
         assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 132);
         assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), 96);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finish_session_deletes_part_file_when_rename_or_wav_header_fails() {
+        let dir = std::env::temp_dir().join(format!(
+            "guitarist-tools-rec-fail-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let mgr = VideoRecordingManager::new();
+
+        // Case 1: fs::rename fails because a non-empty directory sits at target_path
+        let s1 = mgr.begin_session(&dir, "blocked.mp4").expect("begin s1");
+        mgr.append_chunk(&s1.session_id, b"video-data")
+            .expect("chunk");
+        let blocker = Path::new(&s1.target_path).join("blocker");
+        fs::create_dir_all(&blocker).expect("mkdir blocker");
+        fs::write(blocker.join("keep"), b"1").expect("write blocker");
+
+        let err = mgr.finish_session(&s1.session_id).unwrap_err();
+        assert!(err.contains("Failed to finalize recording"), "err={err}");
+        let part1 = build_part_path(Path::new(&s1.target_path));
+        assert!(!part1.exists(), "part file leaked at {}", part1.display());
+
+        // Case 2: WAV validation fails (< 44 bytes) -> .part file is cleaned up
+        let s2 = mgr.begin_session(&dir, "short.wav").expect("begin s2");
+        mgr.append_chunk(&s2.session_id, b"RIFF1234")
+            .expect("short chunk");
+        let wav_err = mgr.finish_session(&s2.session_id).unwrap_err();
+        assert!(wav_err.contains("No audio samples"), "err={wav_err}");
+        let part2 = build_part_path(Path::new(&s2.target_path));
+        assert!(!part2.exists(), "wav part leaked at {}", part2.display());
 
         let _ = fs::remove_dir_all(&dir);
     }

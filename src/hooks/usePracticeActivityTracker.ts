@@ -8,7 +8,8 @@ import {
   type PracticeCategoryKey,
   type PracticeSourceKind,
 } from '../domain/practiceActivity';
-import { usePractice } from '../state/store';
+import { PracticeInstrumentContext } from '../state/practiceContext';
+import { usePracticeActions } from '../state/store';
 
 export type ExerciseActivityIdentity = Pick<ExerciseDefinition, 'id' | 'trainer' | 'title'>;
 export const ExerciseIdentity = createContext<ExerciseActivityIdentity | undefined>(undefined);
@@ -159,8 +160,8 @@ export function usePracticeActivityTracker({
 }: PracticeActivityTrackerOptions): void {
   const definition = useContext(ExerciseIdentity);
   const spec = identifyExercise(originalSpec, definition);
-  const { data, upsertPracticeActivity } = usePractice();
-  const activeInstrument: InstrumentFamily = data.workspaceMode?.instrument ?? 'guitar';
+  const { upsertPracticeActivity } = usePracticeActions();
+  const activeInstrument = useContext(PracticeInstrumentContext);
 
   const stateRef = useRef<TrackerState>(createTrackerState());
   const specRef = useRef<PracticeActivitySpec | null>(spec);

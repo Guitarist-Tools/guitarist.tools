@@ -32,22 +32,22 @@ const AUDIO_FORMAT_LIST = ACCEPTED_AUDIO_EXTENSIONS.map((extension) => extension
 
 const MODE_OPTIONS: readonly {
   readonly value: SeparationMode;
-  readonly title: string;
+  readonly titleKey: TranslationKey;
   readonly detailKey: TranslationKey;
 }[] = [
   {
     value: 'ensemble',
-    title: 'Studio Ensemble',
+    titleKey: 'songs.modeEnsembleTitle',
     detailKey: 'songs.ensembleDetail',
   },
   {
     value: 'fast_6stem',
-    title: 'Fast 6-Stem',
+    titleKey: 'songs.modeFastTitle',
     detailKey: 'songs.fastDetail',
   },
   {
     value: 'ultra_roformer',
-    title: 'Ultra BS-RoFormer',
+    titleKey: 'songs.modeRoformerTitle',
     detailKey: 'songs.roformerDetail',
   },
 ];
@@ -148,7 +148,7 @@ export function TrackUploadDropzone({
             <>
               <span className={styles.dropTitle}>{selectedFile.name}</span>
               <span className={`${styles.dropSub} mono-tabular`}>
-                {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+                {t('songs.sizeMb', { mb: (selectedFile.size / (1024 * 1024)).toFixed(2) })}
               </span>
             </>
           ) : (
@@ -188,7 +188,7 @@ export function TrackUploadDropzone({
                     }
                   />
                   <span className={styles.modeCardCopy}>
-                    <strong>{option.title}</strong>
+                    <strong>{t(option.titleKey)}</strong>
                     <small>{t(option.detailKey)}</small>
                   </span>
                 </label>
@@ -210,8 +210,8 @@ export function TrackUploadDropzone({
                   })
                 }
               >
-                <option value="wav">WAV · 16-bit PCM</option>
-                <option value="mp3">MP3 · 320 kbps</option>
+                <option value="wav">{t('songs.formatWav')}</option>
+                <option value="mp3">{t('songs.formatMp3')}</option>
               </select>
             </div>
 

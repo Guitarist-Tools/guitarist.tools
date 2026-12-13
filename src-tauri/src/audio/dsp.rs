@@ -134,6 +134,37 @@ pub enum OnsetProfile {
     Bass,
 }
 
+/// Precomputed per-profile smoothing and HPF coefficients so per-sample onset detection runs
+/// without transcendental (`exp`) math on the real-time audio thread.
+#[derive(Clone, Copy)]
+struct ProfileCoeffs {
+    hf_atk: f32,
+    hf_rel: f32,
+    hf_slow_atk: f32,
+    hf_slow_rel: f32,
+    fb_atk: f32,
+    fb_rel: f32,
+    fb_slow_atk: f32,
+    fb_slow_rel: f32,
+    hp_alpha: f32,
+}
+
+impl ProfileCoeffs {
+    fn new(sr: f64, hf_cutoff_hz: f64, fb_rel_sec: f64) -> Self {
+        Self {
+            hf_atk: (-1.0 / (sr * 0.0008)).exp() as f32,
+            hf_rel: (-1.0 / (sr * 0.018)).exp() as f32,
+            hf_slow_atk: (-1.0 / (sr * 0.024)).exp() as f32,
+            hf_slow_rel: (-1.0 / (sr * 0.004)).exp() as f32,
+            fb_atk: (-1.0 / (sr * 0.0008)).exp() as f32,
+            fb_rel: (-1.0 / (sr * fb_rel_sec)).exp() as f32,
+            fb_slow_atk: (-1.0 / (sr * fb_rel_sec)).exp() as f32,
+            fb_slow_rel: (-1.0 / (sr * 0.004)).exp() as f32,
+            hp_alpha: (-f64::from(TAU) * hf_cutoff_hz / sr).exp() as f32,
+        }
+    }
+}
+
 /// Real-time, zero-allocation dual-band pick-attack onset detector tuned from 40 to 220 BPM.
 /// - Band 1 (2nd-order sample-rate-normalized high-pass): ~1.32 kHz for guitar pick attacks,
 ///   ~480 Hz for bass fingerstyle/pick transients.
@@ -141,6 +172,8 @@ pub enum OnsetProfile {
 ///   45 ms release for bass (eliminates 31–41 Hz B0/E1 fundamental cycle ripple).
 pub struct OnsetDetector {
     sample_rate: f64,
+    guitar_coeffs: ProfileCoeffs,
+    bass_coeffs: ProfileCoeffs,
     hp1_prev_x: f32,
     hp1_prev_y: f32,
     hp2_prev_x: f32,
@@ -152,9 +185,16 @@ pub struct OnsetDetector {
 }
 
 impl OnsetDetector {
-    pub const fn new(sample_rate: f64) -> Self {
+    pub fn new(sample_rate: f64) -> Self {
+        let sr = if sample_rate.is_finite() {
+            sample_rate.max(8000.0)
+        } else {
+            48_000.0
+        };
         Self {
-            sample_rate: sample_rate.max(8000.0),
+            sample_rate: sr,
+            guitar_coeffs: ProfileCoeffs::new(sr, 1320.0, 0.028),
+            bass_coeffs: ProfileCoeffs::new(sr, 480.0, 0.045),
             hp1_prev_x: 0.0,
             hp1_prev_y: 0.0,
             hp2_prev_x: 0.0,
@@ -181,51 +221,40 @@ impl OnsetDetector {
         min_debounce_sec: f64,
         profile: OnsetProfile,
     ) -> Option<f32> {
-        let sr = self.sample_rate;
-        let (hf_cutoff_hz, fb_rel_sec) = match profile {
-            OnsetProfile::Guitar => (1320.0_f64, 0.028_f64),
-            OnsetProfile::Bass => (480.0_f64, 0.045_f64),
+        let c = match profile {
+            OnsetProfile::Guitar => &self.guitar_coeffs,
+            OnsetProfile::Bass => &self.bass_coeffs,
         };
-        let hf_atk = (-1.0 / (sr * 0.0008)).exp() as f32;
-        let hf_rel = (-1.0 / (sr * 0.018)).exp() as f32;
-        let hf_slow_atk = (-1.0 / (sr * 0.024)).exp() as f32;
-        let hf_slow_rel = (-1.0 / (sr * 0.004)).exp() as f32;
 
-        let fb_atk = (-1.0 / (sr * 0.0008)).exp() as f32;
-        let fb_rel = (-1.0 / (sr * fb_rel_sec)).exp() as f32;
-        let fb_slow_atk = (-1.0 / (sr * fb_rel_sec)).exp() as f32;
-        let fb_slow_rel = (-1.0 / (sr * 0.004)).exp() as f32;
-
-        let debounce_samples = (min_debounce_sec * sr).round() as i64;
+        let debounce_samples = (min_debounce_sec * self.sample_rate).round() as i64;
         let idx = self.sample_counter.cast_signed();
         self.sample_counter += 1;
         let is_debounced = idx - self.last_attack_sample >= debounce_samples;
 
-        let hp_alpha = (-f64::from(TAU) * hf_cutoff_hz / sr).exp() as f32;
-        let hp1 = hp_alpha * (self.hp1_prev_y + x - self.hp1_prev_x);
+        let hp1 = c.hp_alpha * (self.hp1_prev_y + x - self.hp1_prev_x);
         self.hp1_prev_x = x;
         self.hp1_prev_y = hp1;
 
-        let hp2 = hp_alpha * (self.hp2_prev_y + hp1 - self.hp2_prev_x);
+        let hp2 = c.hp_alpha * (self.hp2_prev_y + hp1 - self.hp2_prev_x);
         self.hp2_prev_x = hp1;
         self.hp2_prev_y = hp2;
 
         self.hf_band.update(
             hp2.abs() * 1.6,
-            hf_atk,
-            hf_rel,
-            hf_slow_atk,
-            hf_slow_rel,
+            c.hf_atk,
+            c.hf_rel,
+            c.hf_slow_atk,
+            c.hf_slow_rel,
             0.62,
             threshold,
             is_debounced,
         );
         self.fb_band.update(
             x.abs(),
-            fb_atk,
-            fb_rel,
-            fb_slow_atk,
-            fb_slow_rel,
+            c.fb_atk,
+            c.fb_rel,
+            c.fb_slow_atk,
+            c.fb_slow_rel,
             0.60,
             threshold,
             is_debounced,
@@ -697,5 +726,127 @@ mod tests {
         assert!((frame[1] - (-0.75)).abs() < 1e-6);
         assert!((frame[2] - 0.0).abs() < 1e-6);
         assert!((frame[3] - 0.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn cached_onset_coefficients_match_analytical_formulas_bit_identically() {
+        struct AnalyticalState {
+            hp: (f32, f32, f32, f32),
+            hf_env: BandEnvelope,
+            fb_env: BandEnvelope,
+            counter: u64,
+            last_attack: i64,
+        }
+
+        fn analytical_step(
+            sr: f64,
+            profile: OnsetProfile,
+            x: f32,
+            threshold: f32,
+            min_debounce_sec: f64,
+            st: &mut AnalyticalState,
+        ) -> Option<f32> {
+            let (hf_cutoff_hz, fb_rel_sec) = match profile {
+                OnsetProfile::Guitar => (1320.0_f64, 0.028_f64),
+                OnsetProfile::Bass => (480.0_f64, 0.045_f64),
+            };
+            let hf_atk = (-1.0 / (sr * 0.0008)).exp() as f32;
+            let hf_rel = (-1.0 / (sr * 0.018)).exp() as f32;
+            let hf_slow_atk = (-1.0 / (sr * 0.024)).exp() as f32;
+            let hf_slow_rel = (-1.0 / (sr * 0.004)).exp() as f32;
+            let fb_atk = (-1.0 / (sr * 0.0008)).exp() as f32;
+            let fb_rel = (-1.0 / (sr * fb_rel_sec)).exp() as f32;
+            let fb_slow_atk = (-1.0 / (sr * fb_rel_sec)).exp() as f32;
+            let fb_slow_rel = (-1.0 / (sr * 0.004)).exp() as f32;
+            let hp_alpha = (-f64::from(TAU) * hf_cutoff_hz / sr).exp() as f32;
+
+            let debounce_samples = (min_debounce_sec * sr).round() as i64;
+            let idx = st.counter.cast_signed();
+            st.counter += 1;
+            let is_debounced = idx - st.last_attack >= debounce_samples;
+
+            let hp1 = hp_alpha * (st.hp.1 + x - st.hp.0);
+            st.hp.0 = x;
+            st.hp.1 = hp1;
+            let hp2 = hp_alpha * (st.hp.3 + hp1 - st.hp.2);
+            st.hp.2 = hp1;
+            st.hp.3 = hp2;
+
+            st.hf_env.update(
+                hp2.abs() * 1.6,
+                hf_atk,
+                hf_rel,
+                hf_slow_atk,
+                hf_slow_rel,
+                0.62,
+                threshold,
+                is_debounced,
+            );
+            st.fb_env.update(
+                x.abs(),
+                fb_atk,
+                fb_rel,
+                fb_slow_atk,
+                fb_slow_rel,
+                0.60,
+                threshold,
+                is_debounced,
+            );
+
+            let hf_hit = st.hf_env.is_onset(threshold, 1.38, 1.50);
+            let fb_hit = st.fb_env.is_onset(threshold, 1.38, 1.55);
+            if (hf_hit || fb_hit) && is_debounced {
+                st.last_attack = idx;
+                let env = st.fb_env.fast.max(st.hf_env.fast);
+                st.hf_env.disarm();
+                st.fb_env.disarm();
+                Some((env / (threshold * 3.0).max(0.05)).min(1.0))
+            } else {
+                None
+            }
+        }
+
+        for sr in [44_100.0_f64, 48_000.0, 96_000.0] {
+            for profile in [OnsetProfile::Guitar, OnsetProfile::Bass] {
+                let mut det = OnsetDetector::new(sr);
+                let mut st = AnalyticalState {
+                    hp: (0.0_f32, 0.0, 0.0, 0.0),
+                    hf_env: BandEnvelope::new(),
+                    fb_env: BandEnvelope::new(),
+                    counter: 0,
+                    last_attack: -1_000_000,
+                };
+
+                let total = (sr * 0.4) as usize;
+                let mut onset_count = 0usize;
+                for i in 0..total {
+                    let t = i as f64 / sr;
+                    let mut x = 0.0_f32;
+                    for &strike in &[0.05_f64, 0.22] {
+                        if t >= strike {
+                            let dt = (t - strike) as f32;
+                            x += 0.22 * (TAU * 82.4 * dt).sin() * (-dt * 8.0).exp()
+                                + 0.14 * (TAU * 1850.0 * dt).sin() * (-dt * 120.0).exp();
+                        }
+                    }
+                    let got = det.process_sample_with_profile(x, 0.015, 0.05, profile);
+                    let expected = analytical_step(sr, profile, x, 0.015, 0.05, &mut st);
+                    assert_eq!(got.map(f32::to_bits), expected.map(f32::to_bits));
+                    if got.is_some() {
+                        onset_count += 1;
+                    }
+                    let (g_fast, g_slow, g_armed) = det.telemetry();
+                    let (e_fast, e_slow, e_armed) = (
+                        st.fb_env.fast.max(st.hf_env.fast),
+                        st.fb_env.slow.max(st.hf_env.slow),
+                        st.fb_env.armed || st.hf_env.armed,
+                    );
+                    assert_eq!(g_fast.to_bits(), e_fast.to_bits());
+                    assert_eq!(g_slow.to_bits(), e_slow.to_bits());
+                    assert_eq!(g_armed, e_armed);
+                }
+                assert!(onset_count >= 2, "expected onsets at sr={sr} {profile:?}");
+            }
+        }
     }
 }

@@ -117,9 +117,9 @@
 
   @media (max-width: 900px) {
     .host {
-      inset-block-end: calc(var(--nav-mobile-height) + env(safe-area-inset-bottom, 0px) + var(--space-3));
-      inset-inline: max(var(--space-3), env(safe-area-inset-left, 0px))
-        max(var(--space-3), env(safe-area-inset-right, 0px));
+      inset-block-end: calc(var(--nav-mobile-height) + var(--safe-bottom) + var(--space-3));
+      inset-inline: max(var(--space-3), var(--safe-left))
+        max(var(--space-3), var(--safe-right));
       align-items: stretch;
       max-inline-size: none;
     }
@@ -127,9 +127,9 @@
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .host {
-      inset-block-end: max(var(--space-3), env(safe-area-inset-bottom, 0px));
+      inset-block-end: max(var(--space-3), var(--safe-bottom));
       inset-inline-start: auto;
-      inset-inline-end: max(var(--space-3), env(safe-area-inset-right, 0px));
+      inset-inline-end: max(var(--space-3), var(--safe-right));
       align-items: flex-end;
       max-inline-size: min(24rem, calc(100vw - 5rem));
     }

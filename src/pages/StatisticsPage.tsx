@@ -38,6 +38,7 @@ import {
 } from '../domain/statisticsAnalytics';
 import { exerciseTab, type Trainer } from '../domain/exerciseLibrary';
 import { filterWorkoutsByInstrument } from '../domain/todayWorkout';
+import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { useI18n } from '../i18n/useI18n';
 import { usePractice } from '../state/store';
 import { useWorkspaceMode } from '../state/useWorkspaceMode';
@@ -92,6 +93,7 @@ function ClassicStatisticsPage() {
   const { data, setActiveTodayWorkout, upsertPracticeActivity, deletePracticeActivity } = usePractice();
   const mode = useWorkspaceMode();
   const isPhone = useIsPhone();
+  const { isTrackExtractionAvailable } = getRuntimeCapabilities();
   const navigate = useNavigate();
   const tabButtonRefs = useRef<Partial<Record<DashboardTabId, HTMLButtonElement | null>>>({});
 
@@ -819,9 +821,15 @@ function ClassicStatisticsPage() {
                     <Button variant="secondary" icon="library_music" onClick={() => navigate('/tabs')}>
                       {t('nav.tabs')}
                     </Button>
-                    <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
-                      {t('nav.songs')}
-                    </Button>
+                    {isTrackExtractionAvailable ? (
+                      <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
+                        {t('nav.songs')}
+                      </Button>
+                    ) : (
+                      <Button variant="secondary" icon="grid_on" onClick={() => navigate('/chords')}>
+                        {t('nav.chords')}
+                      </Button>
+                    )}
                   </div>
                 </Card>
               ) : (
@@ -889,9 +897,15 @@ function ClassicStatisticsPage() {
                       <Button variant="secondary" icon="library_music" onClick={() => navigate('/tabs')}>
                         {t('nav.tabs')}
                       </Button>
-                      <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
-                        {t('nav.songs')}
-                      </Button>
+                      {isTrackExtractionAvailable ? (
+                        <Button variant="secondary" icon="graphic_eq" onClick={() => navigate('/track-extraction')}>
+                          {t('nav.songs')}
+                        </Button>
+                      ) : (
+                        <Button variant="secondary" icon="grid_on" onClick={() => navigate('/chords')}>
+                          {t('nav.chords')}
+                        </Button>
+                      )}
                     </div>
                   </>
                 ) : (

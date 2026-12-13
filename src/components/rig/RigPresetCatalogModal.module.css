@@ -2,7 +2,7 @@
   .catalogDialog {
     block-size: min(
       44rem,
-      calc(86dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+      calc(86dvb - var(--safe-top) - var(--safe-bottom))
     );
   }
 
@@ -117,12 +117,12 @@
   .filterChipActive {
     border-color: var(--accent-primary);
     background: var(--accent-soft);
-    color: var(--accent-primary);
+    color: var(--text-primary);
   }
 
   .filterCount {
     font-size: 0.68rem;
-    opacity: 0.8;
+    opacity: 1;
   }
 
   .resultsViewport {
@@ -320,7 +320,7 @@
     .catalogDialog {
       block-size: min(
         44rem,
-        calc(90dvb - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))
+        calc(90dvb - var(--safe-top) - var(--safe-bottom))
       );
     }
 

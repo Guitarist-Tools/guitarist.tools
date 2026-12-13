@@ -119,6 +119,7 @@ export class TunerEngine {
   private dspConfig: AudioInputDspConfig = deriveAudioInputConfig('guitar');
   private fluxDetector: SpectralFluxOnsetDetector | null = null;
   private rafId: number | null = null;
+  private cleanupLoop: (() => void) | null = null;
   private activeLeases = 0;
   private connectEpoch = 0;
 
@@ -136,9 +137,9 @@ export class TunerEngine {
         for (const analyser of this.analysers) {
           analyser.fftSize = neededFft;
         }
-        if (this.rafId !== null) {
-          window.cancelAnimationFrame(this.rafId);
-          this.rafId = null;
+        if (this.cleanupLoop !== null || this.rafId !== null) {
+          this.cleanupLoop?.();
+          this.cleanupLoop = null;
           this.startLoop(this.activeCtx);
         }
       }
@@ -326,6 +327,8 @@ export class TunerEngine {
   }
 
   private startLoop(ctx: AudioContext): void {
+    this.cleanupLoop?.();
+    this.cleanupLoop = null;
     if (this.analysers.length === 0) return;
     const fftSize = this.activeFftSize;
     const channelBuffers = this.analysers.map(() => new Float32Array(fftSize));
@@ -340,9 +343,16 @@ export class TunerEngine {
     this.fluxDetector = fluxDetector;
     let lastLevelEmitMs = 0;
 
-    const tick = () => {
+    const scheduleTick = () => {
+      if (this.rafId !== null || this.analysers.length === 0) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       this.rafId = window.requestAnimationFrame(tick);
+    };
+
+    const tick = () => {
+      this.rafId = null;
       if (this.analysers.length === 0) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       for (let ch = 0; ch < this.analysers.length; ch++) {
         this.analysers[ch]!.getFloatTimeDomainData(channelBuffers[ch]!);
       }
@@ -406,11 +416,38 @@ export class TunerEngine {
         if (levelChanged) lastLevelEmitMs = nowMs;
         this.update({ pitch, inputLevel: normalizedLevel });
       }
+      scheduleTick();
     };
-    tick();
+
+    const hasDoc = typeof document !== 'undefined' && typeof document.addEventListener === 'function';
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (this.rafId !== null) {
+          window.cancelAnimationFrame(this.rafId);
+          this.rafId = null;
+        }
+      } else {
+        scheduleTick();
+      }
+    };
+    if (hasDoc) {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    this.cleanupLoop = () => {
+      if (hasDoc) {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+      if (this.rafId !== null) {
+        window.cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    };
+    scheduleTick();
   }
 
   private teardown(): void {
+    this.cleanupLoop?.();
+    this.cleanupLoop = null;
     if (this.rafId !== null) {
       window.cancelAnimationFrame(this.rafId);
       this.rafId = null;

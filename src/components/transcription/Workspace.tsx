@@ -72,7 +72,7 @@ function Anchors({passage, times, position, update}: {
       </label>
       <NumericField key={bar} label={t('transcription.start')} min={min+0.001} max={max-0.001}
         value={times[bar]!} change={set}/>
-      <Button size="sm" icon="add_location_alt" disabled={position <= min || position >= max}
+      <Button size="sm" icon="bookmark_add" disabled={position <= min || position >= max}
         onClick={() => set(position)}>{t('transcription.pin')}</Button>
       {anchors[bar] !== undefined && <Button size="sm" onClick={() => {
         const next = {...anchors};

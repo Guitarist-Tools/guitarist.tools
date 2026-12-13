@@ -40,6 +40,7 @@ import {
   type T3kUser,
 } from '../../audio/tone3000Client';
 import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { showAppToast } from '../ui/AppToast';
 import { Badge, Button, ModalDialog, SegmentedControl } from '../ui/Primitives';
 import {
@@ -63,32 +64,32 @@ interface Tone3000ModalProps {
   onClose: () => void;
 }
 
-const TABS: ReadonlyArray<{ id: T3kTabId; label: string; icon: string }> = [
-  { id: 'search', label: 'Search', icon: 'search' },
-  { id: 'trending', label: 'Trending', icon: 'trending_up' },
-  { id: 'latest', label: 'Latest', icon: 'schedule' },
-  { id: 'favorites', label: 'Favorites', icon: 'star' },
-  { id: 'downloaded', label: 'History', icon: 'history' },
+const TABS: ReadonlyArray<{ id: T3kTabId; labelKey: TranslationKey; icon: string }> = [
+  { id: 'search', labelKey: 'tone3k.tabSearch', icon: 'search' },
+  { id: 'trending', labelKey: 'tone3k.tabTrending', icon: 'trending_up' },
+  { id: 'latest', labelKey: 'tone3k.tabLatest', icon: 'schedule' },
+  { id: 'favorites', labelKey: 'tone3k.tabFavorites', icon: 'star' },
+  { id: 'downloaded', labelKey: 'tone3k.tabHistory', icon: 'history' },
 ];
 
-const GEARS: ReadonlyArray<{ id: T3kGearFilter; label: string }> = [
-  { id: 'all', label: 'All Gear' },
-  { id: 'amp', label: 'Amp' },
-  { id: 'amp-cab', label: 'Amp+Cab' },
-  { id: 'pedal', label: 'Pedal' },
-  { id: 'outboard', label: 'Outboard' },
+const GEARS: ReadonlyArray<{ id: T3kGearFilter; labelKey: TranslationKey }> = [
+  { id: 'all', labelKey: 'tone3k.gearAll' },
+  { id: 'amp', labelKey: 'tone3k.gearAmp' },
+  { id: 'amp-cab', labelKey: 'tone3k.gearAmpCab' },
+  { id: 'pedal', labelKey: 'tone3k.gearPedal' },
+  { id: 'outboard', labelKey: 'tone3k.gearOutboard' },
 ];
 
-const SORTS: ReadonlyArray<{ id: T3kSortOption; label: string }> = [
-  { id: 'trending', label: 'Sort: Trending' },
-  { id: 'best-match', label: 'Sort: Best Match' },
-  { id: 'downloads-all-time', label: 'Sort: Downloads' },
-  { id: 'newest', label: 'Sort: Newest' },
+const SORTS: ReadonlyArray<{ id: T3kSortOption; labelKey: TranslationKey }> = [
+  { id: 'trending', labelKey: 'tone3k.sortTrending' },
+  { id: 'best-match', labelKey: 'tone3k.sortBestMatch' },
+  { id: 'downloads-all-time', labelKey: 'tone3k.sortDownloads' },
+  { id: 'newest', labelKey: 'tone3k.sortNewest' },
 ];
 
-const FORMAT_OPTIONS: ReadonlyArray<{ value: T3kFormatFilter; label: string }> = [
+const FORMAT_OPTIONS: ReadonlyArray<{ value: T3kFormatFilter; labelKey?: TranslationKey; label?: string }> = [
   { value: 'nam', label: 'NAM' },
-  { value: 'ir', label: 'Cab IR' },
+  { value: 'ir', labelKey: 'tone3k.formatIr' },
 ];
 
 interface AuditionNamSlot {
@@ -776,7 +777,7 @@ export function Tone3000Modal({
   return (
     <ModalDialog
       open={open}
-      title="TONE3000 Library"
+      title={t('tone3k.modalTitle')}
       size="xl"
       scrollMode="inner"
       dialogClassName={styles.t3kDialog}
@@ -802,21 +803,21 @@ export function Tone3000Modal({
         ) : (
           <>
             <div className={styles.headerBar}>
-              <div className={styles.tablist} role="tablist" aria-label="TONE3000 views">
-                {TABS.map((t, idx) => (
+              <div className={styles.tablist} role="tablist" aria-label={t('tone3k.viewsAria')}>
+                {TABS.map((tabItem, idx) => (
                   <button
-                    key={t.id}
+                    key={tabItem.id}
                     ref={(el) => {
                       tabButtonRefs.current[idx] = el;
                     }}
-                    id={`t3k-tab-${t.id}`}
+                    id={`t3k-tab-${tabItem.id}`}
                     type="button"
                     role="tab"
-                    aria-selected={tab === t.id}
+                    aria-selected={tab === tabItem.id}
                     aria-controls="t3k-tabpanel"
-                    tabIndex={tab === t.id ? 0 : -1}
+                    tabIndex={tab === tabItem.id ? 0 : -1}
                     className={styles.tabBtn}
-                    onClick={() => selectTab(t.id)}
+                    onClick={() => selectTab(tabItem.id)}
                     onKeyDown={(e) => {
                       let nextIdx: number | null = null;
                       if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length;
@@ -832,15 +833,15 @@ export function Tone3000Modal({
                     }}
                   >
                     <span className={`material-symbols-outlined ${styles.tabIcon}`} aria-hidden="true">
-                      {t.icon}
+                      {tabItem.icon}
                     </span>
-                    <span>{t.label}</span>
+                    <span>{t(tabItem.labelKey)}</span>
                   </button>
                 ))}
               </div>
 
               <div className={styles.accountRow}>
-                <span className={styles.userPill} title={`Signed in as @${user.username}`}>
+                <span className={styles.userPill} title={t('tone3k.signedInTitle', { username: user.username })}>
                   <span className="material-symbols-outlined" aria-hidden="true">
                     account_circle
                   </span>
@@ -853,7 +854,7 @@ export function Tone3000Modal({
                     icon="open_in_new"
                     onClick={() => void handleSelectInBrowser()}
                   >
-                    Pick in Browser
+                    {t('tone3k.pickInBrowser')}
                   </Button>
                 )}
                 <Button
@@ -863,15 +864,15 @@ export function Tone3000Modal({
                   disabled={busyModelId !== null}
                   onClick={() => void handleSignOut()}
                 >
-                  Sign Out
+                  {t('tone3k.signOut')}
                 </Button>
                 <Button
                   variant={showSettings ? 'secondary' : 'ghost'}
                   size="sm"
                   icon="settings"
-                  aria-label="TONE3000 OAuth settings"
+                  aria-label={t('tone3k.oauthAria')}
                   aria-expanded={showSettings}
-                  title="OAuth & API settings"
+                  title={t('tone3k.oauthTitle')}
                   onClick={() => setShowSettings((v) => !v)}
                 />
               </div>
@@ -905,7 +906,7 @@ export function Tone3000Modal({
                   </span>
                   <div className={styles.auditionTextCol}>
                     <span className={styles.auditionTitle}>
-                      Auditioning Live: {auditionLabels.join(' + ')}
+                      {t('tone3k.auditioningLive', { labels: auditionLabels.join(' + ') })}
                     </span>
                     <span className={styles.auditionHint}>
                       {engineStatus?.state === 'error' && engineStatus.message
@@ -922,10 +923,10 @@ export function Tone3000Modal({
                         size="sm"
                         icon="graphic_eq"
                         disabled={busyModelId !== null}
-                        aria-label="Play bass groove preview"
+                        aria-label={t('tone3k.playBassAria')}
                         onClick={() => auditionControls.play('bass', boardRef.current)}
                       >
-                        Play Bass
+                        {t('tone3k.playBassBtn')}
                       </Button>
                     ) : (
                       <>
@@ -934,20 +935,20 @@ export function Tone3000Modal({
                           size="sm"
                           icon="music_note"
                           disabled={busyModelId !== null}
-                          aria-label="Play clean chord preview"
+                          aria-label={t('tone3k.playChordAria')}
                           onClick={() => auditionControls.play('chord', boardRef.current)}
                         >
-                          Chord
+                          {t('tone3k.chordBtn')}
                         </Button>
                         <Button
                           variant="secondary"
                           size="sm"
                           icon="electric_bolt"
                           disabled={busyModelId !== null}
-                          aria-label="Play riff preview"
+                          aria-label={t('tone3k.playRiffAria')}
                           onClick={() => auditionControls.play('riff', boardRef.current)}
                         >
-                          Riff
+                          {t('tone3k.riffBtn')}
                         </Button>
                       </>
                     ))}
@@ -958,7 +959,7 @@ export function Tone3000Modal({
                     disabled={busyModelId !== null}
                     onClick={() => void handleSaveActiveAudition()}
                   >
-                    Save to Rig
+                    {t('tone3k.saveToRig')}
                   </Button>
                   <Button
                     variant="secondary"
@@ -967,7 +968,7 @@ export function Tone3000Modal({
                     disabled={busyModelId !== null}
                     onClick={() => handleRevertAudition(false)}
                   >
-                    Revert
+                    {t('tone3k.revert')}
                   </Button>
                 </div>
               </div>
@@ -980,7 +981,7 @@ export function Tone3000Modal({
               className={styles.tabPanel}
             >
               {(tab === 'search' || tab === 'favorites' || tab === 'downloaded') && (
-                <search className={styles.filterBar} aria-label="Filter TONE3000 library">
+                <search className={styles.filterBar} aria-label={t('tone3k.filterBarAria')}>
                   <form
                     className={styles.searchRow}
                     onSubmit={(e) => {
@@ -999,13 +1000,13 @@ export function Tone3000Modal({
                       <input
                         ref={searchInputRef}
                         type="search"
-                        aria-label={tab === 'search' ? 'Search TONE3000' : 'Filter library'}
+                        aria-label={t(tab === 'search' ? 'tone3k.searchT3kAria' : 'tone3k.filterLibAria')}
                         placeholder={
                           tab === 'search'
-                            ? 'Search amps, pedals, artists, or tags…'
+                            ? t('tone3k.searchInputPlaceholder')
                             : tab === 'favorites'
                               ? t('ui.filterFavorites')
-                              : 'Filter download history…'
+                              : t('tone3k.filterHistoryPlaceholder')
                         }
                         autoCorrect="off"
                         autoCapitalize="none"
@@ -1019,7 +1020,7 @@ export function Tone3000Modal({
                         <button
                           type="button"
                           className={styles.clearSearchBtn}
-                          aria-label="Clear search query"
+                          aria-label={t('tone3k.clearSearchAria')}
                           onClick={() => {
                             setQuery('');
                             setPage(1);
@@ -1035,15 +1036,18 @@ export function Tone3000Modal({
                     </div>
 
                     <Button type="submit" variant="primary" size="sm" icon="search">
-                      {tab === 'search' ? 'Search' : 'Filter'}
+                      {t(tab === 'search' ? 'tone3k.tabSearch' : 'tone3k.filterBtn')}
                     </Button>
 
                     {tab === 'search' && (
                       <>
                         <SegmentedControl<T3kFormatFilter>
-                          ariaLabel="Format"
+                          ariaLabel={t('tone3k.formatAria')}
                           value={format}
-                          options={FORMAT_OPTIONS}
+                          options={FORMAT_OPTIONS.map((opt) => ({
+                            value: opt.value,
+                            label: opt.labelKey ? t(opt.labelKey) : (opt.label ?? ''),
+                          }))}
                           onChange={(nextFmt) => {
                             setFormat(nextFmt);
                             setPage(1);
@@ -1052,7 +1056,7 @@ export function Tone3000Modal({
                         />
 
                         <select
-                          aria-label="Sort tones"
+                          aria-label={t('tone3k.sortAria')}
                           className={styles.sortSelect}
                           value={sort}
                           onChange={(e) => {
@@ -1064,7 +1068,7 @@ export function Tone3000Modal({
                         >
                           {SORTS.map((s) => (
                             <option key={s.id} value={s.id}>
-                              {s.label}
+                              {t(s.labelKey)}
                             </option>
                           ))}
                         </select>
@@ -1074,7 +1078,7 @@ export function Tone3000Modal({
 
                   {tab === 'search' && format === 'nam' && (
                     <div className={styles.secondaryFilterRow}>
-                      <div className={styles.chipGroup} role="group" aria-label="Gear type">
+                      <div className={styles.chipGroup} role="group" aria-label={t('tone3k.gearTypeAria')}>
                         {GEARS.map((g) => (
                           <button
                             key={g.id}
@@ -1087,7 +1091,7 @@ export function Tone3000Modal({
                               void runFeed({ nextGear: g.id, nextPage: 1 });
                             }}
                           >
-                            {g.label}
+                            {t(g.labelKey)}
                           </button>
                         ))}
                       </div>
@@ -1108,12 +1112,12 @@ export function Tone3000Modal({
                           <span className="material-symbols-outlined" aria-hidden="true">
                             {a2Only ? 'check_circle' : 'radio_button_unchecked'}
                           </span>
-                          <span>NAM A2 Only</span>
+                          <span>{t('tone3k.a2Only')}</span>
                         </button>
 
                         {hasActiveFilters && (
                           <Button variant="ghost" size="sm" icon="restart_alt" onClick={handleResetFilters}>
-                            Reset
+                            {t('common.reset')}
                           </Button>
                         )}
                       </div>
@@ -1132,7 +1136,7 @@ export function Tone3000Modal({
                   </span>
                   <div className={styles.errorActions}>
                     <Button variant="secondary" size="sm" icon="refresh" onClick={() => void runFeed()}>
-                      Retry
+                      {t('common.retry')}
                     </Button>
                     <Button
                       variant="ghost"
@@ -1140,7 +1144,7 @@ export function Tone3000Modal({
                       icon="open_in_new"
                       onClick={() => void handleSelectInBrowser()}
                     >
-                      Browse in Browser
+                      {t('tone3k.browseInBrowser')}
                     </Button>
                   </div>
                 </div>
@@ -1151,14 +1155,15 @@ export function Tone3000Modal({
                   <div className={styles.paneSubHeader}>
                     <span className={styles.paneLabel}>
                       {tab === 'search'
-                        ? format === 'ir'
-                          ? 'Cabinet IRs'
-                          : 'NAM Captures'
-                        : TABS.find((item) => item.id === tab)?.label}
+                        ? t(format === 'ir' ? 'tone3k.cabinetIrs' : 'tone3k.namCaptures')
+                        : (() => {
+                            const found = TABS.find((item) => item.id === tab);
+                            return found ? t(found.labelKey) : undefined;
+                          })()}
                     </span>
                     {!loadingFeed && total > 0 && (
                       <span className={`${styles.paneCount} mono-tabular`}>
-                        {formatCompactCount(total)} results
+                        {t('tone3k.resultsCount', { count: formatCompactCount(total) })}
                       </span>
                     )}
                   </div>
@@ -1177,7 +1182,7 @@ export function Tone3000Modal({
                       <div className={styles.emptyActions}>
                         {hasActiveFilters && (
                           <Button variant="secondary" size="sm" icon="restart_alt" onClick={handleResetFilters}>
-                            Clear Filters
+                            {t('tone3k.clearFilters')}
                           </Button>
                         )}
                         <Button
@@ -1186,12 +1191,12 @@ export function Tone3000Modal({
                           icon="open_in_new"
                           onClick={() => void handleSelectInBrowser()}
                         >
-                          Pick in Browser
+                          {t('tone3k.pickInBrowser')}
                         </Button>
                       </div>
                     </div>
                   ) : (
-                    <ul className={styles.scrollList} aria-label="TONE3000 results">
+                    <ul className={styles.scrollList} aria-label={t('tone3k.resultsAria')}>
                       {tones.map((tone, idx) => {
                         const isSelected = selectedToneId === tone.id;
                         return (
@@ -1255,10 +1260,10 @@ export function Tone3000Modal({
                         disabled={page <= 1 || loadingFeed}
                         onClick={() => void runFeed({ nextPage: Math.max(1, page - 1) })}
                       >
-                        Prev
+                        {t('tone3k.prev')}
                       </Button>
                       <span className="mono-tabular">
-                        Page {page} / {totalPages}
+                        {t('tone3k.pageOf', { page, total: totalPages })}
                       </span>
                       <Button
                         variant="secondary"
@@ -1267,7 +1272,7 @@ export function Tone3000Modal({
                         disabled={page >= totalPages || loadingFeed}
                         onClick={() => void runFeed({ nextPage: page + 1 })}
                       >
-                        Next
+                        {t('common.next')}
                       </Button>
                     </div>
                   )}

@@ -7,11 +7,13 @@ use std::sync::Arc;
 use rig_core::metronome::MetronomeConfig;
 use rig_session::{
     PedalSlot, PluginSlot, RigPresetFile, Tone3000AssetRef, delete_user_preset_in,
-    is_preset_file_in_dir, list_user_presets, overwrite_user_preset_in, save_new_user_preset_in,
-    user_presets_dir,
+    is_preset_file_in_dir, list_user_presets_in, overwrite_user_preset_in, save_new_user_preset_in,
+    system_user_presets_dir,
 };
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{AppHandle, Manager, Runtime, State};
+
+use crate::storage::DesktopStorage;
 
 use super::chain::RigParams;
 use super::engine::{
@@ -107,7 +109,8 @@ pub async fn live_rig_list_drivers() -> Vec<LiveRigDriverOption> {
 }
 
 /// A user-saved preset file stored inside the shared `%LOCALAPPDATA%\guitarist-tools\presets\`
-/// folder so both the Tauri web app and standalone `rig` (egui / TUI) share the same library.
+/// folder on Desktop (shared with standalone `rig`) or Tauri's sandboxed `app_data_dir()/presets`
+/// on Android, iOS, and portable builds.
 #[derive(Debug, Clone, Serialize)]
 pub struct DesktopUserPresetEntry {
     pub path: String,
@@ -115,11 +118,48 @@ pub struct DesktopUserPresetEntry {
     pub preset: RigPresetFile,
 }
 
+fn resolve_user_presets_dir_with(
+    is_mobile: bool,
+    is_portable: bool,
+    app_data_dir: Option<PathBuf>,
+    storage_data_dir: PathBuf,
+    system_dir: Option<PathBuf>,
+) -> PathBuf {
+    if is_mobile || is_portable {
+        return app_data_dir.unwrap_or(storage_data_dir).join("presets");
+    }
+    system_dir.unwrap_or_else(|| app_data_dir.unwrap_or(storage_data_dir).join("presets"))
+}
+
+fn resolve_tauri_user_presets_dir<R: Runtime>(
+    app: &AppHandle<R>,
+    storage: &DesktopStorage,
+) -> PathBuf {
+    let is_mobile = cfg!(any(target_os = "ios", target_os = "android"));
+    let app_data_dir = app.path().app_data_dir().ok();
+    let system_dir = if is_mobile {
+        None
+    } else {
+        system_user_presets_dir()
+    };
+    resolve_user_presets_dir_with(
+        is_mobile,
+        storage.is_portable(),
+        app_data_dir,
+        storage.data_dir(),
+        system_dir,
+    )
+}
+
 #[tauri::command]
-pub async fn rig_list_user_presets() -> Result<Vec<DesktopUserPresetEntry>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn rig_list_user_presets<R: Runtime>(
+    app: AppHandle<R>,
+    storage: State<'_, Arc<DesktopStorage>>,
+) -> Result<Vec<DesktopUserPresetEntry>, String> {
+    let dir = resolve_tauri_user_presets_dir(&app, storage.inner());
+    tauri::async_runtime::spawn_blocking(move || {
         let mut entries = Vec::new();
-        for item in list_user_presets() {
+        for item in list_user_presets_in(&dir) {
             if let Ok(raw) = std::fs::read_to_string(&item.path)
                 && let Ok(preset) = serde_json::from_str::<RigPresetFile>(&raw)
             {
@@ -137,11 +177,13 @@ pub async fn rig_list_user_presets() -> Result<Vec<DesktopUserPresetEntry>, Stri
 }
 
 #[tauri::command]
-pub async fn rig_save_new_user_preset(
+pub async fn rig_save_new_user_preset<R: Runtime>(
+    app: AppHandle<R>,
+    storage: State<'_, Arc<DesktopStorage>>,
     preset: RigPresetFile,
 ) -> Result<DesktopUserPresetEntry, String> {
+    let dir = resolve_tauri_user_presets_dir(&app, storage.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = user_presets_dir();
         let saved_path = save_new_user_preset_in(&dir, &preset)?;
         Ok(DesktopUserPresetEntry {
             path: saved_path.to_string_lossy().into_owned(),
@@ -261,12 +303,14 @@ fn merge_overwritten_preset(
 }
 
 #[tauri::command]
-pub async fn rig_overwrite_user_preset(
+pub async fn rig_overwrite_user_preset<R: Runtime>(
+    app: AppHandle<R>,
+    storage: State<'_, Arc<DesktopStorage>>,
     path: String,
     preset: OverwriteRigPresetInput,
 ) -> Result<DesktopUserPresetEntry, String> {
+    let dir = resolve_tauri_user_presets_dir(&app, storage.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let dir = user_presets_dir();
         let target = PathBuf::from(&path);
         if !is_preset_file_in_dir(&target, &dir) {
             return Err(format!(
@@ -290,13 +334,15 @@ pub async fn rig_overwrite_user_preset(
 }
 
 #[tauri::command]
-pub async fn rig_delete_user_preset(path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let dir = user_presets_dir();
-        delete_user_preset_in(&dir, &PathBuf::from(path))
-    })
-    .await
-    .map_err(|e| format!("Failed to delete user preset: {e}"))?
+pub async fn rig_delete_user_preset<R: Runtime>(
+    app: AppHandle<R>,
+    storage: State<'_, Arc<DesktopStorage>>,
+    path: String,
+) -> Result<(), String> {
+    let dir = resolve_tauri_user_presets_dir(&app, storage.inner());
+    tauri::async_runtime::spawn_blocking(move || delete_user_preset_in(&dir, &PathBuf::from(path)))
+        .await
+        .map_err(|e| format!("Failed to delete user preset: {e}"))?
 }
 
 #[cfg(test)]
@@ -401,5 +447,55 @@ mod tests {
         let merged = merge_overwritten_preset(Some(existing), incoming);
         assert!(merged.model_path.is_none());
         assert!(merged.ir_path.is_none());
+    }
+
+    #[test]
+    fn resolve_user_presets_dir_anchors_mobile_and_portable_to_sandboxed_app_data_dir() {
+        let app_dir = PathBuf::from("/data/user/0/tools.guitarist.studio/files");
+        let storage_dir = PathBuf::from("/fallback/storage");
+        let system_dir = PathBuf::from("/home/user/.local/share/guitarist-tools/presets");
+
+        // Mobile (Android / iOS) must always use sandboxed app_data_dir/presets, never `.` or system_dir.
+        assert_eq!(
+            resolve_user_presets_dir_with(
+                true,
+                false,
+                Some(app_dir.clone()),
+                storage_dir.clone(),
+                Some(system_dir.clone()),
+            ),
+            app_dir.join("presets")
+        );
+        // When app_data_dir is unavailable, fall back to DesktopStorage::data_dir()/presets.
+        assert_eq!(
+            resolve_user_presets_dir_with(true, false, None, storage_dir.clone(), None),
+            storage_dir.join("presets")
+        );
+        // Portable mode keeps presets inside portable app_data_dir.
+        assert_eq!(
+            resolve_user_presets_dir_with(
+                false,
+                true,
+                Some(app_dir.clone()),
+                storage_dir.clone(),
+                Some(system_dir.clone()),
+            ),
+            app_dir.join("presets")
+        );
+        // Desktop non-portable uses shared system_dir when available, else app_data_dir/presets.
+        assert_eq!(
+            resolve_user_presets_dir_with(
+                false,
+                false,
+                Some(app_dir.clone()),
+                storage_dir.clone(),
+                Some(system_dir.clone()),
+            ),
+            system_dir
+        );
+        assert_eq!(
+            resolve_user_presets_dir_with(false, false, Some(app_dir.clone()), storage_dir, None),
+            app_dir.join("presets")
+        );
     }
 }

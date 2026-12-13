@@ -1,4 +1,5 @@
 import { memo, useRef, type ChangeEvent, type CSSProperties } from 'react';
+import { useI18n } from '../../i18n/useI18n';
 import { getStemVisualMeta } from '../../tracks/mobileMixPresets';
 import type { StemMetadata, TrackMixState } from '../../tracks/types';
 import styles from './MobileVerticalFader.module.css';
@@ -27,8 +28,11 @@ export const MobileVerticalFader = memo(function MobileVerticalFader({
   onToggleMute,
   onToggleSolo,
 }: MobileVerticalFaderProps) {
+  const { t } = useI18n();
   const channelRef = useRef<HTMLDivElement | null>(null);
   const meta = getStemVisualMeta(stem);
+  const stemLabel = meta.fullNameKey ? t(meta.fullNameKey) : stem.label;
+  const stemShortLabel = meta.shortLabelKey ? t(meta.shortLabelKey) : meta.shortLabel;
   const isDimmed = state.isMuted || isSilencedBySolo;
   const effectiveVolume = isDimmed ? 0 : state.volume;
   const pct = Math.round(state.volume * 100);
@@ -62,7 +66,7 @@ export const MobileVerticalFader = memo(function MobileVerticalFader({
       style={stripStyle}
     >
       <span className={`${styles.pctReadout} mono-tabular`} aria-hidden="true">
-        {state.isMuted ? 'MUTE' : `${pct}%`}
+        {state.isMuted ? t('songs.muteBadge') : `${pct}%`}
       </span>
 
       <div className={styles.faderTrackWrap}>
@@ -82,9 +86,11 @@ export const MobileVerticalFader = memo(function MobileVerticalFader({
           max={MAX_GAIN}
           step={0.01}
           value={state.volume}
-          aria-label={`${stem.label} volume`}
+          aria-label={t('songs.stemVolume', { stem: stemLabel })}
           aria-orientation="vertical"
-          aria-valuetext={state.isMuted ? 'Muted' : `${pct} percent`}
+          aria-valuetext={
+            state.isMuted ? t('songs.mutedState') : t('songs.percentValue', { pct })
+          }
           className={styles.verticalRange}
           onChange={handleVolumeChange}
         />
@@ -93,7 +99,11 @@ export const MobileVerticalFader = memo(function MobileVerticalFader({
       <button
         type="button"
         className={`${styles.muteIconBtn} ${state.isMuted ? styles.muteIconBtnMuted : ''}`}
-        aria-label={state.isMuted ? `Unmute ${stem.label}` : `Mute ${stem.label}`}
+        aria-label={
+          state.isMuted
+            ? t('songs.unmuteStem', { stem: stemLabel })
+            : t('songs.muteStem', { stem: stemLabel })
+        }
         aria-pressed={state.isMuted}
         onClick={onToggleMute}
       >
@@ -102,12 +112,16 @@ export const MobileVerticalFader = memo(function MobileVerticalFader({
         </span>
       </button>
 
-      <span className={styles.stemLabel}>{meta.shortLabel}</span>
+      <span className={styles.stemLabel}>{stemShortLabel}</span>
 
       <button
         type="button"
         className={`${styles.soloBtn} ${state.isSolo ? styles.soloBtnActive : ''}`}
-        aria-label={state.isSolo ? `Unsolo ${stem.label}` : `Solo ${stem.label}`}
+        aria-label={
+          state.isSolo
+            ? t('songs.unsoloStem', { stem: stemLabel })
+            : t('songs.soloStem', { stem: stemLabel })
+        }
         aria-pressed={state.isSolo}
         onClick={onToggleSolo}
       >

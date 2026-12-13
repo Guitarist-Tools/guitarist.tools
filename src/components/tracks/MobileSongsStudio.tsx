@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useLiveSongRig } from '../../audio/liveSongRigController';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
@@ -58,12 +58,55 @@ export function MobileSongsStudio({
     Boolean(previewJobs),
   );
   const [searchParams, setSearchParams] = useSearchParams();
+  const studioTabId = useId();
+  const songsTabRef = useRef<HTMLButtonElement | null>(null);
+  const recordingsTabRef = useRef<HTMLButtonElement | null>(null);
   const activeTab: 'songs' | 'recordings' =
     recordingEnabled && searchParams.get('view') === 'recordings' ? 'recordings' : 'songs';
+  const selectStudioTab = (next: 'songs' | 'recordings') => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('song');
+    if (next === 'recordings') {
+      nextParams.set('view', 'recordings');
+    } else {
+      nextParams.delete('view');
+      nextParams.delete('filter');
+      nextParams.delete('q');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+  const handleStudioTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const target = event.key;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(target)) return;
+    event.preventDefault();
+    const nextTab: 'songs' | 'recordings' =
+      target === 'Home'
+        ? 'songs'
+        : target === 'End'
+          ? 'recordings'
+          : activeTab === 'songs'
+            ? 'recordings'
+            : 'songs';
+    selectStudioTab(nextTab);
+    (nextTab === 'songs' ? songsTabRef : recordingsTabRef).current?.focus();
+  };
   const [recordings, setRecordings] = useState<RecordingTake[]>([]);
   const [syncStatus, setSyncStatus] = useState<DeviceSyncStatus | null>(null);
   const [jobs, setJobs] = useState<TrackJobRecord[]>(() => (previewJobs ? [...previewJobs] : []));
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(() => searchParams.get('song'));
+  const selectedJobId = searchParams.get('song');
+  const selectSongId = useCallback(
+    (jobId: string | null) => {
+      const nextParams = new URLSearchParams(searchParams);
+      if (jobId) {
+        nextParams.set('song', jobId);
+        nextParams.delete('view');
+      } else {
+        nextParams.delete('song');
+      }
+      setSearchParams(nextParams, { replace: true });
+    },
+    [searchParams, setSearchParams],
+  );
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
   const [rigPickerOpen, setRigPickerOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<TrackJobRecord | null>(null);
@@ -81,6 +124,14 @@ export function MobileSongsStudio({
   const apiBaseUrl = previewApiBaseUrl ?? syncStatus?.syncedTracksApiUrl ?? null;
   const selectedJob = jobs.find((j) => j.id === selectedJobId) ?? null;
   const takesBySongId = useMemo(() => countTakesBySongId(recordings), [recordings]);
+
+  useEffect(() => {
+    if (loading || !selectedJobId) return;
+    if (selectedJob && apiBaseUrl) return;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('song');
+    setSearchParams(nextParams, { replace: true });
+  }, [apiBaseUrl, loading, searchParams, selectedJob, selectedJobId, setSearchParams]);
 
   useEffect(() => {
     if (!recordingEnabled) return;
@@ -161,7 +212,7 @@ export function MobileSongsStudio({
     const target = pendingDelete;
     const meta = getTrackDisplayMetadata(target);
     setPendingDelete(null);
-    if (selectedJobId === target.id) setSelectedJobId(null);
+    if (selectedJobId === target.id) selectSongId(null);
     try {
       if (!previewJobs) {
         await deleteSyncedSong(target.id);
@@ -200,6 +251,17 @@ export function MobileSongsStudio({
     </ModalDialog>
   );
 
+  if (selectedJobId && loading && !selectedJob) {
+    return (
+      <div className={styles.page}>
+        <PageHeader title={t('nav.songs')} subtitle={t('songs.mobileSubtitle')} />
+        <p role="status" aria-busy="true" className={styles.emptyHint}>
+          {t('common.loading')}
+        </p>
+      </div>
+    );
+  }
+
   if (selectedJob && apiBaseUrl) {
     return (
       <>
@@ -207,9 +269,8 @@ export function MobileSongsStudio({
           key={selectedJob.id}
           apiBaseUrl={apiBaseUrl}
           job={selectedJob}
-          onBackToLibrary={() => setSelectedJobId(null)}
+          onBackToLibrary={() => selectSongId(null)}
           onOpenRecordings={(_songId, songTitle) => {
-            setSelectedJobId(null);
             const next = new URLSearchParams(searchParams);
             next.delete('song');
             next.set('view', 'recordings');
@@ -272,40 +333,50 @@ export function MobileSongsStudio({
       />
 
       {recordingEnabled && (
-        <div className={styles.segmentBar} role="tablist" aria-label="Songs or Recordings">
+        <div
+          className={styles.segmentBar}
+          role="tablist"
+          aria-label={t('songs.studioTabs')}
+          onKeyDown={handleStudioTabKeyDown}
+        >
           <button
+            ref={songsTabRef}
+            id={`${studioTabId}-tab-songs`}
             type="button"
             role="tab"
+            tabIndex={activeTab === 'songs' ? 0 : -1}
             aria-selected={activeTab === 'songs'}
+            aria-controls={`${studioTabId}-panel`}
             className={`${styles.segmentBtn} ${activeTab === 'songs' ? styles.segmentBtnActive : ''}`}
-            onClick={() => {
-              const next = new URLSearchParams(searchParams);
-              next.delete('view');
-              next.delete('filter');
-              next.delete('q');
-              setSearchParams(next, { replace: true });
-            }}
+            onClick={() => selectStudioTab('songs')}
           >
-            <span>Songs</span>
+            <span>{t('songs.title')}</span>
             <span className={`${styles.segmentCount} mono-tabular`}>{jobs.length}</span>
           </button>
           <button
+            ref={recordingsTabRef}
+            id={`${studioTabId}-tab-recordings`}
             type="button"
             role="tab"
+            tabIndex={activeTab === 'recordings' ? 0 : -1}
             aria-selected={activeTab === 'recordings'}
+            aria-controls={`${studioTabId}-panel`}
             className={`${styles.segmentBtn} ${activeTab === 'recordings' ? styles.segmentBtnActive : ''}`}
-            onClick={() => {
-              const next = new URLSearchParams(searchParams);
-              next.set('view', 'recordings');
-              setSearchParams(next, { replace: true });
-            }}
+            onClick={() => selectStudioTab('recordings')}
           >
-            <span>Recordings</span>
+            <span>{t('recordings.tabRecordings')}</span>
             <span className={`${styles.segmentCount} mono-tabular`}>{recordings.length}</span>
           </button>
         </div>
       )}
 
+      <div
+        id={`${studioTabId}-panel`}
+        role={recordingEnabled ? 'tabpanel' : undefined}
+        aria-labelledby={
+          recordingEnabled ? `${studioTabId}-tab-${activeTab}` : undefined
+        }
+      >
       {recordingEnabled && activeTab === 'recordings' ? (
         <MobileRecordingsLibrary
           apiBaseUrl={apiBaseUrl}
@@ -332,18 +403,27 @@ export function MobileSongsStudio({
         <div className={styles.songGrid} role="list">
           {jobs.map((job) => {
             const meta = getTrackDisplayMetadata(job);
-            const bpm = job.median_bpm ? `${Math.round(job.median_bpm)} BPM` : null;
+            const bpm = job.median_bpm
+              ? t('songs.bpmValue', { bpm: Math.round(job.median_bpm) })
+              : null;
             const dur = job.duration_seconds ? formatTrackTime(job.duration_seconds) : null;
             const takeCount = takesBySongId.get(job.id) ?? 0;
             const takeBadge =
-              takeCount > 0 ? `${takeCount} ${takeCount === 1 ? 'take' : 'takes'}` : null;
+              takeCount > 0
+                ? t(
+                    takeCount === 1
+                      ? 'recordings.takeSingularCount'
+                      : 'recordings.takePluralCount',
+                    { count: takeCount },
+                  )
+                : null;
             const detail = [meta.artist, bpm, dur, takeBadge].filter(Boolean).join(' · ');
             return (
               <div key={job.id} className={styles.songCard} role="listitem">
                 <button
                   type="button"
                   className={styles.songOpenBtn}
-                  onClick={() => setSelectedJobId(job.id)}
+                  onClick={() => selectSongId(job.id)}
                 >
                   <TrackArtwork
                     apiBaseUrl={apiBaseUrl}
@@ -374,6 +454,7 @@ export function MobileSongsStudio({
           })}
         </div>
       )}
+      </div>
 
       <MobileActionSheet
         open={syncSheetOpen}

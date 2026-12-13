@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useIsPhone } from '../../hooks/useIsPhone';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import type { SongWidgetConfig } from '../../domain/routineWidgets';
 import type { WorkoutContext } from '../../hooks/usePracticeActivityTracker';
@@ -8,6 +9,7 @@ import { matchSongWidgetJob } from '../../tracks/songWidgetMatch';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import { useAvailableSongs } from '../../tracks/useAvailableSongs';
 import { StemMixer } from '../tracks/StemMixer';
+import { useI18n } from '../../i18n/useI18n';
 import { Button, Card } from '../ui/Primitives';
 
 interface SessionSongWidgetProps {
@@ -20,7 +22,10 @@ interface SessionSongWidgetProps {
  * Mounts the exact same `StemMixer` used by the Songs studio (no duplication).
  */
 export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetProps) {
+  const { t } = useI18n();
   const isPhone = useIsPhone();
+  const navigate = useNavigate();
+  const { guardAction } = useNavigationGuard();
   const { isMobileNativeApp } = getRuntimeCapabilities();
   const { apiBaseUrl, extractedJobs, isLoading, engineError, refresh } = useAvailableSongs(
     true,
@@ -42,9 +47,7 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
     return (
       <Card>
         <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
-          {isMobileNativeApp
-            ? 'Loading synced multi-track stems…'
-            : 'Starting Songs studio engine and loading multi-track stems…'}
+          {t(isMobileNativeApp ? 'session.loadingSyncedStems' : 'session.startingEngineStems')}
         </p>
       </Card>
     );
@@ -55,23 +58,39 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
       <Card>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
           <h2 style={{ fontSize: 'var(--text-md)' }}>
-            {widget.songTitle ? `Song: ${widget.songTitle}` : 'Song Player Widget'}
+            {widget.songTitle
+              ? t('session.songTitleHeader', { title: widget.songTitle })
+              : t('session.songWidgetFallback')}
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: 'var(--text-sm)' }}>
             {engineError
-              ? `Local Songs engine error: ${engineError}`
+              ? t('session.localEngineError', { error: engineError })
               : widget.strictTrackJobId
-                ? 'The selected arrangement is unavailable in Songs Studio.'
-                : isMobileNativeApp
-                  ? 'Sync this song from your computer in the Songs studio first so this Song widget can load its multi-track stem mixer.'
-                  : 'Extract a track in the Songs studio first so this Song widget can load its multi-track stem mixer.'}
+                ? t('session.arrangementUnavailable')
+                : t(isMobileNativeApp ? 'session.syncSongFirst' : 'session.extractSongFirst')}
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
             <Button variant="secondary" size="sm" icon="refresh" onClick={() => void refresh(true)}>
-              Retry Connection
+              {t('session.retryConnection')}
             </Button>
-            <Link to="/track-extraction" style={{ color: 'var(--accent-primary)', fontSize: 'var(--text-sm)', alignSelf: 'center' }}>
-              Open Songs Studio →
+            <Link
+              to="/track-extraction"
+              onClick={(event) => {
+                if (
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey ||
+                  event.button !== 0
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                guardAction(() => navigate('/track-extraction'));
+              }}
+              style={{ color: 'var(--accent-primary)', fontSize: 'var(--text-sm)', alignSelf: 'center' }}
+            >
+              {t('session.openSongsStudio')}
             </Link>
           </div>
         </div>
@@ -103,7 +122,7 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
               color: 'var(--text-secondary)',
             }}
           >
-            <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>Active Song</span>
+            <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>{t('session.activeSong')}</span>
             <select
               value={matchedJob.id}
               style={{
@@ -132,6 +151,7 @@ export function SessionSongWidget({ widget, workoutContext }: SessionSongWidgetP
         key={`${matchedJob.id}:${widget.sectionQuery ?? ''}:${widget.sectionRange ? `${widget.sectionRange.startTime}-${widget.sectionRange.endTime}` : ''}`}
         apiBaseUrl={apiBaseUrl}
         job={matchedJob}
+        headingLevel="h2"
         initialPlaybackRate={widget.playbackRate}
         initialSectionQuery={useSavedSection ? widget.sectionQuery : undefined}
         initialSectionRange={useSavedSection ? widget.sectionRange : undefined}

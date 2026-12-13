@@ -8,25 +8,27 @@ import {
   type RigPresetCategory,
 } from '../../domain/rigSearch';
 import type { RigAuditionControls } from '../../audio/guitarSynth';
+import { useI18n } from '../../i18n/useI18n';
+import type { TranslationKey } from '../../i18n/locales/en';
 import { Badge, Button, ModalDialog } from '../ui/Primitives';
 import styles from './RigPresetCatalogModal.module.css';
 
 type CatalogFilter = 'all' | 'user' | RigPresetCategory;
 
-const CATEGORY_LABELS: Readonly<Record<RigPresetCategory, string>> = {
-  clean: 'Clean',
-  crunch: 'Crunch & Rock',
-  'high-gain': 'High Gain',
-  bass: 'Bass',
+const CATEGORY_LABEL_KEYS: Readonly<Record<RigPresetCategory, TranslationKey>> = {
+  clean: 'rig.catalogFilterClean',
+  crunch: 'rig.catalogFilterCrunch',
+  'high-gain': 'rig.catalogFilterHighGain',
+  bass: 'rig.catalogFilterBass',
 };
 
-const CATEGORY_FILTERS: ReadonlyArray<{ id: CatalogFilter; label: string }> = [
-  { id: 'all', label: 'All Rigs' },
-  { id: 'user', label: 'My Rigs' },
-  { id: 'clean', label: 'Clean' },
-  { id: 'crunch', label: 'Crunch & Rock' },
-  { id: 'high-gain', label: 'High Gain' },
-  { id: 'bass', label: 'Bass' },
+const CATEGORY_FILTERS: ReadonlyArray<{ id: CatalogFilter; labelKey: TranslationKey }> = [
+  { id: 'all', labelKey: 'rig.catalogFilterAll' },
+  { id: 'user', labelKey: 'rig.catalogFilterUser' },
+  { id: 'clean', labelKey: 'rig.catalogFilterClean' },
+  { id: 'crunch', labelKey: 'rig.catalogFilterCrunch' },
+  { id: 'high-gain', labelKey: 'rig.catalogFilterHighGain' },
+  { id: 'bass', labelKey: 'rig.catalogFilterBass' },
 ];
 
 interface RigPresetCatalogModalProps {
@@ -49,6 +51,7 @@ export function RigPresetCatalogModal({
   onSelectRig,
   onClose,
 }: RigPresetCatalogModalProps) {
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<CatalogFilter>('all');
   const [previewingId, setPreviewingId] = useState<string | null>(null);
@@ -112,7 +115,7 @@ export function RigPresetCatalogModal({
   return (
     <ModalDialog
       open={open}
-      title="Rig Preset Catalog"
+      title={t('rig.catalogTitle')}
       size="xl"
       scrollMode="inner"
       dialogClassName={styles.catalogDialog}
@@ -120,16 +123,16 @@ export function RigPresetCatalogModal({
       footer={
         <>
           <span className={styles.footerSummary}>
-            Showing {filteredRigs.length} of {rigs.length} rigs · Tap Preview to audition
+            {t('rig.catalogFooter', { shown: filteredRigs.length, total: rigs.length })}
           </span>
           <Button variant="secondary" size="md" onClick={handleClose}>
-            Close
+            {t('common.close')}
           </Button>
         </>
       }
     >
       <div className={styles.wrap}>
-        <search className={styles.toolbar} aria-label="Search and filter rig presets">
+        <search className={styles.toolbar} aria-label={t('rig.catalogSearchGroupAria')}>
           <div className={styles.searchField}>
             <span className={`material-symbols-outlined ${styles.searchIcon}`} aria-hidden="true">
               search
@@ -139,15 +142,15 @@ export function RigPresetCatalogModal({
               type="search"
               className={styles.searchInput}
               value={query}
-              placeholder="Search presets, amps, pedals…"
-              aria-label="Search rig presets"
+              placeholder={t('rig.catalogSearchPlaceholder')}
+              aria-label={t('rig.catalogSearchAria')}
               onChange={(e) => setQuery(e.target.value)}
             />
             {query && (
               <button
                 type="button"
                 className={styles.clearBtn}
-                aria-label="Clear preset search"
+                aria-label={t('rig.catalogClearSearchAria')}
                 onClick={() => {
                   setQuery('');
                   searchRef.current?.focus();
@@ -160,7 +163,7 @@ export function RigPresetCatalogModal({
             )}
           </div>
 
-          <div className={styles.filterRow} role="group" aria-label="Filter presets by category">
+          <div className={styles.filterRow} role="group" aria-label={t('rig.catalogFilterAria')}>
             {CATEGORY_FILTERS.map((item) => {
               const active = filter === item.id;
               const count = counts[item.id];
@@ -172,7 +175,7 @@ export function RigPresetCatalogModal({
                   className={`${styles.filterChip} ${active ? styles.filterChipActive : ''}`}
                   onClick={() => setFilter(item.id)}
                 >
-                  <span>{item.label}</span>
+                  <span>{t(item.labelKey)}</span>
                   <span className={`${styles.filterCount} mono-tabular`}>{count}</span>
                 </button>
               );
@@ -186,8 +189,8 @@ export function RigPresetCatalogModal({
               <span className={`material-symbols-outlined ${styles.emptyIcon}`} aria-hidden="true">
                 search_off
               </span>
-              <p className={styles.emptyTitle}>No matching rig presets</p>
-              <p className={styles.emptySub}>Try a different search term or reset the category filter.</p>
+              <p className={styles.emptyTitle}>{t('rig.catalogEmptyTitle')}</p>
+              <p className={styles.emptySub}>{t('rig.catalogEmptySub')}</p>
               {(query || filter !== 'all') && (
                 <Button
                   variant="secondary"
@@ -197,12 +200,12 @@ export function RigPresetCatalogModal({
                     setFilter('all');
                   }}
                 >
-                  Reset Filters
+                  {t('rig.catalogResetFilters')}
                 </Button>
               )}
             </div>
           ) : (
-            <ul className={styles.grid} aria-label="Rig presets">
+            <ul className={styles.grid} aria-label={t('rig.catalogListAria')}>
               {filteredRigs.map((rig) => {
                 const isActive = rig.id === activeRigId;
                 const isPreviewing = rig.id === previewingId;
@@ -221,8 +224,8 @@ export function RigPresetCatalogModal({
                       <div className={styles.cardTitleGroup}>
                         <div className={styles.cardTitleRow}>
                           <span className={styles.cardName}>{rig.name}</span>
-                          {isActive && <Badge tone="success">Active</Badge>}
-                          {!rig.isFactory && <Badge tone="accent">User</Badge>}
+                          {isActive && <Badge tone="success">{t('common.active')}</Badge>}
+                          {!rig.isFactory && <Badge tone="accent">{t('rig.catalogUserBadge')}</Badge>}
                         </div>
                         <p className={styles.cardTone}>{summarizeRigTone(rig)}</p>
                       </div>
@@ -234,7 +237,7 @@ export function RigPresetCatalogModal({
 
                     <div className={styles.cardBottom}>
                       <div className={styles.cardBadges}>
-                        <span className={styles.metaPill}>{CATEGORY_LABELS[category]}</span>
+                        <span className={styles.metaPill}>{t(CATEGORY_LABEL_KEYS[category])}</span>
                         {hasT3k && (
                           <span className={styles.metaPill}>
                             <span className="material-symbols-outlined" aria-hidden="true">
@@ -250,20 +253,18 @@ export function RigPresetCatalogModal({
                           variant={isPreviewing ? 'secondary' : 'ghost'}
                           size="sm"
                           icon="hearing"
-                          aria-label={`Preview ${rig.name}`}
                           onClick={() => handlePreview(rig)}
                         >
-                          Preview
+                          {t('ui.tonePreview')}<span className="sr-only"> {rig.name}</span>
                         </Button>
                         <Button
                           variant={isActive ? 'secondary' : 'primary'}
                           size="sm"
                           icon={isActive ? 'check' : 'tune'}
                           className={styles.loadRigBtn}
-                          aria-label={`Load ${rig.name}`}
                           onClick={() => handlePick(rig)}
                         >
-                          {isActive ? 'Loaded' : 'Load Rig'}
+                          {t(isActive ? 'rig.catalogLoaded' : 'rig.catalogLoadRig')}<span className="sr-only"> {rig.name}</span>
                         </Button>
                       </div>
                     </div>

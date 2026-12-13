@@ -1,4 +1,6 @@
-import { useEffect, useId, useRef } from 'react';
+import { useId, useRef } from 'react';
+import { useContextMenuPopover } from '../../hooks/useContextMenuPopover';
+import { useI18n } from '../../i18n/useI18n';
 import { getTrackDisplayMetadata } from '../../tracks/trackMetadata';
 import type { TrackJobRecord } from '../../tracks/types';
 import styles from './TrackJobContextMenu.module.css';
@@ -32,6 +34,7 @@ export function TrackJobContextMenu({
   onRevealFolder,
   onDeleteTrack,
 }: TrackJobContextMenuProps) {
+  const { t } = useI18n();
   const rawId = useId();
   const menuId = `track-ctx-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const anchorIdent = `--${menuId}-anchor`;
@@ -39,107 +42,15 @@ export function TrackJobContextMenu({
   const anchorRef = useRef<HTMLSpanElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const groupRef = useRef<HTMLDivElement | null>(null);
-  const onCloseRef = useRef(onClose);
 
-  useEffect(() => {
-    onCloseRef.current = onClose;
+  useContextMenuPopover({
+    popoverRef,
+    groupRef,
+    anchorRef,
+    anchorIdent,
+    menuState,
+    onClose,
   });
-
-  useEffect(() => {
-    const group = groupRef.current;
-    if (!group || 'focusGroup' in HTMLElement.prototype) return;
-
-    group.setAttribute('role', 'menu');
-    group.querySelectorAll<HTMLButtonElement>('button:not([role])').forEach((btn) => {
-      btn.setAttribute('role', 'menuitem');
-    });
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-      const items = Array.from(group.querySelectorAll<HTMLButtonElement>('button')).filter(
-        (btn) => !btn.disabled,
-      );
-      if (items.length === 0) return;
-      const current = items.indexOf(document.activeElement as HTMLButtonElement);
-      const next =
-        event.key === 'Home'
-          ? 0
-          : event.key === 'End'
-            ? items.length - 1
-            : current < 0
-              ? 0
-              : (current + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      items[next]?.focus({ preventScroll: true });
-    };
-
-    group.addEventListener('keydown', onKeyDown, true);
-    return () => group.removeEventListener('keydown', onKeyDown, true);
-  }, [menuState]);
-
-  useEffect(() => {
-    const popover = popoverRef.current;
-    if (!popover) return;
-
-    const onToggle = (ev: Event) => {
-      const toggleEv = ev as ToggleEvent;
-      if (toggleEv.newState === 'open') {
-        const firstBtn = groupRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)');
-        firstBtn?.focus({ preventScroll: true });
-      } else if (toggleEv.newState === 'closed' && !popover.matches(':popover-open')) {
-        onCloseRef.current();
-      }
-    };
-
-    popover.addEventListener('toggle', onToggle);
-    return () => popover.removeEventListener('toggle', onToggle);
-  }, []);
-
-  useEffect(() => {
-    const popover = popoverRef.current as
-      | (HTMLDivElement & {
-          showPopover: (opts?: { source?: Element }) => void;
-          hidePopover: () => void;
-        })
-      | null;
-    const anchor = anchorRef.current;
-    if (!popover || !anchor) return;
-
-    if (!menuState) {
-      if (popover.matches(':popover-open')) popover.hidePopover();
-      return;
-    }
-
-    const supportsAnchor =
-      typeof CSS !== 'undefined' &&
-      typeof CSS.supports === 'function' &&
-      CSS.supports('position-area: block-end');
-
-    anchor.style.left = `${menuState.x}px`;
-    anchor.style.top = `${menuState.y}px`;
-
-    if (supportsAnchor) {
-      anchor.style.setProperty('anchor-name', anchorIdent);
-      popover.style.setProperty('position-anchor', anchorIdent);
-      popover.style.removeProperty('left');
-      popover.style.removeProperty('top');
-      if (!popover.matches(':popover-open')) {
-        try {
-          popover.showPopover({ source: anchor });
-        } catch {
-          popover.showPopover();
-        }
-      }
-    } else {
-      if (!popover.matches(':popover-open')) popover.showPopover();
-      const rect = popover.getBoundingClientRect();
-      const clampedX = Math.max(8, Math.min(window.innerWidth - rect.width - 8, menuState.x));
-      const clampedY = Math.max(8, Math.min(window.innerHeight - rect.height - 8, menuState.y));
-      popover.style.left = `${clampedX}px`;
-      popover.style.top = `${clampedY}px`;
-    }
-  }, [anchorIdent, menuState]);
 
   const job = menuState?.job ?? null;
   const meta = job ? getTrackDisplayMetadata(job) : null;
@@ -162,11 +73,11 @@ export function TrackJobContextMenu({
       >
         <div
           ref={groupRef}
+          role="menu"
           className={styles.group}
-          aria-label={meta ? `Actions for ${meta.title}` : 'Track actions'}
-          {...({ focusgroup: 'menu nomemory' } as Record<string, string>)}
+          aria-label={meta ? t('songs.actionsForTrack', { title: meta.title }) : t('songs.trackActionsAria')}
         >
-          <div className={styles.header}>{meta?.title ?? 'Track'}</div>
+          <div className={styles.header}>{meta?.title ?? t('songs.trackFallback')}</div>
 
           {menuState?.showOpenAction && onOpenTrack && (
             <button
@@ -178,7 +89,7 @@ export function TrackJobContextMenu({
               <span className="material-symbols-outlined" aria-hidden="true">
                 open_in_full
               </span>
-              <span>Open Track</span>
+              <span>{t('songs.openTrack')}</span>
             </button>
           )}
 
@@ -191,7 +102,7 @@ export function TrackJobContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               edit
             </span>
-            <span>Edit Metadata…</span>
+            <span>{t('songs.editMetadataMenu')}</span>
           </button>
 
           <button
@@ -203,7 +114,7 @@ export function TrackJobContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               folder_open
             </span>
-            <span>Reveal Stems Folder</span>
+            <span>{t('songs.revealStemsFolder')}</span>
           </button>
 
           <div className={styles.divider} role="separator" />
@@ -217,7 +128,7 @@ export function TrackJobContextMenu({
             <span className="material-symbols-outlined" aria-hidden="true">
               delete
             </span>
-            <span>Delete Track</span>
+            <span>{t('songs.deleteTrackMenu')}</span>
           </button>
         </div>
       </div>

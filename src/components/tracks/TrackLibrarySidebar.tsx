@@ -1,4 +1,5 @@
 import type { TrackJobRecord } from '../../tracks/types';
+import { useI18n } from '../../i18n/useI18n';
 import { Button, Card } from '../ui/Primitives';
 import { TrackArtwork } from './TrackArtwork';
 import styles from '../../pages/TrackExtractionPage.module.css';
@@ -20,18 +21,19 @@ export function TrackLibrarySidebar({
   onSelectJob,
   onRequestDeleteJob,
 }: TrackLibrarySidebarProps) {
+  const { t } = useI18n();
   return (
     <Card className={styles.libraryCard}>
       <div className={styles.libraryHeader}>
-        <span className={styles.libraryHeading}>Extracted Tracks ({jobs.length})</span>
+        <span className={styles.libraryHeading}>{t('songs.extractedTracksCount', { count: jobs.length })}</span>
         <Button variant="secondary" size="sm" icon="add" onClick={onNewSong}>
-          New
+          {t('songs.newBtn')}
         </Button>
       </div>
 
       {jobs.length === 0 ? (
         <p className={styles.libraryEmpty}>
-          Separated songs appear here for instant multi-track mixing and solo/mute practice.
+          {t('songs.sidebarEmpty')}
         </p>
       ) : (
         <ul className={styles.jobList} role="list">
@@ -66,12 +68,10 @@ export function TrackLibrarySidebar({
                     <span className={`${styles.jobMeta} mono-tabular`}>
                       <span className={dotClass} aria-hidden="true" />{' '}
                       {job.status === 'completed'
-                        ? `${job.stems.length} stems · ${job.output_format.toUpperCase()}${
-                            job.median_bpm ? ` · ${Math.round(job.median_bpm)} BPM` : ''
+                        ? `${t('songs.stemsMeta', { count: job.stems.length, format: job.output_format.toUpperCase() })}${
+                            job.median_bpm ? ` · ${t('songs.bpmValue', { bpm: Math.round(job.median_bpm) })}` : ''
                           }`
-                        : job.status === 'failed'
-                          ? 'Failed'
-                          : 'Processing'}
+                        : t(job.status === 'failed' ? 'songs.failedShort' : 'songs.processingShort')}
                     </span>
                   </span>
                 </button>
@@ -79,7 +79,7 @@ export function TrackLibrarySidebar({
                 <button
                   type="button"
                   className={styles.jobDeleteBtn}
-                  aria-label={`Delete ${job.original_filename}`}
+                  aria-label={t('songs.deleteNamed', { name: job.original_filename })}
                   onClick={() => onRequestDeleteJob(job)}
                 >
                   <span className="material-symbols-outlined" aria-hidden="true">

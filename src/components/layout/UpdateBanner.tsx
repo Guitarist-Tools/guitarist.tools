@@ -42,10 +42,10 @@ export function UpdateBanner() {
             <button
               type="button"
               className={styles.primaryBtn}
-              aria-label={`${t('updates.banner.releaseNotes')} ${nextTag}`}
               onClick={handleOpenRelease}
             >
               <span>{t('updates.banner.releaseNotes')}</span>
+              <span className="sr-only"> {nextTag}</span>
               <span className="material-symbols-outlined" aria-hidden="true">
                 open_in_new
               </span>
@@ -72,7 +72,6 @@ export function UpdateBanner() {
               <button
                 type="button"
                 className={styles.secondaryBtn}
-                aria-label={t('updates.banner.releaseNotes')}
                 onClick={handleOpenRelease}
               >
                 <span className={styles.secondaryLabel}>{t('updates.banner.releaseNotes')}</span>

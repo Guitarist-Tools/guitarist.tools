@@ -21,6 +21,7 @@ import { primeLivePitchAudioContext, useLivePitch } from '../../state/useLivePit
 import { usePractice } from '../../state/store';
 import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { Badge, Button, Card, SegmentedControl } from '../ui/Primitives';
+import { useI18n } from '../../i18n/useI18n';
 import { LegatoTabSheet } from './LegatoTabSheet';
 import styles from './LegatoDrill.module.css';
 
@@ -204,6 +205,7 @@ export function LegatoDrill({
   previewBpm,
   workoutContext,
 }: LegatoDrillProps = {}) {
+  const { t } = useI18n();
   const { data, updateExercisePrefs } = usePractice();
   const mode = useWorkspaceMode();
   const activeInstrument = mode.instrument.id;
@@ -344,7 +346,7 @@ export function LegatoDrill({
       <Card className={styles.toolbarCard}>
         <div className={styles.topRow}>
           <SegmentedControl<LegatoDrillId>
-            ariaLabel="Select legato drill"
+            ariaLabel={t('drill.selectLegatoAria')}
             value={drillId}
             onChange={handleSelectDrill}
             options={LEGATO_DRILL_OPTIONS}
@@ -363,10 +365,10 @@ export function LegatoDrill({
               }}
             >
               {pitch.isConnecting
-                ? `Connecting ${inputShortLabel}…`
+                ? t('bend.connecting', { input: inputShortLabel })
                 : listenEnabled
-                  ? `Listening (${inputShortLabel})`
-                  : 'Start Listening'}
+                  ? t('bend.listening', { input: inputShortLabel })
+                  : t('bend.startListening')}
             </Button>
 
             <Button
@@ -375,7 +377,7 @@ export function LegatoDrill({
               icon="volume_up"
               onClick={() => void playLegatoPreview(steps, previewBpm ?? spec.defaultBpm, activeInstrument)}
             >
-              Hear Pattern
+              {t('drill.hearPattern')}
             </Button>
 
             <Button
@@ -384,7 +386,7 @@ export function LegatoDrill({
               icon="replay"
               onClick={handleReset}
             >
-              Reset
+              {t('common.reset')}
             </Button>
           </div>
         </div>
@@ -393,7 +395,7 @@ export function LegatoDrill({
           <div className={styles.inlineControls}>
             <div className={styles.selectPair}>
               <label htmlFor={fretSelectId} className={styles.inlineLabel}>
-                Position
+                {t('drill.position')}
               </label>
               <select
                 id={fretSelectId}
@@ -403,7 +405,7 @@ export function LegatoDrill({
               >
                 {FRET_POSITIONS.map((fret) => (
                   <option key={fret} value={fret}>
-                    Fret {fret}
+                    {t('chords.editor.fret', { fret })}
                   </option>
                 ))}
               </select>
@@ -412,7 +414,7 @@ export function LegatoDrill({
             {spec.singleStringCustomizable && (
               <div className={styles.selectPair}>
                 <label htmlFor={stringSelectId} className={styles.inlineLabel}>
-                  String
+                  {t('bass.drill.stringLabel')}
                 </label>
                 <select
                   id={stringSelectId}
@@ -422,7 +424,7 @@ export function LegatoDrill({
                 >
                   {stringLabels.map((label, idx) => (
                     <option key={`${idx}-${label}`} value={idx}>
-                      {label} (string {idx + 1})
+                      {t('drill.stringWithIndex', { label, index: idx + 1 })}
                     </option>
                   ))}
                 </select>
@@ -438,8 +440,8 @@ export function LegatoDrill({
                 className={`${styles.livePitchBadge} mono-tabular`}
               >
                 {pitch.noteName
-                  ? `Live: ${pitch.noteName} (${pitch.frequency.toFixed(1)} Hz)`
-                  : 'Play first note…'}
+                  ? t('drill.liveFreq', { note: pitch.noteName, freq: pitch.frequency.toFixed(1) })
+                  : t('drill.playFirstNote')}
               </Badge>
               {pitch.error && (
                 <span role="alert">
@@ -455,21 +457,25 @@ export function LegatoDrill({
         <div className={styles.stageHeader}>
           <div>
             <span className={styles.kicker}>
-              {spec.name} · {steps.length} notes · {steps.filter((s) => s.articulation === 'pick').length} picks
+              {t('drill.kickerMeta', {
+                name: spec.name,
+                notes: steps.length,
+                picks: steps.filter((s) => s.articulation === 'pick').length,
+              })}
             </span>
             <h2 className={styles.stageTitle}>{spec.tagline}</h2>
           </div>
 
           {activeStep && (
             <div className={styles.nextTargetPill}>
-              <span className={styles.nextTargetLabel}>Next</span>
+              <span className={styles.nextTargetLabel}>{t('drill.nextLabel')}</span>
               <strong className="mono-tabular">
                 {activeStep.stringLabel}-{activeStep.fret} ({activeStep.noteName}) ·{' '}
                 {activeStep.articulation === 'pick'
-                  ? 'PICK'
+                  ? t('drill.artPick')
                   : activeStep.articulation === 'h'
-                    ? 'HAMMER'
-                    : 'PULL-OFF'}
+                    ? t('drill.artHammer')
+                    : t('drill.artPullOff')}
               </strong>
             </div>
           )}
@@ -493,26 +499,26 @@ export function LegatoDrill({
       <Card className={styles.statsCard}>
         <div className={styles.statsRow}>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Reps Completed</span>
+            <span className={styles.statLabel}>{t('drill.repsCompleted')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>{progress.repsCompleted}</strong>
           </div>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Live Speed</span>
+            <span className={styles.statLabel}>{t('drill.liveSpeed')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>
-              {progress.notesPerSec > 0 ? `${progress.notesPerSec.toFixed(1)} NPS` : '—'}
+              {progress.notesPerSec > 0 ? t('drill.npsValue', { nps: progress.notesPerSec.toFixed(1) }) : '—'}
               {progress.peakNotesPerSec > 0 && (
-                <span className={styles.statSub}> (peak {progress.peakNotesPerSec.toFixed(1)})</span>
+                <span className={styles.statSub}>{t('drill.npsPeak', { peak: progress.peakNotesPerSec.toFixed(1) })}</span>
               )}
             </strong>
           </div>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>16th-Note Equiv</span>
+            <span className={styles.statLabel}>{t('drill.equiv16th')}</span>
             <strong className={`${styles.statValue} mono-tabular`}>
-              {progress.equivalent16thBpm > 0 ? `${progress.equivalent16thBpm} BPM` : '—'}
+              {progress.equivalent16thBpm > 0 ? t('drill.bpmUnit', { bpm: progress.equivalent16thBpm }) : '—'}
             </strong>
           </div>
           <div className={styles.statItem}>
-            <span className={styles.statLabel}>Legato Purity</span>
+            <span className={styles.statLabel}>{t('drill.legatoPurity')}</span>
             <strong
               className={`${styles.statValue} ${
                 progress.legatoPurityPct >= 85 ? styles.statGood : styles.statWarn

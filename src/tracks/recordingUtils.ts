@@ -1,3 +1,5 @@
+import type { TranslationKey } from '../i18n/locales/en';
+
 export type RecordingChannelMode = 'ch1-2' | 'ch1-mono' | 'ch2-mono' | 'ch3-4';
 export type RecordingMediaMode = 'video' | 'audio';
 
@@ -7,6 +9,7 @@ export const LIVE_RIG_CAPTURE_DEVICE_ID = '__live_rig__';
 export interface RecordingChannelOption {
   readonly value: RecordingChannelMode;
   readonly label: string;
+  readonly labelKey: TranslationKey;
   readonly description: string;
 }
 
@@ -14,21 +17,25 @@ export const RECORDING_CHANNEL_OPTIONS: readonly RecordingChannelOption[] = [
   {
     value: 'ch1-2',
     label: 'Ch 1–2 (Stereo / Amp Wet)',
+    labelKey: 'recorder.chan.ch1-2',
     description: 'Stereo processed tone from your amp modeler or stereo interface (recommended for AM4)',
   },
   {
     value: 'ch1-mono',
     label: 'Ch 1 (Mono → Stereo)',
+    labelKey: 'recorder.chan.ch1-mono',
     description: 'Single guitar or mic plugged into Input 1, centered in both ears',
   },
   {
     value: 'ch2-mono',
     label: 'Ch 2 (Mono → Stereo)',
+    labelKey: 'recorder.chan.ch2-mono',
     description: 'Single guitar or mic plugged into Input 2, centered in both ears',
   },
   {
     value: 'ch3-4',
     label: 'Ch 3–4 (Dry DI / Aux)',
+    labelKey: 'recorder.chan.ch3-4',
     description: 'Secondary stereo/DI pair on 4+ channel USB interfaces',
   },
 ];

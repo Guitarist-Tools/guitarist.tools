@@ -1,5 +1,6 @@
 import { isTauriRuntime } from '../../audio/nativeRhythmBridge';
 import { showAppToast } from '../../components/ui/AppToast';
+import { downloadBlobFile } from '../../utils/blobDownload';
 import { generateTabPdf } from './tabPdfGenerator';
 import { buildPdfFilename, type TabPdfDocument } from './types';
 
@@ -58,18 +59,5 @@ async function trySavePdfInTauri(filename: string, bytes: Uint8Array): Promise<s
 function triggerBrowserPdfDownload(filename: string, bytes: Uint8Array): void {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
-  const blob = new Blob([copy], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.style.display = 'none';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, OBJECT_URL_REVOKE_DELAY_MS);
+  downloadBlobFile(new Blob([copy], { type: 'application/pdf' }), filename, OBJECT_URL_REVOKE_DELAY_MS);
 }

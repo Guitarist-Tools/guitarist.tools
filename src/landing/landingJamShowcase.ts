@@ -5,12 +5,25 @@
  * 2. Offline-First Desktop <-> Phone Sync "Studio View | Inspect Files" toggle.
  */
 
-type JamModelTier = 'q4' | 'q8';
-type JamMixMode = 'mix' | 'band';
+export type JamModelTier = 'q4' | 'q8';
+export type JamMixMode = 'mix' | 'band';
+
+interface JamLoadAttempt {
+  readonly id: number;
+  readonly fallbackSrc: string | null;
+  readonly wantPlay: boolean;
+  recoveryPromise: Promise<boolean> | null;
+}
 
 const JAM_AUDIO_BASE = './demo-jam';
 
-function resolveAudioSrc(tier: JamModelTier, mix: JamMixMode): { webm: string; m4a: string } {
+export function formatJamStatus(tier: JamModelTier, mix: JamMixMode): string {
+  const tierText = tier === 'q4' ? '4-bit Fast (GPTQ)' : '8-bit Studio';
+  const mixText = mix === 'mix' ? 'Guitar + AI Band' : 'AI Band Only';
+  return `${tierText} · ${mixText}`;
+}
+
+export function resolveAudioSrc(tier: JamModelTier, mix: JamMixMode): { webm: string; m4a: string } {
   const stem = `${JAM_AUDIO_BASE}/${tier}-${mix}`;
   return { webm: `${stem}.webm`, m4a: `${stem}.m4a` };
 }
@@ -20,25 +33,102 @@ function selectSupportedSource(audio: HTMLAudioElement, sources: { webm: string;
   return canOpus === 'probably' || canOpus === 'maybe' ? sources.webm : sources.m4a;
 }
 
-export function initJamShowcase(): void {
-  const root = document.getElementById('jam-showcase');
-  if (!root) return;
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError';
+}
 
-  const playBtn = root.querySelector<HTMLButtonElement>('[data-jam-play]');
-  const playIcon = root.querySelector<HTMLElement>('[data-jam-play-icon]');
-  const playLabel = root.querySelector<HTMLElement>('[data-jam-play-label]');
-  const progressFill = root.querySelector<HTMLElement>('[data-jam-progress]');
-  const timeEl = root.querySelector<HTMLElement>('[data-jam-time]');
-  const statusEl = root.querySelector<HTMLElement>('[data-jam-status]');
-  const tierButtons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-jam-tier]'));
-  const mixButtons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-jam-mix]'));
+function formatElapsedTime(sec: number): string {
+  const clamped = Number.isFinite(sec) && sec > 0 ? Math.floor(sec) : 0;
+  return `0:${String(clamped).padStart(2, '0')}`;
+}
 
-  if (!playBtn) return;
+function syncPressedButtons(buttons: HTMLButtonElement[], attr: 'jamTier' | 'jamMix', value: string): void {
+  for (const btn of buttons) {
+    const active = btn.dataset[attr] === value;
+    btn.setAttribute('aria-pressed', String(active));
+    btn.classList.toggle('is-active', active);
+  }
+}
 
+function seekWhenMetadataReady(player: HTMLAudioElement, prevTime: number): void {
+  if (prevTime <= 0 || prevTime >= 9.5) return;
+  const applySeek = () => {
+    try {
+      player.currentTime = prevTime;
+    } catch {
+      // Ignore seek errors before metadata settles
+    }
+  };
+  if (player.readyState >= 1) applySeek();
+  else player.addEventListener('loadedmetadata', applySeek, { once: true });
+}
+
+interface JamElements {
+  readonly root: HTMLElement;
+  readonly playBtn: HTMLButtonElement;
+  readonly playIcon: HTMLElement | null;
+  readonly playLabel: HTMLElement | null;
+  readonly progressFill: HTMLElement | null;
+  readonly timeEl: HTMLElement | null;
+  readonly statusEl: HTMLElement | null;
+  readonly tierButtons: HTMLButtonElement[];
+  readonly mixButtons: HTMLButtonElement[];
+}
+
+function mountJamController(el: JamElements): void {
   let activeTier: JamModelTier = 'q4';
   let activeMix: JamMixMode = 'mix';
   let audio: HTMLAudioElement | null = null;
+  let loadRequestId = 0;
+  let activeLoad: JamLoadAttempt | null = null;
   let rafId = 0;
+
+  const syncStatus = (): void => {
+    if (el.statusEl) el.statusEl.textContent = formatJamStatus(activeTier, activeMix);
+  };
+
+  const updateProgress = (): void => {
+    if (!audio || audio.paused) return;
+    const duration = audio.duration && Number.isFinite(audio.duration) ? audio.duration : 10;
+    const pct = Math.min(100, (audio.currentTime / duration) * 100);
+    if (el.progressFill) el.progressFill.style.inlineSize = `${pct.toFixed(1)}%`;
+    if (el.timeEl) el.timeEl.textContent = `${formatElapsedTime(audio.currentTime)} / 0:10`;
+    rafId = window.requestAnimationFrame(updateProgress);
+  };
+
+  const syncPlaybackUi = (playing: boolean): void => {
+    el.playBtn.setAttribute('aria-pressed', String(playing));
+    el.root.classList.toggle('is-playing', playing);
+    if (el.playIcon) el.playIcon.textContent = playing ? 'pause' : 'play_arrow';
+    if (el.playLabel) {
+      const playText = el.playLabel.dataset.labelPlay ?? 'Play Real Recording';
+      const pauseText = el.playLabel.dataset.labelPause ?? 'Pause Recording';
+      el.playLabel.textContent = playing ? pauseText : playText;
+    }
+    window.cancelAnimationFrame(rafId);
+    if (playing) rafId = window.requestAnimationFrame(updateProgress);
+  };
+
+  const recoverWithFallback = (load: JamLoadAttempt): Promise<boolean> => {
+    if (load.recoveryPromise) return load.recoveryPromise;
+    if (!audio || load.id !== loadRequestId || !load.fallbackSrc) return Promise.resolve(false);
+    const player = audio;
+    const fallbackSrc = load.fallbackSrc;
+    load.recoveryPromise = (async () => {
+      if (player.src.endsWith(fallbackSrc.replace('./', ''))) return false;
+      player.src = fallbackSrc;
+      player.load();
+      if (!load.wantPlay) return load.id === loadRequestId;
+      try {
+        await player.play();
+        return load.id === loadRequestId;
+      } catch (err) {
+        if (load.id === loadRequestId && !isAbortError(err)) syncPlaybackUi(false);
+        return false;
+      }
+    })();
+    return load.recoveryPromise;
+  };
 
   const ensureAudio = (): HTMLAudioElement => {
     if (audio) return audio;
@@ -48,122 +138,101 @@ export function initJamShowcase(): void {
     audio.addEventListener('ended', () => syncPlaybackUi(false));
     audio.addEventListener('pause', () => syncPlaybackUi(false));
     audio.addEventListener('play', () => syncPlaybackUi(true));
+    audio.addEventListener('error', () => {
+      if (activeLoad) void recoverWithFallback(activeLoad);
+    });
     return audio;
-  };
-
-  const formatTime = (sec: number): string => {
-    const clamped = Number.isFinite(sec) && sec > 0 ? Math.floor(sec) : 0;
-    return `0:${String(clamped).padStart(2, '0')}`;
-  };
-
-  const updateProgress = (): void => {
-    if (!audio || audio.paused) return;
-    const duration = audio.duration && Number.isFinite(audio.duration) ? audio.duration : 10;
-    const pct = Math.min(100, (audio.currentTime / duration) * 100);
-    if (progressFill) progressFill.style.inlineSize = `${pct.toFixed(1)}%`;
-    if (timeEl) timeEl.textContent = `${formatTime(audio.currentTime)} / 0:10`;
-    rafId = window.requestAnimationFrame(updateProgress);
-  };
-
-  const syncPlaybackUi = (playing: boolean): void => {
-    playBtn.setAttribute('aria-pressed', String(playing));
-    root.classList.toggle('is-playing', playing);
-    if (playIcon) playIcon.textContent = playing ? 'pause' : 'play_arrow';
-    if (playLabel) {
-      const playText = playLabel.dataset.labelPlay ?? 'Play Real Recording';
-      const pauseText = playLabel.dataset.labelPause ?? 'Pause Recording';
-      playLabel.textContent = playing ? pauseText : playText;
-    }
-    if (playing) {
-      window.cancelAnimationFrame(rafId);
-      rafId = window.requestAnimationFrame(updateProgress);
-    } else {
-      window.cancelAnimationFrame(rafId);
-    }
   };
 
   const loadAndOptionallyPlay = async (resumePlaying: boolean): Promise<void> => {
     const player = ensureAudio();
+    const requestId = ++loadRequestId;
     const prevTime = player.currentTime || 0;
-    const src = selectSupportedSource(player, resolveAudioSrc(activeTier, activeMix));
-    if (!player.src.endsWith(src.replace('./', ''))) {
-      player.src = src;
+    const sources = resolveAudioSrc(activeTier, activeMix);
+    const preferred = selectSupportedSource(player, sources);
+    const load: JamLoadAttempt = {
+      id: requestId,
+      fallbackSrc: preferred === sources.webm ? sources.m4a : null,
+      wantPlay: resumePlaying,
+      recoveryPromise: null,
+    };
+    activeLoad = load;
+
+    if (!player.src.endsWith(preferred.replace('./', ''))) {
+      player.src = preferred;
       player.load();
     }
-    const seekWhenReady = () => {
-      if (prevTime > 0 && prevTime < 9.5) {
-        try {
-          player.currentTime = prevTime;
-        } catch {
-          // Ignore seek errors before metadata settles
-        }
-      }
-    };
-    if (player.readyState >= 1) {
-      seekWhenReady();
-    } else {
-      player.addEventListener('loadedmetadata', seekWhenReady, { once: true });
-    }
+    seekWhenMetadataReady(player, prevTime);
+    syncStatus();
 
-    if (statusEl) {
-      const tierText = activeTier === 'q4' ? '4-bit Fast (GPTQ)' : '8-bit Studio';
-      const mixText = activeMix === 'mix' ? 'Guitar + AI Band' : 'AI Band Only';
-      statusEl.textContent = `${tierText} · ${mixText}`;
-    }
-
-    if (resumePlaying) {
-      try {
-        await player.play();
-      } catch {
-        syncPlaybackUi(false);
-      }
+    if (!resumePlaying) return;
+    try {
+      await player.play();
+    } catch (err) {
+      if (load.id !== loadRequestId || isAbortError(err)) return;
+      const recovered = await recoverWithFallback(load);
+      if (!recovered && load.id === loadRequestId) syncPlaybackUi(false);
     }
   };
 
-  playBtn.addEventListener('click', () => {
+  syncStatus();
+
+  el.playBtn.addEventListener('click', () => {
     const player = ensureAudio();
     if (!player.paused && player.src) {
+      ++loadRequestId;
       player.pause();
       return;
     }
     void loadAndOptionallyPlay(true);
   });
 
-  const syncPressed = (buttons: HTMLButtonElement[], attr: 'jamTier' | 'jamMix', value: string) => {
-    for (const btn of buttons) {
-      const active = btn.dataset[attr] === value;
-      btn.setAttribute('aria-pressed', String(active));
-      btn.classList.toggle('is-active', active);
-    }
-  };
-
-  for (const btn of tierButtons) {
+  for (const btn of el.tierButtons) {
     btn.addEventListener('click', () => {
       const next = btn.dataset.jamTier as JamModelTier | undefined;
       if (next !== 'q4' && next !== 'q8') return;
       activeTier = next;
-      syncPressed(tierButtons, 'jamTier', next);
-      if (audio && !audio.paused) {
-        void loadAndOptionallyPlay(true);
-      }
+      syncPressedButtons(el.tierButtons, 'jamTier', next);
+      syncStatus();
+      if (audio && !audio.paused) void loadAndOptionallyPlay(true);
     });
   }
 
-  for (const btn of mixButtons) {
+  for (const btn of el.mixButtons) {
     btn.addEventListener('click', () => {
       const next = btn.dataset.jamMix as JamMixMode | undefined;
       if (next !== 'mix' && next !== 'band') return;
       activeMix = next;
-      syncPressed(mixButtons, 'jamMix', next);
-      if (audio && !audio.paused) {
-        void loadAndOptionallyPlay(true);
-      }
+      syncPressedButtons(el.mixButtons, 'jamMix', next);
+      syncStatus();
+      if (audio && !audio.paused) void loadAndOptionallyPlay(true);
     });
   }
 
-  // Stop jam audio cleanly if another landing audio source starts
   document.addEventListener('gm:stop-jam-preview', () => {
-    if (audio && !audio.paused) audio.pause();
+    if (audio && !audio.paused) {
+      ++loadRequestId;
+      audio.pause();
+    }
+  });
+}
+
+export function initJamShowcase(): void {
+  const root = document.getElementById('jam-showcase');
+  if (!root) return;
+  const playBtn = root.querySelector<HTMLButtonElement>('[data-jam-play]');
+  if (!playBtn) return;
+
+  mountJamController({
+    root,
+    playBtn,
+    playIcon: root.querySelector<HTMLElement>('[data-jam-play-icon]'),
+    playLabel: root.querySelector<HTMLElement>('[data-jam-play-label]'),
+    progressFill: root.querySelector<HTMLElement>('[data-jam-progress]'),
+    timeEl: root.querySelector<HTMLElement>('[data-jam-time]'),
+    statusEl: root.querySelector<HTMLElement>('[data-jam-status]'),
+    tierButtons: Array.from(root.querySelectorAll<HTMLButtonElement>('[data-jam-tier]')),
+    mixButtons: Array.from(root.querySelectorAll<HTMLButtonElement>('[data-jam-mix]')),
   });
 }
 

@@ -42,7 +42,7 @@ export default function ToolsPage() {
 
   const labels = {
     fretboard: mode.profile.enableExtendedScaleFamilies
-      ? t('tools.scaleExplorer')
+      ? t('exercises.cat.fretboard')
       : mode.state.instrument === 'bass' ? t('tools.bassPatterns') : t('tools.cagedFretboard'),
     metronome: t('tools.metronome'),
     tuner: t('tools.tuner'),

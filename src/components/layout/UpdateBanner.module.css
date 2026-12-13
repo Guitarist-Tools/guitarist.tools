@@ -247,7 +247,7 @@
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     .banner {
-      padding-block: max(0.32rem, var(--landscape-safe-top, min(env(safe-area-inset-top, 0px), 1.25rem))) 0.32rem;
+      padding-block: max(0.32rem, var(--landscape-safe-top, min(var(--safe-top), 1.25rem))) 0.32rem;
       padding-inline: var(--space-3);
     }
 

@@ -174,7 +174,6 @@
   }
 
   .activeTitle { flex: 1; }
-  .activeTitle h1 { flex: 0 1 auto; }
   .tag { color: var(--accent-primary); }
   .category { font-size: var(--text-xs); }
 
@@ -202,7 +201,7 @@
   }
 
   .practiceHeader h1 {
-    flex: 1;
+    flex: 0 1 auto;
     min-inline-size: 0;
     font-size: var(--text-xl);
     letter-spacing: -0.025em;
@@ -278,7 +277,7 @@
     .practiceHeader button { min-inline-size: 2.75rem; }
     .practiceHeader button :global(.material-symbols-outlined) { --icon-size: 1.25rem; }
     .activeTitle { justify-content: center; }
-    .practiceHeader h1 { text-align: center; }
+    .practiceHeader h1 { flex-basis: 100%; text-align: center; }
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {

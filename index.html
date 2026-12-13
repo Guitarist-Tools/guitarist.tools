@@ -102,75 +102,100 @@
             </span>
           </a>
 
-          <nav class="header-nav" aria-label="Primary">
-            <div class="header-studio-switch">
-              <a href="./" class="studio-nav-pill" aria-current="page" data-i18n="nav.studio">Studio</a>
-              <a href="./guitar/" class="studio-nav-pill" data-i18n="nav.guitar">Guitar</a>
-              <a href="./bass/" class="studio-nav-pill" data-i18n="nav.bass">Bass</a>
+          <div id="header-menu-panel" class="header-menu-panel">
+            <nav class="header-nav" aria-label="Primary">
+              <div class="header-studio-switch">
+                <a href="./" class="studio-nav-pill" aria-current="page" data-i18n="nav.studio">Studio</a>
+                <a href="./guitar/" class="studio-nav-pill" data-i18n="nav.guitar">Guitar</a>
+                <a href="./bass/" class="studio-nav-pill" data-i18n="nav.bass">Bass</a>
+              </div>
+              <span class="header-nav-divider" aria-hidden="true"></span>
+              <div class="header-section-links">
+                <a href="#features" class="nav-link" data-i18n="nav.features">Features</a>
+                <a href="#ai-jam" class="nav-link" data-i18n="nav.aiJam">AI Jam</a>
+                <a href="#open-source" class="nav-link" data-i18n="nav.openSource">Open Source</a>
+              </div>
+            </nav>
+
+            <div class="header-utilities">
+              <label class="lang-picker" title="11 Languages">
+                <span class="material-symbols-outlined lang-picker-icon" aria-hidden="true">
+                  translate
+                </span>
+                <select id="lang-select" class="lang-select" aria-label="Select language">
+                  <option value="en" selected>English</option>
+                  <option value="es">Español</option>
+                  <option value="zh">简体中文</option>
+                  <option value="hi">हिन्दी</option>
+                  <option value="pt">Português</option>
+                  <option value="fr">Français</option>
+                  <option value="de">Deutsch</option>
+                  <option value="ja">日本語</option>
+                  <option value="ko">한국어</option>
+                  <option value="ru">Русский</option>
+                  <option value="bg">Български</option>
+                </select>
+              </label>
+
+              <button
+                type="button"
+                id="theme-toggle"
+                class="theme-toggle"
+                title="Toggle color theme"
+              >
+                <span id="theme-toggle-icon" class="material-symbols-outlined" aria-hidden="true">
+                  contrast
+                </span>
+                <span id="theme-toggle-label" class="theme-toggle-label">Theme</span>
+                <span class="sr-only"> mode</span>
+              </button>
+
+              <a
+                href="https://github.com/Guitarist-Tools/guitarist.tools"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="icon-link"
+                aria-label="View guitarist.tools on GitHub"
+                title="GitHub Repository"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path
+                    d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-1.04-.01-1.89-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.35 1.12 2.92.86.09-.67.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.73 0 0 .84-.28 2.75 1.05A9.35 9.35 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.27 10.27 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z"
+                  />
+                </svg>
+              </a>
             </div>
-            <a href="#features" class="nav-link" data-i18n="nav.features">Features</a>
-            <a href="#ai-jam" class="nav-link" data-i18n="nav.aiJam">AI Jam</a>
-            <a href="#open-source" class="nav-link" data-i18n="nav.openSource">Open Source</a>
-          </nav>
+          </div>
 
-          <div class="header-actions">
-            <label class="lang-picker" title="11 Languages">
-              <span class="material-symbols-outlined lang-picker-icon" aria-hidden="true">
-                translate
-              </span>
-              <select id="lang-select" class="lang-select" aria-label="Select language">
-                <option value="en" selected>English</option>
-                <option value="es">Español</option>
-                <option value="zh">简体中文</option>
-                <option value="hi">हिन्दी</option>
-                <option value="pt">Português</option>
-                <option value="fr">Français</option>
-                <option value="de">Deutsch</option>
-                <option value="ja">日本語</option>
-                <option value="ko">한국어</option>
-                <option value="ru">Русский</option>
-                <option value="bg">Български</option>
-              </select>
-            </label>
-
+          <div class="header-end">
+            <a href="./app.html" class="header-cta" data-i18n="nav.openApp">Open App</a>
             <button
               type="button"
-              id="theme-toggle"
-              class="theme-toggle"
-              title="Toggle color theme"
+              id="header-menu-toggle"
+              class="header-menu-btn"
+              popovertarget="header-menu-panel"
+              popovertargetaction="toggle"
+              aria-controls="header-menu-panel"
+              aria-expanded="false"
+              aria-label="Open menu"
             >
-              <span id="theme-toggle-icon" class="material-symbols-outlined" aria-hidden="true">
-                contrast
-              </span>
-              <span id="theme-toggle-label" class="theme-toggle-label">Theme</span>
-              <span class="sr-only"> mode</span>
-            </button>
-
-            <a
-              href="https://github.com/Guitarist-Tools/guitarist.tools"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="icon-link"
-              aria-label="View guitarist.tools on GitHub"
-              title="GitHub Repository"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path
-                  d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-1.04-.01-1.89-2.78.62-3.37-1.21-3.37-1.21-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.9 1.57 2.35 1.12 2.92.86.09-.67.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.31.1-2.73 0 0 .84-.28 2.75 1.05A9.35 9.35 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.42.2 2.47.1 2.73.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.27 10.27 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z"
-                />
+              <svg
+                class="header-menu-svg"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <line class="header-menu-line header-menu-line-top" x1="4" y1="8" x2="20" y2="8" />
+                <line class="header-menu-line header-menu-line-bottom" x1="4" y1="16" x2="20" y2="16" />
               </svg>
-            </a>
-
-            <a href="./app.html" class="header-cta" data-i18n="nav.openApp">Open App</a>
+            </button>
           </div>
         </div>
-        <nav class="mobile-studio-subbar" aria-label="Studio sections">
-          <div class="mobile-studio-subbar-inner">
-            <a href="./" class="mobile-studio-link" aria-current="page" data-i18n="nav.studio">Studio</a>
-            <a href="./guitar/" class="mobile-studio-link" data-i18n="nav.guitar">Guitar</a>
-            <a href="./bass/" class="mobile-studio-link" data-i18n="nav.bass">Bass</a>
-          </div>
-        </nav>
       </header>
 
       <main id="landing-main" class="landing-main">
@@ -218,99 +243,95 @@
             </div>
 
             <div class="hero-showcase">
-              <div class="showcase-controls-bar">
-                <div class="showcase-tabs" role="tablist" aria-label="Preview application screens">
-                  <button
-                    type="button"
-                    id="showcase-tab-songs"
-                    role="tab"
-                    tabindex="0"
-                    aria-selected="true"
-                    aria-controls="showcase-panel-songs"
-                    data-showcase-tab="songs"
-                    data-i18n="showcase.tabSongs"
-                    class="showcase-tab showcase-tab-active"
-                  >
-                    Songs Studio
-                  </button>
-                  <button
-                    type="button"
-                    id="showcase-tab-tabs"
-                    role="tab"
-                    tabindex="-1"
-                    aria-selected="false"
-                    aria-controls="showcase-panel-tabs"
-                    data-showcase-tab="tabs"
-                    data-i18n="showcase.tabTabs"
-                    class="showcase-tab"
-                  >
-                    Tabs Editor
-                  </button>
-                  <button
-                    type="button"
-                    id="showcase-tab-rigs"
-                    role="tab"
-                    tabindex="-1"
-                    aria-selected="false"
-                    aria-controls="showcase-panel-rigs"
-                    data-showcase-tab="rigs"
-                    data-i18n="showcase.tabRigs"
-                    class="showcase-tab"
-                  >
-                    NAM Rigs
-                  </button>
-                  <button
-                    type="button"
-                    id="showcase-tab-scales"
-                    role="tab"
-                    tabindex="-1"
-                    aria-selected="false"
-                    aria-controls="showcase-panel-scales"
-                    data-showcase-tab="scales"
-                    data-i18n="showcase.tabScales"
-                    class="showcase-tab"
-                  >
-                    Scale Explorer
-                  </button>
-                </div>
-
-                <div
-                  class="showcase-instrument-switch"
-                  role="radiogroup"
-                  aria-label="Preview instrument workspace"
+              <div class="showcase-tabs" role="tablist" aria-label="Preview application screens">
+                <button
+                  type="button"
+                  id="showcase-tab-songs"
+                  role="tab"
+                  tabindex="0"
+                  aria-selected="true"
+                  data-showcase-tab="songs"
+                  data-i18n="showcase.tabSongs"
+                  class="showcase-tab showcase-tab-active"
                 >
-                  <button
-                    type="button"
-                    role="radio"
-                    tabindex="0"
-                    aria-checked="true"
-                    data-hero-instrument="guitar"
-                    class="showcase-inst-btn showcase-inst-active"
-                  >
-                    <span class="showcase-inst-dot" aria-hidden="true"></span>
-                    <span data-i18n="showcase.instGuitar">Guitar</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    tabindex="-1"
-                    aria-checked="false"
-                    data-hero-instrument="bass"
-                    class="showcase-inst-btn"
-                  >
-                    <span class="showcase-inst-dot" aria-hidden="true"></span>
-                    <span data-i18n="showcase.instBass">Bass</span>
-                  </button>
-                </div>
+                  Songs Studio
+                </button>
+                <button
+                  type="button"
+                  id="showcase-tab-tabs"
+                  role="tab"
+                  tabindex="-1"
+                  aria-selected="false"
+                  data-showcase-tab="tabs"
+                  data-i18n="showcase.tabTabs"
+                  class="showcase-tab"
+                >
+                  Tabs Editor
+                </button>
+                <button
+                  type="button"
+                  id="showcase-tab-rigs"
+                  role="tab"
+                  tabindex="-1"
+                  aria-selected="false"
+                  data-showcase-tab="rigs"
+                  data-i18n="showcase.tabRigs"
+                  class="showcase-tab"
+                >
+                  NAM Rigs
+                </button>
+                <button
+                  type="button"
+                  id="showcase-tab-scales"
+                  role="tab"
+                  tabindex="-1"
+                  aria-selected="false"
+                  data-showcase-tab="scales"
+                  data-i18n="showcase.tabScales"
+                  class="showcase-tab"
+                >
+                  Scale Explorer
+                </button>
               </div>
 
               <figure class="shot-frame">
-                <div class="shot-chrome" aria-hidden="true">
-                  <span class="shot-dots"><span></span><span></span><span></span></span>
-                  <span id="hero-shot-title" class="shot-chrome-title">
-                    guitarist.tools — Songs Studio
-                  </span>
-                  <span id="hero-shot-badge" class="shot-badge">Desktop release</span>
+                <div class="shot-chrome">
+                  <span class="shot-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+                  <div class="shot-chrome-meta">
+                    <span id="hero-shot-title" class="shot-chrome-title">
+                      guitarist.tools — Songs Studio
+                    </span>
+                    <span id="hero-shot-badge" class="shot-badge">Desktop release</span>
+                  </div>
+                  <div
+                    class="showcase-instrument-switch"
+                    role="radiogroup"
+                    aria-label="Preview instrument workspace"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      tabindex="0"
+                      aria-checked="true"
+                      data-hero-instrument="guitar"
+                      class="showcase-inst-btn showcase-inst-active"
+                    >
+                      <span class="showcase-inst-dot" aria-hidden="true"></span>
+                      <span data-i18n="showcase.instGuitar">Guitar</span>
+                    </button>
+                    <span class="showcase-inst-sep" aria-hidden="true">/</span>
+                    <button
+                      type="button"
+                      role="radio"
+                      tabindex="-1"
+                      aria-checked="false"
+                      data-hero-instrument="bass"
+                      class="showcase-inst-btn"
+                    >
+                      <span class="showcase-inst-dot" aria-hidden="true"></span>
+                      <span data-i18n="showcase.instBass">Bass</span>
+                    </button>
+                  </div>
                 </div>
                 <div class="shot-viewport">
                   <div

@@ -197,6 +197,8 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
+          shared-key: "rust-checks-${{ matrix.os }}"
+          save-if: false
 
       - name: Install Linux Tauri & ALSA audio dependencies
         if: matrix.os == 'linux'

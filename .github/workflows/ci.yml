@@ -4,6 +4,7 @@ on:
   push:
     branches: ["main"]
   pull_request:
+  merge_group:
   workflow_call:
 
 permissions:
@@ -11,9 +12,76 @@ permissions:
 
 concurrency:
   group: "ci-${{ github.workflow }}-${{ github.ref }}"
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_call' }}
 
 jobs:
+  changes:
+    name: Detect Changed Subsystems
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.detect.outputs.rust }}
+      python: ${{ steps.detect.outputs.python }}
+      reason: ${{ steps.detect.outputs.reason }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/ci-detect-changes.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Classify changed files
+        id: detect
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { pathToFileURL } = require('node:url');
+            const path = require('node:path');
+            const modUrl = pathToFileURL(path.resolve('scripts/ci-detect-changes.mjs')).href;
+            const { classifyCiChanges, MAX_SAFE_PR_FILES } = await import(modUrl);
+
+            let result;
+            if (context.eventName !== 'pull_request') {
+              result = classifyCiChanges({ eventName: context.eventName });
+            } else {
+              try {
+                const prNumber = context.payload.pull_request?.number;
+                if (!prNumber) {
+                  result = classifyCiChanges({ eventName: 'pull_request', files: null });
+                } else {
+                  const files = [];
+                  let truncated = false;
+                  const maxPages = Math.ceil(MAX_SAFE_PR_FILES / 100);
+                  for (let page = 1; page <= maxPages; page += 1) {
+                    const { data } = await github.rest.pulls.listFiles({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      pull_number: prNumber,
+                      per_page: 100,
+                      page,
+                    });
+                    for (const item of data) {
+                      files.push(item.filename);
+                      if (item.previous_filename) files.push(item.previous_filename);
+                    }
+                    if (data.length < 100) break;
+                    if (page === maxPages) truncated = true;
+                  }
+                  result = classifyCiChanges({ eventName: 'pull_request', files, truncated });
+                }
+              } catch (err) {
+                core.warning(`Failed to list PR files (${err.message}); falling back to full suite.`);
+                result = { rust: true, python: true, reason: 'full-suite (api-error)' };
+              }
+            }
+
+            core.info(`Change detection: rust=${result.rust} python=${result.python} (${result.reason})`);
+            core.setOutput('rust', String(result.rust));
+            core.setOutput('python', String(result.python));
+            core.setOutput('reason', result.reason);
+
   web:
     name: Web Checks
     runs-on: ubuntu-latest
@@ -26,11 +94,15 @@ jobs:
           cache: 'npm'
 
       - run: npm ci
-      - run: npm run lint && npm run typecheck && npm run test && npm run build
+      - run: npm run lint && npm run typecheck && npm run test && npm run build:vite
       - run: node .agents/skills/pre-release-regression-audit/scripts/preflight-audit.mjs --skip-build --skip-rust
 
   e2e:
-    name: E2E, A11y & Design Consistency
+    name: E2E, A11y & Design Consistency (${{ matrix.shard }}/3)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,15 +113,40 @@ jobs:
           cache: 'npm'
 
       - run: npm ci
+
+      - name: Resolve Playwright version
+        id: pw-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Playwright Chromium cache
+        id: pw-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
       - name: Install Playwright Chromium browser
-        run: npx playwright install --with-deps chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium
+
+      - name: Save Playwright Chromium cache (main only)
+        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.pw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw-version.outputs.version }}
+
+      - name: Install Playwright OS dependencies
+        run: npx playwright install-deps chromium
+
       - name: Build production bundle and run Playwright regression suite
-        run: npm run build && npm run test:e2e
+        run: npm run build:vite && npm run test:e2e -- --shard=${{ matrix.shard }}/3
+
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-shard-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
@@ -79,6 +176,8 @@ jobs:
 
   rust:
     name: Rust Checks (${{ matrix.label }})
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +192,8 @@ jobs:
             platform: windows-latest
             os: windows
     runs-on: ${{ matrix.platform }}
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
     steps:
       - uses: actions/checkout@v4
 
@@ -101,17 +202,16 @@ jobs:
 
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: |
-            ./src-tauri -> target
-            ./crates/rig-core -> target
-            ./crates/rig-session -> target
-            ./crates/rig -> target
+          workspaces: './src-tauri -> target'
+          shared-key: "rust-checks-${{ matrix.os }}"
+          key: ${{ hashFiles('crates/rig/Cargo.lock', 'crates/rig-core/Cargo.toml', 'crates/rig-session/Cargo.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install Linux Tauri & ALSA dependencies
         if: matrix.os == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev \
             libappindicator3-dev \
             librsvg2-dev \
@@ -181,10 +281,12 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
+          shared-key: "desktop-e2e-${{ matrix.os }}"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Cache tauri-driver binary
+      - name: Restore tauri-driver binary cache
         if: matrix.os == 'linux'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         id: tauri-driver-cache
         with:
           path: ~/.cargo/bin/tauri-driver*
@@ -194,7 +296,7 @@ jobs:
         if: matrix.os == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev \
             libappindicator3-dev \
             librsvg2-dev \
@@ -208,8 +310,15 @@ jobs:
         if: matrix.os == 'linux' && steps.tauri-driver-cache.outputs.cache-hit != 'true'
         run: command -v tauri-driver >/dev/null 2>&1 || cargo install tauri-driver --locked --force
 
+      - name: Save tauri-driver binary cache (main only)
+        if: matrix.os == 'linux' && github.ref == 'refs/heads/main' && steps.tauri-driver-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cargo/bin/tauri-driver*
+          key: tauri-driver-${{ runner.os }}-v2
+
       - name: Build production web frontend
-        run: npm ci && npm run build
+        run: npm ci && npm run build:vite
 
       - name: Build Tauri desktop binary (debug profile with embedded dist/ frontend)
         run: cargo build --manifest-path src-tauri/Cargo.toml --features tauri/custom-protocol
@@ -228,6 +337,14 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           node e2e-desktop/desktop-binary.e2e.mjs --mode cdp --app ${{ matrix.binary }}
 
+      - name: Restore Windows sidecar cache
+        if: matrix.os == 'windows'
+        id: win-sidecars-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: src-tauri/sidecars
+          key: sidecars-windows-x64-${{ hashFiles('scripts/fetch-sidecars.mjs') }}
+
       - name: Verify Windows sidecar staging and execution
         if: matrix.os == 'windows'
         shell: pwsh
@@ -239,6 +356,13 @@ jobs:
           $ffmpegOut | Select-Object -First 1
           $ffprobeOut = & src-tauri/sidecars/ffprobe.exe -version
           $ffprobeOut | Select-Object -First 1
+
+      - name: Save Windows sidecar cache (main only)
+        if: matrix.os == 'windows' && github.ref == 'refs/heads/main' && steps.win-sidecars-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: src-tauri/sidecars
+          key: sidecars-windows-x64-${{ hashFiles('scripts/fetch-sidecars.mjs') }}
 
       - name: Verify Windows portable ZIP packaging, extraction, and live Portable Mode E2E
         if: matrix.os == 'windows'
@@ -296,7 +420,11 @@ jobs:
 
   tracks-engine:
     name: Python Tracks Engine Tests
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
+    env:
+      UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
     steps:
       - uses: actions/checkout@v4
 
@@ -304,27 +432,49 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install Astral uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Restore Python uv cache
+        id: uv-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/uv-cache
+          key: uv-tracks-engine-${{ runner.os }}-py312-${{ hashFiles('src-tauri/tracks-engine/pyproject.toml', 'src-tauri/tracks-engine/requirements.txt') }}
+          restore-keys: |
+            uv-tracks-engine-${{ runner.os }}-py312-
+
       - name: Install FFmpeg and test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg libsndfile1
-          python -m pip install --upgrade pip
-          python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu \
+          sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1
+          uv venv --python 3.12 "${RUNNER_TEMP}/tracks-venv"
+          uv pip install --python "${RUNNER_TEMP}/tracks-venv/bin/python" \
+            --extra-index-url https://download.pytorch.org/whl/cpu \
+            --index-strategy unsafe-best-match \
             audioread "fastapi>=0.115.0,<0.136" httpx librosa numpy onnxruntime pydantic python-multipart pytest scipy soundfile torch tqdm uvicorn
+
+      - name: Save Python uv cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.uv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/uv-cache
+          key: uv-tracks-engine-${{ runner.os }}-py312-${{ hashFiles('src-tauri/tracks-engine/pyproject.toml', 'src-tauri/tracks-engine/requirements.txt') }}
 
       - name: Run tracks-engine pytest suite
         working-directory: src-tauri/tracks-engine
-        run: pytest -q
+        run: '"${RUNNER_TEMP}/tracks-venv/bin/pytest" -q'
 
       - name: Run jam-engine pytest suite
         working-directory: src-tauri/jam-engine
         env:
           PYTHONPATH: .
-        run: pytest -q
+        run: '"${RUNNER_TEMP}/tracks-venv/bin/pytest" -q'
 
   ci-gate:
     name: CI Gate
     needs:
+      - changes
       - web
       - e2e
       - security
@@ -336,6 +486,10 @@ jobs:
     steps:
       - name: Verify all required CI jobs passed
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CHANGE_REASON: ${{ needs.changes.outputs.reason }}
+          RUST_REQUIRED: ${{ needs.changes.outputs.rust }}
+          PYTHON_REQUIRED: ${{ needs.changes.outputs.python }}
           WEB_RESULT: ${{ needs.web.result }}
           E2E_RESULT: ${{ needs.e2e.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
@@ -346,10 +500,13 @@ jobs:
           {
             echo "### CI Gate Summary"
             echo ""
+            echo "Scope: \`${CHANGE_REASON:-unknown}\` (rust=${RUST_REQUIRED:-unknown}, python=${PYTHON_REQUIRED:-unknown})"
+            echo ""
             echo "| Check | Result |"
             echo "| --- | --- |"
+            echo "| Detect Changed Subsystems | \`${CHANGES_RESULT}\` |"
             echo "| Web Checks | \`${WEB_RESULT}\` |"
-            echo "| E2E, A11y & Design Consistency | \`${E2E_RESULT}\` |"
+            echo "| E2E, A11y & Design Consistency (3 shards) | \`${E2E_RESULT}\` |"
             echo "| Security & Supply-Chain Audit | \`${SECURITY_RESULT}\` |"
             echo "| Rust Checks | \`${RUST_RESULT}\` |"
             echo "| Desktop Binary E2E | \`${DESKTOP_E2E_RESULT}\` |"
@@ -358,12 +515,11 @@ jobs:
 
           failed=0
           for pair in \
+            "changes:${CHANGES_RESULT}" \
             "web:${WEB_RESULT}" \
             "e2e:${E2E_RESULT}" \
             "security:${SECURITY_RESULT}" \
-            "rust:${RUST_RESULT}" \
-            "desktop-e2e:${DESKTOP_E2E_RESULT}" \
-            "tracks-engine:${PYTHON_RESULT}"; do
+            "desktop-e2e:${DESKTOP_E2E_RESULT}"; do
             job="${pair%%:*}"
             res="${pair#*:}"
             if [ "$res" != "success" ]; then
@@ -371,4 +527,19 @@ jobs:
               failed=1
             fi
           done
+
+          if [ "${RUST_REQUIRED}" = "false" ] && [ "${RUST_RESULT}" = "skipped" ]; then
+            echo "Rust Checks safely skipped (${CHANGE_REASON})."
+          elif [ "${RUST_RESULT}" != "success" ]; then
+            echo "::error::Required CI job 'rust' finished with status '${RUST_RESULT}' (rust_required=${RUST_REQUIRED})."
+            failed=1
+          fi
+
+          if [ "${PYTHON_REQUIRED}" = "false" ] && [ "${PYTHON_RESULT}" = "skipped" ]; then
+            echo "Python Tracks & Jam Engine Tests safely skipped (${CHANGE_REASON})."
+          elif [ "${PYTHON_RESULT}" != "success" ]; then
+            echo "::error::Required CI job 'tracks-engine' finished with status '${PYTHON_RESULT}' (python_required=${PYTHON_REQUIRED})."
+            failed=1
+          fi
+
           exit "$failed"

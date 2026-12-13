@@ -12,8 +12,20 @@
     aspect-ratio: 16 / 10;
   }
 
+  .shot-viewport:has(.app-mock-host[data-app-mock='songs']:not([data-hero-mock])):not(:has(.gm-stage)) {
+    aspect-ratio: 121 / 100;
+  }
+
+  .shot-viewport:has(.app-mock-host[data-app-mock='tabs']:not([data-hero-mock])):not(:has(.gm-stage)) {
+    aspect-ratio: 180 / 100;
+  }
+
+  .shot-viewport:has(.app-mock-host[data-app-mock='rigs']:not([data-hero-mock])):not(:has(.gm-stage)) {
+    aspect-ratio: 146 / 100;
+  }
+
   .spotlight-media[data-app-mock]:empty {
-    min-block-size: clamp(16rem, 24vw, 21rem);
+    min-block-size: clamp(19rem, 30vw, 24.125rem);
   }
 
   .app-mock-host {
@@ -32,7 +44,13 @@
 
   .gm-stage {
     transform-origin: top left;
-    inline-size: 100%;
+    inline-size: 1140px;
+  }
+
+  @media (max-width: 768px) {
+    .gm-stage {
+      inline-size: 100%;
+    }
   }
 
   .gm-shell {

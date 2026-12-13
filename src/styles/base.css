@@ -29,13 +29,14 @@
 
   @media (max-width: 900px) {
     html {
+      scroll-padding-block-start: calc(4.5rem + var(--safe-top));
       scroll-padding-bottom: calc(var(--nav-mobile-height) + var(--safe-bottom) + var(--space-4));
     }
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {
     html {
-      scroll-padding-block-start: 1rem;
+      scroll-padding-block-start: calc(3.75rem + var(--safe-top));
       scroll-padding-bottom: var(--safe-bottom);
     }
   }

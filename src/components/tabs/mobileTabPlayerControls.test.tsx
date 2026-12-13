@@ -1,0 +1,207 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_TAB_METRONOME } from '../../audio/guitarSynth';
+import {
+  createDefaultBpmRampConfig,
+  createInitialSpeedRampState,
+  TAB_SPEED_RAMP_BOUNDS,
+} from '../../domain/speedRamp';
+import { I18nProvider } from '../../i18n/I18nProvider';
+import { PracticeContext, type PracticeContextValue } from '../../state/practiceContext';
+import { createInitialPracticeData } from '../../state/storage';
+import { MobileTabToolbar } from '../tabBuilder/MobileTabToolbar';
+import type { TabBuilderToolbarProps } from '../tabBuilder/TabBuilderToolbar';
+import tabBuilderCss from '../tabBuilder/TabBuilder.module.css?raw';
+import { MobileTabPlayerBar } from './MobileTabPlayerBar';
+import tabPlayerCss from './TabPlayer.module.css?raw';
+
+function renderWithI18n(node: ReturnType<typeof createElement>): string {
+  const ctx = { data: createInitialPracticeData() } as unknown as PracticeContextValue;
+  return renderToStaticMarkup(
+    createElement(PracticeContext.Provider, { value: ctx }, createElement(I18nProvider, null, node)),
+  );
+}
+
+function makeMobileTabToolbarProps(
+  overrides: Partial<TabBuilderToolbarProps> = {},
+): TabBuilderToolbarProps {
+  const speedRampConfig = createDefaultBpmRampConfig(100, TAB_SPEED_RAMP_BOUNDS);
+  return {
+    isPlaying: false,
+    canStop: false,
+    loopEnabled: true,
+    metronome: DEFAULT_TAB_METRONOME,
+    countInStatus: null,
+    bpm: 120,
+    speedRatio: 1,
+    speedRampConfig,
+    speedRampState: createInitialSpeedRampState(speedRampConfig, TAB_SPEED_RAMP_BOUNDS),
+    volume: 0.85,
+    sections: [],
+    activeDuration: '1/8',
+    activeNote: null,
+    activeColumnPm: false,
+    activeBar: null,
+    selection: null,
+    selectionSummary: null,
+    autoAdvance: true,
+    guitarInputEnabled: false,
+    guitarInputNoteLabel: null,
+    matchEnabled: false,
+    matchConnecting: false,
+    matchInputLabel: 'Mic',
+    matchDriverLabel: null,
+    matchNoteLabel: null,
+    matchHitCount: 0,
+    matchTotalCount: 0,
+    matchAccuracyPct: 0,
+    matchLoopPass: 1,
+    canUndo: false,
+    canRedo: false,
+    canvasId: 'tab-canvas-test',
+    onTogglePlay: vi.fn(),
+    onStop: vi.fn(),
+    onToggleLoop: vi.fn(),
+    onToggleMatch: vi.fn(),
+    onChangeMetronome: vi.fn(),
+    onChangeBpm: vi.fn(),
+    onChangeSpeedRatio: vi.fn(),
+    onChangeSpeedRamp: vi.fn(),
+    onResetSpeedRamp: vi.fn(),
+    onChangeVolume: vi.fn(),
+    onJumpToSection: vi.fn(),
+    timeSignature: '4/4',
+    onChangeTimeSig: vi.fn(),
+    onOpenPedalboard: vi.fn(),
+    onSelectDuration: vi.fn(),
+    onToggleDotted: vi.fn(),
+    onToggleTriplet: vi.fn(),
+    onToggleTechnique: vi.fn(),
+    onSetBendSemitones: vi.fn(),
+    onSetBendStyle: vi.fn(),
+    onToggleDeadNote: vi.fn(),
+    onToggleGhostNote: vi.fn(),
+    onToggleLetRing: vi.fn(),
+    onToggleAccent: vi.fn(),
+    onToggleTie: vi.fn(),
+    onClearSelectionOrNote: vi.fn(),
+    onToggleAutoAdvance: vi.fn(),
+    onToggleGuitarInput: vi.fn(),
+    onOpenCommandPalette: vi.fn(),
+    onOpenShortcuts: vi.fn(),
+    onUndo: vi.fn(),
+    onRedo: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
+  it('MobileTabPlayerBar exposes localized Play/Pause, Stop, Loop, Speed, and Controls toggles without stale aria-controls', () => {
+    const idleHtml = renderWithI18n(
+      <MobileTabPlayerBar
+        isPlaying={false}
+        canPlay
+        canStop={false}
+        loopEnabled={false}
+        speedRatio={0.85}
+        effectiveBpm={102}
+        onTogglePlay={vi.fn()}
+        onStop={vi.fn()}
+        onToggleLoop={vi.fn()}
+      >
+        <div>Secondary drawer content</div>
+      </MobileTabPlayerBar>,
+    );
+
+    expect(idleHtml).toContain('role="toolbar"');
+    expect(idleHtml).toContain('aria-label="Tab player controls"');
+    expect(idleHtml).toContain('title="Play tab (Space)"');
+    expect(idleHtml).toContain('>Play<');
+    expect(idleHtml).toContain('aria-label="Stop"');
+    expect(idleHtml).toContain('title="Stop playback and return to start"');
+    expect(idleHtml).toContain('aria-label="Loop"');
+    expect(idleHtml).toContain('aria-pressed="false"');
+    expect(idleHtml).toContain('85%');
+    expect(idleHtml).toContain('aria-expanded="false"');
+    expect(idleHtml).not.toContain('aria-controls=');
+    expect(idleHtml).not.toContain('Secondary drawer content');
+
+    const playingHtml = renderWithI18n(
+      <MobileTabPlayerBar
+        isPlaying
+        canPlay
+        canStop
+        loopEnabled
+        speedRatio={1}
+        effectiveBpm={120}
+        onTogglePlay={vi.fn()}
+        onStop={vi.fn()}
+        onToggleLoop={vi.fn()}
+      >
+        <div>Secondary drawer content</div>
+      </MobileTabPlayerBar>,
+    );
+
+    expect(playingHtml).toContain('>Pause<');
+    expect(playingHtml).toContain('title="Pause playback (Space)"');
+    expect(playingHtml).toContain('title="Loop On"');
+    expect(playingHtml).toContain('aria-pressed="true"');
+    // At 100% speed, the Speed pill must not carry the active highlight class
+    expect(playingHtml).not.toMatch(/mobileSpeedPill[^"]*toolBtnActive/);
+  });
+
+  it('MobileTabToolbar renders the sticky mobile transport host with Play and Stop buttons', () => {
+    const html = renderWithI18n(
+      createElement(MobileTabToolbar, makeMobileTabToolbarProps({ isPlaying: true, canStop: true })),
+    );
+
+    expect(html).toContain('data-mobile-tab-toolbar="true"');
+    expect(html).toContain('role="toolbar"');
+    expect(html).toContain('aria-label="Tab builder controls"');
+    expect(html).toContain('>Pause<');
+    expect(html).toContain('aria-label="Stop"');
+    expect(html).toContain('aria-disabled="false"');
+  });
+
+  it('keeps TabBuilder mobile toolbar sticky below --safe-top in both portrait and landscape', () => {
+    expect(tabBuilderCss).not.toContain('env(safe-area-inset-');
+
+    const mobileHostBlock = tabBuilderCss.match(/\.mobileToolbarHost\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(mobileHostBlock).toContain('position: sticky;');
+    expect(mobileHostBlock).toContain('var(--safe-top)');
+
+    // Landscape media block must NOT revert .mobileToolbarHost back to position: relative or static
+    const landscapeSection = tabBuilderCss.slice(
+      tabBuilderCss.lastIndexOf('@media (orientation: landscape)'),
+    );
+    expect(landscapeSection).toContain('.mobileToolbarHost');
+    expect(landscapeSection).not.toMatch(/\.mobileToolbarHost\s*\{[^}]*position:\s*(relative|static)/);
+    expect(landscapeSection).toContain('var(--landscape-safe-top');
+  });
+
+  it('keeps TabPlayer controls sticky below --safe-top and orders mobile .tabSystem overrides after base rule', () => {
+    expect(tabPlayerCss).not.toContain('env(safe-area-inset-');
+    expect(tabPlayerCss).not.toMatch(/\.stickyControlsHost\s*\{[^}]*position:\s*(static|relative)/);
+
+    const stickyHostBlock = tabPlayerCss.match(/\.stickyControlsHost\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(stickyHostBlock).toContain('position: sticky;');
+    expect(stickyHostBlock).toContain('var(--safe-top)');
+    expect(tabPlayerCss).toContain('var(--landscape-safe-top');
+    expect(tabPlayerCss).toContain('var(--touch-target)');
+
+    // Drawer reserves --nav-mobile-height so it never tucks behind bottom mobileBar on short phones
+    const drawerBlock = tabPlayerCss.match(/\.mobileControlsDrawer\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(drawerBlock).toContain('var(--nav-mobile-height)');
+
+    // Mobile .tabSystem scroll-margin-block-start overrides MUST come AFTER the base .tabSystem rule
+    const baseTabSystemIdx = tabPlayerCss.indexOf('scroll-margin-block-start: calc(11rem + var(--safe-top));');
+    const portraitTabSystemIdx = tabPlayerCss.indexOf('scroll-margin-block-start: calc(5.5rem + var(--safe-top));');
+    const landscapeTabSystemIdx = tabPlayerCss.indexOf(
+      'scroll-margin-block-start: calc(4.5rem + var(--landscape-safe-top, 0px));',
+    );
+    expect(baseTabSystemIdx).toBeGreaterThan(-1);
+    expect(portraitTabSystemIdx).toBeGreaterThan(baseTabSystemIdx);
+    expect(landscapeTabSystemIdx).toBeGreaterThan(baseTabSystemIdx);
+  });
+});

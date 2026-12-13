@@ -89,7 +89,21 @@ function scrollSystemNodeIntoViewIfNeeded(
     return;
   }
   const vh = window.innerHeight || 720;
-  if (rect.top < 110 || rect.bottom > vh - 40) {
+  const stickyParent = surface?.parentElement;
+  const stickyToolbar =
+    stickyParent && typeof stickyParent.querySelector === 'function'
+      ? stickyParent.querySelector<HTMLElement>('[data-mobile-tab-toolbar="true"] [role="toolbar"]')
+      : null;
+  const stickyBottom = stickyToolbar ? stickyToolbar.getBoundingClientRect().bottom : 0;
+  const topClearance =
+    stickyBottom > 0 ? Math.min(Math.ceil(stickyBottom) + 12, Math.floor(vh * 0.4)) : 110;
+  const mobileNav =
+    typeof document !== 'undefined' && typeof document.querySelector === 'function'
+      ? document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]')
+      : null;
+  const navRect = mobileNav?.getBoundingClientRect();
+  const bottomEdge = navRect && navRect.height > 0 && navRect.top > vh * 0.5 ? navRect.top : vh;
+  if (rect.top < topClearance || rect.bottom > bottomEdge - 16) {
     node.scrollIntoView({ behavior, block: 'nearest' });
   }
 }
@@ -810,10 +824,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     lastScrolledSysRef.current = activePlaySystemIdx;
     const node = systemRefs.current.get(activePlaySystemIdx);
     if (!node) return;
-    const rect = node.getBoundingClientRect();
-    if (rect.top < 110 || rect.bottom > window.innerHeight - 40) {
-      node.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
-    }
+    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current);
   }, [subscribePlayCursor, activePlaySystemIdx]);
 
   const activeCellId = !selection

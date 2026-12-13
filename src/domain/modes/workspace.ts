@@ -197,10 +197,15 @@ export function switchInstrumentWorkspace(
 
   const defaultRig = createDefaultBoardForInstrument(nextInstrument, data.savedRigs);
   const nextTuning = restored?.tuning ?? getDefaultTuningForInstrument(nextInstrument);
-  const nextBoard = restored?.pedalboard
-    ? clonePedalboardConfig(restored.pedalboard)
-    : defaultRig.board;
-  const nextRigId = restored ? restored.activeRigId : defaultRig.rigId;
+  const parkedRigWasDeleted = Boolean(
+    restored?.activeRigId && !data.savedRigs.some((r) => r.id === restored.activeRigId),
+  );
+  const nextBoard =
+    !parkedRigWasDeleted && restored?.pedalboard
+      ? clonePedalboardConfig(restored.pedalboard)
+      : defaultRig.board;
+  const nextRigId =
+    restored?.activeRigId && !parkedRigWasDeleted ? restored.activeRigId : defaultRig.rigId;
   const nextLastTab =
     restored?.lastExerciseTab ?? INSTRUMENT_SPECS[nextInstrument].defaultExerciseTab ?? DEFAULT_EXERCISE_TAB;
 

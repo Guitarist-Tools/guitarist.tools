@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 
+import { resolveActiveRigId } from '../../domain/practiceNormalization';
 import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
@@ -179,7 +180,26 @@ export function AppShell({ children }: { children: ReactNode }) {
   useAppUpdateScheduler();
 
   const globalRigEnabled = data.globalRigEnabled === true;
-  const activeGlobalRigId = data.activeRigId ?? data.savedRigs[0]?.id ?? null;
+  const activeGlobalRigId =
+    resolveActiveRigId(
+      data.activeRigId,
+      data.savedRigs,
+      undefined,
+      data.workspaceMode?.instrument ?? 'guitar',
+    ) ?? null;
+  const prevGlobalRigEnabledRef = useRef(globalRigEnabled);
+
+  useEffect(() => {
+    const wasEnabled = prevGlobalRigEnabledRef.current;
+    prevGlobalRigEnabledRef.current = globalRigEnabled;
+    if (wasEnabled && !globalRigEnabled) {
+      void import('../../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());
+    }
+  }, [globalRigEnabled]);
+
+  const handleExternalGlobalRigStop = useCallback(() => {
+    setGlobalRigEnabled(false);
+  }, [setGlobalRigEnabled]);
 
   const handleBypassGlobalRig = () => {
     setGlobalRigEnabled(false);
@@ -505,7 +525,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 showStatusBar={showGlobalRigBar}
                 skipBoardSync={location.pathname.startsWith('/rig-builder')}
                 onBypass={handleBypassGlobalRig}
-                onExternalStop={() => setGlobalRigEnabled(false)}
+                onExternalStop={handleExternalGlobalRigStop}
                 onOpenRigBuilder={(e) => handleGuardedNavClick(e, '/rig-builder')}
               />
             </Suspense>

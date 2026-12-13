@@ -99,7 +99,9 @@ function makeId(prefix: string): string {
 }
 
 export function PracticeProvider({ children }: { children: ReactNode }) {
-  const [rawData, setData] = useState<PracticeData>(createInitialPracticeData);
+  const [rawData, setData] = useState<PracticeData>(() =>
+    isTauriRuntime() ? createInitialPracticeData() : loadPracticeData(),
+  );
   const [desktopReady, setDesktopReady] = useState(false);
   const persistedStudies = useRef<StudyLibrary>([]);
   const replaceWebStudies = useRef(false);
@@ -208,7 +210,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       void loadWebStudies().then((studies) => {
         if (!active) return;
         persistedStudies.current = studies;
-        setData(loadPracticeData(studies));
+        setData((prev) => mergePracticeStudies(prev, studies));
         setDesktopReady(true);
       });
       return () => { active = false; };
@@ -247,6 +249,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
             const byPath = new Map(diskPresets.map((p) => [normPath(p.externalPresetPath), p]));
             const seenPaths = new Set<string>();
             const merged: SavedRigPreset[] = [];
+            const deletedRigIds: string[] = [];
             let changed = false;
 
             for (const existing of prev.savedRigs) {
@@ -262,6 +265,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
                 changed = true;
               } else {
                 // Preset was deleted on disk (e.g. from standalone `rig`) — drop ghost entry.
+                deletedRigIds.push(existing.id);
                 changed = true;
               }
             }
@@ -270,8 +274,19 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
             if (added.length === 0 && !changed) return prev;
 
             const nextSavedRigs = [...added, ...merged];
+            const activeInstrument = prev.workspaceMode?.instrument ?? 'guitar';
             const activeStillPresent = nextSavedRigs.some((r) => r.id === prev.activeRigId);
-            const fallbackActive = activeStillPresent ? null : (nextSavedRigs[0] ?? null);
+            const fallbackActive = activeStillPresent
+              ? null
+              : (nextSavedRigs.find(
+                  (r) => (r.voicing ?? r.board.voicing ?? 'guitar') === activeInstrument,
+                ) ??
+                  nextSavedRigs[0] ??
+                  null);
+            let nextParked = prev.parkedWorkspaces;
+            for (const deletedId of deletedRigIds) {
+              nextParked = scrubDeletedRigFromParked(nextParked, deletedId, nextSavedRigs);
+            }
             return {
               ...prev,
               savedRigs: nextSavedRigs,
@@ -281,6 +296,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
                     pedalboard: clonePedalboardConfig(fallbackActive.board),
                   }
                 : {}),
+              ...(nextParked !== prev.parkedWorkspaces ? { parkedWorkspaces: nextParked } : {}),
             };
           });
         } catch {
@@ -398,6 +414,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, [cancelScheduledAutosave, saveSnapshot]);
 
   useEffect(() => {
+    if (!desktopReady) return;
     if (suppressNextDiskWriteRef.current) {
       suppressNextDiskWriteRef.current = false;
       return;
@@ -423,19 +440,29 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       }
     }, 250);
     return cancelScheduledAutosave;
-  }, [cancelScheduledAutosave, data, saveSnapshot]);
+  }, [cancelScheduledAutosave, data, desktopReady, saveSnapshot]);
 
-  // Flush the latest snapshot synchronously if the window closes before the debounce/idle callback fires
+  // Flush the latest snapshot synchronously if the window closes or backgrounds before the debounce fires
   useEffect(() => {
     const flushOnExit = () => {
       cancelScheduledAutosave();
       saveSnapshot();
     };
+    const flushOnHide = () => {
+      if (
+        document.visibilityState === 'hidden' &&
+        (autosaveTimerRef.current !== null || autosaveIdleRef.current !== null)
+      ) {
+        flushOnExit();
+      }
+    };
     window.addEventListener('pagehide', flushOnExit);
     window.addEventListener('beforeunload', flushOnExit);
+    document.addEventListener('visibilitychange', flushOnHide);
     return () => {
       window.removeEventListener('pagehide', flushOnExit);
       window.removeEventListener('beforeunload', flushOnExit);
+      document.removeEventListener('visibilitychange', flushOnHide);
     };
   }, [cancelScheduledAutosave, saveSnapshot]);
 
@@ -546,7 +573,13 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setWorkspaceInstrument = useCallback((instrument: InstrumentFamily) => {
-    setData((prev) => switchInstrumentWorkspace(prev, instrument));
+    setData((prev) => {
+      const next = switchInstrumentWorkspace(prev, instrument);
+      if (next !== prev) {
+        flushImmediatelyRef.current = true;
+      }
+      return next;
+    });
   }, []);
 
   const setPracticeProfile = useCallback((profile: PracticeProfileId) => {
@@ -992,13 +1025,18 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setGlobalRigEnabled = useCallback((enabled: boolean) => {
-    setData((prev) => (prev.globalRigEnabled === enabled ? prev : { ...prev, globalRigEnabled: enabled }));
+    setData((prev) => {
+      if (prev.globalRigEnabled === enabled) return prev;
+      flushImmediatelyRef.current = true;
+      return { ...prev, globalRigEnabled: enabled };
+    });
   }, []);
 
   const selectRigPreset = useCallback((rigId: string) => {
     setData((prev) => {
       const target = prev.savedRigs.find((r) => r.id === rigId);
       if (!target) return prev;
+      flushImmediatelyRef.current = true;
       return {
         ...prev,
         activeRigId: target.id,
@@ -1025,6 +1063,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       const savedRigs = exists
         ? prev.savedRigs.map((r) => (r.id === stamped.id ? stamped : r))
         : [stamped, ...prev.savedRigs];
+      flushImmediatelyRef.current = true;
       return {
         ...prev,
         savedRigs,
@@ -1049,6 +1088,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         prev.activeRigId === rigId
           ? (remainingSameVoicing[0] ?? remaining[0])
           : undefined;
+      flushImmediatelyRef.current = true;
       return {
         ...prev,
         savedRigs: remaining,

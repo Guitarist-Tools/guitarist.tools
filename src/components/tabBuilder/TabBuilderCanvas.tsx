@@ -28,6 +28,7 @@ import {
   DEFAULT_SHEET_WIDTH_PX,
   packBarsIntoFixedSystems,
   resolveColumnIndexFromRatio,
+  type PackedTabSystem,
 } from '../../domain/tabSheetLayout';
 import {
   buildVirtualSystemLayout,
@@ -116,14 +117,39 @@ function scrollSystemNodeIntoViewIfNeeded(
   });
 }
 
-/** Exercise phrases fill each system with uniform equal-width measures. */
-function packStudyBars(bars: readonly TabBar[], width: number) {
-  const systems = packBarsIntoFixedSystems(bars, width, 1.6, COMPACT_CLEF_WIDTH_PX);
-  return systems.map((system) => ({
-    ...system,
-    hasArticulations:
-      system.hasArticulations || system.bars.some((bar) => bar.columns.some((col) => col.pickStroke)),
-  }));
+/** Exercise phrases fill each system cleanly with uniform equal-width measures and zero overflow. */
+function packStudyBars(bars: readonly TabBar[], width: number): PackedTabSystem[] {
+  if (bars.length === 0) return [];
+  const safeWidth = Number.isFinite(width) && width > 0 ? width : DEFAULT_SHEET_WIDTH_PX;
+  const available = Math.max(120, Math.floor(safeWidth - COMPACT_CLEF_WIDTH_PX));
+  const barsPerRow = bars.length <= 1 ? 1 : available >= 600 ? 2 : 1;
+  const measureWidth = Math.floor(available / barsPerRow);
+  const systems: PackedTabSystem[] = [];
+  for (let startOffset = 0; startOffset < bars.length; startOffset += barsPerRow) {
+    const rowBars = bars.slice(startOffset, startOffset + barsPerRow);
+    const barWidths = rowBars.map(() => measureWidth);
+    systems.push({
+      bars: rowBars,
+      barWidths,
+      startOffset,
+      hasArticulations: rowBars.some((bar) =>
+        bar.columns.some(
+          (col) =>
+            Boolean(col.pickStroke) ||
+            col.notes.some(
+              (n) =>
+                n.technique === 'b' ||
+                n.technique === 'v' ||
+                n.technique === 'h' ||
+                n.technique === 'p' ||
+                n.harmonic === 'pinch',
+            ),
+        ),
+      ),
+      gridTemplateColumns: barWidths.map((w) => `${w}px`).join(' '),
+    });
+  }
+  return systems;
 }
 
 interface CachedBarBox {

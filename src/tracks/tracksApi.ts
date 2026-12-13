@@ -6,6 +6,7 @@ import type { TabSyncResult } from './tabSyncMath';
 import type {
   BeatMap,
   BeatMapOverridesPatch,
+  ReseparateTrackOptions,
   TrackJobMetadataPatch,
   TrackJobRecord,
   TracksEngineStatus,
@@ -215,6 +216,26 @@ export async function updateTrackJobMetadata(
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
+  });
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response));
+  }
+  return (await response.json()) as TrackJobRecord;
+}
+
+/** Re-runs stem separation in place for an existing track while preserving metadata and beat map. */
+export async function reseparateTrackJob(
+  apiBaseUrl: string,
+  jobId: string,
+  options: ReseparateTrackOptions,
+): Promise<TrackJobRecord> {
+  const payload: Record<string, unknown> = { mode: options.mode };
+  if (options.outputFormat !== undefined) payload.output_format = options.outputFormat;
+  if (options.splitGuitar !== undefined) payload.split_guitar = options.splitGuitar;
+  const response = await fetch(`${apiBaseUrl}/jobs/${encodeURIComponent(jobId)}/reseparate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   });
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));

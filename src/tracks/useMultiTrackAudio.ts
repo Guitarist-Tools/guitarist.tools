@@ -641,7 +641,9 @@ export function useMultiTrackAudio(
   useEffect(() => {
     stemsRef.current = stems;
   }, [stems]);
-  const stemsKey = stems.map((s) => `${s.id}:${s.filename ?? ''}`).join('|');
+  const stemsKey = stems
+    .map((s) => `${s.id}:${s.filename ?? ''}:${s.size_bytes ?? 0}`)
+    .join('|');
 
   useEffect(() => {
     const currentStems = stemsRef.current;

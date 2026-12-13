@@ -82,12 +82,14 @@ import {
   type TrackLoopRange,
 } from '../../tracks/trackLoopMath';
 import { downloadAllStemsUrl } from '../../tracks/tracksApi';
+import { formatSeparationPipelineBadge } from '../../tracks/separationModes';
 import type {
   BeatMap,
   GuitarMixMode,
   SmartMetronomeSettings,
   TrackJobRecord,
 } from '../../tracks/types';
+import { CrossoverHintBanner } from './CrossoverHintBanner';
 import { useMultiTrackAudio } from '../../tracks/useMultiTrackAudio';
 import { usePlayAlongRecorder } from '../../tracks/usePlayAlongRecorder';
 import { useSongAutoBalance } from '../../tracks/useSongAutoBalance';
@@ -126,6 +128,9 @@ interface StemMixerProps {
   readonly onOpenRigPicker?: () => void;
   readonly onBackToLibrary?: () => void;
   readonly onEditMetadata?: (job: TrackJobRecord) => void;
+  readonly onReseparateTrack?: (job: TrackJobRecord) => void;
+  readonly onQuickUpgradeToUltra?: (job: TrackJobRecord) => void;
+  readonly supportsSixStemRoformer?: boolean;
   readonly onContextMenuTrack?: (job: TrackJobRecord, x: number, y: number) => void;
   readonly onBeatMapDetected?: (jobId: string, beatMap: BeatMap) => void;
   readonly workoutContext?: WorkoutContext;
@@ -144,9 +149,7 @@ const GUITAR_MODE_OPTIONS = [
 ];
 
 function pipelineBadge(mode: TrackJobRecord['mode']): string {
-  if (mode === 'ultra_roformer') return 'BS-RoFormer + HT-Demucs 6s';
-  if (mode === 'ensemble') return 'MDX-Net HQ4 + HT-Demucs 6s';
-  return 'HT-Demucs 6s';
+  return formatSeparationPipelineBadge(mode);
 }
 
 export function StemMixer({
@@ -161,6 +164,9 @@ export function StemMixer({
   onOpenRigPicker,
   onBackToLibrary,
   onEditMetadata,
+  onReseparateTrack,
+  onQuickUpgradeToUltra,
+  supportsSixStemRoformer = true,
   onContextMenuTrack,
   onBeatMapDetected,
   workoutContext,
@@ -168,6 +174,7 @@ export function StemMixer({
 }: StemMixerProps) {
   const { t } = useI18n();
   const isPhone = useIsPhone();
+  const [crossoverHintDismissed, setCrossoverHintDismissed] = useState(false);
   useScreenShortcuts('mixer');
   const {
     data: practiceData,
@@ -2758,6 +2765,17 @@ export function StemMixer({
                 {formatRigButtonLabel(activeRigName)}
               </Button>
             )}
+            {onReseparateTrack && !getRuntimeCapabilities().isMobileNativeApp && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="auto_awesome"
+                aria-haspopup="dialog"
+                onClick={() => onReseparateTrack(job)}
+              >
+                {t('songs.reseparateAction')}
+              </Button>
+            )}
             {onEditMetadata && (
               <Button
                 variant="secondary"
@@ -2801,6 +2819,25 @@ export function StemMixer({
           </span>
           <span>{audio.loadError}</span>
         </div>
+      )}
+
+      {!getRuntimeCapabilities().isMobileNativeApp && (
+        <CrossoverHintBanner
+          mode={job.mode}
+          diagnostics={job.diagnostics}
+          dismissed={crossoverHintDismissed}
+          onSeekToTime={(seconds) => audio.seek(seconds)}
+          onUpgradeToUltra={
+            supportsSixStemRoformer
+              ? onQuickUpgradeToUltra
+                ? () => onQuickUpgradeToUltra(job)
+                : onReseparateTrack
+                  ? () => onReseparateTrack(job)
+                  : undefined
+              : undefined
+          }
+          onDismiss={() => setCrossoverHintDismissed(true)}
+        />
       )}
 
       <div

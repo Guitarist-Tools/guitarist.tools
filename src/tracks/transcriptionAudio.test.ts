@@ -66,7 +66,10 @@ describe('transcription media', () => {
     const fetch = songs(lead);
     expect((await loadTranscriptionAudio({ ...song, stemId: 'lead' })).buffer).toBe(lead);
     await expect(loadTranscriptionAudio({ ...song, stemId: 'unknown' })).rejects.toThrow();
-    expect(fetch).toHaveBeenCalledExactlyOnceWith('http://localhost/jobs/123/stems/lead', { signal: undefined });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith('http://localhost/jobs/123/stems/lead', {
+      signal: undefined,
+      cache: 'no-store',
+    });
   });
 
   it('keeps both channels in proportion when a sum would clip', async () => {

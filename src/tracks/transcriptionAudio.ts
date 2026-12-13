@@ -173,7 +173,10 @@ export async function loadTranscriptionAudio(
   const ctx = getSharedAudioContext();
   let buffer: AudioBuffer | undefined;
   for (const stem of stems) {
-    const response = await fetch(stemAudioUrl(apiBaseUrl, job.id, stem.id), { signal });
+    const response = await fetch(stemAudioUrl(apiBaseUrl, job.id, stem.id), {
+      signal,
+      cache: 'no-store',
+    });
     if (!response.ok) throw new Error('Missing stem');
     const decoded = await ctx.decodeAudioData(await response.arrayBuffer());
     signal?.throwIfAborted();

@@ -15,6 +15,7 @@ from app.errors import (
     BeatMapNotFoundError,
     FileTooLargeError,
     JobNotFoundError,
+    SourceAudioUnavailableError,
     StemNotFoundError,
     UnsupportedMediaError,
 )
@@ -26,6 +27,7 @@ from app.models import (
     JobRecord,
     JobStatus,
     OutputFormat,
+    SeparationDiagnostics,
     SeparationMode,
     StemMetadata,
 )
@@ -55,6 +57,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     stage_items_completed INTEGER,
     stage_items_total INTEGER,
     stage_unit TEXT,
+    separation_started_at TEXT,
     duration_seconds REAL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -64,7 +67,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     median_bpm REAL,
     dominant_beats_per_bar INTEGER,
     is_variable_tempo INTEGER NOT NULL DEFAULT 0,
-    has_artwork INTEGER NOT NULL DEFAULT 0
+    has_artwork INTEGER NOT NULL DEFAULT 0,
+    diagnostics_json TEXT
 )
 """
 
@@ -79,11 +83,13 @@ SCHEMA_MIGRATIONS: tuple[tuple[str, str], ...] = (
     ("stage_items_completed", "INTEGER"),
     ("stage_items_total", "INTEGER"),
     ("stage_unit", "TEXT"),
+    ("separation_started_at", "TEXT"),
     ("beat_map_status", "TEXT NOT NULL DEFAULT 'none'"),
     ("median_bpm", "REAL"),
     ("dominant_beats_per_bar", "INTEGER"),
     ("is_variable_tempo", "INTEGER NOT NULL DEFAULT 0"),
     ("has_artwork", "INTEGER NOT NULL DEFAULT 0"),
+    ("diagnostics_json", "TEXT"),
 )
 
 SUB_STAGE_FIELDS: tuple[str, ...] = (
@@ -132,6 +138,7 @@ class JobStore:
             progress=0,
             stage_message="Queued for processing",
             stage_started_at=now,
+            separation_started_at=now,
             created_at=now,
             updated_at=now,
         )
@@ -371,6 +378,25 @@ class JobStore:
             raise StemNotFoundError(f"Stem file '{stem.filename}' is missing on disk.")
         return stem, stem_path
 
+    def resolve_reseparation_source(self, job_id: str) -> Path:
+        """Return reusable source.* or normalized.wav audio path for in-place re-separation."""
+        self.get_job(job_id)
+        job_dir = self.job_dir(job_id)
+        for candidate in sorted(job_dir.glob("source.*")):
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                return candidate
+        normalized_wav = job_dir / "normalized.wav"
+        if normalized_wav.is_file() and normalized_wav.stat().st_size > 0:
+            return normalized_wav
+        raise SourceAudioUnavailableError(
+            f"Original audio is no longer stored for job '{job_id}', so it cannot be re-separated."
+        )
+
+    def invalidate_stems_zip(self, job_id: str) -> None:
+        """Delete cached stem ZIP archives so future exports reflect newly separated stems."""
+        for archive in self.job_dir(job_id).glob("*_stems.zip"):
+            archive.unlink(missing_ok=True)
+
     def build_stems_zip(self, job_id: str) -> Path:
         """Package all completed stems for a job into a cached ZIP archive."""
         job = self.get_job(job_id)
@@ -403,6 +429,9 @@ class JobStore:
 
     def _save_record(self, record: JobRecord) -> None:
         stems_json = json.dumps([stem.model_dump(mode="json") for stem in record.stems])
+        diagnostics_json = (
+            record.diagnostics.model_dump_json() if record.diagnostics is not None else None
+        )
         with self._lock, self._connect() as conn:
             conn.execute(
                 """
@@ -412,11 +441,11 @@ class JobStore:
                     status, progress, stage_message,
                     stage_progress, stage_detail, stage_started_at,
                     stage_eta_seconds, stage_items_completed, stage_items_total, stage_unit,
-                    duration_seconds,
+                    separation_started_at, duration_seconds,
                     created_at, updated_at, error_message, stems_json,
                     beat_map_status, median_bpm, dominant_beats_per_bar,
-                    is_variable_tempo, has_artwork
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    is_variable_tempo, has_artwork, diagnostics_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record.id,
@@ -437,6 +466,7 @@ class JobStore:
                     record.stage_items_completed,
                     record.stage_items_total,
                     record.stage_unit,
+                    record.separation_started_at,
                     record.duration_seconds,
                     record.created_at,
                     record.updated_at,
@@ -447,6 +477,7 @@ class JobStore:
                     record.dominant_beats_per_bar,
                     int(record.is_variable_tempo),
                     int(record.has_artwork),
+                    diagnostics_json,
                 ),
             )
             conn.commit()
@@ -456,6 +487,12 @@ class JobStore:
         stems = tuple(StemMetadata(**item) for item in raw_stems)
         keys = row.keys()
         raw_beat_status = row["beat_map_status"] if "beat_map_status" in keys else "none"
+        raw_diagnostics = row["diagnostics_json"] if "diagnostics_json" in keys else None
+        diagnostics = (
+            SeparationDiagnostics.model_validate_json(raw_diagnostics)
+            if raw_diagnostics
+            else None
+        )
         return JobRecord(
             id=row["id"],
             original_filename=row["original_filename"],
@@ -475,6 +512,9 @@ class JobStore:
             stage_items_completed=int(row["stage_items_completed"]) if "stage_items_completed" in keys and row["stage_items_completed"] is not None else None,
             stage_items_total=int(row["stage_items_total"]) if "stage_items_total" in keys and row["stage_items_total"] is not None else None,
             stage_unit=row["stage_unit"] if "stage_unit" in keys else None,
+            separation_started_at=(
+                row["separation_started_at"] if "separation_started_at" in keys else None
+            ),
             duration_seconds=row["duration_seconds"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
@@ -485,4 +525,5 @@ class JobStore:
             dominant_beats_per_bar=row["dominant_beats_per_bar"],
             is_variable_tempo=bool(row["is_variable_tempo"]),
             has_artwork=bool(row["has_artwork"]) if "has_artwork" in keys else False,
+            diagnostics=diagnostics,
         )

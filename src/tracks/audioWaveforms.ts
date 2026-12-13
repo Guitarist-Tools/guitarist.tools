@@ -30,7 +30,10 @@ export async function loadAndDecodeStems(
     while (nextIdx < stems.length) {
       if (signal?.aborted) return;
       const stem = stems[nextIdx++]!;
-      const response = await fetch(stemAudioUrl(apiBaseUrl, jobId, stem.id), { signal });
+      const response = await fetch(stemAudioUrl(apiBaseUrl, jobId, stem.id), {
+        signal,
+        cache: 'no-store',
+      });
       if (!response.ok) {
         throw new Error(`Failed to load ${stem.label} stem`);
       }

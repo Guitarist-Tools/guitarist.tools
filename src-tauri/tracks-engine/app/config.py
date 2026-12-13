@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import platform
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,8 +25,14 @@ DEFAULT_CORS_ORIGINS = (
 )
 MDX_VOCAL_MODEL = "UVR-MDX-NET-Inst_HQ_4.onnx"
 BS_ROFORMER_MODEL = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+BS_ROFORMER_SIX_STEM_MODEL = "BS-Roformer-SW.ckpt"
 DEMUCS_SIX_STEM_MODEL = "htdemucs_6s.yaml"
 BEAT_THIS_CHECKPOINT = "final0"
+
+
+def supports_roformer_six_stem() -> bool:
+    """Return False on legacy Intel macOS where audio-separator is pinned to 0.24.1."""
+    return not (sys.platform == "darwin" and platform.machine() == "x86_64")
 
 
 @dataclass(frozen=True)
@@ -40,6 +48,7 @@ class AppSettings:
     cors_origins: tuple[str, ...] = DEFAULT_CORS_ORIGINS
     mdx_vocal_model_name: str = MDX_VOCAL_MODEL
     roformer_model_name: str = BS_ROFORMER_MODEL
+    roformer_six_stem_model_name: str = BS_ROFORMER_SIX_STEM_MODEL
     demucs_model_name: str = DEMUCS_SIX_STEM_MODEL
     beat_model_name: str = BEAT_THIS_CHECKPOINT
 

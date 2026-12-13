@@ -3,6 +3,7 @@ import {
   type SongPracticeMap,
 } from '../tracks/songMarkersMath';
 import type { OutputFormat, SeparationMode } from '../tracks/types';
+import { isSeparationMode } from '../tracks/separationModes';
 import {
   createDefaultPercentRampConfig,
   sanitizeSpeedRampConfig,
@@ -289,12 +290,9 @@ export function normalizeTrackStudioPreferences(raw: unknown): TrackStudioPrefer
       typeof candidate.followPlayhead === 'boolean'
         ? candidate.followPlayhead
         : DEFAULT_TRACK_STUDIO_PREFS.followPlayhead,
-    defaultSeparationMode:
-      candidate.defaultSeparationMode === 'fast_6stem' ||
-      candidate.defaultSeparationMode === 'ultra_roformer' ||
-      candidate.defaultSeparationMode === 'ensemble'
-        ? candidate.defaultSeparationMode
-        : DEFAULT_TRACK_STUDIO_PREFS.defaultSeparationMode,
+    defaultSeparationMode: isSeparationMode(candidate.defaultSeparationMode)
+      ? candidate.defaultSeparationMode
+      : DEFAULT_TRACK_STUDIO_PREFS.defaultSeparationMode,
     defaultOutputFormat:
       candidate.defaultOutputFormat === 'mp3' || candidate.defaultOutputFormat === 'wav'
         ? candidate.defaultOutputFormat

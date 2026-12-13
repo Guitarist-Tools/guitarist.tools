@@ -11,6 +11,7 @@ use crate::runtime_pack::{DownloadProgressEvent, download_parts_verified};
 use crate::sidecars;
 use crate::storage::DesktopStorage;
 
+pub const BS_ROFORMER_SIX_STEM_MODEL_ID: &str = "bs_roformer_6s";
 pub const MAGENTA_MRT3_MODEL_ID: &str = "magenta_mrt3_base";
 pub const MAGENTA_MRT3_Q8_CB8_MODEL_ID: &str = "magenta_mrt3_q8_cb8";
 pub const MAGENTA_MRT3_Q6_MODEL_ID: &str = "magenta_mrt3_q6";
@@ -25,6 +26,12 @@ pub const JAM_MODEL_IDS: &[&str] = &[
 ];
 
 const APPLE_SILICON_PLATFORM_NOTE: &str = "Requires an Apple Silicon Mac (M1 Pro+ for 8-bit Compact / 6-bit / Mixed / 4-bit; M2 Max / M3 Max / M4 Pro+ for 8-bit Studio).";
+const INTEL_MACOS_UNSUPPORTED_NOTE: &str =
+    "Requires Apple Silicon macOS, Windows, or Linux (unavailable on legacy Intel macOS).";
+const BS_ROFORMER_SW_CKPT_SHA256: &str =
+    "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e";
+const BS_ROFORMER_SW_YAML_SHA256: &str =
+    "b558996f1e25eb48798bd6502505a5de94c4f966d6edfb1a0420f06cc40b501a";
 const Q8_CB8_MLXFN_SHA256: &str =
     "86316420966003524f579bd7ad02ce86cce550282f166ed6fe5c1724640ac104";
 const Q6_MLXFN_SHA256: &str = "d6bbdea8f4b424a1029512dcacdef26df95c1c8e48ec0c1440ace55b38e37ea8";
@@ -47,6 +54,35 @@ pub struct ModelFileSpec {
     pub approx_bytes: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatformSupport {
+    All,
+    AppleSiliconOnly,
+    NotIntelMacOs,
+}
+
+impl PlatformSupport {
+    pub const fn is_supported_on(self, os: &str, arch: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::AppleSiliconOnly => {
+                matches!((os.as_bytes(), arch.as_bytes()), (b"macos", b"aarch64"))
+            }
+            Self::NotIntelMacOs => {
+                !matches!((os.as_bytes(), arch.as_bytes()), (b"macos", b"x86_64"))
+            }
+        }
+    }
+
+    pub const fn note(self) -> Option<&'static str> {
+        match self {
+            Self::All => None,
+            Self::AppleSiliconOnly => Some(APPLE_SILICON_PLATFORM_NOTE),
+            Self::NotIntelMacOs => Some(INTEL_MACOS_UNSUPPORTED_NOTE),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct LocalModelSpec {
     pub id: &'static str,
@@ -55,17 +91,13 @@ pub struct LocalModelSpec {
     pub description: &'static str,
     pub approx_size_mb: u64,
     pub recommended: bool,
-    pub apple_silicon_only: bool,
+    pub platform_support: PlatformSupport,
     pub files: &'static [ModelFileSpec],
 }
 
 impl LocalModelSpec {
     pub const fn is_supported_on(&self, os: &str, arch: &str) -> bool {
-        if self.apple_silicon_only {
-            matches!((os.as_bytes(), arch.as_bytes()), (b"macos", b"aarch64"))
-        } else {
-            true
-        }
+        self.platform_support.is_supported_on(os, arch)
     }
 
     pub const fn is_supported_here(&self) -> bool {
@@ -160,7 +192,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "Fast 6-stem separation (vocals, drums, bass, guitar, piano, other).",
         approx_size_mb: 53,
         recommended: true,
-        apple_silicon_only: false,
+        platform_support: PlatformSupport::All,
         files: &[
             ModelFileSpec {
                 rel_path: "5c90dfd2-34c22ccb.th",
@@ -187,7 +219,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "CoreML/ONNX-accelerated vocal & instrumental isolation for Studio Ensemble mode.",
         approx_size_mb: 56,
         recommended: true,
-        apple_silicon_only: false,
+        platform_support: PlatformSupport::All,
         files: &[ModelFileSpec {
             rel_path: "UVR-MDX-NET-Inst_HQ_4.onnx",
             urls: &[
@@ -205,7 +237,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "AI variable-tempo beat & downbeat detector for Smart Metronome and bar sync.",
         approx_size_mb: 78,
         recommended: true,
-        apple_silicon_only: false,
+        platform_support: PlatformSupport::All,
         files: &[ModelFileSpec {
             rel_path: "beat_this/beat_this-final0.ckpt",
             urls: &["https://cloud.cp.jku.at/public.php/dav/files/7ik4RrBKTS273gp/final0.ckpt"],
@@ -215,13 +247,43 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         }],
     },
     LocalModelSpec {
+        id: BS_ROFORMER_SIX_STEM_MODEL_ID,
+        name: "BS-RoFormer 6-Stem (SW)",
+        category: "ultra-separation",
+        description: "Band-Split RoPE Transformer for all 6 stems (vocals, drums, bass, guitar, piano, other). Best bass/guitar separation across extreme registers.",
+        approx_size_mb: 699,
+        recommended: false,
+        platform_support: PlatformSupport::NotIntelMacOs,
+        files: &[
+            ModelFileSpec {
+                rel_path: "BS-Roformer-SW.ckpt",
+                urls: &[
+                    "https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/BS-Roformer-SW.ckpt",
+                    "https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/resolve/main/BS-Rofo-SW-Fixed.ckpt",
+                ],
+                inline_content: None,
+                sha256: Some(BS_ROFORMER_SW_CKPT_SHA256),
+                approx_bytes: 699_412_152,
+            },
+            ModelFileSpec {
+                rel_path: "BS-Roformer-SW.yaml",
+                urls: &[
+                    "https://github.com/nomadkaraoke/python-audio-separator/releases/download/model-configs/BS-Roformer-SW.yaml",
+                ],
+                inline_content: None,
+                sha256: Some(BS_ROFORMER_SW_YAML_SHA256),
+                approx_bytes: 2_800,
+            },
+        ],
+    },
+    LocalModelSpec {
         id: "bs_roformer",
         name: "BS-RoFormer (ep_317)",
         category: "ultra-separation",
         description: "Highest-precision vocal isolation (heavier GPU/MPS workload).",
         approx_size_mb: 610,
         recommended: false,
-        apple_silicon_only: false,
+        platform_support: PlatformSupport::All,
         files: &[ModelFileSpec {
             rel_path: "model_bs_roformer_ep_317_sdr_12.9755.ckpt",
             urls: &[
@@ -239,7 +301,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "Full 8-bit Google Magenta MRT3 (CC-BY-4.0) with 8 RVQ audio codebooks (~38.5 ms/frame on M1 Pro). Full 8-bit musicality in real time on M1/M2/M3 Pro.",
         approx_size_mb: 3400,
         recommended: true,
-        apple_silicon_only: true,
+        platform_support: PlatformSupport::AppleSiliconOnly,
         files: &[
             MRT3_SPM_FILE,
             MRT3_VQ_FILE,
@@ -275,7 +337,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "6-bit quantized Google Magenta MRT3 (CC-BY-4.0) with all 12 codebooks (~39.5 ms/frame on M1 Pro). Near-8-bit harmony and full top-end detail.",
         approx_size_mb: 2820,
         recommended: false,
-        apple_silicon_only: true,
+        platform_support: PlatformSupport::AppleSiliconOnly,
         files: &[
             MRT3_SPM_FILE,
             MRT3_VQ_FILE,
@@ -310,7 +372,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "Mixed-precision Google Magenta MRT3 (CC-BY-4.0): 8-bit Depth & Audio Decoders + 5-bit Backbone, all 12 codebooks (~39.2 ms/frame on M1 Pro).",
         approx_size_mb: 2590,
         recommended: false,
-        apple_silicon_only: true,
+        platform_support: PlatformSupport::AppleSiliconOnly,
         files: &[
             MRT3_SPM_FILE,
             MRT3_VQ_FILE,
@@ -345,7 +407,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "GPTQ 4-bit quantized Google Magenta MRT3 (CC-BY-4.0, ~35.1 ms/frame on M1 Pro). Maximum GPU headroom for lower-bandwidth Apple Silicon Macs.",
         approx_size_mb: 2250,
         recommended: false,
-        apple_silicon_only: true,
+        platform_support: PlatformSupport::AppleSiliconOnly,
         files: &[
             MRT3_SPM_FILE,
             MRT3_VQ_FILE,
@@ -380,7 +442,7 @@ pub const LOCAL_MODEL_CATALOG: &[LocalModelSpec] = &[
         description: "Official 8-bit Google Magenta MRT3 (CC-BY-4.0) full 12-codebook export. Best for M2 Max, M3 Max, M4 Pro, and M5 Max Macs.",
         approx_size_mb: 3400,
         recommended: false,
-        apple_silicon_only: true,
+        platform_support: PlatformSupport::AppleSiliconOnly,
         files: &[
             MRT3_SPM_FILE,
             MRT3_VQ_FILE,
@@ -434,9 +496,7 @@ pub fn inspect_model_status(models_dir: &Path, spec: &LocalModelSpec) -> LocalMo
     }
 
     let supported = spec.is_supported_here();
-    let platform_note = spec
-        .apple_silicon_only
-        .then(|| APPLE_SILICON_PLATFORM_NOTE.to_string());
+    let platform_note = spec.platform_support.note().map(str::to_string);
 
     LocalModelStatus {
         id: spec.id.to_string(),
@@ -497,8 +557,9 @@ pub fn download_local_model(
     let spec = find_model_spec(model_id)
         .ok_or_else(|| format!("Unknown local model ID: '{model_id}'."))?;
     if !spec.is_supported_here() {
+        let note = spec.platform_support.note().unwrap_or_default();
         return Err(format!(
-            "{} is not supported on this device. {APPLE_SILICON_PLATFORM_NOTE}",
+            "{} is not supported on this device. {note}",
             spec.name
         ));
     }
@@ -660,6 +721,10 @@ mod tests {
             Some("beat_this")
         );
         assert_eq!(
+            find_model_spec(BS_ROFORMER_SIX_STEM_MODEL_ID).map(|s| s.id),
+            Some(BS_ROFORMER_SIX_STEM_MODEL_ID)
+        );
+        assert_eq!(
             find_model_spec("bs_roformer").map(|s| s.id),
             Some("bs_roformer")
         );
@@ -670,7 +735,7 @@ mod tests {
         for id in JAM_MODEL_IDS {
             let spec = find_model_spec(id).expect("jam variant spec");
             assert_eq!(spec.category, "ai-jam");
-            assert!(spec.apple_silicon_only);
+            assert_eq!(spec.platform_support, PlatformSupport::AppleSiliconOnly);
             assert_eq!(spec.files.len(), 8);
             assert!(
                 spec.files
@@ -690,6 +755,15 @@ mod tests {
         assert!(!mrt3.is_supported_on("macos", "x86_64"));
         assert!(!mrt3.is_supported_on("windows", "x86_64"));
         assert!(!mrt3.is_supported_on("linux", "aarch64"));
+
+        let roformer_sw =
+            find_model_spec(BS_ROFORMER_SIX_STEM_MODEL_ID).expect("bs_roformer_6s spec");
+        assert!(roformer_sw.is_supported_on("macos", "aarch64"));
+        assert!(!roformer_sw.is_supported_on("macos", "x86_64"));
+        assert!(roformer_sw.is_supported_on("windows", "x86_64"));
+        assert!(roformer_sw.is_supported_on("linux", "x86_64"));
+        assert_eq!(roformer_sw.files.len(), 2);
+        assert!(roformer_sw.files.iter().all(|f| f.sha256.is_some()));
 
         let demucs = find_model_spec("htdemucs_6s").expect("demucs spec");
         assert!(demucs.is_supported_on("windows", "x86_64"));

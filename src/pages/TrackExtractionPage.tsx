@@ -11,6 +11,7 @@ import {
   getTrackJob,
   getTracksEngineStatus,
   listTrackJobs,
+  reseparateTrackJob,
   setupTracksEngine,
   startTracksEngine,
   subscribeToTrackJob,
@@ -27,6 +28,7 @@ import {
 import { getTrackDisplayMetadata } from '../tracks/trackMetadata';
 import type {
   BeatMap,
+  SeparationMode,
   TrackJobMetadataPatch,
   TrackJobRecord,
   TracksEngineStatus,
@@ -39,6 +41,7 @@ import {
 } from '../components/tracks/EditTrackMetadataModal';
 import { LiveRigPicker } from '../components/tracks/LiveRigPicker';
 import { MobileSongsStudio } from '../components/tracks/MobileSongsStudio';
+import { ReseparateTrackModal } from '../components/tracks/ReseparateTrackModal';
 import { StemMixer } from '../components/tracks/StemMixer';
 import { TrackExtractionWebGate } from '../components/tracks/TrackExtractionWebGate';
 import {
@@ -95,6 +98,8 @@ function DesktopTrackExtractionStudio() {
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TrackJobRecord | null>(null);
   const [editingMetadataJobId, setEditingMetadataJobId] = useState<string | null>(null);
+  const [reseparatingJobId, setReseparatingJobId] = useState<string | null>(null);
+  const [reseparateInitialError, setReseparateInitialError] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<TrackJobContextMenuState | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -103,6 +108,7 @@ function DesktopTrackExtractionStudio() {
   const apiBaseUrl = engineStatus?.running ? engineStatus.apiUrl : null;
   const selectedJob = jobs.find((job) => job.id === selectedJobId) ?? null;
   const editingMetadataJob = jobs.find((job) => job.id === editingMetadataJobId) ?? null;
+  const reseparatingJob = jobs.find((job) => job.id === reseparatingJobId) ?? null;
   const activeView: TrackStudioView = view === 'song' && !selectedJob ? 'library' : view;
 
   const updateJobs = useCallback(
@@ -336,6 +342,19 @@ function DesktopTrackExtractionStudio() {
     [],
   );
 
+  const handleReseparateTrack = useCallback(
+    async (jobId: string, mode: SeparationMode) => {
+      if (!apiBaseUrl) {
+        throw new Error(t('songs.engineOfflineError'));
+      }
+      const updated = await reseparateTrackJob(apiBaseUrl, jobId, { mode });
+      updateJobs((prev) => upsertJob(prev, updated));
+      setSelectedJobId(updated.id);
+      setView('song');
+    },
+    [apiBaseUrl, t, updateJobs],
+  );
+
   const handleSaveMetadata = useCallback(
     async (
       jobId: string,
@@ -367,6 +386,7 @@ function DesktopTrackExtractionStudio() {
 
   const hasAudioDecoder = Boolean(engineStatus?.nativeDecoderReady || engineStatus?.ffmpegReady);
   const isEngineReady = Boolean(apiBaseUrl) && hasAudioDecoder && !engineError;
+  const supportsSixStemRoformer = health?.roformer_six_stem_supported !== false;
 
   const deletingActiveJob = pendingDelete && pendingDelete.status !== 'completed' && pendingDelete.status !== 'failed';
   const rigName = liveRig.activeRig?.name ?? t('songs.bypass');
@@ -552,6 +572,7 @@ function DesktopTrackExtractionStudio() {
           <TrackUploadDropzone
             isUploading={isUploading}
             isEngineReady={isEngineReady}
+            supportsSixStemRoformer={supportsSixStemRoformer}
             errorMessage={uploadError}
             onSubmit={(file, options) => void handleUpload(file, options)}
           />
@@ -569,6 +590,23 @@ function DesktopTrackExtractionStudio() {
               onOpenRigPicker={() => setRigPickerOpen(true)}
               onBackToLibrary={handleBackToLibrary}
               onEditMetadata={(job) => setEditingMetadataJobId(job.id)}
+              onReseparateTrack={(job) => {
+                setReseparateInitialError(null);
+                setReseparatingJobId(job.id);
+              }}
+              supportsSixStemRoformer={supportsSixStemRoformer}
+              onQuickUpgradeToUltra={
+                supportsSixStemRoformer
+                  ? (job) => {
+                      void handleReseparateTrack(job.id, 'ultra_roformer_6s').catch((err) => {
+                        setReseparateInitialError(
+                          err instanceof Error ? err.message : t('songs.reseparateFailed'),
+                        );
+                        setReseparatingJobId(job.id);
+                      });
+                    }
+                  : undefined
+              }
               onContextMenuTrack={(job, x, y) => handleOpenContextMenu(job, x, y, false)}
               onBeatMapDetected={handleBeatMapDetected}
             />
@@ -591,6 +629,10 @@ function DesktopTrackExtractionStudio() {
         onClose={() => setContextMenu(null)}
         onOpenTrack={(job) => handleOpenTrack(job.id)}
         onEditMetadata={(job) => setEditingMetadataJobId(job.id)}
+        onReseparateTrack={(job) => {
+          setReseparateInitialError(null);
+          setReseparatingJobId(job.id);
+        }}
         onRevealFolder={(job) => void revealDesktopDataDir(job.id)}
         onDeleteTrack={setPendingDelete}
       />
@@ -600,6 +642,17 @@ function DesktopTrackExtractionStudio() {
         job={editingMetadataJob}
         onClose={() => setEditingMetadataJobId(null)}
         onSave={handleSaveMetadata}
+      />
+
+      <ReseparateTrackModal
+        job={reseparatingJob}
+        supportsSixStemRoformer={supportsSixStemRoformer}
+        initialError={reseparateInitialError}
+        onClose={() => {
+          setReseparatingJobId(null);
+          setReseparateInitialError(null);
+        }}
+        onConfirm={handleReseparateTrack}
       />
 
       <LiveRigPicker open={rigPickerOpen} onClose={() => setRigPickerOpen(false)} />

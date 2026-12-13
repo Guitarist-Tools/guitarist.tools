@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { PedalboardConfig } from '../../domain/pedalboard';
+import { resolveActiveRigId } from '../../domain/practiceNormalization';
 import {
   assessInputLevel,
   classifyMonitorLatency,
@@ -191,9 +192,12 @@ function NativeLiveInputPanel({ board }: { board: PedalboardConfig }) {
 
   const isOn = snap.status === 'live' || snap.status === 'connecting';
   const activeRigId =
-    (data.activeRigId && data.savedRigs.some((r) => r.id === data.activeRigId)
-      ? data.activeRigId
-      : data.savedRigs[0]?.id) ?? null;
+    resolveActiveRigId(
+      data.activeRigId,
+      data.savedRigs,
+      undefined,
+      data.workspaceMode?.instrument ?? 'guitar',
+    ) ?? null;
   const toggle = () => {
     if (isOn) {
       if (globalRigEnabled) {

@@ -291,4 +291,26 @@ describe('SongLiveRigController', () => {
     await ctrl.selectBypass();
     expect(mock.stop).toHaveBeenCalledTimes(1);
   });
+
+  it('returns bypassed when selectBypass cancels an in-flight start instead of reporting live', async () => {
+    const mock = createMockEngine();
+    let resolveStart!: () => void;
+    mock.start.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStart = resolve;
+        }),
+    );
+
+    const ctrl = new SongLiveRigController(mock.adapter, () => true);
+    const pendingSelect = ctrl.selectRig(makePreset('rig-a', '5150 Lead'));
+
+    await ctrl.selectBypass();
+    resolveStart();
+
+    const outcome = await pendingSelect;
+    expect(outcome).toBe('bypassed');
+    expect(ctrl.getState().selectedRigId).toBeNull();
+    expect(ctrl.getState().rigSnapshot.status).toBe('idle');
+  });
 });

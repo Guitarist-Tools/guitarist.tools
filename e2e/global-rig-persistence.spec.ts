@@ -119,7 +119,14 @@ test.describe('Global Rig Persistence across Sessions & Reloads', () => {
       .toBe(true);
 
     await page.reload();
-    await page.waitForTimeout(250);
+    await expect
+      .poll(async () => {
+        const calls = await getTauriInvocations(page);
+        return calls.some(
+          (c) => c.cmd === 'read_desktop_document' && c.args?.docKey === 'practice',
+        );
+      })
+      .toBe(true);
     await expect(page.getByRole('region', { name: 'Active global rig' })).toHaveCount(0);
     const startupCalls = await getTauriInvocations(page);
     expect(startupCalls.some((c) => c.cmd === 'live_rig_start')).toBe(false);
@@ -166,7 +173,14 @@ test.describe('Global Rig Persistence across Sessions & Reloads', () => {
     await expect(page.getByRole('region', { name: 'Active global rig' })).toHaveCount(0);
 
     await page.reload();
-    await page.waitForTimeout(250);
+    await expect
+      .poll(async () => {
+        const calls = await getTauriInvocations(page);
+        return calls.some(
+          (c) => c.cmd === 'read_desktop_document' && c.args?.docKey === 'practice',
+        );
+      })
+      .toBe(true);
     await expect(page.getByRole('region', { name: 'Active global rig' })).toHaveCount(0);
     expect((await getTauriInvocations(page)).some((c) => c.cmd === 'live_rig_start')).toBe(false);
 

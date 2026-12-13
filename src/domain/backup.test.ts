@@ -214,5 +214,28 @@ describe('backup (portable v2/v3 serialization)', () => {
     });
     expect(deletedBassRig.globalRigEnabled).toBe(true);
     expect(deletedBassRig.activeRigId).toBe('bass-p-clean');
+
+    const malformedFallbackRig = normalizePracticeData({
+      ...initial,
+      globalRigEnabled: true,
+      activeRigId: 'rig-deleted-malformed',
+      savedRigs: [
+        {
+          id: 'metal-5153',
+          name: 'Corrupt Rig Entry',
+          tagline: '',
+          isFactory: true,
+          voicing: 'guitar',
+          board: {} as unknown as (typeof initial)['pedalboard'],
+          updatedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+    expect(malformedFallbackRig.globalRigEnabled).toBe(true);
+    expect(malformedFallbackRig.activeRigId).toBe('metal-5153');
+    expect(Array.isArray(malformedFallbackRig.pedalboard.pedals)).toBe(true);
+    expect(malformedFallbackRig.pedalboard.nam.activeProfileId).toBe(
+      initial.pedalboard.nam.activeProfileId,
+    );
   });
 });

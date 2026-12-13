@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 
+import { resolveActiveRigId } from '../../domain/practiceNormalization';
 import { SCALE_EXPLORER_NAV_TO, isSameNavTarget } from '../../domain/toolsNav';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
@@ -180,9 +181,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const globalRigEnabled = data.globalRigEnabled === true;
   const activeGlobalRigId =
-    (data.activeRigId && data.savedRigs.some((r) => r.id === data.activeRigId)
-      ? data.activeRigId
-      : data.savedRigs[0]?.id) ?? null;
+    resolveActiveRigId(
+      data.activeRigId,
+      data.savedRigs,
+      undefined,
+      data.workspaceMode?.instrument ?? 'guitar',
+    ) ?? null;
   const prevGlobalRigEnabledRef = useRef(globalRigEnabled);
 
   useEffect(() => {

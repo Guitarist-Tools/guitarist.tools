@@ -3,7 +3,7 @@ import type { PedalboardConfig, SavedRigPreset } from '../domain/pedalboard';
 import { getSharedNativeLiveRig, type NativeLiveRigSnapshot } from './nativeLiveRig';
 import { isTauriRuntime } from './nativeRhythmBridge';
 
-export type SelectRigOutcome = 'live' | 'awaiting-headphones' | 'error' | 'web';
+export type SelectRigOutcome = 'live' | 'awaiting-headphones' | 'error' | 'web' | 'bypassed';
 
 export interface ActivateGlobalRigOptions {
   /** When false, skips re-calling `engine.start()` if the engine is already in `'error'` for the same rig. */
@@ -118,7 +118,9 @@ export class SongLiveRigController {
     }
 
     const next = this.engine.getSnapshot();
+    if (this.selectedRigId === null) return 'bypassed';
     if (next.status === 'error' || next.loadError) return 'error';
+    if (next.status === 'idle') return 'bypassed';
     if (next.awaitingHeadphones) return 'awaiting-headphones';
     return 'live';
   }

@@ -12,7 +12,7 @@ import { normalizeTrackStudioPreferences } from './trackStudioPrefs';
 import { normalizeGuitarTuning } from './tuning';
 import { normalizeFretCountOverride, normalizeWorkspaceMode } from './modes/specs';
 import { normalizeParkedWorkspaces, normalizePedalboardConfig } from './modes/workspace';
-import { clonePedalboardConfig, type SavedRigPreset } from './pedalboard';
+import type { SavedRigPreset } from './pedalboard';
 import type { InstrumentFamily } from './modes/types';
 import type { PracticeData } from './types';
 
@@ -65,7 +65,8 @@ function mergeSavedRigs(
   return newFactoryRigs.length > 0 ? [...validRigs, ...newFactoryRigs] : validRigs;
 }
 
-function resolveActiveRigId(
+/** Resolves a valid active rig ID from `savedRigs`, falling back by instrument voicing when missing/deleted. */
+export function resolveActiveRigId(
   rawActiveRigId: unknown,
   savedRigs: readonly SavedRigPreset[],
   defaultActiveRigId: string | undefined,
@@ -150,15 +151,16 @@ export function normalizePracticeDataWithDefaults(
     defaults.activeRigId,
     workspaceMode.instrument,
   );
-  const fallbackRigBoard =
-    (activeRigId ? savedRigs.find((r) => r.id === activeRigId)?.board : undefined) ??
-    defaults.pedalboard;
+  const rawFallbackBoard = activeRigId
+    ? savedRigs.find((r) => r.id === activeRigId)?.board
+    : undefined;
+  const fallbackRigBoard = normalizePedalboardConfig(rawFallbackBoard, defaults.pedalboard);
   const activeRigWasDeleted =
     typeof parsed.activeRigId === 'string' &&
     parsed.activeRigId.length > 0 &&
     !savedRigs.some((r) => r.id === parsed.activeRigId);
   const pedalboard = activeRigWasDeleted
-    ? clonePedalboardConfig(fallbackRigBoard)
+    ? fallbackRigBoard
     : normalizePedalboardConfig(parsed.pedalboard, fallbackRigBoard);
   const parkedWorkspaces = normalizeParkedWorkspaces(
     parsed.parkedWorkspaces,

@@ -63,6 +63,9 @@ jobs:
   verify-ci:
     name: Full CI Gate on Tagged Commit
     needs: resolve-release
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/ci.yml
 
   prepare-draft:
@@ -197,6 +200,7 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
+          shared-key: "release-desktop-${{ matrix.os }}-${{ matrix.arch }}"
 
       - name: Install Linux Tauri & ALSA audio dependencies
         if: matrix.os == 'linux'
@@ -222,13 +226,16 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Check Rust formatting
+      - name: Check Rust formatting (macOS Intel — other targets verified by verify-ci)
+        if: matrix.target == 'x86_64-apple-darwin'
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
-      - name: Run Rust Clippy lints
+      - name: Run Rust Clippy lints (macOS Intel — other targets verified by verify-ci)
+        if: matrix.target == 'x86_64-apple-darwin'
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
-      - name: Run Rust audio backend unit tests
+      - name: Run Rust audio backend unit tests (macOS Intel — other targets verified by verify-ci)
+        if: matrix.target == 'x86_64-apple-darwin'
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Stage bundled standalone sidecars (FFmpeg, FFprobe)

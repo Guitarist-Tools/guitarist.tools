@@ -74,19 +74,23 @@ function getViewportScrollMetrics(surface: HTMLElement | null, scroller: HTMLEle
   };
 }
 
-function scrollSystemNodeIntoViewIfNeeded(node: HTMLDivElement, surface: HTMLElement | null): void {
+function scrollSystemNodeIntoViewIfNeeded(
+  node: HTMLDivElement,
+  surface: HTMLElement | null,
+  behavior: ScrollBehavior = getPreferredScrollBehavior(),
+): void {
   const scroller = findVerticalScrollParent(surface);
   const rect = node.getBoundingClientRect();
   if (scroller) {
     const sRect = scroller.getBoundingClientRect();
     if (rect.top < sRect.top + 32 || rect.bottom > sRect.bottom - 24) {
-      node.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
+      node.scrollIntoView({ behavior, block: 'nearest' });
     }
     return;
   }
   const vh = window.innerHeight || 720;
   if (rect.top < 110 || rect.bottom > vh - 40) {
-    node.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'nearest' });
+    node.scrollIntoView({ behavior, block: 'nearest' });
   }
 }
 
@@ -567,6 +571,7 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     const scroller = findVerticalScrollParent(surface);
 
     const commitWindow = (force: boolean) => {
+      if (!force && pendingScrollSysRef.current) return;
       const { scrollTop, viewportHeight } = getViewportScrollMetrics(surface, scroller);
       const cur = virtualRangeRef.current;
       if (
@@ -673,7 +678,10 @@ export const TabBuilderCanvas = memo(function TabBuilderCanvas({
     if (pending.type === 'play') {
       lastScrolledSysRef.current = pending.sysIdx;
     }
-    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current);
+    // Use instant ('auto') scroll for virtualized jumps across unmounted systems (matching
+    // TabSheetView) so mid-flight smooth-scroll events cannot churn the virtual window and
+    // unmount the newly mounted jump target.
+    scrollSystemNodeIntoViewIfNeeded(node, surfaceRef.current, 'auto');
   }, [renderStart, renderEnd, cursorSystemIdx]);
 
   // Imperative zero-React-render playback cursor highlighting matching TabSheetView

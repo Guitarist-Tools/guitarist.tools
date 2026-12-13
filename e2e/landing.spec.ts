@@ -158,6 +158,53 @@ test.describe('Landing Page (Proposal B — Interactive Studio Showcase)', () =>
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/');
+
+    // Compact single-row mobile header (<= 68px, no double-row subbar)
+    const headerHeight = await page
+      .locator('.landing-header')
+      .evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    expect(headerHeight, 'mobile header stays single-row compact').toBeLessThanOrEqual(68);
+
+    // Mobile popover menu opens, exposes Studio/Guitar/Bass + language + theme, and closes cleanly
+    const menuBtn = page.locator('#header-menu-toggle');
+    const menuPanel = page.locator('#header-menu-panel');
+    await expect(menuBtn).toBeVisible();
+    await menuBtn.click();
+    await expect(menuBtn).toHaveAttribute('aria-expanded', 'true');
+    await expect(menuPanel).toBeVisible();
+    await expect(page.locator('#header-menu-panel #lang-select')).toBeVisible();
+    await expect(page.locator('#header-menu-panel #theme-toggle')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(menuPanel).not.toBeVisible();
+
+    // Clicking an in-page anchor inside the mobile sheet dismisses the sheet
+    await menuBtn.click();
+    await expect(menuPanel).toBeVisible();
+    await page.click('#header-menu-panel a[href="#features"]');
+    await expect(menuBtn).toHaveAttribute('aria-expanded', 'false');
+    await expect(menuPanel).not.toBeVisible();
+
+    // Resizing from open mobile sheet to desktop restores inline header with zero overflow
+    await menuBtn.click();
+    await expect(menuPanel).toBeVisible();
+    await page.setViewportSize({ width: 1120, height: 820 });
+    await expect(menuPanel).toBeVisible();
+    await expect(menuBtn).not.toBeVisible();
+    await page.selectOption('#lang-select', 'ru');
+    const narrowDesktopRuOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(narrowDesktopRuOverflow, 'narrow desktop 1120px ru header overflow').toBe(0);
+    await page.selectOption('#lang-select', 'en');
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    // Showcase tabs remain on a single horizontal row (no 2x2 grid wrapping)
+    const tabTopPositions = await page
+      .locator('.showcase-tab')
+      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    expect(new Set(tabTopPositions).size, 'showcase tabs stay on one row').toBe(1);
+
     for (const tab of ['songs', 'tabs', 'rigs', 'scales'] as const) {
       await page.click(`[data-showcase-tab="${tab}"]`);
       const mobileOverflow = await page.evaluate(

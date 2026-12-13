@@ -471,28 +471,92 @@ enum ExerciseField {
     Organization,
 }
 
-fn valid_organization_record(id: &str, value: &Value) -> bool {
-    let valid_id = |key: &str, prefix: &str| {
-        key.strip_prefix(prefix).is_some_and(|suffix| {
-            !suffix.is_empty()
-                && suffix
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+const MAX_ORGANIZATION_NAME_LEN: usize = 64;
+const MAX_ORGANIZATION_RAW_NAME_LEN: usize = 256;
+const MAX_ORGANIZATION_ID_LEN: usize = 512;
+const MAX_EXERCISE_ID_SUFFIX_LEN: usize = 64;
+const BUILTIN_EXERCISE_IDS: [&str; 18] = [
+    "gallop-sync",
+    "guide-tones",
+    "rhythmic-displacement",
+    "call-response",
+    "open-chords",
+    "barre-chords",
+    "strumming",
+    "bending",
+    "legato",
+    "caged-shapes",
+    "scale-heatmap",
+    "bass-patterns",
+    "bass-arpeggios",
+    "bass-3nps",
+    "bass-horizontal",
+    "bass-berklee",
+    "heatmap-bass",
+    "classic-heatmap",
+];
+
+fn is_valid_org_slug(suffix: &str, max_len: usize) -> bool {
+    !suffix.is_empty()
+        && suffix.len() <= max_len
+        && suffix
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn is_valid_prefixed_id(key: &str, prefix: &str, max_total_len: usize) -> bool {
+    key.len() <= max_total_len
+        && key.strip_prefix(prefix).is_some_and(|suffix| {
+            is_valid_org_slug(suffix, max_total_len.saturating_sub(prefix.len()))
         })
-    };
-    if valid_id(id, "tag-") || valid_id(id, "folder-") {
-        return value.is_null() || value.as_str().is_some_and(|s| !s.trim().is_empty());
+}
+
+fn is_valid_exercise_definition_id(id: &str) -> bool {
+    BUILTIN_EXERCISE_IDS.contains(&id)
+        || id
+            .strip_prefix("custom-")
+            .or_else(|| id.strip_prefix("study-"))
+            .is_some_and(|suffix| is_valid_org_slug(suffix, MAX_EXERCISE_ID_SUFFIX_LEN))
+}
+
+fn is_valid_organization_name(s: &str) -> bool {
+    if s.encode_utf16().count() > MAX_ORGANIZATION_RAW_NAME_LEN {
+        return false;
+    }
+    let mut cleaned_len = 0usize;
+    let mut first = true;
+    for part in s.split_whitespace() {
+        if !first {
+            cleaned_len += 1;
+        }
+        first = false;
+        cleaned_len += part.encode_utf16().count();
+        if cleaned_len > MAX_ORGANIZATION_NAME_LEN {
+            return false;
+        }
+    }
+    cleaned_len > 0
+}
+
+fn valid_organization_record(id: &str, value: &Value) -> bool {
+    if is_valid_prefixed_id(id, "tag-", MAX_ORGANIZATION_ID_LEN)
+        || is_valid_prefixed_id(id, "folder-", MAX_ORGANIZATION_ID_LEN)
+    {
+        return value.is_null() || value.as_str().is_some_and(is_valid_organization_name);
     }
     if let Some(exercise) = id.strip_prefix("location:") {
-        return valid_id(exercise, "")
-            && (value.is_null() || value.as_str().is_some_and(|s| valid_id(s, "folder-")));
+        return is_valid_exercise_definition_id(exercise)
+            && (value.is_null()
+                || value
+                    .as_str()
+                    .is_some_and(|s| is_valid_prefixed_id(s, "folder-", MAX_ORGANIZATION_ID_LEN)));
     }
     if let Some((exercise, tag)) = id
         .strip_prefix("member:")
         .and_then(|key| key.split_once(':'))
     {
-        return valid_id(exercise, "")
-            && valid_id(tag, "tag-")
+        return is_valid_exercise_definition_id(exercise)
+            && is_valid_prefixed_id(tag, "tag-", MAX_ORGANIZATION_ID_LEN)
             && (value.is_null() || value == "1");
     }
     false
@@ -1481,6 +1545,58 @@ mod tests {
             assert_eq!(*records, again["exerciseOrganization"]);
             assert_eq!(delta.changed_exercises, 0);
         }
+    }
+
+    #[test]
+    fn exercise_organization_rejects_invalid_exercise_ids_oversized_names_and_unbounded_ids() {
+        let stamp = "2026-03-01T00:00:00.000Z";
+        let max_name = "a".repeat(64);
+        let too_long_name = "a".repeat(65);
+        let legacy_tag_id = format!("tag-legacy-{}", "ab".repeat(250)); // 511 chars <= 512
+        let too_long_tag_id = format!("tag-legacy-{}", "ab".repeat(251)); // 513 chars > 512
+        let long_custom_ok = format!("custom-{}", "x".repeat(64));
+        let long_custom_bad = format!("custom-{}", "x".repeat(65));
+
+        let local = json!({ "exerciseOrganization": [] });
+        let remote = json!({
+            "exerciseOrganization": [
+                // Valid records that must be accepted
+                { "id": "folder-ok", "value": max_name, "updatedAtIso": stamp },
+                { "id": legacy_tag_id, "value": "Legacy Hex", "updatedAtIso": stamp },
+                { "id": "location:gallop-sync", "value": "folder-ok", "updatedAtIso": stamp },
+                { "id": "location:classic-heatmap", "value": "folder-ok", "updatedAtIso": stamp },
+                { "id": "location:heatmap-bass", "value": "folder-ok", "updatedAtIso": stamp },
+                { "id": format!("location:{long_custom_ok}"), "value": "folder-ok", "updatedAtIso": stamp },
+                { "id": format!("member:study-guitar-comping:{legacy_tag_id}"), "value": "1", "updatedAtIso": stamp },
+                // Invalid records that must be rejected
+                { "id": "tag-too-long", "value": too_long_name, "updatedAtIso": stamp },
+                { "id": "folder-blank", "value": "   \t  ", "updatedAtIso": stamp },
+                { "id": "folder-padded-huge", "value": format!("{}ok", " ".repeat(260)), "updatedAtIso": stamp },
+                { "id": too_long_tag_id, "value": "Too Long ID", "updatedAtIso": stamp },
+                { "id": "location:not-a-trainer", "value": "folder-ok", "updatedAtIso": stamp },
+                { "id": format!("location:{long_custom_bad}"), "value": "folder-ok", "updatedAtIso": stamp },
+                { "id": "member:unknown-exercise:tag-a", "value": "1", "updatedAtIso": stamp },
+                { "id": "member:gallop-sync:not-a-tag", "value": "1", "updatedAtIso": stamp },
+                { "id": format!("member:gallop-sync:{too_long_tag_id}"), "value": "1", "updatedAtIso": stamp }
+            ]
+        });
+
+        let (merged, _) = merge_practice_documents(&local, &remote);
+        let ids: std::collections::HashSet<&str> = merged["exerciseOrganization"]
+            .as_array()
+            .expect("exerciseOrganization array")
+            .iter()
+            .filter_map(|r| r.get("id").and_then(serde_json::Value::as_str))
+            .collect();
+
+        assert_eq!(ids.len(), 7);
+        assert!(ids.contains("folder-ok"));
+        assert!(ids.contains(legacy_tag_id.as_str()));
+        assert!(ids.contains("location:gallop-sync"));
+        assert!(ids.contains("location:classic-heatmap"));
+        assert!(ids.contains("location:heatmap-bass"));
+        assert!(ids.contains(format!("location:{long_custom_ok}").as_str()));
+        assert!(ids.contains(format!("member:study-guitar-comping:{legacy_tag_id}").as_str()));
     }
 
     #[test]

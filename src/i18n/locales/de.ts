@@ -145,6 +145,8 @@ export const de: TranslationDictionary = {
   'organize.mergeInto': "Zusammenführen mit",
   'organize.keepExercises': "Die Übungen behalten ihre anderen Tags.",
   'organize.returnUnfiled': "Die Übungen aus diesem Ordner werden unter „Ohne Ordner“ angezeigt.",
+  'organize.itemRemoved': "Dieser Eintrag ist nicht mehr verfügbar.",
+  'organize.noMatchingTags': "Keine passenden Tags.",
   'ui.folderName': 'Ordnername',
   'ui.renameTab': 'Tab umbenennen',
   'ui.renameFolder': 'Ordner umbenennen',

@@ -1,4 +1,4 @@
-import { useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { BuilderPreset } from '../../domain/linkedWorkouts';
 import type { ExerciseWidgetConfig } from '../../domain/routineWidgets';
@@ -33,7 +33,11 @@ export function ExerciseLibraryPalette({
 }: ExerciseLibraryPaletteProps) {
   const { t } = useI18n();
   const isPhone = useIsPhone();
-  const filter = useExerciseFilter();
+  const presetIds = useMemo(
+    () => presets.filter(preset => preset.study || preset.definition).map(preset => preset.id),
+    [presets],
+  );
+  const filter = useExerciseFilter(presetIds);
   const [query, setQuery] = useState('');
   const search = query.trim().toLocaleLowerCase();
   const candidates = presets.filter(preset => [preset.label, preset.subtitle, filter.index.keywords(preset.id)]
@@ -61,42 +65,47 @@ export function ExerciseLibraryPalette({
       </p>
 
       {paletteTab === 'exercises' && <>
-        <input type="search" value={query} aria-label={t('exercises.library.search')}
+        <input className={styles.paletteSearch} type="search" value={query} aria-label={t('exercises.library.search')}
           placeholder={t('exercises.library.search')} onChange={event => setQuery(event.target.value)} />
         <ExerciseFilters filter={filter} ids={candidates.filter(preset => preset.study || preset.definition).map(preset => preset.id)} />
-        {!visible.length && <p role="status">{t('exercises.library.none')}</p>}
       </>}
       <div className={styles.paletteList}>
         {paletteTab === 'exercises' ? (
-          visible.map((preset) => (
-            <div
-              key={preset.id}
-              className={styles.paletteItem}
-              onPointerDown={(e) =>
-                onStartDrag({ kind: 'preset', presetId: preset.id, label: preset.label }, e)
-              }
-            >
-              <span className={styles.dragHandle} aria-hidden="true">
-                <span className="material-symbols-outlined">drag_indicator</span>
-              </span>
-              <div className={styles.paletteInfo}>
-                <div className={styles.paletteName}>{preset.label}</div>
-                <div className={styles.paletteMeta}>
-                  <span className="mono-tabular">{preset.defaultDurationMin}m</span> · {preset.subtitle}
-                  {filter.index.tagsOf(preset.id).map(tag => <span key={tag.id}> #{tag.name}</span>)}
-                </div>
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="add"
-                onClick={() => onAddPreset(preset)}
-              >
-                {t('ui.add')}
-                <span className="sr-only"> · {preset.label}</span>
-              </Button>
+          visible.length === 0 ? (
+            <div className={styles.emptyDrop}>
+              <p role="status">{t('exercises.library.none')}</p>
             </div>
-          ))
+          ) : (
+            visible.map((preset) => (
+              <div
+                key={preset.id}
+                className={styles.paletteItem}
+                onPointerDown={(e) =>
+                  onStartDrag({ kind: 'preset', presetId: preset.id, label: preset.label }, e)
+                }
+              >
+                <span className={styles.dragHandle} aria-hidden="true">
+                  <span className="material-symbols-outlined">drag_indicator</span>
+                </span>
+                <div className={styles.paletteInfo}>
+                  <div className={styles.paletteName}>{preset.label}</div>
+                  <div className={styles.paletteMeta}>
+                    <span className="mono-tabular">{preset.defaultDurationMin}m</span> · {preset.subtitle}
+                    {filter.index.tagsOf(preset.id).map(tag => <span key={tag.id}> #{tag.name}</span>)}
+                  </div>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="add"
+                  onClick={() => onAddPreset(preset)}
+                >
+                  {t('ui.add')}
+                  <span className="sr-only"> · {preset.label}</span>
+                </Button>
+              </div>
+            ))
+          )
         ) : isLoadingSongs ? (
           <div className={styles.emptyDrop}>
             <p>{t('common.loading')}</p>

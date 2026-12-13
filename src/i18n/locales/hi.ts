@@ -145,6 +145,8 @@ export const hi: TranslationDictionary = {
   'organize.mergeInto': "इसमें मिलाएँ",
   'organize.keepExercises': "अभ्यासों के अन्य टैग बने रहेंगे।",
   'organize.returnUnfiled': "इस फ़ोल्डर के अभ्यास “बिना फ़ोल्डर” में चले जाएँगे।",
+  'organize.itemRemoved': "यह आइटम अब उपलब्ध नहीं है।",
+  'organize.noMatchingTags': "कोई मेल खाने वाला टैग नहीं।",
   'ui.folderName': 'फ़ोल्डर का नाम',
   'ui.renameTab': 'टैब का नाम बदलें',
   'ui.renameFolder': 'फ़ोल्डर का नाम बदलें',

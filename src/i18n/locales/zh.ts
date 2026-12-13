@@ -145,6 +145,8 @@ export const zh: TranslationDictionary = {
   'organize.mergeInto': "合并到",
   'organize.keepExercises': "练习的其他标签将保留。",
   'organize.returnUnfiled': "此文件夹中的练习将移至“未归档”。",
+  'organize.itemRemoved': "此项目已不可用。",
+  'organize.noMatchingTags': "没有匹配的标签。",
   'ui.folderName': '文件夹名称',
   'ui.renameTab': '重命名六线谱',
   'ui.renameFolder': '重命名文件夹',

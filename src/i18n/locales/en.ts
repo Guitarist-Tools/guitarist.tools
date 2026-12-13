@@ -152,6 +152,8 @@ export const en = {
   'organize.mergeInto': "Merge into",
   'organize.keepExercises': "Exercises will keep their other tags.",
   'organize.returnUnfiled': "Exercises in this folder will move to Unfiled.",
+  'organize.itemRemoved': "This item is no longer available.",
+  'organize.noMatchingTags': "No matching tags.",
   'ui.folderName': 'Folder name',
   'ui.renameTab': 'Rename tab',
   'ui.renameFolder': 'Rename folder',

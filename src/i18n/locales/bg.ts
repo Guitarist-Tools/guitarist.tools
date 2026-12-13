@@ -146,6 +146,8 @@ export const bg: TranslationDictionary = {
   'organize.mergeInto': "Обедини с",
   'organize.keepExercises': "Упражненията ще запазят останалите си етикети.",
   'organize.returnUnfiled': "Упражненията в тази папка ще се преместят в „Без папка“.",
+  'organize.itemRemoved': "Този елемент вече не е наличен.",
+  'organize.noMatchingTags': "Няма съвпадащи етикети.",
   'ui.folderName': 'Име на папка',
   'ui.renameTab': 'Преименувай табулатура',
   'ui.renameFolder': 'Преименувай папка',

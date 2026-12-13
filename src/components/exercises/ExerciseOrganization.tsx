@@ -1,5 +1,12 @@
-import { useId, useMemo, useState } from 'react';
-import { cleanName, indexOrganization, nameKey, tagChanges, type NamedItem } from '../../domain/exerciseOrganization';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  indexOrganization,
+  isValidOrganizationName,
+  MAX_ORGANIZATION_NAME_LENGTH,
+  nameKey,
+  tagChanges,
+  type NamedItem,
+} from '../../domain/exerciseOrganization';
 import { newId } from '../../domain/studies';
 import { useI18n } from '../../i18n/useI18n';
 import { usePractice } from '../../state/store';
@@ -10,24 +17,50 @@ import styles from './ExerciseOrganization.module.css';
 type Kind = 'folder' | 'tag';
 type Edit = { kind: Kind; item?: NamedItem };
 
-function EditName({ kind, item, close, created }: Edit & { close: () => void; created?: (id: string) => void }) {
+export function EditName({ kind, item, close, created }: Edit & { close: () => void; created?: (id: string) => void }) {
   const { t } = useI18n();
   const { data, organize } = usePractice();
   const [name, setName] = useState(item?.name ?? '');
   const [target, setTarget] = useState('');
   const [action, setAction] = useState<'name' | 'delete' | 'merge'>('name');
   const form = useId();
+  const errorId = useId();
+  const missingId = useId();
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const mergeSelectRef = useRef<HTMLSelectElement>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
   const tag = kind === 'tag';
-  const choices = indexOrganization(data.exerciseOrganization)[tag ? 'tags' : 'folders'];
-  const duplicate = choices.some(other => other.id !== item?.id && nameKey(other.name) === nameKey(name));
-  const missing = item && !choices.some(entry => entry.id === item.id);
-  const valid = !missing && (action === 'name' ? !!cleanName(name) && !duplicate
-    : action === 'delete' || choices.some(entry => entry.id === target));
-  const title = action === 'delete' ? t('ui.deleteItem', { name: item!.name })
-    : action === 'merge' ? t('organize.mergeTag', { name: item!.name })
+  const index = useMemo(() => indexOrganization(data.exerciseOrganization), [data.exerciseOrganization]);
+  const choices = index[tag ? 'tags' : 'folders'];
+  const currentItem = item ? index.canonical.get(item.id) : undefined;
+  const currentId = currentItem?.id;
+  const missing = Boolean(item && !currentItem);
+  const duplicate = choices.some(other => other.id !== currentId && nameKey(other.name) === nameKey(name));
+  const mergeChoices = choices.filter(other => other.id !== currentId);
+  const resolvedTarget = index.canonical.get(target)?.id ?? '';
+  const valid = !missing && (action === 'name' ? isValidOrganizationName(name) && !duplicate
+    : action === 'delete' || mergeChoices.some(entry => entry.id === resolvedTarget));
+  const displayName = currentItem?.name ?? item?.name ?? '';
+  const title = action === 'delete' ? t('ui.deleteItem', { name: displayName })
+    : action === 'merge' ? t('organize.mergeTag', { name: displayName })
     : item ? t(tag ? 'organize.renameTag' : 'ui.renameFolder') : t(tag ? 'organize.createTag' : 'ui.createFolder');
+
+  useEffect(() => {
+    if (missing) cancelButtonRef.current?.focus();
+    else if (action === 'name') nameInputRef.current?.focus();
+    else if (action === 'merge') mergeSelectRef.current?.focus();
+    else cancelButtonRef.current?.focus();
+  }, [action, missing]);
+
+  const nameDescribedBy = [missing ? missingId : '', duplicate ? errorId : ''].filter(Boolean).join(' ') || undefined;
+
   return <ModalDialog open title={title} onClose={close} footer={<>
-    <Button onClick={close}>{t('common.cancel')}</Button>
+    {action !== 'name' && (
+      <Button variant="ghost" icon="arrow_back" onClick={() => setAction('name')}>
+        {t('common.back')}
+      </Button>
+    )}
+    <Button ref={cancelButtonRef} onClick={close}>{t('common.cancel')}</Button>
     <Button type="submit" form={form} disabled={!valid} variant={action === 'delete' ? 'danger' : 'primary'}>
       {action === 'delete' ? t('common.delete') : action === 'merge' ? t('organize.merge') : t('common.save')}
     </Button>
@@ -36,30 +69,48 @@ function EditName({ kind, item, close, created }: Edit & { close: () => void; cr
       event.preventDefault();
       if (!valid) return;
       if (action === 'name') {
-        const id = item?.id ?? newId(kind);
+        const id = currentId ?? newId(kind);
         organize({ action, id, name });
         if (!item) created?.(id);
-      } else if (item) {
-        organize({ action: 'delete', id: item.id, mergeInto: action === 'merge' ? target : undefined });
+      } else if (currentId) {
+        organize({ action: 'delete', id: currentId, mergeInto: action === 'merge' ? resolvedTarget : undefined });
       }
       close();
     }}>
+      {missing && <p id={missingId} role="alert">{t('organize.itemRemoved')}</p>}
       {action === 'name' && <>
-        <label className={styles.stack}>{t(tag ? 'organize.tagName' : 'ui.folderName')}
-          <input value={name} required maxLength={64} aria-invalid={duplicate}
-            onChange={event => setName(event.target.value)} />
+        <label className={styles.field}>{t(tag ? 'organize.tagName' : 'ui.folderName')}
+          <input
+            ref={nameInputRef}
+            value={name}
+            required
+            disabled={missing}
+            autoFocus={!missing}
+            maxLength={MAX_ORGANIZATION_NAME_LENGTH}
+            aria-invalid={duplicate}
+            aria-describedby={nameDescribedBy}
+            onChange={event => setName(event.target.value)}
+          />
         </label>
-        {duplicate && <p role="alert">{t('organize.duplicate')}</p>}
-        {item && <div className={styles.row}>
-          {tag && choices.length > 1 && <Button icon="layers" onClick={() => setAction('merge')}>{t('organize.merge')}</Button>}
+        {duplicate && <p id={errorId} role="alert">{t('organize.duplicate')}</p>}
+        {item && !missing && <div className={styles.row}>
+          {tag && mergeChoices.length > 0 && (
+            <Button icon="sync_alt" onClick={() => setAction('merge')}>{t('organize.merge')}</Button>
+          )}
           <Button variant="ghost" icon="delete" onClick={() => setAction('delete')}>{t('common.delete')}</Button>
         </div>}
       </>}
       {action === 'delete' && <p>{t(tag ? 'organize.keepExercises' : 'organize.returnUnfiled')}</p>}
-      {action === 'merge' && <label className={styles.stack}>{t('organize.mergeInto')}
-        <select value={target} onChange={event => setTarget(event.target.value)}>
+      {action === 'merge' && <label className={styles.field}>{t('organize.mergeInto')}
+        <select
+          ref={mergeSelectRef}
+          value={resolvedTarget}
+          disabled={missing}
+          aria-describedby={missing ? missingId : undefined}
+          onChange={event => setTarget(event.target.value)}
+        >
           <option value="" disabled>—</option>
-          {choices.filter(other => other.id !== item?.id).map(other => <option key={other.id} value={other.id}>{other.name}</option>)}
+          {mergeChoices.map(other => <option key={other.id} value={other.id}>{other.name}</option>)}
         </select>
       </label>}
     </form>
@@ -74,31 +125,36 @@ function TagChoices({ tags, selected, change, counts, edit, create }: {
   const [query, setQuery] = useState('');
   if (!tags.length && query) setQuery('');
   const options = counts ? [{ id: 'untagged', name: t('organize.untagged') }, ...tags] : tags;
+  const visibleOptions = options.filter(item => nameKey(item.name).includes(nameKey(query)));
   return <div className={styles.stack}>
     <div className={styles.row}>
       {tags.length > 0 && <input className={styles.search} type="search" value={query}
         placeholder={t('organize.searchTags')} aria-label={t('organize.searchTags')}
         onChange={event => setQuery(event.target.value)} />}
-      {create && <Button icon="add" size="sm" onClick={create}>{t('organize.createTag')}</Button>}
+      {create && <Button icon="add" size="sm" onClick={() => { setQuery(''); create(); }}>{t('organize.createTag')}</Button>}
     </div>
-    <div className={styles.choices} role="group" aria-label={t('organize.tags')}>
-      {options.filter(item => nameKey(item.name).includes(nameKey(query))).map(item => {
-        const { id, name } = item;
-        const checked = selected.includes(id);
-        return <div className={styles.choice} key={id}>
-          <label>
-            <input type="checkbox" checked={checked} aria-label={name} onChange={() => {
-              if (checked) change(selected.filter(other => other !== id));
-              else change(id === 'untagged' ? [id] : [...selected.filter(other => other !== 'untagged'), id]);
-            }} />
-            {name}
-            {counts && <span>{counts.get(id) ?? 0}</span>}
-          </label>
-          {edit && id !== 'untagged' && <Button size="sm" variant="ghost" icon="edit"
-            aria-label={t('markers.edit', { name })} onClick={() => edit(item)} />}
-        </div>;
-      })}
-    </div>
+    {visibleOptions.length > 0 ? (
+      <div className={styles.choices} role="group" aria-label={t('organize.tags')}>
+        {visibleOptions.map(item => {
+          const { id, name } = item;
+          const checked = selected.includes(id);
+          return <div className={styles.choice} key={id}>
+            <label>
+              <input type="checkbox" checked={checked} onChange={() => {
+                if (checked) change(selected.filter(other => other !== id));
+                else change(id === 'untagged' ? [id] : [...selected.filter(other => other !== 'untagged'), id]);
+              }} />
+              {name}
+              {counts && <span className={styles.count}>{counts.get(id) ?? 0}</span>}
+            </label>
+            {edit && id !== 'untagged' && <Button size="sm" variant="ghost" icon="edit"
+              aria-label={t('markers.edit', { name })} onClick={() => edit(item)} />}
+          </div>;
+        })}
+      </div>
+    ) : (
+      tags.length > 0 && <p className={styles.hint} role="status">{t('organize.noMatchingTags')}</p>
+    )}
   </div>;
 }
 
@@ -123,18 +179,19 @@ export function AssignExercise({ id, title, kind, close }: { id: string; title: 
   const [selectedIds, setSelected] = useState(originalIds);
   const previous = index.canonicalTags(originalIds);
   const selected = index.canonicalTags(selectedIds);
+  const targetFolder = index.canonical.get(folder)?.id ?? null;
   const [creating, setCreating] = useState(false);
   const move = kind === 'folder';
   return <ModalDialog open title={move ? t('ui.moveItem', { name: title }) : t('organize.tags') + ' · ' + title}
     onClose={close} footer={<>
       <Button onClick={close}>{t('common.cancel')}</Button>
       <Button variant="primary" onClick={() => {
-        organize(move ? { action: 'assign', id, folderId: folder || null } : tagChanges(id, previous, selected));
+        organize(move ? { action: 'assign', id, folderId: targetFolder } : tagChanges(id, previous, selected));
         close();
       }}>{t(move ? 'ui.move' : 'common.save')}</Button>
     </>}>
     {move ? <div className={styles.row}>
-      <select aria-label={t('ui.folderPath')} value={index.canonical.get(folder)?.id ?? ''} onChange={e => setFolder(e.target.value)}>
+      <select autoFocus aria-label={t('ui.folderPath')} value={targetFolder ?? ''} onChange={e => setFolder(e.target.value)}>
         <option value="">{t('organize.unfiled')}</option>
         {index.folders.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>

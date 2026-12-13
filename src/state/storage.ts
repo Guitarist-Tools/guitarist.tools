@@ -1,4 +1,9 @@
-import { mergeOrganization, migrateExerciseCategories, type ExerciseOrganization } from '../domain/exerciseOrganization';
+import {
+  mergeOrganization,
+  migrateExerciseCategories,
+  organizeExercises,
+  type ExerciseOrganization,
+} from '../domain/exerciseOrganization';
 import type { PracticeData, SongProgressState } from '../domain/types';
 import { SONG_LADDER } from '../data/songs';
 import { createDefaultCustomWorkouts } from '../data/presets';
@@ -144,7 +149,10 @@ export function applyExerciseRevision(
 ): PracticeData {
   const prior = data.exerciseLibrary?.find((entry) => entry.id === id);
   const change = normalizeExerciseLibrary([{ id, definition, updatedAtIso: revisionTime(prior, nowMs) }]);
-  return mergePracticeExercises(data, change);
+  const merged = mergePracticeExercises(data, change);
+  return definition === null && id.startsWith('custom-')
+    ? organizeExercises(merged, { action: 'purge', id }, nowMs)
+    : merged;
 }
 
 export function loadPracticeData(studies: StudyLibrary = []): PracticeData {

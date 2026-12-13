@@ -145,6 +145,8 @@ export const fr: TranslationDictionary = {
   'organize.mergeInto': "Fusionner avec",
   'organize.keepExercises': "Les exercices conserveront leurs autres étiquettes.",
   'organize.returnUnfiled': "Les exercices de ce dossier passeront dans « Sans dossier ».",
+  'organize.itemRemoved': "Cet élément n’est plus disponible.",
+  'organize.noMatchingTags': "Aucune étiquette correspondante.",
   'ui.folderName': 'Nom du dossier',
   'ui.renameTab': 'Renommer la tablature',
   'ui.renameFolder': 'Renommer le dossier',

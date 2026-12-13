@@ -145,6 +145,8 @@ export const es: TranslationDictionary = {
   'organize.mergeInto': "Combinar con",
   'organize.keepExercises': "Los ejercicios conservarán las demás etiquetas.",
   'organize.returnUnfiled': "Los ejercicios de esta carpeta pasarán a Sin carpeta.",
+  'organize.itemRemoved': "Este elemento ya no está disponible.",
+  'organize.noMatchingTags': "No hay etiquetas coincidentes.",
   'ui.folderName': 'Nombre de carpeta',
   'ui.renameTab': 'Cambiar nombre de la tablatura',
   'ui.renameFolder': 'Cambiar nombre de la carpeta',

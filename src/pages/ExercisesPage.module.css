@@ -148,16 +148,30 @@
     text-overflow: ellipsis;
   }
 
-  .organization, .organization > span {
+  .organization {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     min-inline-size: 0;
+    font-size: var(--text-xs);
   }
 
-  .organization { font-size: var(--text-xs); }
-  .organization > span { gap: var(--space-1); --icon-size: 0.9rem; }
+  .organization > span {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    overflow-wrap: anywhere;
+    --icon-size: 0.9rem;
+  }
+
+  .organization > span > :global(.material-symbols-outlined) {
+    flex-shrink: 0;
+  }
+
   .tag { color: var(--accent-primary); }
   .category { font-size: var(--text-xs); }
 

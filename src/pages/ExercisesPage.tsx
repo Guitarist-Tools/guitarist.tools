@@ -111,6 +111,12 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
         const { id, title, description, spec, definition, study, hidden } = row;
         const tags = filter.index.tagsOf(key(row));
         const folder = filter.index.locations.get(key(row));
+        const hasOrganization = Boolean(folder || tags.length > 0);
+        const describedBy = [
+          hidden ? `hidden-${id}` : '',
+          `description-${id}`,
+          hasOrganization ? `organization-${id}` : '',
+        ].filter(Boolean).join(' ');
         return (
           <li key={id} className={styles.row}>
             <div className={styles.open}>
@@ -120,13 +126,13 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
                   id={`exercise-${id}`}
                   type="button"
                   aria-current={activeId === id ? 'true' : undefined}
-                  aria-describedby={hidden ? `hidden-${id} description-${id}` : `description-${id}`}
+                  aria-describedby={describedBy}
                   onClick={() => onSelect(id)}
                 >
                   {title}
                 </button>
                 <span id={`description-${id}`}>{description}</span>
-                {(folder || tags.length > 0) && <span className={styles.organization}>
+                {hasOrganization && <span id={`organization-${id}`} className={styles.organization}>
                   {folder && <span><span aria-hidden="true" className="material-symbols-outlined">folder</span>{folder.name}</span>}
                   {tags.map(tag => <span className={styles.tag} key={tag.id}>#{tag.name}</span>)}
                 </span>}
@@ -201,7 +207,8 @@ function ChangeExercise({ rows, activeId, onClose, onSelect }: {
   onSelect: (id: string) => void;
 }) {
   const [query, setQuery] = useState('');
-  const filter = useExerciseFilter();
+  const rowKeys = useMemo(() => rows.map(row => row.definition?.id ?? row.id), [rows]);
+  const filter = useExerciseFilter(rowKeys);
   const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   // The dialog must be open before its search field can receive focus.
@@ -222,7 +229,6 @@ export default function ExercisesPage() {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
-  const filter = useExerciseFilter();
   const [showHidden, setShowHidden] = useState(false);
   const libraryReturn = useRef<{ id: string; top: number } | null>(null);
   const nextExercise = useRef<string | null>(null);
@@ -269,6 +275,8 @@ export default function ExercisesPage() {
       ].filter(Boolean).join(' · '),
     })),
   ], [studies, data.exerciseLibrary, hiddenIds, mode, t]);
+  const rowKeys = useMemo(() => rows.map(row => row.definition?.id ?? row.id), [rows]);
+  const filter = useExerciseFilter(rowKeys);
   const hasHidden = rows.some((row) => row.hidden);
   if (!hasHidden && showHidden) setShowHidden(false);
 

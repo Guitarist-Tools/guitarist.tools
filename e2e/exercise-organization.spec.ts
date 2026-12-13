@@ -2,8 +2,10 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { assertLayoutAndControlGeometry, attachErrorWatchers, gotoAppRoute, initTheme, stubExternalNetwork } from './helpers';
 
+const escapeRe = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const tag = (page: Page, name: string) => page.getByRole('checkbox', { name, exact: true });
+const tag = (page: Page, name: string) =>
+  page.getByRole('checkbox', { name: new RegExp(`^${escapeRe(name)}(?:\\s+\\d+)?$`) });
 
 async function action(page: Page, title: string, choice: string) {
   await button(page, 'More actions · ' + title).click();
@@ -145,4 +147,178 @@ test('managed tags replace category entry and survive editing a personal study',
   await tag(page, 'Untagged').check();
   await expect(button(page, 'Whole neck')).toBeVisible();
   await expect(page.getByText('#7-string')).toHaveCount(0);
+});
+
+test('393px coarse-pointer touch targets, focus management, back navigation, and empty tag search status', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 393, height: 852 },
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  try {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    const errors = attachErrorWatchers(page);
+    await gotoAppRoute(page, '#/exercises');
+
+    const title = 'Open Chords';
+    await create(page, 'folder', 'Daily Technique');
+    await action(page, title, 'Move to…');
+    const moveDialog = page.getByRole('dialog');
+    await moveDialog.getByRole('combobox').selectOption({ label: 'Daily Technique' });
+    await button(page, 'Move').click();
+
+    await page.getByRole('radio', { name: 'Tags', exact: true }).click();
+    await create(page, 'tag', 'Voicings');
+    await action(page, title, 'Tags');
+    await page.getByRole('dialog').getByRole('checkbox', { name: 'Voicings' }).check();
+    await button(page, 'Save').click();
+
+    // Empty tag search renders a status message
+    const tagSearch = page.getByRole('searchbox', { name: 'Search tags' });
+    await tagSearch.fill('nonexistent-tag');
+    await expect(page.getByRole('status').filter({ hasText: 'No matching tags.' })).toBeVisible();
+    await tagSearch.fill('');
+
+    // Verify EditName Back button and Delete focus lands safely on Cancel
+    await button(page, 'Edit Voicings').click();
+    const editDialog = page.getByRole('dialog');
+    await editDialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(editDialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+    await editDialog.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(editDialog.getByRole('textbox', { name: 'Tag name' })).toBeFocused();
+    await editDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+    // Verify coarse-pointer touch targets (>= 44px) and paired folder icon+name at 393px
+    await assertLayoutAndControlGeometry(page, '393px coarse organization');
+    const geometry = await page.evaluate(() => {
+      const tagLabels = Array.from(document.querySelectorAll('[role="group"][aria-label="Tags"] label'));
+      const minLabelHeight = Math.min(...tagLabels.map((el) => el.getBoundingClientRect().height));
+      const folderIcons = Array.from(document.querySelectorAll('span.material-symbols-outlined'))
+        .filter((el) => el.textContent?.trim() === 'folder');
+      const detached = folderIcons.some((icon) => {
+        const parent = icon.parentElement;
+        if (!parent) return false;
+        const iconRect = icon.getBoundingClientRect();
+        const parentRect = parent.getBoundingClientRect();
+        return Math.abs(iconRect.top - parentRect.top) > parentRect.height / 2;
+      });
+      return { tagLabelCount: tagLabels.length, minLabelHeight, folderIconCount: folderIcons.length, detached };
+    });
+    expect(geometry.tagLabelCount).toBeGreaterThan(0);
+    expect(geometry.minLabelHeight).toBeGreaterThanOrEqual(43.5);
+    expect(geometry.folderIconCount).toBeGreaterThan(0);
+    expect(geometry.detached).toBe(false);
+    errors.assertClean();
+  } finally {
+    await context.close();
+  }
+});
+
+test('switches Guitar/Bass and Classic/Advanced without stranding filters and copies Classic tags on duplicate', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await initTheme(page, 'dark');
+  const errors = attachErrorWatchers(page);
+  await gotoAppRoute(page, '#/exercises');
+
+  // Assign guitar-only Open Chords to a folder & tag
+  await create(page, 'folder', 'Guitar Chords');
+  await action(page, 'Open Chords', 'Move to…');
+  await page.getByRole('dialog').getByRole('combobox').selectOption({ label: 'Guitar Chords' });
+  await button(page, 'Move').click();
+  await action(page, 'Open Chords', 'Tags');
+  await create(page, 'tag', 'Acoustic');
+  await button(page, 'Save').click();
+
+  // Duplicate Classic exercise -> tags are copied to personal duplicate
+  await action(page, 'Open Chords', 'Duplicate');
+  const dupDialog = page.getByRole('dialog', { name: 'Duplicate' });
+  await dupDialog.getByRole('textbox', { name: 'Exercise title' }).fill('Open Chords Copy');
+  await dupDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  const copyRow = page.locator('li', { hasText: 'Open Chords Copy' });
+  await expect(copyRow.getByText('#Acoustic')).toBeVisible();
+
+  // Filter by Guitar-only folder, then switch to Bass in-place via Command Palette -> filter must clear
+  const location = page.getByRole('combobox', { name: 'Location' });
+  await location.selectOption({ label: 'Guitar Chords (1)' });
+  await expect(button(page, 'Open Chords')).toBeVisible();
+  await page.getByRole('button', { name: /Quick jump/i }).click();
+  await page.getByRole('option', { name: /Switch to Bass/i }).click();
+  await expect(page.getByText('No matching exercises.')).toHaveCount(0);
+  await expect(button(page, 'Bass Patterns')).toBeVisible();
+
+  // Switch back to Guitar in-place, filter by Acoustic tag, then switch to Advanced -> filter must clear
+  await page.getByRole('button', { name: /Quick jump/i }).click();
+  await page.getByRole('option', { name: /Switch to Guitar/i }).click();
+  await page.getByRole('radio', { name: 'Tags', exact: true }).click();
+  await tag(page, 'Acoustic').check();
+  await expect(button(page, 'Open Chords')).toBeVisible();
+  await page.getByRole('button', { name: /Quick jump/i }).click();
+  await page.getByRole('option', { name: /Switch to Advanced/i }).click();
+  await expect(page.getByText('No matching exercises.')).toHaveCount(0);
+  await expect(page.locator('main ul li').first()).toBeVisible();
+  errors.assertClean();
+});
+
+test('StudyEditor tag-only dirty guard and backup export -> reset -> import round-trip', async ({ page }) => {
+  await stubExternalNetwork(page);
+  await initTheme(page, 'dark');
+  const errors = attachErrorWatchers(page);
+  await gotoAppRoute(page, '#/exercises');
+
+  // Create a study with a tag and verify tag-only edit triggers unsaved-changes guard
+  await button(page, 'New exercise').click();
+  await page.getByLabel('Exercise title').fill('Dirty Guard Study');
+  await page.getByText('Tags · Untagged').click();
+  await create(page, 'tag', 'GuardTag');
+  await button(page, 'Save').first().click();
+  await expect(page.getByText('#GuardTag')).toBeVisible();
+
+  await action(page, 'Dirty Guard Study', 'Edit');
+  await page.getByText('Tags · GuardTag').click();
+  await tag(page, 'GuardTag').uncheck();
+  await button(page, 'Cancel').first().click();
+  const guardDialog = page.getByRole('dialog', { name: 'Unsaved exercise changes' });
+  await expect(guardDialog).toBeVisible();
+  await guardDialog.getByRole('button', { name: 'Discard Changes', exact: true }).click();
+  await expect(page.getByText('#GuardTag')).toBeVisible();
+
+  // Also organize into a folder before backup export
+  await create(page, 'folder', 'Backup Folder');
+  await action(page, 'Dirty Guard Study', 'Move to…');
+  await page.getByRole('dialog').getByRole('combobox').selectOption({ label: 'Backup Folder' });
+  await button(page, 'Move').click();
+
+  // Export JSON backup in Settings
+  await gotoAppRoute(page, '#/settings');
+  const downloadPromise = page.waitForEvent('download');
+  await button(page, 'Export JSON').click();
+  const download = await downloadPromise;
+  const backupPath = await download.path();
+  expect(backupPath).toBeTruthy();
+
+  // Reset everything
+  await button(page, 'Reset everything').click();
+  const resetDialog = page.getByRole('dialog', { name: 'Reset all practice data?' });
+  await resetDialog.getByRole('button', { name: 'Reset everything', exact: true }).click();
+
+  // Verify organization is cleared after full reset
+  await gotoAppRoute(page, '#/exercises');
+  await expect(page.getByText('Backup Folder')).toHaveCount(0);
+  await expect(page.getByText('#GuardTag')).toHaveCount(0);
+
+  // Import the exported JSON backup and confirm restore
+  await gotoAppRoute(page, '#/settings');
+  await page.locator('input[type="file"][aria-label="Import JSON"]').setInputFiles(backupPath!);
+  const confirmDialog = page.getByRole('dialog', { name: 'Restore backup?' });
+  await expect(confirmDialog).toBeVisible();
+  await confirmDialog.getByRole('button', { name: 'Import JSON', exact: true }).click();
+
+  // Verify folder, tag, and study assignment round-tripped intact
+  await gotoAppRoute(page, '#/exercises');
+  await expect(button(page, 'Dirty Guard Study')).toBeVisible();
+  const studyRow = page.locator('li', { hasText: 'Dirty Guard Study' });
+  await expect(studyRow.getByText('Backup Folder')).toBeVisible();
+  await expect(studyRow.getByText('#GuardTag')).toBeVisible();
+  errors.assertClean();
 });

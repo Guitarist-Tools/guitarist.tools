@@ -145,6 +145,8 @@ export const ko: TranslationDictionary = {
   'organize.mergeInto': "병합할 대상",
   'organize.keepExercises': "연습에 지정한 다른 태그는 유지됩니다.",
   'organize.returnUnfiled': "폴더 안의 연습은 ‘폴더 없음’으로 이동합니다.",
+  'organize.itemRemoved': "이 항목은 더 이상 사용할 수 없습니다.",
+  'organize.noMatchingTags': "일치하는 태그가 없습니다.",
   'ui.folderName': '폴더 이름',
   'ui.renameTab': '타브 악보 이름 변경',
   'ui.renameFolder': '폴더 이름 변경',

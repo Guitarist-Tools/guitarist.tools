@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeMasterWaveformPeaks } from './audioWaveforms';
+import { computeMasterWaveformPeaks, formatTrackTime } from './audioWaveforms';
 import type { StemMetadata } from './types';
 
 function makeStem(id: string, isSub = false): StemMetadata {
@@ -42,5 +42,26 @@ describe('computeMasterWaveformPeaks', () => {
     const combinedMaster = computeMasterWaveformPeaks(waveforms, stems, 'combined', true);
     expect(combinedMaster).toBeDefined();
     expect(combinedMaster![0]!).toBeGreaterThan(0.7);
+  });
+});
+
+describe('formatTrackTime', () => {
+  it('formats whole seconds by default', () => {
+    expect(formatTrackTime(0)).toBe('0:00');
+    expect(formatTrackTime(182.53)).toBe('3:02');
+    expect(formatTrackTime(59.999)).toBe('0:59');
+    expect(formatTrackTime(-3)).toBe('0:00');
+    expect(formatTrackTime(Number.NaN)).toBe('0:00');
+    expect(formatTrackTime(Number.POSITIVE_INFINITY)).toBe('0:00');
+  });
+
+  it('formats millisecond precision with zero padding and carry-over rounding', () => {
+    expect(formatTrackTime(0, { showMilliseconds: true })).toBe('0:00.000');
+    expect(formatTrackTime(182.53, { showMilliseconds: true })).toBe('3:02.530');
+    expect(formatTrackTime(61.005, { showMilliseconds: true })).toBe('1:01.005');
+    expect(formatTrackTime(59.9999, { showMilliseconds: true })).toBe('1:00.000');
+    expect(formatTrackTime(3661.042, { showMilliseconds: true })).toBe('61:01.042');
+    expect(formatTrackTime(-1, { showMilliseconds: true })).toBe('0:00.000');
+    expect(formatTrackTime(Number.NaN, { showMilliseconds: true })).toBe('0:00.000');
   });
 });

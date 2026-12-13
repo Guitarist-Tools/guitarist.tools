@@ -18,8 +18,9 @@ export interface DesktopUpdaterMockConfig {
   readonly body?: string | null;
   readonly failCheck?: boolean;
   readonly failInstall?: string | null;
+  readonly failRelaunch?: string | null;
   readonly chunkDelayMs?: number;
-  readonly totalBytes?: number;
+  readonly totalBytes?: number | null;
 }
 
 export interface DesktopHarnessOptions {
@@ -397,8 +398,9 @@ export async function installDesktopHarness(
       body: string | null;
       failCheck: boolean;
       failInstall: string | null;
+      failRelaunch: string | null;
       chunkDelayMs: number;
-      totalBytes: number;
+      totalBytes: number | null;
     } = {
       canAutoUpdate: initialUpdater.canAutoUpdate ?? true,
       unavailableReason: initialUpdater.unavailableReason ?? null,
@@ -409,8 +411,9 @@ export async function installDesktopHarness(
       body: initialUpdater.body ?? null,
       failCheck: initialUpdater.failCheck ?? false,
       failInstall: initialUpdater.failInstall ?? null,
+      failRelaunch: initialUpdater.failRelaunch ?? null,
       chunkDelayMs: initialUpdater.chunkDelayMs ?? 35,
-      totalBytes: initialUpdater.totalBytes ?? 40_000_000,
+      totalBytes: initialUpdater.totalBytes === undefined ? 40_000_000 : initialUpdater.totalBytes,
     };
     const mcp: { enabled: boolean; running: boolean; url: string; token: string | null; error: string | null } = {
       enabled: false,
@@ -646,11 +649,12 @@ export async function installDesktopHarness(
           const wait = (ms: number) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
 
           const total = updaterConfig.totalBytes;
+          const nominalTotal = total ?? 20_000_000;
           const delay = updaterConfig.chunkDelayMs;
           let idx = 0;
           sendChannel(idx++, { event: 'started', contentLength: total });
           await wait(delay);
-          const firstChunk = Math.round(total * 0.45);
+          const firstChunk = Math.round(nominalTotal * 0.45);
           sendChannel(idx++, {
             event: 'progress',
             chunkLength: firstChunk,
@@ -664,12 +668,12 @@ export async function installDesktopHarness(
           }
           sendChannel(idx++, {
             event: 'progress',
-            chunkLength: total - firstChunk,
-            downloadedBytes: total,
+            chunkLength: nominalTotal - firstChunk,
+            downloadedBytes: nominalTotal,
             contentLength: total,
           });
           await wait(delay);
-          sendChannel(idx++, { event: 'finished', downloadedBytes: total });
+          sendChannel(idx++, { event: 'finished', downloadedBytes: nominalTotal });
           endChannel(idx);
           return {
             version: updaterConfig.version ?? '99.0.0',
@@ -678,6 +682,9 @@ export async function installDesktopHarness(
         }
 
         case 'relaunch_desktop_app':
+          if (updaterConfig.failRelaunch) {
+            throw new Error(updaterConfig.failRelaunch);
+          }
           return null;
 
         case 'list_audio_devices':

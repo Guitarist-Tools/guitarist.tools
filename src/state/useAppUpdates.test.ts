@@ -31,21 +31,22 @@ describe('AppUpdatesStore', () => {
     installMockLocalStorage();
     let emitProgress: ((event: DesktopUpdateProgressEvent) => void) | null = null;
     let resolveInstall: (() => void) | null = null;
+    const checkMock = vi.fn(async () => ({
+      canAutoUpdate: true,
+      unavailableReason: null,
+      updateAvailable: true,
+      currentVersion: '2.24.0',
+      version: '2.25.0',
+      date: '2026-12-13T00:00:00Z',
+      body: 'In-app updater support',
+    }));
     const relaunchMock = vi.fn(async () => {});
 
     const store = createAppUpdatesStore({
       getCurrentVersion: () => '2.24.0',
       isDesktopEnv: () => true,
       readPreviewOverride: () => null,
-      checkDesktopUpdate: vi.fn(async () => ({
-        canAutoUpdate: true,
-        unavailableReason: null,
-        updateAvailable: true,
-        currentVersion: '2.24.0',
-        version: '2.25.0',
-        date: '2026-12-13T00:00:00Z',
-        body: 'In-app updater support',
-      })),
+      checkDesktopUpdate: checkMock,
       installDesktopUpdate: vi.fn((onProgress) => {
         emitProgress = onProgress;
         return new Promise<DesktopUpdateInstallResult>((resolve) => {
@@ -64,8 +65,10 @@ describe('AppUpdatesStore', () => {
     expect(store.isBannerVisible(true)).toBe(true);
 
     const downloadPromise = store.downloadAndInstall();
-    // Second concurrent call is ignored while downloading
+    // Concurrent download and checkNow calls are ignored while downloading
     const duplicatePromise = store.downloadAndInstall();
+    await store.checkNow();
+    expect(checkMock).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().installPhase).toBe('downloading');
 
     emitProgress!({ event: 'started', contentLength: 1000 });
@@ -96,14 +99,23 @@ describe('AppUpdatesStore', () => {
     expect(store.getSnapshot().installPhase).toBe('ready');
     expect(store.isBannerVisible(true)).toBe(true);
 
+    // checkNow is also guarded in ready state so an installed update isn't overwritten
+    await store.checkNow();
+    expect(checkMock).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().installPhase).toBe('ready');
+
     await store.relaunch();
     expect(relaunchMock).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().installPhase).toBe('relaunching');
   });
 
-  it('handles Remind Me Later snooze expiry, permanent dismiss, and manual Check Now reset', async () => {
+  it('tracks relaunch errors distinctly so retry() re-invokes relaunch without re-downloading', async () => {
     installMockLocalStorage();
-    let clock = 1_700_000_000_000;
+    const installMock = vi.fn(async () => ({ version: '2.25.0', requiresRestart: true }));
+    let failRelaunch = true;
+    const relaunchMock = vi.fn(async () => {
+      if (failRelaunch) throw new Error('UAC prompt canceled');
+    });
 
     const store = createAppUpdatesStore({
       getCurrentVersion: () => '2.24.0',
@@ -118,6 +130,48 @@ describe('AppUpdatesStore', () => {
         date: null,
         body: null,
       })),
+      installDesktopUpdate: installMock,
+      relaunchDesktopApp: relaunchMock,
+      fetchLatestRelease: vi.fn(async () => null),
+      now: () => 1_700_000_000_000,
+    });
+
+    await store.checkNow();
+    await store.downloadAndInstall();
+    expect(installMock).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().installPhase).toBe('ready');
+
+    await store.relaunch();
+    expect(store.getSnapshot().installPhase).toBe('error');
+    expect(store.getSnapshot().errorOrigin).toBe('relaunch');
+    expect(store.getSnapshot().installError).toContain('UAC prompt canceled');
+
+    // Retrying calls relaunch() directly without re-downloading!
+    failRelaunch = false;
+    await store.retry();
+    expect(installMock).toHaveBeenCalledTimes(1);
+    expect(relaunchMock).toHaveBeenCalledTimes(2);
+    expect(store.getSnapshot().installPhase).toBe('relaunching');
+  });
+
+  it('handles Remind Me Later snooze expiry, newer-version un-snoozing, permanent dismiss, and Check Now reset', async () => {
+    installMockLocalStorage();
+    let clock = 1_700_000_000_000;
+    let remoteVersion = '2.25.0';
+
+    const store = createAppUpdatesStore({
+      getCurrentVersion: () => '2.24.0',
+      isDesktopEnv: () => true,
+      readPreviewOverride: () => null,
+      checkDesktopUpdate: vi.fn(async () => ({
+        canAutoUpdate: true,
+        unavailableReason: null,
+        updateAvailable: true,
+        currentVersion: '2.24.0',
+        version: remoteVersion,
+        date: null,
+        body: null,
+      })),
       installDesktopUpdate: vi.fn(),
       relaunchDesktopApp: vi.fn(),
       fetchLatestRelease: vi.fn(async () => null),
@@ -127,11 +181,19 @@ describe('AppUpdatesStore', () => {
     await store.checkNow();
     expect(store.isBannerVisible(true)).toBe(true);
 
-    // Snoozing hides banner for 24h
+    // Snoozing hides 2.25.0 for 24h
     store.remindMeLater();
     expect(store.isBannerVisible(true)).toBe(false);
 
-    // After 24h elapses, banner becomes visible again
+    // A newer version (2.26.0) immediately un-snoozes the banner even within 24h
+    remoteVersion = '2.26.0';
+    await store.checkNow();
+    expect(store.getSnapshot().availableRelease?.version).toBe('2.26.0');
+    expect(store.isBannerVisible(true)).toBe(true);
+
+    // Snooze 2.26.0 and verify expiry after 24h
+    store.remindMeLater();
+    expect(store.isBannerVisible(true)).toBe(false);
     clock += UPDATE_SNOOZE_DURATION_MS + 1;
     expect(store.isBannerVisible(true)).toBe(true);
 
@@ -147,43 +209,68 @@ describe('AppUpdatesStore', () => {
     expect(store.isBannerVisible(true)).toBe(false);
   });
 
-  it('recovers from download errors with retry and falls back cleanly for non-updatable packaging', async () => {
+  it('clears inFlightCheck on disable and resets stale error state when a newer check resolves up-to-date', async () => {
     installMockLocalStorage();
-    let shouldFail = true;
+    let resolveFirst: (() => void) | null = null;
+    let checkCalls = 0;
 
-    const autoStore = createAppUpdatesStore({
+    const store = createAppUpdatesStore({
       getCurrentVersion: () => '2.24.0',
       isDesktopEnv: () => true,
       readPreviewOverride: () => null,
-      checkDesktopUpdate: vi.fn(async () => ({
-        canAutoUpdate: true,
-        unavailableReason: null,
-        updateAvailable: true,
-        currentVersion: '2.24.0',
-        version: '2.25.0',
-        date: null,
-        body: null,
-      })),
+      checkDesktopUpdate: vi.fn(async () => {
+        checkCalls += 1;
+        if (checkCalls === 1) {
+          await new Promise<void>((r) => {
+            resolveFirst = r;
+          });
+        }
+        return {
+          canAutoUpdate: true,
+          unavailableReason: null,
+          updateAvailable: checkCalls === 2,
+          currentVersion: '2.24.0',
+          version: checkCalls === 2 ? '2.25.0' : null,
+          date: null,
+          body: null,
+        };
+      }),
       installDesktopUpdate: vi.fn(async () => {
-        if (shouldFail) throw new Error('Signature verification failed');
-        return { version: '2.25.0', requiresRestart: true };
+        throw {}; // Non-Error empty rejection -> installError should be null (L4)
       }),
       relaunchDesktopApp: vi.fn(),
       fetchLatestRelease: vi.fn(async () => null),
       now: () => 1_700_000_000_000,
     });
 
-    await autoStore.checkNow();
-    await autoStore.downloadAndInstall();
-    expect(autoStore.getSnapshot().installPhase).toBe('error');
-    expect(autoStore.getSnapshot().installError).toContain('Signature verification failed');
+    // Start first check, disable auto-updates mid-flight -> clears inFlightCheck
+    const firstPromise = store.checkNow();
+    store.clearAvailableWhenDisabled();
 
-    shouldFail = false;
-    await autoStore.downloadAndInstall();
-    expect(autoStore.getSnapshot().installPhase).toBe('ready');
-    expect(autoStore.getSnapshot().installError).toBeNull();
+    // Immediately starting a new check must not await the canceled first promise!
+    await store.checkNow();
+    expect(checkCalls).toBe(2);
+    expect(store.getSnapshot().status).toBe('available');
+    resolveFirst!();
+    await firstPromise;
+    expect(store.getSnapshot().status).toBe('available');
 
-    // Non-auto-updatable desktop package (portable ZIP / .deb / missing latest.json) falls back to GitHub Releases
+    // Trigger empty error -> installError is null (no hardcoded English string)
+    await store.downloadAndInstall();
+    expect(store.getSnapshot().installPhase).toBe('error');
+    expect(store.getSnapshot().installError).toBeNull();
+    expect(store.getSnapshot().errorOrigin).toBe('install');
+
+    // Subsequent check resolves up-to-date -> resets stale install error cleanly to idle
+    await store.checkNow();
+    expect(store.getSnapshot().status).toBe('up-to-date');
+    expect(store.getSnapshot().installPhase).toBe('idle');
+    expect(store.getSnapshot().errorOrigin).toBeNull();
+  });
+
+  it('falls back to GitHub Releases for non-updatable packaging and missing latest.json', async () => {
+    installMockLocalStorage();
+
     const portableStore = createAppUpdatesStore({
       getCurrentVersion: () => '2.24.0',
       isDesktopEnv: () => true,
@@ -212,12 +299,8 @@ describe('AppUpdatesStore', () => {
     expect(portableStore.getSnapshot().status).toBe('available');
     expect(portableStore.getSnapshot().canAutoUpdate).toBe(false);
     expect(portableStore.getSnapshot().unavailableReason).toBe('portable');
-    expect(portableStore.getSnapshot().availableRelease?.tagName).toBe('v2.25.0');
-  });
 
-  it('falls back to GitHub Releases when Tauri latest.json check fails', async () => {
-    installMockLocalStorage();
-    const store = createAppUpdatesStore({
+    const missingManifestStore = createAppUpdatesStore({
       getCurrentVersion: () => '2.24.0',
       isDesktopEnv: () => true,
       readPreviewOverride: () => null,
@@ -235,9 +318,9 @@ describe('AppUpdatesStore', () => {
       now: () => 1_700_000_000_000,
     });
 
-    await store.checkNow();
-    expect(store.getSnapshot().status).toBe('available');
-    expect(store.getSnapshot().canAutoUpdate).toBe(false);
-    expect(store.getSnapshot().unavailableReason).toBe('manifest_unavailable');
+    await missingManifestStore.checkNow();
+    expect(missingManifestStore.getSnapshot().status).toBe('available');
+    expect(missingManifestStore.getSnapshot().canAutoUpdate).toBe(false);
+    expect(missingManifestStore.getSnapshot().unavailableReason).toBe('manifest_unavailable');
   });
 });

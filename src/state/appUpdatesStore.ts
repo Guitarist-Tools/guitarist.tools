@@ -33,6 +33,8 @@ export type UpdateInstallPhase =
   | 'relaunching'
   | 'error';
 
+export type UpdateErrorOrigin = 'install' | 'relaunch' | null;
+
 export interface UpdateDownloadProgress {
   readonly downloadedBytes: number;
   readonly totalBytes: number | null;
@@ -51,6 +53,7 @@ export interface AppUpdatesSnapshot {
   readonly installPhase: UpdateInstallPhase;
   readonly progress: UpdateDownloadProgress | null;
   readonly installError: string | null;
+  readonly errorOrigin: UpdateErrorOrigin;
 }
 
 export interface AppUpdatesDependencies {
@@ -77,10 +80,10 @@ const DEFAULT_DEPS: AppUpdatesDependencies = {
   now: () => Date.now(),
 };
 
-function formatErrorMessage(err: unknown): string {
+function formatErrorMessage(err: unknown): string | null {
   if (err instanceof Error && err.message.trim()) return err.message.trim();
   if (typeof err === 'string' && err.trim()) return err.trim();
-  return 'Update failed unexpectedly.';
+  return null;
 }
 
 function computeProgressPercent(downloadedBytes: number, totalBytes: number | null): number | null {
@@ -88,8 +91,13 @@ function computeProgressPercent(downloadedBytes: number, totalBytes: number | nu
   return Math.max(0, Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)));
 }
 
-function isBusyInstallPhase(phase: UpdateInstallPhase): boolean {
-  return phase === 'downloading' || phase === 'installing' || phase === 'relaunching';
+function isLockedInstallPhase(phase: UpdateInstallPhase): boolean {
+  return (
+    phase === 'downloading' ||
+    phase === 'installing' ||
+    phase === 'ready' ||
+    phase === 'relaunching'
+  );
 }
 
 export class AppUpdatesStore {
@@ -117,6 +125,7 @@ export class AppUpdatesStore {
       installPhase: 'idle',
       progress: null,
       installError: null,
+      errorOrigin: null,
     };
   }
 
@@ -131,7 +140,7 @@ export class AppUpdatesStore {
 
   public async checkNow(options?: { readonly clearDismissed?: boolean }): Promise<void> {
     if (this.deps.readPreviewOverride()) return;
-    if (isBusyInstallPhase(this.snapshot.installPhase)) return;
+    if (isLockedInstallPhase(this.snapshot.installPhase)) return;
 
     if (options?.clearDismissed) {
       this.clearSnoozeAndDismiss();
@@ -149,7 +158,9 @@ export class AppUpdatesStore {
     try {
       await pending;
     } finally {
-      this.inFlightCheck = null;
+      if (this.inFlightCheck === pending) {
+        this.inFlightCheck = null;
+      }
     }
   }
 
@@ -160,7 +171,7 @@ export class AppUpdatesStore {
     this.update({
       snoozedUpdate: snoozed,
       ...(this.snapshot.installPhase === 'error'
-        ? { installPhase: 'idle', installError: null }
+        ? { installPhase: 'idle', installError: null, errorOrigin: null }
         : {}),
     });
   }
@@ -174,20 +185,24 @@ export class AppUpdatesStore {
       dismissedVersion: target,
       snoozedUpdate: null,
       ...(this.snapshot.installPhase === 'error'
-        ? { installPhase: 'idle', installError: null }
+        ? { installPhase: 'idle', installError: null, errorOrigin: null }
         : {}),
     });
   }
 
   public async downloadAndInstall(): Promise<void> {
     if (!this.snapshot.availableRelease || !this.snapshot.canAutoUpdate) return;
-    if (isBusyInstallPhase(this.snapshot.installPhase)) return;
+    if (isLockedInstallPhase(this.snapshot.installPhase)) return;
 
+    this.generation += 1;
+    this.inFlightCheck = null;
     this.clearSnoozeAndDismiss();
     this.update({
+      status: 'available',
       installPhase: 'downloading',
       progress: { downloadedBytes: 0, totalBytes: null, percent: null },
       installError: null,
+      errorOrigin: null,
     });
 
     try {
@@ -195,6 +210,7 @@ export class AppUpdatesStore {
       this.update({
         installPhase: 'ready',
         installError: null,
+        errorOrigin: null,
         progress: this.snapshot.progress
           ? { ...this.snapshot.progress, percent: 100 }
           : { downloadedBytes: 0, totalBytes: null, percent: 100 },
@@ -203,27 +219,46 @@ export class AppUpdatesStore {
       this.update({
         installPhase: 'error',
         installError: formatErrorMessage(err),
+        errorOrigin: 'install',
       });
     }
   }
 
   public async relaunch(): Promise<void> {
-    if (this.snapshot.installPhase === 'relaunching') return;
-    this.update({ installPhase: 'relaunching', installError: null });
+    if (
+      this.snapshot.installPhase === 'downloading' ||
+      this.snapshot.installPhase === 'installing' ||
+      this.snapshot.installPhase === 'relaunching'
+    ) {
+      return;
+    }
+    this.generation += 1;
+    this.inFlightCheck = null;
+    this.update({ installPhase: 'relaunching', installError: null, errorOrigin: null });
     try {
       await this.deps.relaunchDesktopApp();
     } catch (err) {
       this.update({
         installPhase: 'error',
         installError: formatErrorMessage(err),
+        errorOrigin: 'relaunch',
       });
     }
+  }
+
+  public async retry(): Promise<void> {
+    if (this.snapshot.errorOrigin === 'relaunch') {
+      await this.relaunch();
+      return;
+    }
+    await this.downloadAndInstall();
   }
 
   public clearAvailableWhenDisabled(): void {
     if (this.deps.readPreviewOverride()) return;
     if (this.snapshot.installPhase !== 'idle') return;
     this.generation += 1;
+    this.inFlightCheck = null;
     if (!this.snapshot.availableRelease && this.snapshot.status === 'idle') return;
     this.update({ status: 'idle', availableRelease: null, canAutoUpdate: false });
   }
@@ -260,7 +295,7 @@ export class AppUpdatesStore {
     }
 
     const latest = await this.deps.fetchLatestRelease();
-    if (runGen !== this.generation) return;
+    if (runGen !== this.generation || isLockedInstallPhase(this.snapshot.installPhase)) return;
 
     const checkedAt = this.deps.now();
     if (!latest) {
@@ -274,23 +309,11 @@ export class AppUpdatesStore {
     }
 
     if (isNewerVersion(latest.version, this.snapshot.currentVersion)) {
-      this.update({
-        status: 'available',
-        availableRelease: latest,
-        canAutoUpdate: false,
-        unavailableReason: fallbackReason,
-        lastCheckedAt: checkedAt,
-      });
+      this.applyAvailableResult(latest, false, fallbackReason, checkedAt);
       return;
     }
 
-    this.update({
-      status: 'up-to-date',
-      availableRelease: null,
-      canAutoUpdate: false,
-      unavailableReason: fallbackReason,
-      lastCheckedAt: checkedAt,
-    });
+    this.applyUpToDateResult(false, fallbackReason, checkedAt);
   }
 
   private async tryDesktopUpdateCheck(
@@ -298,7 +321,9 @@ export class AppUpdatesStore {
   ): Promise<{ readonly handled: boolean; readonly unavailableReason: string | null }> {
     try {
       const info = await this.deps.checkDesktopUpdate();
-      if (runGen !== this.generation) return { handled: true, unavailableReason: null };
+      if (runGen !== this.generation || isLockedInstallPhase(this.snapshot.installPhase)) {
+        return { handled: true, unavailableReason: null };
+      }
       if (!info || !info.canAutoUpdate) {
         return { handled: false, unavailableReason: info?.unavailableReason ?? null };
       }
@@ -311,28 +336,54 @@ export class AppUpdatesStore {
       ) {
         const release = buildReleaseInfoForVersion(info.version, info.date);
         if (release) {
-          this.update({
-            status: 'available',
-            availableRelease: release,
-            canAutoUpdate: true,
-            unavailableReason: null,
-            lastCheckedAt: checkedAt,
-          });
+          this.applyAvailableResult(release, true, null, checkedAt);
           return { handled: true, unavailableReason: null };
         }
       }
 
-      this.update({
-        status: 'up-to-date',
-        availableRelease: null,
-        canAutoUpdate: true,
-        unavailableReason: null,
-        lastCheckedAt: checkedAt,
-      });
+      this.applyUpToDateResult(true, null, checkedAt);
       return { handled: true, unavailableReason: null };
     } catch {
       return { handled: false, unavailableReason: 'manifest_unavailable' };
     }
+  }
+
+  private applyAvailableResult(
+    release: AppReleaseInfo,
+    canAutoUpdate: boolean,
+    unavailableReason: string | null,
+    checkedAt: number,
+  ): void {
+    const versionChanged = this.snapshot.availableRelease?.version !== release.version;
+    const resetStaleError = this.snapshot.installPhase === 'error' && versionChanged;
+    this.update({
+      status: 'available',
+      availableRelease: release,
+      canAutoUpdate,
+      unavailableReason,
+      lastCheckedAt: checkedAt,
+      ...(resetStaleError
+        ? { installPhase: 'idle', installError: null, errorOrigin: null, progress: null }
+        : {}),
+    });
+  }
+
+  private applyUpToDateResult(
+    canAutoUpdate: boolean,
+    unavailableReason: string | null,
+    checkedAt: number,
+  ): void {
+    const resetError = this.snapshot.installPhase === 'error';
+    this.update({
+      status: 'up-to-date',
+      availableRelease: null,
+      canAutoUpdate,
+      unavailableReason,
+      lastCheckedAt: checkedAt,
+      ...(resetError
+        ? { installPhase: 'idle', installError: null, errorOrigin: null, progress: null }
+        : {}),
+    });
   }
 
   private applyProgressEvent(event: DesktopUpdateProgressEvent): void {

@@ -1,8 +1,14 @@
+import { useEffect, useRef } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
-import { useAppUpdates, type UpdateDownloadProgress } from '../../state/useAppUpdates';
+import {
+  useAppUpdates,
+  type UpdateDownloadProgress,
+  type UpdateInstallPhase,
+} from '../../state/useAppUpdates';
 import { formatByteSize, formatVersionTag, openReleaseDownloadUrl } from '../../utils/appUpdates';
+import { UpdateProgressBar } from '../ui/UpdateProgressBar';
 import styles from './UpdateBanner.module.css';
 
 function formatProgressMeta(progress: UpdateDownloadProgress | null): string {
@@ -35,7 +41,33 @@ export function UpdateBanner() {
     dismissBanner,
     downloadAndInstallUpdate,
     restartToUpdate,
+    retryUpdate,
   } = useAppUpdates();
+
+  const bannerRef = useRef<HTMLDivElement | null>(null);
+  const progressFocusRef = useRef<HTMLDivElement | null>(null);
+  const restartBtnRef = useRef<HTMLButtonElement | null>(null);
+  const retryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const trackFocusRef = useRef(false);
+  const prevPhaseRef = useRef<UpdateInstallPhase>(installPhase);
+
+  useEffect(() => {
+    const prevPhase = prevPhaseRef.current;
+    prevPhaseRef.current = installPhase;
+    if (prevPhase === installPhase || !trackFocusRef.current) return;
+
+    if (installPhase === 'downloading' || installPhase === 'installing') {
+      progressFocusRef.current?.focus();
+    } else if (installPhase === 'ready') {
+      restartBtnRef.current?.focus();
+      trackFocusRef.current = false;
+    } else if (installPhase === 'error') {
+      retryBtnRef.current?.focus();
+      trackFocusRef.current = false;
+    } else if (installPhase === 'idle') {
+      trackFocusRef.current = false;
+    }
+  }, [installPhase]);
 
   if (!isBannerVisible || !availableRelease) return null;
 
@@ -43,14 +75,42 @@ export function UpdateBanner() {
   const nextTag = availableRelease.tagName;
   const isDesktopUpdater = isDesktopApp && !isMobileNativeApp && canAutoUpdate;
 
+  const markFocusInsideBanner = () => {
+    trackFocusRef.current = true;
+  };
+
   const handleOpenRelease = () => {
     void openReleaseDownloadUrl(availableRelease.releaseUrl);
   };
 
+  const handleStartDownload = () => {
+    markFocusInsideBanner();
+    void downloadAndInstallUpdate();
+  };
+
+  const handleRetry = () => {
+    markFocusInsideBanner();
+    void retryUpdate();
+  };
+
   const handleRestart = () => {
+    markFocusInsideBanner();
     guardAction(() => {
       void restartToUpdate();
     });
+  };
+
+  const handleWebReload = () => {
+    guardAction(() => {
+      window.location.reload();
+    });
+  };
+
+  const handleBlurCapture = (event: React.FocusEvent<HTMLDivElement>) => {
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && bannerRef.current && !bannerRef.current.contains(nextTarget)) {
+      trackFocusRef.current = false;
+    }
   };
 
   if (installPhase === 'downloading' || installPhase === 'installing') {
@@ -59,15 +119,24 @@ export function UpdateBanner() {
     const labelText = isInstalling
       ? t('updates.banner.installing', { version: nextTag })
       : t('updates.banner.downloading', { version: nextTag });
+    const progressAriaLabel = isInstalling
+      ? t('updates.banner.installing', { version: nextTag })
+      : t('updates.banner.progressLabel', { version: nextTag });
 
     return (
-      <div className={styles.banner} data-update-banner="true" data-update-phase={installPhase}>
+      <div
+        ref={bannerRef}
+        className={styles.banner}
+        data-update-banner="true"
+        data-update-phase={installPhase}
+        onBlurCapture={handleBlurCapture}
+      >
         <div className={`${styles.inner} ${styles.innerExpandable}`}>
           <div className={styles.messageGroup}>
             <span className={styles.iconBadge} aria-hidden="true">
               <span className="material-symbols-outlined">system_update_alt</span>
             </span>
-            <div className={styles.progressGroup}>
+            <div ref={progressFocusRef} tabIndex={-1} className={styles.progressGroup}>
               <div className={styles.progressHeader}>
                 <span className={styles.label} role="status" aria-live="polite">
                   {labelText}
@@ -78,11 +147,9 @@ export function UpdateBanner() {
                   </span>
                 )}
               </div>
-              <progress
-                className={styles.progressBar}
-                max={100}
+              <UpdateProgressBar
                 value={isInstalling ? 100 : (progress?.percent ?? undefined)}
-                aria-label={t('updates.banner.progressLabel', { version: nextTag })}
+                ariaLabel={progressAriaLabel}
               />
             </div>
           </div>
@@ -95,18 +162,18 @@ export function UpdateBanner() {
     const isRelaunching = installPhase === 'relaunching';
     return (
       <div
+        ref={bannerRef}
         className={`${styles.banner} ${styles.bannerReady}`}
         data-update-banner="true"
         data-update-phase={installPhase}
-        role="status"
-        aria-live="polite"
+        onBlurCapture={handleBlurCapture}
       >
         <div className={`${styles.inner} ${styles.innerExpandable}`}>
           <div className={styles.messageGroup}>
             <span className={`${styles.iconBadge} ${styles.iconBadgeReady}`} aria-hidden="true">
               <span className="material-symbols-outlined">check_circle</span>
             </span>
-            <div className={styles.textGroup}>
+            <div className={styles.textGroup} role="status" aria-live="polite">
               <span className={styles.label}>
                 {isRelaunching ? t('updates.banner.restarting') : t('updates.banner.readyTitle')}
               </span>
@@ -116,6 +183,7 @@ export function UpdateBanner() {
 
           <div className={styles.actions}>
             <button
+              ref={restartBtnRef}
               type="button"
               className={styles.primaryBtn}
               disabled={isRelaunching}
@@ -142,9 +210,11 @@ export function UpdateBanner() {
   if (installPhase === 'error') {
     return (
       <div
+        ref={bannerRef}
         className={`${styles.banner} ${styles.bannerError}`}
         data-update-banner="true"
         data-update-phase="error"
+        onBlurCapture={handleBlurCapture}
       >
         <div className={`${styles.inner} ${styles.innerExpandable}`}>
           <div className={styles.messageGroup}>
@@ -153,15 +223,20 @@ export function UpdateBanner() {
             </span>
             <div className={styles.errorTextGroup} role="alert">
               <span className={styles.label}>{t('updates.banner.errorTitle')}</span>
-              {installError && <span className={styles.errorDetail}>{installError}</span>}
+              {installError && (
+                <span className={styles.errorDetail} title={installError}>
+                  {installError}
+                </span>
+              )}
             </div>
           </div>
 
           <div className={styles.actions}>
             <button
+              ref={retryBtnRef}
               type="button"
               className={styles.primaryBtn}
-              onClick={() => void downloadAndInstallUpdate()}
+              onClick={handleRetry}
             >
               <span className="material-symbols-outlined" aria-hidden="true">
                 refresh
@@ -193,18 +268,18 @@ export function UpdateBanner() {
 
   return (
     <div
+      ref={bannerRef}
       className={styles.banner}
       data-update-banner="true"
       data-update-phase="available"
-      role="status"
-      aria-live="polite"
+      onBlurCapture={handleBlurCapture}
     >
       <div className={`${styles.inner} ${isDesktopApp && !isMobileNativeApp ? styles.innerExpandable : ''}`}>
         <div className={styles.messageGroup}>
           <span className={styles.iconBadge} aria-hidden="true">
             <span className="material-symbols-outlined">system_update_alt</span>
           </span>
-          <div className={styles.textGroup}>
+          <div className={styles.textGroup} role="status" aria-live="polite">
             <span className={styles.label}>{t('updates.banner.title')}</span>
             <span className={`${styles.versionPill} mono-tabular`}>
               {currentTag} → {nextTag}
@@ -223,11 +298,7 @@ export function UpdateBanner() {
             </button>
           ) : isDesktopUpdater ? (
             <>
-              <button
-                type="button"
-                className={styles.primaryBtn}
-                onClick={() => void downloadAndInstallUpdate()}
-              >
+              <button type="button" className={styles.primaryBtn} onClick={handleStartDownload}>
                 <span className="material-symbols-outlined" aria-hidden="true">
                   download
                 </span>
@@ -257,17 +328,18 @@ export function UpdateBanner() {
             </>
           ) : (
             <>
-              <button
-                type="button"
-                className={styles.primaryBtn}
-                onClick={() => window.location.reload()}
-              >
+              <button type="button" className={styles.primaryBtn} onClick={handleWebReload}>
                 <span className="material-symbols-outlined" aria-hidden="true">
                   refresh
                 </span>
                 <span>{t('updates.banner.reload')}</span>
               </button>
-              <button type="button" className={styles.secondaryBtn} onClick={handleOpenRelease}>
+              <button
+                type="button"
+                className={styles.secondaryBtn}
+                onClick={handleOpenRelease}
+                aria-label={t('updates.banner.releaseNotes')}
+              >
                 <span className={styles.secondaryLabel}>{t('updates.banner.releaseNotes')}</span>
                 <span className="material-symbols-outlined" aria-hidden="true">
                   open_in_new

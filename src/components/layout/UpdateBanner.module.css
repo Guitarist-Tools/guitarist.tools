@@ -13,6 +13,11 @@
     border-block-end-color: color-mix(in oklab, var(--status-success) 32%, var(--border-subtle));
   }
 
+  .bannerReady .versionPill {
+    border-color: color-mix(in oklab, var(--status-success) 34%, var(--border-subtle));
+    background: color-mix(in oklab, var(--status-success) 14%, var(--surface-elevated));
+  }
+
   .bannerError {
     background: color-mix(in oklab, var(--status-danger) 10%, var(--surface-panel));
     border-block-end-color: color-mix(in oklab, var(--status-danger) 32%, var(--border-subtle));
@@ -92,6 +97,10 @@
     font-size: 0.7rem;
     line-height: 1.3;
     overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   .label {
@@ -121,6 +130,12 @@
     flex: 1 1 auto;
     min-inline-size: 0;
     max-inline-size: 32rem;
+    border-radius: var(--radius-sm);
+  }
+
+  .progressGroup:focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 3px;
   }
 
   .progressHeader {
@@ -138,45 +153,6 @@
     white-space: nowrap;
   }
 
-  .progressBar {
-    appearance: none;
-    border: 0 solid;
-    overflow: clip;
-    display: block;
-    inline-size: 100%;
-    block-size: 0.45rem;
-    --progress-bar-radius: 1e5px;
-    --progress-bar-indeterminate-size: 30%;
-    --progress-bar-indeterminate-animation-duration: 1.5s;
-    border-radius: var(--progress-bar-radius);
-    background: color-mix(in oklab, var(--text-primary) 18%, var(--surface-panel));
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
-    container-type: inline-size;
-  }
-
-  .progressBar:indeterminate {
-    --progress-bar-animation: update-progress-indeterminate
-      var(--progress-bar-indeterminate-animation-duration) infinite linear;
-  }
-
-  .progressBar::-webkit-progress-bar {
-    background: transparent;
-  }
-
-  .progressBar::-webkit-progress-value {
-    background: var(--accent-primary);
-    border-radius: var(--progress-bar-radius);
-    transition: inline-size 0.2s var(--ease-standard);
-    animation: var(--progress-bar-animation, revert-rule);
-  }
-
-  .progressBar::-moz-progress-bar {
-    background: var(--accent-primary);
-    border-radius: var(--progress-bar-radius);
-    transition: inline-size 0.2s var(--ease-standard);
-    animation: var(--progress-bar-animation, revert-rule);
-  }
-
   .actions {
     display: inline-flex;
     align-items: center;
@@ -184,6 +160,7 @@
     flex-shrink: 0;
     flex-wrap: wrap;
     max-inline-size: 100%;
+    min-inline-size: 0;
   }
 
   .primaryBtn,
@@ -193,6 +170,7 @@
     justify-content: center;
     gap: 0.3rem;
     min-block-size: max(1.8rem, var(--target-size));
+    max-inline-size: 100%;
     padding-inline: 0.65rem;
     border-radius: var(--radius-sm);
     font-size: var(--text-xs);
@@ -349,19 +327,39 @@
       flex-basis: 100%;
     }
 
+    .label {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .primaryBtn,
+    .secondaryBtn {
+      white-space: normal;
+      text-align: start;
+      line-height: 1.2;
+      padding-block: 0.35rem;
+      font-size: 0.72rem;
+    }
+
     .primaryBtn {
       padding-inline: 0.55rem;
-      font-size: 0.72rem;
     }
 
     .secondaryBtn {
       min-inline-size: max(2.2rem, var(--target-size));
       padding-inline: 0.5rem;
-      font-size: 0.72rem;
     }
 
     .secondaryLabel {
-      display: none;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+      border: 0;
     }
   }
 
@@ -395,22 +393,6 @@
   }
 }
 
-@keyframes update-progress-indeterminate {
-  from,
-  to {
-    inline-size: var(--progress-bar-indeterminate-size);
-    margin-right: auto;
-  }
-
-  from {
-    translate: -100%;
-  }
-
-  to {
-    translate: 100cqi;
-  }
-}
-
 @starting-style {
   .banner {
     opacity: 0;
@@ -420,9 +402,5 @@
 @media (prefers-reduced-motion: reduce) {
   .banner {
     transition: none;
-  }
-
-  .progressBar {
-    --progress-bar-indeterminate-animation-duration: 10s;
   }
 }

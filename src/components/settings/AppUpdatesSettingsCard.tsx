@@ -1,10 +1,11 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { getRuntimeCapabilities } from '../../audio/runtimeCapabilities';
 import { useI18n } from '../../i18n/useI18n';
 import { useNavigationGuard } from '../../state/navigationGuard';
-import { useAppUpdates } from '../../state/useAppUpdates';
+import { useAppUpdates, type UpdateInstallPhase } from '../../state/useAppUpdates';
 import { formatByteSize, formatVersionTag, openReleaseDownloadUrl } from '../../utils/appUpdates';
 import { Badge, Button, Card, Switch } from '../ui/Primitives';
+import { UpdateProgressBar } from '../ui/UpdateProgressBar';
 import settingsStyles from '../../pages/SettingsPage.module.css';
 import styles from './AppUpdatesSettingsCard.module.css';
 
@@ -27,11 +28,38 @@ export function AppUpdatesSettingsCard() {
     progress,
     installError,
     isAutoCheckEnabled,
+    isBannerVisible,
     setAutoCheckEnabled,
     checkForUpdatesNow,
     downloadAndInstallUpdate,
     restartToUpdate,
+    retryUpdate,
   } = useAppUpdates();
+
+  const statusAreaRef = useRef<HTMLDivElement | null>(null);
+  const progressFocusRef = useRef<HTMLDivElement | null>(null);
+  const restartBtnRef = useRef<HTMLButtonElement | null>(null);
+  const retryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const trackFocusRef = useRef(false);
+  const prevPhaseRef = useRef<UpdateInstallPhase>(installPhase);
+
+  useEffect(() => {
+    const prevPhase = prevPhaseRef.current;
+    prevPhaseRef.current = installPhase;
+    if (prevPhase === installPhase || !trackFocusRef.current) return;
+
+    if (installPhase === 'downloading' || installPhase === 'installing') {
+      progressFocusRef.current?.focus();
+    } else if (installPhase === 'ready') {
+      restartBtnRef.current?.focus();
+      trackFocusRef.current = false;
+    } else if (installPhase === 'error') {
+      retryBtnRef.current?.focus();
+      trackFocusRef.current = false;
+    } else if (installPhase === 'idle') {
+      trackFocusRef.current = false;
+    }
+  }, [installPhase]);
 
   const currentTag = formatVersionTag(currentVersion);
   const nextTag = availableRelease?.tagName ?? '';
@@ -40,10 +68,31 @@ export function AppUpdatesSettingsCard() {
   const isReady = installPhase === 'ready' || installPhase === 'relaunching';
   const isDesktopUpdater = isDesktopApp && !isMobileNativeApp && canAutoUpdate;
 
+  // Suppress duplicate screen-reader live announcements when UpdateBanner is already live.
+  const announceInstallPhase = !(isBannerVisible && installPhase !== 'idle');
+
+  const handleStartDownload = () => {
+    trackFocusRef.current = true;
+    void downloadAndInstallUpdate();
+  };
+
+  const handleRetry = () => {
+    trackFocusRef.current = true;
+    void retryUpdate();
+  };
+
   const handleRestart = () => {
+    trackFocusRef.current = true;
     guardAction(() => {
       void restartToUpdate();
     });
+  };
+
+  const handleBlurCapture = (event: React.FocusEvent<HTMLDivElement>) => {
+    const nextTarget = event.relatedTarget as Node | null;
+    if (nextTarget && statusAreaRef.current && !statusAreaRef.current.contains(nextTarget)) {
+      trackFocusRef.current = false;
+    }
   };
 
   const statusMessage =
@@ -70,6 +119,10 @@ export function AppUpdatesSettingsCard() {
       : progress && progress.downloadedBytes > 0
         ? formatByteSize(progress.downloadedBytes)
         : '';
+  const progressAriaLabel =
+    installPhase === 'installing'
+      ? t('updates.banner.installing', { version: nextTag })
+      : t('updates.banner.progressLabel', { version: nextTag });
 
   return (
     <Card className={settingsStyles.section}>
@@ -98,7 +151,7 @@ export function AppUpdatesSettingsCard() {
             variant="secondary"
             size="sm"
             icon="refresh"
-            disabled={isChecking || isDownloading || installPhase === 'relaunching'}
+            disabled={isChecking || isDownloading || isReady}
             onClick={() => void checkForUpdatesNow()}
           >
             {isChecking ? t('settings.updates.checking') : t('settings.updates.checkNow')}
@@ -106,30 +159,40 @@ export function AppUpdatesSettingsCard() {
         </div>
       </div>
 
-      <div className={showStatusArea ? styles.statusRow : 'sr-only'}>
+      <div
+        ref={statusAreaRef}
+        className={showStatusArea ? styles.statusRow : 'sr-only'}
+        onBlurCapture={handleBlurCapture}
+      >
         {installPhase === 'error' ? (
           <div className={styles.statusColumn}>
-            <span role="alert" className={`${styles.statusText} ${styles.statusDanger}`}>
+            <span
+              role={announceInstallPhase ? 'alert' : undefined}
+              className={`${styles.statusText} ${styles.statusDanger}`}
+              title={installError ?? undefined}
+            >
               {t('updates.banner.errorTitle')}
               {installError ? `: ${installError}` : ''}
             </span>
           </div>
         ) : (
-          <div className={styles.statusColumn}>
+          <div
+            ref={progressFocusRef}
+            tabIndex={isDownloading ? -1 : undefined}
+            className={styles.statusColumn}
+          >
             <span
-              role="status"
-              aria-live="polite"
+              role={announceInstallPhase ? 'status' : undefined}
+              aria-live={announceInstallPhase ? 'polite' : undefined}
               className={`${styles.statusText} ${status === 'available' || isReady ? styles.statusAccent : ''}`}
             >
               {statusMessage}
             </span>
             {isDownloading && (
               <div className={styles.progressWrap}>
-                <progress
-                  className={styles.progressBar}
-                  max={100}
+                <UpdateProgressBar
                   value={installPhase === 'installing' ? 100 : (progress?.percent ?? undefined)}
-                  aria-label={t('updates.banner.progressLabel', { version: nextTag })}
+                  ariaLabel={progressAriaLabel}
                 />
                 {progressMeta && (
                   <span className={`${styles.progressMeta} mono-tabular`} aria-live="off">
@@ -145,6 +208,7 @@ export function AppUpdatesSettingsCard() {
           <div className={styles.actionGroup}>
             {isReady ? (
               <Button
+                ref={restartBtnRef}
                 variant="primary"
                 size="sm"
                 icon="restart_alt"
@@ -158,10 +222,11 @@ export function AppUpdatesSettingsCard() {
             ) : installPhase === 'error' ? (
               <>
                 <Button
+                  ref={retryBtnRef}
                   variant="primary"
                   size="sm"
                   icon="refresh"
-                  onClick={() => void downloadAndInstallUpdate()}
+                  onClick={handleRetry}
                 >
                   {t('updates.banner.retry')}
                 </Button>
@@ -180,7 +245,7 @@ export function AppUpdatesSettingsCard() {
                   variant="primary"
                   size="sm"
                   icon="download"
-                  onClick={() => void downloadAndInstallUpdate()}
+                  onClick={handleStartDownload}
                 >
                   {t('updates.banner.downloadAndUpdate')}
                 </Button>

@@ -1073,7 +1073,6 @@ pub fn run() {
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     let builder = builder
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_process::init())
         .manage(Arc::new(updater::DesktopUpdaterState::default()))
         .on_page_load(mcp::page_load);
 

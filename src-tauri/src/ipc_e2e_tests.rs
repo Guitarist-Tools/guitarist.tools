@@ -95,6 +95,7 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
             ui_scale::set_ui_scale_prefs,
             updater::get_desktop_update_capability,
             updater::check_desktop_update,
+            updater::install_desktop_update,
             open_release_url,
             reveal_desktop_data_dir,
             stop_tracks_engine,
@@ -656,4 +657,15 @@ fn desktop_updater_ipc_reports_capability_and_falls_back_in_debug_and_portable_b
     assert_eq!(check["canAutoUpdate"], json!(false));
     assert_eq!(check["updateAvailable"], json!(false));
     assert!(check["currentVersion"].is_string());
+
+    // Attempting install_desktop_update in debug/portable build rejects cleanly instead of crashing
+    let install_err = invoke_ipc(
+        &webview,
+        "install_desktop_update",
+        json!({ "onProgress": "__CHANNEL__:999" }),
+    );
+    assert!(
+        install_err.is_err(),
+        "install_desktop_update must reject cleanly when auto-update is ineligible"
+    );
 }

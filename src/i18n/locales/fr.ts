@@ -1331,7 +1331,7 @@ export const fr: TranslationDictionary = {
   'settings.updates.error': 'Impossible de vérifier les mises à jour pour le moment. Réessayez en ligne.',
   'settings.updates.ready': '{version} est prête à être installée. Redémarrez pour terminer la mise à jour.',
   'updates.banner.downloadAndUpdate': 'Télécharger et mettre à jour',
-  'updates.banner.remindLater': 'Me le rappeler plus tard',
+  'updates.banner.remindLater': 'Rappeler plus tard',
   'updates.banner.downloading': 'Téléchargement de {version}…',
   'updates.banner.installing': 'Installation de {version}…',
   'updates.banner.progressLabel': 'Téléchargement de la mise à jour {version}',

@@ -1,13 +1,15 @@
-//! Desktop in-app updater backed by `tauri-plugin-updater` and `tauri-plugin-process`.
+//! Desktop in-app updater backed by `tauri-plugin-updater`.
 //!
 //! Supports macOS (`.app.tar.gz`), Windows (NSIS/MSI), and Linux (`.AppImage`).
-//! Portable ZIP builds, Linux distro packages (`.deb`/`.rpm`), and debug dev builds
-//! cleanly report `canAutoUpdate: false` so the frontend falls back to opening the
-//! official GitHub Release page.
+//! Portable ZIP builds, Linux distro packages (`.deb`/`.rpm`), translocated/read-only
+//! macOS bundles, and debug dev builds cleanly report `canAutoUpdate: false` so the
+//! frontend falls back to opening the official GitHub Release page.
 
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -19,6 +21,7 @@ use crate::audio::engine::CoreAudioEngine;
 use crate::audio::rig::engine::LiveRigEngine;
 use crate::jam::JamEngineManager;
 use crate::mcp;
+use crate::portable;
 use crate::recording::VideoRecordingManager;
 use crate::recording_audio::PlayAlongAudioCapture;
 use crate::storage::DesktopStorage;
@@ -27,6 +30,29 @@ use crate::tone3000::Tone3000Manager;
 use crate::tracks::TracksEngineManager;
 
 const UPDATER_CHECK_TIMEOUT: Duration = Duration::from_secs(12);
+const PROGRESS_EMIT_MIN_INTERVAL: Duration = Duration::from_millis(60);
+
+/// Platform packaging family used to determine whether Tauri's in-app updater can replace the binary.
+/// Each OS target constructs only its own platform variants at runtime while unit tests cover all of them.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopPackageKind {
+    MacOsBundle,
+    MacOsTranslocated,
+    MacOsReadOnlyBundle,
+    MacOsNonBundle,
+    WindowsInstaller,
+    LinuxAppImage,
+    LinuxDistroPackage,
+}
+
+/// Snapshot of runtime packaging facts used to determine self-update eligibility.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpdateRuntimeEnv {
+    pub package_kind: DesktopPackageKind,
+    pub is_portable: bool,
+    pub is_debug_build: bool,
+}
 
 /// Eligibility of the running desktop package for in-app self-updates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,20 +123,34 @@ impl Drop for InstallFlagGuard<'_> {
     }
 }
 
-/// Platform packaging family used to determine whether Tauri's in-app updater can replace the binary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DesktopPackageKind {
-    MacOsOrWindows,
-    LinuxAppImage,
-    LinuxDistroPackage,
+struct ProgressThrottle {
+    last_emit: Option<Instant>,
+    last_percent: Option<u64>,
 }
 
-/// Snapshot of runtime packaging facts used to determine self-update eligibility.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UpdateRuntimeEnv {
-    pub package_kind: DesktopPackageKind,
-    pub is_portable: bool,
-    pub is_debug_build: bool,
+impl ProgressThrottle {
+    const fn new() -> Self {
+        Self {
+            last_emit: None,
+            last_percent: None,
+        }
+    }
+
+    fn should_emit(&mut self, now: Instant, downloaded: u64, total: Option<u64>) -> bool {
+        let percent = total
+            .filter(|&len| len > 0)
+            .map(|len| downloaded.saturating_mul(100).saturating_div(len).min(100));
+        let percent_changed = percent.is_some() && percent != self.last_percent;
+        let interval_elapsed = self
+            .last_emit
+            .is_none_or(|prev| now.saturating_duration_since(prev) >= PROGRESS_EMIT_MIN_INTERVAL);
+        if percent_changed || interval_elapsed {
+            self.last_emit = Some(now);
+            self.last_percent = percent;
+            return true;
+        }
+        false
+    }
 }
 
 /// Pure packaging-eligibility check across desktop OSes and distribution formats.
@@ -121,51 +161,110 @@ pub fn detect_auto_update_eligibility(env: UpdateRuntimeEnv) -> DesktopUpdateEli
             unavailable_reason: Some("portable".to_string()),
         };
     }
-    if env.package_kind == DesktopPackageKind::LinuxDistroPackage {
-        return DesktopUpdateEligibility {
-            can_auto_update: false,
-            unavailable_reason: Some("linux_package".to_string()),
-        };
-    }
     if env.is_debug_build {
         return DesktopUpdateEligibility {
             can_auto_update: false,
             unavailable_reason: Some("dev_build".to_string()),
         };
     }
-    DesktopUpdateEligibility {
-        can_auto_update: true,
-        unavailable_reason: None,
+    match env.package_kind {
+        DesktopPackageKind::MacOsBundle
+        | DesktopPackageKind::WindowsInstaller
+        | DesktopPackageKind::LinuxAppImage => DesktopUpdateEligibility {
+            can_auto_update: true,
+            unavailable_reason: None,
+        },
+        DesktopPackageKind::LinuxDistroPackage => DesktopUpdateEligibility {
+            can_auto_update: false,
+            unavailable_reason: Some("linux_package".to_string()),
+        },
+        DesktopPackageKind::MacOsTranslocated | DesktopPackageKind::MacOsReadOnlyBundle => {
+            DesktopUpdateEligibility {
+                can_auto_update: false,
+                unavailable_reason: Some("read_only_bundle".to_string()),
+            }
+        }
+        DesktopPackageKind::MacOsNonBundle => DesktopUpdateEligibility {
+            can_auto_update: false,
+            unavailable_reason: Some("dev_build".to_string()),
+        },
     }
 }
 
-fn current_eligibility(is_portable: bool) -> DesktopUpdateEligibility {
-    let package_kind = if cfg!(target_os = "linux") {
-        if std::env::var_os("APPIMAGE").is_some_and(|val| !val.is_empty()) {
+/// Classifies a macOS executable path into bundle / translocated / read-only / non-bundle.
+pub fn classify_macos_bundle_path(exe_path: &Path, parent_writable: bool) -> DesktopPackageKind {
+    if exe_path
+        .components()
+        .any(|c| c.as_os_str() == OsStr::new("AppTranslocation"))
+    {
+        return DesktopPackageKind::MacOsTranslocated;
+    }
+    if resolve_macos_bundle_parent(exe_path).is_none() {
+        return DesktopPackageKind::MacOsNonBundle;
+    }
+    if !parent_writable {
+        return DesktopPackageKind::MacOsReadOnlyBundle;
+    }
+    DesktopPackageKind::MacOsBundle
+}
+
+fn resolve_macos_bundle_parent(exe_path: &Path) -> Option<PathBuf> {
+    let macos_dir = exe_path.parent()?;
+    if macos_dir.file_name() != Some(OsStr::new("MacOS")) {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name() != Some(OsStr::new("Contents")) {
+        return None;
+    }
+    let bundle_dir = contents_dir.parent()?;
+    if bundle_dir.extension() != Some(OsStr::new("app")) {
+        return None;
+    }
+    bundle_dir.parent().map(Path::to_path_buf)
+}
+
+#[cfg(target_os = "macos")]
+fn is_dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".gt-updater-probe-{}", std::process::id()));
+    let writable = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    writable
+}
+
+fn detect_current_package_kind() -> DesktopPackageKind {
+    #[cfg(target_os = "macos")]
+    {
+        let Ok(exe_path) = std::env::current_exe() else {
+            return DesktopPackageKind::MacOsNonBundle;
+        };
+        let parent_writable =
+            resolve_macos_bundle_parent(&exe_path).is_some_and(|parent| is_dir_writable(&parent));
+        classify_macos_bundle_path(&exe_path, parent_writable)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let has_appimage = std::env::var_os("APPIMAGE")
+            .is_some_and(|val| !val.is_empty() && Path::new(&val).is_file());
+        if has_appimage {
             DesktopPackageKind::LinuxAppImage
         } else {
             DesktopPackageKind::LinuxDistroPackage
         }
-    } else {
-        DesktopPackageKind::MacOsOrWindows
-    };
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        DesktopPackageKind::WindowsInstaller
+    }
+}
+
+fn current_eligibility(storage: &DesktopStorage) -> DesktopUpdateEligibility {
+    let is_portable = storage.is_portable() || portable::has_portable_marker_beside_exe();
     detect_auto_update_eligibility(UpdateRuntimeEnv {
-        package_kind,
+        package_kind: detect_current_package_kind(),
         is_portable,
         is_debug_build: cfg!(debug_assertions),
     })
-}
-
-fn stop_sidecars_and_audio(
-    live_rig: &LiveRigEngine,
-    core_audio: &CoreAudioEngine,
-    tracks_mgr: &TracksEngineManager,
-    jam_mgr: &JamEngineManager,
-) {
-    live_rig.stop();
-    core_audio.stop();
-    tracks_mgr.stop();
-    jam_mgr.stop(true);
 }
 
 async fn fetch_available_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, String> {
@@ -186,6 +285,7 @@ async fn download_with_progress(
 ) -> Result<Vec<u8>, String> {
     let version = update.version.clone();
     let mut started = false;
+    let mut throttle = ProgressThrottle::new();
     let downloaded_bytes = AtomicU64::new(0);
 
     update
@@ -198,11 +298,13 @@ async fn download_with_progress(
                 let total = downloaded_bytes
                     .fetch_add(chunk_length as u64, Ordering::Relaxed)
                     .saturating_add(chunk_length as u64);
-                let _ = on_progress.send(DesktopUpdateProgress::Progress {
-                    chunk_length,
-                    downloaded_bytes: total,
-                    content_length,
-                });
+                if throttle.should_emit(Instant::now(), total, content_length) {
+                    let _ = on_progress.send(DesktopUpdateProgress::Progress {
+                        chunk_length,
+                        downloaded_bytes: total,
+                        content_length,
+                    });
+                }
             },
             || {
                 let total = downloaded_bytes.load(Ordering::Relaxed);
@@ -220,7 +322,7 @@ async fn download_with_progress(
 pub fn get_desktop_update_capability(
     storage: State<'_, Arc<DesktopStorage>>,
 ) -> DesktopUpdateEligibility {
-    current_eligibility(storage.info().is_portable)
+    current_eligibility(storage.inner())
 }
 
 /// Checks the configured Tauri updater endpoint (`latest.json`) for a signed update.
@@ -231,7 +333,7 @@ pub async fn check_desktop_update<R: Runtime>(
     updater_state: State<'_, Arc<DesktopUpdaterState>>,
 ) -> Result<DesktopUpdateInfo, String> {
     let current_version = app.package_info().version.to_string();
-    let eligibility = current_eligibility(storage.info().is_portable);
+    let eligibility = current_eligibility(storage.inner());
     if !eligibility.can_auto_update {
         return Ok(DesktopUpdateInfo {
             can_auto_update: false,
@@ -272,25 +374,17 @@ pub async fn check_desktop_update<R: Runtime>(
 
 /// Downloads, cryptographically verifies, and prepares/installs the pending desktop update.
 ///
-/// On macOS and Linux, replaces the application bundle in place and returns `requiresRestart: true`.
-/// On Windows, stages the verified installer bytes until `relaunch_desktop_app` runs so the user
-/// can save open work before the installer exits the running application.
+/// On macOS and Linux, replaces the application bundle in place without interrupting active audio
+/// or sidecars, returning `requiresRestart: true`. On Windows, stages the verified installer bytes
+/// until `relaunch_desktop_app` runs so users can save open work before the installer exits.
 #[tauri::command]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Tauri command receives managed audio/sidecar states so they can be stopped cleanly before installing"
-)]
 pub async fn install_desktop_update<R: Runtime>(
     app: AppHandle<R>,
     storage: State<'_, Arc<DesktopStorage>>,
     updater_state: State<'_, Arc<DesktopUpdaterState>>,
-    live_rig: State<'_, Arc<LiveRigEngine>>,
-    core_audio: State<'_, Arc<CoreAudioEngine>>,
-    tracks_mgr: State<'_, Arc<TracksEngineManager>>,
-    jam_mgr: State<'_, Arc<JamEngineManager>>,
     on_progress: Channel<DesktopUpdateProgress>,
 ) -> Result<DesktopUpdateInstallResult, String> {
-    let eligibility = current_eligibility(storage.info().is_portable);
+    let eligibility = current_eligibility(storage.inner());
     if !eligibility.can_auto_update {
         return Err(
             "In-app updates are not supported for this installation package. Download the release manually."
@@ -329,12 +423,6 @@ pub async fn install_desktop_update<R: Runtime>(
         *updater_state.staged_windows_update.lock().await =
             Some(StagedWindowsUpdate { update, bytes });
     } else {
-        stop_sidecars_and_audio(
-            live_rig.inner(),
-            core_audio.inner(),
-            tracks_mgr.inner(),
-            jam_mgr.inner(),
-        );
         let install_res = tauri::async_runtime::spawn_blocking(move || update.install(bytes))
             .await
             .map_err(|err| format!("Update installer task failed: {err}"))?;
@@ -365,13 +453,15 @@ pub async fn relaunch_desktop_app(
     sync_mgr: State<'_, Arc<DeviceSyncManager>>,
     tone3000_mgr: State<'_, Arc<Tone3000Manager>>,
 ) -> Result<(), String> {
+    if updater_state.is_installing.load(Ordering::Acquire) {
+        return Err("Cannot restart while an update download is still in progress.".to_string());
+    }
+
     mcp::shutdown(&app);
-    stop_sidecars_and_audio(
-        live_rig.inner(),
-        core_audio.inner(),
-        tracks_mgr.inner(),
-        jam_mgr.inner(),
-    );
+    live_rig.stop();
+    core_audio.stop();
+    tracks_mgr.stop();
+    jam_mgr.stop(true);
     play_along_capture.stop();
     recording_manager.cancel_all();
     sync_mgr.shutdown();
@@ -379,12 +469,24 @@ pub async fn relaunch_desktop_app(
 
     let staged = updater_state.staged_windows_update.lock().await.take();
     if let Some(staged_windows) = staged {
-        let install_res = tauri::async_runtime::spawn_blocking(move || {
-            staged_windows.update.install(staged_windows.bytes)
+        let outcome = tauri::async_runtime::spawn_blocking(move || {
+            let res = staged_windows.update.install(&staged_windows.bytes);
+            match res {
+                Ok(()) => Ok(()),
+                Err(err) => Err(Box::new((
+                    staged_windows,
+                    format!("Failed to launch Windows update installer: {err}"),
+                ))),
+            }
         })
         .await
         .map_err(|err| format!("Windows update installer task failed: {err}"))?;
-        install_res.map_err(|err| format!("Failed to launch Windows update installer: {err}"))?;
+
+        if let Err(boxed) = outcome {
+            let (preserved, msg) = *boxed;
+            *updater_state.staged_windows_update.lock().await = Some(preserved);
+            return Err(msg);
+        }
         return Ok(());
     }
 
@@ -396,10 +498,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn eligibility_blocks_portable_linux_packages_and_dev_builds() {
+    fn eligibility_blocks_portable_linux_packages_dev_and_readonly_macos_bundles() {
         assert_eq!(
             detect_auto_update_eligibility(UpdateRuntimeEnv {
-                package_kind: DesktopPackageKind::MacOsOrWindows,
+                package_kind: DesktopPackageKind::WindowsInstaller,
                 is_portable: true,
                 is_debug_build: false,
             }),
@@ -423,9 +525,45 @@ mod tests {
 
         assert_eq!(
             detect_auto_update_eligibility(UpdateRuntimeEnv {
-                package_kind: DesktopPackageKind::MacOsOrWindows,
+                package_kind: DesktopPackageKind::MacOsBundle,
                 is_portable: false,
                 is_debug_build: true,
+            }),
+            DesktopUpdateEligibility {
+                can_auto_update: false,
+                unavailable_reason: Some("dev_build".to_string()),
+            }
+        );
+
+        assert_eq!(
+            detect_auto_update_eligibility(UpdateRuntimeEnv {
+                package_kind: DesktopPackageKind::MacOsTranslocated,
+                is_portable: false,
+                is_debug_build: false,
+            }),
+            DesktopUpdateEligibility {
+                can_auto_update: false,
+                unavailable_reason: Some("read_only_bundle".to_string()),
+            }
+        );
+
+        assert_eq!(
+            detect_auto_update_eligibility(UpdateRuntimeEnv {
+                package_kind: DesktopPackageKind::MacOsReadOnlyBundle,
+                is_portable: false,
+                is_debug_build: false,
+            }),
+            DesktopUpdateEligibility {
+                can_auto_update: false,
+                unavailable_reason: Some("read_only_bundle".to_string()),
+            }
+        );
+
+        assert_eq!(
+            detect_auto_update_eligibility(UpdateRuntimeEnv {
+                package_kind: DesktopPackageKind::MacOsNonBundle,
+                is_portable: false,
+                is_debug_build: false,
             }),
             DesktopUpdateEligibility {
                 can_auto_update: false,
@@ -436,34 +574,75 @@ mod tests {
 
     #[test]
     fn eligibility_allows_release_macos_windows_and_linux_appimage() {
+        for kind in [
+            DesktopPackageKind::MacOsBundle,
+            DesktopPackageKind::WindowsInstaller,
+            DesktopPackageKind::LinuxAppImage,
+        ] {
+            assert_eq!(
+                detect_auto_update_eligibility(UpdateRuntimeEnv {
+                    package_kind: kind,
+                    is_portable: false,
+                    is_debug_build: false,
+                }),
+                DesktopUpdateEligibility {
+                    can_auto_update: true,
+                    unavailable_reason: None,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn classifies_macos_bundle_translocation_and_readonly_paths() {
+        let app_exe = Path::new("/Applications/Guitarist Tools.app/Contents/MacOS/guitarist");
         assert_eq!(
-            detect_auto_update_eligibility(UpdateRuntimeEnv {
-                package_kind: DesktopPackageKind::MacOsOrWindows,
-                is_portable: false,
-                is_debug_build: false,
-            }),
-            DesktopUpdateEligibility {
-                can_auto_update: true,
-                unavailable_reason: None,
-            }
+            classify_macos_bundle_path(app_exe, true),
+            DesktopPackageKind::MacOsBundle
+        );
+        assert_eq!(
+            classify_macos_bundle_path(app_exe, false),
+            DesktopPackageKind::MacOsReadOnlyBundle
         );
 
+        let translocated = Path::new(
+            "/private/var/folders/xx/yy/T/AppTranslocation/ABC-123/d/Guitarist Tools.app/Contents/MacOS/guitarist",
+        );
         assert_eq!(
-            detect_auto_update_eligibility(UpdateRuntimeEnv {
-                package_kind: DesktopPackageKind::LinuxAppImage,
-                is_portable: false,
-                is_debug_build: false,
-            }),
-            DesktopUpdateEligibility {
-                can_auto_update: true,
-                unavailable_reason: None,
-            }
+            classify_macos_bundle_path(translocated, true),
+            DesktopPackageKind::MacOsTranslocated
+        );
+
+        let dmg_exe =
+            Path::new("/Volumes/Guitarist Tools/Guitarist Tools.app/Contents/MacOS/guitarist");
+        assert_eq!(
+            classify_macos_bundle_path(dmg_exe, false),
+            DesktopPackageKind::MacOsReadOnlyBundle
+        );
+
+        let cargo_exe = Path::new("/Users/dev/project/target/release/guitarist-tools-desktop");
+        assert_eq!(
+            classify_macos_bundle_path(cargo_exe, true),
+            DesktopPackageKind::MacOsNonBundle
         );
     }
 
     #[test]
+    fn progress_throttle_limits_high_frequency_chunks_while_tracking_percent_steps() {
+        let mut throttle = ProgressThrottle::new();
+        let t0 = Instant::now();
+        assert!(throttle.should_emit(t0, 100, Some(100_000)));
+        // Same 0% and within 60ms -> throttled
+        assert!(!throttle.should_emit(t0 + Duration::from_millis(10), 200, Some(100_000)));
+        // Integer percent moved from 0% -> 1% -> emits even within 60ms
+        assert!(throttle.should_emit(t0 + Duration::from_millis(20), 1_000, Some(100_000)));
+        // Same 1% after 65ms -> emits because interval elapsed
+        assert!(throttle.should_emit(t0 + Duration::from_millis(85), 1_100, Some(100_000)));
+    }
+
+    #[test]
     fn tauri_config_enables_updater_artifacts_pubkey_and_github_endpoint() {
-        let manifest_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let raw = std::fs::read_to_string(manifest_dir.join("tauri.conf.json"))
             .expect("reads src-tauri/tauri.conf.json");
         let parsed: serde_json::Value =

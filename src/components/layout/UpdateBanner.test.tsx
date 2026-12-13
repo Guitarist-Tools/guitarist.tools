@@ -87,6 +87,7 @@ const BASE_UPDATE_STATE = {
   installPhase: 'idle' as const,
   progress: null,
   installError: null,
+  errorOrigin: null,
   isAutoCheckEnabled: true,
   isBannerVisible: true,
   setAutoCheckEnabled: vi.fn(),
@@ -95,6 +96,7 @@ const BASE_UPDATE_STATE = {
   dismissBanner: vi.fn(),
   downloadAndInstallUpdate: vi.fn(),
   restartToUpdate: vi.fn(),
+  retryUpdate: vi.fn(),
 };
 
 describe('UpdateBanner', () => {
@@ -107,11 +109,14 @@ describe('UpdateBanner', () => {
     mockUseAppUpdates.mockReturnValue(BASE_UPDATE_STATE);
   });
 
-  it('renders Download & Update and Remind Me Later for auto-updatable desktop installs', () => {
+  it('renders Download & Update and Remind Me Later without wrapping buttons in role="status"', () => {
     const html = renderBanner();
     expect(html).toContain('Download &amp; Update');
     expect(html).toContain('Remind Me Later');
     expect(html).toContain('v2.24.0 → v2.25.0');
+    // Outer banner container must NOT carry role="status" around interactive buttons
+    expect(html).not.toMatch(/data-update-banner="true"[^>]*role="status"/);
+    expect(html).toContain('role="status" aria-live="polite"');
   });
 
   it('falls back to manual Download vX.Y.Z for non-auto-updatable desktop installs', () => {
@@ -125,7 +130,7 @@ describe('UpdateBanner', () => {
     expect(html).not.toContain('Download &amp; Update');
   });
 
-  it('renders semantic <progress> bar during downloading and Restart Now when ready', () => {
+  it('renders determinate/indeterminate <progress>, installing aria-label, and Restart Now when ready', () => {
     mockUseAppUpdates.mockReturnValue({
       ...BASE_UPDATE_STATE,
       installPhase: 'downloading',
@@ -134,7 +139,15 @@ describe('UpdateBanner', () => {
     const downloadingHtml = renderBanner();
     expect(downloadingHtml).toContain('<progress');
     expect(downloadingHtml).toContain('value="50"');
-    expect(downloadingHtml).toContain('50%');
+    expect(downloadingHtml).toContain('aria-label="Downloading update v2.25.0"');
+
+    mockUseAppUpdates.mockReturnValue({
+      ...BASE_UPDATE_STATE,
+      installPhase: 'installing',
+      progress: { downloadedBytes: 20_971_520, totalBytes: 20_971_520, percent: 100 },
+    });
+    const installingHtml = renderBanner();
+    expect(installingHtml).toContain('aria-label="Installing v2.25.0…"');
 
     mockUseAppUpdates.mockReturnValue({
       ...BASE_UPDATE_STATE,
@@ -147,20 +160,21 @@ describe('UpdateBanner', () => {
     expect(readyHtml).toContain('Later');
   });
 
-  it('renders role="alert" with Retry and Download manually on update error', () => {
+  it('renders role="alert" with title tooltip, Retry, and Download manually on update error', () => {
     mockUseAppUpdates.mockReturnValue({
       ...BASE_UPDATE_STATE,
       installPhase: 'error',
       installError: 'Checksum mismatch',
+      errorOrigin: 'install',
     });
     const html = renderBanner();
     expect(html).toContain('role="alert"');
-    expect(html).toContain('Checksum mismatch');
+    expect(html).toContain('title="Checksum mismatch"');
     expect(html).toContain('Retry');
     expect(html).toContain('Download manually');
   });
 
-  it('preserves Web Reload and Mobile Release Notes actions', () => {
+  it('preserves Web Reload + accessible Release Notes aria-label and Mobile Release Notes', () => {
     mockGetRuntimeCapabilities.mockReturnValue({
       isDesktopApp: false,
       isMobileNativeApp: false,
@@ -168,7 +182,7 @@ describe('UpdateBanner', () => {
     mockUseAppUpdates.mockReturnValue({ ...BASE_UPDATE_STATE, canAutoUpdate: false });
     const webHtml = renderBanner();
     expect(webHtml).toContain('Reload to update');
-    expect(webHtml).toContain('Release notes');
+    expect(webHtml).toContain('aria-label="Release notes"');
 
     mockGetRuntimeCapabilities.mockReturnValue({
       isDesktopApp: false,

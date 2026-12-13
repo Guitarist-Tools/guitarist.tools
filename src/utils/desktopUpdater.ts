@@ -1,5 +1,6 @@
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
+import { flushPracticeToDisk } from '../state/practiceFlush';
 
 export interface DesktopUpdateCapability {
   readonly canAutoUpdate: boolean;
@@ -65,11 +66,15 @@ export async function installDesktopUpdate(
   });
 }
 
-/** Cleanly shuts down desktop audio/sidecars and restarts into the installed update. */
+/** Flushes pending desktop disk writes, shuts down audio/sidecars, and restarts into the updated app. */
 export async function relaunchDesktopApp(): Promise<void> {
   if (!isDesktopUpdaterEnvironment()) {
     throw new Error('App restart is only supported in the desktop app.');
   }
+  await Promise.allSettled([
+    import('../state/tabLibraryDb').then(({ flushTabLibraryToDisk }) => flushTabLibraryToDisk()),
+    flushPracticeToDisk(),
+  ]);
   const { invoke } = await import('@tauri-apps/api/core');
   await invoke<void>('relaunch_desktop_app');
 }

@@ -34,7 +34,7 @@ async function assertBannerZeroOverflowAndA11y(page: Page, contextLabel: string)
 }
 
 test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
-  test('full desktop flow: banner actions, Remind Me Later snooze, progress bar, Restart Now, and unsaved-work guard', async ({
+  test('full desktop flow: banner, Remind Me Later, focus preservation, Keep Editing cancel, and Save & Leave disk flush before relaunch', async ({
     page,
   }) => {
     await stubExternalNetwork(page);
@@ -51,8 +51,6 @@ test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
     const errors = attachErrorWatchers(page);
 
     await gotoAppRoute(page, '#/settings');
-
-    // Trigger manual check so we don't wait for the 2.5s startup timer
     await page.getByRole('button', { name: /Check now/i }).click();
 
     const banner = page.locator('[data-update-banner="true"]');
@@ -75,33 +73,45 @@ test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
     await page.getByRole('button', { name: /Check now/i }).click();
     await expect(banner).toBeVisible();
 
-    // Download & Update streams deterministic <progress> bar and transitions to Update ready
-    await banner.getByRole('button', { name: /Download & Update/i }).click();
+    // Activate Download & Update via keyboard and verify focus stays inside the banner across phases
+    const downloadBtn = banner.getByRole('button', { name: /Download & Update/i });
+    await downloadBtn.focus();
+    await page.keyboard.press('Enter');
     const progressEl = banner.locator('progress');
     await expect(progressEl).toBeVisible();
     await expect(banner).toHaveAttribute('data-update-phase', /downloading|installing/);
 
-    // Wait for install completion -> Restart Now + Later
+    // Wait for install completion -> focus moves directly to Restart Now
     await expect(banner).toHaveAttribute('data-update-phase', 'ready', { timeout: 10_000 });
-    await expect(banner.getByRole('button', { name: /Restart Now/i })).toBeVisible();
+    const restartBtn = banner.getByRole('button', { name: /Restart Now/i });
+    await expect(restartBtn).toBeVisible();
+    await expect(restartBtn).toBeFocused();
     await expect(banner.getByRole('button', { name: /Later/i })).toBeVisible();
     await assertBannerZeroOverflowAndA11y(page, 'Desktop updater ready (dark 1280px)');
 
-    // Navigate to Tab Builder, create an unsaved change, and assert Restart Now is guarded
+    // Navigate to Tab Builder, create an unsaved edit, and test Keep Editing cancel first
     await gotoAppRoute(page, '#/tabs');
     await page.getByRole('button', { name: /New Tab/i }).first().click();
     await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
-    await page.getByRole('textbox', { name: 'Tab title' }).fill('Unsaved Update Guard Riff');
+    const tabTitleInput = page.getByRole('textbox', { name: 'Tab title' });
+    await tabTitleInput.fill('Unsaved Update Guard Riff');
 
-    await banner.getByRole('button', { name: /Restart Now/i }).click();
+    await restartBtn.click();
     const guardDialog = page.locator('dialog[open]').first();
     await expect(guardDialog).toBeVisible();
 
-    // Must NOT have invoked relaunch while unsaved-changes dialog is awaiting confirmation
-    const callsBeforeConfirm = await getTauriInvocations(page);
-    expect(callsBeforeConfirm.some((c) => c.cmd === 'relaunch_desktop_app')).toBe(false);
+    // Cancel via Keep Editing -> dialog closes, unsaved title stays intact, no relaunch invoked
+    await guardDialog.getByRole('button', { name: /Keep Editing|Stay/i }).first().click();
+    await expect(guardDialog).toHaveCount(0);
+    await expect(tabTitleInput).toHaveValue('Unsaved Update Guard Riff');
+    expect(
+      (await getTauriInvocations(page)).some((c) => c.cmd === 'relaunch_desktop_app'),
+    ).toBe(false);
 
-    await guardDialog.getByRole('button', { name: /Discard/i }).first().click();
+    // Click Restart Now again and choose Save & Leave -> tab-library flushes to disk BEFORE relaunch
+    await restartBtn.click();
+    await expect(guardDialog).toBeVisible();
+    await guardDialog.getByRole('button', { name: /Save/i }).first().click();
 
     await expect
       .poll(async () => {
@@ -110,10 +120,23 @@ test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
       })
       .toBe(true);
 
+    const finalCalls = await getTauriInvocations(page);
+    const relaunchIdx = finalCalls.findIndex((c) => c.cmd === 'relaunch_desktop_app');
+    const lastTabWriteIdx = finalCalls.reduce(
+      (acc, c, idx) =>
+        c.cmd === 'write_desktop_document' &&
+        (c.args as Record<string, unknown> | undefined)?.docKey === 'tab-library'
+          ? idx
+          : acc,
+      -1,
+    );
+    expect(lastTabWriteIdx).toBeGreaterThanOrEqual(0);
+    expect(lastTabWriteIdx).toBeLessThan(relaunchIdx);
+
     errors.assertClean();
   });
 
-  test('error recovery: displays role="alert", supports Download manually fallback and Retry', async ({
+  test('error recovery: install failure -> Download manually & Retry, plus relaunch failure retries relaunch directly', async ({
     page,
   }) => {
     await stubExternalNetwork(page);
@@ -124,6 +147,7 @@ test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
         updateAvailable: true,
         version: '99.2.0',
         failInstall: 'Network connection reset during package verification',
+        failRelaunch: 'Installer elevation was canceled',
         chunkDelayMs: 30,
       },
     });
@@ -145,17 +169,64 @@ test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
     // Download manually falls back to opening the official GitHub release URL
     await banner.getByRole('button', { name: /Download manually/i }).click();
     await expect
-      .poll(async () => {
-        const calls = await getTauriInvocations(page);
-        return calls.some((c) => c.cmd === 'open_release_url');
-      })
+      .poll(async () => (await getTauriInvocations(page)).some((c) => c.cmd === 'open_release_url'))
       .toBe(true);
 
-    // Clear simulated failure and click Retry -> transitions cleanly to ready
+    // Clear install error and click Retry -> transitions to ready
     await setDesktopUpdaterMock(page, { failInstall: null });
     await banner.getByRole('button', { name: /Retry/i }).click();
     await expect(banner).toHaveAttribute('data-update-phase', 'ready', { timeout: 10_000 });
 
+    // Relaunch fails (e.g. Windows UAC canceled) -> Retry invokes relaunch_desktop_app without re-downloading
+    const installCountBeforeRelaunch = (await getTauriInvocations(page)).filter(
+      (c) => c.cmd === 'install_desktop_update',
+    ).length;
+    await banner.getByRole('button', { name: /Restart Now/i }).click();
+    await expect(banner).toHaveAttribute('data-update-phase', 'error', { timeout: 10_000 });
+    await expect(banner.getByRole('alert')).toContainText('Installer elevation was canceled');
+
+    await setDesktopUpdaterMock(page, { failRelaunch: null });
+    await banner.getByRole('button', { name: /Retry/i }).click();
+    await expect
+      .poll(async () => {
+        const calls = await getTauriInvocations(page);
+        return calls.filter((c) => c.cmd === 'relaunch_desktop_app').length;
+      })
+      .toBe(2);
+    const installCountAfterRetry = (await getTauriInvocations(page)).filter(
+      (c) => c.cmd === 'install_desktop_update',
+    ).length;
+    expect(installCountAfterRetry).toBe(installCountBeforeRelaunch);
+
+    errors.assertClean();
+  });
+
+  test('renders indeterminate <progress> cleanly when Content-Length is unknown', async ({ page }) => {
+    await stubExternalNetwork(page);
+    await initTheme(page, 'dark');
+    await installDesktopHarness(page, {
+      updater: {
+        canAutoUpdate: true,
+        updateAvailable: true,
+        version: '99.2.5',
+        totalBytes: null,
+        chunkDelayMs: 140,
+      },
+    });
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, '#/settings');
+    await page.getByRole('button', { name: /Check now/i }).click();
+
+    const banner = page.locator('[data-update-banner="true"]');
+    await banner.getByRole('button', { name: /Download & Update/i }).click();
+
+    const progress = banner.locator('progress');
+    await expect(progress).toBeVisible();
+    const valueAttr = await progress.getAttribute('value');
+    expect(valueAttr).toBeNull();
+
+    await expect(banner).toHaveAttribute('data-update-phase', 'ready', { timeout: 10_000 });
     errors.assertClean();
   });
 
@@ -246,6 +317,78 @@ test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
     });
   }
 
+  for (const locale of ['de', 'fr'] as const) {
+    test(`280px effective width (420px @ 150% zoom) in locale=${locale} has zero horizontal overflow`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 280, height: 640 });
+      await stubExternalNetwork(page);
+      await initTheme(page, 'dark');
+      await installDesktopHarness(page, {
+        updater: {
+          canAutoUpdate: true,
+          updateAvailable: true,
+          version: '99.4.5',
+          chunkDelayMs: 25,
+        },
+      });
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/settings');
+      const langSelect = page.locator('select').first();
+      await langSelect.selectOption(locale);
+      await page.waitForTimeout(150);
+
+      await page.locator('section').filter({ hasText: /v2\./ }).first().getByRole('button').first().click();
+      const banner = page.locator('[data-update-banner="true"]');
+      await expect(banner).toBeVisible();
+
+      const overflow = await page.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+      }));
+      expect(
+        overflow.scrollWidth,
+        `280px ${locale}: overflow ${overflow.scrollWidth} > ${overflow.clientWidth}`,
+      ).toBeLessThanOrEqual(overflow.clientWidth + 1);
+
+      errors.assertClean();
+    });
+  }
+
+  for (const themePreset of ['studio', 'walnut', 'manuscript'] as const) {
+    test(`theme preset "${themePreset}" passes axe-core WCAG 2.1 AA across available and ready states`, async ({
+      page,
+    }) => {
+      await stubExternalNetwork(page);
+      await page.addInitScript((preset: string) => {
+        window.localStorage.setItem('color-scheme', preset);
+      }, themePreset);
+      await installDesktopHarness(page, {
+        updater: {
+          canAutoUpdate: true,
+          updateAvailable: true,
+          version: '99.4.9',
+          chunkDelayMs: 25,
+        },
+      });
+      const errors = attachErrorWatchers(page);
+
+      await gotoAppRoute(page, '#/settings');
+      await page.getByRole('button', { name: /Check now/i }).click();
+
+      const banner = page.locator('[data-update-banner="true"]');
+      await expect(banner).toBeVisible();
+      await assertBannerZeroOverflowAndA11y(page, `Theme ${themePreset} available`);
+
+      await banner.getByRole('button', { name: /Download & Update/i }).click();
+      await expect(banner).toHaveAttribute('data-update-phase', 'ready', { timeout: 10_000 });
+      await assertBannerZeroOverflowAndA11y(page, `Theme ${themePreset} ready`);
+
+      errors.assertClean();
+    });
+  }
+
   test('Settings toggle disables/re-enables automatic notifications and triggers in-app update from Settings card', async ({
     page,
   }) => {
@@ -267,14 +410,12 @@ test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
     const banner = page.locator('[data-update-banner="true"]');
     await expect(banner).toBeVisible();
 
-    // Turning off App Updates switch hides the idle banner
     const updatesSwitch = page.getByRole('switch', { name: /App updates/i });
     await expect(updatesSwitch).toBeChecked();
     await updatesSwitch.click();
     await expect(updatesSwitch).not.toBeChecked();
     await expect(banner).toHaveCount(0);
 
-    // Re-enabling and checking from Settings allows triggering Download & Update directly inside Settings
     await updatesSwitch.click();
     await expect(updatesSwitch).toBeChecked();
     await page.getByRole('button', { name: /Check now/i }).click();
@@ -288,6 +429,9 @@ test.describe('Desktop Tauri In-App Updater (Issue #69)', () => {
     await expect(
       settingsSection.getByRole('button', { name: /Restart Now/i }),
     ).toBeVisible({ timeout: 10_000 });
+    await expect(
+      settingsSection.getByRole('button', { name: /Check now/i }),
+    ).toBeDisabled();
 
     errors.assertClean();
   });

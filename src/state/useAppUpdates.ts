@@ -10,6 +10,7 @@ export {
   type AppUpdatesSnapshot,
   type UpdateCheckStatus,
   type UpdateDownloadProgress,
+  type UpdateErrorOrigin,
   type UpdateInstallPhase,
 } from './appUpdatesStore';
 
@@ -84,6 +85,10 @@ export function useAppUpdates() {
     await appUpdatesStore.relaunch();
   }, []);
 
+  const retryUpdate = useCallback(async () => {
+    await appUpdatesStore.retry();
+  }, []);
+
   return {
     ...snapshot,
     isAutoCheckEnabled,
@@ -94,5 +99,6 @@ export function useAppUpdates() {
     dismissBanner,
     downloadAndInstallUpdate,
     restartToUpdate,
+    retryUpdate,
   };
 }

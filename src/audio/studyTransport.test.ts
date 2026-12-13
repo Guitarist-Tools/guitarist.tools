@@ -25,6 +25,9 @@ const metronome = makeMetronome('guitar', 'Click', 'cowbell');
 const study = { ...newStudy('guitar'), metronome, bpm: 120 };
 const clicks = () => vi.mocked(triggerMetronomeClick).mock.calls;
 const times = () => clicks().map(call => Math.round(1000 * call[2]));
+const audibleFrom = (ms: number) => clicks().filter(([, bus, when]) =>
+  Math.round(when * 1000) >= ms && !vi.mocked(bus.disconnect).mock.calls.length,
+).map(([, , when, , voice]) => [Math.round(when * 1000), voice]);
 
 describe('single study clock', () => {
   beforeEach(() => {
@@ -118,16 +121,46 @@ describe('single study clock', () => {
     transport.stop();
   });
 
-  it('never schedules the same subdivision twice when switching patterns inside the lookahead', () => {
+  it('mutes and restores already queued clicks without interrupting the backing', () => {
+    const score = { ...study, countIn: 0, rhythm: makeRhythm(study, 'Rhythm', 8, [1, 8]),
+      metronome: { ...metronome, note: 'eighth' as const } };
+    const transport = playStudy(score, undefined, options, vi.fn(), vi.fn());
+    vi.advanceTimersByTime(200);
+    expect(audibleFrom(200)).toEqual([[330, 'cowbell'], [330, 'woodblock']]);
+    transport.setMix({ ...score, click: false });
+    expect(audibleFrom(200)).toEqual([[330, 'woodblock']]);
+    transport.setMix(score);
+    expect(audibleFrom(200)).toEqual([[330, 'woodblock'], [330, 'cowbell']]);
+    transport.stop();
+  });
+
+  it('never sounds the same subdivision twice when switching patterns inside the lookahead', () => {
     const eighths = { ...metronome, note: 'eighth' as const };
     const score = { ...study, countIn: 0, metronome: eighths };
     const transport = playStudy(score, undefined, options, vi.fn(), vi.fn());
     vi.advanceTimersByTime(200);
     expect(times()).toEqual([80, 330]);
     transport.setMix({ ...score, metronome });
+    expect(audibleFrom(200)).toEqual([]);
     transport.setMix(score);
     vi.advanceTimersByTime(300);
-    expect(times()).toEqual([80, 330, 580]);
+    expect(audibleFrom(200)).toEqual([[330, 'cowbell'], [580, 'cowbell']]);
+    transport.stop();
+  });
+
+  it.each([1, 2])('edits both sides of a queued barline on pause in a %i-bar loop', bars => {
+    const score = { ...study, countIn: 0, meters: Array(bars).fill(study.meters[0]),
+      rhythm: makeRhythm(study, 'Rhythm', 16, [1, 16]) };
+    const transport = playStudy({ ...score, metronome: { ...metronome, note: 'sixteenth' } },
+      undefined, options, vi.fn(), vi.fn());
+    vi.advanceTimersByTime(1940);
+    expect(times().slice(-4)).toEqual([1955, 1955, 2080, 2080]);
+    transport.pause();
+    transport.setMix(score);
+    vi.advanceTimersByTime(1000);
+    transport.resume();
+    vi.advanceTimersByTime(130);
+    expect(audibleFrom(2940)).toEqual([[3035, 'woodblock'], [3160, 'cowbell'], [3160, 'woodblock']]);
     transport.stop();
   });
 
@@ -142,6 +175,19 @@ describe('single study clock', () => {
     vi.advanceTimersByTime(500);
     expect(times()).toEqual([80, 330, 1660]);
     expect(clicks()[1]![1].disconnect).toHaveBeenCalledOnce();
+    transport.stop();
+  });
+
+  it('preserves the full resumed queue when editing during the restart delay', () => {
+    const score = { ...study, countIn: 0, rhythm: makeRhythm(study, 'Rhythm', 8, [1, 8]) };
+    const transport = playStudy(score, undefined, options, vi.fn(), vi.fn());
+    vi.advanceTimersByTime(200);
+    transport.pause();
+    vi.advanceTimersByTime(1000);
+    transport.resume();
+    transport.setMix({ ...score, metronome: { ...metronome, note: 'eighth' } });
+    vi.advanceTimersByTime(140);
+    expect(audibleFrom(1200)).toEqual([[1410, 'woodblock'], [1410, 'cowbell']]);
     transport.stop();
   });
 

@@ -180,4 +180,17 @@ describe('transcription', () => {
     expect(clip.markers?.[0]?.time).toBe(clip.duration);
     expect(validProject(clip, isTranscriptionSource)).toBe(true);
   });
+
+  it('does not inherit bpm onto appended bars in resizePassage so trailing empty bars can shrink back', () => {
+    const row = project().passages[0]!;
+    row.tab.bars[row.tab.bars.length - 1]!.bpm = 96;
+    const expanded = resizePassage(row, 5);
+    expect(expanded.bars).toHaveLength(5);
+    expect(expanded.bars[1]!.bpm).toBe(96);
+    expect(expanded.bars.slice(2).map(bar => bar.bpm)).toEqual([undefined, undefined, undefined]);
+
+    const shrunk = resizePassage({ ...row, tab: expanded }, 2);
+    expect(shrunk.bars).toHaveLength(2);
+    expect(shrunk.bars[1]!.bpm).toBe(96);
+  });
 });

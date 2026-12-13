@@ -23,7 +23,7 @@ function engrave(node: HTMLDivElement, width: number, score: ReturnType<typeof t
     afterParsing: score.afterParsing,
   });
   const bounds = node.getBoundingClientRect();
-  const scale = node.offsetWidth / bounds.width;
+  const scale = bounds.width > 0 ? node.offsetWidth / bounds.width : 1;
   const glyphs = node.querySelectorAll<SVGGElement>('g.abcjs-note, g.abcjs-rest');
   const positions = Array.from(glyphs, glyph => {
     const heads = glyph.querySelectorAll('.abcjs-notehead');
@@ -43,7 +43,7 @@ export function Notation({ tab: { bars, capo, instrument }, barIndex, step, onSe
   const staff = useRef<HTMLDivElement>(null);
   const current = useRef<HTMLButtonElement>(null);
   const score = useMemo(() => transcriptionScore({ bars, capo, instrument }), [bars, capo, instrument]);
-  const [layout, setLayout] = useState<ReturnType<typeof engrave>>();
+  const [layout, setLayout] = useState<{ score: typeof score } & ReturnType<typeof engrave>>();
   const active = useMemo(() => score.events.findIndex((event, i) => {
     const next = score.events[i + 1];
     return event.bar === barIndex && step >= event.step && (next?.bar !== barIndex || next.step > step);
@@ -62,7 +62,7 @@ export function Notation({ tab: { bars, capo, instrument }, barIndex, step, onSe
       // Engraving changes the observed height. Write after the current
       // ResizeObserver delivery so WebKit doesn't drop resize notifications.
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setLayout(engrave(node, width, score)));
+      frame = requestAnimationFrame(() => setLayout({ score, ...engrave(node, width, score) }));
     });
     observer.observe(viewport);
     return () => {
@@ -85,7 +85,9 @@ export function Notation({ tab: { bars, capo, instrument }, barIndex, step, onSe
     }
   }, [active, layout]);
 
-  const targets = useMemo(() => layout?.positions.map((pos, i) => {
+  const activeLayout = layout?.score === score ? layout : undefined;
+
+  const targets = useMemo(() => activeLayout?.positions.map((pos, i) => {
     const event = score.events[i];
     if (!event) return null;
     const pitches = event.notes.map(n => n.dead ? '×' : formatMidiNoteName(n.midiNote + capo));
@@ -94,7 +96,7 @@ export function Notation({ tab: { bars, capo, instrument }, barIndex, step, onSe
     return <button key={i} type="button" aria-label={title} title={title}
       ref={i === active ? current : undefined} className={styles.event} aria-current={i === active || undefined}
       tabIndex={i === Math.max(0, active) ? 0 : -1} data-event={i} style={pos} />;
-  }), [active, bars, capo, layout, score, t]);
+  }), [active, activeLayout, bars, capo, score, t]);
 
   return <div role="group" aria-label={label} ref={sheet} className={styles.sheet}
     onClick={e => {
@@ -110,7 +112,7 @@ export function Notation({ tab: { bars, capo, instrument }, barIndex, step, onSe
         next.focus();
       }
     }}>
-    {layout?.overflows && <span className={styles.hint}>{t('study.scrollTab')} ↔</span>}
+    {activeLayout?.overflows && <span className={styles.hint}>{t('study.scrollTab')} ↔</span>}
     <div className={styles.score}>
       <div ref={staff} className={styles.staff} aria-hidden="true" />
       {targets}

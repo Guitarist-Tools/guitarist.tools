@@ -424,3 +424,134 @@ for (const theme of ['light', 'dark'] as const) {
     errors.assertClean();
   });
 }
+
+test.describe('Coarse-pointer touch LocationStrip layout (393px)', () => {
+  test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
+
+  test('keeps 44px touch targets with zero vertical row overlap at 393px', async ({ page }) => {
+    const errors = attachErrorWatchers(page);
+    await stubExternalNetwork(page);
+    await gotoAppRoute(page, library);
+    expect(await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches)).toBe(true);
+    await importWav(page);
+
+    const addMarker = async (label: string) => {
+      await button(page, 'Add marker').click();
+      const field = page.getByRole('dialog').getByRole('textbox');
+      await field.fill(label);
+      await field.press('Enter');
+      await expect(field).toHaveCount(0);
+    };
+    await addMarker('Intro hit');
+    await waveform(page).press('ArrowRight');
+    await addMarker('Pickup');
+    await waveform(page).press('ArrowRight');
+    await addMarker('Verse cue');
+
+    const buttons = page.locator('button[aria-label^="Jump to "]');
+    await expect(buttons).toHaveCount(4);
+    const rects = await buttons.evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { label: el.getAttribute('aria-label'), top: r.top, bottom: r.bottom, height: r.height };
+      }),
+    );
+    for (const rect of rects) {
+      expect(rect.height, `${rect.label} should be >= 44px`).toBeGreaterThanOrEqual(43.5);
+    }
+    const sorted = [...rects].sort((a, b) => a.top - b.top);
+    let distinctRows = 1;
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1]!;
+      const curr = sorted[i]!;
+      if (Math.abs(curr.top - prev.top) > 1) {
+        distinctRows++;
+        expect(curr.top, `${curr.label} must not overlap ${prev.label}`).toBeGreaterThanOrEqual(prev.bottom - 0.5);
+      }
+    }
+    expect(distinctRows).toBeGreaterThanOrEqual(2);
+    errors.assertClean();
+  });
+});
+
+test('TrimAudio guards invalid margins and Review prevents accidental Escape dismissal of edited drafts', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await installDesktopHarness(page);
+  await page.route(MOCK_TRACKS_API_URL + '/transcription/suggest', async (route) => {
+    await route.fulfill({
+      json: [
+        {
+          index: 0,
+          stepsPerBar: 16,
+          columns: [{ stepInBar: 0, notes: [{ stringIndex: 0, fret: 5, midiNote: 69, durationSteps: 2 }] }],
+        },
+        { index: 1, stepsPerBar: 16, columns: [] },
+      ],
+    });
+  });
+
+  await gotoAppRoute(page, library);
+  await importWav(page);
+  const start = page.getByRole('spinbutton', { name: 'Start (s)' }).first();
+  await start.fill('1');
+  await start.press('Enter');
+
+  // Verify TrimAudio handles cleared margin without NaN or premature mode flip to copy
+  await button(page, 'Trim audio').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('combobox')).toHaveValue('replace');
+  await dialog.getByLabel('Pre-roll (s)').fill('');
+  await expect(dialog.getByRole('status')).not.toContainText('NaN');
+  await expect(dialog.getByRole('combobox')).toHaveValue('replace');
+  await expect(button(page, 'Replace recording')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  // Verify Review is dismissible before generation, but blocks Escape/X dismissal once a draft exists
+  await button(page, 'Suggest TAB').click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  await button(page, 'Suggest TAB').click();
+  await button(page, 'Analyze passage').click();
+  await dialog.getByRole('button', { name: 'Bar 1, step 1, string e, fret 5', exact: true }).click();
+  await page.keyboard.press('9');
+  await expect(dialog.getByRole('button', { name: 'Bar 1, step 1, string e, fret 9', exact: true })).toBeVisible();
+
+  await expect(dialog.getByRole('button', { name: 'Close dialog' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Bar 1, step 1, string e, fret 9', exact: true })).toBeVisible();
+
+  await button(page, 'Discard changes').click();
+  await expect(dialog).toHaveCount(0);
+  errors.assertClean();
+});
+
+test('bass mode transcription authors 4-string TAB and deep-links cleanly across instrument switches', async ({ page }) => {
+  const errors = attachErrorWatchers(page);
+  await stubExternalNetwork(page);
+  await gotoAppRoute(page, '#/exercises?transcription&instrument=bass');
+  await importWav(page);
+
+  const projectUrl = new URL(page.url());
+  const projectId = new URLSearchParams(projectUrl.hash.split('?')[1] ?? '').get('transcription');
+  expect(projectId).toBeTruthy();
+
+  await button(page, 'Edit tab').click();
+  await expect(page.getByRole('button', { name: /^Bar 1, step 1, string e,/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Bar 1, step 1, string G,/ }).click();
+  await page.keyboard.press('5');
+  await button(page, 'Done').click();
+  await expect(page.locator('[data-fret="5"]')).toHaveCount(1);
+
+  // Switch workspace to Guitar, then deep-link back to the Bass transcription via ?transcription=<id>&instrument=bass
+  await gotoAppRoute(page, '#/exercises?instrument=guitar');
+  await expect(button(page, 'Transcription')).toBeVisible();
+  await gotoAppRoute(page, `#/exercises?transcription=${projectId}&instrument=bass`);
+  await expect(waveform(page)).toBeVisible();
+  await expect(page.locator('[data-fret="5"]')).toHaveCount(1);
+  errors.assertClean();
+});

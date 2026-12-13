@@ -99,8 +99,8 @@ export function LocationList({rows,jump,edit}: Navigation & {edit: (row: Locatio
   return <details className={styles.list}>
     <summary>{t('transcription.locations')} · {rows.length}</summary>
     <ol>
-      {rows.map(row => <li key={row.id} aria-current={row.active || undefined}>
-        <button type="button" className={styles.select} onClick={() => jump(row)}>
+      {rows.map(row => <li key={row.id}>
+        <button type="button" className={styles.select} aria-current={row.active || undefined} onClick={() => jump(row)}>
           <span className="material-symbols-outlined" aria-hidden="true">
             {row.index === undefined ? 'flag' : row.complete ? 'check_circle' : 'repeat'}
           </span>

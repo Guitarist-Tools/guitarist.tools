@@ -8,21 +8,17 @@ import {
   storeClip, type TranscriptionAudio,
 } from '../../tracks/transcriptionAudio';
 import { trimWav } from '../../tracks/trimWav';
+import { downloadBlobFile } from '../../utils/blobDownload';
 import { Button, ModalDialog } from '../ui/Primitives';
 import { time } from './locationsModel';
 import styles from './Transcription.module.css';
 
 export type SaveClip = (next: Transcription, audio: TranscriptionAudio) => boolean;
 
-function download(bytes: ArrayBuffer, name: string) {
-  const link = document.createElement('a');
-  const url = URL.createObjectURL(new Blob([bytes], {type:'audio/wav'}));
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+function parseMargin(raw: string): number | null {
+  if (!raw.trim()) return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 export function TrimAudio({project, buffer, save, close}: {
@@ -34,11 +30,18 @@ export function TrimAudio({project, buffer, save, close}: {
   const passage = passages[active]!;
   const [before, setBefore] = useState(String(Math.min(2,passage.start).toFixed(3)));
   const [after, setAfter] = useState(String(Math.min(2,duration-passage.end).toFixed(3)));
-  const start = Math.max(0, passage.start - Math.max(0,+before));
-  const end = Math.min(duration, passage.end + Math.max(0,+after));
-  const outside = !fitsClip(original,start,end);
-  const [copy,setCopy] = useState(outside);
-  if (outside && !copy) setCopy(true);
+  const beforeSec = parseMargin(before);
+  const afterSec = parseMargin(after);
+  const marginsValid = beforeSec !== null && afterSec !== null;
+  const start = Math.max(0, passage.start - (beforeSec ?? 0));
+  const end = Math.min(duration, passage.end + (afterSec ?? 0));
+  const outside = marginsValid && !fitsClip(original, start, end);
+  const [preferCopy, setPreferCopy] = useState(() => !fitsClip(
+    original,
+    Math.max(0, passage.start - Math.min(2, passage.start)),
+    Math.min(duration, passage.end + Math.min(2, duration - passage.end)),
+  ));
+  const copy = outside || preferCopy;
   const [title,setTitle] = useState((original.title + ' · ' + (passage.name || time(passage.start))).slice(0,200));
   const [error, setError] = useState<TranslationKey>();
   const [busy,setBusy] = useState(false);
@@ -46,8 +49,8 @@ export function TrimAudio({project, buffer, save, close}: {
   const mounted = useRef(true);
   const stale = project.passages !== original.passages || project.source !== original.source
     || project.markers !== original.markers || project.active !== active;
-  const whole = start === 0 && end === duration;
-  const invalid = stale || busy || !before || !after || +before < 0 || +after < 0 || !Number.isFinite(end-start);
+  const whole = marginsValid && start === 0 && end === duration;
+  const invalid = stale || busy || !marginsValid || !Number.isFinite(end - start);
   const suggested = (copy ? title.trim() : passage.name || original.title) || original.title;
   const filename = suggested.replace(/[^\p{L}\p{N} ._-]/gu, '_') + '-clip.wav';
 
@@ -58,21 +61,35 @@ export function TrimAudio({project, buffer, save, close}: {
   useEffect(() => () => {
     if (preview) {
       preview.onended = null;
-      preview.stop();
+      try {
+        preview.stop();
+      } catch {
+        // Ignore InvalidStateError if preview playback already ended.
+      }
       preview.disconnect();
     }
   }, [preview]);
 
   function listen() {
     if (preview) return setPreview(undefined);
+    const clipEnd = Math.min(end, buffer.duration);
+    if (clipEnd <= start) return;
     const ctx = getSharedAudioContext();
     unlockAudioContextSynchronously(ctx);
     const node = ctx.createBufferSource();
     node.buffer = buffer;
     node.connect(ctx.destination);
     node.onended = () => setPreview(undefined);
-    node.start(0,start,end-start);
-    setPreview(node);
+    try {
+      node.start(0, start, clipEnd - start);
+      setError(undefined);
+      setPreview(node);
+    } catch {
+      node.onended = null;
+      node.disconnect();
+      setPreview(undefined);
+      setError('transcription.audioError');
+    }
   }
 
   async function apply(exportOnly: boolean) {
@@ -85,7 +102,7 @@ export function TrimAudio({project, buffer, save, close}: {
       const bytes = await recordingBytes(source.id);
       const clip = trimWav(bytes,start,end);
       if (!mounted.current) return;
-      if (exportOnly) return download(clip.bytes,filename);
+      if (exportOnly) return downloadBlobFile(new Blob([clip.bytes], { type: 'audio/wav' }), filename, 10_000);
       pending = await storeClip(clip.bytes,filename);
       if (!mounted.current) return;
       // decodeAudioData may resample the last frame. Preserve a passage ending at EOF.
@@ -103,7 +120,7 @@ export function TrimAudio({project, buffer, save, close}: {
     }
   }
 
-  return <ModalDialog open title={t('transcription.trim')} onClose={() => {if (!busy) close();}}
+  return <ModalDialog open title={t('transcription.trim')} dismissible={!busy} onClose={() => {if (!busy) close();}}
     footer={<>
       <Button disabled={busy} onClick={close}>{t('common.cancel')}</Button>
       <Button variant={copy ? 'primary' : 'danger'} disabled={invalid || whole || (copy && !title.trim())}
@@ -136,7 +153,7 @@ export function TrimAudio({project, buffer, save, close}: {
       </div>
       <label className={styles.field}>{t('transcription.destination')}
         <select disabled={busy} value={copy ? 'copy' : 'replace'}
-          onChange={e => setCopy(e.target.value === 'copy')}>
+          onChange={e => setPreferCopy(e.target.value === 'copy')}>
           <option value="replace" disabled={outside}>{t('transcription.replace')}</option>
           <option value="copy">{t('transcription.newClip')}</option>
         </select>

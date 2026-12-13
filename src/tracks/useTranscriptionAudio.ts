@@ -55,6 +55,10 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
 
     const begin = async (audio: AudioBuffer) => {
       const ctx = getSharedAudioContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+        if (cancelled) return;
+      }
       const rate = Math.max(0.25, Math.min(2, speed));
       if (rate !== 1) {
         pitch = await createPitchPreservingNode(ctx, rate, 'transcription');
@@ -102,7 +106,11 @@ export function useTranscriptionAudio({ buffer, duration = buffer?.duration, sav
     return () => {
       cancelled = true;
       cancelAnimationFrame(frame);
-      source?.stop();
+      try {
+        source?.stop();
+      } catch {
+        // Ignore InvalidStateError if the source already ended or never started.
+      }
       source?.disconnect();
       disposePitch(pitch);
     };

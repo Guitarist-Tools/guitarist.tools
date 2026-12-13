@@ -95,6 +95,7 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
         const keys: Record<string, number> = {
           Home: min, End: max, ArrowRight: value + step, ArrowUp: value + step,
           ArrowLeft: value - step, ArrowDown: value - step,
+          PageUp: value + 1, PageDown: value - 1,
         };
         if (!Object.hasOwn(keys, e.key)) return;
         e.preventDefault();
@@ -155,11 +156,14 @@ export function Waveform({ buffer, duration = buffer.duration, start, end, posit
     </div>
     <div className={styles.tools}>
       <span>{preview ? clock(a) + ' – ' + clock(b) : t('transcription.drag')}</span>
-      <Button size="sm" icon="flag" variant="ghost" title={t('shortcuts.markerAdd')}
+      <Button size="sm" icon="bookmark_add" variant="ghost" title={t('shortcuts.markerAdd')}
         onClick={addMarker}>{t('transcription.addMarker')}</Button>
       <Button size="sm" variant="ghost" icon={zoom ? 'zoom_out' : 'zoom_in'}
         disabled={!zoom && start <= margin && end + margin >= duration}
-        onClick={() => setZoom(!zoom)}>{t(zoom ? 'shortcuts.zoomReset' : 'transcription.zoom')}</Button>
+        onClick={() => {
+          if (!zoom && (position < start - margin || position > end + margin)) onSeek(start);
+          setZoom(!zoom);
+        }}>{t(zoom ? 'shortcuts.zoomReset' : 'transcription.zoom')}</Button>
     </div>
   </div>;
 }

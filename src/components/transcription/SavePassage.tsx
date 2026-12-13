@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { duplicateStudy, reviseStudy, validateStudy, type TabMaterial } from '../../domain/studies';
 import { downloadTextFile, exportTabDocumentToMusicXml } from '../../domain/tabExporters';
 import { passageDocument, passageStudy } from '../../domain/transcription';
@@ -11,6 +11,7 @@ import styles from './Transcription.module.css';
 
 export function SavePassage({tab, title, close}: {tab:TabMaterial; title:string; close:()=>void}) {
   const { t } = useI18n();
+  const formId = useId();
   const { data, saveStudies } = usePractice();
   const { upsertTab } = useTabLibrary();
   const [name, setName] = useState(title);
@@ -19,7 +20,9 @@ export function SavePassage({tab, title, close}: {tab:TabMaterial; title:string;
   const [failed, setFailed] = useState(false);
 
   const save = async () => {
+    if (pending || !name.trim()) return;
     const copy = duplicateStudy(tab, name.trim());
+    setFailed(false);
     setPending(true);
     try {
       if (target === 'xml') {
@@ -39,18 +42,20 @@ export function SavePassage({tab, title, close}: {tab:TabMaterial; title:string;
       setPending(false);
     }
   };
-  return <ModalDialog open title={t('transcription.save')} onClose={close} footer={<>
+  return <ModalDialog open title={t('transcription.save')} dismissible={!pending} onClose={() => { if (!pending) close(); }} footer={<>
     <Button disabled={pending} onClick={close}>{t('common.cancel')}</Button>
-    <Button variant="primary" disabled={pending || !name.trim()} onClick={() => void save()}>
+    <Button type="submit" form={formId} variant="primary" disabled={pending || !name.trim()}>
       {t(target === 'xml' ? 'common.export' : 'common.save')}
     </Button>
   </>}>
-    <div className={styles.stack}>
+    <form id={formId} className={styles.stack} onSubmit={e => { e.preventDefault(); void save(); }}>
       <label className={styles.field}>{t('tabs.titleInput')}
-        <input value={name} maxLength={200} onChange={e => setName(e.target.value)} />
+        <input autoFocus value={name} maxLength={200} disabled={pending}
+          onFocus={e => e.target.select()}
+          onChange={e => { setFailed(false); setName(e.target.value); }} />
       </label>
       <label className={styles.field}>{t('transcription.destination')}
-        <select value={target} onChange={e => setTarget(e.target.value)}>
+        <select value={target} disabled={pending} onChange={e => { setFailed(false); setTarget(e.target.value); }}>
           <option value="material">{t('study.materials')}</option>
           <option value="exercise">{t('study.new')}</option>
           <option value="tab">{t('tabs.myTabs')}</option>
@@ -58,6 +63,6 @@ export function SavePassage({tab, title, close}: {tab:TabMaterial; title:string;
         </select>
       </label>
       {failed && <p role="alert">{t('study.saveFailed')}</p>}
-    </div>
+    </form>
   </ModalDialog>;
 }

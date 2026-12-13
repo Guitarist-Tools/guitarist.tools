@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getSharedAudioContext } from '../audio/audioContext';
 import {
-  deleteTranscriptionAudio, importTranscriptionWav, isTranscriptionSource,
+  clearTranscriptionAudio, deleteTranscriptionAudio, importTranscriptionWav, isTranscriptionSource,
   loadTranscriptionAudio, RecordingDurationError, RecordingStorageError,
 } from './transcriptionAudio';
 import type { TrackJobRecord } from './types';
@@ -129,5 +129,10 @@ describe('transcription media', () => {
     controller.abort();
     await expect(loadTranscriptionAudio(song, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(fetchExtractedSongs).not.toHaveBeenCalled();
+  });
+
+  it('early-returns cleanly in clearTranscriptionAudio when indexedDB is unavailable', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    await expect(clearTranscriptionAudio()).resolves.toBeUndefined();
   });
 });

@@ -81,6 +81,11 @@
   .start:focus-visible, .end:focus-visible { outline: 2px solid currentColor; }
   .start::before, .end::before { content: ''; position: absolute; inset: -0.5rem; }
 
+  @media (pointer: coarse) {
+    .start::before { inset: 0 -0.75rem -1.25rem -0.75rem; }
+    .end::before { inset: -1.25rem -0.75rem 0 -0.75rem; }
+  }
+
   .times, .tools {
     display: flex;
     align-items: center;

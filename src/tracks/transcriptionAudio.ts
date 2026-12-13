@@ -59,6 +59,7 @@ export async function deleteTranscriptionAudio(source: TranscriptionSource): Pro
 }
 
 export async function clearTranscriptionAudio(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
   await recordingStore('readwrite', store => store.clear());
 }
 

@@ -242,7 +242,10 @@ export default function ExercisesPage() {
 
   useEffect(() => {
     if (instrument !== 'guitar' && instrument !== 'bass') return;
-    if (mode.instrument.id !== instrument) setWorkspaceInstrument(instrument);
+    if (mode.instrument.id !== instrument) {
+      setWorkspaceInstrument(instrument);
+      return;
+    }
     const next = new URLSearchParams(params);
     next.delete('instrument');
     setParams(next, { replace: true });
@@ -368,7 +371,7 @@ export default function ExercisesPage() {
     return <div aria-busy="true">{t('common.loading')}</div>;
   }
   if (params.has('transcription')) {
-    return <Suspense fallback={<p>{t('common.loading')}</p>}>
+    return <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
       <Transcription key={mode.instrument.id} id={params.get('transcription')!} />
     </Suspense>;
   }

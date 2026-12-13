@@ -27,19 +27,19 @@ interface Props {
   saveClip: SaveClip;
 }
 
-function NumericField({label, value, min, max, change, decimals = 3}: {
-  label: string; value: number; min: number; max: number; change: (value: number) => void; decimals?: 0 | 3;
+function NumericField({label, value, min, max, change, decimals = 3, disabled = false}: {
+  label: string; value: number; min: number; max: number; change: (value: number) => void; decimals?: 0 | 3; disabled?: boolean;
 }) {
   const [draft, setDraft] = useState<string>();
   return <label>{label}
-    <input type="number" step={decimals ? 0.001 : 1} min={min} max={max} value={draft ?? value.toFixed(decimals)}
+    <input type="number" step={decimals ? 0.001 : 1} min={min} max={max} disabled={disabled} value={draft ?? value.toFixed(decimals)}
       onChange={e => setDraft(e.target.value)}
       onKeyDown={e => {
         if (e.key === 'Enter') e.currentTarget.blur();
         if (e.key === 'Escape') setDraft(undefined);
       }}
       onBlur={() => {
-        if (draft && Number.isFinite(+draft) && (decimals || Number.isInteger(+draft))) {
+        if (!disabled && min <= max && draft && Number.isFinite(+draft) && (decimals || Number.isInteger(+draft))) {
           const next = Math.max(min, Math.min(max, +draft));
           if (next !== value) change(next);
         }
@@ -62,6 +62,9 @@ function Anchors({passage, times, position, update}: {
   };
   const min = Math.max(passage.start, ...Object.keys(anchors).filter(k => +k < bar).map(k => anchors[+k]!));
   const max = Math.min(passage.end, ...Object.keys(anchors).filter(k => +k > bar).map(k => anchors[+k]!));
+  const noRoom = max - min <= 0.002;
+  const fieldMin = noRoom ? min : min + 0.001;
+  const fieldMax = noRoom ? max : max - 0.001;
   return <details className={styles.anchors}>
     <summary>{t('transcription.anchors')} · {Object.keys(anchors).length}</summary>
     <div className={styles.row}>
@@ -70,7 +73,7 @@ function Anchors({passage, times, position, update}: {
           {times.slice(1,-1).map((_,i) => <option key={i} value={i+1}>{i+2}{anchors[i+1] ? ' •' : ''}</option>)}
         </select>
       </label>
-      <NumericField key={bar} label={t('transcription.start')} min={min+0.001} max={max-0.001}
+      <NumericField key={bar} label={t('transcription.start')} min={fieldMin} max={fieldMax} disabled={noRoom}
         value={times[bar]!} change={set}/>
       <Button size="sm" icon="bookmark_add" disabled={position <= min || position >= max}
         onClick={() => set(position)}>{t('transcription.pin')}</Button>
@@ -105,9 +108,15 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
 
   usePracticeActivityTracker({
     isActive: playing,
-    spec: {source:'tab', category:'tabs', itemId:project.id, title:project.title,
-      instrument:tab.instrument, route:'/exercises?transcription=' + project.id},
-    sessionKey: [project.id, passage.id, start, end, speed, loop].join(':'),
+    spec: {
+      source: 'tab',
+      category: 'tabs',
+      itemId: project.id,
+      title: project.title,
+      instrument: tab.instrument,
+      route: '/exercises?transcription=' + project.id + '&instrument=' + tab.instrument,
+    },
+    sessionKey: [project.id, passage.id].join(':'),
     getMetrics: () => ({speedPct: Math.round(speed*100), usedLoop: loop}),
   });
 
@@ -225,7 +234,7 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
             onClick={() => choose(passages.length, [...passages, nextPassage(passage, duration, position)])}>
             {t('transcription.add')}
           </Button>
-          {passages.length > 1 && <Button icon="delete" variant="ghost" aria-label={t('common.delete')}
+          {passages.length > 1 && <Button size="sm" icon="delete" variant="ghost" aria-label={t('common.delete')} title={t('common.delete')}
             onClick={() => {pause(); setRemove({id:passage.id, editedAt:project.editedAt});}}/>}
         </div>
         <div className={styles.row}>
@@ -256,7 +265,7 @@ export function Workspace({project, buffer, write, close, missing, saveClip}: Pr
       <Suggestions key={passage.id} buffer={buffer} tab={tab} times={times} editedAt={project.editedAt} pause={pause}
         accept={next => { update({tab:next}); setView('tab'); }}/>
     </div>
-    <Suspense fallback={<p>{t('common.loading')}</p>}>
+    <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
       {view === 'tab' && <CompactTab tab={tab} bar={cursor.bar} step={cursor.step} onSelect={bar => jump(bar)}/>}
       {view === 'notation' && <Notation tab={tab} barIndex={cursor.bar} step={cursor.step} onSeek={jump} label={t('transcription.notation')}/>}
       {view === 'edit' && <ScoreEditor key={passage.id} tab={tab} anchors={passage.anchors}

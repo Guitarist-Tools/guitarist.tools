@@ -29,6 +29,11 @@ export default function Transcription({id}: {id: string}) {
   const { library, isLoaded, commit } = useTabLibrary();
   const [remove, setRemove] = useState<Project>();
   const [loaded, setLoaded] = useState<{id: string; audio: TranscriptionAudio}>();
+  const [prevId, setPrevId] = useState(id);
+  if (prevId !== id) {
+    setPrevId(id);
+    if (loaded && loaded.id !== id) setLoaded(undefined);
+  }
   const records = library.transcriptions;
   const projects = useMemo(() => Array.isArray(records) ? records.filter((record): record is Project =>
     validProject(record, isTranscriptionSource) && record.passages[0]!.tab.instrument === instrument.id)
@@ -61,12 +66,12 @@ export default function Transcription({id}: {id: string}) {
     const replace = next.id === project.id;
     let accepted = false;
     commit(prev => {
-      const rows = prev.transcriptions ?? [];
-      const old = rows.find(row => row.id === project.id);
+      const rows = Array.isArray(prev.transcriptions) ? prev.transcriptions : [];
+      const old = rows.find(row => row?.id === project.id);
       if (!old || 'deleted' in old || old.editedAt !== project.editedAt) return prev;
       const now = new Date(Math.max(Date.now(), Date.parse(old.updatedAt)+1)).toISOString();
       accepted = true;
-      return {...prev, transcriptions:[{...next,updatedAt:now,editedAt:now}, ...rows.filter(row => row.id !== next.id)]};
+      return {...prev, transcriptions:[{...next,updatedAt:now,editedAt:now}, ...rows.filter(row => row?.id !== next.id)]};
     },true);
     if (!accepted) return false;
     setLoaded({id:next.id, audio});

@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { validateMaterial, type TabMaterial } from '../../domain/studies';
 import { retuneTab } from '../../domain/studyTuning';
 import { recomputeBarsMidiForTuning } from '../../domain/tabModel';
 import { audition, fillGaps } from '../../domain/transcription';
 import { useI18n } from '../../i18n/useI18n';
 import type { TranslationKey } from '../../i18n/locales/en';
+import { useNavigationGuard } from '../../state/navigationGuard';
 import {
   canSuggestTab, MAX_SUGGESTION_BARS, MAX_SUGGESTION_SECONDS, suggestTab, TranscriptionEngineUnavailable,
 } from '../../tracks/transcriptionExtractor';
@@ -65,6 +66,7 @@ function Review({buffer, tab, times, editedAt, close, accept}: Omit<SuggestionPr
   close: () => void; buffer: AudioBuffer;
 }) {
   const {t} = useI18n();
+  const { setGuard } = useNavigationGuard();
   const [request, setRequest] = useState<AbortController>();
   const [draft, setDraft] = useState<TabMaterial>();
   const [error, setError] = useState<TranslationKey>();
@@ -74,12 +76,44 @@ function Review({buffer, tab, times, editedAt, close, accept}: Omit<SuggestionPr
     source.times.some((value,i) => times[i] !== value);
   const tooLong = times.at(-1)! - times[0]! > MAX_SUGGESTION_SECONDS || tab.bars.length > MAX_SUGGESTION_BARS
     || tab.bars.reduce((n,b) => n + b.stepsPerBar, 0) > 4096;
-  const sameGrid = draft && draft.bars.length === tab.bars.length && draft.bars.every((bar,i) => {
+  const sameGrid = Boolean(draft && draft.bars.length === tab.bars.length && draft.bars.every((bar,i) => {
     const original = tab.bars[i]!;
     return bar.stepsPerBar === original.stepsPerBar && (bar.beats ?? 4) === (original.beats ?? 4)
       && (bar.beatType ?? 4) === (original.beatType ?? 4);
-  });
+  }));
+  const merged = useMemo(
+    () => (draft && sameGrid ? fillGaps(tab, draft.bars) : undefined),
+    [draft, sameGrid, tab],
+  );
+  const changed = Boolean(merged?.bars.some((bar,i) => bar !== tab.bars[i]));
+  const dismiss = useCallback(() => {
+    setGuard(null);
+    close();
+  }, [close, setGuard]);
   useEffect(() => () => request?.abort(), [request]);
+  useEffect(() => {
+    if (!draft) {
+      setGuard(null);
+      return;
+    }
+    setGuard({
+      isDirty: true,
+      title: t('transcription.suggest'),
+      message: t('guard.message'),
+      keepLabel: t('guard.keepEditing'),
+      discardLabel: t('tabs.discard'),
+      onSave: merged && changed && !stale
+        ? () => {
+            accept(merged);
+            setGuard(null);
+            close();
+            return true;
+          }
+        : null,
+      onDiscard: dismiss,
+    });
+    return () => setGuard(null);
+  }, [accept, changed, close, dismiss, draft, merged, setGuard, stale, t]);
   const generate = async () => {
     const controller = new AbortController();
     setRequest(controller);
@@ -97,13 +131,12 @@ function Review({buffer, tab, times, editedAt, close, accept}: Omit<SuggestionPr
       if (!controller.signal.aborted) setRequest(undefined);
     }
   };
-  const merged = draft && sameGrid ? fillGaps(tab, draft.bars) : undefined;
-  const changed = merged?.bars.some((bar,i) => bar !== tab.bars[i]);
-  return <ModalDialog open size="xl" title={t('transcription.suggest')} onClose={close} footer={<>
-    <Button onClick={close}>{t(draft ? 'tabs.discard' : 'common.cancel')}</Button>
+  return <ModalDialog open size="xl" title={t('transcription.suggest')} dismissible={!draft && !request}
+    onClose={() => { if (!draft && !request) dismiss(); }} footer={<>
+    <Button onClick={dismiss}>{t(draft ? 'tabs.discard' : 'common.cancel')}</Button>
     {draft
       ? <Button variant="primary" disabled={stale || !changed} onClick={() => {
-          if (merged && changed && !stale) { accept(merged); close(); }
+          if (merged && changed && !stale) { accept(merged); dismiss(); }
         }}>{t('transcription.accept')}</Button>
       : <Button variant="primary" disabled={stale || !!request || tooLong} onClick={() => void generate()}>
         {t(request ? 'common.loading' : 'transcription.generate')}
@@ -114,7 +147,7 @@ function Review({buffer, tab, times, editedAt, close, accept}: Omit<SuggestionPr
         ? <p role="alert">{t('transcription.limit')}</p>
         : <p>{t(draft ? 'transcription.review' : 'transcription.assist')}</p>}
       {error && <p role="alert">{t(error)}</p>}
-      {draft && !stale && <Suspense fallback={<p>{t('common.loading')}</p>}>
+      {draft && !stale && <Suspense fallback={<p role="status">{t('common.loading')}</p>}>
         <ScoreEditor tab={draft} update={setDraft} review />
         {!sameGrid ? <p role="alert">{t('transcription.grid')}</p>
           : !changed && <p role="status">{t('transcription.noGaps')}</p>}

@@ -10,6 +10,7 @@
   .stack h1 { flex: 1; font-size: var(--text-xl); }
   .stack h2 { font-size: var(--text-lg); }
   .stack :is(h1,h2,p) { margin: 0; }
+  .stack [role='alert'] { color: var(--status-danger); font-size: var(--text-sm); }
   .top, .row, .split, .progress, .row label, .projects li {
     display: flex;
     flex-wrap: wrap;
@@ -42,12 +43,13 @@
   .passage { inline-size: min(21rem, 65vw); text-overflow: ellipsis; }
   .speed {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
     max-inline-size: 100%;
     color: var(--text-secondary);
   }
-  .speed input[type=range] { inline-size: 7.5rem; flex: 1 1 7.5rem; }
+  .speed input[type=range] { min-inline-size: 5rem; inline-size: 7.5rem; flex: 1 1 7.5rem; }
   .clip {
     position: relative;
     background: var(--surface-sunken);
@@ -98,7 +100,6 @@
     cursor: pointer;
     font-weight: var(--weight-semibold);
   }
-  .anchors summary:focus-visible { outline: 2px solid var(--focus-ring); }
   @media (max-width: 42rem) {
     .row .speed { order: 1; }
     .top h1 { flex-basis: calc(100% - 5rem); }

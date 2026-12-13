@@ -106,7 +106,8 @@ export function minimumBars({tab, anchors}: Passage): number {
 export function resizePassage(passage: Passage, count: number): TabMaterial {
   const {tab} = passage;
   if (!Number.isInteger(count) || count < minimumBars(passage) || count > 128) return tab;
-  const bars = Array.from({length:count}, (_,i) => tab.bars[i] ?? emptyMeasure(tab.bars.at(-1)!, i));
+  const template = { ...tab.bars.at(-1)!, bpm: undefined };
+  const bars = Array.from({length:count}, (_,i) => tab.bars[i] ?? emptyMeasure(template, i));
   return {...tab, bars};
 }
 

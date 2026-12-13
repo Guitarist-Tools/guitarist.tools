@@ -256,6 +256,28 @@ function ActiveBlockRunner({
     />
   );
 
+  const metronomeDeck = (
+    <MetronomeDeck
+      key={block.id}
+      bpm={bpm}
+      subdivision={subdivision}
+      beatsPerBar={block.beatsPerBar}
+      soundType={data.metronomeSound}
+      enableSpaceShortcut={!playableBlockTrack}
+      onBpmChange={handleBpmChange}
+      onSubdivisionChange={(nextSub) => {
+        setSubdivision(nextSub);
+        rememberExerciseSubdivision(block.exerciseId, nextSub);
+      }}
+      onSoundChange={setMetronomeSound}
+      onLogBpm={(loggedBpm, sub) => logBpm(block.exerciseId, loggedBpm, sub)}
+      personalBestBpm={stats.bestBpm}
+      graduationBpm={block.graduationBpm}
+    />
+  );
+
+  const bpmTrendCard = <SessionBpmTrendCard stats={stats} targetBpm={block.graduationBpm} />;
+
   return (
     <>
       <SessionBlockTimer
@@ -271,27 +293,19 @@ function ActiveBlockRunner({
           {referenceCard}
           <SessionWidgetHost block={block} workoutContext={workoutContext} />
         </>
+      ) : playableBlockTrack ? (
+        <div className={styles.tabSessionStack}>
+          {referenceCard}
+          <div className={styles.sessionToolsRow}>
+            {metronomeDeck}
+            {bpmTrendCard}
+          </div>
+        </div>
       ) : (
         <div className={styles.cockpitGrid}>
           <div className={styles.leftCol}>
-            <MetronomeDeck
-              key={block.id}
-              bpm={bpm}
-              subdivision={subdivision}
-              beatsPerBar={block.beatsPerBar}
-              soundType={data.metronomeSound}
-              enableSpaceShortcut={!playableBlockTrack}
-              onBpmChange={handleBpmChange}
-              onSubdivisionChange={(nextSub) => {
-                setSubdivision(nextSub);
-                rememberExerciseSubdivision(block.exerciseId, nextSub);
-              }}
-              onSoundChange={setMetronomeSound}
-              onLogBpm={(loggedBpm, sub) => logBpm(block.exerciseId, loggedBpm, sub)}
-              personalBestBpm={stats.bestBpm}
-              graduationBpm={block.graduationBpm}
-            />
-            <SessionBpmTrendCard stats={stats} targetBpm={block.graduationBpm} />
+            {metronomeDeck}
+            {bpmTrendCard}
           </div>
 
           {referenceCard}

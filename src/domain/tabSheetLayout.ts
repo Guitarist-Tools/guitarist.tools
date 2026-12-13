@@ -2,6 +2,7 @@ import type { TabBar, TabColumn } from './tabModel';
 
 export const COMPACT_CLEF_WIDTH_PX = 46;
 export const DEFAULT_SHEET_WIDTH_PX = 1040;
+export const UNIFORM_MEASURE_MIN_WIDTH_PX = 165;
 
 const COMPACT_BAR_PADDING_PX = 8;
 const BASE_COLUMN_UNIT_PX = 13.5;
@@ -14,8 +15,6 @@ const WIDE_GLYPH_COLUMN_WEIGHT = 1.48;
 const ADJACENT_BEND_EXTRA_WEIGHT = 0.22;
 const MIN_BAR_WIDTH_4_4_PX = 96;
 const MIN_BAR_WIDTH_PX = 76;
-const LAST_ROW_JUSTIFY_THRESHOLD = 0.68;
-const MAX_JUSTIFY_STRETCH = 1.38;
 
 export interface BarColumnGeometry {
   readonly weights: readonly number[];
@@ -193,33 +192,29 @@ function systemHasArticulations(bars: readonly TabBar[]): boolean {
   return false;
 }
 
-function justifySystemBarWidths(
-  naturalWidths: readonly number[],
-  availableWidthPx: number,
-  isLastRow: boolean,
-): number[] {
-  const used = naturalWidths.reduce((acc, w) => acc + w, 0);
-  if (used <= 0 || availableWidthPx <= used) return [...naturalWidths];
-  if (isLastRow && used < availableWidthPx * LAST_ROW_JUSTIFY_THRESHOLD) {
-    return [...naturalWidths];
-  }
-
-  const scale = Math.min(MAX_JUSTIFY_STRETCH, availableWidthPx / used);
-  const targetTotal = Math.min(availableWidthPx, Math.round(used * scale));
-  const scaled = naturalWidths.map((w) => Math.floor(w * scale));
-  let remainder = targetTotal - scaled.reduce((acc, w) => acc + w, 0);
-
-  for (let i = 0; i < scaled.length && remainder > 0; i += 1) {
-    scaled[i] = scaled[i]! + 1;
-    remainder -= 1;
-  }
-
-  return scaled;
+/**
+ * Computes a uniform measure width and fixed bar count per system row so every measure
+ * across the entire score shares the exact same pixel width regardless of note density.
+ */
+export function computeUniformSystemMeasureWidth(
+  availableMeasuresWidth: number,
+  zoom = 1,
+): { barsPerSystem: number; measureWidthPx: number } {
+  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+  const safeAvailable = Math.max(120, Math.floor(availableMeasuresWidth));
+  const minMeasureWidth = Math.max(96, Math.round(UNIFORM_MEASURE_MIN_WIDTH_PX * safeZoom));
+  const barsPerSystem = Math.max(1, Math.floor(safeAvailable / minMeasureWidth));
+  const measureWidthPx =
+    barsPerSystem === 1 && safeZoom <= 1
+      ? safeAvailable
+      : Math.max(minMeasureWidth, Math.floor(safeAvailable / barsPerSystem));
+  return { barsPerSystem, measureWidthPx };
 }
 
 /**
- * Greedily packs compact measures into system rows fitting `containerWidthPx` and justifies
- * full rows cleanly across the available width so widening the window expands the tab naturally.
+ * Packs measures into uniform fixed-width system rows fitting `containerWidthPx` so every
+ * measure in the tab has the exact same width regardless of how many notes it contains,
+ * aligning barlines vertically across rows.
  */
 export function packBarsIntoFixedSystems(
   bars: readonly TabBar[],
@@ -236,41 +231,23 @@ export function packBarsIntoFixedSystems(
       ? containerWidthPx
       : DEFAULT_SHEET_WIDTH_PX;
   const availableMeasuresWidth = Math.max(120, safeContainer - clefWidth);
+  const { barsPerSystem, measureWidthPx } = computeUniformSystemMeasureWidth(
+    availableMeasuresWidth,
+    safeZoom,
+  );
 
-  const rawRows: Array<{ bars: TabBar[]; naturalWidths: number[]; startOffset: number }> = [];
-  let curBars: TabBar[] = [];
-  let curWidths: number[] = [];
-  let curStart = 0;
-  let usedWidth = 0;
-
-  for (let i = 0; i < bars.length; i += 1) {
-    const bar = bars[i]!;
-    const barWidth = computeCompactMeasureWidthPx(bar, safeZoom);
-    if (curBars.length > 0 && usedWidth + barWidth > availableMeasuresWidth) {
-      rawRows.push({ bars: curBars, naturalWidths: curWidths, startOffset: curStart });
-      curBars = [];
-      curWidths = [];
-      curStart = i;
-      usedWidth = 0;
-    }
-    curBars.push(bar);
-    curWidths.push(barWidth);
-    usedWidth += barWidth;
-  }
-
-  if (curBars.length > 0) {
-    rawRows.push({ bars: curBars, naturalWidths: curWidths, startOffset: curStart });
-  }
-
-  return rawRows.map((row, rowIdx) => {
-    const isLastRow = rowIdx === rawRows.length - 1;
-    const barWidths = justifySystemBarWidths(row.naturalWidths, availableMeasuresWidth, isLastRow);
-    return {
-      bars: row.bars,
+  const systems: PackedTabSystem[] = [];
+  for (let startOffset = 0; startOffset < bars.length; startOffset += barsPerSystem) {
+    const rowBars = bars.slice(startOffset, startOffset + barsPerSystem);
+    const barWidths = rowBars.map(() => measureWidthPx);
+    systems.push({
+      bars: rowBars,
       barWidths,
-      startOffset: row.startOffset,
-      hasArticulations: systemHasArticulations(row.bars),
+      startOffset,
+      hasArticulations: systemHasArticulations(rowBars),
       gridTemplateColumns: barWidths.map((w) => `${w}px`).join(' '),
-    };
-  });
+    });
+  }
+
+  return systems;
 }

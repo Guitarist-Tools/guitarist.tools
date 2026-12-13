@@ -3,13 +3,14 @@ import type { StudyRange } from '../../domain/studyTimeline';
 import type { TabMaterial } from '../../domain/studies';
 import {
   computeBarColumnGeometry,
-  computeCompactMeasureWidthPx,
   packBarsIntoFixedSystems,
+  UNIFORM_MEASURE_MIN_WIDTH_PX,
 } from '../../domain/tabSheetLayout';
 import { formatTuningSummary, getTuningStringLabels } from '../../domain/tuning';
 import { useI18n } from '../../i18n/useI18n';
 import { TabArticulationOverlay } from '../tabs/TabArticulationOverlay';
 import { TabRhythmSvg } from '../tabs/TabRhythmSvg';
+import { computeLookaheadScrollTop } from '../../utils/tabScrollFollow';
 import { computeAvailableScoreSpace } from './compactTabLayout';
 import { BeatNoteIcon } from './StudyTempo';
 import { useBarSelection } from './useBarSelection';
@@ -84,16 +85,16 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     measure.columns.some(column => column.notes.some(note => note.finger))), [tab]);
   const labels = getTuningStringLabels(tab.tuning);
   const systems = useMemo(() => {
-    // Keep complete bars together. A short line has a natural reading width
-    // even on a widescreen display. Dense scores keep their existing spacing.
+    // Keep complete bars together at equal measure width across every system row.
     const available = Math.min(width - INSET * 2 - GUTTER, tab.bars.length * 520);
     const sparse = tab.bars.every(measure => measure.stepsPerBar <= 8 ||
       (tab.bars.length <= 2 && measure.stepsPerBar <= 16 &&
         measure.columns.filter(column => column.notes.length || column.restDurationSteps).length <= 8));
-    const widest = tab.bars.reduce((max, b) => Math.max(max, computeCompactMeasureWidthPx(b)), 1);
     const pair = sparse && tab.bars.length > 1 && available >= 2 * 280;
     const target = pair ? Math.floor(available / 2) : available;
-    const zoom = sparse ? Math.max(1.3, Math.min(3.3, target / widest)) : 1.45;
+    const zoom = sparse
+      ? Math.max(1.1, Math.min(2.6, target / UNIFORM_MEASURE_MIN_WIDTH_PX))
+      : 1.45;
     return packBarsIntoFixedSystems(tab.bars, available + GUTTER, zoom, GUTTER);
   }, [tab, width]);
   const systemStarts = useMemo(() => systems.map(s => s.startOffset), [systems]);
@@ -216,15 +217,30 @@ export function CompactTab({ tab, bar, step, range, isPlaying = false, onRange, 
     const node = sheet.current;
     const active = current.current;
     if (!node || !active) return;
-    const top = active.offsetTop;
-    const bottom = top + active.offsetHeight;
-    if (top < node.scrollTop || bottom > node.scrollTop + node.clientHeight) node.scrollTop = top;
+    const activeSystem = active.closest<HTMLElement>(`.${styles.system}`) ?? active;
+    const nextSystem = activeSystem.nextElementSibling as HTMLElement | null;
+    const top = activeSystem.offsetTop;
+    const bottom = top + activeSystem.offsetHeight;
+    const nextBottom = nextSystem ? nextSystem.offsetTop + nextSystem.offsetHeight : null;
+    const targetTop = computeLookaheadScrollTop({
+      viewportTop: node.scrollTop + 4,
+      viewportBottom: node.scrollTop + node.clientHeight - 4,
+      activeTop: top,
+      activeBottom: bottom,
+      nextBottom,
+      hasNextSystem: Boolean(nextSystem),
+      currentScrollTop: node.scrollTop,
+      requireLookahead: isPlaying,
+    });
+    if (targetTop !== null) {
+      node.scrollTop = targetTop;
+    }
     const marker = active.querySelector<HTMLElement>('mark');
     const x = active.offsetLeft + (marker?.offsetLeft ?? 0);
     if (x < node.scrollLeft || x + 24 > node.scrollLeft + node.clientWidth) {
       node.scrollLeft = Math.max(0, x - node.clientWidth / 3);
     }
-  }, []);
+  }, [isPlaying]);
 
   useLayoutEffect(() => {
     isDraggingRef.current = isDragging;

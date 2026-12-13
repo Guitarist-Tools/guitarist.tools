@@ -25,6 +25,7 @@ import {
 } from '../../audio/guitarSynth';
 import { formatNoteFretGlyph } from '../../domain/tabArticulationGeometry';
 import { getPreferredScrollBehavior } from '../../utils/scrollBehavior';
+import { computeLookaheadScrollTop, scrollTabSystemWithLookahead } from '../../utils/tabScrollFollow';
 import { adjustTabLoopRangeByKey, getLoopSliderMetrics } from './tabLoopKeyboard';
 import { TabArticulationOverlay } from './TabArticulationOverlay';
 import { TabRhythmSvg } from './TabRhythmSvg';
@@ -910,6 +911,7 @@ export const TabSheetView = memo(function TabSheetView({
   );
 
   const isPlayingRef = useRef(isPlaying);
+  const prevIsPlayingRef = useRef(isPlaying);
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
@@ -1045,6 +1047,9 @@ export const TabSheetView = memo(function TabSheetView({
     let activeFrets: HTMLElement[] = [];
     let activeStaffs: HTMLElement[] = [];
     let lastSysIdx = -1;
+    const justPaused = prevIsPlayingRef.current && !isPlaying;
+    prevIsPlayingRef.current = isPlaying;
+    let suppressNextScroll = justPaused;
 
     const laneActiveClass = styles.colLaneActive ?? '';
     const fretActiveClass = styles.fretActive ?? '';
@@ -1073,22 +1078,26 @@ export const TabSheetView = memo(function TabSheetView({
         return;
       }
 
+      const activePlaying = isPlaying || isPlayingRef.current;
+      const skipScrollThisTick = suppressNextScroll;
+      suppressNextScroll = false;
       const nextSysIdx = barToSystemIdx.get(pos.bar) ?? -1;
       if (
+        !skipScrollThisTick &&
         shouldVirtualize &&
         virtualLayout &&
         nextSysIdx >= 0 &&
         (nextSysIdx < renderStart || nextSysIdx > renderEnd)
       ) {
         const targetTop = Math.max(0, (virtualLayout.offsets[nextSysIdx] ?? 0) - 8);
-        if (autoScrollMode === 'container-top' && scroller && isPlayingRef.current) {
+        if (autoScrollMode === 'container-top' && scroller && activePlaying) {
           if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
             scroller.scrollTop = targetTop;
           }
         }
         const nextWin = computeVirtualSystemWindow({
           layout: virtualLayout,
-          scrollTop: scroller && !isPlayingRef.current ? scroller.scrollTop : targetTop,
+          scrollTop: scroller && !activePlaying ? scroller.scrollTop : targetTop,
           viewportHeight: scroller?.clientHeight || 472,
           overscanAbove: 3,
           overscanBelow: 5,
@@ -1105,29 +1114,38 @@ export const TabSheetView = memo(function TabSheetView({
 
       // Measure scroll target BEFORE mutating DOM classes so we never force a synchronous layout reflow.
       let pendingScrollTarget: number | null = null;
-      let pendingScrollIntoViewEl: HTMLElement | null = null;
-      if (autoScrollMode !== 'none' && nextSysIdx >= 0 && nextSysIdx !== lastSysIdx) {
+      let pendingLookaheadEl: { el: HTMLElement; nextEl: HTMLElement | null; hasNext: boolean } | null = null;
+      if (skipScrollThisTick && nextSysIdx >= 0) {
+        lastSysIdx = nextSysIdx;
+      } else if (autoScrollMode !== 'none' && nextSysIdx >= 0 && nextSysIdx !== lastSysIdx) {
         lastSysIdx = nextSysIdx;
         const sysEl = systemElByIdx.get(nextSysIdx);
+        const nextSysEl = systemElByIdx.get(nextSysIdx + 1) ?? null;
+        const hasNextSystem = nextSysIdx < systems.length - 1;
         if (sysEl) {
-          if (autoScrollMode === 'container-top' && scroller) {
+          if (
+            autoScrollMode === 'container-top' &&
+            scroller &&
+            scroller.scrollHeight > scroller.clientHeight + 1
+          ) {
             const sysRect = sysEl.getBoundingClientRect();
             const scrollerRect = scroller.getBoundingClientRect();
-            const isAlreadyVisible =
-              !isPlayingRef.current &&
-              sysRect.top >= scrollerRect.top - 4 &&
-              sysRect.bottom <= scrollerRect.bottom + 4;
-            if (!isAlreadyVisible) {
-              const targetTop =
-                sysEl.offsetParent === scroller
-                  ? Math.max(0, sysEl.offsetTop - 8)
-                  : Math.max(0, scroller.scrollTop + (sysRect.top - scrollerRect.top) - 8);
-              if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
-                pendingScrollTarget = targetTop;
-              }
+            const nextBottom = nextSysEl ? nextSysEl.getBoundingClientRect().bottom : null;
+            const targetTop = computeLookaheadScrollTop({
+              viewportTop: scrollerRect.top + 8,
+              viewportBottom: scrollerRect.bottom - 12,
+              activeTop: sysRect.top,
+              activeBottom: sysRect.bottom,
+              nextBottom,
+              hasNextSystem,
+              currentScrollTop: scroller.scrollTop,
+              requireLookahead: activePlaying,
+            });
+            if (targetTop !== null && Math.abs(scroller.scrollTop - targetTop) >= 4) {
+              pendingScrollTarget = targetTop;
             }
           } else {
-            pendingScrollIntoViewEl = sysEl;
+            pendingLookaheadEl = { el: sysEl, nextEl: nextSysEl, hasNext: hasNextSystem };
           }
         }
       }
@@ -1155,8 +1173,14 @@ export const TabSheetView = memo(function TabSheetView({
 
       if (pendingScrollTarget !== null && scroller) {
         scroller.scrollTop = pendingScrollTarget;
-      } else if (pendingScrollIntoViewEl) {
-        pendingScrollIntoViewEl.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+      } else if (pendingLookaheadEl) {
+        scrollTabSystemWithLookahead(pendingLookaheadEl.el, sheetRef.current, {
+          nextNode: pendingLookaheadEl.nextEl,
+          hasNextSystem: pendingLookaheadEl.hasNext,
+          requireLookahead: activePlaying,
+          behavior: activePlaying ? 'instant' : 'auto',
+          scroller: null,
+        });
       }
     });
 
@@ -1173,28 +1197,29 @@ export const TabSheetView = memo(function TabSheetView({
     virtualLayout,
     renderStart,
     renderEnd,
+    isPlaying,
   ]);
 
   useEffect(() => {
     if (subscribeCursor || autoScrollMode === 'none' || activeSystemIdx < 0 || !activeSystemRef.current) return;
-    const behavior: ScrollBehavior = isPlaying ? 'auto' : getPreferredScrollBehavior();
-
-    if (autoScrollMode === 'container-top') {
-      const el = activeSystemRef.current;
-      const scroller = el.closest('[data-tab-scroll-viewport]') as HTMLElement | null;
-      if (scroller) {
-        const targetTop =
-          el.offsetParent === scroller
-            ? Math.max(0, el.offsetTop - 8)
-            : Math.max(0, scroller.scrollTop + (el.getBoundingClientRect().top - scroller.getBoundingClientRect().top) - 8);
-        if (Math.abs(scroller.scrollTop - targetTop) >= 4) {
-          scroller.scrollTo({ top: targetTop, behavior });
-        }
-        return;
-      }
-    }
-    activeSystemRef.current.scrollIntoView({ behavior, block: 'nearest' });
-  }, [subscribeCursor, activeSystemIdx, autoScrollMode, isPlaying]);
+    const behavior: ScrollBehavior = isPlaying ? 'instant' : getPreferredScrollBehavior();
+    const el = activeSystemRef.current;
+    const nextEl =
+      sheetRef.current?.querySelector<HTMLElement>(`[data-system-idx="${activeSystemIdx + 1}"]`) ??
+      null;
+    const hasNextSystem = activeSystemIdx < systems.length - 1;
+    const scroller =
+      autoScrollMode === 'container-top'
+        ? (el.closest('[data-tab-scroll-viewport]') as HTMLElement | null)
+        : null;
+    scrollTabSystemWithLookahead(el, sheetRef.current, {
+      scroller,
+      nextNode: nextEl,
+      hasNextSystem,
+      requireLookahead: isPlaying,
+      behavior,
+    });
+  }, [subscribeCursor, activeSystemIdx, autoScrollMode, isPlaying, systems.length]);
 
   useEffect(() => {
     if (!isPointerTracking) return;

@@ -347,11 +347,16 @@
     flex-direction: column;
     gap: var(--space-3);
     padding-block-start: var(--space-2);
+    padding-block-end: var(--space-2);
     border-block-start: 1px solid var(--border-subtle);
-    max-block-size: calc(100dvh - var(--nav-mobile-height) - 9.5rem - var(--safe-top) - var(--safe-bottom));
+    max-block-size: var(
+      --mobile-drawer-max-block-size,
+      calc(100dvh - var(--nav-mobile-height) - 9.5rem - var(--safe-top) - var(--safe-bottom))
+    );
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
+    scroll-padding-block-end: var(--space-2);
   }
 
   .mobileSecondaryRow {
@@ -378,7 +383,10 @@
     }
 
     .mobileControlsDrawer {
-      max-block-size: calc(100dvh - 7rem - var(--landscape-safe-top, 0px) - var(--safe-bottom));
+      max-block-size: var(
+        --mobile-drawer-max-block-size,
+        calc(100dvh - 7rem - var(--landscape-safe-top, 0px) - var(--safe-bottom))
+      );
     }
   }
 

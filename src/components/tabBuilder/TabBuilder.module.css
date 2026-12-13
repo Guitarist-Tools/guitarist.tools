@@ -2224,11 +2224,15 @@
   }
 
   .mobileDrawerBody {
-    max-block-size: min(62dvh, 27.5rem);
+    max-block-size: var(
+      --mobile-drawer-max-block-size,
+      calc(100dvh - var(--nav-mobile-height) - 13rem - var(--safe-top) - var(--safe-bottom))
+    );
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
-    padding-block-end: 0.15rem;
+    padding-block-end: var(--space-2);
+    scroll-padding-block-end: var(--space-2);
   }
 
   .mobilePanelStack {
@@ -2556,7 +2560,10 @@
     }
 
     .mobileDrawerBody {
-      max-block-size: calc(100dvh - 8rem - var(--landscape-safe-top, 0px) - var(--safe-bottom));
+      max-block-size: var(
+        --mobile-drawer-max-block-size,
+        calc(100dvh - 8rem - var(--landscape-safe-top, 0px) - var(--safe-bottom))
+      );
     }
 
     .mobileLandscapeCols {

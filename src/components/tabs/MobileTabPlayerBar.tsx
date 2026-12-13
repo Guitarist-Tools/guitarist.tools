@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useI18n } from '../../i18n/useI18n';
+import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import styles from './TabPlayer.module.css';
 
 export interface MobileTabPlayerBarProps {
@@ -36,9 +37,21 @@ export function MobileTabPlayerBar({
   const { t } = useI18n();
   const [controlsOpen, setControlsOpen] = useState(false);
   const drawerId = useId();
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const stickyHostRef = useRef<HTMLElement | null>(null);
   const speedBtnRef = useRef<HTMLButtonElement | null>(null);
   const controlsBtnRef = useRef<HTMLButtonElement | null>(null);
   const openedFromSpeedRef = useRef(false);
+
+  useViewportClearanceMaxHeight({
+    active: controlsOpen,
+    scrollContainerRef: drawerRef,
+    surfaceRef: wrapRef,
+    stickyHostRef,
+    gapPx: 20,
+    dependencyKey: matchStatusSlot ? 'match' : 'idle',
+  });
 
   const speedPct = Math.round(speedRatio * 100);
   const isSpeedModified = Math.abs(speedRatio - 1) > 0.005;
@@ -69,7 +82,14 @@ export function MobileTabPlayerBar({
   };
 
   return (
-    <div className={styles.mobileBarWrap} onKeyDown={controlsOpen ? handleKeyDown : undefined}>
+    <div
+      ref={(node) => {
+        wrapRef.current = node;
+        stickyHostRef.current = node?.closest<HTMLElement>('[data-tab-player-controls="true"]') ?? null;
+      }}
+      className={styles.mobileBarWrap}
+      onKeyDown={controlsOpen ? handleKeyDown : undefined}
+    >
       <div
         role="toolbar"
         aria-label={t('tabStrip.playerControlsAria')}
@@ -144,7 +164,7 @@ export function MobileTabPlayerBar({
       {matchStatusSlot}
 
       {controlsOpen && (
-        <div id={drawerId} className={styles.mobileControlsDrawer}>
+        <div ref={drawerRef} id={drawerId} className={styles.mobileControlsDrawer}>
           {children}
         </div>
       )}

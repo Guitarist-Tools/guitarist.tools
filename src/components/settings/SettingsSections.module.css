@@ -135,9 +135,12 @@
       position: absolute;
       inset-block-start: 100%;
       inset-inline: 0;
-      max-block-size: min(
-        70dvh,
-        calc(100dvh - 4.5rem - var(--safe-top) - var(--safe-bottom))
+      max-block-size: var(
+        --mobile-drawer-max-block-size,
+        min(
+          70dvh,
+          calc(100dvh - var(--nav-mobile-height) - 5.5rem - var(--safe-top) - var(--safe-bottom))
+        )
       );
       padding: var(--space-1);
       background: var(--surface-panel);
@@ -187,8 +190,11 @@
       position: absolute;
       inset-block-start: 100%;
       inset-inline: 0;
-      max-block-size: calc(
-        100dvh - 4.25rem - var(--safe-top) - var(--safe-bottom)
+      max-block-size: var(
+        --mobile-drawer-max-block-size,
+        calc(
+          100dvh - 4.25rem - var(--safe-top) - var(--safe-bottom)
+        )
       );
       padding: var(--space-1);
       background: var(--surface-panel);

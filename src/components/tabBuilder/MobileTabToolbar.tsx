@@ -2,6 +2,7 @@ import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import type { TranslationKey } from '../../i18n/locales/en';
 import { useI18n } from '../../i18n/useI18n';
 import { useStickyStuckState } from '../../utils/useStickyStuckState';
+import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import type { TabBuilderToolbarProps } from './TabBuilderToolbar';
 import {
   MobileTabEditPanel,
@@ -29,7 +30,17 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
   const tabsBaseId = useId();
   const speedSliderId = useId();
   const stickyHostRef = useRef<HTMLDivElement | null>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const drawerBodyRef = useRef<HTMLDivElement | null>(null);
   const isStuck = useStickyStuckState(stickyHostRef);
+
+  useViewportClearanceMaxHeight({
+    active: openTab !== null,
+    scrollContainerRef: drawerBodyRef,
+    surfaceRef,
+    stickyHostRef,
+    dependencyKey: `${openTab ?? ''}:${props.matchEnabled ? '1' : '0'}`,
+  });
   const tabRefs = useRef<Partial<Record<MobileDrawerTab, HTMLButtonElement | null>>>({});
   const speedBtnRef = useRef<HTMLButtonElement | null>(null);
   const controlsBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -83,6 +94,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
       className={`${styles.mobileToolbarHost} ${isStuck ? styles.mobileToolbarHostStuck : ''}`}
     >
       <div
+        ref={surfaceRef}
         className={styles.mobileToolbarSurface}
         onKeyDown={openTab !== null ? handleSurfaceKeyDown : undefined}
       >
@@ -198,6 +210,7 @@ export function MobileTabToolbar(props: TabBuilderToolbarProps) {
             </div>
 
             <div
+              ref={drawerBodyRef}
               id={`${tabsBaseId}-panel-${openTab}`}
               role="tabpanel"
               aria-labelledby={`${tabsBaseId}-tab-${openTab}`}

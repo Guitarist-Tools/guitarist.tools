@@ -360,6 +360,206 @@ test.describe('Mobile Portrait (390x844, iPhone Dynamic Island safe-top 59px)', 
 
     errors.assertClean();
   });
+
+  test('Portrait Tabs Edit/Playback/More drawers at scrollY=0 with GlobalRigBar keep bottom controls strictly above mobileBar and tappable', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initPreset(page, 'studio');
+    await seedFortyBarTabAndWorkout(page);
+    await page.addInitScript(() => {
+      const raw = window.localStorage.getItem('guitarist_tools_v2_data');
+      const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : { version: 2 };
+      parsed.globalRigEnabled = true;
+      window.localStorage.setItem('guitarist_tools_v2_data', JSON.stringify(parsed));
+    });
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, `#/tabs?tab=${TAB_ID}`);
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+
+    // Simulate iPhone 16 Pro safe-area insets (59px Dynamic Island + 34px Home Indicator)
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--android-safe-top', '59px');
+      document.documentElement.style.setProperty('--android-safe-bottom', '34px');
+    });
+
+    await expect(page.getByRole('region', { name: 'Active global rig' })).toBeVisible();
+
+    const toolbarHost = page.locator('[data-mobile-tab-toolbar="true"]');
+    await toolbarHost.getByRole('button', { name: /Controls/i }).click();
+
+    const tabPanel = toolbarHost.locator('[role="tabpanel"]');
+    await expect(tabPanel).toBeVisible();
+
+    const assertLastControlClearsBottomNav = async (label: string, targetSelector?: string) => {
+      const metrics = await page.evaluate(
+        ({ sel }) => {
+          const nav = document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]');
+          const panel = document.querySelector<HTMLElement>(
+            '[data-mobile-tab-toolbar="true"] [role="tabpanel"]',
+          );
+          const surface = panel?.closest<HTMLElement>('[data-mobile-tab-toolbar="true"] > div');
+          if (!nav || !panel || !surface) return null;
+          panel.scrollTop = panel.scrollHeight;
+          const target = sel
+            ? panel.querySelector<HTMLElement>(sel)
+            : Array.from(panel.querySelectorAll<HTMLElement>('button'))
+                .filter((btn) => btn.getBoundingClientRect().height > 0)
+                .at(-1) ?? null;
+          if (!target) return null;
+          const navRect = nav.getBoundingClientRect();
+          const panelRect = panel.getBoundingClientRect();
+          const surfaceRect = surface.getBoundingClientRect();
+          const targetRect = target.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            targetRect.left + targetRect.width / 2,
+            targetRect.top + targetRect.height / 2,
+          );
+          return {
+            navTop: navRect.top,
+            panelBottom: panelRect.bottom,
+            surfaceBottom: surfaceRect.bottom,
+            targetTop: targetRect.top,
+            targetBottom: targetRect.bottom,
+            hitInsideTarget: Boolean(hit && target.contains(hit)),
+            hitInsideNav: Boolean(hit && nav.contains(hit)),
+          };
+        },
+        { sel: targetSelector ?? null },
+      );
+
+      expect(metrics, `[${label}] measured clearance metrics`).not.toBeNull();
+      expect(metrics!.surfaceBottom, `[${label}] toolbar surface above bottom nav`).toBeLessThanOrEqual(
+        metrics!.navTop - 2,
+      );
+      expect(metrics!.panelBottom, `[${label}] drawer scroll box above bottom nav`).toBeLessThanOrEqual(
+        metrics!.navTop - 2,
+      );
+      expect(metrics!.targetBottom, `[${label}] bottom control above bottom nav`).toBeLessThanOrEqual(
+        metrics!.navTop - 2,
+      );
+      expect(metrics!.targetTop, `[${label}] bottom control inside visible panel`).toBeGreaterThanOrEqual(0);
+      expect(metrics!.hitInsideNav, `[${label}] bottom control not intercepted by mobileBar`).toBe(false);
+      expect(metrics!.hitInsideTarget, `[${label}] bottom control hit-testable`).toBe(true);
+    };
+
+    // Edit tab: scroll to bottom and verify DYNAMICS (> Accent) is unobstructed & clickable
+    await assertLastControlClearsBottomNav('Edit > Dynamics (> Accent)', 'button[aria-label="> Accent"]');
+    const accentBtn = tabPanel.getByRole('button', { name: '> Accent' });
+    await accentBtn.click();
+    await expect(accentBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Playback tab: scroll to bottom and verify last control clears bottom nav
+    await toolbarHost.getByRole('tab', { name: /Playback/i }).click();
+    await assertLastControlClearsBottomNav('Playback tab bottom control');
+
+    // More tab: scroll to bottom and verify last control clears bottom nav
+    await toolbarHost.getByRole('tab', { name: /More/i }).click();
+    await assertLastControlClearsBottomNav('More tab bottom control');
+
+    errors.assertClean();
+  });
+
+  test('Portrait Session TabPlayer & Settings mobile drawers at scrollY=0 with GlobalRigBar clear mobileBar', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initPreset(page, 'studio');
+    await seedFortyBarTabAndWorkout(page);
+    await page.addInitScript(() => {
+      const raw = window.localStorage.getItem('guitarist_tools_v2_data');
+      const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : { version: 2 };
+      parsed.globalRigEnabled = true;
+      window.localStorage.setItem('guitarist_tools_v2_data', JSON.stringify(parsed));
+    });
+    const errors = attachErrorWatchers(page);
+
+    // 1. Session TabPlayer Controls drawer at scrollY=0
+    await gotoAppRoute(page, `#/session/${WORKOUT_ID}`);
+    await page.locator('[data-tab-scroll-viewport="true"]').waitFor({ state: 'visible' });
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--android-safe-top', '59px');
+      document.documentElement.style.setProperty('--android-safe-bottom', '34px');
+    });
+
+    const playerHost = page.locator('[data-tab-player-controls="true"]');
+    await playerHost.getByRole('button', { name: /Controls/i }).click();
+    const playerMetrics = await page.evaluate(() => {
+      const nav = document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]');
+      const expandedBtn = document.querySelector<HTMLElement>(
+        '[data-tab-player-controls="true"] button[aria-expanded="true"][aria-controls]',
+      );
+      const drawerId = expandedBtn?.getAttribute('aria-controls');
+      const drawer = drawerId ? document.getElementById(drawerId) : null;
+      if (!nav || !drawer) return null;
+      drawer.scrollTop = drawer.scrollHeight;
+      const controls = Array.from(drawer.querySelectorAll<HTMLElement>('button, input, select')).filter(
+        (el) => el.getBoundingClientRect().height > 0,
+      );
+      const last = controls[controls.length - 1];
+      if (!last) return null;
+      const navRect = nav.getBoundingClientRect();
+      const drawerRect = drawer.getBoundingClientRect();
+      const lastRect = last.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        lastRect.left + lastRect.width / 2,
+        lastRect.top + lastRect.height / 2,
+      );
+      return {
+        navTop: navRect.top,
+        drawerBottom: drawerRect.bottom,
+        lastBottom: lastRect.bottom,
+        hitInsideNav: Boolean(hit && nav.contains(hit)),
+        hitInsideLast: Boolean(hit && last.contains(hit)),
+      };
+    });
+    expect(playerMetrics).not.toBeNull();
+    expect(playerMetrics!.drawerBottom).toBeLessThanOrEqual(playerMetrics!.navTop - 2);
+    expect(playerMetrics!.lastBottom).toBeLessThanOrEqual(playerMetrics!.navTop - 2);
+    expect(playerMetrics!.hitInsideNav).toBe(false);
+    expect(playerMetrics!.hitInsideLast).toBe(true);
+
+    // 2. Settings mobile section dropdown at scrollY=0
+    await gotoAppRoute(page, '#/settings');
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--android-safe-top', '59px');
+      document.documentElement.style.setProperty('--android-safe-bottom', '34px');
+    });
+    const settingsTrigger = page.locator('button[aria-controls="settings-index"]');
+    await expect(settingsTrigger).toBeVisible();
+    await settingsTrigger.click();
+    const settingsMetrics = await page.evaluate(() => {
+      const nav = document.querySelector<HTMLElement>('nav[data-mobile-nav="true"]');
+      const list = document.getElementById('settings-index');
+      if (!nav || !list) return null;
+      list.scrollTop = list.scrollHeight;
+      const buttons = list.querySelectorAll<HTMLButtonElement>('button');
+      const last = buttons[buttons.length - 1];
+      if (!last) return null;
+      const navRect = nav.getBoundingClientRect();
+      const listRect = list.getBoundingClientRect();
+      const lastRect = last.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        lastRect.left + lastRect.width / 2,
+        lastRect.top + lastRect.height / 2,
+      );
+      return {
+        navTop: navRect.top,
+        listBottom: listRect.bottom,
+        lastBottom: lastRect.bottom,
+        hitInsideNav: Boolean(hit && nav.contains(hit)),
+        hitInsideLast: Boolean(hit && last.contains(hit)),
+      };
+    });
+    expect(settingsMetrics).not.toBeNull();
+    expect(settingsMetrics!.listBottom).toBeLessThanOrEqual(settingsMetrics!.navTop - 2);
+    expect(settingsMetrics!.lastBottom).toBeLessThanOrEqual(settingsMetrics!.navTop - 2);
+    expect(settingsMetrics!.hitInsideNav).toBe(false);
+    expect(settingsMetrics!.hitInsideLast).toBe(true);
+
+    errors.assertClean();
+  });
 });
 
 test.describe('Mobile Landscape (844x390, hasTouch)', () => {
@@ -436,6 +636,58 @@ test.describe('Mobile Landscape (844x390, hasTouch)', () => {
     );
 
     await assertAxeClean(page, 'Landscape Session TabPlayer (manuscript)');
+    errors.assertClean();
+  });
+
+  test('Landscape Tabs Edit drawer at scrollY=0 with GlobalRigBar keeps Dynamics controls inside safe viewport', async ({
+    page,
+  }) => {
+    await stubExternalNetwork(page);
+    await initPreset(page, 'studio');
+    await seedFortyBarTabAndWorkout(page);
+    await page.addInitScript(() => {
+      const raw = window.localStorage.getItem('guitarist_tools_v2_data');
+      const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : { version: 2 };
+      parsed.globalRigEnabled = true;
+      window.localStorage.setItem('guitarist_tools_v2_data', JSON.stringify(parsed));
+    });
+    const errors = attachErrorWatchers(page);
+
+    await gotoAppRoute(page, `#/tabs?tab=${TAB_ID}`);
+    await page.locator('[data-bar-staff="true"]').first().waitFor({ state: 'visible' });
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--android-safe-top', '20px');
+      document.documentElement.style.setProperty('--android-safe-bottom', '21px');
+    });
+
+    const toolbarHost = page.locator('[data-mobile-tab-toolbar="true"]');
+    await toolbarHost.getByRole('button', { name: /Controls/i }).click();
+    const tabPanel = toolbarHost.locator('[role="tabpanel"]');
+    await expect(tabPanel).toBeVisible();
+
+    const landscapeMetrics = await page.evaluate(() => {
+      const panel = document.querySelector<HTMLElement>(
+        '[data-mobile-tab-toolbar="true"] [role="tabpanel"]',
+      );
+      if (!panel) return null;
+      panel.scrollTop = panel.scrollHeight;
+      const accent = panel.querySelector<HTMLElement>('button[aria-label="> Accent"]');
+      if (!accent) return null;
+      const rect = accent.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2,
+      );
+      return {
+        accentBottom: rect.bottom,
+        safeLimit: window.innerHeight - 21,
+        hitInsideAccent: Boolean(hit && accent.contains(hit)),
+      };
+    });
+    expect(landscapeMetrics).not.toBeNull();
+    expect(landscapeMetrics!.accentBottom).toBeLessThanOrEqual(landscapeMetrics!.safeLimit);
+    expect(landscapeMetrics!.hitInsideAccent).toBe(true);
+
     errors.assertClean();
   });
 });

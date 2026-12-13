@@ -79,7 +79,7 @@ test('Builder offers Advanced studies, keeps independent timing and can unlink a
   await expect(block.getByText('Linked', { exact: true })).toHaveCount(0);
   await expect(block.getByLabel('min')).toHaveValue('2');
   await page.getByRole('button', { name: /^Run / }).click();
-  await expect(page.getByLabel('Tempo · 1/4')).toHaveValue('94');
+  await expect(page.getByLabel('Tempo (BPM) · 1/4')).toHaveValue('94');
   await expect(page.getByRole('checkbox', { name: 'Harmonic Heatmap' })).not.toBeChecked();
   await expect(page.locator('main')).not.toContainText('CAGED');
   await assertLayoutAndControlGeometry(page, 'Workout Heatmap');

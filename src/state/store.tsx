@@ -67,6 +67,7 @@ import { MASTERY_STAGES } from '../data/stages';
 import { isTauriRuntime } from '../audio/nativeRhythmBridge';
 import { getRuntimeCapabilities } from '../audio/runtimeCapabilities';
 import { readDesktopDocument, writeDesktopDocument } from './desktopStorage';
+import { registerPracticeDiskFlusher } from './practiceFlush';
 import { SYNC_RELOAD_EVENT, subscribeSyncDataUpdated } from '../sync/syncEvents';
 import {
   applyExerciseRevision,
@@ -355,12 +356,12 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
     };
   }, [cancelScheduledAutosave, onDisk]);
 
-  const saveSnapshot = useCallback(() => {
-    if (!desktopReady) return;
+  const saveSnapshot = useCallback((): Promise<void> => {
+    if (!desktopReady) return Promise.resolve();
     const snapshot = latestDataRef.current;
     const serialized = savePracticeData(snapshot);
     if (!isTauriRuntime()) {
-      void onDisk(async () => {
+      return onDisk(async () => {
         const startGen = resetGenerationRef.current;
         const latest = latestDataRef.current;
         const previous = persistedStudies.current;
@@ -374,8 +375,9 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       }).catch((error) => {
         console.warn('[PracticeProvider] Failed to persist studies:', error);
       });
-    } else if (diskReadable.current) {
-      void onDisk(async () => {
+    }
+    if (diskReadable.current) {
+      return onDisk(async () => {
         const latest = latestDataRef.current;
         // The desktop storage layer splits the combined payload into two portable files.
         const json = latest.studies !== persistedStudies.current
@@ -385,7 +387,15 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         persistedStudies.current = latest.studies ?? [];
       }).catch((err) => console.warn('[PracticeProvider] Failed to write practice.json:', err));
     }
+    return Promise.resolve();
   }, [desktopReady, onDisk]);
+
+  useEffect(() => {
+    return registerPracticeDiskFlusher(async () => {
+      cancelScheduledAutosave();
+      await saveSnapshot();
+    });
+  }, [cancelScheduledAutosave, saveSnapshot]);
 
   useEffect(() => {
     if (suppressNextDiskWriteRef.current) {

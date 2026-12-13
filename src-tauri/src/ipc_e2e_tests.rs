@@ -20,6 +20,8 @@ use crate::portable;
 use crate::storage::{DesktopStorage, DesktopStorageInfo};
 use crate::tracks::TracksEngineManager;
 use crate::ui_scale;
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+use crate::updater::{self, DesktopUpdaterState};
 use crate::{
     get_audio_status, get_desktop_storage_info, get_jam_engine_status, list_audio_devices,
     open_release_url, read_desktop_document, read_dropped_file, reveal_desktop_data_dir,
@@ -67,6 +69,7 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
         .manage(Arc::new(TracksEngineManager::new()))
         .manage(Arc::new(JamEngineManager::new()))
         .manage(Arc::new(DroppedFilesAllowlist::new()))
+        .manage(Arc::new(DesktopUpdaterState::default()))
         .invoke_handler(tauri::generate_handler![
             list_audio_devices,
             stop_audio_engine,
@@ -90,6 +93,9 @@ fn build_test_app(temp: &TempTestDir) -> (App<MockRuntime>, WebviewWindow<MockRu
             set_desktop_data_dir,
             ui_scale::get_ui_scale_prefs,
             ui_scale::set_ui_scale_prefs,
+            updater::get_desktop_update_capability,
+            updater::check_desktop_update,
+            updater::install_desktop_update,
             open_release_url,
             reveal_desktop_data_dir,
             stop_tracks_engine,
@@ -633,4 +639,33 @@ fn rig_user_presets_ipc_crud_persists_inside_sandboxed_app_data_dir() {
     let after_delete = invoke_ipc(&webview, "rig_list_user_presets", json!({}))
         .expect("rig_list_user_presets after delete");
     assert_eq!(after_delete.as_array().map(Vec::len), Some(0));
+}
+
+#[test]
+fn desktop_updater_ipc_reports_capability_and_falls_back_in_debug_and_portable_builds() {
+    let temp = TempTestDir::new("updater-ipc");
+    let (_app, webview) = build_test_app(&temp);
+
+    // Under `cargo test` (debug assertions enabled), in-app updates gracefully report unavailable.
+    let cap = invoke_ipc(&webview, "get_desktop_update_capability", json!({}))
+        .expect("get_desktop_update_capability should succeed");
+    assert_eq!(cap["canAutoUpdate"], json!(false));
+    assert!(cap["unavailableReason"].is_string());
+
+    let check = invoke_ipc(&webview, "check_desktop_update", json!({}))
+        .expect("check_desktop_update should return graceful non-auto-update info");
+    assert_eq!(check["canAutoUpdate"], json!(false));
+    assert_eq!(check["updateAvailable"], json!(false));
+    assert!(check["currentVersion"].is_string());
+
+    // Attempting install_desktop_update in debug/portable build rejects cleanly instead of crashing
+    let install_err = invoke_ipc(
+        &webview,
+        "install_desktop_update",
+        json!({ "onProgress": "__CHANNEL__:999" }),
+    );
+    assert!(
+        install_err.is_err(),
+        "install_desktop_update must reject cleanly when auto-update is ineligible"
+    );
 }

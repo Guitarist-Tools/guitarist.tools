@@ -8,6 +8,25 @@ export interface TauriInvocationRecord {
   readonly args: Record<string, unknown> | undefined;
 }
 
+export interface DesktopUpdaterMockConfig {
+  readonly canAutoUpdate?: boolean;
+  readonly unavailableReason?: string | null;
+  readonly updateAvailable?: boolean;
+  readonly currentVersion?: string;
+  readonly version?: string | null;
+  readonly date?: string | null;
+  readonly body?: string | null;
+  readonly failCheck?: boolean;
+  readonly failInstall?: string | null;
+  readonly failRelaunch?: string | null;
+  readonly chunkDelayMs?: number;
+  readonly totalBytes?: number | null;
+}
+
+export interface DesktopHarnessOptions {
+  readonly updater?: DesktopUpdaterMockConfig;
+}
+
 interface MockSongStem {
   readonly id: string;
   readonly label: string;
@@ -109,7 +128,10 @@ function createMockBeatMap() {
  * Installs a faithful Tauri v2 Desktop IPC runtime (`window.__TAURI_INTERNALS__`) and local
  * Tracks Engine HTTP API mock so Playwright can test every Desktop-only UI surface and IPC contract.
  */
-export async function installDesktopHarness(page: Page): Promise<void> {
+export async function installDesktopHarness(
+  page: Page,
+  options: DesktopHarnessOptions = {},
+): Promise<void> {
   const wavCache = new Map<string, Buffer>();
   const getStemWav = (stemId: string): Buffer => {
     const existing = wavCache.get(stemId);
@@ -333,7 +355,8 @@ export async function installDesktopHarness(page: Page): Promise<void> {
     });
   });
 
-  await page.addInitScript((tracksApiUrl: string) => {
+  await page.addInitScript(
+    ({ tracksApiUrl, initialUpdater }: { tracksApiUrl: string; initialUpdater: DesktopUpdaterMockConfig }) => {
     const DOC_STORAGE_KEY = '__gt_e2e_tauri_docs_v1';
     const loadDocs = (): Record<string, string> => {
       try {
@@ -365,6 +388,33 @@ export async function installDesktopHarness(page: Page): Promise<void> {
     let rhythmMetronomePlaying = false;
 
     let serverRunning = false;
+    let updaterConfig: {
+      canAutoUpdate: boolean;
+      unavailableReason: string | null;
+      updateAvailable: boolean;
+      currentVersion: string;
+      version: string | null;
+      date: string | null;
+      body: string | null;
+      failCheck: boolean;
+      failInstall: string | null;
+      failRelaunch: string | null;
+      chunkDelayMs: number;
+      totalBytes: number | null;
+    } = {
+      canAutoUpdate: initialUpdater.canAutoUpdate ?? true,
+      unavailableReason: initialUpdater.unavailableReason ?? null,
+      updateAvailable: initialUpdater.updateAvailable ?? false,
+      currentVersion: initialUpdater.currentVersion ?? '2.24.0',
+      version: initialUpdater.version ?? null,
+      date: initialUpdater.date ?? null,
+      body: initialUpdater.body ?? null,
+      failCheck: initialUpdater.failCheck ?? false,
+      failInstall: initialUpdater.failInstall ?? null,
+      failRelaunch: initialUpdater.failRelaunch ?? null,
+      chunkDelayMs: initialUpdater.chunkDelayMs ?? 35,
+      totalBytes: initialUpdater.totalBytes === undefined ? 40_000_000 : initialUpdater.totalBytes,
+    };
     const mcp: { enabled: boolean; running: boolean; url: string; token: string | null; error: string | null } = {
       enabled: false,
       running: false,
@@ -555,6 +605,86 @@ export async function installDesktopHarness(page: Page): Promise<void> {
         }
         case 'reveal_desktop_data_dir':
         case 'open_release_url':
+          return null;
+
+        case 'get_desktop_update_capability':
+          return {
+            canAutoUpdate: updaterConfig.canAutoUpdate,
+            unavailableReason: updaterConfig.unavailableReason,
+          };
+
+        case 'check_desktop_update':
+          if (updaterConfig.failCheck) {
+            throw new Error('Failed to fetch updater manifest (404 Not Found)');
+          }
+          return {
+            canAutoUpdate: updaterConfig.canAutoUpdate,
+            unavailableReason: updaterConfig.unavailableReason,
+            updateAvailable: updaterConfig.canAutoUpdate && updaterConfig.updateAvailable,
+            currentVersion: updaterConfig.currentVersion,
+            version: updaterConfig.canAutoUpdate && updaterConfig.updateAvailable ? updaterConfig.version : null,
+            date: updaterConfig.date,
+            body: updaterConfig.body,
+          };
+
+        case 'install_desktop_update': {
+          if (!updaterConfig.canAutoUpdate) {
+            throw new Error('In-app updates are not supported for this installation package.');
+          }
+          const rawChannel = args?.onProgress;
+          let channelId: number | null = null;
+          if (typeof rawChannel === 'string' && rawChannel.startsWith('__CHANNEL__:')) {
+            channelId = Number(rawChannel.slice('__CHANNEL__:'.length));
+          } else if (rawChannel && typeof rawChannel === 'object' && 'id' in rawChannel) {
+            channelId = Number((rawChannel as { id: unknown }).id);
+          }
+          const sendChannel = (index: number, payload: unknown) => {
+            if (channelId === null) return;
+            callbacks.get(channelId)?.({ index, message: payload });
+          };
+          const endChannel = (index: number) => {
+            if (channelId === null) return;
+            callbacks.get(channelId)?.({ index, end: true });
+          };
+          const wait = (ms: number) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+
+          const total = updaterConfig.totalBytes;
+          const nominalTotal = total ?? 20_000_000;
+          const delay = updaterConfig.chunkDelayMs;
+          let idx = 0;
+          sendChannel(idx++, { event: 'started', contentLength: total });
+          await wait(delay);
+          const firstChunk = Math.round(nominalTotal * 0.45);
+          sendChannel(idx++, {
+            event: 'progress',
+            chunkLength: firstChunk,
+            downloadedBytes: firstChunk,
+            contentLength: total,
+          });
+          await wait(delay);
+          if (updaterConfig.failInstall) {
+            endChannel(idx);
+            throw new Error(updaterConfig.failInstall);
+          }
+          sendChannel(idx++, {
+            event: 'progress',
+            chunkLength: nominalTotal - firstChunk,
+            downloadedBytes: nominalTotal,
+            contentLength: total,
+          });
+          await wait(delay);
+          sendChannel(idx++, { event: 'finished', downloadedBytes: nominalTotal });
+          endChannel(idx);
+          return {
+            version: updaterConfig.version ?? '99.0.0',
+            requiresRestart: true,
+          };
+        }
+
+        case 'relaunch_desktop_app':
+          if (updaterConfig.failRelaunch) {
+            throw new Error(updaterConfig.failRelaunch);
+          }
           return null;
 
         case 'list_audio_devices':
@@ -795,6 +925,9 @@ export async function installDesktopHarness(page: Page): Promise<void> {
         });
         return id;
       },
+      unregisterCallback: (id: number) => {
+        callbacks.delete(id);
+      },
       convertFileSrc: (filePath: string) => filePath,
     };
     win.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
@@ -806,8 +939,26 @@ export async function installDesktopHarness(page: Page): Promise<void> {
       calls,
       emit: emitEvent,
       getDocs: loadDocs,
+      setUpdaterConfig: (patch: DesktopUpdaterMockConfig) => {
+        updaterConfig = { ...updaterConfig, ...patch };
+      },
     };
-  }, MOCK_TRACKS_API_URL);
+  },
+  { tracksApiUrl: MOCK_TRACKS_API_URL, initialUpdater: options.updater ?? {} },
+  );
+}
+
+/** Updates the desktop harness mock updater configuration at runtime inside a test. */
+export async function setDesktopUpdaterMock(
+  page: Page,
+  patch: DesktopUpdaterMockConfig,
+): Promise<void> {
+  await page.evaluate((nextPatch) => {
+    const bridge = (window as unknown as {
+      __GT_TEST_TAURI__?: { setUpdaterConfig?: (cfg: DesktopUpdaterMockConfig) => void };
+    }).__GT_TEST_TAURI__;
+    bridge?.setUpdaterConfig?.(nextPatch);
+  }, patch);
 }
 
 /** Returns all Tauri IPC commands invoked during the current page lifecycle. */

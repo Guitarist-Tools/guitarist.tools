@@ -94,6 +94,20 @@ pub fn should_enable_portable(base_dir: &Path, env_override: Option<&str>) -> bo
     base_dir.join(PORTABLE_MARKER_FILE).is_file()
 }
 
+/// Returns `true` when the running executable sits beside a `portable.txt` marker file
+/// (or has `GUITARIST_TOOLS_PORTABLE` explicitly enabled), even if the data directory was read-only.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub fn has_portable_marker_beside_exe() -> bool {
+    let Ok(exe_path) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(base_dir) = resolve_portable_base_dir(&exe_path) else {
+        return false;
+    };
+    let env_override = std::env::var(PORTABLE_ENV_VAR).ok();
+    should_enable_portable(&base_dir, env_override.as_deref())
+}
+
 fn parse_env_bool(raw: &str) -> Option<bool> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "1" | "true" | "yes" | "on" => Some(true),

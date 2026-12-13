@@ -165,7 +165,7 @@ test('MCP creates a study from scratch and keeps a running workout on its origin
   await page.reload();
   await expect(heading).toHaveText('Five');
   await expect(page.getByText('3+2', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Tempo · 1/4')).toHaveValue('99');
+  await expect(page.getByLabel('Tempo (BPM) · 1/4')).toHaveValue('99');
 });
 
 test('a playing study keeps its title and musical material until playback ends', async ({ page }) => {

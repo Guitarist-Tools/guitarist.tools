@@ -263,6 +263,37 @@ jobs:
             echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
           fi
 
+      - name: Configure Tauri updater signing
+        id: updater_signing
+        shell: bash
+        env:
+          RAW_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$RAW_TAURI_SIGNING_PRIVATE_KEY" ]; then
+            KEY_EOF="TAURI_KEY_$(node -e "console.log(require('crypto').randomBytes(12).toString('hex'))")"
+            {
+              echo "TAURI_SIGNING_PRIVATE_KEY<<${KEY_EOF}"
+              printf '%s\n' "$RAW_TAURI_SIGNING_PRIVATE_KEY"
+              echo "${KEY_EOF}"
+            } >> "$GITHUB_ENV"
+            if [ -n "$RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ]; then
+              PW_EOF="TAURI_PW_$(node -e "console.log(require('crypto').randomBytes(12).toString('hex'))")"
+              {
+                echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD<<${PW_EOF}"
+                printf '%s\n' "$RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+                echo "${PW_EOF}"
+              } >> "$GITHUB_ENV"
+            fi
+            echo "extra_args=" >> "$GITHUB_OUTPUT"
+            echo "Tauri updater signing key detected; will sign updater bundles for post-matrix manifest generation."
+          else
+            mkdir -p src-tauri/target
+            printf '{"bundle":{"createUpdaterArtifacts":false}}\n' > src-tauri/target/tauri-no-updater.conf.json
+            echo "extra_args=--config src-tauri/target/tauri-no-updater.conf.json" >> "$GITHUB_OUTPUT"
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY secret is not configured; building installers without in-app updater signatures."
+          fi
+
       - name: Build Tauri bundle & upload to draft GitHub Release
         uses: tauri-apps/tauri-action@v0
         env:
@@ -274,7 +305,8 @@ jobs:
           tagName: ${{ needs.resolve-release.outputs.tag }}
           releaseDraft: ${{ needs.prepare-draft.outputs.is_draft == 'true' }}
           prerelease: ${{ needs.resolve-release.outputs.is_prerelease == 'true' }}
-          args: ${{ matrix.args }}
+          includeUpdaterJson: false
+          args: ${{ format('{0} {1}', matrix.args, steps.updater_signing.outputs.extra_args) }}
 
       - name: Verify macOS app bundle signature
         if: matrix.os == 'macos'
@@ -342,6 +374,22 @@ jobs:
     needs: [resolve-release, verify-ci, prepare-draft, build-desktop]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build & upload atomic Tauri updater manifest (latest.json)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.prepare-draft.outputs.release_id }}
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+        run: node scripts/build-updater-manifest.mjs
+
       - name: Promote draft release to published
         uses: actions/github-script@v7
         env:

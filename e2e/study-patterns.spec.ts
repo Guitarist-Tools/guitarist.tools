@@ -27,7 +27,7 @@ test('the 17-step accent moves through eight bars of 4/4 and returns to one', as
   await expect(grid(page).locator('[data-slot][data-accent=true]')).toHaveCount(1);
   await assertLayoutAndControlGeometry(page, djentCycle);
 
-  await page.getByLabel('Tempo · 1/4').fill('240');
+  await page.getByLabel('Tempo (BPM) · 1/4').fill('240');
   await button(page, 'Play').click();
   for (const bar of [0, 1, 7, 0]) {
     await expect(score.nth(bar)).toHaveAttribute('aria-current', 'true', { timeout: 12000 });
@@ -64,7 +64,7 @@ test('five against three accents each third quintuplet step and transposes after
   expect(await accents.evaluateAll(nodes => nodes.map(node => Number(node.getAttribute('data-slot')))))
     .toEqual([0, 3, 6, 9, 12]);
   await assertLayoutAndControlGeometry(page, wholeTone, { maxSelectHeightPx: 50 });
-  await page.getByLabel('Tempo · 1/4').fill('120');
+  await page.getByLabel('Tempo (BPM) · 1/4').fill('120');
   await button(page, 'Play').click();
   await expect(page.getByText('Listen', { exact: true })).toBeVisible();
   await expect(page.getByText('Play it back', { exact: true })).toBeVisible();

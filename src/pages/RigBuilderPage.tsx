@@ -472,7 +472,7 @@ export default function RigBuilderPage() {
     setGlobalRigEnabled(next);
     if (next && activeSavedRig?.id) {
       void import('../audio/liveSongRigController').then((m) =>
-        m.activateGlobalLiveRig(activeSavedRig.id, data.pedalboard),
+        m.activateGlobalLiveRig(activeSavedRig.id, data.pedalboard, { retryIfError: true }),
       );
     } else if (!next) {
       void import('../audio/liveSongRigController').then((m) => m.bypassGlobalLiveRig());

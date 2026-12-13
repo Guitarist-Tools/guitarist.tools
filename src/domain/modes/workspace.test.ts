@@ -126,6 +126,48 @@ describe('workspace mode specs & Park-on-Switch state', () => {
     expect(scrubbedWorkouts?.guitar?.activeTodayWorkoutId).toBeUndefined();
   });
 
+  it('falls back both activeRigId and pedalboard when a parked workspace rig was deleted externally', () => {
+    const initial = createInitialPracticeData();
+    const customRigId = 'rig-deleted-externally';
+    const customBoard = {
+      ...initial.pedalboard,
+      nam: { ...initial.pedalboard.nam, inputDb: 9.5 },
+    };
+    const inBass = switchInstrumentWorkspace(
+      {
+        ...initial,
+        activeRigId: customRigId,
+        pedalboard: customBoard,
+        savedRigs: [
+          {
+            id: customRigId,
+            name: 'Temporary Custom Rig',
+            tagline: '',
+            isFactory: false,
+            voicing: 'guitar',
+            board: customBoard,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          ...initial.savedRigs,
+        ],
+      },
+      'bass',
+    );
+    // Simulate external deletion of the parked guitar rig without scrubbing parkedWorkspaces
+    const afterExternalDelete = {
+      ...inBass,
+      savedRigs: inBass.savedRigs.filter((r) => r.id !== customRigId),
+    };
+
+    const backToGuitar = switchInstrumentWorkspace(afterExternalDelete, 'guitar');
+    const fallbackRig = afterExternalDelete.savedRigs.find(
+      (r) => (r.voicing ?? r.board.voicing ?? 'guitar') === 'guitar',
+    )!;
+    expect(backToGuitar.activeRigId).toBe(fallbackRig.id);
+    expect(backToGuitar.pedalboard).toEqual(fallbackRig.board);
+    expect(backToGuitar.pedalboard.nam.inputDb).not.toBe(9.5);
+  });
+
   it('applies fretCountOverride, restores lastExerciseTab, and drops dangling parked activeTodayWorkoutId', () => {
     const initial = createInitialPracticeData();
     const withOverride = applyFretCountOverride(initial, 24);

@@ -15,6 +15,7 @@ import { playBendPreview, playChordStrum, playPluck, playPulseClick } from './ex
 import {
   applyDictionaryToI18nNodes,
   captureEnglishI18nSnapshot,
+  initHeaderMenu,
   restoreEnglishI18nSnapshot,
   syncThemeToggleUi,
 } from './landingChrome';
@@ -416,6 +417,7 @@ function initBassPage(): void {
   });
 }
 
+initHeaderMenu();
 initThemeAndLocale();
 if (document.body.dataset.exercisePage === 'guitar') {
   initGuitarPage();

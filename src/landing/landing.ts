@@ -20,6 +20,8 @@ import { initJamShowcase, initMobileAmpPreview } from './landingJamShowcase';
 import {
   applyDictionaryToI18nNodes,
   captureEnglishI18nSnapshot,
+  initHeaderMenu,
+  initScrollFadeHints,
   restoreEnglishI18nSnapshot,
   syncThemeToggleUi,
 } from './landingChrome';
@@ -207,10 +209,16 @@ function initShowcaseTabs(): void {
       }
     }
 
-    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    tab.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+      ...({ container: 'nearest' } as ScrollIntoViewOptions),
+    });
     window.dispatchEvent(new Event('resize'));
     syncActiveShowcaseHeader();
   };
+
+  initScrollFadeHints(document.querySelector<HTMLElement>('.showcase-tabs'));
 
   for (const tab of tabs) {
     tab.addEventListener('click', () => activateTab(tab));
@@ -303,6 +311,7 @@ function initYouTubeFacade(): void {
 }
 
 // Mount interactive app mocks BEFORE language switcher so English snapshots cover mock labels too
+initHeaderMenu();
 initAppMocks();
 initJamShowcase();
 initMobileAmpPreview();

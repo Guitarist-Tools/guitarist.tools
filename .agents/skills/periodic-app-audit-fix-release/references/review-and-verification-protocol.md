@@ -14,7 +14,7 @@ Every fixed `AUD-*` finding must include automated tests proportional to the fai
    - Required for every UI, UX, visual design, layout, responsive/mobile, accessibility, routing, modal, or end-to-end rendering defect.
    - Must verify:
      - Clean render with zero uncaught console errors or page errors (`attachErrorWatchers`).
-     - Concrete visual/geometric invariants (visibility, bounding-box non-overlap, single-line controls, `scrollWidth <= clientWidth`, theme tokens/contrast, axe-core WCAG AA checks where applicable).
+     - Concrete visual/geometric invariants (visibility, bounding-box non-overlap, single-line controls, `scrollWidth <= clientWidth`, theme tokens/contrast, axe-core WCAG AA checks where applicable, and for mobile drawers/bottom controls: scrolling to the bottom at `scrollY = 0` with `GlobalRigBar`/headers visible and asserting `lastControlRect.bottom <= mobileNavRect.top` plus `elementFromPoint` hits the control rather than `nav[data-mobile-nav="true"]`).
      - Interactive state transitions across affected platforms:
        - **Web Desktop:** `1280x820`, Dark and Light modes.
        - **Web / Native Mobile Portrait:** `393x852`, `hasTouch: true` (plus `userAgent: 'iPhone'` + `installDesktopHarness` when testing Mobile Tauri surfaces).
@@ -56,7 +56,7 @@ Before pushing any atomic commit to the audit PR branch (or merging into `main`)
 - **Precondition:** Build the latest bundle (`npm run build`) and serve it on `http://127.0.0.1:5181` via `npx vite preview --port 5181 --strictPort --host 127.0.0.1` (`/` serves `index.html` landing page; `/app.html#/<route>` serves the app).
 - **Procedure:**
   1. Navigate to every route and state touched by the commit.
-  2. Exercise the exact user flows in **Desktop** (`1280x820`) and **Mobile** (`393x852` portrait, and `852x393` landscape when relevant, with touch / `pointer: coarse` device emulation enabled — not viewport-resize alone) across **Dark** and **Light** modes, scrolling through every below-the-fold interactive section and verifying native controls (`<input type="range">`, `<select>`, switches, sheets).
+  2. Exercise the exact user flows in **Desktop** (`1280x820`) and **Mobile** (`393x852` portrait, and `852x393` landscape when relevant, with touch / `pointer: coarse` device emulation enabled — not viewport-resize alone) across **Dark** and **Light** modes, scrolling through every below-the-fold interactive section, expanding every mobile drawer/dropdown at `scrollY = 0` (including with `GlobalRigBar` visible), scrolling to the last control inside it to confirm nothing is trapped under `nav[data-mobile-nav="true"]`, and verifying native controls (`<input type="range">`, `<select>`, switches, sheets).
   3. Verify the fix holds under realistic interaction (rapid toggling, keyboard navigation, resize/orientation change, reload persistence, error/empty states).
   4. Report `VERDICT: APPROVE` or `VERDICT: REQUEST_CHANGES` with concrete observed defects, console errors, or layout glitches.
   5. Verify the browser subagent's claims against host facts before accepting `APPROVE`.

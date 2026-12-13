@@ -38,3 +38,9 @@ Do not leave formatting drift or Clippy warnings behind. CI runs `cargo fmt --ch
 
 - If touching `src/` or `scripts/`: run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build`.
 - If touching `src-tauri/tracks-engine/`: run `pytest -q` in `src-tauri/tracks-engine`.
+
+## Mobile Fixed-Nav & Scroll Clearance
+
+- On portrait mobile (`<= 900px`), `AppShell` renders a fixed bottom navigation bar (`nav[data-mobile-nav="true"]`, `z-index: var(--z-nav)`). Any in-flow `position: sticky` or anchored scrollable drawer/dropdown painted below `--z-nav` **MUST NEVER** rely solely on a static `dvh`/`rem` `max-block-size` (especially with `overscroll-behavior: contain`), because headers, `GlobalRigBar`, and `UpdateBanner` shift the drawer downward at `scrollY = 0` and trap bottom controls underneath the fixed menu.
+- Always include `var(--nav-mobile-height)` and `var(--safe-bottom)` in the CSS fallback **and** constrain the open scroll container dynamically with `useViewportClearanceMaxHeight` (`src/utils/useViewportClearanceMaxHeight.ts`) so its bottom edge stays strictly above `nav[data-mobile-nav="true"]` (and `--safe-bottom` in phone landscape) at every scroll position.
+- Whenever adding or modifying a mobile drawer, sheet, or bottom-edge control, verify in Playwright on mobile portrait (`393x852`, `hasTouch: true`, with `GlobalRigBar` / page header present at `scrollY = 0`) that scrolling to the bottom leaves the last interactive control fully above `nav[data-mobile-nav="true"]` and hit-testable via `document.elementFromPoint`.

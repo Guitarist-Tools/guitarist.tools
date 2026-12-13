@@ -171,6 +171,12 @@ describe('Mobile Tab Player & Tab Builder sticky transport controls', () => {
     expect(mobileHostBlock).toContain('position: sticky;');
     expect(mobileHostBlock).toContain('var(--safe-top)');
 
+    // Drawer reserves --nav-mobile-height & --safe-bottom and binds dynamic clearance var
+    const builderDrawerBlock = tabBuilderCss.match(/\.mobileDrawerBody\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(builderDrawerBlock).toMatch(/var\(\s*--mobile-drawer-max-block-size/);
+    expect(builderDrawerBlock).toContain('var(--nav-mobile-height)');
+    expect(builderDrawerBlock).toContain('var(--safe-bottom)');
+
     // Landscape media block must NOT revert .mobileToolbarHost back to position: relative or static
     const landscapeSection = tabBuilderCss.slice(
       tabBuilderCss.lastIndexOf('@media (orientation: landscape)'),

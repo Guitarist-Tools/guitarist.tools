@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom';
 import { useLocation } from 'react-router-dom';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useI18n } from '../../i18n/useI18n';
+import { useViewportClearanceMaxHeight } from '../../utils/useViewportClearanceMaxHeight';
 import {
   computeActiveSettingsSection,
   createScrollspyScheduler,
@@ -58,7 +59,15 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
   }
   const nav = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const groups = useRef<HTMLDivElement>(null);
+
+  useViewportClearanceMaxHeight({
+    active: menuOpen,
+    scrollContainerRef: list,
+    stickyHostRef: nav,
+    gapPx: 12,
+  });
 
   function positionSection(
     id: SectionId,
@@ -209,7 +218,7 @@ export function SettingsSections(content: Record<SectionId, ReactNode>) {
             {menuOpen ? 'expand_less' : 'expand_more'}
           </span>
         </button>
-        <div id="settings-index" className={styles.list}>
+        <div ref={list} id="settings-index" className={styles.list}>
           {sections.map((id) => (
             <button
               type="button"

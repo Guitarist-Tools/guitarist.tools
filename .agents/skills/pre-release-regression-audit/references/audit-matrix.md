@@ -18,7 +18,7 @@
 ## Seven Regression Pillars
 
 ### 1. User Experience (UX)
-- Every primary workflow completes without dead ends, hidden buttons, or overlapping panels (especially docked Video Recorder & side rails).
+- Every primary workflow completes without dead ends, hidden buttons, or overlapping panels (especially docked Video Recorder, side rails, and mobile sticky drawers/dropdowns above `nav[data-mobile-nav="true"]` when `GlobalRigBar` and page headers are visible at `scrollY = 0`).
 - Dirty-state navigation guards prompt cleanly before discarding unsaved edits.
 - Settings & preferences persist cleanly across reloads (`localStorage` + Desktop `practice.json`).
 - All **11 locales** (`en`, `bg`, `de`, `es`, `fr`, `hi`, `ja`, `ko`, `pt`, `ru`, `zh`) have 100% key parity (`i18n.test.ts`), no clipped/wrapped dropdowns, and clean mobile layouts.
@@ -35,7 +35,7 @@
 - All CSS `var(--...)` references resolve to real tokens in `src/styles/tokens/` or local component declarations (zero silent fallbacks to unstyled squares or inherited dark-on-dark ink).
 - Primary buttons use `--btn-primary-bg` / `--btn-primary-text` / `--btn-primary-hover` consistently across both themes.
 - Header dividers, card radii, monospace tabular readouts (`mono-tabular`), and spacing remain consistent across pages.
-- Zero horizontal scroll (`document.documentElement.scrollWidth <= window.innerWidth`) and minimal layout shift (CLS) on state changes.
+- Zero horizontal scroll (`document.documentElement.scrollWidth <= window.innerWidth`), minimal layout shift (CLS) on state changes, and zero bottom controls occluded behind `nav[data-mobile-nav="true"]` (scroll every open mobile drawer/panel to its end and verify the last interactive control sits strictly above the fixed bottom nav and responds to hit-testing).
 
 ### 4. Functional & Audio Correctness
 - **Desktop vs. Web capture parity:** Every live audio input feature uses native Rust `cpal` (`CoreAudioEngine`, `PlayAlongAudioCapture`, or `NativeLiveRig`) on Desktop and `getUserMedia` fallback on Web.

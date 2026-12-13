@@ -997,14 +997,14 @@ fn detect_linux_audio_env() -> LinuxAudioEnv {
 /// Enumerates live OS audio devices via `cpal` (or `AVAudioSession` on iOS) and returns a clean,
 /// deduplicated catalog prioritizing connected USB amp modelers and audio interfaces.
 pub fn enumerate_audio_devices() -> AudioDeviceCatalog {
+    use cpal::traits::HostTrait;
+
     #[cfg(target_os = "ios")]
     if let Some(ios_catalog) = crate::mobile_audio::enumerate_ios_audio_ports()
         && (!ios_catalog.inputs.is_empty() || !ios_catalog.outputs.is_empty())
     {
         return ios_catalog;
     }
-
-    use cpal::traits::HostTrait;
 
     let host = cpal::default_host();
     let default_in_key = host

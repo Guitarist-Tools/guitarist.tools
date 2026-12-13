@@ -30,6 +30,7 @@ export interface SongMarkersPanelProps {
   readonly markers: readonly NumberedSongMarker[];
   readonly sections: readonly SongSavedSection[];
   readonly markersLocked: boolean;
+  readonly showMarkerMilliseconds?: boolean;
   readonly duration: number;
   readonly effectiveBeats: readonly EffectiveBeat[];
   readonly loopEnabled: boolean;
@@ -73,6 +74,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
   markers,
   sections,
   markersLocked,
+  showMarkerMilliseconds = false,
   duration,
   effectiveBeats,
   loopEnabled,
@@ -114,6 +116,8 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
     : new Intl.NumberFormat(locale, { style: 'unit', unit: 'second' }).format(0.5);
   const markerName = (marker: NumberedSongMarker) =>
     formatNumberedMarkerLabel(marker, t('markers.marker'));
+  const formatMarkerTime = (timeSec: number) =>
+    formatTrackTime(timeSec, { showMilliseconds: showMarkerMilliseconds });
   const canPickSection = markers.length >= 2;
   const effectiveRangeDuration =
     duration > 0 ? duration : Math.max(0, ...markers.map((m) => m.time));
@@ -243,18 +247,18 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
                     type="button"
                     className={styles.markerJumpBtn}
                     disabled={disabled}
-                    title={`${t('markers.jump', { name })} (${formatTrackTime(marker.time)})${marker.number <= 9 ? ` · ${marker.number}` : ''}`}
+                    title={`${t('markers.jump', { name })} (${formatMarkerTime(marker.time)})${marker.number <= 9 ? ` · ${marker.number}` : ''}`}
                     onClick={() => onJumpToMarker(marker.id)}
                   >
                     <span className={`${styles.markerBadge} ${styles[`color_${marker.color}`]}`}>
                       {marker.number}
                     </span>
-                    <span className={styles.markerName}>
-                      {marker.label.trim() || formatTrackTime(marker.time)}
+                    <span className={`${styles.markerName}${marker.label.trim() ? '' : ' mono-tabular'}`}>
+                      {marker.label.trim() || formatMarkerTime(marker.time)}
                     </span>
                     {marker.label.trim() && (
                       <span className={`${styles.markerTime} mono-tabular`}>
-                        {formatTrackTime(marker.time)}
+                        {formatMarkerTime(marker.time)}
                       </span>
                     )}
                   </button>
@@ -591,7 +595,7 @@ export const SongMarkersPanel = memo(function SongMarkersPanel({
               const tooltipParts = [
                 title,
                 markerSpan ? `${t('markers.list')} ${markerSpan}` : null,
-                range ? `${formatTrackTime(range.startTime)}–${formatTrackTime(range.endTime)}` : null,
+                range ? `${formatMarkerTime(range.startTime)}–${formatMarkerTime(range.endTime)}` : null,
                 barText,
                 t('markers.chain'),
               ].filter(Boolean);

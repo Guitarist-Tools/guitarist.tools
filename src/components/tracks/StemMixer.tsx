@@ -254,6 +254,7 @@ export function StemMixer({
 
   const snapToBars = trackPrefs.snapToBars;
   const countInBars = trackPrefs.countInEnabled ? 1 : 0;
+  const showMarkerMilliseconds = !isPhone;
   const [isRecorderOpen, setIsRecorderOpen] = useState(false);
   const [resolvedSection, setResolvedSection] = useState<ResolvedSongSection | null>(null);
   const sectionAppliedSourceRef = useRef<'none' | 'fallback' | 'tab'>('none');
@@ -2197,6 +2198,7 @@ export function StemMixer({
       onCommitLoopRange={handleCommitLoopRange}
       markers={numberedMarkers}
       markersLocked={songPracticeMap.markersLocked}
+      showMarkerMilliseconds={showMarkerMilliseconds}
       onMarkerJump={handleJumpToMarker}
       onMarkerMove={handleMoveMarker}
       onMarkerNudge={handleNudgeMarker}
@@ -2385,6 +2387,7 @@ export function StemMixer({
             markers={numberedMarkers}
             sections={songPracticeMap.sections}
             markersLocked={songPracticeMap.markersLocked}
+            showMarkerMilliseconds={showMarkerMilliseconds}
             duration={effectiveTimelineDuration}
             effectiveBeats={beatState.effectiveBeats}
             loopEnabled={loopEnabled}
@@ -2626,6 +2629,7 @@ export function StemMixer({
           markers={numberedMarkers}
           sections={songPracticeMap.sections}
           markersLocked={songPracticeMap.markersLocked}
+          showMarkerMilliseconds={showMarkerMilliseconds}
           duration={effectiveTimelineDuration}
           effectiveBeats={beatState.effectiveBeats}
           loopEnabled={loopEnabled}

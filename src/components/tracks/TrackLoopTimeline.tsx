@@ -77,6 +77,7 @@ export interface TrackLoopTimelineProps {
   readonly onCommitLoopRange: (range: TrackLoopRange) => void;
   readonly markers?: readonly NumberedSongMarker[];
   readonly markersLocked?: boolean;
+  readonly showMarkerMilliseconds?: boolean;
   readonly onMarkerJump?: (markerId: string) => void;
   readonly onMarkerMove?: (markerId: string, nextTimeSec: number) => void;
   readonly onMarkerNudge?: (markerId: string, deltaBars: number) => void;
@@ -139,6 +140,7 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
   onCommitLoopRange,
   markers = [],
   markersLocked = false,
+  showMarkerMilliseconds = false,
   onMarkerJump,
   onMarkerMove,
   onMarkerNudge,
@@ -881,6 +883,9 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                 const leftPct = Math.max(0, Math.min(100, (displayTime / duration) * 100));
                 const flipLeft = leftPct > 86;
                 const fullLabel = formatNumberedMarkerLabel(marker);
+                const formattedTime = formatTrackTime(displayTime, {
+                  showMilliseconds: showMarkerMilliseconds,
+                });
                 return (
                   <div
                     key={marker.id}
@@ -892,8 +897,8 @@ export const TrackLoopTimeline = memo(function TrackLoopTimeline({
                       type="button"
                       className={`${styles.markerPin} ${flipLeft ? styles.markerPinFlipLeft : ''}`}
                       disabled={disabled}
-                      aria-label={`${fullLabel} at ${formatTrackTime(displayTime)}`}
-                      title={`${fullLabel} (${formatTrackTime(displayTime)}) — Click to jump${markersLocked ? ' · Locked' : ' · Drag or Arrow keys to move'}`}
+                      aria-label={`${fullLabel} at ${formattedTime}`}
+                      title={`${fullLabel} (${formattedTime}) — Click to jump${markersLocked ? ' · Locked' : ' · Drag or Arrow keys to move'}`}
                       onClick={(event) => {
                         event.stopPropagation();
                         // Handle synthetic keyboard/screen-reader clicks (pointer clicks already handled on pointerup)

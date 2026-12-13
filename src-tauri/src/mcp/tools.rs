@@ -280,12 +280,16 @@ fn composition_definition(exercise: bool) -> Value {
             "type": "object",
             "description": "For a new material supply a title and kind. Rhythm needs steps. Harmony accepts sequenceId from list_materials with an optional duration fraction per chord. Melody needs mode and values. Use tabSource to import a tab. For edits supply only changed fields.",
             "properties": {
-                "title": {"type": "string"}, "kind": {"enum": ["rhythm", "harmony", "melody", "scale", "tab"]},
+                "title": {"type": "string"}, "kind": {"enum": ["rhythm", "harmony", "melody", "scale", "tab", "metronome"]},
                 "steps": rhythm, "sequenceId": {"type": "string"},
                 "durations": {"type": "array", "items": {"type": "array"}},
                 "mode": {"enum": ["notes", "degrees", "intervals", "generate"]},
                 "values": {"type": "array", "items": {"type": "integer"}},
                 "settings": {"type": "object", "description": "Scale Explorer settings from a scale material."},
+                "note": {"type": "string", "description": "Metronome subdivision, e.g. beat, quarter, eighth, eighth-triplet."},
+                "accent": {"description": "Metronome accents: group, bar, none, or an interval from 1 to 6."},
+                "sound": {"enum": ["woodblock", "synth", "cowbell"]},
+                "overrides": {"type": "object", "description": "Pulse states by meter and tick (96 ticks per whole note)."},
                 "bars": {"type": "array", "description": "Full tab bars from read_material or read_exercise."}
             }
         });
@@ -304,6 +308,7 @@ fn composition_definition(exercise: bool) -> Value {
             "harmony": {"type": ["object","null"], "description": "Use sequenceId from list_materials and optional durations as whole-note fractions."},
             "melody": {"type": ["object","null"], "description": "Supply mode (notes, degrees, intervals, generate) and integer values."},
             "scale": {"type": ["object","null"], "description": "Provide Scale Explorer settings."},
+            "metronome": {"type": ["object","null"], "description": "Use {} for meter beats and group accents, or set note, accent, sound and overrides."},
             "tab": {"type": ["object","null"], "description": "Use tabSource when importing. To vary a tab provide the full changed bars array."},
             "tones": {"type": "array", "description": "Chord degrees, e.g. [3,7]."},
             "strings": {"type": "array", "description": "String numbers starting at 1."},
@@ -387,7 +392,7 @@ fn composition_tools() -> Vec<Tool> {
             });
             if list == "list_exercises" {
                 fields["materials"] = json!({
-                    "type": "array", "maxItems": 5,
+                    "type": "array", "maxItems": 6,
                     "description": "Pin one revision per material kind. Supply IDs and revisions from list_materials.",
                     "items": {
                         "type": "object", "additionalProperties": false,

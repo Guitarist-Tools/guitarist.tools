@@ -6,9 +6,21 @@ import {
   type PhraseStep,
 } from '../domain/displacementPlayback';
 import type { MetronomeSound } from '../domain/types';
+import type { Meter, MetronomeMaterial } from '../domain/studyTypes';
+import { STUDIO_TICKS_PER_QUARTER } from '../domain/studioMetronome';
 import { getSharedAudioContext, unlockAudioContextSynchronously } from './audioContext';
 import { triggerCallGuitarChug } from './callResponseSynth';
 import { triggerMetronomeClick } from './clickSynth';
+import { playTrainerPulses, trainerPulses } from './trainerPulse';
+
+const ticksPerStep = STUDIO_TICKS_PER_QUARTER / 4;
+
+export function displacementMeter(phrase: DisplacementSettings): number | Meter {
+  if (phrase.meter === '4/4') return 4;
+  return { beats: Number.parseInt(phrase.meter), unit: 8, groups: phrase.grouping.split('+').map(Number) };
+}
+
+export type DisplacementFrame = PhraseStep & { bar?: number; metronomeTick?: number };
 
 export function startDisplacementPlayer(
   phrase: DisplacementSettings,
@@ -16,7 +28,9 @@ export function startDisplacementPlayer(
   sound: MetronomeSound,
   click: boolean,
   score: DisplacementScore,
-  onFrame: (step: PhraseStep) => void,
+  onFrame: (step: DisplacementFrame) => void,
+  pattern?: MetronomeMaterial,
+  playBacking = true,
 ) {
   const ctx = getSharedAudioContext();
   unlockAudioContextSynchronously(ctx);
@@ -24,14 +38,20 @@ export function startDisplacementPlayer(
   const pulse = ctx.createGain();
   pulse.gain.value = click ? 1 : 0;
   pulse.connect(bus);
+  const backing = ctx.createGain();
+  backing.gain.value = playBacking ? 1 : 0;
+  backing.connect(bus);
   bus.connect(ctx.destination);
 
   const clock = createPhraseClock(phrase, bpm);
+  const meter = displacementMeter(phrase);
   const grader = new PhraseGrader(phrase, clock, score);
   const origin = ctx.currentTime + 0.08 + clock.barMs / 1000;
   const elapsed = () => (ctx.currentTime - origin - (ctx.outputLatency || 0)) * 1000;
   let scheduleIndex = -clock.bar;
   let visibleIndex: number | undefined;
+  let visibleBar = -1, visibleTick: number | undefined;
+  let pulses: ReturnType<typeof trainerPulses> = [];
 
   // The timer only fills the lookahead. Compute every onset from an absolute Web Audio
   // timestamp so phrase boundaries never drift or wait for React to repaint.
@@ -41,20 +61,41 @@ export function startDisplacementPlayer(
     scheduleIndex = Math.max(scheduleIndex, Math.ceil(position / clock.stepMs));
     while (scheduleIndex * clock.stepMs < position + 180) {
       const when = origin + scheduleIndex * clock.stepMs / 1000;
-      const step = clock.stepAt(scheduleIndex++);
-      if (step.click) {
+      const index = scheduleIndex++;
+      const step = clock.stepAt(index);
+      if (pattern && index >= 0) {
+        playTrainerPulses(ctx, pulse, pattern, meter, when, 4 * clock.stepMs / 1000,
+          index % clock.bar * ticksPerStep, ticksPerStep, Math.floor(index / clock.bar), .29);
+      } else if (step.click) {
         const accent = step.click === 2;
         const countIn = step.phase === 'count';
-        triggerMetronomeClick(ctx, countIn ? bus : pulse, when, accent ? 0.5 : 0.29, sound, accent, true);
+        triggerMetronomeClick(ctx, countIn ? bus : pulse, when, accent ? 0.5 : 0.29, pattern?.sound ?? sound, accent, true);
       }
-      if (step.chug) triggerCallGuitarChug(ctx, bus, when, step.chug === 2);
+      if (step.chug) triggerCallGuitarChug(ctx, backing, when, step.chug === 2);
     }
 
     const ms = elapsed();
     const current = Math.max(-clock.bar, Math.floor(ms / clock.stepMs));
-    if (grader.advance(ms) || visibleIndex !== current) {
+    // The score still advances by sixteenths. The Studio grid can contain
+    // dotted notes and triplets between those slots.
+    let metronomeTick;
+    if (pattern && current >= 0) {
+      const bar = Math.floor(current / clock.bar);
+      if (visibleBar !== bar) {
+        visibleBar = bar;
+        pulses = trainerPulses(pattern, meter, bar);
+      }
+      const tick = (ms / clock.stepMs - bar * clock.bar) * ticksPerStep;
+      for (const pulse of pulses) {
+        if (pulse.tick > tick) break;
+        metronomeTick = pulse.tick;
+      }
+    }
+    if (grader.advance(ms) || visibleIndex !== current || visibleTick !== metronomeTick) {
       visibleIndex = current;
-      onFrame(clock.stepAt(current));
+      visibleTick = metronomeTick;
+      const frame = clock.stepAt(current);
+      onFrame(pattern ? { ...frame, bar: Math.max(0, visibleBar), metronomeTick } : frame);
     }
   }
 
@@ -64,12 +105,16 @@ export function startDisplacementPlayer(
     setClick(enabled: boolean) {
       pulse.gain.value = enabled ? 1 : 0;
     },
+    setBacking(enabled: boolean) {
+      backing.gain.value = enabled ? 1 : 0;
+    },
     onset(atPerfMs: number, guitar: boolean) {
       grader.onset(elapsed() + atPerfMs - performance.now(), guitar);
     },
     stop() {
       window.clearInterval(timer);
       pulse.disconnect();
+      backing.disconnect();
       bus.disconnect();
       grader.advance(elapsed(), true);
     },

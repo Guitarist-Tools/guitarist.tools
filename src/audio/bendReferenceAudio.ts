@@ -7,12 +7,13 @@ import { synthesizeGuitarPluckBuffer } from './pedalboardGraph';
  * - Regular bend: plucks base fret, holds briefly, then smoothly bends to exact target pitch.
  * - Unison bend: plucks both anchor string and lower string, bending the lower string into exact unison.
  */
-export async function playBendReference(prompt: BendPrompt): Promise<void> {
+export async function playBendReference(prompt: BendPrompt, signal?: AbortSignal): Promise<void> {
   const ctx = getSharedAudioContext();
   if (ctx.state === 'suspended') {
     await ctx.resume();
   }
 
+  if (signal?.aborted) return;
   const now = ctx.currentTime + 0.02;
   const ratio = Math.pow(2, prompt.targetCents / 1200);
 
@@ -38,6 +39,7 @@ export async function playBendReference(prompt: BendPrompt): Promise<void> {
   bendSrc.connect(bendGain);
   bendGain.connect(toneLp);
   toneLp.connect(ctx.destination);
+  signal?.addEventListener('abort', () => toneLp.disconnect(), { once: true });
   bendSrc.start(now);
   bendSrc.stop(now + 1.58);
 

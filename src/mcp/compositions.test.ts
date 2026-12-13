@@ -48,7 +48,7 @@ describe('MCP study composition', () => {
   it('starts with a title alone, validates an inline rhythm and copies an independent material', async () => {
     const { run, read } = harness();
     const blank = await run<{ definition: Study }>('validate_exercise', { definition: { title: 'Blank' } });
-    expect(blank.definition).toMatchObject({ title: 'Blank', meters: [{ beats: 4, unit: 4 }], beat: [1, 4] });
+    expect(blank.definition).toMatchObject({ title: 'Blank', click: false, countIn: 0, views: [], meters: [{ beats: 4, unit: 4 }], beat: [1, 4] });
     expect(read().studies ?? []).toHaveLength(0);
     const definition = {
       title: 'Seven', meters: [{ beats: 7, unit: 8, groups: [3,2,2] }],
@@ -65,6 +65,45 @@ describe('MCP study composition', () => {
     expect(copy.id).not.toBe(rhythm.id);
     expect(await run('read_material', { id: rhythm.id })).toEqual(rhythm);
     expect(await run('read_material', { id: copy.id })).toMatchObject({ title: 'Alternate' });
+  });
+
+  it('pins a metronome alone, restores it from backup and detaches without leaving a click', async () => {
+    const { run, read } = harness();
+    const pulse = await run<Material>('create_material', {
+      requestId: 'pattern', definition: { kind: 'metronome', title: 'Triplets', note: 'eighth-triplet', sound: 'synth' },
+    });
+    const saved = await run('create_exercise', {
+      requestId: 'with-click', definition: { title: 'Time' }, materials: [{ id: pulse.id, revision: pulse.revision }],
+    });
+    expect(saved).toMatchObject({ metronome: pulse, click: true, views: [] });
+    const restored = parseBackup(serializeBackup(read()), createInitialPracticeData());
+    if (!restored.ok) throw new Error(restored.error);
+    expect(JSON.stringify(restored.data.studies)).toContain('eighth-triplet');
+    const empty = await run('edit_exercise', {
+      id: saved.id, expectedRevision: saved.revision, definition: { metronome: null },
+    });
+    expect(empty.click).toBe(false);
+    expect(empty.metronome).toBeUndefined();
+  });
+
+  it('updates automatic displays on attach and detach without restoring deliberately hidden views', async () => {
+    const { run } = harness();
+    const rhythm = { steps: [{ action: 'play', duration: [1, 4] }] };
+    let current = await run('create_exercise', { requestId: 'modules', definition: { title: 'Modules', rhythm } });
+    async function edit(definition: Record<string, unknown>) {
+      current = await run('edit_exercise', { id: current.id, expectedRevision: current.revision, definition });
+      return current.views;
+    }
+    expect(current.views).toEqual(['grid']);
+    expect(await edit({ rhythm: null })).toEqual([]);
+    expect(await edit({ scale: { settings: {} } })).toEqual(['fretboard']);
+    expect(await edit({ rhythm, melody: { mode: 'degrees', values: [1] } })).toEqual(['fretboard', 'grid']);
+    expect(await edit({ scale: null })).toEqual(['fretboard', 'grid']);
+    expect(await edit({ melody: null })).toEqual(['grid']);
+    expect(await edit({ views: [] })).toEqual([]);
+    expect(await edit({ title: 'Renamed' })).toEqual([]);
+    expect(await edit({ metronome: {} })).toEqual([]);
+    expect(await edit({ rhythm: { steps: [{ action: 'rest', duration: [1, 8] }] } })).toEqual([]);
   });
 
   it('accepts a catalog icon, clears it on request and rejects arbitrary text', async () => {
@@ -146,6 +185,20 @@ describe('MCP study composition', () => {
       tracks: [{ id: 'lead', name: 'Lead', role: 'lead', rawAscii: '', bpm: 100, tuning, bars }],
     }] });
     const tabSource = { tabId: 'tabs:piece:lead', startBar: 2, endBar: 18 };
+    const withClick = await run<{ definition: Study }>('validate_exercise', { tabSource, definition: { metronome: {} } });
+    expect(withClick.definition).toMatchObject({ title: 'Piece', views: ['tab'], metronome: { note: 'beat' }, click: true });
+    const pinned = await run<Material>('create_material', { requestId: 'tab-module', tabSource });
+    const fromPin = await run('create_exercise', {
+      requestId: 'from-pin', materials: [{ id: pinned.id, revision: pinned.revision }],
+      definition: { metronome: {}, rhythm: { steps: [{ action: 'play', duration: [1, 4] }] } },
+    });
+    expect(fromPin).toMatchObject({ title: 'Piece', views: ['grid', 'tab'], tab: pinned, click: true });
+    const removed = await run('edit_exercise', {
+      id: fromPin.id, expectedRevision: fromPin.revision, definition: { tab: null },
+    });
+    expect(removed.views).toEqual(['grid']);
+    const reattached = await run('edit_exercise', { id: removed.id, expectedRevision: removed.revision, tabSource });
+    expect(reattached).toMatchObject({ title: 'Piece', views: ['grid', 'tab'], click: true });
     const excerpt = await run<{ nextOffset: number }>('read_tab_excerpt', { ...tabSource, limit: 16 });
     expect(excerpt.nextOffset).toBe(16);
     expect(await run('read_tab_excerpt', { ...tabSource, offset: 16 })).toMatchObject({ nextOffset: null, bars: [{ position: 18 }] });

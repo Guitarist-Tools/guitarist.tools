@@ -1,0 +1,91 @@
+import { expect, test, type Page } from '@playwright/test';
+import { assertLayoutAndControlGeometry, gotoAppRoute, stubExternalNetwork } from './helpers';
+
+test.beforeEach(async ({ page }) => {
+  await stubExternalNetwork(page);
+  await page.addInitScript(() => {
+    const key = 'guitarist_tools_v2_data';
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify({ version: 2, workspaceMode: { instrument: 'guitar', profile: 'advanced' } }));
+    }
+  });
+});
+
+function controls(page: Page) {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const pulses = page.getByRole('group', { name: 'Pulse pattern' });
+  const combo = (name: string) => page.getByRole('combobox', { name, exact: true });
+  return { button, field, pulses, combo };
+}
+
+test('save a metronome by itself, open its compact grid and pause a single transport', async ({ page }) => {
+  await gotoAppRoute(page, '#/exercises');
+  const { button, field, pulses, combo } = controls(page);
+  await button('New exercise').click();
+  await field('Exercise title').fill('Offbeat practice');
+  await button('Add module').click();
+  await button('Metronome').click();
+  await combo('Metronome sound').selectOption('cowbell');
+  await combo('Note value').selectOption('eighth');
+  await combo('Accent pattern').selectOption('bar');
+  await pulses.first().locator('[data-tick="0"]').click();
+  await expect(pulses.last().locator('[data-tick="0"]')).toHaveAttribute('data-state', 'off');
+  await button('Save').first().click();
+  await expect(button('Offbeat practice')).toBeVisible();
+  await page.reload();
+  await button('Offbeat practice').click();
+  await expect(pulses).toHaveAttribute('data-compact', 'true');
+  await expect(pulses.getByRole('button')).toHaveCount(8);
+  await expect(pulses.locator('[data-tick="0"]')).toHaveAttribute('data-state', 'off');
+  await button('Metronome').click();
+  await expect(combo('Metronome sound')).toHaveValue('cowbell');
+  await expect(combo('Note value')).toHaveValue('eighth');
+  await expect(combo('Accent pattern')).toHaveValue('bar');
+  const secondBeat = pulses.locator('[data-tick="24"]');
+  await secondBeat.click();
+  await expect(secondBeat).toHaveAttribute('data-state', 'accent');
+  await combo('Accent pattern').selectOption('none');
+  await expect(secondBeat).toHaveAttribute('data-state', 'normal');
+  await expect(pulses.locator('[data-tick="0"]')).toHaveAttribute('data-state', 'off');
+  await expect(button('Remove · Practice metronome')).toHaveCount(0);
+  await button('Increase tempo by 5 BPM').click();
+  await expect(field('Tempo (BPM) · 1/4')).toHaveValue('85');
+  await field('Tempo (BPM) · 1/4').fill('160');
+  await button('Play').click();
+  await expect(pulses.locator('[aria-current="step"]')).toHaveCount(1);
+  await expect(page.getByText('Repetitions · 2', { exact: true })).toBeVisible();
+  await button('Pause').click();
+  const history = () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('guitarist_tools_v2_data')!).practiceActivities);
+  await expect.poll(history).toHaveLength(1);
+  const [take] = await history();
+  await button('Play').click();
+  await expect(page.getByText('Repetitions · 3', { exact: true })).toBeVisible();
+  await button('Stop').click();
+  await expect(pulses.locator('[aria-current="step"]')).toHaveCount(0);
+  await expect.poll(history).toMatchObject([{ id: take.id, metrics: { completedCycles: 2, bpm: 160 } }]);
+});
+
+test('practice accessory follows 9/8 displacement without changing its saved settings', async ({ page }) => {
+  await gotoAppRoute(page, '#/exercises?tab=study-guitar-displacement');
+  const { button, field, pulses, combo } = controls(page);
+  await expect(pulses).toHaveCount(0);
+  await button('Practice metronome').click();
+  await expect(pulses.getByRole('button')).toHaveCount(9);
+  await expect(pulses.locator('[data-state="accent"]')).toHaveCount(4);
+  await combo('Note value').selectOption('sixteenth');
+  await expect(pulses.getByRole('button')).toHaveCount(18);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await assertLayoutAndControlGeometry(page, 'Exercise metronome', { maxSelectHeightPx: 50 });
+  await field('Click').uncheck();
+  await expect(field('Play backing')).toBeChecked();
+  await field('Play backing').uncheck();
+  await field('Click').check();
+  await button('Practice metronome').click();
+  await expect(pulses).toHaveAttribute('data-compact', 'true');
+  await expect(field('Play backing')).not.toBeChecked();
+  await page.reload();
+  await expect(button('Practice metronome')).toBeVisible();
+  await expect(pulses).toHaveCount(0);
+});

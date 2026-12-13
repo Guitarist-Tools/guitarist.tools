@@ -1,0 +1,60 @@
+import { useMemo, useState } from 'react';
+import type { Meter, MetronomeMaterial, Study } from '../../domain/studyTypes';
+import { studyPulses } from '../../domain/studyTimeline';
+import { meterKey, studyTickStride, withStudyAccent, withStudyPulseState, writtenMeters } from '../../domain/studyMetronome';
+import { useI18n } from '../../i18n/useI18n';
+import { PulseControls } from '../metronome/StudioPulseEditor';
+import deck from '../metronome/MetronomeDeck.module.css';
+
+interface Props {
+  value: MetronomeMaterial;
+  meter: Meter;
+  study?: Study;
+  onChange: (next: MetronomeMaterial) => void;
+  elapsedTicks?: number;
+  elapsedGroups?: number;
+  activeTick?: number;
+  disabled?: boolean;
+  expanded?: boolean;
+}
+
+const sounds = { woodblock: 'metronome.wood', synth: 'metronome.click', cowbell: 'metronome.bell' } as const;
+
+export function StudyMetronome({ value, meter, study, elapsedTicks, elapsedGroups, activeTick, expanded, onChange, disabled }: Props) {
+  const { t } = useI18n();
+  const tickStride = useMemo(() => studyTickStride(study, meter), [study, meter]);
+  const pulses = useMemo(() => studyPulses(value, meter, elapsedTicks, elapsedGroups, tickStride),
+    [value, meter, elapsedTicks, elapsedGroups, tickStride]);
+  return <div className={deck.studioDeck}>
+    <PulseControls pulses={pulses} activeTick={activeTick} compact={!expanded} disabled={disabled} followMeter
+      accent={value.accent} onAccent={accent => onChange(withStudyAccent(value, meter, accent, study))}
+      note={value.note} onNote={note => onChange({ ...value, note, overrides: {} })}
+      onPulse={(tick, state) => onChange(withStudyPulseState(value, meter, tick, state, study))}
+      settings={<label>
+        {t('metronome.sound')}
+        <select value={value.sound} disabled={disabled} onChange={event => {
+          const sound = event.target.value;
+          if (sound === 'woodblock' || sound === 'synth' || sound === 'cowbell') onChange({ ...value, sound });
+        }}>
+          {Object.entries(sounds).map(([key, label]) => <option key={key} value={key}>{t(label)}</option>)}
+        </select>
+      </label>} />
+  </div>;
+}
+
+/** Editing a pulse never changes the score's time signature. */
+export function StudyMetronomeEditor({ study, value, onChange }: Pick<Props, 'value' | 'onChange'> & { study: Study }) {
+  const { t } = useI18n();
+  const [key, setKey] = useState('');
+  const meters = useMemo(() => writtenMeters(study), [study]);
+  const meter = (meters.get(key) ?? meters.values().next().value)?.[0];
+  if (!meter) return null;
+  return <>
+    {meters.size > 1 && <label>{t('metronome.meter')}
+      <select value={meterKey(meter)} onChange={event => setKey(event.target.value)}>
+        {[...meters.keys()].map(signature => <option key={signature}>{signature}</option>)}
+      </select>
+    </label>}
+    <StudyMetronome study={study} value={value} meter={meter} onChange={onChange} expanded />
+  </>;
+}

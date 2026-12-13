@@ -19,6 +19,7 @@
   .section { justify-content: space-between; }
   .section h1 { font-size: var(--text-xl); }
   .section h2 { font-size: var(--text-lg); }
+  .section h2:focus:not(:focus-visible) { outline: none; }
   .note, .stack label { font-size: var(--text-sm); color: var(--text-secondary); }
   .stack label {
     display: flex;

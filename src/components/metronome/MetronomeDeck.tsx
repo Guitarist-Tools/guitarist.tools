@@ -3,6 +3,8 @@ import type { MetronomeSound, Subdivision } from '../../domain/types';
 import { MetronomeEngine, type MetronomeTickInfo } from '../../audio/metronome';
 import {
   METRONOME_BPM_RANGE,
+  normalizeStudioPattern,
+  subdivisionForStudioNote,
   studioNotesPerBeat,
   studioPulses,
   studioTempoNote,
@@ -68,15 +70,53 @@ interface DeckProps {
   onSoundChange: (sound: MetronomeSound) => void;
   onBeatsPerBarChange?: (beats: number) => void;
   onLogBpm?: (bpm: number, sub: Subdivision) => void;
+  logBpmDisabled?: boolean;
+  logBpmDisabledReason?: string;
   personalBestBpm?: number | null;
   graduationBpm?: number;
   enableSpaceShortcut?: boolean;
+  onBeforeStart?: () => void;
 }
 
 export type MetronomeDeckProps = DeckProps & (
   | { studioPattern: StudioMetronomePattern; onStudioPatternChange: (pattern: StudioMetronomePattern) => void }
   | { studioPattern?: undefined; onStudioPatternChange?: undefined }
 );
+
+/** Keep the existing warm-up deck and tempo log. Pulse edits are temporary. */
+export function CagedMetronomeDeck(props: DeckProps) {
+  const { t } = useI18n();
+  const [pattern, setPattern] = useState<StudioMetronomePattern>();
+  const [sound, setSound] = useState<MetronomeSound>();
+  const subdivision = pattern && subdivisionForStudioNote(pattern.note);
+  const custom = pattern ? {
+    studioPattern: pattern, onStudioPatternChange: setPattern,
+    soundType: sound ?? props.soundType, onSoundChange: setSound,
+    // Existing log records only support quarter, eighth, triplet and sixteenth.
+    subdivision: subdivision ?? props.subdivision,
+    onLogBpm: props.onLogBpm,
+    logBpmDisabled: !subdivision,
+    logBpmDisabledReason: !subdivision
+      ? `${t('metronome.quarter')}, ${t('metronome.eighth')}, ${t('metronome.triplet')}, ${t('metronome.sixteenth')}`
+      : undefined,
+  } : {};
+  return <div className={styles.disclosureStack}>
+    <div className={styles.disclosureActions}>
+      <Button size="sm" icon="tune" variant="ghost" aria-pressed={!!pattern}
+        onClick={() => {
+          if (pattern) {
+            setPattern(undefined);
+            setSound(undefined);
+          } else {
+            setPattern(normalizeStudioPattern(undefined, props.beatsPerBar, props.subdivision));
+          }
+        }}>
+        {t('metronome.pulsePattern')}
+      </Button>
+    </div>
+    <MetronomeDeck {...props} {...custom} />
+  </div>;
+}
 
 /** Precision studio metronome deck for both Workout Runner and standalone Tools view. */
 export function MetronomeDeck({
@@ -90,9 +130,12 @@ export function MetronomeDeck({
   onSoundChange,
   onBeatsPerBarChange,
   onLogBpm,
+  logBpmDisabled,
+  logBpmDisabledReason,
   personalBestBpm,
   graduationBpm,
   enableSpaceShortcut = true,
+  onBeforeStart,
   studioPattern,
   onStudioPatternChange,
 }: MetronomeDeckProps) {
@@ -151,10 +194,11 @@ export function MetronomeDeck({
     if (engine.isPlaying) {
       engine.stop();
     } else {
+      onBeforeStart?.();
       engine.start();
       setIsPlaying(true);
     }
-  }, []);
+  }, [onBeforeStart]);
 
   useEffect(() => {
     if (!enableSpaceShortcut) return;
@@ -288,6 +332,8 @@ export function MetronomeDeck({
             icon={justLogged ? 'check' : 'bookmark_add'}
             className="mono-tabular"
             style={{ minInlineSize: '7.4rem' }}
+            disabled={logBpmDisabled}
+            title={logBpmDisabled ? logBpmDisabledReason : undefined}
             onClick={handleLogClick}
           >
             {justLogged ? t('metronome.logged') : t('metronome.logBpm', { bpm })}

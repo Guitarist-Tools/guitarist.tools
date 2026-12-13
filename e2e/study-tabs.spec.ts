@@ -68,6 +68,7 @@ test('author TAB in a study and reopen the IndexedDB revision after reload', asy
   const errors = attachErrorWatchers(page);
   await gotoAppRoute(page, '#/exercises?edit=new');
   await page.getByRole('textbox', { name: 'Exercise title' }).fill('New passage');
+  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await page.getByRole('button', { name: 'Tabs', exact: true }).click();
   await page.getByRole('button', { name: 'Edit tab', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Edit tab' });
@@ -101,6 +102,7 @@ test('keep the selected bars pinned until an updated source is previewed and app
   const original = page.url();
   await gotoAppRoute(page, '#/exercises?edit=new');
   await page.getByRole('textbox', { name: 'Exercise title' }).fill('Excerpt');
+  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Tabs').click();
   await page.getByRole('combobox', { name: 'My Tabs' }).selectOption({ label: 'Saved part' });
   await page.getByRole('spinbutton', { name: 'From', exact: true }).fill('2');
@@ -132,6 +134,7 @@ test('import all 17 bars of an ASCII tab and play the last bar', async ({ page }
   await gotoAppRoute(page, '#/exercises?edit=new');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.getByRole('textbox', { name: 'Exercise title' }).fill('Long passage');
+  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Tabs').click();
   await button('Import Tab').click();
   const modal = page.getByRole('dialog', { name: 'Import Tab' });
@@ -160,6 +163,7 @@ test('a blank TAB follows a grouped 17/16 arrangement through editing and playba
   await page.getByLabel('bar 1', { exact: true }).fill('17');
   await page.getByLabel('Time signature 1').selectOption('16');
   await page.getByLabel('Grouping').fill('4+4+4+5');
+  await page.getByRole('button', { name: 'Add module', exact: true }).click();
   await button('Tabs').click();
   await button('Edit tab').click();
   const dialog = page.getByRole('dialog', { name: 'Edit tab' });

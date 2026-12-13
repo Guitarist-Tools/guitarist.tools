@@ -1,3 +1,5 @@
+import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import type { MetronomeMaterial } from '../../domain/studies';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -6,6 +8,7 @@ import { usePracticeActivityTracker, type WorkoutContext } from '../../hooks/use
 import { formatSixteenthSlotLabel } from '../../domain/practiceActivity';
 import { RhythmTelemetryAccumulator } from '../../domain/telemetryAccumulators';
 import { getSharedAudioContext } from '../../audio/audioContext';
+import type { TrainerPulsePosition } from '../../audio/trainerPulse';
 import {
   scheduleCallResponseCycle,
   triggerCallGuitarChug,
@@ -80,6 +83,8 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
   const bars = saved.bars;
   const bpm = saved.bpm;
   const clickEnabled = saved.clickEnabled;
+  const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
+  const [pulse, setPulse] = useState<TrainerPulsePosition>();
   const earMode = saved.earMode;
   const autoLoop = saved.autoLoop;
   const speedRampConfig = saved.speedRamp;
@@ -130,6 +135,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
   }, [speedRampConfig]);
   const phaseRef = useRef<CallResponsePhase>('idle');
   const timingsRef = useRef<ScheduledCallResponseTimings | null>(null);
+  useEffect(() => { timingsRef.current?.setClick(clickEnabled); }, [clickEnabled]);
   const responseOnsetsRef = useRef<number[]>([]);
   const lastOnsetAtRef = useRef<number>(0);
   const rafRef = useRef<number | null>(null);
@@ -152,6 +158,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
     }
     timingsRef.current?.cancel();
     timingsRef.current = null;
+    setPulse(undefined);
     responseOnsetsRef.current = [];
     phaseRef.current = 'idle';
     setPhase('idle');
@@ -284,7 +291,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
         accentSlots: targetPattern.accentSlots,
         includeCountIn,
         clickEnabled,
-        clickSound: data.metronomeSound,
+        clickPattern, clickSound: clickPattern?.sound ?? data.metronomeSound,
         instrument: activeInstrument,
       });
       timingsRef.current = timings;
@@ -292,10 +299,16 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
       const totalSlots = targetPattern.bars * 16;
       const beatSec = timings.sixteenthSec * 4;
       const tailGraceSec = Math.min(0.14, timings.sixteenthSec * 0.9);
+      let nextPulse = 0;
 
       const tick = () => {
         if (runIdRef.current !== myRunId || !isRunningRef.current) return;
         const now = ctx.currentTime;
+        // Draw scheduled subdivisions on the existing RAF, independent of sixteenth-note grading.
+        if (nextPulse < timings.pulses.length && timings.pulses[nextPulse]!.time <= now) {
+          while (nextPulse < timings.pulses.length && timings.pulses[nextPulse]!.time <= now) nextPulse++;
+          setPulse(timings.pulses[nextPulse - 1]);
+        }
 
         if (now < timings.callStartAudio) {
           if (phaseRef.current !== 'count-in') {
@@ -330,6 +343,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
           // Response finished — grade the round!
           phaseRef.current = 'review';
           setPhase('review');
+          setPulse(undefined);
           updateActiveSlot(-1);
 
           const result = gradeCallResponseAttempt({
@@ -413,7 +427,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
       rafRef.current = window.requestAnimationFrame(tick);
     },
-    [activeInstrument, autoLoop, bars, clickEnabled, data.metronomeSound, difficulty, updateActiveSlot, updateBpm, updateCountInBeat],
+    [activeInstrument, autoLoop, bars, clickEnabled, clickPattern, data.metronomeSound, difficulty, updateActiveSlot, updateBpm, updateCountInBeat],
   );
 
   useEffect(() => {
@@ -611,7 +625,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
 
         <MobileDisclosure
           label={t('callResp.options')}
-          summaryHint={`${bpm} BPM · ${bars}B`}
+          summaryHint={`♩ = ${t('drill.bpmUnit', { bpm })} · ${t(bars === 2 ? 'callResp.twoBars' : 'callResp.oneBar')}`}
           icon="tune"
         >
           <div className={styles.subRow}>
@@ -633,7 +647,7 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
             >
               −1
             </button>
-            <span className={`${styles.bpmReadout} mono-tabular`}>{bpm} BPM</span>
+            <span className={`${styles.bpmReadout} mono-tabular`}><span aria-hidden="true">♩ = </span>{t('drill.bpmUnit', { bpm })}</span>
             <button
               type="button"
               className={styles.nudgeBtn}
@@ -801,6 +815,18 @@ export function CallResponseDrill({ workoutContext }: { workoutContext?: Workout
         )}
       </Card>
 
+      <TrainerMetronome
+        pattern={clickPattern}
+        onChange={(next) => {
+          setClickPattern(next);
+          if (!clickEnabled) updateExercisePrefs('callResponse', { clickEnabled: true });
+        }}
+        onClear={() => setClickPattern(undefined)}
+        beats={4}
+        bar={pulse?.bar}
+        tick={clickEnabled ? pulse?.tick : undefined}
+        disabled={phase !== 'idle' && phase !== 'review'}
+      />
       <Card className={styles.stageCard}>
         <div className={styles.stageHeader}>
           <div>

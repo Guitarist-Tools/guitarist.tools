@@ -1,3 +1,5 @@
+import type { MetronomeMaterial } from '../domain/studyTypes';
+import { playTrainerPulses, type TrainerPulsePosition } from './trainerPulse';
 import type { InstrumentFamily } from '../domain/modes/types';
 import type { MetronomeSound } from '../domain/types';
 import { triggerMetronomeClick } from './clickSynth';
@@ -71,6 +73,8 @@ export interface ScheduledCallResponseTimings {
   readonly responseEndAudio: number;
   readonly responseStartPerfMs: number;
   readonly sixteenthSec: number;
+  readonly pulses: ReadonlyArray<TrainerPulsePosition & { time: number }>;
+  readonly setClick: (enabled: boolean) => void;
   /** Immediately silences and disconnects all scheduled clicks and guitar chugs for this cycle. */
   readonly cancel: () => void;
 }
@@ -88,6 +92,7 @@ export function scheduleCallResponseCycle(opts: {
   includeCountIn: boolean;
   clickEnabled: boolean;
   clickSound: MetronomeSound;
+  clickPattern?: MetronomeMaterial;
   instrument?: InstrumentFamily;
 }): ScheduledCallResponseTimings {
   const {
@@ -118,6 +123,10 @@ export function scheduleCallResponseCycle(opts: {
   const cycleBus = ctx.createGain();
   cycleBus.gain.setValueAtTime(1, ctx.currentTime);
   cycleBus.connect(ctx.destination);
+  const clickBus = ctx.createGain();
+  clickBus.gain.value = clickEnabled ? 1 : 0;
+  clickBus.connect(cycleBus);
+  const pulses: Array<TrainerPulsePosition & { time: number }> = [];
 
   let cancelled = false;
   let cleanupTimer: number | null = null;
@@ -132,6 +141,7 @@ export function scheduleCallResponseCycle(opts: {
       const now = ctx.currentTime;
       cycleBus.gain.cancelScheduledValues(now);
       cycleBus.gain.setValueAtTime(0, now);
+      clickBus.disconnect();
       cycleBus.disconnect();
     } catch {
       // Already disconnected or context closed
@@ -155,22 +165,21 @@ export function scheduleCallResponseCycle(opts: {
     }
   }
 
-  // 2. Call phase: subtle quarter pulse (if click enabled) + guitar chug motif
-  const totalBeats = bars * 4;
-  if (clickEnabled) {
-    for (let b = 0; b < totalBeats; b++) {
-      triggerMetronomeClick(
-        ctx,
-        cycleBus,
-        callStartAudio + b * beatSec,
-        b % 4 === 0 ? 0.36 : 0.24,
-        clickSound,
-        b % 4 === 0,
-        true,
-      );
+  function pulsePhase(start: number, barOffset: number, volume: number) {
+    if (opts.clickPattern) {
+      for (let bar = 0; bar < bars; bar++) {
+        playTrainerPulses(ctx, clickBus, opts.clickPattern, 4, start + bar * 4 * beatSec, beatSec,
+          0, 96, bar + barOffset, volume, (pulse, time) => pulses.push({ ...pulse, time }));
+      }
+      return;
+    }
+    for (let b = 0; b < bars * 4; b++) {
+      const accent = b % 4 === 0;
+      triggerMetronomeClick(ctx, clickBus, start + b * beatSec, accent ? volume * 1.5 : volume, clickSound, accent, true);
     }
   }
 
+  pulsePhase(callStartAudio, 0, 0.24);
   for (const slot of slots) {
     triggerCallGuitarChug(
       ctx,
@@ -181,20 +190,7 @@ export function scheduleCallResponseCycle(opts: {
     );
   }
 
-  // 3. Response phase: subtle quarter pulse (if click enabled) so player stays anchored to the groove
-  if (clickEnabled) {
-    for (let b = 0; b < totalBeats; b++) {
-      triggerMetronomeClick(
-        ctx,
-        cycleBus,
-        responseStartAudio + b * beatSec,
-        b % 4 === 0 ? 0.48 : 0.32,
-        clickSound,
-        b % 4 === 0,
-        true,
-      );
-    }
-  }
+  pulsePhase(responseStartAudio, bars, 0.32);
 
   // Convert responseStartAudio into performance.now() domain for live onset comparison
   const perfNow = performance.now();
@@ -208,6 +204,8 @@ export function scheduleCallResponseCycle(opts: {
     responseEndAudio,
     responseStartPerfMs,
     sixteenthSec,
+    pulses,
+    setClick(enabled) { clickBus.gain.value = enabled ? 1 : 0; },
     cancel,
   };
 }

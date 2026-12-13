@@ -93,6 +93,7 @@ vi.mock('react', async () => {
       }
       return prev.fn;
     },
+    useEffectEvent: <T,>(fn: T) => fn,
     useEffect: (fn: () => void | (() => void), deps?: readonly unknown[]) => {
       const idx = hookRuntime.effectIndex++;
       const existing = hookRuntime.effects[idx];
@@ -114,6 +115,7 @@ vi.mock('react', async () => {
 const mockMetronomeInstances: Array<{
   isPlaying: boolean;
   onStep: ((info: {
+    ticksPerBeat: number;
     tick: number;
     barIndex: number;
     audioTime: number;
@@ -132,6 +134,7 @@ const mockMetronomeInstances: Array<{
   setTempo: (bpm: number) => void;
   setSoundType: (s: unknown) => void;
   setSubdivision: (s: unknown) => void;
+  setStudioPattern: (pattern: unknown) => void;
   getCurrentAudioTime: () => number;
   halfNoteClick: boolean;
   tempo: number;
@@ -163,6 +166,7 @@ vi.mock('../audio/metronome', () => ({
     });
     public setSoundType = vi.fn();
     public setSubdivision = vi.fn();
+    public setStudioPattern = vi.fn();
     public getCurrentAudioTime = vi.fn(() => 1.0);
   },
   stopAllWebMetronomes: vi.fn(),
@@ -367,6 +371,7 @@ describe('Component timer lifecycle & cleanup regressions (AUD-MEM-005)', () => 
     // Rapid bar downbeats overwrite closeTimer cleanly without stacking timers
     for (let bar = 1; bar <= 4; bar += 1) {
       engine.onStep?.({
+        ticksPerBeat: 12,
         tick: 0,
         barIndex: bar,
         audioTime: 1 + bar,
@@ -385,6 +390,7 @@ describe('Component timer lifecycle & cleanup regressions (AUD-MEM-005)', () => 
     startBtn!.props.onClick!();
     const engine2 = mockMetronomeInstances[1]!;
     engine2.onStep?.({
+      ticksPerBeat: 12,
       tick: 0,
       barIndex: 1,
       audioTime: 2,
@@ -417,6 +423,7 @@ describe('Component timer lifecycle & cleanup regressions (AUD-MEM-005)', () => 
     const engine = mockMetronomeInstances[0]!;
     engine.start();
     engine.onStep?.({
+      ticksPerBeat: 12,
       tick: 0,
       barIndex: 0,
       audioTime: 2.0,

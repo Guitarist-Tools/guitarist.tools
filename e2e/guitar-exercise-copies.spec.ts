@@ -39,7 +39,7 @@ test('call and response keeps the selected difficulty, phrase length, tempo and 
   });
   await expect(page.getByRole('radio', { name: 'Advanced' })).toBeChecked();
   await expect(page.getByRole('radio', { name: '2 Bars' })).toBeChecked();
-  await expect(page.getByText('117 BPM', { exact: true })).toBeVisible();
+  await expect(page.getByText('♩ = 117 BPM', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ear Mode' })).toHaveAttribute('aria-pressed', 'true');
   errors.assertClean();
 });

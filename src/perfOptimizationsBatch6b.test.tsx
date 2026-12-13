@@ -5,7 +5,7 @@ import type { Study } from './domain/studies';
 import type { Workout } from './domain/types';
 import { attachProportionalStage } from './landing/landingMockShell';
 import { createInitialPracticeData } from './state/storage';
-import { newStudy } from './domain/studies';
+import { makeMetronome, newStudy } from './domain/studies';
 import { DEFAULT_GUITAR_TUNING_CONFIG } from './domain/tuning';
 import type { TabBar } from './domain/tabModel';
 import type { RecordingTake } from './recordings/mobileRecordingTypes';
@@ -768,6 +768,8 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
       responseStartAudio: 4.0,
       responseEndAudio: 6.0,
       sixteenthSec: 0.125, // quarter beatSec = 0.5s
+      pulses: [],
+      setClick: vi.fn(),
       cancel: vi.fn(),
     });
 
@@ -823,18 +825,21 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
     playStudyMock.mockImplementation(
       (_study: Study, _range: unknown, _data: unknown, onFrame: (frame: Cursor) => void) => {
         emittedFrameCb = onFrame;
-        return vi.fn();
+        return { pause: vi.fn(), resume: vi.fn(), stop: vi.fn(), setMix: vi.fn() };
       },
     );
 
     const study: Study = {
       ...newStudy('guitar'),
+      metronome: makeMetronome('guitar', 'Click', 'synth'),
       id: 'study-perf-1',
       title: 'Test Study',
       views: ['grid'],
     };
 
-    const tree = renderComponent(StudyPlayer, { study });
+    // This harness renders one component at a time. Nonempty studies mount a keyed transport.
+    const player = renderComponent(StudyPlayer, { study }) as ReactElement<{ study: Study }>;
+    const tree = renderComponent(player.type as typeof StudyPlayer, player.props);
     const playBtn = findElement(
       tree,
       (el) => typeof el.props?.onClick === 'function' && el.props?.variant === 'primary',
@@ -878,6 +883,11 @@ describe('Batch 6b Frontend Performance Regression Tests', () => {
     // Advancing step triggers 1 commit
     emittedFrameCb!({ ...frameA, step: 1 });
     expect(totalCommits() - baseline).toBe(2);
+
+    // A subdivision advances the pulse display even when the underlying step stays put.
+    emittedFrameCb!({ ...frameA, step: 1, metronomeTick: 6 });
+    emittedFrameCb!({ ...frameA, step: 1, metronomeTick: 6 });
+    expect(totalCommits() - baseline).toBe(3);
   });
 
   it('AUD-PERF-010: TakeWaveformCropper subscribePlayhead drives DOM playhead styles imperatively without re-rendering', () => {

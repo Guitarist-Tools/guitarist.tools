@@ -1,11 +1,13 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { getStudies, studyAlias, studyCollection, type Study } from '../domain/studies';
+import { moduleKinds } from '../domain/studyModules';
 import { studyIcon } from '../domain/studyIcons';
 import { resolveAdvancedHeatmap } from '../domain/advancedHeatmap';
 import { formatChordSymbol } from '../domain/chordCatalog';
 import { StudyPlayer } from '../components/studies/StudyPlayer';
 import { ExerciseTrainer } from '../components/exercises/ExerciseTrainer';
+import { ModuleBadges } from '../components/studies/ModuleBadges';
 import { ExerciseFilters } from '../components/exercises/ExerciseOrganization';
 import { useExerciseFilter, type ExerciseFilter } from '../components/exercises/useExerciseFilter';
 import { ExerciseActions } from '../components/exercises/ExerciseActions';
@@ -113,8 +115,10 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
         const tags = filter.index.tagsOf(key(row));
         const folder = filter.index.locations.get(key(row));
         const hasOrganization = Boolean(folder || tags.length > 0);
+        const hasBadges = Boolean(study && moduleKinds.filter(kind => study[kind]).length >= 2);
         const describedBy = [
           hidden ? `hidden-${id}` : '',
+          hasBadges ? `modules-${id}` : '',
           `description-${id}`,
           hasOrganization ? `organization-${id}` : '',
         ].filter(Boolean).join(' ');
@@ -123,6 +127,7 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
             <div className={styles.open}>
               <span className={`material-symbols-outlined ${styles.icon}`} aria-hidden="true">{study ? studyIcon(study) : spec?.icon}</span>
               <span className={styles.copy}>
+                <span className={styles.exerciseTitle}>
                 <button
                   id={`exercise-${id}`}
                   type="button"
@@ -132,6 +137,8 @@ function ExerciseList({ rows, query, activeId, onSelect, showHidden, filter }: {
                 >
                   {title}
                 </button>
+                {study && <ModuleBadges id={hasBadges ? `modules-${id}` : undefined} study={study} />}
+                </span>
                 <span id={`description-${id}`}>{description}</span>
                 {hasOrganization && <span id={`organization-${id}`} className={styles.organization}>
                   {folder && <span><span aria-hidden="true" className="material-symbols-outlined">folder</span>{folder.name}</span>}
@@ -472,7 +479,10 @@ export default function ExercisesPage() {
         >
           <span className={styles.controlLabel}>{t('exercises.library.back')}</span>
         </Button>
-        <h1 tabIndex={-1} ref={heading} title={title}>{title}</h1>
+        <div className={styles.activeTitle}>
+          <h1 tabIndex={-1} ref={heading} title={title}>{title}</h1>
+          {study && <ModuleBadges study={study} />}
+        </div>
         {study && <Button icon="edit" aria-label={t('common.edit')} onClick={() => navigate('/exercises?edit=' + study.id)}>
           <span className={styles.controlLabel}>{t('common.edit')}</span>
         </Button>}
@@ -495,7 +505,7 @@ export default function ExercisesPage() {
       {(study?.cues || definition?.cues) && <p className={styles.note}>{study?.cues ?? definition?.cues}</p>}
       <ExerciseIdentity.Provider value={definition} key={activeId}>
         <Suspense fallback={<div aria-busy="true">{t('common.loading')}</div>}>
-          {study ? <StudyPlayer study={study} onPlayingChange={setPlaying} /> : <ExerciseTrainer definition={definition!} pattern={initialPattern} />}
+          {study ? <StudyPlayer study={study} onPlayingChange={setPlaying} onEdit={() => navigate('/exercises?edit=' + study.id)} /> : <ExerciseTrainer definition={definition!} pattern={initialPattern} />}
         </Suspense>
       </ExerciseIdentity.Provider>
       {pickerOpen && (

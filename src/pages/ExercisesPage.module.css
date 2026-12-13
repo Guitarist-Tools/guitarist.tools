@@ -142,20 +142,21 @@
     font-size: var(--text-base);
   }
 
-  .copy > span:not(.organization) {
+  .copy > span:not(.exerciseTitle, .organization) {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
-  .organization {
+  .exerciseTitle, .activeTitle, .organization {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     min-inline-size: 0;
-    font-size: var(--text-xs);
   }
+
+  .organization { font-size: var(--text-xs); }
 
   .organization > span {
     display: inline-flex;
@@ -172,6 +173,7 @@
     flex-shrink: 0;
   }
 
+  .activeTitle { flex: 1; }
   .tag { color: var(--accent-primary); }
   .category { font-size: var(--text-xs); }
 
@@ -199,7 +201,7 @@
   }
 
   .practiceHeader h1 {
-    flex: 1;
+    flex: 0 1 auto;
     min-inline-size: 0;
     font-size: var(--text-xl);
     letter-spacing: -0.025em;
@@ -232,7 +234,7 @@
   .picker .search { inline-size: 100%; }
   .picker .row { padding-inline-end: 0; }
   .picker .open { padding-inline: var(--space-3); }
-  .picker .copy > span:not(.organization) {
+  .picker .copy > span:not(.exerciseTitle, .organization) {
     white-space: normal;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -262,7 +264,7 @@
       gap: var(--space-2);
     }
 
-    .copy > span:not(.organization) {
+    .copy > span:not(.exerciseTitle, .organization) {
       white-space: normal;
       display: -webkit-box;
       -webkit-line-clamp: 3;
@@ -274,7 +276,8 @@
     .controlLabel { display: none; }
     .practiceHeader button { min-inline-size: 2.75rem; }
     .practiceHeader button :global(.material-symbols-outlined) { --icon-size: 1.25rem; }
-    .practiceHeader h1 { text-align: center; }
+    .activeTitle { justify-content: center; }
+    .practiceHeader h1 { flex-basis: 100%; text-align: center; }
   }
 
   @media (orientation: landscape) and (max-height: 500px) and (max-width: 960px) {

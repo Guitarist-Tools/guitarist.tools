@@ -1,12 +1,23 @@
 # Building exercises
 
-Choose **Advanced** in Settings, then **Exercises → New exercise**. Start blank or choose a template. Type a new **Category** to group exercises. Check **Template** to make this setup available when starting another exercise.
+Choose **Advanced** in Settings, then **Exercises → New exercise**. Start blank or choose a template. Use folders and tags to organize your library. Check **Template** to make this setup available when starting another exercise.
 
 Choose **Icon** beside the title to pick a Material Symbol. **Automatic** follows the exercise content. New exercises inherit the template’s icon and can change it independently.
 
 Personal exercises and compatible workouts follow the instrument across profiles. Classic keeps its graded trainers. Use the menu next to a title to edit, duplicate, hide or add to a workout. **Show hidden exercises** makes hidden items available to restore.
 
 **Instrument and fretboard** starts with the tuning from Settings, including custom pitches. Selecting a template keeps the current tuning when the TAB fits. Change string count, preset or individual pitches locally, or choose **Use Settings tuning**. Imported TAB keeps its original fingering and tuning.
+
+## Modules and metronome
+
+A blank exercise starts with no modules, click or count-in. You can save just a title. Choose **Add module** to add tabs, a chord progression, rhythm, melody, a scale or a metronome. With two or more modules, badges beside the title show what’s attached in the library, editor and player.
+
+- **Add module → Metronome** saves the pattern with the exercise. It can be the only module.
+- **Practice metronome** adds a temporary click for the current session. Open **Metronome** on an exercise with a saved pattern to adjust it for this run.
+
+Choose a note value, accent pattern and sound. Tap a dot to cycle through normal, accented and silent. The click follows the playhead through tempo changes, pauses and loops. Use **Click** and **Play backing** to mute either part independently.
+
+![Eighth-note metronome and TAB playhead during an alternate picking exercise](screenshots/exercise-modules/metronome.png)
 
 ## Studies to try
 
@@ -41,7 +52,7 @@ Enable **Harmonic Heatmap** before playing to estimate single-note pitch from an
 
 ## Reuse and revisions
 
-- Expand **Saved material → Save As New** inside a section to reuse it elsewhere. Choose it from **Saved material** when building another exercise.
+- Open **Saved modules → Save As New** inside a module. Select it from **Saved modules** in another exercise.
 - Saving an exercise preserves its arrangement. Saving a new revision of the source leaves existing exercises unchanged. Use **Update from source**, preview, **Apply update**, then save the exercise.
 - Linked workouts follow exercise edits while keeping their own duration and tempo. A running session keeps its starting revision. Deleting an exercise leaves the linked workout playable and keeps its history.
 - **Duplicate** creates an independent exercise and practice history. **Reset** restores a built-in study.
@@ -58,7 +69,7 @@ Open **Exercises → Transcription**. Import a WAV (at least 0.25 seconds, up to
 2. Set the bar count, then choose **Edit tab** to enter notes or change the meter. **Bar timing** lets you pin a downbeat to the playhead. Unpinned bars follow the meter and tempo between pins.
 3. Switch between **TAB** and **Notation**. Click a TAB bar or a note on the staff to hear that part. Both views follow the same recording.
 4. Choose **Mark complete**, then **Next passage** to continue, or **New at playhead** to start elsewhere. Overlapping sections count once. The project saves your score, position, loop, speed and progress automatically.
-5. **Save passage** copies the current passage to saved material, a new exercise or My Tabs. Choose **MusicXML** to download a score.
+5. **Save passage** copies the current passage to **Modules**, a new exercise or My Tabs. Choose **MusicXML** to download a score.
 
 ### Passages and markers
 
@@ -85,7 +96,7 @@ Standard notation approximates durations finer than a 128th note and tuplets out
 
 ## Desktop MCP
 
-Use `list_materials` for compatible saved sequences and reusable revisions. `list_exercises` and `read_exercise` expose the current collection. Both material and exercise tools support validation, creation, editing and duplication.
+Use `list_materials` for saved modules and compatible sequences. Set `definition.metronome` to `{}` for meter beats and group accents, or `null` to remove it when editing. `list_exercises` and `read_exercise` expose the current collection. Both material and exercise tools support validation, creation, editing and duplication.
 
 The optional `icon` field takes a Material Symbols name from the picker, such as `graph_3`. Send `null` in an edit to restore **Automatic**.
 

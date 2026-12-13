@@ -1,5 +1,7 @@
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering,
+};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -87,6 +89,9 @@ pub struct EngineStartConfig {
     pub fine_trim_ms: f64,
     #[serde(default)]
     pub click_subdivision: Option<String>,
+    /// Complete 4/4 Studio cycle. Empty restores the legacy subdivision.
+    #[serde(default)]
+    pub click_pulses: Option<Vec<u8>>,
     #[serde(default)]
     pub pitch_window_ms: Option<u32>,
     #[serde(default)]
@@ -110,6 +115,9 @@ pub struct EngineParamPatch {
     pub sound_type: Option<String>,
     pub fine_trim_ms: Option<f64>,
     pub click_subdivision: Option<String>,
+    /// Complete 4/4 Studio cycle. Empty restores the legacy subdivision.
+    #[serde(default)]
+    pub click_pulses: Option<Vec<u8>>,
     #[serde(default)]
     pub pitch_window_ms: Option<u32>,
     #[serde(default)]
@@ -173,12 +181,115 @@ enum AudioEvent {
     StreamError { is_fatal: bool, message: String },
 }
 
+// The grading grid remains at sixteen slots. The native clock also has to
+// represent triplets, dotted notes and user-edited pulses between those slots.
+const TICKS_PER_BAR: u32 = 96;
+const TICKS_PER_SLOT: u32 = TICKS_PER_BAR / 16;
+// Dotted notes repeat after at most three bars. Accents every five beats
+// have the longest independent period in 4/4.
+const MAX_CYCLE_TICKS: usize = 15 * TICKS_PER_BAR as usize;
+
+struct ClickCycleBank {
+    bars: AtomicU32,
+    ticks: [AtomicU8; MAX_CYCLE_TICKS],
+}
+
+impl ClickCycleBank {
+    const fn new() -> Self {
+        Self {
+            bars: AtomicU32::new(0),
+            ticks: [const { AtomicU8::new(0) }; MAX_CYCLE_TICKS],
+        }
+    }
+}
+
+struct ClickCycle {
+    banks: [ClickCycleBank; 2],
+    active: AtomicUsize,
+    writer: Mutex<()>,
+}
+
+impl ClickCycle {
+    const fn new() -> Self {
+        Self {
+            banks: [ClickCycleBank::new(), ClickCycleBank::new()],
+            active: AtomicUsize::new(0),
+            writer: Mutex::new(()),
+        }
+    }
+
+    fn set(&self, pulses: &[u8]) {
+        if pulses.len() > MAX_CYCLE_TICKS
+            || !pulses.len().is_multiple_of(TICKS_PER_BAR as usize)
+            || pulses.iter().any(|&value| value > 3)
+        {
+            return;
+        }
+        let Ok(_guard) = self.writer.lock() else {
+            return;
+        };
+        let next = 1 - (self.active.load(Ordering::Relaxed) & 1);
+        let bank = &self.banks[next];
+        for (dst, &value) in bank.ticks.iter().zip(pulses) {
+            dst.store(value, Ordering::Relaxed);
+        }
+        let bars = u32::try_from(pulses.len() / TICKS_PER_BAR as usize).unwrap_or(0);
+        bank.bars.store(bars, Ordering::Relaxed);
+        self.active.store(next, Ordering::Release);
+    }
+
+    fn tier(&self, bar: u32, tick: u32, subdivision: u8) -> Option<u8> {
+        let bank = &self.banks[self.active.load(Ordering::Acquire) & 1];
+        let bars = bank.bars.load(Ordering::Relaxed);
+        if bars == 0 {
+            return grade_slot(tick).and_then(|slot| click_tier_for_slot(slot, subdivision));
+        }
+        let index = (bar % bars) * TICKS_PER_BAR + tick;
+        // 0 = silent. The other values encode the existing three ClickVoice tiers.
+        bank.ticks
+            .get(index as usize)?
+            .load(Ordering::Relaxed)
+            .checked_sub(1)
+    }
+}
+
+#[derive(Default)]
+struct RhythmClock {
+    samples_left: f64,
+    tick: u32,
+    bar: u32,
+}
+
+impl RhythmClock {
+    fn advance(&mut self, samples_per_tick: f64) -> Option<(u32, u32)> {
+        if self.samples_left > 0.0 {
+            self.samples_left -= 1.0;
+            return None;
+        }
+        self.samples_left += samples_per_tick - 1.0;
+        let position = (self.bar, self.tick);
+        self.tick += 1;
+        if self.tick == TICKS_PER_BAR {
+            self.tick = 0;
+            self.bar = self.bar.wrapping_add(1);
+        }
+        Some(position)
+    }
+}
+
+fn grade_slot(tick: u32) -> Option<u32> {
+    tick.is_multiple_of(TICKS_PER_SLOT)
+        .then_some(tick / TICKS_PER_SLOT)
+}
+
 struct SharedParams {
     metronome_playing: AtomicBool,
+    reopening: AtomicBool,
     bpm: AtomicU32,
     threshold_milli: AtomicU32,
     channel_mode_code: AtomicU8, // 0=auto, 1=ch1-2, 2=ch3-4, 3=ch1, 4=ch2, 5=ch3, 6=ch4
     sound_kind: AtomicU8,        // 0=wood, 1=synth, 2=bell
+    click_cycle: ClickCycle,
     click_subdivision_code: AtomicU8, // 0=1/2, 1=1/4, 2=1/8, 3=1/16
     fine_trim_micros: AtomicI32,
     min_debounce_ms: AtomicU32,
@@ -205,10 +316,12 @@ impl SharedParams {
     const fn new() -> Self {
         Self {
             metronome_playing: AtomicBool::new(false),
+            reopening: AtomicBool::new(false),
             bpm: AtomicU32::new(135),
             threshold_milli: AtomicU32::new(45),
             channel_mode_code: AtomicU8::new(0), // Default Auto (works on any 1–8ch interface/modeler)
             sound_kind: AtomicU8::new(0),
+            click_cycle: ClickCycle::new(),
             click_subdivision_code: AtomicU8::new(1), // Default 1/4 quarter notes
             fine_trim_micros: AtomicI32::new(0),
             min_debounce_ms: AtomicU32::new(45),
@@ -265,6 +378,7 @@ impl SharedParams {
         // Always start new streams with metronome & loopback disarmed so stale state from a
         // previous tab or device restart can never play a ghost or overlapping click.
         self.metronome_playing.store(false, Ordering::Relaxed);
+        self.reopening.store(false, Ordering::Release);
         self.loopback_active.store(false, Ordering::Relaxed);
         self.bpm.store(cfg.bpm.clamp(30, 300), Ordering::Relaxed);
         self.min_debounce_ms
@@ -275,6 +389,11 @@ impl SharedParams {
         );
         self.set_channel_mode_str(&cfg.channel_mode);
         self.set_sound_str(&cfg.sound_type);
+        // Always reset first so a malformed Start config never leaks a previous session's cycle.
+        self.click_cycle.set(&[]);
+        if let Some(ref pulses) = cfg.click_pulses {
+            self.click_cycle.set(pulses);
+        }
         if let Some(ref sub) = cfg.click_subdivision {
             self.set_click_subdivision_str(sub);
         }
@@ -288,6 +407,17 @@ impl SharedParams {
         self.monitor_enabled
             .store(cfg.monitor_enabled.unwrap_or(false), Ordering::Relaxed);
         self.set_monitor_gain(cfg.monitor_gain.unwrap_or(1.0));
+    }
+
+    // Pause output while replacing the device streams. Keep all live settings,
+    // including a stop requested while the replacement device is opening.
+    fn begin_recovery(&self) {
+        self.reopening.store(true, Ordering::Release);
+        self.loopback_active.store(false, Ordering::Relaxed);
+    }
+
+    fn rhythm_running(&self) -> bool {
+        !self.reopening.load(Ordering::Acquire) && self.metronome_playing.load(Ordering::Relaxed)
     }
 
     fn channel_select(&self) -> ChannelSelect {
@@ -546,6 +676,9 @@ impl CoreAudioEngine {
         if let Some(ref sound) = patch.sound_type {
             self.params.set_sound_str(sound);
         }
+        if let Some(ref pulses) = patch.click_pulses {
+            self.params.click_cycle.set(pulses);
+        }
         if let Some(ref sub) = patch.click_subdivision {
             self.params.set_click_subdivision_str(sub);
         }
@@ -732,6 +865,7 @@ fn run_stream_owner_loop(
                     running.stop_dispatcher.store(true, Ordering::Relaxed);
                 }
                 let saved_cfg = *cfg;
+                params.apply_start_config(&saved_cfg);
                 match open_streams(
                     app.clone(),
                     saved_cfg.clone(),
@@ -808,9 +942,12 @@ fn recover_unstable_stream(
     let Some((app, mut cfg)) = last_start.clone() else {
         return;
     };
-    let was_playing = params.metronome_playing.load(Ordering::Relaxed);
-    cfg.monitor_enabled = Some(params.monitor_enabled.load(Ordering::Relaxed));
-    cfg.monitor_gain = Some(params.monitor_gain());
+    params.begin_recovery();
+    if let Ok(guard) = meta.lock()
+        && let Some(running) = guard.as_ref()
+    {
+        cfg.channel_mode.clone_from(&running.channel_mode);
+    }
     if let Some(running) = active_streams.take() {
         running.stop_dispatcher.store(true, Ordering::Relaxed);
     }
@@ -831,10 +968,6 @@ fn recover_unstable_stream(
             live_rig,
         ) {
             Ok((streams, active_meta, mut snapshot)) => {
-                if was_playing {
-                    params.metronome_playing.store(true, Ordering::Relaxed);
-                    snapshot.metronome_playing = true;
-                }
                 let actual_buf = active_meta.hal.buffer_frames;
                 *active_streams = Some(streams);
                 *last_start = Some((
@@ -847,10 +980,15 @@ fn recover_unstable_stream(
                 if let Ok(mut guard) = meta.lock() {
                     *guard = Some(active_meta);
                 }
+                snapshot.metronome_playing = params.metronome_playing.load(Ordering::Relaxed);
                 let _ = app.emit("rhythm:recovered", snapshot);
+                // The renderer must reset its old targets before the first new step.
+                params.reopening.store(false, Ordering::Release);
                 return;
             }
             Err(err) => {
+                params.metronome_playing.store(false, Ordering::Relaxed);
+                params.reopening.store(false, Ordering::Release);
                 *last_start = None;
                 if let Ok(mut guard) = meta.lock() {
                     *guard = None;
@@ -867,6 +1005,8 @@ fn recover_unstable_stream(
             }
         }
     }
+    params.metronome_playing.store(false, Ordering::Relaxed);
+    params.reopening.store(false, Ordering::Release);
     *last_start = None;
     if let Ok(mut guard) = meta.lock() {
         *guard = None;
@@ -981,8 +1121,6 @@ fn open_streams(
     let in_channels = in_spec.config.channels;
     let out_channels = out_spec.config.channels;
 
-    params.apply_start_config(&cfg);
-
     let streams = open_synchronized_stream_pair(
         &input_device,
         &output_device,
@@ -1061,7 +1199,7 @@ fn open_streams(
         running: true,
         metronome_playing: params.metronome_playing.load(Ordering::Relaxed),
         channel_mode: cfg.channel_mode.clone(),
-        fine_trim_ms: cfg.fine_trim_ms,
+        fine_trim_ms: f64::from(params.fine_trim_micros.load(Ordering::Relaxed)) / 1000.0,
         monitor_enabled: params.monitor_enabled.load(Ordering::Relaxed),
         monitor_gain: params.monitor_gain(),
         hal: Some(hal.clone()),
@@ -1621,9 +1759,7 @@ where
     let mut monitor_drain = GuitarMonitorDrain::new(buffer_frames, sr_f32);
     let mut dry_scratch = vec![0.0_f32; MAX_BLOCK];
     let mut was_playing = false;
-    let mut samples_until_next_slot: f64 = 0.0;
-    let mut slot_in_bar: u32 = 0;
-    let mut bar_index: u32 = 0;
+    let mut clock = RhythmClock::default();
     let mut bar_start_time: f64 = 0.0;
     let mut last_bpm: f64 = 0.0;
     let mut last_ping_seq: u32 = params.loopback_trigger_seq.load(Ordering::Relaxed);
@@ -1639,12 +1775,12 @@ where
                 let hw_out_sec =
                     params.output_hw_latency_us.load(Ordering::Relaxed) as f64 / 1_000_000.0;
 
-                let playing = params.metronome_playing.load(Ordering::Relaxed);
+                let playing = params.rhythm_running();
                 let bpm = f64::from(params.bpm.load(Ordering::Relaxed).max(30));
                 let sound_kind = params.sound_kind.load(Ordering::Relaxed);
                 let click_sub_code = params.click_subdivision_code.load(Ordering::Relaxed);
-                let samples_per_slot = (60.0 / bpm / 4.0) * sr; // 16th-note grid
                 let bar_dur_sec = (60.0 / bpm) * 4.0;
+                let samples_per_tick = bar_dur_sec * sr / f64::from(TICKS_PER_BAR);
                 let is_loopback = params.loopback_active.load(Ordering::Relaxed);
                 external_rig.apply_commands();
                 let rig_active = !is_loopback && external_rig.is_active();
@@ -1668,11 +1804,39 @@ where
                 };
 
                 if playing && !was_playing {
-                    samples_until_next_slot = 0.0;
-                    slot_in_bar = 0;
-                    bar_index = 0;
+                    clock = RhythmClock::default();
                 }
                 was_playing = playing;
+
+                // The RigChain and dry-output paths share one sample clock. Extra
+                // clicks must never create extra targets or waveform markers.
+                let mut advance_rhythm = |frame_idx: usize, voice: &mut ClickVoice| {
+                    if !playing {
+                        return;
+                    }
+                    let Some((bar_index, tick)) = clock.advance(samples_per_tick) else {
+                        return;
+                    };
+                    if let Some(tier) = params.click_cycle.tier(bar_index, tick, click_sub_code) {
+                        voice.trigger_click(sr_f32, tier, sound_kind);
+                    }
+                    let Some(slot_in_bar) = grade_slot(tick) else {
+                        return;
+                    };
+                    let exact_audio_time = playback_start + frame_idx as f64 / sr + hw_out_sec;
+                    if slot_in_bar == 0 || (bpm - last_bpm).abs() > 0.1 {
+                        bar_start_time =
+                            exact_audio_time - f64::from(slot_in_bar) * (bar_dur_sec / 16.0);
+                        last_bpm = bpm;
+                    }
+                    let _ = tx.try_send(AudioEvent::Step(NativeStepEvent {
+                        slot_in_bar,
+                        bar_index,
+                        audio_time: exact_audio_time,
+                        bar_start_time,
+                        bar_duration_sec: bar_dur_sec,
+                    }));
+                };
 
                 let silence = T::from_sample(0.0_f32);
                 let mut frame_idx = 0usize;
@@ -1692,41 +1856,7 @@ where
                                 let _ = tx.try_send(AudioEvent::LoopbackEmit(physical_emit));
                                 fire_ping_at_start = false;
                             }
-                            if playing {
-                                if samples_until_next_slot <= 0.0 {
-                                    let exact_audio_time =
-                                        playback_start + (frame_idx as f64 / sr) + hw_out_sec;
-                                    if slot_in_bar == 0 {
-                                        bar_start_time = exact_audio_time;
-                                        last_bpm = bpm;
-                                    } else if (bpm - last_bpm).abs() > 0.1 {
-                                        bar_start_time = exact_audio_time
-                                            - f64::from(slot_in_bar) * (bar_dur_sec / 16.0);
-                                        last_bpm = bpm;
-                                    }
-                                    if let Some(tier) =
-                                        click_tier_for_slot(slot_in_bar, click_sub_code)
-                                    {
-                                        click_voice.trigger_click(sr_f32, tier, sound_kind);
-                                    }
-                                    let _ = tx.try_send(AudioEvent::Step(NativeStepEvent {
-                                        slot_in_bar,
-                                        bar_index,
-                                        audio_time: exact_audio_time,
-                                        bar_start_time,
-                                        bar_duration_sec: bar_dur_sec,
-                                    }));
-
-                                    slot_in_bar += 1;
-                                    if slot_in_bar >= 16 {
-                                        slot_in_bar = 0;
-                                        bar_index += 1;
-                                    }
-                                    samples_until_next_slot += samples_per_slot;
-                                }
-                                samples_until_next_slot -= 1.0;
-                            }
-
+                            advance_rhythm(frame_idx, &mut click_voice);
                             let click_sample = click_voice.next_sample(sr_f32);
                             if channels == 1 {
                                 let mono = soft_limit_monitor(
@@ -1750,41 +1880,7 @@ where
                                 let _ = tx.try_send(AudioEvent::LoopbackEmit(physical_emit));
                                 fire_ping_at_start = false;
                             }
-                            if playing {
-                                if samples_until_next_slot <= 0.0 {
-                                    let exact_audio_time =
-                                        playback_start + (frame_idx as f64 / sr) + hw_out_sec;
-                                    if slot_in_bar == 0 {
-                                        bar_start_time = exact_audio_time;
-                                        last_bpm = bpm;
-                                    } else if (bpm - last_bpm).abs() > 0.1 {
-                                        bar_start_time = exact_audio_time
-                                            - f64::from(slot_in_bar) * (bar_dur_sec / 16.0);
-                                        last_bpm = bpm;
-                                    }
-                                    if let Some(tier) =
-                                        click_tier_for_slot(slot_in_bar, click_sub_code)
-                                    {
-                                        click_voice.trigger_click(sr_f32, tier, sound_kind);
-                                    }
-                                    let _ = tx.try_send(AudioEvent::Step(NativeStepEvent {
-                                        slot_in_bar,
-                                        bar_index,
-                                        audio_time: exact_audio_time,
-                                        bar_start_time,
-                                        bar_duration_sec: bar_dur_sec,
-                                    }));
-
-                                    slot_in_bar += 1;
-                                    if slot_in_bar >= 16 {
-                                        slot_in_bar = 0;
-                                        bar_index += 1;
-                                    }
-                                    samples_until_next_slot += samples_per_slot;
-                                }
-                                samples_until_next_slot -= 1.0;
-                            }
-
+                            advance_rhythm(frame_idx, &mut click_voice);
                             let click_sample = click_voice.next_sample(sr_f32);
                             let guitar_sample = monitor_drain.next_sample(
                                 &monitor_ring,
@@ -1926,6 +2022,115 @@ fn classify_stream_error(kind: cpal::ErrorKind, detail: &str, is_ios: bool) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_preserves_tempo_and_muted_downbeat_and_honors_a_stop() {
+        let params = SharedParams::new();
+        let mut pattern = [0; TICKS_PER_BAR as usize];
+        pattern[8] = 3;
+        params.click_cycle.set(&pattern);
+        params.bpm.store(157, Ordering::Relaxed);
+        params.metronome_playing.store(true, Ordering::Relaxed);
+        params.begin_recovery();
+        assert!(!params.rhythm_running());
+        params.reopening.store(false, Ordering::Release);
+        assert!(params.rhythm_running());
+        assert_eq!(params.bpm.load(Ordering::Relaxed), 157);
+        assert_eq!(params.click_cycle.tier(0, 0, 1), None);
+        assert_eq!(params.click_cycle.tier(0, 8, 1), Some(2));
+
+        params.begin_recovery();
+        params.metronome_playing.store(false, Ordering::Relaxed);
+        params.reopening.store(false, Ordering::Release);
+        assert!(!params.rhythm_running());
+    }
+
+    #[test]
+    fn studio_triplets_use_native_samples_without_creating_grading_slots() {
+        let mut clock = RhythmClock::default();
+        let cycle = ClickCycle::new();
+        let mut pattern = [0; TICKS_PER_BAR as usize];
+        for tick in (0..pattern.len()).step_by(8) {
+            pattern[tick] = if tick == 0 { 3 } else { 1 };
+        }
+        cycle.set(&pattern);
+        let mut clicks = Vec::new();
+        let mut slots = Vec::new();
+        for sample in 0..96_000 {
+            let Some((bar, tick)) = clock.advance(1_000.0) else {
+                continue;
+            };
+            if cycle.tier(bar, tick, 1).is_some() {
+                clicks.push(sample);
+            }
+            if let Some(slot) = grade_slot(tick) {
+                slots.push((sample, slot));
+            }
+        }
+        assert_eq!(clicks, (0..12).map(|i| i * 8_000).collect::<Vec<_>>());
+        assert_eq!(slots, (0..16).map(|i| (i * 6_000, i)).collect::<Vec<_>>());
+        assert_eq!(clock.advance(1_000.0), Some((1, 0)));
+    }
+
+    #[test]
+    fn studio_clicks_cycle_across_bars_and_can_restore_legacy_subdivision() {
+        let cycle = ClickCycle::new();
+        let mut pattern = [0; 2 * TICKS_PER_BAR as usize];
+        pattern[0] = 3;
+        pattern[96 + 9] = 2;
+        cycle.set(&pattern);
+        assert_eq!(cycle.tier(0, 0, 1), Some(2));
+        assert_eq!(cycle.tier(1, 0, 1), None);
+        assert_eq!(cycle.tier(3, 9, 1), Some(1));
+        cycle.set(&[3]); // malformed patches leave the active pattern alone
+        assert_eq!(cycle.tier(1, 9, 1), Some(1));
+        cycle.set(&[]);
+        for tick in 0..TICKS_PER_BAR {
+            assert_eq!(cycle.tier(0, tick, 3).is_some(), tick.is_multiple_of(6));
+        }
+    }
+
+    #[test]
+    fn double_buffered_click_cycle_swaps_cleanly_and_resets_on_malformed_start_config() {
+        let params = SharedParams::new();
+        let mut custom = vec![0u8; TICKS_PER_BAR as usize];
+        custom[8] = 3;
+        params.click_cycle.set(&custom);
+        assert_eq!(params.click_cycle.tier(0, 8, 1), Some(2));
+        assert_eq!(params.click_cycle.tier(0, 0, 1), None);
+
+        // Swap to a 2-bar cycle across banks and verify prior bank data is not visible.
+        let mut two_bar = vec![0u8; 2 * TICKS_PER_BAR as usize];
+        two_bar[TICKS_PER_BAR as usize + 12] = 2;
+        params.click_cycle.set(&two_bar);
+        assert_eq!(params.click_cycle.tier(0, 8, 1), None);
+        assert_eq!(params.click_cycle.tier(1, 12, 1), Some(1));
+
+        // A new Start config with malformed click_pulses must clear the previous cycle.
+        let cfg = EngineStartConfig {
+            input_device: None,
+            output_device: None,
+            buffer_frames: 256,
+            channel_mode: String::from("auto"),
+            bpm: 120,
+            threshold: 0.045,
+            sound_type: String::from("woodblock"),
+            fine_trim_ms: 0.0,
+            click_subdivision: Some(String::from("1/4")),
+            click_pulses: Some(vec![99]),
+            pitch_window_ms: None,
+            min_pitch_hz: None,
+            onset_profile: None,
+            monitor_enabled: None,
+            monitor_gain: None,
+        };
+        params.apply_start_config(&cfg);
+        assert_eq!(params.click_cycle.tier(0, 8, 1), None);
+        assert_eq!(params.click_cycle.tier(1, 12, 1), None);
+        // Legacy 1/4 subdivision is active again (downbeat tier 2, other beats tier 1).
+        assert_eq!(params.click_cycle.tier(0, 0, 1), Some(2));
+        assert_eq!(params.click_cycle.tier(0, 24, 1), Some(1));
+    }
 
     #[test]
     fn ios_advisory_audio_route_changed_is_ignored_instead_of_fatal() {

@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { normalizeAdvancedHeatmapSettings } from '../../domain/advancedHeatmap';
 import { DEFAULT_CHORD_SPEC } from '../../domain/chordCatalog';
 import {
-  deleteStudy, duplicateStudy, getMaterials, makeRhythm, materialHeader, newId, newStudy,
+  deleteStudy, duplicateStudy, getMaterials, makeMetronome, makeRhythm, materialHeader, newId,
   reviseStudy, validateMaterial, validateStudy, type Material, type Meter, type Study, type StudyRevision, type View,
 } from '../../domain/studies';
 import { blankTab } from '../../domain/studyTab';
@@ -16,19 +16,20 @@ import { useWorkspaceMode } from '../../state/useWorkspaceMode';
 import { TuningControls } from '../settings/GuitarTuningCard';
 import { AdvancedHeatmapFields } from '../exercises/AdvancedHeatmap';
 import { Button, Card, ModalDialog } from '../ui/Primitives';
+import { dismissAppToast, showAppToast } from '../ui/AppToast';
 import { Duration, HarmonyFields, MelodyFields, NumberField, RhythmFields } from './StudyFields';
 import { indexOrganization, tagChanges, type OrganizationChange } from '../../domain/exerciseOrganization';
 import { TagPicker } from '../exercises/ExerciseOrganization';
+import { detachModuleViews, moduleKinds as kinds, moduleLabels as types, moduleViews, newBlankStudy } from '../../domain/studyModules';
+import { ModuleBadges } from './ModuleBadges';
 import { StudyIconPicker } from './StudyIconPicker';
+import { StudyMetronomeEditor } from './StudyMetronome';
 import { StudyPlayer } from './StudyPlayer';
 import { TabFields } from './TabFields';
 import styles from './Study.module.css';
 
 type Kind = Material['kind'];
-const types = { rhythm: 'tabs.rhythm', harmony: 'exercises.library.progression', melody: 'study.melody',
-  scale: 'tools.scaleExplorer', tab: 'tabs.title' } as const;
 const displays = { chart: 'study.chart', grid: 'study.grid', fretboard: 'exercises.cat.fretboard', tab: 'tabs.title' } as const;
-const kinds = Object.keys(types) as Kind[];
 const toggle = <T,>(values: T[], item: T) => values.includes(item) ? values.filter(v => v !== item) : [...values,item];
 
 function MeterField({ meter, index, change, remove }: {
@@ -66,7 +67,12 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const navigate = useNavigate();
   const stringsGroupId = useId();
   const tonesGroupId = useId();
-  const blank = (): Study => ({ ...newStudy(instrument.id), tuning: data.guitarTuning,
+  const addModuleTrayId = useId();
+  const addModuleButtonRef = useRef<HTMLButtonElement>(null);
+  const moduleHeadingRefs = useRef<Partial<Record<Kind, HTMLHeadingElement | null>>>({});
+  const pendingFocusRef = useRef<{ type: 'module'; kind: Kind } | { type: 'add' } | null>(null);
+  const detachToastIdsRef = useRef<number[]>([]);
+  const blank = (): Study => ({ ...newBlankStudy(instrument.id), tuning: data.guitarTuning,
     strings: data.guitarTuning.midiNotes.map((_,i) => i+1) });
   const initialStudy = useMemo<Study>(
     () => !source ? blank() : duplicate
@@ -82,6 +88,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   const [template,setTemplate] = useState('');
   const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null);
   const [remove,setRemove] = useState<Material>();
+  const [adding, setAdding] = useState(false);
   const [pending,setPending] = useState<Material>();
   const [saving,setSaving] = useState(false);
   const [failed,setFailed] = useState(false);
@@ -148,6 +155,22 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     return () => setGuard(null);
   }, [dirty, initialTags, saveStudy, setGuard, stale, study, t]);
 
+  useEffect(() => () => {
+    for (const id of detachToastIdsRef.current) dismissAppToast(id);
+    detachToastIdsRef.current = [];
+  }, []);
+
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
+    if (target.type === 'module') {
+      moduleHeadingRefs.current[target.kind]?.focus({ preventScroll: true });
+    } else {
+      addModuleButtonRef.current?.focus({ preventScroll: true });
+    }
+  }, [study]);
+
   const applyTemplateSelection = (nextTemplateId: string) => {
     setTemplate(nextTemplateId);
     const base = templates.find(s => s.id === nextTemplateId);
@@ -173,13 +196,17 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       case 'melody': return { ...header, kind, mode: 'degrees', values: [1,2,3,5] };
       case 'scale': return { ...header, kind, settings: normalizeAdvancedHeatmapSettings(data.exercisePrefs.scaleExplorer) };
       case 'tab': return blankTab(study,title);
+      case 'metronome': return makeMetronome(instrument.id, title, data.metronomeSound);
     }
   };
   const attach = (material: Material) => {
     const kind = material.kind;
+    const isNewAttachment = !study[kind];
+    setAdding(false);
     const next: Partial<Study> = { [kind]: material };
-    const view = ({ rhythm: 'grid', harmony: 'chart', tab: 'tab', melody: 'fretboard', scale: 'fretboard' } as const)[kind];
-    if (!study[kind] && !study.views.includes(view)) next.views = [...study.views,view];
+    const view = moduleViews[kind];
+    if (view && isNewAttachment && !study.views.includes(view)) next.views = [...study.views,view];
+    if (kind === 'metronome' && isNewAttachment) next.click = true;
     if (kind === 'tab' && (study.tab?.id !== material.id || study.bpm === study.tab?.bpm)) {
       next.bpm = Math.max(20, Math.min(400, material.bpm));
     }
@@ -189,8 +216,44 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       const tuning = kind === 'tab' ? material.tuning : study.tab?.tuning ?? material.sequence.tuning;
       const tuned = retuneStudy({ ...study, ...next }, tuning);
       setNeedsStrings(!tuned);
-      if (tuned) setStudy(tuned);
-    } else update(next);
+      if (tuned) {
+        if (isNewAttachment) pendingFocusRef.current = { type: 'module', kind };
+        setStudy(tuned);
+      }
+    } else {
+      if (isNewAttachment) pendingFocusRef.current = { type: 'module', kind };
+      update(next);
+    }
+  };
+  const detach = (kind: Kind) => {
+    const removed = study[kind];
+    if (!removed) return;
+    const nextViews = detachModuleViews(study, kind);
+    const removedViews = study.views.filter(view => !nextViews.includes(view));
+    const prevClick = study.click;
+    const attached = kinds.filter(k => study[k]);
+    const idx = attached.indexOf(kind);
+    const adjacentKind = attached[idx + 1] ?? attached[idx - 1];
+    pendingFocusRef.current = adjacentKind ? { type: 'module', kind: adjacentKind } : { type: 'add' };
+    update({ [kind]: undefined, views: nextViews, ...(kind === 'metronome' ? { click: false } : {}) });
+    const toastId = showAppToast({
+      message: `${t('settings.models.remove')} · ${t(types[kind])}`,
+      tone: 'info',
+      durationMs: 6000,
+      action: {
+        label: t('common.undo'),
+        onClick: () => {
+          pendingFocusRef.current = { type: 'module', kind };
+          setStudy(current => ({
+            ...current,
+            [kind]: removed,
+            views: Array.from(new Set([...current.views, ...removedViews])),
+            ...(kind === 'metronome' ? { click: prevClick } : {}),
+          }));
+        },
+      },
+    });
+    detachToastIdsRef.current.push(toastId);
   };
   const saveMaterial = async (m: Material, copy: boolean) => {
     const row = reviseStudy(copy ? duplicateStudy(m, m.title) : m, library);
@@ -202,6 +265,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       case 'harmony': return <HarmonyFields study={study} value={m} onChange={attach} preview={setPending}/>;
       case 'melody': return <MelodyFields value={m} onChange={attach}/>;
       case 'tab': return <TabFields study={study} onChange={attach}/>;
+      case 'metronome': return <StudyMetronomeEditor study={study} value={m} onChange={attach} />;
       case 'scale': return <AdvancedHeatmapFields value={m.settings} onChange={settings => attach({ ...m,settings })}/>;
     }
   };
@@ -212,9 +276,9 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
     const changed = head && head.revision !== (m.basedOnRevision ?? m.revision);
     return <Card key={kind} className={styles.stack}>
       <div className={styles.section}>
-        <h2>{t(types[kind])}</h2>
+        <h2 tabIndex={-1} ref={el => { moduleHeadingRefs.current[kind] = el; }}>{t(types[kind])}</h2>
         <Button size="sm" variant="ghost" icon="close" aria-label={t('settings.models.remove') + ' · ' + t(types[kind])}
-          onClick={() => update({ [kind]: undefined })} />
+          onClick={() => detach(kind)} />
       </div>
       {materialFields(m)}
       <details>
@@ -233,7 +297,10 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
   };
   return <div className={styles.stack}>
     <div className={styles.section}>
-      <h1>{t(duplicate ? 'exercises.library.duplicate' : source ? 'common.edit' : 'study.new')}</h1>
+      <div className={styles.row}>
+        <h1>{t(duplicate ? 'exercises.library.duplicate' : source ? 'common.edit' : 'study.new')}</h1>
+        <ModuleBadges study={study} />
+      </div>
       <div className={styles.row}>
         <Button onClick={() => guardAction(close)}>{t('common.cancel')}</Button>
         <Button variant="primary" icon="check" disabled={saving} onClick={() => void commit(stale)}>{t(stale ? 'rig.saveAsNew' : 'common.save')}</Button>
@@ -275,11 +342,34 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
               <textarea rows={2} maxLength={1000} value={study.cues} onChange={e => update({ cues: e.target.value })}/>
             </label>
           </details>
-          <div className={styles.section}><h2>{t('study.materials')}</h2></div>
-          <div className={styles.row}>
-            {kinds.filter(k => !study[k]).map(kind =>
-              <Button size="sm" icon="add" key={kind} onClick={() => attach(create(kind))}>{t(types[kind])}</Button>)}
+          <div className={styles.section}>
+            <h2>{t('study.materials')}</h2>
+            {kinds.some(k => !study[k]) && <Button ref={addModuleButtonRef} size="sm" icon="add"
+              aria-expanded={adding && kinds.some(k => !study[k])}
+              aria-controls={adding && kinds.some(k => !study[k]) ? addModuleTrayId : undefined}
+              onKeyDown={e => {
+                if (adding && e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setAdding(false);
+                }
+              }}
+              onClick={() => setAdding(!adding)}>{t('study.addModule')}</Button>}
           </div>
+          {adding && kinds.some(k => !study[k]) && <div id={addModuleTrayId} className={styles.row}
+            onKeyDown={e => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setAdding(false);
+                addModuleButtonRef.current?.focus({ preventScroll: true });
+              }
+            }}>
+            {kinds.filter(k => !study[k]).map(kind =>
+              <Button size="sm" key={kind} onClick={() => { attach(create(kind)); setAdding(false); }}>
+                {t(types[kind])}
+              </Button>)}
+          </div>}
           {!!saved.length && <label className={styles.field}>{t('study.saved')}
             <select value="" onChange={e => {
               const item = saved.find(s => s.id === e.target.value);
@@ -371,7 +461,7 @@ export default function StudyEditor({ source, studies, duplicate }: EditorProps)
       </div>
       <aside className={styles.stack + ' ' + styles.preview}>
         <h2>{t('ui.tonePreview')}</h2>
-        {valid && <StudyPlayer study={study} preview />}
+        {valid && <StudyPlayer study={study} onMetronomeChange={attach} preview />}
       </aside>
     </div>
     {pending && <ModalDialog open title={t('study.update')} onClose={() => setPending(undefined)}

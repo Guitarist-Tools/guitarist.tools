@@ -1,6 +1,11 @@
+import { TrainerMetronome } from '../metronome/TrainerMetronome';
+import { nativeRhythmPulses } from '../../audio/nativeRhythmPulses';
+import { trainerPulses, type TrainerPulsePosition } from '../../audio/trainerPulse';
+import { STUDIO_TICKS_PER_WHOLE } from '../../domain/studioMetronome';
+import type { MetronomeMaterial } from '../../domain/studyTypes';
 import { useScreenShortcuts } from '../layout/shortcutHelpContext';
 import { blocksAppShortcut } from '../../utils/keyboardShortcuts';
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { useIsPhone } from '../../hooks/useIsPhone';
 import { useRadioGroupKeyboard } from '../../hooks/useRadioGroupKeyboard';
 import { ExerciseIdentity, usePracticeActivityTracker, type WorkoutContext } from '../../hooks/usePracticeActivityTracker';
@@ -46,6 +51,7 @@ import {
   type ClickSubdivision,
   type HalLatencyReport,
   type NativeAudioDeviceList,
+  type NativeStepEvent,
   type RhythmDiagnosticSummary,
 } from '../../audio/nativeRhythmBridge';
 import { stopAllWebMetronomes } from '../../audio/metronome';
@@ -81,6 +87,7 @@ const CLICK_SUBDIVISIONS: readonly { value: ClickSubdivision; label: string; tit
 ];
 
 const SLOTS_PER_BAR = 16;
+const TICKS_PER_SLOT = STUDIO_TICKS_PER_WHOLE / SLOTS_PER_BAR;
 const MAX_JUDGMENTS = 64;
 
 /** Native Rust CoreAudio rhythm sync monitor for near-zero-latency macOS desktop practice. */
@@ -142,7 +149,13 @@ export function NativeCoreAudioSync({
     () => loadNativeAudioPrefs().monitorEnabled,
   );
   const [monitorGain, setMonitorGain] = useState<number>(() => loadNativeAudioPrefs().monitorGain);
+  const [clickPattern, setClickPattern] = useState<MetronomeMaterial>();
   const clickSubdivision = savedGallop.clickSubdivision;
+  const clickLabel = clickPattern ? t('metronome.pulsePattern') : `${clickSubdivision} ${t('metronome.click')}`;
+  const sound = clickPattern?.sound ?? data.metronomeSound;
+  const clickPulses = useMemo(() => nativeRhythmPulses(clickPattern), [clickPattern]);
+  // Positions are stable across bars, even when dotted pulses change state.
+  const pulseGrid = useMemo(() => clickPattern ? trainerPulses(clickPattern, 4, 0) : [], [clickPattern]);
   const [threshold, setThreshold] = useState<number>(savedGallop.threshold);
   const [fineTrimMs, setFineTrimMs] = useState<number>(savedGallop.fineTrimMs);
 
@@ -175,6 +188,8 @@ export function NativeCoreAudioSync({
   });
   const [isPlaying, setIsPlaying] = useState(false);
   const [isConnecting, setIsConnecting] = useState(true);
+  const [pulse, setPulse] = useState<TrainerPulsePosition>();
+  const pulseTimers = useRef(new Set<number>());
   const [activeSlot, setActiveSlot] = useState<number>(-1);
   const [slotGrades, setSlotGrades] = useState<Record<number, HitJudgment['grade']>>({});
   const [judgments, setJudgments] = useState<HitJudgment[]>([]);
@@ -185,6 +200,11 @@ export function NativeCoreAudioSync({
   const [isClickVerifying, setIsClickVerifying] = useState(false);
   const [clickSamplesMs, setClickSamplesMs] = useState<number[]>([]);
   const clickVerifyRef = useRef(false);
+  const effectiveClickSubdivision: ClickSubdivision = isClickVerifying ? '1/4' : clickSubdivision;
+  const effectiveClickPulses = useMemo(
+    () => (isClickVerifying ? [] : clickPulses),
+    [clickPulses, isClickVerifying],
+  );
 
   const [diagRecording, setDiagRecording] = useState(false);
   const [diagCountdown, setDiagCountdown] = useState(0);
@@ -234,13 +254,54 @@ export function NativeCoreAudioSync({
   useEffect(() => {
     if (engineRunning) {
       void updateNativeAudioParams({
-        clickSubdivision,
+        clickSubdivision: effectiveClickSubdivision,
+        clickPulses: effectiveClickPulses,
+        soundType: sound,
         pitchWindowMs: dspConfig.pitchWindowMs,
         minPitchHz: dspConfig.minPitchHz,
         onsetProfile: dspConfig.onsetProfile,
       });
     }
-  }, [clickSubdivision, dspConfig, engineRunning]);
+  }, [dspConfig, effectiveClickPulses, effectiveClickSubdivision, engineRunning, sound]);
+
+  const clearPulseTimers = useCallback(() => {
+    for (const timer of pulseTimers.current) window.clearTimeout(timer);
+    pulseTimers.current.clear();
+  }, []);
+
+  // Keep the grading IPC at 16 steps per bar. Interpolate only the visual
+  // subdivisions within this step, re-anchoring to every native timestamp.
+  const showPulses = useEffectEvent((step: NativeStepEvent) => {
+    clearPulseTimers();
+    const start = step.slotInBar * TICKS_PER_SLOT;
+    for (const { tick } of pulseGrid) {
+      if (tick < start || tick >= start + TICKS_PER_SLOT) continue;
+      if (tick === start) {
+        setPulse({ bar: step.barIndex, tick });
+        continue;
+      }
+      const delay = (tick - start) * step.barDurationSec / STUDIO_TICKS_PER_WHOLE;
+      const timer = window.setTimeout(() => {
+        pulseTimers.current.delete(timer);
+        setPulse({ bar: step.barIndex, tick });
+      }, delay * 1000);
+      pulseTimers.current.add(timer);
+    }
+  });
+
+  const resetBarClock = useCallback(() => {
+    clearPulseTimers();
+    setPulse(undefined);
+    setActiveSlot(-1);
+    setSlotGrades({});
+    lastRampBarRef.current = 0;
+    targetsRef.current = [];
+    scheduledBarsRef.current.clear();
+    consumedRef.current.clear();
+    barGradesRef.current.clear();
+    canvasStateRef.current.samples = [];
+    canvasStateRef.current.markers = [];
+  }, [clearPulseTimers]);
 
   const startCoreAudio = useCallback(
     async (opts: {
@@ -253,6 +314,7 @@ export function NativeCoreAudioSync({
       trim: number;
       snd: MetronomeSound;
       clickSub: ClickSubdivision;
+      clickPulses: number[];
     }) => {
       setEngineError(null);
       setIsConnecting(true);
@@ -270,6 +332,7 @@ export function NativeCoreAudioSync({
           soundType: opts.snd,
           fineTrimMs: opts.trim,
           clickSubdivision: opts.clickSub,
+          clickPulses: opts.clickPulses,
           pitchWindowMs: activeDsp.pitchWindowMs,
           minPitchHz: activeDsp.minPitchHz,
           onsetProfile: activeDsp.onsetProfile,
@@ -344,8 +407,9 @@ export function NativeCoreAudioSync({
           curBpm: bpm,
           gate: threshold,
           trim: fineTrimMs,
-          snd: data.metronomeSound,
-          clickSub: clickSubdivision,
+          snd: sound,
+          clickSub: effectiveClickSubdivision,
+          clickPulses: effectiveClickPulses,
         });
       })
       .catch((err) => {
@@ -405,6 +469,8 @@ export function NativeCoreAudioSync({
         if (cs.samples.length > 520) cs.samples.splice(0, cs.samples.length - 520);
       },
       onStep: (step) => {
+        if (!canvasStateRef.current.isPlaying) return;
+        showPulses(step);
         lastAudioTimeRef.current = step.audioTime;
         lastPerfTimeRef.current = performance.now();
         const cs = canvasStateRef.current;
@@ -428,6 +494,15 @@ export function NativeCoreAudioSync({
           }
         };
 
+        // A speed ramp takes effect on the device after the downbeat that
+        // requested it. Move future targets to the new grid without regrading
+        // an already consumed slot or losing late hits on the previous one.
+        if (cs.barDurationSec !== step.barDurationSec) {
+          for (const target of targetsRef.current) {
+            const ahead = (target.barIndex - step.barIndex) * SLOTS_PER_BAR + target.slotInBar - step.slotInBar;
+            if (ahead >= 0) target.audioTime = step.audioTime + ahead * step.barDurationSec / SLOTS_PER_BAR;
+          }
+        }
         const curPhase = getBarPhase(step.barIndex, cycleRef.current.playBars, cycleRef.current.restBars);
         cs.barIndex = step.barIndex;
         cs.barStartAudioTime = step.barStartTime;
@@ -546,6 +621,7 @@ export function NativeCoreAudioSync({
       },
       onRecovered: (status) => {
         if (!mountedRef.current) return;
+        resetBarClock();
         setEngineError(null);
         setEngineRunning(status.running);
         setIsPlaying(status.metronomePlaying);
@@ -562,7 +638,7 @@ export function NativeCoreAudioSync({
         setEngineRunning(false);
         setIsPlaying(false);
         canvasStateRef.current.isPlaying = false;
-        setActiveSlot(-1);
+        resetBarClock();
         setEngineError(message);
       },
     })
@@ -579,9 +655,10 @@ export function NativeCoreAudioSync({
 
     return () => {
       cancelled = true;
+      clearPulseTimers();
       cleanup?.();
     };
-  }, [updateExercisePrefs]);
+  }, [clearPulseTimers, resetBarClock, updateExercisePrefs]);
 
   const togglePlay = useCallback(() => {
     if (isConnecting || !engineRunning) return;
@@ -592,18 +669,13 @@ export function NativeCoreAudioSync({
     setIsPlaying(next);
     canvasStateRef.current.isPlaying = next;
     if (next) {
-      lastRampBarRef.current = 0;
-      targetsRef.current = [];
-      scheduledBarsRef.current.clear();
-      consumedRef.current.clear();
-      barGradesRef.current.clear();
-      canvasStateRef.current.samples = [];
-      canvasStateRef.current.markers = [];
+      resetBarClock();
     } else {
+      clearPulseTimers();
       setActiveSlot(-1);
     }
     void setNativeMetronomeRunning(next);
-  }, [engineRunning, isConnecting, isPlaying]);
+  }, [clearPulseTimers, engineRunning, isConnecting, isPlaying, resetBarClock]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -702,9 +774,6 @@ export function NativeCoreAudioSync({
         return nextState;
       });
       canvasStateRef.current.bpm = clamped;
-      canvasStateRef.current.barDurationSec = (60 / clamped) * 4;
-      scheduledBarsRef.current.clear();
-      targetsRef.current = [];
       if (trackTelemetry) rememberExerciseBpm(bpmId, clamped);
       void updateNativeAudioParams({ bpm: clamped });
     },
@@ -757,8 +826,9 @@ export function NativeCoreAudioSync({
       curBpm: bpm,
       gate: threshold,
       trim: fineTrimMs,
-      snd: data.metronomeSound,
-      clickSub: clickSubdivision,
+      snd: sound,
+      clickSub: effectiveClickSubdivision,
+      clickPulses: effectiveClickPulses,
     });
   };
 
@@ -779,11 +849,11 @@ export function NativeCoreAudioSync({
   };
 
   const handleClickSubdivisionChange = (nextSub: ClickSubdivision) => {
+    if (clickPattern) setClickPattern(undefined);
     updateExercisePrefs('gallop', { clickSubdivision: nextSub });
     if (nextSub === '1/4') setMetronomeSubdivision(1);
     else if (nextSub === '1/8') setMetronomeSubdivision(2);
     else if (nextSub === '1/16') setMetronomeSubdivision(4);
-    void updateNativeAudioParams({ clickSubdivision: nextSub });
   };
 
   const handleCycleChange = (nextPlayBars: number, nextRestBars: number) => {
@@ -820,7 +890,7 @@ export function NativeCoreAudioSync({
       targetBpm: pattern.graduationBpm,
       usedGuitarInput: engineRunning,
       usedSpeedRamp: speedRampConfig.enabled,
-      detail: `${bpm} BPM · ${clickSubdivision} click`,
+      detail: `${bpm} BPM · ${clickLabel}`,
     }),
   });
   const exerciseStats = getExerciseStats(bpmId, data.bpmLogs);
@@ -1099,18 +1169,18 @@ export function NativeCoreAudioSync({
               onKeyDown={radioNav.onKeyDown}
             >
               {SOUNDS.map((s, idx) => {
-                const checked = data.metronomeSound === s.value;
+                const checked = sound === s.value;
                 return (
                   <button
                     key={s.value}
                     type="button"
                     role="radio"
-                    tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === data.metronomeSound))}
+                    tabIndex={radioNav.getTabIndex(checked, idx, SOUNDS.some((o) => o.value === sound))}
                     aria-checked={checked}
                     className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
                     onClick={() => {
-                      setMetronomeSound(s.value);
-                      void updateNativeAudioParams({ soundType: s.value });
+                      if (clickPattern) setClickPattern({ ...clickPattern, sound: s.value });
+                      else setMetronomeSound(s.value);
                     }}
                   >
                     {t(s.labelKey)}
@@ -1146,7 +1216,7 @@ export function NativeCoreAudioSync({
 
           <MobileDisclosure
             label={t('rhythm.clickCycle')}
-            summaryHint={`${clickSubdivision} · ${playBars}/${restBars}`}
+            summaryHint={`${clickLabel} · ${playBars}/${restBars}`}
             icon="speed"
           >
             <div className={styles.mobileDisclosureStack}>
@@ -1172,13 +1242,14 @@ export function NativeCoreAudioSync({
                   onKeyDown={radioNav.onKeyDown}
                 >
                   {CLICK_SUBDIVISIONS.map((sub, idx) => {
-                    const checked = clickSubdivision === sub.value;
+                    const checked = !clickPattern && clickSubdivision === sub.value;
                     return (
                       <button
                         key={sub.value}
                         type="button"
                         role="radio"
-                        tabIndex={radioNav.getTabIndex(checked, idx, CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
+                        disabled={!!clickPattern && isPlaying}
+                        tabIndex={radioNav.getTabIndex(checked, idx, !clickPattern && CLICK_SUBDIVISIONS.some((o) => o.value === clickSubdivision))}
                         aria-checked={checked}
                         title={t(sub.titleKey)}
                         className={`${styles.soundChip} ${checked ? styles.soundChipActive : ''}`}
@@ -1252,6 +1323,10 @@ export function NativeCoreAudioSync({
             </div>
           </MobileDisclosure>
 
+          <TrainerMetronome beats={4} pattern={clickPattern} onChange={setClickPattern}
+            onClear={() => setClickPattern(undefined)} disabled={isPlaying}
+            initialNote={({ '1/2': 'half', '1/4': 'quarter', '1/8': 'eighth', '1/16': 'sixteenth' } as const)[clickSubdivision]}
+            bar={isPlaying ? pulse?.bar : 0} tick={isPlaying ? pulse?.tick : undefined} />
           <div className={styles.transportStack}>
             <div className={styles.transportRow}>
               <Button
@@ -1360,7 +1435,18 @@ export function NativeCoreAudioSync({
           setClickSamplesMs([]);
           clickVerifyRef.current = true;
           setIsClickVerifying(true);
-          if (!isPlaying) togglePlay();
+          if (!isPlaying) {
+            void (async () => {
+              if (engineRunning) {
+                try {
+                  await updateNativeAudioParams({ clickSubdivision: '1/4', clickPulses: [] });
+                } catch {
+                  // Continue even if native param sync fails; the effect retries on commit.
+                }
+              }
+              if (mountedRef.current && clickVerifyRef.current) togglePlay();
+            })();
+          }
         }}
       />
     </div>

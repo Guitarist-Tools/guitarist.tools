@@ -196,7 +196,9 @@ jobs:
 
       - name: Configure shared native CARGO_TARGET_DIR
         shell: bash
-        run: echo "CARGO_TARGET_DIR=$(node -p "require('node:path').resolve('src-tauri/target')")" >> "$GITHUB_ENV"
+        run: |
+          TARGET_DIR=$(node -e "process.stdout.write(require('node:path').resolve('src-tauri/target'))")
+          echo "CARGO_TARGET_DIR=${TARGET_DIR}" >> "$GITHUB_ENV"
 
       - name: Install pinned Rust toolchain
         run: rustup show active-toolchain
@@ -426,8 +428,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
-    env:
-      UV_CACHE_DIR: ${{ runner.temp }}/uv-cache
     steps:
       - uses: actions/checkout@v4
 
@@ -444,7 +444,7 @@ jobs:
         id: uv-cache
         uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/uv-cache
+          path: ~/.cache/uv
           key: uv-tracks-engine-${{ runner.os }}-py312-${{ hashFiles('src-tauri/tracks-engine/pyproject.toml', 'src-tauri/tracks-engine/requirements.txt') }}
           restore-keys: |
             uv-tracks-engine-${{ runner.os }}-py312-
@@ -467,7 +467,7 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.uv-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: ${{ runner.temp }}/uv-cache
+          path: ~/.cache/uv
           key: uv-tracks-engine-${{ runner.os }}-py312-${{ hashFiles('src-tauri/tracks-engine/pyproject.toml', 'src-tauri/tracks-engine/requirements.txt') }}
 
       - name: Run tracks-engine pytest suite
